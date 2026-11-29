@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="fr_FR">
+
+<head>
+  <title>Rummikub</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="../images/favicon.png" type="image/png">
+  <link rel="stylesheet" href="index.css">
+  <link rel="stylesheet" href="rummikub.css">
+</head>
+
+<body>
+  <header>
+    <div class="header-logo">
+      <img class="front" src="../images/favicon.png" />
+      <img class="backdrop-glow" src="../images/favicon.png" />
+    </div>
+    <div>Rummikub</div>
+  </header>
+
+  <div id="main-content">
+    <div class="section" id="game-section">
+      <h2 class="title">Rummikub — mode solo</h2>
+
+      <div class="info-label">
+        Cliquez sur des tuiles pour les sélectionner, puis cliquez sur un groupe de la table
+        (ou sur une tuile de la table pour insérer avant) pour y déplacer la sélection.
+        Cliquez sur votre rack pour y remettre la sélection.
+      </div>
+
+      <div id="table-section">
+        <div class="area-label">Table</div>
+        <div id="table"></div>
+      </div>
+
+      <div id="status"></div>
+
+      <div id="controls">
+        <button id="btn-new-meld" class="control-button" type="button" title="Créer un nouveau groupe avec la sélection">Nouveau groupe</button>
+        <button id="btn-undo" class="control-button" type="button" title="Annuler les changements du tour en cours">Annuler le tour</button>
+        <button id="btn-validate" class="control-button primary" type="button" title="Valider le tour si la table est correcte">Valider le tour</button>
+        <button id="btn-draw" class="control-button" type="button" title="Piocher une tuile (termine le tour) — indisponible tant que des tuiles sont déplacées">Piocher</button>
+        <button id="btn-new-game" class="control-button" type="button" title="Recommencer une partie">Nouvelle partie</button>
+        <button id="btn-hint" class="control-button subtle" type="button" title="Surligner une tuile jouable">Indice</button>
+      </div>
+
+      <div id="rack-section">
+        <div class="area-label">
+          <span>Votre rack</span>
+          <span id="initial-label" class="info-label"></span>
+          <span class="pool">Pioche : <span id="pool-count"></span></span>
+        </div>
+        <div id="rack"></div>
+      </div>
+    </div>
+
+    <div class="section" id="history-panel">
+      <h2 class="title">Historique</h2>
+      <div id="history-scroll">
+        <div id="history"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="rummikub.js"></script>
+</body>
+
+</html>

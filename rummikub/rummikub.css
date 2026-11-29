@@ -1,0 +1,498 @@
+/* Rummikub specific styles */
+
+#main-content {
+    justify-content: center;
+    /* stretch so the history card always matches the game card's height */
+    align-items: stretch;
+}
+
+#game-section {
+    flex-grow: 0;
+    flex-basis: auto;
+    width: 100%;
+    max-width: 720px;
+    min-width: 0;
+}
+
+/* The history is its own section card next to the game card (both are
+   .section children of #main-content, which wraps them side by side).
+   The list is absolutely positioned inside #history-scroll, so it never
+   contributes to the card's height: the game card alone defines the row
+   height and a growing history never displaces the game section. */
+#history-panel {
+    flex: 0 1 240px;
+    min-width: 200px;
+    display: flex;
+    flex-direction: column;
+}
+
+#history-scroll {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.info-label {
+    margin: 8px 0 4px;
+    font-size: 11px;
+    opacity: 0.7;
+}
+
+.area-label {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 10px 0 4px;
+    font-size: 11px;
+    font-weight: 700;
+    opacity: 0.8;
+}
+
+.area-label .info-label {
+    margin: 0;
+    font-weight: 400;
+}
+
+.pool {
+    font-weight: 400;
+    opacity: 0.8;
+}
+
+/* iOS Safari zooms the page in on rapid double-taps. manipulation keeps
+   scrolling and pinch-zoom but disables the double-tap zoom. */
+body,
+#controls {
+    touch-action: manipulation;
+}
+
+#table {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 64px;
+    padding: 8px;
+    border: 2px dashed rgba(var(--ink-color), 0.2);
+    border-radius: 8px;
+    background-color: rgba(var(--ink-color), 0.03);
+}
+
+.table-empty {
+    margin: auto;
+    font-size: 12px;
+    opacity: 0.5;
+}
+
+/* One display row holds several melds side by side; a meld that does not
+   fit wraps as a whole onto the next line (melds are unbreakable) */
+.table-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    min-height: 48px;
+}
+
+.meld {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 4px;
+    min-height: 40px;
+    padding: 4px;
+    border: 1px solid rgba(var(--ink-color), 0.25);
+    border-radius: 6px;
+    background-color: rgba(var(--ink-color), 0.05);
+}
+
+#rack {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 96px;
+    padding: 6px;
+    border: 2px solid rgba(var(--ink-color), 0.2);
+    border-radius: 8px;
+    background-color: rgba(var(--ink-color), 0.04);
+}
+
+/* Two rows, two colors by row; tiles are grouped by color and sorted by
+   value (see render() in rummikub.js) */
+.rack-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px;
+    min-height: 44px;
+}
+
+/* Slightly wider gap between two color groups on the same row */
+.rack-row .tile.group-start {
+    margin-left: 12px;
+}
+
+/* Inside a color group, tiles whose values are not adjacent (e.g. 3 then 6)
+   get a slightly larger space than consecutive tiles (e.g. 3 then 4) */
+.rack-row .tile.gap-start {
+    margin-left: 6px;
+}
+
+.tile {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 44px;
+    border: 2px solid currentColor;
+    border-radius: 6px;
+    background-color: rgb(var(--section-background-color));
+    font-size: 18px;
+    font-weight: 700;
+    cursor: pointer;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.tile.joker {
+    border-style: double;
+    border-width: 4px;
+}
+
+@media (hover: hover) {
+    .tile:hover {
+        background-color: rgba(var(--ink-color), 0.1);
+        transform: translateY(-2px);
+    }
+
+    .tile.selected:hover {
+        transform: translateY(-3px);
+    }
+
+    .meld:hover {
+        border-color: rgba(var(--ink-color), 0.5);
+    }
+
+    .control-button:hover {
+        filter: brightness(0.92);
+        transform: translateY(-2px);
+        box-shadow: 0 6px 0 rgba(var(--ink-color), 0.35);
+    }
+
+    .control-button.primary:hover {
+        filter: brightness(1.08);
+        transform: translateY(-2px);
+        box-shadow: 0 6px 0 #2c7a36;
+    }
+
+    .control-button:disabled:hover {
+        transform: none;
+        filter: none;
+    }
+}
+
+@media (hover: hover) and (prefers-color-scheme: dark) {
+    .control-button:hover {
+        box-shadow: 0 6px 0 rgba(0, 0, 0, 0.28);
+    }
+
+    .control-button.primary:hover {
+        box-shadow: 0 6px 0 #2c7a36;
+    }
+}
+
+.tile.selected {
+    background-color: rgba(var(--ink-color), 0.15);
+    box-shadow: 0 0 0 2px rgb(var(--ink-color));
+    transform: translateY(-3px);
+}
+
+/* Drag & drop */
+.tile.dragging {
+    opacity: 0.35;
+}
+
+.tile.drop-before {
+    box-shadow: -4px 0 0 0 rgb(var(--ink-color));
+}
+
+.meld.drop-target,
+.table-row.drop-target,
+#table.drop-target,
+#rack.drop-target,
+.rack-row.drop-target {
+    background-color: rgba(63, 166, 74, 0.18);
+    outline: 2px dashed rgba(63, 166, 74, 0.6);
+    outline-offset: 2px;
+}
+
+#drag-ghost {
+    position: fixed;
+    z-index: 100;
+    display: flex;
+    gap: 4px;
+    pointer-events: none;
+    opacity: 0.9;
+}
+
+#history {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    /* fill the card exactly and scroll internally; the game card drives
+       the card height via align-items: stretch on #main-content */
+    position: absolute;
+    inset: 0;
+    padding: 6px 8px;
+    overflow-y: auto;
+    border-radius: 8px;
+    background-color: rgba(var(--ink-color), 0.04);
+    font-size: 12px;
+}
+
+/* When the cards stack (narrow screens), the history can't borrow the game
+   card's height: fall back to a normal flow with its own scroll cap */
+@media screen and (max-width: 480px) {
+    #history-scroll {
+        position: static;
+    }
+
+    #history {
+        position: static;
+        max-height: 50vh;
+    }
+}
+
+.history-empty {
+    opacity: 0.5;
+}
+
+.history-entry {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid rgba(var(--ink-color), 0.08);
+}
+
+.history-entry:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+}
+
+.history-entry .history-turn {
+    font-weight: 700;
+}
+
+.history-entry.draw {
+    opacity: 0.75;
+}
+
+/* Newly added history entry: slides in with a brief highlight flash */
+@media (prefers-reduced-motion: no-preference) {
+    .history-entry.history-new {
+        animation: history-entry-in 0.45s ease-out;
+    }
+}
+
+@keyframes history-entry-in {
+    from {
+        transform: translateY(-8px);
+        background-color: rgba(var(--ink-color), 0.14);
+        border-radius: 8px;
+    }
+    to {
+        transform: translateY(0);
+        background-color: transparent;
+    }
+}
+
+.history-tiles {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+}
+
+/* Miniature tile chips in the history */
+.mini-tile {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 24px;
+    border: 1.5px solid currentColor;
+    border-radius: 3px;
+    background-color: rgb(var(--section-background-color));
+    font-size: 10px;
+    font-weight: 700;
+}
+
+.mini-tile.joker {
+    border-style: double;
+}
+
+.history-points {
+    opacity: 0.65;
+    font-size: 11px;
+}
+
+#status {
+    min-height: 20px;
+    margin: 10px 0 0;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+#status.error {
+    color: #c0392b;
+}
+
+#status.won {
+    color: #3fa64a;
+}
+
+#status.lost {
+    color: #c0392b;
+}
+
+#controls {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+/* "3D" buttons: a hard shadow below mimics the button's side face; pressing
+   the button sinks it into its shadow */
+.control-button {
+    min-height: 40px;
+    padding: 0 12px;
+    border: none;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: rgb(var(--ink-color));
+    background-color: rgb(var(--button-background-color));
+    box-shadow: 0 4px 0 rgba(var(--ink-color), 0.35);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.control-button:not(:disabled):active {
+    transform: translateY(4px);
+    box-shadow: 0 0 0 rgba(var(--ink-color), 0);
+}
+
+.control-button:disabled {
+    opacity: 0.4;
+    cursor: default;
+    transform: none;
+    box-shadow: 0 4px 0 rgba(var(--ink-color), 0.35);
+}
+
+.control-button.primary {
+    color: #ffffff;
+    background-color: #3fa64a;
+    box-shadow: 0 4px 0 #2c7a36;
+}
+
+.control-button.primary:not(:disabled):active {
+    transform: translateY(4px);
+    box-shadow: 0 0 0 #2c7a36;
+}
+
+/* Secondary, less prominent action (hint) */
+.control-button.subtle {
+    min-height: 32px;
+    font-size: 12px;
+    opacity: 0.7;
+    box-shadow: 0 3px 0 rgba(var(--ink-color), 0.25);
+}
+
+.control-button.subtle:disabled {
+    box-shadow: 0 3px 0 rgba(var(--ink-color), 0.25);
+}
+
+@media (prefers-color-scheme: dark) {
+    .control-button.subtle,
+    .control-button.subtle:disabled {
+        box-shadow: 0 3px 0 rgba(0, 0, 0, 0.28);
+    }
+}
+
+/* Hint highlight on playable rack tiles and the target meld */
+.tile.hint {
+    outline: 3px solid #3fa64a;
+    outline-offset: 2px;
+}
+
+.meld.hint-target {
+    border-color: #3fa64a;
+    box-shadow: 0 0 0 2px rgba(63, 166, 74, 0.45);
+}
+
+#status.hint {
+    color: #2c7a36;
+    font-weight: 600;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .tile.hint {
+        animation: hint-pulse 1s ease-in-out infinite alternate;
+    }
+}
+
+@keyframes hint-pulse {
+    from { outline-color: rgba(63, 166, 74, 0.55); }
+    to { outline-color: rgba(63, 166, 74, 1); }
+}
+
+.control-button.primary:disabled {
+    box-shadow: 0 4px 0 #2c7a36;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .control-button {
+        transition: transform 0.05s, box-shadow 0.05s;
+    }
+}
+
+/* In dark mode --ink-color is light, which would make the 3D shadow a pale
+   glow: use a real dark shadow instead */
+@media (prefers-color-scheme: dark) {
+    .control-button,
+    .control-button:disabled {
+        box-shadow: 0 4px 0 rgba(0, 0, 0, 0.28);
+    }
+
+    .control-button.primary,
+    .control-button.primary:disabled {
+        box-shadow: 0 4px 0 #2c7a36;
+    }
+}
+
+/**
+ * Dark mode: black tiles become white so they stay visible on the dark
+ * background (the border uses currentColor, so it follows along).
+ * !important is needed because the tile color is set as an inline style.
+ */
+@media (prefers-color-scheme: dark) {
+    .tile.color-noir,
+    .mini-tile.color-noir {
+        color: #d0d0d0 !important;
+    }
+
+    #status.hint {
+        color: #7ed491;
+    }
+}
+
+@media screen and (max-width: 480px) {
+    .tile {
+        width: 30px;
+        height: 40px;
+        font-size: 16px;
+    }
+
+    .control-button {
+        flex: 1 1 40%;
+    }
+}
