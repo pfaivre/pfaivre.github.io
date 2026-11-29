@@ -279,6 +279,181 @@ test('find_hint: null when the game is over', () => {
     assert.equal(R.find_hint(), null);
 });
 
+test('find_hint: pending first meld counts toward the 30 points, more moves suggested same turn', () => {
+    // rack: three 13s (39 pts) + blue run 6-7-8 (21 pts); place the 13s as a
+    // pending first meld, then the blue run must still be suggested
+    setup({ rack: [T('n13', 0, 13), T('o13', 3, 13), T('r13', 1, 13), T('b6', 2, 6), T('b7', 2, 7), T('b8', 2, 8), T('f', 0, 1)], table: [], initial_done: false });
+    const h1 = R.find_hint();
+    assert.deepEqual(h1.tiles.map(t => t.id).sort(), ['n13', 'o13', 'r13']);
+    R.create_meld(h1.tiles.slice()); // pending, not yet validated
+    assert.equal(R.can_validate_now().ok, true);
+    const h2 = R.find_hint();
+    assert.ok(h2, 'a second move should be suggested in the same turn');
+    assert.deepEqual(h2.tiles.map(t => t.id).sort(), ['b6', 'b7', 'b8']);
+});
+
+test('find_hint: reorg with repair — extract 5 black from a run, move the 4 into a set of 4s', () => {
+    // Table from the reported position (sets of 1,2,3,4,6,9,12,12,13 + black
+    // runs 4-8 / 8-10 + red run 7-11); rack: 2R 5R 7R 5O 7O 8O 8O.
+    // Play: new set {5 black, 5 red, 5 orange}; the black run 4-5-6-7-8 loses
+    // the 5, and its 4 moves into the set of 4s, leaving the run 6-7-8.
+    setup({
+        rack: [T('r2', 1, 2), T('r5', 1, 5), T('r7', 1, 7), T('o5', 3, 5), T('o7', 3, 7), T('o8a', 3, 8), T('o8b', 3, 8)],
+        table: [
+            [T('a1', 1, 1), T('a2', 0, 1), T('a3', 3, 1)],
+            [T('b1', 1, 2), T('b2', 3, 2), T('b3', 0, 2), T('b4', 2, 2)],
+            [T('c1', 0, 3), T('c2', 1, 3), T('c3', 3, 3)],
+            [T('d1', 1, 4), T('d2', 2, 4), T('d3', 3, 4)],
+            [T('e1', 1, 6), T('e2', 3, 6), T('e3', 2, 6)],
+            [T('f1', 2, 9), T('f2', 1, 9), T('f3', 3, 9)],
+            [T('g1', 1, 12), T('g2', 0, 12), T('g3', 2, 12)],
+            [T('h1', 0, 12), T('h2', 1, 12), T('h3', 2, 12)],
+            [T('i1', 1, 13), T('i2', 3, 13), T('i3', 2, 13)],
+            [T('j4', 0, 4), T('j5', 0, 5), T('j6', 0, 6), T('j7', 0, 7), T('j8', 0, 8)],
+            [T('k8', 0, 8), T('k9', 0, 9), T('k10', 0, 10)],
+            [T('l7', 1, 7), T('l8', 1, 8), T('l9', 1, 9), T('l10', 1, 10), T('l11', 1, 11)]
+        ]
+    });
+    const h = R.find_hint();
+    assert.ok(h, 'expected a hint');
+    assert.equal(h.kind, 'reorg');
+    assert.deepEqual(h.tiles.map(t => t.id).sort(), ['o5', 'r5'], 'should place the 5 red and 5 orange');
+});
+
+test('find_hint: severed run repaired by splitting, with a rack tile added', () => {
+    // Blue run 4-5-J-7-8-9-10; taking the joker and the 1 red from the first
+    // set plus a rack 2 red forms the new red run 1-2-J; the severed blue run
+    // is repaired by adding the rack 3 blue and splitting into 3-4-5 / 7-8-9-10.
+    setup({
+        rack: [T('r2', 1, 2), T('b3', 2, 3), T('filler', 0, 9)],
+        table: [
+            [T('s1a', 2, 1), T('s1b', 0, 1), T('s1c', 3, 1), T('s1d', 1, 1)], // set of 1s
+            [T('r6a', 2, 4), T('r6b', 2, 5), J('jBlue'), T('r6d', 2, 7), T('r6e', 2, 8), T('r6f', 2, 9), T('r6g', 2, 10)] // blue run
+        ]
+    });
+    const h = R.find_hint(); // best mode
+    assert.ok(h, 'expected a hint');
+    assert.equal(h.kind, 'reorg');
+    assert.deepEqual(h.tiles.map(t => t.id).sort(), ['b3', 'r2'], 'should play the 2 red and the 3 blue');
+});
+
+test('find_hint: joker freed by pulling a tile from another set into it', () => {
+    // Third reported position (full table): with rack {7 blue, 2 orange,
+    // 5 orange}, no move is found until a 1 of another color is pulled from
+    // the full set of 1s into the set {1 red, J, 1 orange}, freeing the
+    // joker. The hint must find the resulting reorg directly.
+    setup({
+        rack: [T('b7', 2, 7), T('o2', 3, 2), T('o5', 3, 5)],
+        table: [
+            [T('a1r', 1, 1), T('a1b', 2, 1), T('a1k', 0, 1), T('a1o', 3, 1)],
+            [T('b1r', 1, 1), J('j1'), T('b1o', 3, 1)],
+            [T('c2r', 1, 2), T('c2o', 3, 2), T('c2b', 2, 2)],
+            [T('d3o', 3, 3), J('j3'), T('d3r', 1, 3)],
+            [T('e4k', 0, 4), T('e4o', 3, 4), T('e4b', 2, 4), T('e4r', 1, 4)],
+            [T('f5o', 3, 5), T('f5b', 2, 5), T('f5r', 1, 5)],
+            [T('g6o', 3, 6), T('g6k', 0, 6), T('g6b', 2, 6)],
+            [T('h6b', 2, 6), T('h6r', 1, 6), T('h6o', 3, 6)],
+            [T('i7r', 1, 7), T('i7b', 2, 7), T('i7k', 0, 7), T('i7o', 3, 7)],
+            [T('j8k', 0, 8), T('j8b', 2, 8), T('j8o', 3, 8)],
+            [T('k9r', 1, 9), T('k9o', 3, 9), T('k9k', 0, 9)],
+            [T('l11k', 0, 11), T('l11b', 2, 11), T('l11o', 3, 11)],
+            [T('m12r', 1, 12), T('m12b', 2, 12), T('m12o', 3, 12)],
+            [T('n12r', 1, 12), T('n12b', 2, 12), T('n12o', 3, 12)],
+            [T('o13o', 3, 13), T('o13b', 2, 13), T('o13k', 0, 13)],
+            [T('p13b', 2, 13), T('p13k', 0, 13), T('p13o', 3, 13), T('p13r', 1, 13)],
+            [T('q3', 0, 3), T('q4', 0, 4), T('q5', 0, 5), T('q6', 0, 6), T('q7', 0, 7), T('q8', 0, 8)],
+            [T('r10', 0, 10), T('r11', 0, 11), T('r12', 0, 12)],
+            [T('s8r', 1, 8), T('s9r', 1, 9), T('s10r', 1, 10)],
+            [T('t11r', 1, 11), T('t12r', 1, 12), T('t13r', 1, 13)],
+            [T('u2b', 2, 2), T('u3b', 2, 3), T('u4b', 2, 4)],
+            [T('v9b', 2, 9), T('v10b', 2, 10), T('v11b', 2, 11)],
+            [T('w8o', 3, 8), T('w9o', 3, 9), T('w10o', 3, 10)]
+        ]
+    });
+    const h = R.find_hint();
+    assert.ok(h, 'expected a hint without any manual pre-move');
+    assert.equal(h.kind, 'reorg');
+    assert.deepEqual(h.tiles.map(t => t.id).sort(), ['o2', 'o5']);
+});
+
+// Applying a hint's plan must leave a valid table and remove exactly the
+// hinted rack tiles from the rack (the move stays pending).
+function assertPlanWorks() {
+    const s = R.getState();
+    const h = R.find_hint();
+    assert.ok(h && h.plan, 'expected a hint with a plan');
+    const rackBefore = s.rack.length;
+    const hintedIds = h.tiles.map(t => t.id).sort().join(',');
+    h.plan.forEach(step => R.apply_plan_step(step));
+    const after = R.getState();
+    assert.equal(R.validate_table(after.table).ok, true, 'table must be valid after applying the plan');
+    assert.equal(after.rack.length, rackBefore - h.tiles.length, 'exactly the hinted tiles left the rack');
+    assert.equal(after.rack.filter(t => h.tiles.indexOf(t) !== -1).length, 0);
+    assert.equal(R.has_pending_changes(), true, 'move stays pending');
+    return h;
+}
+
+test('hint plan applies cleanly: extend', () => {
+    setup({ rack: [T('a', 0, 4), T('b', 1, 7)], table: [[T('x', 0, 5), T('y', 0, 6), T('z', 0, 7)]] });
+    const h = assertPlanWorks();
+    assert.equal(h.kind, 'extend');
+});
+
+test('hint plan applies cleanly: new meld', () => {
+    setup({ rack: [T('a', 0, 12), T('b', 1, 12), T('c', 2, 12), T('d', 0, 3)], table: [], initial_done: false });
+    const h = assertPlanWorks();
+    assert.equal(h.kind, 'new');
+});
+
+test('hint plan applies cleanly: reorg (13 from a set of 13s)', () => {
+    setup({ rack: [T('r11', 1, 11), T('r12', 1, 12)], table: [[T('a', 0, 13), T('b', 1, 13), T('c', 2, 13), T('d', 3, 13)]] });
+    const h = assertPlanWorks();
+    assert.equal(h.kind, 'reorg');
+});
+
+test('hint plan applies cleanly: reorg with split repair', () => {
+    setup({
+        rack: [T('r2', 1, 2), T('b3', 2, 3), T('f', 0, 9)],
+        table: [
+            [T('s1a', 2, 1), T('s1b', 0, 1), T('s1c', 3, 1), T('s1d', 1, 1)],
+            [T('r6a', 2, 4), T('r6b', 2, 5), J('jBlue'), T('r6d', 2, 7), T('r6e', 2, 8), T('r6f', 2, 9), T('r6g', 2, 10)]
+        ]
+    });
+    const h = assertPlanWorks();
+    assert.equal(h.kind, 'reorg');
+});
+
+test('hint plan applies cleanly: reorg with pull-in repair', () => {
+    // Full third-screenshot position (trimmed to the melds involved): the
+    // joker is freed from {1r, J, 1o} by pulling a 1 from the full set of
+    // 1s into it; the new meld uses the joker with the rack oranges.
+    setup({
+        rack: [T('b7', 2, 7), T('o2', 3, 2), T('o5', 3, 5)],
+        table: [
+            [T('a1r', 1, 1), T('a1b', 2, 1), T('a1k', 0, 1), T('a1o', 3, 1)],
+            [T('b1r', 1, 1), J('j1'), T('b1o', 3, 1)],
+            [T('c2r', 1, 2), T('c2o', 3, 2), T('c2b', 2, 2)],
+            [T('d3o', 3, 3), J('j3'), T('d3r', 1, 3)],
+            [T('e4k', 0, 4), T('e4o', 3, 4), T('e4b', 2, 4), T('e4r', 1, 4)],
+            [T('f5o', 3, 5), T('f5b', 2, 5), T('f5r', 1, 5)],
+            [T('w8o', 3, 8), T('w9o', 3, 9), T('w10o', 3, 10)]
+        ]
+    });
+    assertPlanWorks();
+});
+
+test('find_hint mode toggle: best plays the most tiles, any the first found', () => {
+    // rack 10-13 red, empty table: a 4-tile run exists
+    setup({ rack: [T('t10', 1, 10), T('t11', 1, 11), T('t12', 1, 12), T('t13', 1, 13)], table: [] });
+    const best = R.find_hint('best');
+    assert.equal(best.tiles.length, 4, 'best mode should use the whole 10-13 run');
+    assert.equal(best.points, 46);
+    const any = R.find_hint('any');
+    assert.equal(any.tiles.length, 3, 'any mode returns the first (smallest) meld');
+    // default mode is the internal hint_mode toggle ('best')
+    assert.equal(R.find_hint().tiles.length, 4);
+});
+
 /* ---------- can_validate_now (hint advice with pending changes) ---------- */
 
 test('can_validate_now: pending valid placement is validatable, not a draw', () => {
@@ -309,4 +484,44 @@ test('can_validate_now: no pending changes means nothing to validate', () => {
     // but before the initial meld, an untouched table is not validatable
     setup({ rack: [T('a', 0, 4)], table: [], initial_done: false });
     assert.equal(R.can_validate_now().ok, false);
+});
+
+test('cannot take validated table tiles back to the rack', () => {
+    const s = setup({
+        rack: [T('a', 0, 4)],
+        table: [[T('x', 0, 5), T('y', 0, 6), T('z', 0, 7)]],
+        initial_done: true
+    });
+    // move a table tile back to the rack: meld becomes invalid -> rejected anyway
+    R.move_tiles_to_rack([s.table[0][2]]);
+    assert.equal(R.can_validate_now().ok, false);
+
+    // remove a whole meld: table stays valid, but tiles left the table
+    setup({
+        rack: [T('a', 0, 4)],
+        table: [[T('x', 0, 5), T('y', 0, 6), T('z', 0, 7)], [T('p', 1, 9), T('q', 2, 9), T('r', 3, 9)]],
+        initial_done: true
+    });
+    const st = R.getState();
+    R.move_tiles_to_rack(st.table[1].slice()); // whole second meld back to rack
+    assert.equal(R.validate_table(st.table).ok, true, 'remaining table still valid');
+    const res = R.can_validate_now();
+    assert.equal(res.ok, false);
+    assert.match(res.reason, /table/);
+    // and validate_turn rejects it too
+    assert.equal(R.validate_turn().ok, false);
+});
+
+test('rearranging table tiles between melds is allowed', () => {
+    // move the 8 noir from the end of a run into a set of 8s: both stay valid
+    setup({
+        rack: [T('a', 0, 4)],
+        table: [[T('x', 0, 5), T('y', 0, 6), T('z', 0, 7), T('w', 0, 8)], [T('p', 1, 8), T('q', 2, 8), T('r', 3, 8)]],
+        initial_done: true
+    });
+    const st = R.getState();
+    const eight = st.table[0].splice(3, 1)[0];
+    st.table[1].push(eight);
+    // the moved tile is still on the table, just in another meld
+    assert.equal(R.can_validate_now().ok, true, 'tile moved between melds, none removed');
 });
