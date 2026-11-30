@@ -14,6 +14,29 @@
     min-width: 0;
 }
 
+/* Section header row: the small corner button sits on the left, the title
+   stays centered (1fr auto 1fr, the trailing ::after balances the button) */
+.section-head {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+}
+
+.section-head::after {
+    content: "";
+    grid-column: 3;
+}
+
+.section-head .title {
+    grid-column: 2;
+    margin: 0;
+}
+
+.section-head .control-button {
+    grid-column: 1;
+    justify-self: start;
+}
+
 /* The history is its own section card next to the game card (both are
    .section children of #main-content, which wraps them side by side).
    The list is absolutely positioned inside #history-scroll, so it never
@@ -170,30 +193,39 @@ body,
         border-color: rgba(var(--ink-color), 0.5);
     }
 
-    .control-button:hover {
+    /* hover effects are scoped to :not(:disabled) so a disabled button
+       never lifts, brightens or grows its shadow on hover */
+    .control-button:not(:disabled):hover {
         filter: brightness(0.92);
         transform: translateY(-2px);
         box-shadow: 0 6px 0 rgba(var(--ink-color), 0.35);
     }
 
-    .control-button.primary:hover {
+    .control-button.primary:not(:disabled):hover {
         filter: brightness(1.08);
         transform: translateY(-2px);
         box-shadow: 0 6px 0 #2c7a36;
     }
-
-    .control-button:disabled:hover {
-        transform: none;
-        filter: none;
-    }
 }
 
+/* In dark mode --ink-color is near-white, so hover effects deriving from it
+   would glow: keep surface highlights at low-alpha white and use real dark
+   shadows for the 3D buttons */
 @media (hover: hover) and (prefers-color-scheme: dark) {
-    .control-button:hover {
+    .tile:hover {
+        background-color: rgba(255, 255, 255, 0.06);
+    }
+
+    .meld:hover {
+        border-color: rgba(255, 255, 255, 0.3);
+    }
+
+    .control-button:not(:disabled):hover {
         box-shadow: 0 6px 0 rgba(0, 0, 0, 0.28);
     }
 
-    .control-button.primary:hover {
+    .control-button.primary:not(:disabled):hover {
+        filter: brightness(1.02);
         box-shadow: 0 6px 0 #2c7a36;
     }
 }
@@ -352,12 +384,33 @@ body,
     color: #c0392b;
 }
 
+/* Controls row: the main actions (validate / draw) form one joined group in
+   the center column; the two equal 1fr side columns keep it dead-centered.
+   Turn-editing actions sit on the left, helpers (hint / auto-play) on the
+   right — all slightly smaller (.subtle) than the main group */
 #controls {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
     gap: 8px;
     margin-top: 8px;
+}
+
+.controls-side {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.controls-left {
+    grid-column: 1;
+    justify-content: flex-start;
+}
+
+.controls-right {
+    grid-column: 3;
+    justify-content: flex-end;
 }
 
 /* "3D" buttons: a hard shadow below mimics the button's side face; pressing
@@ -381,11 +434,21 @@ body,
     box-shadow: 0 0 0 rgba(var(--ink-color), 0);
 }
 
+/* Disabled buttons: faint overall, plus a faint hatched background so the
+   state reads even at a glance. Hover rules are scoped to :not(:disabled),
+   so the shadow stays flat and nothing brightens on hover. */
 .control-button:disabled {
-    opacity: 0.4;
+    opacity: 0.32;
     cursor: default;
     transform: none;
     box-shadow: 0 4px 0 rgba(var(--ink-color), 0.35);
+    background-image: repeating-linear-gradient(
+        -45deg,
+        rgba(var(--ink-color), 0.14) 0,
+        rgba(var(--ink-color), 0.14) 3px,
+        transparent 3px,
+        transparent 8px
+    );
 }
 
 .control-button.primary {
@@ -399,7 +462,8 @@ body,
     box-shadow: 0 0 0 #2c7a36;
 }
 
-/* Secondary, less prominent action (hint) */
+/* Smaller, less prominent side buttons (secondary actions next to the main
+   validate/draw group) */
 .control-button.subtle {
     min-height: 32px;
     font-size: 12px;
@@ -408,7 +472,97 @@ body,
 }
 
 .control-button.subtle:disabled {
+    /* same faint opacity as the generic disabled button: the .subtle base
+       rule above would otherwise win at equal specificity and keep 0.7 */
+    opacity: 0.32;
     box-shadow: 0 3px 0 rgba(var(--ink-color), 0.25);
+}
+
+/* On hover the button lifts 2px: grow the 3px shadow to 5px so the side
+   face keeps its depth. The generic .control-button:hover shadow (6px)
+   loses to the .subtle base rule above at equal specificity, so this needs
+   its own rule (higher specificity, wins regardless of source order). */
+@media (hover: hover) {
+    .control-button.subtle:not(:disabled):hover {
+        box-shadow: 0 5px 0 rgba(var(--ink-color), 0.25);
+    }
+}
+
+/* On press the shadow must collapse: same pattern as .compact (the new game
+   button) — an explicit :not(:disabled):active rule that out-specifies the
+   :hover rules above, otherwise the hover shadow would win while pressing */
+.control-button.subtle:not(:disabled):active {
+    transform: translateY(3px);
+    box-shadow: 0 0 0 rgba(var(--ink-color), 0);
+}
+
+/* Compact corner button (new game): tucked into the section header, away
+   from the main control row, so it cannot be hit by accident */
+.control-button.compact {
+    min-height: 26px;
+    padding: 0 10px;
+    border-radius: 6px;
+    font-size: 11px;
+    opacity: 0.75;
+    box-shadow: 0 2px 0 rgba(var(--ink-color), 0.3);
+}
+
+.control-button.compact:disabled {
+    /* same faint opacity as the generic disabled button: the .compact base
+       rule above would otherwise win at equal specificity and keep 0.75 */
+    opacity: 0.32;
+    box-shadow: 0 2px 0 rgba(var(--ink-color), 0.3);
+}
+
+@media (hover: hover) {
+    .control-button.compact:not(:disabled):hover {
+        transform: translateY(-1px);
+        box-shadow: 0 3px 0 rgba(var(--ink-color), 0.3);
+    }
+}
+
+/* Dark mode: the compact button's hover shadow must not glow either (this
+   block has to come after the light-mode compact hover rule above) */
+@media (hover: hover) and (prefers-color-scheme: dark) {
+    .control-button.compact:not(:disabled):hover {
+        box-shadow: 0 3px 0 rgba(0, 0, 0, 0.28);
+    }
+}
+
+/* On press the shadow must collapse. This rule has to come AFTER the
+   :hover rules above: at equal specificity (0,4,0) the later rule wins, so
+   an active+hover press would otherwise lift instead of sink. */
+.control-button.compact:not(:disabled):active {
+    transform: translateY(2px);
+    box-shadow: 0 0 0 rgba(var(--ink-color), 0);
+}
+
+/* Joined button group (validate + draw): the two buttons share a square
+   seam — no radius on the touching edges, just a thin divider. Each button
+   otherwise keeps its own 3D shadow (the primary one dark green) and moves
+   independently on hover/press, like any .control-button. */
+.btn-group {
+    grid-column: 2;
+    justify-self: center;
+    display: flex;
+}
+
+.btn-group .control-button {
+    min-height: 44px;
+    border-radius: 0;
+}
+
+.btn-group .control-button:first-child {
+    border-radius: 8px 0 0 8px;
+}
+
+.btn-group .control-button:last-child {
+    border-radius: 0 8px 8px 0;
+}
+
+/* the seam between the two buttons */
+.btn-group .control-button + .control-button {
+    margin-left: 1px;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -416,6 +570,85 @@ body,
     .control-button.subtle:disabled {
         box-shadow: 0 3px 0 rgba(0, 0, 0, 0.28);
     }
+}
+
+/* Dark mode: same hover growth as light mode, with a real dark shadow
+   (must come after the light-mode .subtle:hover rule to win in dark) */
+@media (hover: hover) and (prefers-color-scheme: dark) {
+    .control-button.subtle:not(:disabled):hover {
+        box-shadow: 0 5px 0 rgba(0, 0, 0, 0.28);
+    }
+}
+
+/* Generic hide utility (used by the new-game pop-up overlay and by buttons
+   disabled through the game settings) */
+.hidden {
+    display: none !important;
+}
+
+/* New-game pop-up: full-screen overlay with a centered card */
+.modal-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: rgba(0, 0, 0, 0.45);
+}
+
+.modal-overlay.hidden {
+    display: none;
+}
+
+.modal {
+    min-width: 260px;
+    max-width: 90vw;
+    padding: 8px 16px 16px;
+    border-radius: 12px;
+    background-color: rgb(var(--section-background-color));
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+}
+
+.modal-section {
+    margin: 12px 0 0;
+}
+
+.modal-label {
+    margin-bottom: 4px;
+    font-size: 11px;
+    font-weight: 700;
+    opacity: 0.8;
+}
+
+.modal-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+@media (hover: hover) {
+    .modal-option:hover {
+        background-color: rgba(var(--ink-color), 0.06);
+    }
+}
+
+.modal-option input {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    accent-color: #3fa64a;
+}
+
+.modal-buttons {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 16px;
 }
 
 /* Hint highlight on playable rack tiles and the target meld */
@@ -467,6 +700,11 @@ body,
     .control-button.primary:disabled {
         box-shadow: 0 4px 0 #2c7a36;
     }
+
+    .control-button.compact,
+    .control-button.compact:disabled {
+        box-shadow: 0 2px 0 rgba(0, 0, 0, 0.28);
+    }
 }
 
 /**
@@ -492,7 +730,37 @@ body,
         font-size: 16px;
     }
 
-    .control-button {
+    /* narrow screens: stack — the main action group on its own centered
+       row, the left and right side buttons on the rows below */
+    #controls {
+        grid-template-columns: 1fr;
+        justify-items: center;
+        row-gap: 10px;
+    }
+
+    .btn-group {
+        grid-column: 1;
+        grid-row: 1;
+    }
+
+    .btn-group .control-button {
+        flex: none;
+    }
+
+    .controls-side {
+        grid-column: 1;
+        justify-content: center;
+    }
+
+    .controls-left {
+        grid-row: 2;
+    }
+
+    .controls-right {
+        grid-row: 3;
+    }
+
+    .controls-side .control-button {
         flex: 1 1 40%;
     }
 }

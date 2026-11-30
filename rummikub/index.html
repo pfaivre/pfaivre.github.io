@@ -21,7 +21,10 @@
 
   <div id="main-content">
     <div class="section" id="game-section">
-      <h2 class="title">Rummikub — mode solo</h2>
+      <div class="section-head">
+        <button id="btn-new-game" class="control-button compact" type="button" title="Recommencer une partie">Nouvelle partie</button>
+        <h2 class="title">Rummikub — mode solo</h2>
+      </div>
 
       <div class="info-label">
         Cliquez sur des tuiles pour les sélectionner, puis cliquez sur un groupe de la table
@@ -37,20 +40,25 @@
       <div id="status"></div>
 
       <div id="controls">
-        <button id="btn-new-meld" class="control-button" type="button" title="Créer un nouveau groupe avec la sélection">Nouveau groupe</button>
-        <button id="btn-undo" class="control-button" type="button" title="Annuler les changements du tour en cours">Annuler le tour</button>
-        <button id="btn-validate" class="control-button primary" type="button" title="Valider le tour si la table est correcte">Valider le tour</button>
-        <button id="btn-draw" class="control-button" type="button" title="Piocher une tuile (termine le tour) — indisponible tant que des tuiles sont déplacées">Piocher</button>
-        <button id="btn-new-game" class="control-button" type="button" title="Recommencer une partie">Nouvelle partie</button>
-        <button id="btn-hint" class="control-button subtle" type="button" title="Surligner une tuile jouable">Indice</button>
-        <button id="btn-auto" class="control-button subtle" type="button" title="Joue automatiquement le meilleur coup, tuile par tuile (la pose reste à valider)">Jouer le coup</button>
+        <div class="controls-side controls-left">
+          <button id="btn-new-meld" class="control-button subtle" type="button" title="Créer un nouveau groupe avec la sélection">Nouveau groupe</button>
+          <button id="btn-undo" class="control-button subtle" type="button" title="Annuler les changements du tour en cours">Annuler le tour</button>
+        </div>
+        <div class="btn-group">
+          <button id="btn-validate" class="control-button primary" type="button" title="Valider le tour si la table est correcte">Valider</button>
+          <button id="btn-draw" class="control-button" type="button" title="Piocher une tuile (termine le tour) — indisponible tant que des tuiles sont déplacées">Piocher</button>
+        </div>
+        <div class="controls-side controls-right">
+          <button id="btn-hint" class="control-button subtle" type="button" title="Surligner une tuile jouable">Indice</button>
+          <button id="btn-auto" class="control-button subtle" type="button" title="Joue automatiquement le meilleur coup, tuile par tuile (la pose reste à valider)">Jouer le coup</button>
+        </div>
       </div>
 
       <div id="rack-section">
         <div class="area-label">
           <span>Votre rack</span>
           <span id="initial-label" class="info-label"></span>
-          <span class="pool">Pioche : <span id="pool-count"></span></span>
+          <span class="pool">Pioche : <span id="pool-count"></span><span id="pool-note"></span></span>
         </div>
         <div id="rack"></div>
       </div>
@@ -60,6 +68,41 @@
       <h2 class="title">Historique</h2>
       <div id="history-scroll">
         <div id="history"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="new-game-modal" class="modal-overlay hidden">
+    <div class="modal">
+      <h2 class="title">Nouvelle partie</h2>
+
+      <div class="modal-section">
+        <div class="modal-label">Mode de jeu</div>
+        <label class="modal-option">
+          <input type="radio" name="game-mode" value="training" checked>
+          Solo — entraînement
+        </label>
+      </div>
+
+      <div class="modal-section">
+        <div class="modal-label">Options</div>
+        <label class="modal-option">
+          <input type="checkbox" id="opt-hint" checked>
+          Autoriser l'indice
+        </label>
+        <label class="modal-option">
+          <input type="checkbox" id="opt-auto" checked>
+          Autoriser le jeu automatique
+        </label>
+        <label class="modal-option">
+          <input type="checkbox" id="opt-jokers" checked>
+          Inclure les jokers
+        </label>
+      </div>
+
+      <div class="modal-buttons">
+        <button id="btn-cancel-new-game" class="control-button subtle" type="button">Annuler</button>
+        <button id="btn-start-new-game" class="control-button primary" type="button">Commencer</button>
       </div>
     </div>
   </div>
