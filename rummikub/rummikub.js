@@ -24,6 +24,15 @@ var JOKER_POINTS = 30;
 // difficulty level.
 var hint_mode = 'best';
 
+// Game settings, chosen in the new-game pop-up. include_jokers shrinks the
+// pool to 104 tiles; allow_hint / allow_auto disable the two helper buttons.
+var settings = {
+    mode: 'training',
+    allow_hint: true,
+    allow_auto: true,
+    include_jokers: true
+};
+
 var next_tile_id = 1;
 
 function make_tile(color, number) {
@@ -40,9 +49,11 @@ function build_pool() {
             }
         }
     }
-    pool.push(make_tile('joker', 0));
-    pool.push(make_tile('joker', 0));
-    return pool; // 106 tiles
+    if (settings.include_jokers) {
+        pool.push(make_tile('joker', 0));
+        pool.push(make_tile('joker', 0));
+    }
+    return pool; // 106 tiles, or 104 without jokers
 }
 
 function shuffle(array) {
@@ -160,6 +171,24 @@ function meld_run_min(tiles) {
     return min;
 }
 
+// The color shared by every non-joker tile of a meld, or null when the meld
+// mixes colors or has no numbered tile. Used for display: a single-color
+// group goes in that color's row even when it is not a contiguous run yet.
+function meld_single_color(tiles) {
+    var color = null;
+    for (var i = 0; i < tiles.length; i++) {
+        if (tiles[i].color === 'joker') {
+            continue;
+        }
+        if (color === null) {
+            color = tiles[i].color;
+        } else if (tiles[i].color !== color) {
+            return null;
+        }
+    }
+    return color;
+}
+
 // Checks every meld on the table. Returns { ok: true } or
 // { ok: false, meld: index, reason: '...' } in French for the UI.
 function validate_table(table) {
@@ -267,14 +296,18 @@ function normalize_meld(meld) {
         ordered.push(numbered[k]);
         prev = numbered[k].number;
     }
+    var low = numbered[0].number;
     while (jokers.length > 0) {
         if (prev + 1 <= 13) {
             ordered.push(jokers.pop());
             prev++;
-        } else {
+        } else if (low - 1 >= 1) {
+            // the end is blocked at 13: extend at the start, one tile at a
+            // time, while there is still room above 1
             ordered.unshift(jokers.pop());
-            prev = null; // sequence now extends below; stop extending
-            break;
+            low--;
+        } else {
+            break; // no room left within 1..13 (cannot happen for a valid run)
         }
     }
     meld.length = 0;
@@ -518,6 +551,51 @@ function has_pending_changes() {
     return false;
 }
 
+// Verifies a hint plan by applying it for real, then reverting in place
+// (same rack/table/meld objects, so plans built earlier still reference
+// valid melds afterwards). The repairs computed in donors_repair are checked
+// independently against one shared `eff`, but they interact when applied:
+// two repairs can pull different tiles from the same meld (leaving it with
+// two tiles), move the same tile twice, or move a tile into a meld that a
+// later split replaces. So every plan is accepted only if the simulated
+// result is a valid table holding exactly the same tiles, with no turn-start
+// table tile removed.
+function plan_is_safe(plan) {
+    var rack_backup = state.rack.slice();
+    var table_backup = state.table.map(function(m) { return m.slice(); });
+    var meld_arrays = state.table.slice();
+    var sel_backup = selected.slice();
+    for (var i = 0; i < plan.length; i++) {
+        apply_plan_step(plan[i]);
+    }
+    var before_ids = [];
+    rack_backup.forEach(function(t) { before_ids.push(t.id); });
+    table_backup.forEach(function(m) { m.forEach(function(t) { before_ids.push(t.id); }); });
+    var after_ids = [];
+    state.rack.forEach(function(t) { after_ids.push(t.id); });
+    state.table.forEach(function(m) { m.forEach(function(t) { after_ids.push(t.id); }); });
+    before_ids.sort(function(a, b) { return a < b ? -1 : a > b ? 1 : 0; });
+    after_ids.sort(function(a, b) { return a < b ? -1 : a > b ? 1 : 0; });
+    var same_tiles = before_ids.length === after_ids.length;
+    for (var s = 0; same_tiles && s < before_ids.length; s++) {
+        if (before_ids[s] !== after_ids[s]) {
+            same_tiles = false;
+        }
+    }
+    var ok = same_tiles && validate_table(state.table).ok && table_tiles_removed().length === 0;
+    state.rack.length = 0;
+    rack_backup.forEach(function(t) { state.rack.push(t); });
+    state.table.length = 0;
+    meld_arrays.forEach(function(m) { state.table.push(m); });
+    for (var k = 0; k < meld_arrays.length; k++) {
+        meld_arrays[k].length = 0;
+        table_backup[k].forEach(function(t) { meld_arrays[k].push(t); });
+    }
+    selected.length = 0;
+    sel_backup.forEach(function(t) { selected.push(t); });
+    return ok;
+}
+
 // Finds a playable move, for the hint button. Returns null, or
 // { tiles: [rack tiles to play], meld: target table meld or null, kind:
 //   'extend' | 'new' | 'reorg', points: number }.
@@ -546,16 +624,19 @@ function find_hint(mode) {
     }
     var initial_ok = state.initial_done || pending_points >= INITIAL_MIN_POINTS;
 
+    // Best candidate by (most rack tiles, most points) whose plan is safe:
+    // plans are verified by simulation, in preference order, so that
+    // typically only the top candidate has to be simulated.
     function pick_best() {
-        var best = null;
-        for (var c = 0; c < candidates.length; c++) {
-            var cand = candidates[c];
-            if (!best || cand.tiles.length > best.tiles.length ||
-                (cand.tiles.length === best.tiles.length && cand.points > best.points)) {
-                best = cand;
+        var sorted = candidates.slice().sort(function(a, b) {
+            return (b.tiles.length - a.tiles.length) || (b.points - a.points);
+        });
+        for (var c = 0; c < sorted.length; c++) {
+            if (plan_is_safe(sorted[c].plan)) {
+                return sorted[c];
             }
         }
-        return best;
+        return null;
     }
 
     if (initial_ok) {
@@ -565,9 +646,12 @@ function find_hint(mode) {
                     var c1 = { tiles: [rack[j]], meld: state.table[i], kind: 'extend', points: tile_points(rack[j]),
                         plan: [{ op: 'move', tiles: [rack[j]], meld: state.table[i] }] };
                     if (mode === 'any') {
-                        return c1;
+                        if (plan_is_safe(c1.plan)) {
+                            return c1;
+                        }
+                    } else {
+                        candidates.push(c1);
                     }
-                    candidates.push(c1);
                 }
             }
         }
@@ -658,7 +742,9 @@ function find_hint(mode) {
             var c = { tiles: subset_tiles(subset), meld: null, kind: 'new', points: points,
                 plan: [{ op: 'create', tiles: subset_tiles(subset) }] };
             if (mode === 'any') {
-                found = c;
+                if (plan_is_safe(c.plan)) {
+                    found = c;
+                }
             } else {
                 candidates.push(c);
             }
@@ -836,7 +922,9 @@ function find_hint(mode) {
                 plan: [{ op: 'create', tiles: subset_tiles(subset) }].concat(repair.actions)
             };
             if (mode === 'any') {
-                found3 = c;
+                if (plan_is_safe(c.plan)) {
+                    found3 = c;
+                }
             } else {
                 candidates.push(c);
             }
@@ -999,10 +1087,12 @@ function make_meld_element(meld, meld_index) {
     return el;
 }
 
-// Table display: sets first (sorted by value), then runs grouped one color
-// per row, then any not-yet-valid melds at the bottom. Several melds share
-// a row; a meld never breaks across rows (see .meld { flex-wrap: nowrap }).
-// This only affects the display order; the game state is untouched.
+// Table display: sets first (sorted by value), then one row per color with
+// every single-color group (runs, but also non-contiguous groups still being
+// built), and any other undetermined melds at the end of the sets row.
+// Several melds share a row; a meld never breaks across rows (see .meld {
+// flex-wrap: nowrap }). This only affects the display order; the game state
+// is untouched.
 function render_table() {
     var table_el = document.getElementById('table');
     table_el.innerHTML = '';
@@ -1023,12 +1113,18 @@ function render_table() {
         if (is_valid_set(meld)) {
             info.value = meld_set_value(meld);
             sets.push(info);
-        } else if (is_valid_run(meld)) {
-            info.color = meld_run_color(meld);
-            info.min = meld_run_min(meld);
-            runs_by_color[info.color].push(info);
         } else {
-            others.push(info);
+            // single-color group (jokers allowed): shown in that color's row
+            // even when not a contiguous/valid run yet, so it stays in place
+            // while being built instead of jumping between rows
+            var color = meld_single_color(meld);
+            if (color !== null) {
+                info.color = color;
+                info.min = meld_run_min(meld);
+                runs_by_color[color].push(info);
+            } else {
+                others.push(info);
+            }
         }
     });
 
@@ -1046,14 +1142,16 @@ function render_table() {
         table_el.appendChild(row);
     }
 
-    append_row(sets, 'sets-row');
+    // Undetermined melds (e.g. a group still being built) are shown at the
+    // end of the sets row rather than in a separate bottom row, so they stay
+    // in the first row and don't jump between rows as they become valid.
+    append_row(sets.concat(others), 'sets-row');
     for (var c = 0; c < COLORS.length; c++) {
         runs_by_color[c].sort(function(a, b) {
             return a.min - b.min || a.meld.length - b.meld.length;
         });
         append_row(runs_by_color[c], 'run-row run-color-' + COLORS[c]);
     }
-    append_row(others, 'others-row');
 }
 
 function render() {
@@ -1159,8 +1257,14 @@ function render() {
     // player must validate or explicitly undo the turn first
     document.getElementById('btn-draw').disabled = state.over || auto_playing || has_pending_changes();
     document.getElementById('btn-draw').textContent = state.pool.length === 0 ? 'Fin de partie' : 'Piocher';
-    document.getElementById('btn-hint').disabled = state.over || auto_playing;
-    document.getElementById('btn-auto').disabled = state.over || auto_playing;
+    document.getElementById('btn-hint').disabled = state.over || auto_playing || !settings.allow_hint;
+    document.getElementById('btn-auto').disabled = state.over || auto_playing || !settings.allow_auto;
+    // a helper disallowed in the settings is hidden entirely, so the toggle's
+    // effect is unmistakable (when allowed, the button is only disabled by
+    // game state, e.g. mid-autoplay)
+    document.getElementById('btn-hint').classList.toggle('hidden', !settings.allow_hint);
+    document.getElementById('btn-auto').classList.toggle('hidden', !settings.allow_auto);
+    document.getElementById('pool-note').textContent = settings.include_jokers ? '' : ' · sans jokers';
 
     var status = document.getElementById('status');
     if (state.over) {
@@ -1246,7 +1350,7 @@ function hint_message(h) {
 }
 
 function on_hint() {
-    if (state.over) {
+    if (state.over || !settings.allow_hint) {
         return;
     }
     hint = find_hint();
@@ -1281,7 +1385,7 @@ function auto_delay_for(tile) {
 // so the player can watch what happens. Everything stays pending (not
 // validated), so the player can still undo it all.
 async function on_auto() {
-    if (state.over || auto_playing) {
+    if (state.over || auto_playing || !settings.allow_auto) {
         return;
     }
     hint = null;
@@ -1387,7 +1491,30 @@ function on_new_meld() {
     }
 }
 
-function on_new_game() {
+/* ---------- New-game pop-up ---------- */
+
+function open_new_game_modal() {
+    document.getElementById('opt-hint').checked = settings.allow_hint;
+    document.getElementById('opt-auto').checked = settings.allow_auto;
+    document.getElementById('opt-jokers').checked = settings.include_jokers;
+    var mode = document.querySelector('input[name="game-mode"][value="' + settings.mode + '"]');
+    if (mode) {
+        mode.checked = true;
+    }
+    document.getElementById('new-game-modal').classList.remove('hidden');
+}
+
+function close_new_game_modal() {
+    document.getElementById('new-game-modal').classList.add('hidden');
+}
+
+function on_start_new_game() {
+    var mode = document.querySelector('input[name="game-mode"]:checked');
+    settings.mode = mode ? mode.value : 'training';
+    settings.allow_hint = document.getElementById('opt-hint').checked;
+    settings.allow_auto = document.getElementById('opt-auto').checked;
+    settings.include_jokers = document.getElementById('opt-jokers').checked;
+    close_new_game_modal();
     hint = null;
     set_status(null);
     new_game();
@@ -1581,7 +1708,20 @@ if (typeof document !== 'undefined') {
     document.getElementById('btn-undo').addEventListener('click', on_undo);
     document.getElementById('btn-validate').addEventListener('click', on_validate);
     document.getElementById('btn-new-meld').addEventListener('click', on_new_meld);
-    document.getElementById('btn-new-game').addEventListener('click', on_new_game);
+    document.getElementById('btn-new-game').addEventListener('click', open_new_game_modal);
+    document.getElementById('btn-start-new-game').addEventListener('click', on_start_new_game);
+    document.getElementById('btn-cancel-new-game').addEventListener('click', close_new_game_modal);
+    // close the pop-up by clicking the backdrop or pressing Escape
+    document.getElementById('new-game-modal').addEventListener('click', function(event) {
+        if (event.target === this) {
+            close_new_game_modal();
+        }
+    });
+    document.addEventListener('keydown', function(event) {
+        if (event.key === 'Escape') {
+            close_new_game_modal();
+        }
+    });
     document.getElementById('btn-hint').addEventListener('click', on_hint);
     document.getElementById('btn-auto').addEventListener('click', on_auto);
     document.addEventListener('pointermove', on_pointer_move);
@@ -1619,6 +1759,7 @@ if (typeof module !== 'undefined' && module.exports) {
         has_pending_changes: has_pending_changes,
         find_hint: find_hint,
         apply_plan_step: apply_plan_step,
+        settings: settings,
         getState: function() { return state; }
     };
 }

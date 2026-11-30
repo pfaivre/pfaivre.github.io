@@ -55,6 +55,19 @@ test('new_game: 14-tile rack, 92-tile pool, empty table', () => {
     assert.equal(s.initial_done, false);
 });
 
+test('settings: build_pool omits the jokers when include_jokers is off', () => {
+    R.settings.include_jokers = false;
+    const pool = R.build_pool();
+    assert.equal(pool.length, 104);
+    assert.equal(pool.filter(t => t.color === 'joker').length, 0);
+    R.new_game();
+    const s = R.getState();
+    assert.equal(s.pool.length + s.rack.length, 104, 'a no-joker game deals from 104 tiles');
+    assert.equal(s.rack.filter(t => t.color === 'joker').length, 0);
+    R.settings.include_jokers = true;
+    assert.equal(R.build_pool().length, 106, 'jokers are back by default');
+});
+
 /* ---------- meld validation ---------- */
 
 test('is_valid_run: consecutive same-color tiles', () => {
@@ -91,6 +104,22 @@ test('normalize_meld sorts runs, including out-of-order placement', () => {
     const meld = [T('a', 1, 7), T('b', 1, 5), T('c', 1, 6)];
     R.normalize_meld(meld);
     assert.deepEqual(meld.map(t => t.number), [5, 6, 7]);
+});
+
+test('regression: normalize_meld keeps every joker when the run is blocked at 13', () => {
+    // [13 red, J, J] is a valid meld, but as a run it can only extend below:
+    // the old code placed one joker at the start and broke out of the loop,
+    // silently dropping the other joker and leaving a 2-tile invalid group
+    const meld = [T('a', 1, 13), J('j1'), J('j2')];
+    R.normalize_meld(meld);
+    assert.equal(meld.length, 3, 'no tile may be dropped');
+    assert.equal(R.is_valid_meld(meld), true);
+    assert.deepEqual(meld.map(t => (t.color === 'joker' ? 'J' : t.number)), ['J', 'J', 13]);
+
+    const meld2 = [T('b', 1, 12), T('c', 1, 13), J('j3'), J('j4')];
+    R.normalize_meld(meld2);
+    assert.equal(meld2.length, 4, 'no tile may be dropped');
+    assert.equal(R.is_valid_meld(meld2), true);
 });
 
 test('validate_table flags invalid melds', () => {
@@ -440,6 +469,71 @@ test('hint plan applies cleanly: reorg with pull-in repair', () => {
         ]
     });
     assertPlanWorks();
+});
+
+test('regression: reorg repairs pulling twice from the same meld must not leave a 2-tile group', () => {
+    // Late-game position (13 melds on the table) where the old engine
+    // produced a reorg plan whose two repairs both pulled a tile out of the
+    // full set of 8s, leaving [8 red, 8 blue] — an invalid 2-tile group:
+    // new set {8 blue rack, 8 orange from the orange run, 8 black from
+    // 6-J-8}, repairing the orange run with the 8 orange of the set and the
+    // 6-J-8 with the 8 black of the set.
+    setup({
+        rack: [T('r3b', 2, 3), T('r3r', 1, 3), T('r1o', 3, 1), T('r4r', 1, 4), T('r8b', 2, 8)],
+        table: [
+            [T('a', 2, 10), T('b', 0, 10), T('c', 3, 10)],
+            [T('d', 3, 1), T('e', 2, 1), T('f', 0, 1), T('g', 1, 1)],
+            [T('h', 3, 11), T('i', 3, 12), T('j', 3, 13)],
+            [T('k', 1, 10), T('l', 1, 11), T('m', 1, 12)],
+            [T('n', 3, 2), T('o', 2, 2), T('p', 0, 2)],
+            [T('q', 0, 7), T('r', 1, 7), T('s', 2, 7)],
+            [T('t', 3, 6), T('u', 3, 7), T('v', 3, 8)],
+            [T('w', 2, 9), T('x', 1, 9), T('y', 0, 9)],
+            [T('z8n', 0, 8), T('z8r', 1, 8), T('z8o', 3, 8), T('z8b', 2, 8)],
+            [T('aa', 0, 4), T('ab', 0, 5), T('ac', 0, 6)],
+            [T('ad', 1, 2), T('ae', 1, 3), T('af', 1, 4)],
+            [T('ag', 0, 10), T('ah', 0, 11), T('ai', 0, 12)],
+            [T('aj', 0, 6), J('ajk'), T('al', 0, 8)]
+        ]
+    });
+    const h = R.find_hint();
+    if (h && h.plan) {
+        h.plan.forEach(step => R.apply_plan_step(step));
+        const s = R.getState();
+        assert.equal(R.validate_table(s.table).ok, true,
+            'hint plan must leave a valid table, got ' + JSON.stringify(s.table.map(m => m.map(t => t.id))));
+        assert.equal(s.table.filter(m => m.length < 3).length, 0, 'no 2-tile group may remain');
+    }
+});
+
+test('regression: autoplay-style meld creation with two jokers blocked at 13', () => {
+    // Rack holds 13 red + both jokers: the best hint creates the meld
+    // {13 red, J, J}. Applying it tile by tile like on_auto (create the first
+    // tile, then move the rest in, normalizing each time) must keep the
+    // table valid and lose no tile.
+    setup({
+        rack: [T('a', 1, 13), J('j1'), J('j2'), T('b', 0, 5)],
+        table: [[T('x', 0, 7), T('y', 1, 7), T('z', 2, 7)]]
+    });
+    const h = R.find_hint();
+    assert.ok(h && h.plan, 'expected a hint');
+    assert.equal(h.tiles.length, 3, 'best mode should play the whole 13-J-J meld');
+    const s = R.getState();
+    for (const step of h.plan) {
+        if (step.op === 'create') {
+            R.apply_plan_step({ op: 'create', tiles: [step.tiles[0]] });
+            const meld = s.table[s.table.length - 1];
+            for (let t = 1; t < step.tiles.length; t++) {
+                R.apply_plan_step({ op: 'move', tiles: [step.tiles[t]], meld: meld });
+            }
+        } else {
+            R.apply_plan_step(step);
+        }
+    }
+    assert.equal(R.validate_table(s.table).ok, true,
+        'table must stay valid, got ' + JSON.stringify(s.table.map(m => m.map(t => t.id))));
+    const tilesInPlay = s.rack.length + s.table.reduce((n, m) => n + m.length, 0);
+    assert.equal(tilesInPlay, 7, 'no tile may be lost');
 });
 
 test('find_hint mode toggle: best plays the most tiles, any the first found', () => {
