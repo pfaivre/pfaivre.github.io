@@ -1,5 +1,5 @@
 /* rummikub-engine.js — game state, tile moves and turn rules (validate /
-   draw / undo), plus the AI opponents. Pure engine: no DOM. Depends on
+   draw / undo). Pure engine: no DOM, no move search. Depends on
    rummikub-rules.js. */
 
 /* ---------- Game state ---------- */
@@ -206,24 +206,6 @@ function split_meld(meld, parts) {
     state.table.splice.apply(state.table, [idx, 1].concat(new_melds));
 }
 
-// Executes one step of a hint plan (see find_hint):
-//  - { op: 'create', tiles }            create a new meld
-//  - { op: 'move', tiles, meld }        move tiles into an existing meld
-//  - { op: 'split', meld, parts, extra } split a meld in two, optionally
-//    detaching `extra` (a rack tile) first so it joins one of the parts
-function apply_plan_step(step) {
-    if (step.op === 'create') {
-        create_meld(step.tiles);
-    } else if (step.op === 'move') {
-        move_tiles_to_meld(step.tiles, step.meld, null);
-    } else if (step.op === 'split') {
-        if (step.extra) {
-            detach(step.extra);
-        }
-        split_meld(step.meld, step.parts);
-    }
-}
-
 // Tiles moved from the rack to the table since the turn started
 function tiles_played_this_turn() {
     var start_ids = {};
@@ -382,7 +364,7 @@ function undo_turn() {
     selected = [];
 }
 
-/* ---------- AI opponents (vs-IA mode) ---------- */
+/* ---------- Game end (empty pool) ---------- */
 
 // Ends the game when the pool runs out: the player with the fewest tiles
 // left wins (standard Rummikub ending); a tie is a draw (winner = null).
@@ -404,87 +386,6 @@ function end_by_empty_pool() {
     }
     state.winner = tie ? null : best_name;
     state.won = state.winner === 'Vous';
-}
-
-// Runs fn() with the engine temporarily looking at an AI opponent's rack:
-// state.rack / state.initial_done / state.turn_start are swapped in and
-// restored afterwards, so the whole move-search machinery (find_hint,
-// validate_turn, draw_tile) is reused unchanged for the AI.
-function run_as(opp, fn) {
-    var saved_rack = state.rack;
-    var saved_initial = state.initial_done;
-    var saved_turn_start = state.turn_start;
-    var saved_selected = selected;
-    state.rack = opp.rack;
-    state.initial_done = opp.initial_done;
-    state.turn_start = {
-        rack: opp.rack.slice(),
-        table: state.table.map(function(m) { return m.slice(); })
-    };
-    selected = [];
-    var result = fn();
-    opp.rack = state.rack;
-    opp.initial_done = state.initial_done;
-    state.rack = saved_rack;
-    state.initial_done = saved_initial;
-    state.turn_start = saved_turn_start;
-    selected = saved_selected;
-    return result;
-}
-
-// Plays one full turn for an AI opponent: applies the moves it can find
-// (like the auto-play button), then validates the turn; if it cannot play,
-// it draws (which ends the game when the pool is empty).
-// difficulty: 'easy' plays a single move ('any'), 'normal' loops the 'best'
-// move until none is left. on_step(step), if given, is called just before
-// each plan step is applied. Returns { played, points, drew, won }.
-function ai_play_turn(opp, difficulty, on_step) {
-    var h0 = state.history.length;
-    var summary = run_as(opp, function() {
-        var played = [];
-        var points = 0;
-        var h;
-        var moves = 0;
-        var mode = difficulty === 'easy' ? 'any' : 'best';
-        var max_moves = difficulty === 'easy' ? 1 : 50;
-        while (moves < max_moves && (h = find_hint(mode)) && h.plan && h.tiles.length > 0) {
-            moves++;
-            for (var s = 0; s < h.plan.length; s++) {
-                if (on_step) {
-                    on_step(h.plan[s]);
-                }
-                apply_plan_step(h.plan[s]);
-            }
-            played = played.concat(h.tiles);
-            points += h.points;
-        }
-        var v = validate_turn();
-        if (v.ok) {
-            return { played: played, points: points, drew: false, won: v.won };
-        }
-        if (state.pool.length === 0) {
-            // no move and nothing left to draw: revert the unvalidated
-            // moves; the game is ended by the caller (fewest tiles wins)
-            undo_turn();
-            return { played: [], points: 0, drew: true, won: false, pool_empty: true };
-        }
-        draw_tile();
-        return { played: [], points: 0, drew: true, won: false, pool_empty: false };
-    });
-    // tag the history entries produced during the AI's turn
-    for (var i = h0; i < state.history.length; i++) {
-        state.history[i].player = opp.name;
-    }
-    if (summary.won) {
-        // the AI emptied its rack
-        state.over = true;
-        state.won = false;
-        state.win_by = 'rack';
-        state.winner = opp.name;
-    } else if (summary.pool_empty) {
-        end_by_empty_pool();
-    }
-    return summary;
 }
 
 function same_tiles(a, b) {
