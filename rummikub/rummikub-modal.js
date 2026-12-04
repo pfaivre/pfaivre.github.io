@@ -39,6 +39,10 @@ function on_start_new_game() {
     auto_playing = false; // abandon any AI turn still running
     defer_normalize = false; // a new game never inherits the autoplay flag
     ai_view = null;
+    // drop the previous game's DOM references and per-game render state
+    tile_elements = {};
+    tile_by_id = {};
+    last_history_length = 0;
     set_status(settings.mode === 'ai' ? 'À vous de jouer.' : null, '');
     new_game();
     render();
