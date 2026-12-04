@@ -131,7 +131,10 @@ function normalize_meld(meld) {
             ordered.unshift(jokers.pop());
             low--;
         } else {
-            break; // no room left within 1..13 (cannot happen for a valid run)
+            // no room left within 1..13: the meld is longer than a full run
+            // and cannot be valid, but the leftover jokers must stay in it
+            // instead of vanishing from the game
+            ordered.push(jokers.pop());
         }
     }
     meld.length = 0;
