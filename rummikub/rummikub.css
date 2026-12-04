@@ -433,6 +433,18 @@ body,
     border-style: double;
 }
 
+/* face-down mini tile: opponents' draws in the history stay hidden */
+.mini-tile.back {
+    border: 1.5px solid rgba(var(--ink-color), 0.4);
+    background: repeating-linear-gradient(
+        -45deg,
+        rgba(var(--ink-color), 0.35) 0,
+        rgba(var(--ink-color), 0.35) 2px,
+        rgba(var(--ink-color), 0.12) 2px,
+        rgba(var(--ink-color), 0.12) 4px
+    );
+}
+
 .history-points {
     opacity: 0.65;
     font-size: 11px;
