@@ -371,6 +371,9 @@ function render() {
     document.getElementById('btn-draw').textContent = state.pool.length === 0 ? 'Fin de partie' : 'Piocher';
     document.getElementById('btn-hint').disabled = state.over || auto_playing || !settings.allow_hint;
     document.getElementById('btn-auto').disabled = state.over || auto_playing || !settings.allow_auto;
+    // starting a new game mid-animation would race the running async loops
+    // (on_auto / maybe_run_ai_turns), so lock it while they animate
+    document.getElementById('btn-new-game').disabled = auto_playing;
     // a helper disallowed in the settings is hidden entirely, so the toggle's
     // effect is unmistakable (when allowed, the button is only disabled by
     // game state, e.g. mid-autoplay)
@@ -523,6 +526,9 @@ async function maybe_run_ai_turns() {
         set_status(opp.name + ' réfléchit…', 'hint');
         render();
         await sleep(700);
+        if (state.over || state.game_id !== gid) {
+            break; // a new game was started meanwhile: abandon this loop
+        }
         var summary = ai_play_turn(opp, settings.ai_difficulty);
         opp.thinking = false;
         if (!state.over) {
@@ -598,12 +604,18 @@ async function on_auto() {
     hint = null;
     auto_playing = true;
     defer_normalize = true;
+    var gid = state.game_id;
+    // once a new game starts, this loop must stop touching the shared state
+    function stale() {
+        return !state || state.game_id !== gid || state.over;
+    }
     render();
     set_status('Meilleurs coups en cours…', 'hint');
     var played_any = false;
     var h;
     // each iteration plays at least one rack tile, so this terminates
-    while ((h = find_hint()) && h.plan && h.tiles.length > 0) {
+    auto_loop:
+    while (!stale() && (h = find_hint()) && h.plan && h.tiles.length > 0) {
         played_any = true;
         for (var s = 0; s < h.plan.length; s++) {
             var step = h.plan[s];
@@ -614,12 +626,14 @@ async function on_auto() {
                 apply_plan_step({ op: 'create', tiles: [step.tiles[0]] });
                 render();
                 await sleep(d);
+                if (stale()) { break auto_loop; }
                 var meld = state.table[state.table.length - 1];
                 for (t = 1; t < step.tiles.length; t++) {
                     d = auto_delay_for(step.tiles[t]);
                     apply_plan_step({ op: 'move', tiles: [step.tiles[t]], meld: meld });
                     render();
                     await sleep(d);
+                    if (stale()) { break auto_loop; }
                 }
             } else if (step.op === 'move') {
                 for (t = 0; t < step.tiles.length; t++) {
@@ -627,14 +641,20 @@ async function on_auto() {
                     apply_plan_step({ op: 'move', tiles: [step.tiles[t]], meld: step.meld });
                     render();
                     await sleep(d);
+                    if (stale()) { break auto_loop; }
                 }
             } else { // split: structural, no single tile to animate
                 apply_plan_step(step);
                 render();
                 await sleep(450);
+                if (stale()) { break auto_loop; }
             }
         }
         await sleep(250); // pause between groups
+        if (stale()) { break auto_loop; }
+    }
+    if (stale()) {
+        return; // a new game owns the UI now; leave its state untouched
     }
     // re-sort every meld once at the end, so during the animation each tile
     // simply lands where it is dropped
@@ -739,6 +759,7 @@ function on_start_new_game() {
     close_new_game_modal();
     hint = null;
     auto_playing = false; // abandon any AI turn still running
+    defer_normalize = false; // a new game never inherits the autoplay flag
     ai_view = null;
     set_status(settings.mode === 'ai' ? 'À vous de jouer.' : null, '');
     new_game();
