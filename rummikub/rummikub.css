@@ -52,7 +52,12 @@
 #history-scroll {
     position: relative;
     flex: 1 1 auto;
-    min-height: 0;
+    /* When the cards stack (portrait / mid-width screens, above the 480px
+       mobile breakpoint), nothing else gives this box a height because
+       #history is absolutely positioned inside it — keep a usable minimum
+       so the history never collapses to just its title. Side by side, the
+       game card drives the row height and this minimum never applies. */
+    min-height: 240px;
 }
 
 .info-label {
@@ -92,8 +97,10 @@
 
 .opponent {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
+    row-gap: 4px;
     padding: 6px 10px;
     border: 1px solid rgba(var(--ink-color), 0.25);
     border-radius: 8px;
@@ -123,11 +130,17 @@
 
 .opp-name {
     font-weight: 700;
+    white-space: nowrap;
+    flex-shrink: 0;
 }
 
+/* Tile backs never squeeze the text: when the row overflows, the whole
+   backs block drops to a second row and wraps there among itself */
 .opp-backs {
     display: inline-flex;
+    flex-wrap: wrap;
     gap: 2px;
+    flex-shrink: 0;
 }
 
 .opp-back {
@@ -147,6 +160,8 @@
 .opp-meta {
     font-size: 11px;
     opacity: 0.7;
+    white-space: nowrap;
+    flex-shrink: 0;
 }
 
 /* While the AI plays, the human's rack stays visible but dimmed */
@@ -792,37 +807,101 @@ body,
         font-size: 16px;
     }
 
-    /* narrow screens: stack — the main action group on its own centered
-       row, the left and right side buttons on the rows below */
+    /* The game card becomes a flex column so the rack sits directly under
+       the table — the two areas the player compares when choosing a move.
+       The controls leave the flow and become the fixed bottom panel below */
+    #game-section {
+        display: flex;
+        flex-direction: column;
+    }
+
+    #table-section {
+        order: 1;
+    }
+
+    #status {
+        order: 2;
+    }
+
+    #rack-section {
+        order: 3;
+    }
+
+    /* Bottom panel: the control buttons stay visible at all times, on top
+       of the scrolling content (z-index below the drag ghost at 100 and the
+       new-game modal at 200). Two rows: validate/draw full width, the four
+       secondary buttons split left/right underneath */
     #controls {
-        grid-template-columns: 1fr;
-        justify-items: center;
-        row-gap: 10px;
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 90;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+        margin: 0;
+        padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+        background-color: rgb(var(--section-background-color));
+        border-top: 1px solid rgba(var(--ink-color), 0.15);
+        box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.18);
     }
 
     .btn-group {
-        grid-column: 1;
+        grid-column: 1 / -1;
         grid-row: 1;
+        justify-self: stretch;
     }
 
     .btn-group .control-button {
-        flex: none;
-    }
-
-    .controls-side {
-        grid-column: 1;
-        justify-content: center;
+        flex: 1;
     }
 
     .controls-left {
+        grid-column: 1;
         grid-row: 2;
     }
 
     .controls-right {
-        grid-row: 3;
+        grid-column: 2;
+        grid-row: 2;
+    }
+
+    .controls-side {
+        justify-content: stretch;
     }
 
     .controls-side .control-button {
-        flex: 1 1 40%;
+        flex: 1 1 0;
+        min-width: 0;
+    }
+
+    /* keep the end of the page (rack, history) clear of the fixed panel */
+    #main-content {
+        padding-bottom: 140px;
+    }
+
+    /* The new-game button keeps its content width on the left and the
+       title is pushed to the right, instead of the button being squished
+       into the shrinking 1fr column of a centered title */
+    .section-head {
+        grid-template-columns: auto 1fr;
+    }
+
+    .section-head::after {
+        display: none;
+    }
+
+    .section-head .control-button {
+        grid-column: 1;
+        justify-self: start;
+        white-space: nowrap;
+    }
+
+    .section-head .title {
+        grid-column: 2;
+        justify-self: center;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
     }
 }
