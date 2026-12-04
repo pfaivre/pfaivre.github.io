@@ -33,14 +33,14 @@ function on_tile_click(tile) {
 }
 
 function on_rack_background_click() {
-    if (selected.length > 0 && !state.over) {
+    if (selected.length > 0 && !state.over && !auto_playing) {
         move_tiles_to_rack(selected.slice());
         render();
     }
 }
 
 function on_meld_background_click(meld_index) {
-    if (selected.length > 0 && !state.over) {
+    if (selected.length > 0 && !state.over && !auto_playing) {
         move_tiles_to_meld(selected.slice(), state.table[meld_index], null);
         render();
     }
@@ -262,6 +262,9 @@ function on_pointer_up(event) {
         apply_drop();
         cleanup_drag();
         suppress_next_click = true;
+        // swallow only the click that follows this drag; clear the flag on
+        // the next tick so a later real click is never eaten
+        setTimeout(function() { suppress_next_click = false; }, 0);
         render();
     }
     drag = null;
@@ -271,6 +274,7 @@ function on_pointer_cancel() {
     if (drag && drag.active) {
         cleanup_drag();
         suppress_next_click = true;
+        setTimeout(function() { suppress_next_click = false; }, 0);
     }
     drag = null;
 }
