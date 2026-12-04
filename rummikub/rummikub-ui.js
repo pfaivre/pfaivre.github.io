@@ -251,6 +251,13 @@ function render() {
             minis.className = 'history-tiles';
             entry.tiles.forEach(function(tile) {
                 var mini = document.createElement('span');
+                if (entry.type === 'draw' && entry.player) {
+                    // an opponent's draw stays hidden: tile back, not the face
+                    mini.className = 'mini-tile back';
+                    mini.title = 'Tuile piochée par ' + entry.player;
+                    minis.appendChild(mini);
+                    return;
+                }
                 mini.className = 'mini-tile' + (tile.color === 'joker' ? ' joker' : ' color-' + COLORS[tile.color]);
                 mini.style.color = tile.color === 'joker' ? '#7d3c98' : COLOR_HEX[tile.color];
                 mini.textContent = tile_label(tile);
