@@ -11,6 +11,20 @@ const R = require('./rummikub.js');
 const T = (id, color, number) => ({ id, color, number });
 const J = (id) => ({ id, color: 'joker', number: 0 });
 
+// Shared fixtures (fresh tile objects per call, so tests never share state)
+const blueRun567 = () => [T('x', 0, 5), T('y', 0, 6), T('z', 0, 7)];
+const setOf7 = () => [T('x', 0, 7), T('y', 1, 7), T('z', 2, 7)];
+// the six melds at the top of the "third screenshot" position, shared by
+// the two reorg tests below
+const screenshotTop = () => [
+    [T('a1r', 1, 1), T('a1b', 2, 1), T('a1k', 0, 1), T('a1o', 3, 1)],
+    [T('b1r', 1, 1), J('j1'), T('b1o', 3, 1)],
+    [T('c2r', 1, 2), T('c2o', 3, 2), T('c2b', 2, 2)],
+    [T('d3o', 3, 3), J('j3'), T('d3r', 1, 3)],
+    [T('e4k', 0, 4), T('e4o', 3, 4), T('e4b', 2, 4), T('e4r', 1, 4)],
+    [T('f5o', 3, 5), T('f5b', 2, 5), T('f5r', 1, 5)]
+];
+
 // Resets the engine state to a deterministic scenario.
 function setup({ rack = [], table = [], pool = [], initial_done = true } = {}) {
     R.new_game(); // make sure `state` exists
@@ -224,7 +238,7 @@ test('undo_turn restores rack and table; has_pending_changes tracks moves', () =
 /* ---------- hint ---------- */
 
 test('find_hint: extends a table run with a rack tile', () => {
-    setup({ rack: [T('a', 0, 4), T('b', 1, 7)], table: [[T('x', 0, 5), T('y', 0, 6), T('z', 0, 7)]] });
+    setup({ rack: [T('a', 0, 4), T('b', 1, 7)], table: [blueRun567()] });
     const h = R.find_hint();
     assert.equal(h.kind, 'extend');
     assert.equal(h.tiles[0].id, 'a');
@@ -292,7 +306,7 @@ test('find_hint: extends a set with the fourth color', () => {
 test('find_hint: a joker from the rack extends a meld', () => {
     setup({
         rack: [J('j'), T('a', 0, 1)],
-        table: [[T('x', 0, 5), T('y', 0, 6), T('z', 0, 7)]]
+        table: [blueRun567()]
     });
     const h = R.find_hint();
     assert.equal(h.kind, 'extend');
@@ -340,14 +354,14 @@ test('regression: find_hint finds a 5+ tile first meld when 3-4 tile subsets are
 test('find_hint: no table extension or reorg before the initial meld', () => {
     setup({
         rack: [T('a', 0, 4)], // could extend the run below, but first meld must come from the rack
-        table: [[T('x', 0, 5), T('y', 0, 6), T('z', 0, 7)]],
+        table: [blueRun567()],
         initial_done: false
     });
     assert.equal(R.find_hint(), null);
 });
 
 test('find_hint: null when the game is over', () => {
-    const s = setup({ rack: [T('a', 0, 4)], table: [[T('x', 0, 5), T('y', 0, 6), T('z', 0, 7)]] });
+    const s = setup({ rack: [T('a', 0, 4)], table: [blueRun567()] });
     s.over = true;
     assert.equal(R.find_hint(), null);
 });
@@ -418,12 +432,7 @@ test('find_hint: joker freed by pulling a tile from another set into it', () => 
     setup({
         rack: [T('b7', 2, 7), T('o2', 3, 2), T('o5', 3, 5)],
         table: [
-            [T('a1r', 1, 1), T('a1b', 2, 1), T('a1k', 0, 1), T('a1o', 3, 1)],
-            [T('b1r', 1, 1), J('j1'), T('b1o', 3, 1)],
-            [T('c2r', 1, 2), T('c2o', 3, 2), T('c2b', 2, 2)],
-            [T('d3o', 3, 3), J('j3'), T('d3r', 1, 3)],
-            [T('e4k', 0, 4), T('e4o', 3, 4), T('e4b', 2, 4), T('e4r', 1, 4)],
-            [T('f5o', 3, 5), T('f5b', 2, 5), T('f5r', 1, 5)],
+            ...screenshotTop(),
             [T('g6o', 3, 6), T('g6k', 0, 6), T('g6b', 2, 6)],
             [T('h6b', 2, 6), T('h6r', 1, 6), T('h6o', 3, 6)],
             [T('i7r', 1, 7), T('i7b', 2, 7), T('i7k', 0, 7), T('i7o', 3, 7)],
@@ -467,7 +476,7 @@ function assertPlanWorks() {
 }
 
 test('hint plan applies cleanly: extend', () => {
-    setup({ rack: [T('a', 0, 4), T('b', 1, 7)], table: [[T('x', 0, 5), T('y', 0, 6), T('z', 0, 7)]] });
+    setup({ rack: [T('a', 0, 4), T('b', 1, 7)], table: [blueRun567()] });
     const h = assertPlanWorks();
     assert.equal(h.kind, 'extend');
 });
@@ -502,15 +511,7 @@ test('hint plan applies cleanly: reorg with pull-in repair', () => {
     // 1s into it; the new meld uses the joker with the rack oranges.
     setup({
         rack: [T('b7', 2, 7), T('o2', 3, 2), T('o5', 3, 5)],
-        table: [
-            [T('a1r', 1, 1), T('a1b', 2, 1), T('a1k', 0, 1), T('a1o', 3, 1)],
-            [T('b1r', 1, 1), J('j1'), T('b1o', 3, 1)],
-            [T('c2r', 1, 2), T('c2o', 3, 2), T('c2b', 2, 2)],
-            [T('d3o', 3, 3), J('j3'), T('d3r', 1, 3)],
-            [T('e4k', 0, 4), T('e4o', 3, 4), T('e4b', 2, 4), T('e4r', 1, 4)],
-            [T('f5o', 3, 5), T('f5b', 2, 5), T('f5r', 1, 5)],
-            [T('w8o', 3, 8), T('w9o', 3, 9), T('w10o', 3, 10)]
-        ]
+        table: [...screenshotTop(), [T('w8o', 3, 8), T('w9o', 3, 9), T('w10o', 3, 10)]]
     });
     assertPlanWorks();
 });
@@ -557,7 +558,7 @@ test('regression: autoplay-style meld creation with two jokers blocked at 13', (
     // table valid and lose no tile.
     setup({
         rack: [T('a', 1, 13), J('j1'), J('j2'), T('b', 0, 5)],
-        table: [[T('x', 0, 7), T('y', 1, 7), T('z', 2, 7)]]
+        table: [setOf7()]
     });
     const h = R.find_hint();
     assert.ok(h && h.plan, 'expected a hint');
@@ -615,7 +616,7 @@ test('can_validate_now: pending invalid or under-30 placement is not validatable
 });
 
 test('can_validate_now: no pending changes means nothing to validate', () => {
-    setup({ rack: [T('a', 0, 4)], table: [[T('x', 0, 5), T('y', 0, 6), T('z', 0, 7)]], initial_done: true });
+    setup({ rack: [T('a', 0, 4)], table: [blueRun567()], initial_done: true });
     assert.equal(R.has_pending_changes(), false);
     // table is valid and initial done -> ok even with no pending changes
     assert.equal(R.can_validate_now().ok, true);
@@ -627,7 +628,7 @@ test('can_validate_now: no pending changes means nothing to validate', () => {
 test('cannot take validated table tiles back to the rack', () => {
     const s = setup({
         rack: [T('a', 0, 4)],
-        table: [[T('x', 0, 5), T('y', 0, 6), T('z', 0, 7)]],
+        table: [blueRun567()],
         initial_done: true
     });
     // move a table tile back to the rack: meld becomes invalid -> rejected anyway
@@ -637,7 +638,7 @@ test('cannot take validated table tiles back to the rack', () => {
     // remove a whole meld: table stays valid, but tiles left the table
     setup({
         rack: [T('a', 0, 4)],
-        table: [[T('x', 0, 5), T('y', 0, 6), T('z', 0, 7)], [T('p', 1, 9), T('q', 2, 9), T('r', 3, 9)]],
+        table: [blueRun567(), [T('p', 1, 9), T('q', 2, 9), T('r', 3, 9)]],
         initial_done: true
     });
     const st = R.getState();
@@ -654,7 +655,7 @@ test('rearranging table tiles between melds is allowed', () => {
     // move the 8 noir from the end of a run into a set of 8s: both stay valid
     setup({
         rack: [T('a', 0, 4)],
-        table: [[T('x', 0, 5), T('y', 0, 6), T('z', 0, 7), T('w', 0, 8)], [T('p', 1, 8), T('q', 2, 8), T('r', 3, 8)]],
+        table: [blueRun567().concat([T('w', 0, 8)]), [T('p', 1, 8), T('q', 2, 8), T('r', 3, 8)]],
         initial_done: true
     });
     const st = R.getState();
@@ -857,7 +858,7 @@ test('first turn: adding a rack tile (even a 30-pt joker) to an existing table g
 test('first turn: rearranging existing table melds is rejected', () => {
     setup({
         rack: [T('a', 0, 12), T('b', 1, 12), T('c', 2, 12)], // a valid 36-pt set in hand
-        table: [[T('x', 0, 5), T('y', 0, 6), T('z', 0, 7), T('w', 0, 8)], [T('p', 1, 8), T('q', 2, 8), T('r', 3, 8)]],
+        table: [blueRun567().concat([T('w', 0, 8)]), [T('p', 1, 8), T('q', 2, 8), T('r', 3, 8)]],
         initial_done: false
     });
     const s = R.getState();
@@ -876,7 +877,7 @@ test('first turn: rearranging existing table melds is rejected', () => {
 test('first turn: a new rack meld worth 30+ with the table untouched validates', () => {
     setup({
         rack: [T('a', 0, 10), T('b', 1, 10), T('c', 2, 10)],
-        table: [[T('x', 0, 5), T('y', 0, 6), T('z', 0, 7)]],
+        table: [blueRun567()],
         initial_done: false
     });
     const s = R.getState();
@@ -889,7 +890,7 @@ test('first turn: a new rack meld worth 30+ with the table untouched validates',
 test('after the initial meld, extending an existing table group is allowed', () => {
     setup({
         rack: [T('a', 0, 8)],
-        table: [[T('x', 0, 5), T('y', 0, 6), T('z', 0, 7)]],
+        table: [blueRun567()],
         initial_done: true
     });
     const s = R.getState();
