@@ -760,6 +760,29 @@ test('ai_play_turn: draws a tile when no move is possible', () => {
     });
 });
 
+test('regression: ai_play_turn draws in late game when no move is possible', () => {
+    // after the initial meld, validate_turn succeeds vacuously with no
+    // pending changes, so the AI used to pass without drawing
+    with_ai(1, () => {
+        R.new_game();
+        const s = R.getState();
+        const opp = s.opponents[0];
+        s.table = [];
+        s.initial_done = true;
+        opp.initial_done = true;
+        opp.rack = [T('a', 0, 1), T('b', 1, 2)]; // nothing playable, nothing to extend
+        const pool_before = s.pool.length;
+        const sum = R.ai_play_turn(opp, 'normal');
+        assert.equal(sum.drew, true);
+        assert.equal(sum.played.length, 0);
+        assert.equal(opp.rack.length, 3, 'the AI drew a tile');
+        assert.equal(s.pool.length, pool_before - 1);
+        const last = s.history[s.history.length - 1];
+        assert.equal(last.type, 'draw');
+        assert.equal(last.player, opp.name);
+    });
+});
+
 test('ai_play_turn: emptying the rack wins the game for the AI', () => {
     with_ai(2, () => {
         R.new_game();
