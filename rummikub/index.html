@@ -22,7 +22,7 @@
   <div id="main-content">
     <div class="section" id="game-section">
       <div class="section-head">
-        <button id="btn-new-game" class="control-button compact" type="button" title="Recommencer une partie">Nouvelle partie</button>
+        <button id="btn-new-game" class="control-button subtle" type="button" title="Recommencer une partie">Nouvelle partie</button>
         <h2 class="title">Rummikub — mode solo</h2>
       </div>
 
@@ -31,6 +31,8 @@
         (ou sur une tuile de la table pour insérer avant) pour y déplacer la sélection.
         Cliquez sur votre rack pour y remettre la sélection.
       </div>
+
+      <div id="opponents" class="hidden"></div>
 
       <div id="table-section">
         <div class="area-label">Table</div>
@@ -82,6 +84,27 @@
           <input type="radio" name="game-mode" value="training" checked>
           Solo — entraînement
         </label>
+        <label class="modal-option">
+          <input type="radio" name="game-mode" value="ai">
+          Contre l'IA
+        </label>
+      </div>
+
+      <div class="modal-section hidden" id="ai-options">
+        <div class="modal-label">Adversaires IA</div>
+        <label class="modal-option">
+          <select id="opt-opponents">
+            <option value="1">1 adversaire</option>
+            <option value="2" selected>2 adversaires</option>
+            <option value="3">3 adversaires</option>
+          </select>
+        </label>
+        <label class="modal-option">
+          <select id="opt-difficulty">
+            <option value="normal" selected>Normal — joue ses meilleurs coups</option>
+            <option value="easy">Facile — un seul coup par tour</option>
+          </select>
+        </label>
       </div>
 
       <div class="modal-section">
@@ -107,7 +130,10 @@
     </div>
   </div>
 
-  <script src="rummikub.js"></script>
+  <script src="rummikub-rules.js"></script>
+  <script src="rummikub-engine.js"></script>
+  <script src="rummikub-hint.js"></script>
+  <script src="rummikub-ui.js"></script>
 </body>
 
 </html>

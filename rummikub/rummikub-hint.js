@@ -1,0 +1,430 @@
+/* rummikub-hint.js — move search (find_hint) and plan verification. Depends
+   on rummikub-engine.js. The CommonJS export at the end makes the engine
+   testable under Node; in the browser `module` is undefined, no-op. */
+
+// Verifies a hint plan by applying it for real, then reverting in place
+// (same rack/table/meld objects, so plans built earlier still reference
+// valid melds afterwards). The repairs computed in donors_repair are checked
+// independently against one shared `eff`, but they interact when applied:
+// two repairs can pull different tiles from the same meld (leaving it with
+// two tiles), move the same tile twice, or move a tile into a meld that a
+// later split replaces. So every plan is accepted only if the simulated
+// result is a valid table holding exactly the same tiles, with no turn-start
+// table tile removed.
+function plan_is_safe(plan) {
+    var rack_backup = state.rack.slice();
+    var table_backup = state.table.map(function(m) { return m.slice(); });
+    var meld_arrays = state.table.slice();
+    var sel_backup = selected.slice();
+    for (var i = 0; i < plan.length; i++) {
+        apply_plan_step(plan[i]);
+    }
+    var before_ids = [];
+    rack_backup.forEach(function(t) { before_ids.push(t.id); });
+    table_backup.forEach(function(m) { m.forEach(function(t) { before_ids.push(t.id); }); });
+    var after_ids = [];
+    state.rack.forEach(function(t) { after_ids.push(t.id); });
+    state.table.forEach(function(m) { m.forEach(function(t) { after_ids.push(t.id); }); });
+    before_ids.sort(function(a, b) { return a < b ? -1 : a > b ? 1 : 0; });
+    after_ids.sort(function(a, b) { return a < b ? -1 : a > b ? 1 : 0; });
+    var same_tiles = before_ids.length === after_ids.length;
+    for (var s = 0; same_tiles && s < before_ids.length; s++) {
+        if (before_ids[s] !== after_ids[s]) {
+            same_tiles = false;
+        }
+    }
+    var ok = same_tiles && validate_table(state.table).ok && table_tiles_removed().length === 0;
+    state.rack.length = 0;
+    rack_backup.forEach(function(t) { state.rack.push(t); });
+    state.table.length = 0;
+    meld_arrays.forEach(function(m) { state.table.push(m); });
+    for (var k = 0; k < meld_arrays.length; k++) {
+        meld_arrays[k].length = 0;
+        table_backup[k].forEach(function(t) { meld_arrays[k].push(t); });
+    }
+    selected.length = 0;
+    sel_backup.forEach(function(t) { selected.push(t); });
+    return ok;
+}
+
+// Finds a playable move, for the hint button. Returns null, or
+// { tiles: [rack tiles to play], meld: target table meld or null, kind:
+//   'extend' | 'new' | 'reorg', points: number }.
+// mode: 'any' returns the first valid move found, 'best' (the hint_mode
+// default) the move playing the most rack tiles, tie-broken by points.
+// Strategy:
+//  1. extend an existing table meld with one rack tile
+//  2. a brand new meld made of rack tiles only
+//  3. reorganize: build a new meld from rack tiles plus table tile(s)
+//     taken from meld(s) that stay valid without them
+// Before the initial meld is done, only rack-only melds worth at least
+// INITIAL_MIN_POINTS are legal, so steps 1 and 3 are skipped.
+function find_hint(mode) {
+    mode = mode || hint_mode;
+    if (!state || state.over) {
+        return null;
+    }
+    var rack = state.rack;
+    var i, j;
+    var candidates = []; // used in 'best' mode
+    // Points already played (pending) this turn; before the initial meld is
+    // done, the 30-point rule can be reached partly with those pending tiles.
+    var pending_points = 0;
+    if (!state.initial_done) {
+        tiles_played_this_turn().forEach(function(t) { pending_points += tile_points(t); });
+    }
+    // Before the initial meld is down, only brand-new melds made of rack
+    // tiles are legal (existing table groups may not be touched), so table
+    // extension / reorg are only suggested once initial_done is true — even
+    // if pending rack tiles already reach 30 points in this same turn.
+    var initial_ok = state.initial_done;
+
+    // Best candidate by (most rack tiles, most points) whose plan is safe:
+    // plans are verified by simulation, in preference order, so that
+    // typically only the top candidate has to be simulated.
+    function pick_best() {
+        var sorted = candidates.slice().sort(function(a, b) {
+            return (b.tiles.length - a.tiles.length) || (b.points - a.points);
+        });
+        for (var c = 0; c < sorted.length; c++) {
+            if (plan_is_safe(sorted[c].plan)) {
+                return sorted[c];
+            }
+        }
+        return null;
+    }
+
+    if (initial_ok) {
+        for (i = 0; i < state.table.length; i++) {
+            for (j = 0; j < rack.length; j++) {
+                if (is_valid_meld(state.table[i].concat([rack[j]]))) {
+                    var c1 = { tiles: [rack[j]], meld: state.table[i], kind: 'extend', points: tile_points(rack[j]),
+                        plan: [{ op: 'move', tiles: [rack[j]], meld: state.table[i] }] };
+                    if (mode === 'any') {
+                        if (plan_is_safe(c1.plan)) {
+                            return c1;
+                        }
+                    } else {
+                        candidates.push(c1);
+                    }
+                }
+            }
+        }
+    }
+
+    // entries: [{ tile, from_rack, meld, pos }]; meld/pos identify the donor
+    // meld for table tiles (-1 for rack tiles)
+    function build_pools(entries) {
+        var pools = [];
+        var jokers = [];
+        var by_number = {};
+        var by_color = {};
+        entries.forEach(function(e) {
+            if (e.tile.color === 'joker') {
+                jokers.push(e);
+                return;
+            }
+            (by_number[e.tile.number] = by_number[e.tile.number] || []).push(e);
+            (by_color[e.tile.color] = by_color[e.tile.color] || []).push(e);
+        });
+        var v, c;
+        for (v = 1; v <= 13; v++) {
+            if (by_number[v]) {
+                pools.push(by_number[v].concat(jokers));
+            }
+        }
+        for (c = 0; c < COLORS.length; c++) {
+            if (by_color[c]) {
+                pools.push(by_color[c].concat(jokers));
+            }
+        }
+        return pools;
+    }
+
+    function rack_entries() {
+        return rack.map(function(t) { return { tile: t, from_rack: true, meld: -1, pos: -1 }; });
+    }
+
+    // Calls cb(subset) for every subset of `entries` of size MIN_MELD..4,
+    // smallest sizes first.
+    function each_subset(entries, cb) {
+        var m = entries.length;
+        var cur = [];
+        function rec(start, depth, target) {
+            if (depth === target) {
+                cb(cur.slice());
+                return;
+            }
+            for (var x = start; x <= m - (target - depth); x++) {
+                cur.push(entries[x]);
+                rec(x + 1, depth + 1, target);
+                cur.pop();
+            }
+        }
+        rec(0, 0, MIN_MELD);
+        rec(0, 0, MIN_MELD + 1);
+    }
+
+    function subset_points(subset) {
+        var pts = 0;
+        for (var s = 0; s < subset.length; s++) {
+            pts += tile_points(subset[s].tile);
+        }
+        return pts;
+    }
+
+    function subset_tiles(subset) {
+        return subset.map(function(e) { return e.tile; });
+    }
+
+    // 2. a brand new meld made of rack tiles only
+    var found = null;
+    build_pools(rack_entries()).forEach(function(pool) {
+        if (found) {
+            return;
+        }
+        each_subset(pool, function(subset) {
+            if (found) {
+                return;
+            }
+            if (!is_valid_meld(subset_tiles(subset))) {
+                return;
+            }
+            var points = subset_points(subset);
+            if (!state.initial_done && pending_points + points < INITIAL_MIN_POINTS) {
+                return;
+            }
+            var c = { tiles: subset_tiles(subset), meld: null, kind: 'new', points: points,
+                plan: [{ op: 'create', tiles: subset_tiles(subset) }] };
+            if (mode === 'any') {
+                if (plan_is_safe(c.plan)) {
+                    found = c;
+                }
+            } else {
+                candidates.push(c);
+            }
+        });
+    });
+    if (found) {
+        return found;
+    }
+
+    if (!initial_ok) {
+        return mode === 'any' ? null : pick_best();
+    }
+
+    // the rest of a meld after removing donor tiles at `positions` must stay
+    // a valid meld (or be empty, i.e. the meld disappears)
+    // Returns a partition of `tiles` into two valid melds (a severed run
+    // split in two), or null.
+    function split_parts(tiles) {
+        var n = tiles.length;
+        for (var mask = 1; mask < (1 << n) - 1; mask++) {
+            var p1 = [];
+            var p2 = [];
+            for (var b = 0; b < n; b++) {
+                if (mask & (1 << b)) {
+                    p1.push(tiles[b]);
+                } else {
+                    p2.push(tiles[b]);
+                }
+            }
+            if (is_valid_meld(p1) && is_valid_meld(p2)) {
+                return [p1, p2];
+            }
+        }
+        return null;
+    }
+
+    // A donor meld must stay valid without its taken tiles. If the rest is
+    // invalid, three repairs are attempted:
+    //  - move a single remaining tile of the rest into another existing meld
+    //    (e.g. take the 5 out of the run 4-5-6-7-8 and move the 4 into a set
+    //    of 4s, leaving the valid run 6-7-8);
+    //  - pull a single tile from another meld into the rest (e.g. to free a
+    //    joker from a set {1 red, J, 1 orange}, move a 1 of another color
+    //    from a full set of 1s into it);
+    //  - split the rest into two valid melds, optionally after adding one
+    //    rack tile to it (e.g. sever the blue run 4-5-J-7-8-9-10 at the
+    //    joker and split 3-4-5 / 7-8-9-10 using a rack 3 blue).
+    // Returns { actions: [...plan steps...], rack: [rack tiles used] } or
+    // null if the rest cannot be repaired. `eff` is the effective table:
+    // eff[k] is meld k without its donor tiles (they leave with the new
+    // meld), so repair checks account for donors already being gone.
+    function rest_repair(meld_index, rest, eff, subset_rack_ids) {
+        if (rest.length === 0 || is_valid_meld(rest)) {
+            return { actions: [], rack: [] };
+        }
+        var x, k, p, r;
+        for (x = 0; x < rest.length; x++) {
+            var rest2 = rest.slice(0, x).concat(rest.slice(x + 1));
+            if (rest2.length > 0 && !is_valid_meld(rest2)) {
+                continue;
+            }
+            for (k = 0; k < eff.length; k++) {
+                if (k === meld_index) {
+                    continue;
+                }
+                if (is_valid_meld(eff[k].concat([rest[x]]))) {
+                    return { actions: [{ op: 'move', tiles: [rest[x]], meld: state.table[k] }], rack: [] };
+                }
+            }
+        }
+        // pull-in repair: bring one tile from another meld into the rest
+        for (k = 0; k < eff.length; k++) {
+            if (k === meld_index) {
+                continue;
+            }
+            for (p = 0; p < eff[k].length; p++) {
+                var donor2 = eff[k].slice(0, p).concat(eff[k].slice(p + 1));
+                if (donor2.length > 0 && !is_valid_meld(donor2)) {
+                    continue;
+                }
+                if (is_valid_meld(rest.concat([eff[k][p]]))) {
+                    return { actions: [{ op: 'move', tiles: [eff[k][p]], meld: state.table[meld_index] }], rack: [] };
+                }
+            }
+        }
+        var parts = split_parts(rest);
+        if (parts) {
+            return { actions: [{ op: 'split', meld: state.table[meld_index], parts: parts }], rack: [] };
+        }
+        for (r = 0; r < rack.length; r++) {
+            if (subset_rack_ids[rack[r].id]) {
+                continue; // already part of the new meld
+            }
+            parts = split_parts(rest.concat([rack[r]]));
+            if (parts) {
+                return { actions: [{ op: 'split', meld: state.table[meld_index], parts: parts, extra: rack[r] }], rack: [rack[r]] };
+            }
+        }
+        return null;
+    }
+
+    // Every donor meld involved in `subset` must stay valid without its
+    // tiles, possibly after a repair. Returns the plan steps for the repairs
+    // plus the rack tiles used by them, or null if not possible.
+    function donors_repair(subset) {
+        var by_meld = {};
+        var rack_ids = {};
+        subset.forEach(function(e) {
+            if (e.from_rack) {
+                rack_ids[e.tile.id] = true;
+                return;
+            }
+            (by_meld[e.meld] = by_meld[e.meld] || []).push(e.pos);
+        });
+        // effective melds: donor tiles removed
+        var eff = state.table.map(function(meld, k) {
+            var positions = by_meld[k] || [];
+            return meld.filter(function(t, p) { return positions.indexOf(p) === -1; });
+        });
+        var actions = [];
+        var rack_used = [];
+        for (var mi in by_meld) {
+            var rep = rest_repair(Number(mi), eff[Number(mi)], eff, rack_ids);
+            if (rep === null) {
+                return null;
+            }
+            actions = actions.concat(rep.actions);
+            rack_used = rack_used.concat(rep.rack);
+        }
+        // apply splits after moves into melds
+        actions.sort(function(a, b) { return (a.op === 'split' ? 1 : 0) - (b.op === 'split' ? 1 : 0); });
+        return { actions: actions, rack: rack_used };
+    }
+
+    // 3. reorganize: a NEW meld built from rack tiles plus table tile(s) taken from
+    //     meld(s) that stay valid without them — e.g. 11-12 from the rack
+    //     plus a 13 taken from a set of 13s, 2+J taken from a run to form a
+    //     set with a rack 2, or a rack 6 plus a 6 and a joker taken from two
+    //     different melds
+    var entries = rack_entries();
+    state.table.forEach(function(meld, mi) {
+        meld.forEach(function(t, ti) {
+            entries.push({ tile: t, from_rack: false, meld: mi, pos: ti });
+        });
+    });
+    var pools = build_pools(entries);
+    for (var pi = 0; pi < pools.length; pi++) {
+        var found3 = null;
+        each_subset(pools[pi], function(subset) {
+            if (found3) {
+                return;
+            }
+            var rack_tiles = subset.filter(function(e) { return e.from_rack; });
+            if (rack_tiles.length === 0) {
+                return; // must play at least one rack tile
+            }
+            var donors = subset.filter(function(e) { return !e.from_rack; });
+            if (donors.length === 0) {
+                return; // rack-only meld: already covered by step 2
+            }
+            if (!is_valid_meld(subset_tiles(subset))) {
+                return;
+            }
+            var repair = donors_repair(subset);
+            if (repair === null) {
+                return;
+            }
+            var donor = donors[0];
+            var played = rack_tiles.map(function(e) { return e.tile; }).concat(repair.rack);
+            var c = {
+                tiles: played,
+                meld: state.table[donor.meld],
+                kind: 'reorg',
+                points: subset_points(rack_tiles) + subset_points(repair.rack.map(function(t) { return { tile: t }; })),
+                plan: [{ op: 'create', tiles: subset_tiles(subset) }].concat(repair.actions)
+            };
+            if (mode === 'any') {
+                if (plan_is_safe(c.plan)) {
+                    found3 = c;
+                }
+            } else {
+                candidates.push(c);
+            }
+        });
+        if (found3) {
+            return found3;
+        }
+    }
+    return mode === 'any' ? null : pick_best();
+}
+
+
+// (`node --test rummikub/`); in the browser `module` is undefined and this
+// block is a no-op.
+if (typeof module !== 'undefined' && module.exports) {
+    module.exports = {
+        COLORS: COLORS,
+        MIN_MELD: MIN_MELD,
+        INITIAL_MIN_POINTS: INITIAL_MIN_POINTS,
+        RACK_SIZE: RACK_SIZE,
+        JOKER_POINTS: JOKER_POINTS,
+        build_pool: build_pool,
+        tile_points: tile_points,
+        is_valid_run: is_valid_run,
+        is_valid_set: is_valid_set,
+        is_valid_meld: is_valid_meld,
+        validate_table: validate_table,
+        snapshot: snapshot,
+        new_game: new_game,
+        normalize_meld: normalize_meld,
+        create_meld: create_meld,
+        move_tiles_to_rack: move_tiles_to_rack,
+        move_tiles_to_meld: move_tiles_to_meld,
+        can_validate_now: can_validate_now,
+        table_melds_untouched: table_melds_untouched,
+        validate_turn: validate_turn,
+        draw_tile: draw_tile,
+        undo_turn: undo_turn,
+        has_pending_changes: has_pending_changes,
+        find_hint: find_hint,
+        apply_plan_step: apply_plan_step,
+        end_by_empty_pool: end_by_empty_pool,
+        run_as: run_as,
+        ai_play_turn: ai_play_turn,
+        settings: settings,
+        getState: function() { return state; }
+    };
+}
