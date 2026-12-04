@@ -122,6 +122,28 @@ test('regression: normalize_meld keeps every joker when the run is blocked at 13
     assert.equal(R.is_valid_meld(meld2), true);
 });
 
+test('regression: normalize_meld never drops tiles from an over-long run', () => {
+    // a full 1..13 run plus a joker exceeds the 13-tile run limit, so the
+    // meld is invalid — but normalizing it must not make tiles vanish
+    const meld = [];
+    for (let n = 1; n <= 13; n++) meld.push(T('t' + n, 1, n));
+    meld.push(J('j1'));
+    R.normalize_meld(meld);
+    assert.equal(meld.length, 14, 'no tile may be dropped');
+    assert.deepEqual(meld.map(t => (t.color === 'joker' ? 'J' : t.number)),
+        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 'J']);
+    assert.equal(R.is_valid_meld(meld), false, 'over-long meld stays invalid, but intact');
+
+    // same when both ends are blocked before all jokers are placed
+    const meld2 = [];
+    for (let n = 1; n <= 12; n++) meld2.push(T('u' + n, 1, n));
+    meld2.push(J('j2'), J('j3'));
+    R.normalize_meld(meld2);
+    assert.equal(meld2.length, 14, 'no tile may be dropped');
+    assert.deepEqual(meld2.map(t => (t.color === 'joker' ? 'J' : t.number)),
+        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 'J', 'J']);
+});
+
 test('validate_table flags invalid melds', () => {
     const ok = R.validate_table([[T('a', 0, 7), T('b', 1, 7), T('c', 2, 7)]]);
     assert.equal(ok.ok, true);
