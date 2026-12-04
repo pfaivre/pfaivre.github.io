@@ -1,0 +1,276 @@
+/* rummikub-input.js — click input (tile selection, background clicks, the
+   action buttons) and drag & drop. Uses UI state declared in rummikub-ui.js
+   at call time. */
+
+// Click rules:
+//  - empty selection: select the tile
+//  - tile already selected: deselect it
+//  - tile in the rack: add it to the selection (multi-select)
+//  - tile on the table: move the current selection just before it
+function on_tile_click(tile) {
+    if (auto_playing) {
+        return;
+    }
+    hint = null;
+    if (suppress_next_click) {
+        // the click that follows a drag-and-drop must not act as a click
+        suppress_next_click = false;
+        return;
+    }
+    if (state.over) {
+        return;
+    }
+    if (is_selected(tile)) {
+        selected.splice(selected.indexOf(tile), 1);
+    } else if (selected.length === 0) {
+        selected.push(tile);
+    } else if (container_of(tile).zone === 'rack') {
+        selected.push(tile);
+    } else {
+        move_tiles_to_meld(selected.slice(), state.table[container_of(tile).meld], tile);
+    }
+    render();
+}
+
+function on_rack_background_click() {
+    if (selected.length > 0 && !state.over) {
+        move_tiles_to_rack(selected.slice());
+        render();
+    }
+}
+
+function on_meld_background_click(meld_index) {
+    if (selected.length > 0 && !state.over) {
+        move_tiles_to_meld(selected.slice(), state.table[meld_index], null);
+        render();
+    }
+}
+
+function on_draw() {
+    hint = null;
+    if (has_pending_changes()) {
+        // safety net: the button is disabled in this state, but never draw
+        // over unvalidated changes
+        set_status('Validez ou annulez le tour en cours avant de piocher.', 'error');
+        render();
+        return;
+    }
+    set_status(null);
+    // remember where the draw button is, so the drawn tile can fly from
+    // there to its place on the rack
+    var btn = document.getElementById('btn-draw');
+    var from_rect = animations_enabled() && btn ? btn.getBoundingClientRect() : null;
+    var history_length = state.history.length;
+    draw_tile();
+    render();
+    if (from_rect && state.history.length > history_length && !state.over && state.rack.length > 0) {
+        var drawn = state.rack[state.rack.length - 1];
+        var el = tile_elements[drawn.id];
+        if (el) {
+            var rect = el.getBoundingClientRect();
+            var dx = from_rect.left + from_rect.width / 2 - (rect.left + rect.width / 2);
+            var dy = from_rect.top + from_rect.height / 2 - (rect.top + rect.height / 2);
+            if (dx !== 0 || dy !== 0) {
+                el.animate(
+                    [{ transform: 'translate(' + dx + 'px, ' + dy + 'px)' }, { transform: 'translate(0px, 0px)' }],
+                    { duration: 350, easing: 'ease-in-out' }
+                );
+            }
+        }
+    }
+    if (!state.over) {
+        maybe_run_ai_turns();
+    }
+}
+
+function on_undo() {
+    hint = null;
+    set_status(null);
+    undo_turn();
+    render();
+}
+
+function on_new_meld() {
+    hint = null;
+    if (selected.length > 0 && !state.over) {
+        create_meld(selected.slice());
+        render();
+    }
+}
+
+/* ---------- Drag & drop ---------- */
+
+var drag = null;            // { tiles, startX, startY, active, ghost, target }
+var suppress_next_click = false;
+var DRAG_THRESHOLD_PX = 6;
+
+function on_tile_pointer_down(event, tile) {
+    if (state.over || auto_playing || event.button !== 0) {
+        return;
+    }
+    // drag the whole selection if the pressed tile is part of it
+    drag = {
+        tiles: is_selected(tile) ? selected.slice() : [tile],
+        startX: event.clientX,
+        startY: event.clientY,
+        active: false,
+        ghost: null,
+        target: null
+    };
+}
+
+function start_drag_ghost(event) {
+    var ghost = document.createElement('div');
+    ghost.id = 'drag-ghost';
+    drag.tiles.forEach(function(tile) {
+        var g = document.createElement('div');
+        g.className = 'tile ghost-tile' + (tile.color === 'joker' ? ' joker' : ' color-' + COLORS[tile.color]);
+        g.style.color = tile.color === 'joker' ? '#7d3c98' : COLOR_HEX[tile.color];
+        g.textContent = tile_label(tile);
+        ghost.appendChild(g);
+    });
+    document.body.appendChild(ghost);
+    drag.ghost = ghost;
+    move_drag_ghost(event);
+    drag.tiles.forEach(function(tile) {
+        if (tile_elements[tile.id]) {
+            tile_elements[tile.id].classList.add('dragging');
+        }
+    });
+}
+
+function move_drag_ghost(event) {
+    drag.ghost.style.left = (event.clientX + 10) + 'px';
+    drag.ghost.style.top = (event.clientY + 10) + 'px';
+}
+
+// Drop target under the pointer: { type: 'before-tile', tile } |
+// { type: 'meld-end', meld } | { type: 'rack' } | { type: 'new-meld' }
+function drop_target_at(x, y) {
+    var el = document.elementFromPoint(x, y);
+    while (el) {
+        if (el.tileId != null && tile_by_id[el.tileId]) {
+            var tile = tile_by_id[el.tileId];
+            var c = container_of(tile);
+            return c.zone === 'table' ?
+                { type: 'before-tile', tile: tile } :
+                { type: 'rack' };
+        }
+        if (el.meldIndex != null) {
+            return { type: 'meld-end', meld: state.table[el.meldIndex] };
+        }
+        if (el.id === 'rack' || el.classList.contains('rack-row')) {
+            return { type: 'rack' };
+        }
+        if (el.classList.contains('table-row') || el.id === 'table') {
+            return { type: 'new-meld' };
+        }
+        el = el.parentElement;
+    }
+    return null;
+}
+
+function clear_drop_highlights() {
+    var els = document.querySelectorAll('.drop-target, .drop-before');
+    for (var i = 0; i < els.length; i++) {
+        els[i].classList.remove('drop-target');
+        els[i].classList.remove('drop-before');
+    }
+}
+
+function highlight_drop_target(target) {
+    clear_drop_highlights();
+    if (!target) {
+        return;
+    }
+    if (target.type === 'before-tile') {
+        if (tile_elements[target.tile.id]) {
+            tile_elements[target.tile.id].classList.add('drop-before');
+        }
+    } else if (target.type === 'meld-end') {
+        var meld_el = null;
+        for (var k in meld_elements) {
+            if (meld_elements[k] && state.table[k] === target.meld) {
+                meld_el = meld_elements[k];
+            }
+        }
+        if (meld_el) {
+            meld_el.classList.add('drop-target');
+        }
+    } else if (target.type === 'rack') {
+        document.getElementById('rack').classList.add('drop-target');
+    } else if (target.type === 'new-meld') {
+        document.getElementById('table').classList.add('drop-target');
+    }
+}
+
+function on_pointer_move(event) {
+    if (!drag) {
+        return;
+    }
+    if (!drag.active) {
+        if (Math.abs(event.clientX - drag.startX) < DRAG_THRESHOLD_PX &&
+            Math.abs(event.clientY - drag.startY) < DRAG_THRESHOLD_PX) {
+            return;
+        }
+        drag.active = true;
+        start_drag_ghost(event);
+    }
+    move_drag_ghost(event);
+    drag.target = drop_target_at(event.clientX, event.clientY);
+    highlight_drop_target(drag.target);
+}
+
+function apply_drop() {
+    hint = null;
+    var target = drag.target;
+    if (!target) {
+        return;
+    }
+    if (target.type === 'before-tile') {
+        if (drag.tiles.indexOf(target.tile) !== -1) {
+            return; // dropped on itself
+        }
+        move_tiles_to_meld(drag.tiles, state.table[container_of(target.tile).meld], target.tile);
+    } else if (target.type === 'meld-end') {
+        move_tiles_to_meld(drag.tiles, target.meld, null);
+    } else if (target.type === 'rack') {
+        move_tiles_to_rack(drag.tiles);
+    } else if (target.type === 'new-meld') {
+        create_meld(drag.tiles);
+    }
+}
+
+function cleanup_drag() {
+    if (drag.ghost) {
+        drag.ghost.remove();
+    }
+    clear_drop_highlights();
+    drag.tiles.forEach(function(tile) {
+        if (tile_elements[tile.id]) {
+            tile_elements[tile.id].classList.remove('dragging');
+        }
+    });
+}
+
+function on_pointer_up(event) {
+    if (!drag) {
+        return;
+    }
+    if (drag.active) {
+        drag.target = drop_target_at(event.clientX, event.clientY);
+        apply_drop();
+        cleanup_drag();
+        suppress_next_click = true;
+        render();
+    }
+    drag = null;
+}
+
+function on_pointer_cancel() {
+    if (drag && drag.active) {
+        cleanup_drag();
+        suppress_next_click = true;
+    }
+    drag = null;
+}

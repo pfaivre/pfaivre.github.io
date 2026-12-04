@@ -5,7 +5,6 @@
 /* ---------- Game state ---------- */
 
 var state = null;
-var selected = []; // selected tiles (UI only)
 var game_counter = 0; // bumped on every new_game, to abort stale async AI turns
 // when true (auto-play only), melds are not re-sorted as tiles join them,
 // so each tile visibly lands where it is dropped; melds are normalized once

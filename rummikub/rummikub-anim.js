@@ -1,0 +1,113 @@
+/* rummikub-anim.js — FLIP tile movements, shake, turn feedback and the win
+   celebration. Uses UI state declared in rummikub-ui.js at call time. */
+
+function animations_enabled() {
+    return typeof document !== 'undefined' && typeof document.querySelectorAll === 'function' &&
+        typeof window !== 'undefined' && window.matchMedia &&
+        !window.matchMedia('(prefers-reduced-motion: reduce)').matches &&
+        typeof Element !== 'undefined' && typeof Element.prototype.animate === 'function';
+}
+
+// Records the current on-screen position of every tile element
+function capture_tile_positions() {
+    var rects = {};
+    var tiles = document.querySelectorAll('.tile');
+    for (var i = 0; i < tiles.length; i++) {
+        rects[tiles[i].tileId] = tiles[i].getBoundingClientRect();
+    }
+    return rects;
+}
+
+// After a re-render, animates each tile from its previous position to its
+// new one; tiles that just appeared (e.g. drawn) fade in.
+function animate_tile_movements(old_rects) {
+    var tiles = document.querySelectorAll('.tile');
+    for (var i = 0; i < tiles.length; i++) {
+        var el = tiles[i];
+        var old = old_rects[el.tileId];
+        if (!old) {
+            el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: 'ease-out' });
+            continue;
+        }
+        var rect = el.getBoundingClientRect();
+        var dx = old.left - rect.left;
+        var dy = old.top - rect.top;
+        if (dx !== 0 || dy !== 0) {
+            el.animate(
+                [{ transform: 'translate(' + dx + 'px, ' + dy + 'px)' }, { transform: 'translate(0px, 0px)' }],
+                { duration: 200, easing: 'ease-out' }
+            );
+        }
+    }
+}
+
+// Horizontal shake, used to flag an invalid meld or message
+function shake_element(el) {
+    el.animate([
+        { transform: 'translateX(0)' },
+        { transform: 'translateX(-6px)' },
+        { transform: 'translateX(6px)' },
+        { transform: 'translateX(-4px)' },
+        { transform: 'translateX(4px)' },
+        { transform: 'translateX(0)' }
+    ], { duration: 300, easing: 'ease-out' });
+}
+
+// End-of-turn feedback: on success the table pulses green and the tiles do
+// a small wave bounce; on a win the celebration is majestic instead — the
+// table pulses twice and every tile does a full golden spin (see
+// animate_win_spin). On failure the invalid meld and the status shake.
+function animate_turn_feedback(result) {
+    if (!animations_enabled()) {
+        return;
+    }
+    if (result.ok) {
+        var table = document.getElementById('table');
+        if (result.won) {
+            table.animate([
+                { boxShadow: '0 0 0 0 rgba(63, 166, 74, 0), 0 0 0 0 rgba(63, 166, 74, 0)' },
+                { boxShadow: '0 0 0 5px rgba(63, 166, 74, 1), 0 0 24px 4px rgba(63, 166, 74, 0.55)', offset: 0.25 },
+                { boxShadow: '0 0 0 0 rgba(63, 166, 74, 0), 0 0 0 0 rgba(63, 166, 74, 0)', offset: 0.5 },
+                { boxShadow: '0 0 0 6px rgba(63, 166, 74, 1), 0 0 30px 6px rgba(63, 166, 74, 0.6)', offset: 0.75 },
+                { boxShadow: '0 0 0 0 rgba(63, 166, 74, 0), 0 0 0 0 rgba(63, 166, 74, 0)' }
+            ], { duration: 1800, easing: 'ease-in-out' });
+            animate_win_spin();
+        } else {
+            table.animate([
+                { boxShadow: '0 0 0 5px rgba(63, 166, 74, 1), 0 0 24px 4px rgba(63, 166, 74, 0.55)' },
+                { boxShadow: '0 0 0 0 rgba(63, 166, 74, 0), 0 0 0 0 rgba(63, 166, 74, 0)' }
+            ], { duration: 800, easing: 'ease-out' });
+            var tiles = document.querySelectorAll('.tile');
+            for (var i = 0; i < tiles.length; i++) {
+                tiles[i].animate([
+                    { transform: 'scale(1)' },
+                    { transform: 'scale(1.12)' },
+                    { transform: 'scale(1)' }
+                ], { duration: 380, delay: Math.min(i * 12, 600), easing: 'ease-out' });
+            }
+        }
+    } else {
+        if (typeof result.meld === 'number' && meld_elements[result.meld]) {
+            shake_element(meld_elements[result.meld]);
+        }
+        shake_element(document.getElementById('status'));
+    }
+}
+
+// Win celebration: every tile on the table does a full 360° spin around the
+// vertical axis (perspective() in the transform gives the flip its depth),
+// peaking at half a turn with a golden glow and a small lift. At 90°/270°
+// the tile is edge-on: a thin golden edge line stands in for its thickness.
+// The wave runs across the melds (left to right, top to bottom).
+function animate_win_spin() {
+    var tiles = document.querySelectorAll('.tile');
+    for (var i = 0; i < tiles.length; i++) {
+        tiles[i].animate([
+            { transform: 'perspective(700px) rotateY(0deg) scale(1) translateY(0)', boxShadow: '0 0 0 0 rgba(255, 193, 7, 0)' },
+            { transform: 'perspective(700px) rotateY(90deg) scale(1.15) translateY(-4px)', boxShadow: '0 0 0 2px rgba(255, 193, 7, 0.9)', offset: 0.25 },
+            { transform: 'perspective(700px) rotateY(180deg) scale(1.3) translateY(-6px)', boxShadow: '0 0 18px 4px rgba(255, 193, 7, 0.8)', offset: 0.5 },
+            { transform: 'perspective(700px) rotateY(270deg) scale(1.15) translateY(-4px)', boxShadow: '0 0 0 2px rgba(255, 193, 7, 0.9)', offset: 0.75 },
+            { transform: 'perspective(700px) rotateY(360deg) scale(1) translateY(0)', boxShadow: '0 0 0 0 rgba(255, 193, 7, 0)' }
+        ], { duration: 1100, delay: Math.min(i * 35, 700), easing: 'ease-in-out' });
+    }
+}

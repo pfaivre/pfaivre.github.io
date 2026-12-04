@@ -1,0 +1,140 @@
+/* rummikub-auto.js — AI turn orchestration (vs-IA mode) and the auto-play
+   animation loop. Uses UI state declared in rummikub-ui.js at call time. */
+
+// After the human's turn (validate or draw), each AI opponent plays in
+// turn. Input is locked (auto_playing) while they play, and the rack keeps
+// showing the human's tiles, dimmed (ai_view).
+async function maybe_run_ai_turns() {
+    if (settings.mode !== 'ai' || !state || state.over || auto_playing) {
+        return;
+    }
+    if (!state.opponents || state.opponents.length === 0) {
+        return;
+    }
+    auto_playing = true;
+    ai_view = { human_rack: state.rack.slice() };
+    var gid = state.game_id;
+    render();
+    for (var i = 0; i < state.opponents.length; i++) {
+        if (state.over || state.game_id !== gid) {
+            break; // a new game was started meanwhile: abandon this loop
+        }
+        var opp = state.opponents[i];
+        opp.thinking = true;
+        set_status(opp.name + ' réfléchit…', 'hint');
+        render();
+        await sleep(700);
+        if (state.over || state.game_id !== gid) {
+            break; // a new game was started meanwhile: abandon this loop
+        }
+        var summary = ai_play_turn(opp, settings.ai_difficulty);
+        opp.thinking = false;
+        if (!state.over) {
+            if (summary.drew) {
+                set_status(opp.name + ' n\'a rien pu poser et pioche.', 'hint');
+            } else {
+                set_status(opp.name + ' a posé ' + summary.played.length + ' tuile' +
+                    (summary.played.length > 1 ? 's' : '') + ' (' + summary.points + ' points).', 'hint');
+            }
+        } else {
+            set_status(null);
+        }
+        render();
+        await sleep(650);
+    }
+    if (state.game_id !== gid) {
+        return; // a new game was started meanwhile; it owns the UI now
+    }
+    // fresh turn baseline for the human: the AI committed table changes
+    state.turn_start = snapshot();
+    ai_view = null;
+    auto_playing = false;
+    set_status(state.over ? null : 'À vous de jouer.', '');
+    render();
+}
+
+function sleep(ms) {
+    return new Promise(function(resolve) { setTimeout(resolve, ms); });
+}
+
+// Delay before animating a tile: tiles pulled from another meld
+// (reorganizations) get a small extra pause so the move is easier to follow.
+// Must be called BEFORE the tile is moved.
+function auto_delay_for(tile) {
+    return container_of(tile).zone === 'table' ? 550 : 300;
+}
+
+// Plays all possible moves automatically, tile by tile (each move animated)
+// so the player can watch what happens. Everything stays pending (not
+// validated), so the player can still undo it all.
+async function on_auto() {
+    if (state.over || auto_playing || !settings.allow_auto) {
+        return;
+    }
+    hint = null;
+    auto_playing = true;
+    defer_normalize = true;
+    var gid = state.game_id;
+    // once a new game starts, this loop must stop touching the shared state
+    function stale() {
+        return !state || state.game_id !== gid || state.over;
+    }
+    render();
+    set_status('Meilleurs coups en cours…', 'hint');
+    var played_any = false;
+    var h;
+    // each iteration plays at least one rack tile, so this terminates
+    auto_loop:
+    while (!stale() && (h = find_hint()) && h.plan && h.tiles.length > 0) {
+        played_any = true;
+        for (var s = 0; s < h.plan.length; s++) {
+            var step = h.plan[s];
+            var t, d;
+            if (step.op === 'create') {
+                // the first tile creates the meld, the rest join one by one
+                d = auto_delay_for(step.tiles[0]);
+                apply_plan_step({ op: 'create', tiles: [step.tiles[0]] });
+                render();
+                await sleep(d);
+                if (stale()) { break auto_loop; }
+                var meld = state.table[state.table.length - 1];
+                for (t = 1; t < step.tiles.length; t++) {
+                    d = auto_delay_for(step.tiles[t]);
+                    apply_plan_step({ op: 'move', tiles: [step.tiles[t]], meld: meld });
+                    render();
+                    await sleep(d);
+                    if (stale()) { break auto_loop; }
+                }
+            } else if (step.op === 'move') {
+                for (t = 0; t < step.tiles.length; t++) {
+                    d = auto_delay_for(step.tiles[t]);
+                    apply_plan_step({ op: 'move', tiles: [step.tiles[t]], meld: step.meld });
+                    render();
+                    await sleep(d);
+                    if (stale()) { break auto_loop; }
+                }
+            } else { // split: structural, no single tile to animate
+                apply_plan_step(step);
+                render();
+                await sleep(450);
+                if (stale()) { break auto_loop; }
+            }
+        }
+        await sleep(250); // pause between groups
+        if (stale()) { break auto_loop; }
+    }
+    if (stale()) {
+        return; // a new game owns the UI now; leave its state untouched
+    }
+    // re-sort every meld once at the end, so during the animation each tile
+    // simply lands where it is dropped
+    defer_normalize = false;
+    auto_playing = false;
+    state.table.forEach(normalize_meld);
+    if (played_any) {
+        set_status('Coups joués : validez le tour, ou annulez pour revenir en arrière.', 'hint');
+    } else {
+        set_status('Aucune tuile jouable pour le moment : piochez.', 'hint');
+    }
+    render();
+}
