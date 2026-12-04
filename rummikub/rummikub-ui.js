@@ -979,5 +979,3 @@ if (typeof document !== 'undefined') {
     new_game();
     render();
 }
-
-// CommonJS export so the engine can be unit-tested under Node
