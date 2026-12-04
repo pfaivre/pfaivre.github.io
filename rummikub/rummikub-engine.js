@@ -12,6 +12,10 @@ var game_counter = 0; // bumped on every new_game, to abort stale async AI turns
 // at the end of the animation
 var defer_normalize = false;
 
+function getState() {
+    return state;
+}
+
 function snapshot() {
     return {
         rack: state.rack.slice(),
