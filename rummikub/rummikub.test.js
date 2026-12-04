@@ -619,3 +619,255 @@ test('rearranging table tiles between melds is allowed', () => {
     // the moved tile is still on the table, just in another meld
     assert.equal(R.can_validate_now().ok, true, 'tile moved between melds, none removed');
 });
+
+/* ---------- AI mode (vs IA) ---------- */
+
+// Enables AI mode with n opponents, runs fn, and always restores the
+// training settings afterwards so later tests are unaffected.
+function with_ai(n, fn) {
+    R.settings.mode = 'ai';
+    R.settings.ai_opponents = n;
+    try {
+        fn();
+    } finally {
+        R.settings.mode = 'training';
+        R.settings.ai_opponents = 1;
+    }
+}
+
+test('ai mode: new_game deals 14 tiles to the human and each opponent', () => {
+    with_ai(3, () => {
+        R.new_game();
+        const s = R.getState();
+        assert.equal(s.opponents.length, 3);
+        assert.equal(s.rack.length, R.RACK_SIZE);
+        s.opponents.forEach(o => assert.equal(o.rack.length, R.RACK_SIZE));
+        assert.equal(s.pool.length, 106 - 4 * R.RACK_SIZE);
+        assert.equal(s.over, false);
+        assert.equal(s.winner, null);
+    });
+});
+
+test('ai_play_turn: plays and validates a meld, human state untouched', () => {
+    with_ai(1, () => {
+        R.new_game();
+        const s = R.getState();
+        const opp = s.opponents[0];
+        s.table = [];
+        opp.rack = [T('a', 0, 5), T('b', 1, 5), T('c', 2, 5), T('x', 0, 1)];
+        opp.initial_done = true;
+        const human_rack_len = s.rack.length;
+        const ts_before = s.turn_start;
+        const h0 = s.history.length;
+        const sum = R.ai_play_turn(opp, 'normal');
+        assert.equal(sum.drew, false);
+        assert.equal(sum.played.length, 3);
+        // one tile left on the AI rack after laying the set of 5s
+        assert.equal(opp.rack.length, 1);
+        assert.equal(opp.initial_done, true);
+        // the set landed on the table and was validated
+        assert.ok(s.table.some(m => m.length === 3 && R.is_valid_set(m)));
+        // the human's rack and turn baseline were not disturbed
+        assert.equal(s.rack.length, human_rack_len);
+        assert.equal(s.turn_start, ts_before);
+        assert.equal(s.initial_done, false);
+        // the history entry is tagged with the AI player
+        assert.equal(s.history.length, h0 + 1);
+        assert.equal(s.history[s.history.length - 1].player, opp.name);
+        assert.equal(s.history[s.history.length - 1].type, 'play');
+        assert.equal(s.over, false);
+    });
+});
+
+test('ai_play_turn: the 30-point initial meld rule applies to the AI too', () => {
+    with_ai(1, () => {
+        R.new_game();
+        const s = R.getState();
+        const opp = s.opponents[0];
+        s.table = [];
+        // a set of 10s is worth exactly 30: legal as a first meld
+        opp.rack = [T('a', 0, 10), T('b', 1, 10), T('c', 2, 10), T('x', 0, 1)];
+        opp.initial_done = false;
+        const sum = R.ai_play_turn(opp, 'normal');
+        assert.equal(sum.drew, false);
+        assert.equal(opp.initial_done, true);
+        assert.equal(opp.rack.length, 1);
+    });
+});
+
+test('ai_play_turn: draws a tile when no move is possible', () => {
+    with_ai(1, () => {
+        R.new_game();
+        const s = R.getState();
+        const opp = s.opponents[0];
+        s.table = [];
+        opp.rack = [T('a', 0, 1), T('b', 1, 2)]; // nothing playable under 30 pts
+        opp.initial_done = false;
+        const pool_before = s.pool.length;
+        const sum = R.ai_play_turn(opp, 'normal');
+        assert.equal(sum.drew, true);
+        assert.equal(opp.rack.length, 3);
+        assert.equal(s.pool.length, pool_before - 1);
+        assert.equal(s.over, false);
+        const last = s.history[s.history.length - 1];
+        assert.equal(last.type, 'draw');
+        assert.equal(last.player, opp.name);
+    });
+});
+
+test('ai_play_turn: emptying the rack wins the game for the AI', () => {
+    with_ai(2, () => {
+        R.new_game();
+        const s = R.getState();
+        const opp = s.opponents[0];
+        s.table = [];
+        opp.rack = [T('a', 0, 5), T('b', 1, 5), T('c', 2, 5)];
+        opp.initial_done = true;
+        const sum = R.ai_play_turn(opp, 'normal');
+        assert.equal(sum.won, true);
+        assert.equal(opp.rack.length, 0);
+        assert.equal(s.over, true);
+        assert.equal(s.won, false);
+        assert.equal(s.winner, opp.name);
+        assert.equal(s.win_by, 'rack');
+        // the other opponent never got to play
+        assert.equal(s.opponents[1].rack.length, R.RACK_SIZE);
+    });
+});
+
+test('empty pool in ai mode: the player with the fewest tiles wins', () => {
+    with_ai(1, () => {
+        R.new_game();
+        const s = R.getState();
+        s.rack = [T('a', 0, 1)];
+        s.opponents[0].rack = [T('b', 0, 1), T('c', 1, 1), T('d', 2, 1)];
+        s.pool = [];
+        s.turn_start = R.snapshot(); // commit the racks so undo_turn keeps them
+        R.draw_tile(); // human cannot play, pool empty -> game ends
+        assert.equal(s.over, true);
+        assert.equal(s.won, true);
+        assert.equal(s.winner, 'Vous');
+        assert.equal(s.win_by, 'points');
+    });
+});
+
+test('ai_play_turn with an empty pool ends the game by fewest tiles', () => {
+    with_ai(1, () => {
+        R.new_game();
+        const s = R.getState();
+        const opp = s.opponents[0];
+        s.table = [];
+        opp.rack = [T('a', 0, 1), T('b', 1, 2)]; // no move
+        opp.initial_done = false;
+        s.pool = [];
+        const table_before = JSON.stringify(s.table);
+        const sum = R.ai_play_turn(opp, 'normal');
+        assert.equal(sum.drew, true);
+        assert.equal(sum.pool_empty, true);
+        assert.equal(s.over, true);
+        // the AI has fewer tiles (2 vs 14): it wins, without emptying its rack
+        assert.equal(s.winner, opp.name);
+        assert.equal(s.won, false);
+        assert.equal(s.win_by, 'points');
+        // its unvalidated moves were reverted
+        assert.equal(JSON.stringify(s.table), table_before);
+    });
+});
+
+test('ai_play_turn on easy difficulty plays a single move per turn', () => {
+    with_ai(1, () => {
+        R.new_game();
+        const s = R.getState();
+        const opp = s.opponents[0];
+        s.table = [];
+        // two disjoint sets available: easy plays only one of them
+        opp.rack = [T('a', 0, 5), T('b', 1, 5), T('c', 2, 5),
+                     T('d', 0, 9), T('e', 1, 9), T('f', 2, 9), T('x', 3, 1)];
+        opp.initial_done = true;
+        const sum = R.ai_play_turn(opp, 'easy');
+        assert.equal(sum.drew, false);
+        assert.equal(sum.played.length, 3); // one meld only
+        assert.equal(opp.rack.length, 4);
+    });
+});
+
+/* ---------- First-turn rule: initial meld must be new rack melds only ---------- */
+
+test('first turn: adding a rack tile (even a 30-pt joker) to an existing table group is rejected', () => {
+    setup({
+        rack: [J('j'), T('a', 0, 1)],
+        table: [[T('x', 0, 10), T('y', 1, 10), T('z', 2, 10)]],
+        initial_done: false
+    });
+    const s = R.getState();
+    // drop the joker into the existing set of 10s: 30 "played" points, but
+    // the existing group was touched
+    R.move_tiles_to_meld([s.rack[0]], s.table[0], null);
+    const res = R.can_validate_now();
+    assert.equal(res.ok, false);
+    assert.match(res.reason, /table/);
+    assert.equal(R.validate_turn().ok, false);
+    assert.equal(s.initial_done, false);
+});
+
+test('first turn: rearranging existing table melds is rejected', () => {
+    setup({
+        rack: [T('a', 0, 12), T('b', 1, 12), T('c', 2, 12)], // a valid 36-pt set in hand
+        table: [[T('x', 0, 5), T('y', 0, 6), T('z', 0, 7), T('w', 0, 8)], [T('p', 1, 8), T('q', 2, 8), T('r', 3, 8)]],
+        initial_done: false
+    });
+    const s = R.getState();
+    // move the 8 noir from the run into the set of 8s: both stay valid,
+    // AND lay the new set of 12s from the rack (36 pts) — still rejected,
+    // because the first turn may not touch the existing groups at all
+    const eight = s.table[0].splice(3, 1)[0];
+    s.table[1].push(eight);
+    R.create_meld([s.rack[0], s.rack[1], s.rack[2]]);
+    assert.equal(R.validate_table(s.table).ok, true, 'the rearranged table itself is valid');
+    const res = R.can_validate_now();
+    assert.equal(res.ok, false, 'table groups were rearranged during the first turn');
+    assert.match(res.reason, /table/);
+});
+
+test('first turn: a new rack meld worth 30+ with the table untouched validates', () => {
+    setup({
+        rack: [T('a', 0, 10), T('b', 1, 10), T('c', 2, 10)],
+        table: [[T('x', 0, 5), T('y', 0, 6), T('z', 0, 7)]],
+        initial_done: false
+    });
+    const s = R.getState();
+    R.create_meld(s.rack.slice());
+    assert.equal(R.can_validate_now().ok, true);
+    assert.equal(R.validate_turn().ok, true);
+    assert.equal(s.initial_done, true);
+});
+
+test('after the initial meld, extending an existing table group is allowed', () => {
+    setup({
+        rack: [T('a', 0, 8)],
+        table: [[T('x', 0, 5), T('y', 0, 6), T('z', 0, 7)]],
+        initial_done: true
+    });
+    const s = R.getState();
+    R.move_tiles_to_meld([s.rack[0]], s.table[0], null);
+    assert.equal(R.can_validate_now().ok, true);
+    assert.equal(R.validate_turn().ok, true);
+});
+
+test('ai_play_turn respects the first-turn rule for the AI too', () => {
+    with_ai(1, () => {
+        R.new_game();
+        const s = R.getState();
+        const opp = s.opponents[0];
+        // table already has a meld, AI has not done its initial meld yet:
+        // it must not extend it, even with a joker
+        s.table = [[T('x', 0, 10), T('y', 1, 10), T('z', 2, 10)]];
+        opp.rack = [J('j'), T('a', 0, 1), T('b', 1, 2)];
+        opp.initial_done = false;
+        const sum = R.ai_play_turn(opp, 'normal');
+        assert.equal(sum.drew, true, 'no legal first move: the AI draws instead of touching the table');
+        assert.equal(s.table.length, 1, 'existing meld untouched');
+        assert.equal(s.table[0].length, 3);
+        assert.equal(opp.rack.length, 4);
+    });
+});

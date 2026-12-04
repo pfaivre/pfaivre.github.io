@@ -81,6 +81,79 @@
     opacity: 0.8;
 }
 
+/* Opponents panel (vs-IA mode): one chip per AI player, with tile backs
+   for its rack and a highlight while it is thinking */
+#opponents {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.opponent {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border: 1px solid rgba(var(--ink-color), 0.25);
+    border-radius: 8px;
+    background-color: rgba(var(--ink-color), 0.04);
+    font-size: 12px;
+}
+
+.opponent.thinking {
+    border-color: #3fa64a;
+}
+
+.opponent.winner {
+    border-color: #d4a017;
+    background-color: rgba(212, 160, 23, 0.12);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .opponent.thinking {
+        animation: opp-thinking 0.9s ease-in-out infinite alternate;
+    }
+}
+
+@keyframes opp-thinking {
+    from { box-shadow: 0 0 0 1px rgba(63, 166, 74, 0.25); }
+    to { box-shadow: 0 0 0 4px rgba(63, 166, 74, 0.5); }
+}
+
+.opp-name {
+    font-weight: 700;
+}
+
+.opp-backs {
+    display: inline-flex;
+    gap: 2px;
+}
+
+.opp-back {
+    width: 8px;
+    height: 12px;
+    border: 1px solid rgba(var(--ink-color), 0.4);
+    border-radius: 2px;
+    background: repeating-linear-gradient(
+        -45deg,
+        rgba(var(--ink-color), 0.35) 0,
+        rgba(var(--ink-color), 0.35) 2px,
+        rgba(var(--ink-color), 0.12) 2px,
+        rgba(var(--ink-color), 0.12) 4px
+    );
+}
+
+.opp-meta {
+    font-size: 11px;
+    opacity: 0.7;
+}
+
+/* While the AI plays, the human's rack stays visible but dimmed */
+#rack-section.ai-thinking #rack {
+    opacity: 0.45;
+}
+
 /* iOS Safari zooms the page in on rapid double-taps. manipulation keeps
    scrolling and pinch-zoom but disables the double-tap zoom. */
 body,
@@ -380,6 +453,18 @@ body,
     color: #3fa64a;
 }
 
+/* The win message pulses a few times while the tiles spin */
+@media (prefers-reduced-motion: no-preference) {
+    #status.won {
+        animation: status-won-pulse 0.9s ease-in-out 3;
+    }
+}
+
+@keyframes status-won-pulse {
+    0%, 100% { transform: scale(1); text-shadow: 0 0 0 rgba(63, 166, 74, 0); }
+    50% { transform: scale(1.12); text-shadow: 0 0 14px rgba(63, 166, 74, 0.85); }
+}
+
 #status.lost {
     color: #c0392b;
 }
@@ -462,8 +547,9 @@ body,
     box-shadow: 0 0 0 #2c7a36;
 }
 
-/* Smaller, less prominent side buttons (secondary actions next to the main
-   validate/draw group) */
+/* Smaller, less prominent buttons: the secondary actions next to the main
+   validate/draw group, and the new-game button tucked into the section
+   header, away from the main control row, so it cannot be hit by accident */
 .control-button.subtle {
     min-height: 32px;
     font-size: 12px;
@@ -478,62 +564,31 @@ body,
     box-shadow: 0 3px 0 rgba(var(--ink-color), 0.25);
 }
 
-/* On hover the button lifts 2px: grow the 3px shadow to 5px so the side
-   face keeps its depth. The generic .control-button:hover shadow (6px)
-   loses to the .subtle base rule above at equal specificity, so this needs
-   its own rule (higher specificity, wins regardless of source order). */
+/* On hover the button lifts (generic -2px transform) and its 3px shadow
+   grows to 5px so the side face keeps its depth. The generic
+   .control-button:hover shadow (6px) loses to the .subtle base rule above
+   at equal specificity, so this needs its own rule (higher specificity,
+   wins regardless of source order). */
 @media (hover: hover) {
     .control-button.subtle:not(:disabled):hover {
         box-shadow: 0 5px 0 rgba(var(--ink-color), 0.25);
     }
 }
 
-/* On press the shadow must collapse: same pattern as .compact (the new game
-   button) — an explicit :not(:disabled):active rule that out-specifies the
-   :hover rules above, otherwise the hover shadow would win while pressing */
+/* Dark mode: the hover shadow must not glow either (must come after the
+   light-mode .subtle:hover rule to win in dark) */
+@media (hover: hover) and (prefers-color-scheme: dark) {
+    .control-button.subtle:not(:disabled):hover {
+        box-shadow: 0 5px 0 rgba(0, 0, 0, 0.28);
+    }
+}
+
+/* On press the shadow must collapse. This rule has to come AFTER every
+   :hover rule above (light and dark): at equal specificity (0,4,0) the
+   later rule wins, so an active+hover press would otherwise keep the 5px
+   hover shadow instead of sinking. */
 .control-button.subtle:not(:disabled):active {
     transform: translateY(3px);
-    box-shadow: 0 0 0 rgba(var(--ink-color), 0);
-}
-
-/* Compact corner button (new game): tucked into the section header, away
-   from the main control row, so it cannot be hit by accident */
-.control-button.compact {
-    min-height: 26px;
-    padding: 0 10px;
-    border-radius: 6px;
-    font-size: 11px;
-    opacity: 0.75;
-    box-shadow: 0 2px 0 rgba(var(--ink-color), 0.3);
-}
-
-.control-button.compact:disabled {
-    /* same faint opacity as the generic disabled button: the .compact base
-       rule above would otherwise win at equal specificity and keep 0.75 */
-    opacity: 0.32;
-    box-shadow: 0 2px 0 rgba(var(--ink-color), 0.3);
-}
-
-@media (hover: hover) {
-    .control-button.compact:not(:disabled):hover {
-        transform: translateY(-1px);
-        box-shadow: 0 3px 0 rgba(var(--ink-color), 0.3);
-    }
-}
-
-/* Dark mode: the compact button's hover shadow must not glow either (this
-   block has to come after the light-mode compact hover rule above) */
-@media (hover: hover) and (prefers-color-scheme: dark) {
-    .control-button.compact:not(:disabled):hover {
-        box-shadow: 0 3px 0 rgba(0, 0, 0, 0.28);
-    }
-}
-
-/* On press the shadow must collapse. This rule has to come AFTER the
-   :hover rules above: at equal specificity (0,4,0) the later rule wins, so
-   an active+hover press would otherwise lift instead of sink. */
-.control-button.compact:not(:disabled):active {
-    transform: translateY(2px);
     box-shadow: 0 0 0 rgba(var(--ink-color), 0);
 }
 
@@ -563,21 +618,6 @@ body,
 /* the seam between the two buttons */
 .btn-group .control-button + .control-button {
     margin-left: 1px;
-}
-
-@media (prefers-color-scheme: dark) {
-    .control-button.subtle,
-    .control-button.subtle:disabled {
-        box-shadow: 0 3px 0 rgba(0, 0, 0, 0.28);
-    }
-}
-
-/* Dark mode: same hover growth as light mode, with a real dark shadow
-   (must come after the light-mode .subtle:hover rule to win in dark) */
-@media (hover: hover) and (prefers-color-scheme: dark) {
-    .control-button.subtle:not(:disabled):hover {
-        box-shadow: 0 5px 0 rgba(0, 0, 0, 0.28);
-    }
 }
 
 /* Generic hide utility (used by the new-game pop-up overlay and by buttons
@@ -644,6 +684,16 @@ body,
     accent-color: #3fa64a;
 }
 
+.modal-option select {
+    font: inherit;
+    font-size: 13px;
+    padding: 4px 6px;
+    border: 1px solid rgba(var(--ink-color), 0.3);
+    border-radius: 6px;
+    color: rgb(var(--ink-color));
+    background-color: rgb(var(--section-background-color));
+}
+
 .modal-buttons {
     display: flex;
     justify-content: flex-end;
@@ -701,9 +751,9 @@ body,
         box-shadow: 0 4px 0 #2c7a36;
     }
 
-    .control-button.compact,
-    .control-button.compact:disabled {
-        box-shadow: 0 2px 0 rgba(0, 0, 0, 0.28);
+    .control-button.subtle,
+    .control-button.subtle:disabled {
+        box-shadow: 0 3px 0 rgba(0, 0, 0, 0.28);
     }
 }
 
