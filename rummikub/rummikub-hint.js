@@ -468,7 +468,10 @@ function ai_play_turn(opp, difficulty, on_step) {
             played = played.concat(h.tiles);
             points += h.points;
         }
-        var v = validate_turn();
+        // validate only when something was played: with no pending changes
+        // (late game, initial meld done) validate_turn succeeds vacuously
+        // and the AI would pass without drawing
+        var v = moves > 0 ? validate_turn() : { ok: false };
         if (v.ok) {
             return { played: played, points: points, drew: false, won: v.won };
         }
