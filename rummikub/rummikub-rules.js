@@ -170,15 +170,6 @@ function meld_set_value(tiles) {
     return 0;
 }
 
-function meld_run_color(tiles) {
-    for (var i = 0; i < tiles.length; i++) {
-        if (tiles[i].color !== 'joker') {
-            return tiles[i].color;
-        }
-    }
-    return 0;
-}
-
 function meld_run_min(tiles) {
     var min = 14;
     for (var i = 0; i < tiles.length; i++) {

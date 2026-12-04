@@ -295,11 +295,12 @@ function can_validate_now() {
 }
 
 // Validates the current table and, on success, commits the turn.
-// Returns { ok: true, won: bool } or { ok: false, reason: '...' }.
+// Always returns one shape: { ok: bool, won: bool, reason: string|null,
+// meld: number|null } — reason/meld are only set on failure.
 function validate_turn() {
     var check = can_validate_now();
     if (!check.ok) {
-        return check;
+        return { ok: false, won: false, reason: check.reason, meld: check.meld !== undefined ? check.meld : null };
     }
     if (!state.initial_done) {
         state.initial_done = true;
@@ -322,9 +323,9 @@ function validate_turn() {
         state.over = true;
         state.won = true;
         state.win_by = 'rack';
-        return { ok: true, won: true };
+        return { ok: true, won: true, reason: null, meld: null };
     }
-    return { ok: true, won: false };
+    return { ok: true, won: false, reason: null, meld: null };
 }
 
 // Draws a tile into the rack and ends the turn. Drawing from an empty

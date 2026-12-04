@@ -88,7 +88,7 @@ function render_table() {
     }
 
     var sets = [];
-    var runs_by_color = [[], [], [], []];
+    var runs_by_color = COLORS.map(function() { return []; });
     var others = [];
     state.table.forEach(function(meld, meld_index) {
         var info = { meld: meld, index: meld_index };
