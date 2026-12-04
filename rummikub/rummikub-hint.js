@@ -145,9 +145,9 @@ function find_hint(mode) {
         return rack.map(function(t) { return { tile: t, from_rack: true, meld: -1, pos: -1 }; });
     }
 
-    // Calls cb(subset) for every subset of `entries` of size MIN_MELD..4,
-    // smallest sizes first.
-    function each_subset(entries, cb) {
+    // Calls cb(subset) for every subset of `entries` of size
+    // MIN_MELD..max_size, smallest sizes first.
+    function each_subset(entries, max_size, cb) {
         var m = entries.length;
         var cur = [];
         function rec(start, depth, target) {
@@ -161,8 +161,9 @@ function find_hint(mode) {
                 cur.pop();
             }
         }
-        rec(0, 0, MIN_MELD);
-        rec(0, 0, MIN_MELD + 1);
+        for (var size = MIN_MELD; size <= max_size; size++) {
+            rec(0, 0, size);
+        }
     }
 
     function subset_points(subset) {
@@ -183,7 +184,10 @@ function find_hint(mode) {
         if (found) {
             return;
         }
-        each_subset(pool, function(subset) {
+        // rack-only pools are small (at most the rack plus the jokers), so
+        // enumerate every size: a legal first meld can need 5+ tiles to
+        // reach 30 points (e.g. a run 1..8), and 'best' prefers long melds
+        each_subset(pool, pool.length, function(subset) {
             if (found) {
                 return;
             }
@@ -348,7 +352,9 @@ function find_hint(mode) {
     var pools = build_pools(entries);
     for (var pi = 0; pi < pools.length; pi++) {
         var found3 = null;
-        each_subset(pools[pi], function(subset) {
+        // reorg pools also contain table tiles and can be large, so keep the
+        // subset size capped here to stay polynomial
+        each_subset(pools[pi], MIN_MELD + 1, function(subset) {
             if (found3) {
                 return;
             }

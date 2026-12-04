@@ -315,6 +315,28 @@ test('find_hint: first turn finds a size-4 meld when size-3 is below 30 points',
     assert.ok(h.points >= R.INITIAL_MIN_POINTS);
 });
 
+test('regression: find_hint finds a 5+ tile first meld when 3-4 tile subsets are below 30 points', () => {
+    // rack holds a one-color run 1..8 (36 pts): every 3- or 4-tile subset is
+    // under 30 points, so the old 3-4 tile cap missed the legal meld entirely
+    const rack = [];
+    for (let n = 1; n <= 8; n++) rack.push(T('t' + n, 1, n));
+    const s = setup({ rack: rack, table: [], initial_done: false });
+
+    const any = R.find_hint('any');
+    assert.ok(any && any.plan, 'any mode should find a legal >= 30-pt meld');
+    assert.ok(any.points >= R.INITIAL_MIN_POINTS);
+
+    const best = R.find_hint('best');
+    assert.ok(best && best.plan, 'best mode should find the whole run');
+    assert.equal(best.tiles.length, 8);
+    assert.equal(best.points, 36);
+
+    // the plan must apply cleanly and leave a valid table
+    best.plan.forEach(step => R.apply_plan_step(step));
+    assert.equal(R.validate_table(s.table).ok, true);
+    assert.equal(s.rack.length, 0, 'the whole run left the rack');
+});
+
 test('find_hint: no table extension or reorg before the initial meld', () => {
     setup({
         rack: [T('a', 0, 4)], // could extend the run below, but first meld must come from the rack
