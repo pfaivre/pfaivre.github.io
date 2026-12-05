@@ -202,22 +202,6 @@ h2 {
     padding: 0;
 }
 
-.standard_button {
-    border: none;
-    color: rgb(var(--ink-color));
-    background-color: rgb(var(--button-background-color));
-    text-align: center;
-    font-size: 2em;
-}
-
-.standard_button:hover, .standard_button:focus {
-    background-color: rgb(var(--button-hover-background-color));
-}
-
-.standard_button:active {
-    background-color: rgb(var(--button-active-background-color));
-}
-
 .add_button {
     display: block;
     margin: auto;
@@ -236,10 +220,6 @@ h2 {
 }
 
 /* New-clock pop-up: same overlay/card style as the Rummikub new-game modal */
-.hidden {
-    display: none !important;
-}
-
 .modal-overlay {
     position: fixed;
     inset: 0;
@@ -326,83 +306,6 @@ h2 {
     justify-content: flex-end;
     gap: 8px;
     margin-top: 16px;
-}
-
-/* Modal buttons: the same "3D" control-button style as Rummikub */
-.control-button {
-    min-height: 40px;
-    padding: 0 12px;
-    border: none;
-    border-radius: 8px;
-    font-size: 13px;
-    font-weight: 600;
-    color: rgb(var(--ink-color));
-    background-color: rgb(var(--button-background-color));
-    box-shadow: 0 4px 0 rgba(var(--ink-color), 0.35);
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-}
-
-/* Hover rules come before the :active rules below on purpose: at equal
-   specificity the later rule wins, so a press that is also hovered must
-   collapse the shadow (active) instead of lifting (hover). Hover is
-   scoped to :not(:disabled) and to devices that actually have hover. */
-@media (hover: hover) {
-    .control-button:not(:disabled):hover {
-        filter: brightness(0.92);
-        transform: translateY(-2px);
-        box-shadow: 0 6px 0 rgba(var(--ink-color), 0.35);
-    }
-
-    .control-button.primary:not(:disabled):hover {
-        filter: brightness(1.08);
-        transform: translateY(-2px);
-        box-shadow: 0 6px 0 #2c7a36;
-    }
-
-    .control-button.subtle:not(:disabled):hover {
-        box-shadow: 0 5px 0 rgba(var(--ink-color), 0.25);
-    }
-}
-
-/* Dark mode: --ink-color is near-white there, so hover shadows must not
-   glow; keep them real dark instead (later source order wins in dark). */
-@media (hover: hover) and (prefers-color-scheme: dark) {
-    .control-button:not(:disabled):hover {
-        box-shadow: 0 6px 0 rgba(0, 0, 0, 0.28);
-    }
-
-    .control-button.primary:not(:disabled):hover {
-        filter: brightness(1.02);
-        box-shadow: 0 6px 0 #2c7a36;
-    }
-
-    .control-button.subtle:not(:disabled):hover {
-        box-shadow: 0 5px 0 rgba(0, 0, 0, 0.28);
-    }
-}
-
-.control-button:not(:disabled):active {
-    transform: translateY(4px);
-    box-shadow: 0 0 0 rgba(var(--ink-color), 0);
-}
-
-.control-button.primary {
-    color: #ffffff;
-    background-color: #3fa64a;
-    box-shadow: 0 4px 0 #2c7a36;
-}
-
-.control-button.primary:not(:disabled):active {
-    transform: translateY(4px);
-    box-shadow: 0 0 0 #2c7a36;
-}
-
-.control-button.subtle {
-    min-height: 32px;
-    font-size: 12px;
-    opacity: 0.7;
-    box-shadow: 0 3px 0 rgba(var(--ink-color), 0.25);
 }
 
 /* Drag & drop: drag a clock to reorder it (pointer events, works on touch) */

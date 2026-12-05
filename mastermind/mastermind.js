@@ -15,7 +15,6 @@ var LETTERS = 'ABCDEF';
 // Slightly desaturated: A green, B orange, C blue, D yellow, E purple, F brown
 var COLOR_HEX = ['#3FA64A', '#EE6A1C', '#3F7FE8', '#E0B000', '#9B45B0', '#B5612A'];
 var SHOW_SOLUTIONS = 24;
-var RANK_THRESHOLD = 512;
 
 // A valid try line: CODE_LENGTH letters followed by two digits ("ABCD12")
 var TRY_REGEX = new RegExp('^([' + LETTERS + ']{' + CODE_LENGTH + '})(\\d)(\\d)$');
@@ -132,27 +131,26 @@ function minimax_worst(guess, set) {
     return max;
 }
 
-// Possible solutions sorted by preference: lowest worst-case first.
-// Ranking is skipped while too many candidates remain (it gets expensive
-// and barely matters before the first try is entered).
+// Possible solutions sorted by preference: lowest worst-case first (minimax,
+// Knuth's strategy). The full 1296-code set costs ~160ms, once, at game
+// start — so the opening guess is ranked too: the best opening (AABB-type)
+// leaves at most 256 candidates in the worst case.
 function rank_solutions(possible) {
     var ranked = possible.map(function(c) { return { code: c, worst: null }; });
-    if (possible.length > 0 && possible.length <= RANK_THRESHOLD) {
-        for (var i = 0; i < ranked.length; i++) {
-            ranked[i].worst = minimax_worst(ranked[i].code, possible);
-        }
-        ranked.sort(function(a, b) {
-            if (a.worst !== b.worst) {
-                return a.worst - b.worst;
-            }
-            for (var k = 0; k < CODE_LENGTH; k++) {
-                if (a.code[k] !== b.code[k]) {
-                    return a.code[k] - b.code[k];
-                }
-            }
-            return 0;
-        });
+    for (var i = 0; i < ranked.length; i++) {
+        ranked[i].worst = minimax_worst(ranked[i].code, possible);
     }
+    ranked.sort(function(a, b) {
+        if (a.worst !== b.worst) {
+            return a.worst - b.worst;
+        }
+        for (var k = 0; k < CODE_LENGTH; k++) {
+            if (a.code[k] !== b.code[k]) {
+                return a.code[k] - b.code[k];
+            }
+        }
+        return 0;
+    });
     return ranked;
 }
 
@@ -461,7 +459,8 @@ function render() {
         return;
     }
     if (parsed.tries.length === 0) {
-        label.textContent = possible.length + ' solutions possibles. Entrez un essai ci-dessus pour des recommandations.';
+        label.textContent = possible.length + ' solutions possibles — meilleur premier essai d\'abord' +
+            (possible.length > SHOW_SOLUTIONS ? ' (' + SHOW_SOLUTIONS + ' affichés)' : '') + ':';
     } else if (possible.length === 1) {
         label.textContent = '1 solution possible — saisie fermée (⌫ fonctionne encore) :';
     } else {
@@ -473,10 +472,10 @@ function render() {
     var shown = ranked.slice(0, SHOW_SOLUTIONS);
     for (var s = 0; s < shown.length; s++) {
         var row = document.createElement('div');
-        row.className = 'solution-row' + (parsed.tries.length > 0 && s === 0 ? ' best' : '');
+        row.className = 'solution-row' + (s === 0 ? ' best' : '');
         var tag = document.createElement('span');
         tag.className = 'solution-tag';
-        tag.textContent = (parsed.tries.length > 0 && s === 0) ? 'meilleur' : '';
+        tag.textContent = s === 0 ? 'meilleur' : '';
         row.appendChild(tag);
         var code = document.createElement('span');
         code.className = 'solution-code';
@@ -494,7 +493,9 @@ function render() {
     }
 }
 
-if (typeof document !== 'undefined') {
+// The solver UI boots only on its own page (index.html has #guesses); the
+// game page (game.html) loads this file just for the shared helpers above.
+if (typeof document !== 'undefined' && document.getElementById('guesses')) {
     // Physical keyboard: A-F insert a color, 0-4 a peg count, Backspace
     // deletes the last character. New lines start automatically once a try
     // is complete, so Enter has no role here.

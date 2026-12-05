@@ -19,7 +19,7 @@ if (!ok) {
 const src = byteArray.toString(bytes);
 
 const M = new Function(src + '\n;return {' +
-    'CODE_LENGTH, LETTERS, COLOR_HEX, SHOW_SOLUTIONS, RANK_THRESHOLD,' +
+    'CODE_LENGTH, LETTERS, COLOR_HEX, SHOW_SOLUTIONS,' +
     'score_fast, code_to_string, parse_input, compute_possible, build_all_codes,' +
     'minimax_worst, rank_solutions, key_text_color,' +
     'can_insert, insert_text, keypad_backspace,' +
@@ -147,10 +147,15 @@ test('compute_possible: every remaining code matches every try', () => {
 
 /* ---------- minimax_worst / rank_solutions ---------- */
 
-test('rank_solutions: above the threshold, worst stays null and order is unchanged', () => {
+test('rank_solutions: the full 1296-code set is ranked; optimal opening leaves at most 256', () => {
     const ranked = M.rank_solutions(M.build_all_codes());
     assertEqual(ranked.length, 1296);
-    assertTrue(ranked.every(r => r.worst === null), 'no ranking above RANK_THRESHOLD');
+    assertTrue(ranked.every(r => r.worst !== null), 'every candidate is ranked, even the full set');
+    assertEqual(ranked[0].worst, 256, 'optimal opening worst case');
+    assertDeepEqual(ranked[0].code, [0, 0, 1, 1], 'AABB first (Knuth opening, up to color permutation)');
+    for (let i = 1; i < ranked.length; i++) {
+        assertTrue(ranked[i - 1].worst <= ranked[i].worst, 'sorted by worst ascending');
+    }
 });
 
 test('rank_solutions: a unique candidate gets worst = 1', () => {

@@ -14,12 +14,6 @@
     text-align: center;
 }
 
-.info-label {
-    margin: 8px 0 4px;
-    font-size: 11px;
-    opacity: 0.7;
-}
-
 /* Read-only display of the entered tries (rows of pegs + feedback digits) */
 #guesses {
     display: flex;
@@ -324,9 +318,10 @@ body,
         height: 100%;
         display: grid;
         grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-        grid-template-rows: auto auto minmax(0, 1fr);
+        grid-template-rows: auto auto auto minmax(0, 1fr);
         grid-template-areas:
             "title  title"
+            "switch switch"
             "hint   hint"
             "guesses results";
         gap: 8px;
@@ -337,6 +332,11 @@ body,
 
     #game-section .title {
         grid-area: title;
+    }
+
+    #game-section .mode-switch {
+        grid-area: switch;
+        margin: 0;
     }
 
     #game-section > .info-label {

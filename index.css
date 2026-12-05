@@ -5,6 +5,8 @@
     --header-background-color: 172, 173, 174;
     --section-background-color: 255, 255, 255;
     --button-background-color: 230, 230, 230;
+    --button-hover-background-color: 200, 200, 200;
+    --button-active-background-color: 160, 160, 160;
 
     --header-size: 32px;
 }
@@ -250,6 +252,8 @@ h2 {
         --page-background-color: 34, 35, 34;
         --section-background-color: 44, 44, 44;
         --button-background-color: 80, 80, 80;
+        --button-hover-background-color: 96, 96, 96;
+        --button-active-background-color: 48, 48, 48;
     }
 
     body {
