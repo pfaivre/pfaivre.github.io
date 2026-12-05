@@ -214,6 +214,15 @@ function animations_enabled() {
         typeof Element !== 'undefined' && typeof Element.prototype.animate === 'function';
 }
 
+// Short haptic pulse on keypad taps. navigator.vibrate is missing on desktop
+// browsers and on iOS Safari (it only fires for home-screen web apps there),
+// so guard before calling. A click counts as the required user gesture.
+function tap_feedback() {
+    if (typeof navigator !== 'undefined' && navigator.vibrate) {
+        navigator.vibrate(15);
+    }
+}
+
 // Keypad click: insert right away, then FLIP-animate the new peg/digit from
 // the button's position to its slot in the guesses display (like the tile
 // draw in Rummikub). A rejected character (wrong position, blocked input)
@@ -368,7 +377,7 @@ function build_keypad() {
             button.title = 'Couleur ' + LETTERS.charAt(index);
             button.style.backgroundColor = COLOR_HEX[index];
             button.style.color = key_text_color(COLOR_HEX[index]);
-            button.onclick = function() { insert_text_animated(LETTERS.charAt(index), button); };
+            button.onclick = function() { tap_feedback(); insert_text_animated(LETTERS.charAt(index), button); };
             input_buttons.push(button);
             color_keys.appendChild(button);
         })(i);
@@ -381,7 +390,7 @@ function build_keypad() {
             button.type = 'button';
             button.textContent = String(digit);
             button.title = 'Nombre de pions : ' + digit;
-            button.onclick = function() { insert_text_animated(String(digit), button); };
+            button.onclick = function() { tap_feedback(); insert_text_animated(String(digit), button); };
             input_buttons.push(button);
             digit_keys.appendChild(button);
         })(n);
@@ -391,7 +400,7 @@ function build_keypad() {
     back.type = 'button';
     back.textContent = '⌫';
     back.title = 'Supprimer le dernier caractère';
-    back.onclick = keypad_backspace;
+    back.onclick = function() { tap_feedback(); keypad_backspace(); };
     digit_keys.appendChild(back);
 }
 

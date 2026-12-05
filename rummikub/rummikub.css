@@ -838,7 +838,9 @@ body,
         bottom: 0;
         z-index: 90;
         grid-template-columns: 1fr 1fr;
-        gap: 6px;
+        /* taller row gap so the two rows (validate/draw above, secondary
+           buttons below) read as separate groups; column gap unchanged */
+        gap: 12px 6px;
         margin: 0;
         padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
         background-color: rgb(var(--section-background-color));
