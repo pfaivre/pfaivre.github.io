@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320" width="320" height="320">
+  <defs>
+    <!-- light background, cool tone (no ivory/yellow cast) -->
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f7fafd"/>
+      <stop offset="0.55" stop-color="#eaeff7"/>
+      <stop offset="1" stop-color="#dbe4f1"/>
+    </linearGradient>
+    <!-- faint colorful blobs, one per rummikub color -->
+    <radialGradient id="blobRed">
+      <stop offset="0" stop-color="#c0392b" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#c0392b" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="blobBlue">
+      <stop offset="0" stop-color="#2e6da4" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#2e6da4" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="blobOrange">
+      <stop offset="0" stop-color="#d68910" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#d68910" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="blobBlack">
+      <stop offset="0" stop-color="#3a3a3a" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#3a3a3a" stop-opacity="0"/>
+    </radialGradient>
+    <!-- tile face: warm ivory plastic -->
+    <linearGradient id="face" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fffef9"/>
+      <stop offset="0.5" stop-color="#f7f0df"/>
+      <stop offset="1" stop-color="#e9dfc7"/>
+    </linearGradient>
+    <!-- extruded side: darker ivory -->
+    <linearGradient id="side" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#c9ba9b"/>
+      <stop offset="1" stop-color="#8d7c5e"/>
+    </linearGradient>
+    <!-- red accents (border + number), game red #c0392b -->
+    <linearGradient id="red" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#d0493c"/>
+      <stop offset="1" stop-color="#a93226"/>
+    </linearGradient>
+    <filter id="soft10" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="10"/>
+    </filter>
+    <filter id="soft4" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="4"/>
+    </filter>
+    <filter id="soft8" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="8"/>
+    </filter>
+    <clipPath id="faceClip">
+      <rect x="81" y="57" width="158" height="206" rx="21"/>
+    </clipPath>
+  </defs>
+
+  <!-- background -->
+  <rect width="320" height="320" fill="url(#bg)"/>
+  <circle cx="30" cy="26" r="150" fill="url(#blobRed)"/>
+  <circle cx="294" cy="42" r="150" fill="url(#blobBlue)"/>
+  <circle cx="26" cy="298" r="150" fill="url(#blobOrange)"/>
+  <circle cx="298" cy="294" r="150" fill="url(#blobBlack)"/>
+
+  <!-- 3D tile, slightly tilted and shifted up-left so the shadow does not
+       pull the composition toward the bottom-right -->
+  <g transform="translate(-12 -10) rotate(-8 160 160)">
+    <!-- drop shadow: wide soft layer + tight contact layer -->
+    <rect x="98" y="79" width="173" height="223" rx="25" fill="#3a4150" opacity="0.20" filter="url(#soft10)"/>
+    <rect x="90" y="68" width="173" height="223" rx="25" fill="#3a4150" opacity="0.25" filter="url(#soft4)"/>
+    <!-- depth: back layer offset down-right -->
+    <rect x="96" y="74" width="158" height="206" rx="21" fill="url(#side)"/>
+    <!-- face -->
+    <rect x="81" y="57" width="158" height="206" rx="21" fill="url(#face)" stroke="#8a7a5c" stroke-opacity="0.25" stroke-width="1"/>
+    <!-- lighting clipped to the face -->
+    <g clip-path="url(#faceClip)">
+      <rect x="28" y="18" width="125" height="300" fill="#ffffff" opacity="0.38" transform="rotate(24 160 160)" filter="url(#soft8)"/>
+      <rect x="150" y="18" width="58" height="300" fill="#ffffff" opacity="0.20" transform="rotate(24 160 160)" filter="url(#soft8)"/>
+      <rect x="103" y="59" width="114" height="3" rx="1.5" fill="#ffffff" opacity="0.85"/>
+    </g>
+    <!-- red inner border, like the in-game tiles -->
+    <rect x="94" y="70" width="132" height="180" rx="13" fill="none" stroke="url(#red)" stroke-width="8"/>
+    <!-- the 13: soft shadow, light edge, main red -->
+    <g font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="98" text-anchor="middle" dominant-baseline="central">
+      <text x="160" y="163.5" fill="#7b241c" opacity="0.35">13</text>
+      <text x="160" y="158.4" fill="#ffffff" opacity="0.55">13</text>
+      <text x="160" y="160" fill="#c0392b">13</text>
+    </g>
+  </g>
+</svg>
