@@ -57,6 +57,19 @@ header div {
     opacity: 0.5;
 }
 
+.header-back {
+    margin-left: 8px;
+    line-height: var(--header-size);
+
+    color: white;
+    font-size: 20px;
+    text-decoration: none;
+}
+
+.header-back:hover {
+    opacity: 0.7;
+}
+
 
 #main-content {
     display: flex;
