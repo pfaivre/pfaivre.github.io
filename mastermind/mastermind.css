@@ -20,25 +20,21 @@
     opacity: 0.7;
 }
 
-#input {
+/* Read-only display of the entered tries (rows of pegs + feedback digits) */
+#guesses {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    align-items: center;
     width: 100%;
     box-sizing: border-box;
+    /* Fit 5 guess rows (5 x 22px + gaps + padding) so the keypad below does
+       not move while typing; grows and scrolls beyond that (mobile) */
+    min-height: 150px;
     padding: 8px 10px;
     border: 2px solid rgba(var(--ink-color), 0.2);
     border-radius: 8px;
-    font-family: monospace;
-    font-size: 16px;
-    line-height: 1.5;
-    letter-spacing: 2px;
-    text-transform: uppercase;
-    color: rgb(var(--ink-color));
     background-color: rgba(var(--ink-color), 0.04);
-    resize: vertical;
-}
-
-#input:focus {
-    outline: none;
-    border-color: rgb(var(--ink-color));
 }
 
 /* #results only exists so the mobile layout can place the results next to
@@ -52,14 +48,23 @@
    double-tap zoom. */
 body,
 #keypad,
-#input {
+#guesses {
     touch-action: manipulation;
+}
+
+/* Reserve two lines: the label text changes with the candidate count
+   (1-2 lines) and must not shift the layout */
+#solutions-label {
+    min-height: 30px;
+    line-height: 15px;
 }
 
 #solutions {
     display: flex;
     flex-direction: column;
     gap: 4px;
+    /* Fixed height so the keypad below does not move while typing */
+    min-height: 240px;
     max-height: 240px;
     margin-top: 4px;
     padding: 4px;
@@ -85,6 +90,95 @@ body,
     font-weight: 700;
 }
 
+/* Solutions render as colored pegs, one per position, like the keypad keys */
+.solution-code {
+    display: inline-flex;
+    gap: 3px;
+    letter-spacing: 0;
+}
+
+.code-peg {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border: 1px solid rgba(var(--ink-color), 0.2);
+    border-radius: 50%;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1;
+}
+
+/* An entered try: pegs on the left, the two feedback digits on the right */
+.guess-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    padding: 2px 8px;
+    border-radius: 6px;
+}
+
+/* The row currently being entered — shown even while still empty */
+.guess-row.current {
+    background-color: rgba(var(--ink-color), 0.06);
+}
+
+/* The two feedback digits as separate slots, so each can be highlighted
+   and animated on its own */
+.guess-score {
+    display: inline-flex;
+    gap: 3px;
+    font-family: monospace;
+    font-size: 15px;
+    font-weight: 700;
+}
+
+.guess-digit {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 18px;
+    border: 1px dashed rgba(var(--ink-color), 0.3);
+    border-radius: 4px;
+    background-color: rgba(var(--ink-color), 0.05);
+}
+
+.guess-digit.filled {
+    border-style: solid;
+    border-color: rgba(var(--ink-color), 0.25);
+    background-color: transparent;
+}
+
+/* Empty slot for a letter not entered yet */
+.code-hole {
+    width: 18px;
+    height: 18px;
+    border: 1px dashed rgba(var(--ink-color), 0.3);
+    border-radius: 50%;
+    background-color: rgba(var(--ink-color), 0.05);
+}
+
+/* The slot where the next input will land in the active row */
+.code-hole.next {
+    border-color: rgba(var(--ink-color), 0.55);
+    box-shadow: 0 0 0 2px rgba(var(--ink-color), 0.2);
+}
+
+.code-hole.next {
+    border-style: solid;
+}
+
+/* The digit slot where the next input will land */
+.guess-digit.next {
+    border-color: rgba(var(--ink-color), 0.55);
+    box-shadow: 0 0 0 2px rgba(var(--ink-color), 0.2);
+}
+
+
 .solution-tag {
     width: 34px;
     font-size: 10px;
@@ -100,11 +194,16 @@ body,
     opacity: 0.55;
 }
 
+/* Fixed one-line height so status changes never shift the layout */
 #status {
-    min-height: 20px;
+    height: 20px;
+    line-height: 20px;
     margin: 10px 0 0;
     font-size: 13px;
     font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 #keypad {
@@ -133,10 +232,6 @@ body,
     -webkit-tap-highlight-color: transparent;
 }
 
-.color-key:active {
-    transform: scale(0.9);
-}
-
 .digit-key {
     min-width: 42px;
     height: 42px;
@@ -150,13 +245,71 @@ body,
     -webkit-tap-highlight-color: transparent;
 }
 
-.digit-key:active {
+@media (hover: hover) {
+    .color-key:not(:disabled):hover {
+        transform: translateY(-3px) scale(1.06);
+        filter: brightness(1.07);
+        box-shadow: 0 6px 12px rgba(var(--ink-color), 0.3);
+    }
+
+    .digit-key:not(:disabled):hover {
+        transform: translateY(-4px);
+        filter: brightness(0.95);
+        box-shadow: 0 4px 0 rgba(var(--ink-color), 0.3);
+    }
+
+    #guesses:hover {
+        border-color: rgba(var(--ink-color), 0.4);
+    }
+}
+
+/* In dark mode --ink-color is near-white, so a hover shadow derived from it
+   would glow: use a real dark shadow instead */
+@media (hover: hover) and (prefers-color-scheme: dark) {
+    .color-key:not(:disabled):hover {
+        box-shadow: 0 6px 12px rgba(0, 0, 0, 0.45);
+    }
+
+    .digit-key:not(:disabled):hover {
+        box-shadow: 0 4px 0 rgba(0, 0, 0, 0.3);
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .color-key,
+    .digit-key {
+        transition: transform 0.1s, box-shadow 0.1s, filter 0.1s, background-color 0.1s;
+    }
+
+    #guesses {
+        transition: border-color 0.1s;
+    }
+}
+
+/* :not(:disabled) keeps the same specificity as the :hover rules above, so
+   the press-down style wins while a button is clicked */
+.color-key:not(:disabled):active {
+    transform: scale(0.9);
+    box-shadow: 0 0 0 rgba(var(--ink-color), 0);
+}
+
+.digit-key:not(:disabled):active {
+    transform: translateY(1px);
+    box-shadow: 0 0 0 rgba(var(--ink-color), 0);
     background-color: rgba(var(--button-background-color), 0.65);
 }
 
+/* While input is blocked (at most one solution left), inserting buttons are
+   disabled; backspace stays active so a mistake can still be corrected */
+.color-key:disabled,
+.digit-key:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+
 @media screen and (max-width: 480px) {
-    /* Definite height so the section can fill the viewport and the keypad
-       can sit at the bottom (dvh accounts for the mobile URL bar) */
+    /* Definite height so the section can fill the viewport (dvh accounts for
+       the mobile URL bar) */
     #main-content {
         height: calc(100vh - var(--header-size));
         height: calc(100dvh - var(--header-size));
@@ -165,18 +318,20 @@ body,
     #game-section {
         max-width: none;
         /* definite height (against the fixed #main-content height above) so
-           the 1fr grid row is constrained and the keypad row sits at the
-           bottom; without it the solutions list grows and the page scrolls */
+           the 1fr grid row is constrained; the keypad is a fixed panel below,
+           so the section leaves room for it with padding-bottom */
         height: 100%;
         display: grid;
         grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-        grid-template-rows: auto auto minmax(0, 1fr) auto;
+        grid-template-rows: auto auto minmax(0, 1fr);
         grid-template-areas:
             "title  title"
             "hint   hint"
-            "input  results"
-            "keypad keypad";
+            "guesses results";
         gap: 8px;
+        /* two key rows (42px each) + gaps + panel padding, plus the home
+           indicator safe area */
+        padding-bottom: calc(120px + env(safe-area-inset-bottom));
     }
 
     #game-section .title {
@@ -188,11 +343,11 @@ body,
         margin: 0;
     }
 
-    #input {
-        grid-area: input;
+    #guesses {
+        grid-area: guesses;
         height: 100%;
         min-height: 0;
-        resize: none;
+        overflow-y: auto;
     }
 
     #results {
@@ -210,8 +365,26 @@ body,
         max-height: none;
     }
 
+    /* Bottom panel, same style as the Rummikub controls: the keypad leaves
+       the grid flow and stays visible at the bottom of the page, on top of
+       the content */
     #keypad {
-        grid-area: keypad;
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 90;
         margin-top: 0;
+        padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+        background-color: rgb(var(--section-background-color));
+        border-top: 1px solid rgba(var(--ink-color), 0.15);
+        box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.18);
+    }
+
+    /* The results column is narrow in the two-column layout: drop the tag
+       next to the four pegs (the .best row highlight still marks the best
+       guess) so the pegs are not squeezed */
+    .solution-tag {
+        display: none;
     }
 }
