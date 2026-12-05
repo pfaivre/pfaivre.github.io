@@ -1,0 +1,226 @@
+/**
+ * Shared component library for all the apps.
+ *
+ * Load it after index.css (it uses its CSS variables) and before the app's
+ * own stylesheet, so app-specific rules can still override these at equal
+ * specificity. Only components used by more than one app live here; the
+ * canonical version of each component is the Rummikub one (the others were
+ * copies of it).
+ */
+
+/* Utility: hide an element */
+.hidden {
+    display: none !important;
+}
+
+/* Small gray hint line under a section title */
+.info-label {
+    margin: 8px 0 4px;
+    font-size: 11px;
+    opacity: 0.7;
+}
+
+/* Cross-link between the pages of an app (e.g. Mastermind solver <-> game) */
+.mode-switch {
+    margin: -2px 0 4px;
+    font-size: 11px;
+}
+
+.mode-switch a {
+    color: rgb(var(--ink-color));
+    opacity: 0.65;
+}
+
+.mode-switch a:hover {
+    opacity: 1;
+}
+
+/* Section header row: the small corner button sits on the left at its
+   content width and the title centers in the remaining space. Unlike a
+   1fr auto 1fr template (where a wide button eats the gap on narrow
+   sections), this always leaves a real gap between button and title */
+.section-head {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+}
+
+.section-head .title {
+    grid-column: 2;
+    justify-self: center;
+    margin: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.section-head .control-button {
+    grid-column: 1;
+    justify-self: start;
+    white-space: nowrap;
+}
+
+/* "3D" buttons: a hard shadow below mimics the button's side face; pressing
+   the button sinks it into its shadow */
+.control-button {
+    min-height: 40px;
+    padding: 0 12px;
+    border: none;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: rgb(var(--ink-color));
+    background-color: rgb(var(--button-background-color));
+    box-shadow: 0 4px 0 rgba(var(--ink-color), 0.35);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+/* Hover rules come before the :active rules below on purpose: at equal
+   specificity the later rule wins, so a press that is also hovered must
+   collapse the shadow (active) instead of lifting (hover). Hover is
+   scoped to :not(:disabled) and to devices that actually have hover. */
+@media (hover: hover) {
+    .control-button:not(:disabled):hover {
+        filter: brightness(0.92);
+        transform: translateY(-2px);
+        box-shadow: 0 6px 0 rgba(var(--ink-color), 0.35);
+    }
+
+    .control-button.primary:not(:disabled):hover {
+        filter: brightness(1.08);
+        transform: translateY(-2px);
+        box-shadow: 0 6px 0 #2c7a36;
+    }
+
+    /* On hover the subtle button lifts (generic -2px transform) and its 3px
+       shadow grows to 5px so the side face keeps its depth. The generic
+       .control-button:hover shadow (6px) loses to the .subtle base rule
+       below at equal specificity, so this needs its own rule (higher
+       specificity, wins regardless of source order). */
+    .control-button.subtle:not(:disabled):hover {
+        box-shadow: 0 5px 0 rgba(var(--ink-color), 0.25);
+    }
+}
+
+/* In dark mode --ink-color is near-white, so hover shadows must not glow:
+   keep them real dark instead (later source order wins in dark) */
+@media (hover: hover) and (prefers-color-scheme: dark) {
+    .control-button:not(:disabled):hover {
+        box-shadow: 0 6px 0 rgba(0, 0, 0, 0.28);
+    }
+
+    .control-button.primary:not(:disabled):hover {
+        filter: brightness(1.02);
+        box-shadow: 0 6px 0 #2c7a36;
+    }
+
+    .control-button.subtle:not(:disabled):hover {
+        box-shadow: 0 5px 0 rgba(0, 0, 0, 0.28);
+    }
+}
+
+.control-button:not(:disabled):active {
+    transform: translateY(4px);
+    box-shadow: 0 0 0 rgba(var(--ink-color), 0);
+}
+
+/* Disabled buttons: faint overall, plus a faint hatched background so the
+   state reads even at a glance. Hover rules are scoped to :not(:disabled),
+   so the shadow stays flat and nothing brightens on hover. */
+.control-button:disabled {
+    opacity: 0.32;
+    cursor: default;
+    transform: none;
+    box-shadow: 0 4px 0 rgba(var(--ink-color), 0.35);
+    background-image: repeating-linear-gradient(
+        -45deg,
+        rgba(var(--ink-color), 0.14) 0,
+        rgba(var(--ink-color), 0.14) 3px,
+        transparent 3px,
+        transparent 8px
+    );
+}
+
+.control-button.primary {
+    color: #ffffff;
+    background-color: #3fa64a;
+    box-shadow: 0 4px 0 #2c7a36;
+}
+
+.control-button.primary:not(:disabled):active {
+    transform: translateY(4px);
+    box-shadow: 0 0 0 #2c7a36;
+}
+
+.control-button.primary:disabled {
+    box-shadow: 0 4px 0 #2c7a36;
+}
+
+/* Smaller, less prominent buttons: the secondary actions next to the main
+   validate/draw group, and the new-game button tucked into the section
+   header, away from the main control row, so it cannot be hit by accident */
+.control-button.subtle {
+    min-height: 32px;
+    font-size: 12px;
+    opacity: 0.7;
+    box-shadow: 0 3px 0 rgba(var(--ink-color), 0.25);
+}
+
+.control-button.subtle:disabled {
+    /* same faint opacity as the generic disabled button: the .subtle base
+       rule above would otherwise win at equal specificity and keep 0.7 */
+    opacity: 0.32;
+    box-shadow: 0 3px 0 rgba(var(--ink-color), 0.25);
+}
+
+/* On press the subtle button's shadow must collapse. This rule has to come
+   AFTER every :hover rule above (light and dark): at equal specificity
+   (0,4,0) the later rule wins, so an active+hover press would otherwise
+   keep the 5px hover shadow instead of sinking. */
+.control-button.subtle:not(:disabled):active {
+    transform: translateY(3px);
+    box-shadow: 0 0 0 rgba(var(--ink-color), 0);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .control-button {
+        transition: transform 0.05s, box-shadow 0.05s;
+    }
+}
+
+/* In dark mode --ink-color is light, which would make the 3D shadow a pale
+   glow: use a real dark shadow instead */
+@media (prefers-color-scheme: dark) {
+    .control-button,
+    .control-button:disabled {
+        box-shadow: 0 4px 0 rgba(0, 0, 0, 0.28);
+    }
+
+    .control-button.primary,
+    .control-button.primary:disabled {
+        box-shadow: 0 4px 0 #2c7a36;
+    }
+
+    .control-button.subtle,
+    .control-button.subtle:disabled {
+        box-shadow: 0 3px 0 rgba(0, 0, 0, 0.28);
+    }
+}
+
+/* Big flat buttons of the clock apps */
+.standard_button {
+    border: none;
+    color: rgb(var(--ink-color));
+    background-color: rgb(var(--button-background-color));
+    text-align: center;
+    font-size: 2em;
+}
+
+.standard_button:hover, .standard_button:focus {
+    background-color: rgb(var(--button-hover-background-color));
+}
+
+.standard_button:active {
+    background-color: rgb(var(--button-active-background-color));
+}

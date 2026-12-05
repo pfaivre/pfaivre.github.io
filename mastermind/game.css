@@ -1,0 +1,421 @@
+/* Mastermind — regular game mode (game.html): a physical-board layout.
+   The board is a vertical plastic-looking panel: the secret code sits in
+   the top row under a lid, and each guess row has CODE_LENGTH peg holes on
+   the left and a 2x2 feedback grid on the right. */
+
+#main-content {
+    justify-content: center;
+    align-items: center;
+}
+
+#game-section {
+    flex-grow: 0;
+    flex-basis: auto;
+    width: 100%;
+    max-width: 380px;
+    min-width: 0;
+    text-align: center;
+}
+
+/* Fixed two-line height so status changes never shift the layout */
+#game-status {
+    min-height: 30px;
+    line-height: 15px;
+    margin: 2px 0 8px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+#game-status.won {
+    color: #2e7d32;
+}
+
+#game-status.lost {
+    color: #c62828;
+}
+
+/* iOS Safari zooms the page in on rapid double-taps (e.g. fast palette
+   taps). manipulation keeps scrolling and pinch-zoom but disables the
+   double-tap zoom. */
+body,
+#board,
+#control-panel {
+    touch-action: manipulation;
+}
+
+/* ---------- The board ---------- */
+
+#board {
+    --board-bg: 232, 219, 186;
+    --lid-bg: 158, 128, 82;
+    display: flex;
+    flex-direction: column;
+    padding: 10px 12px 12px;
+    border-radius: 14px;
+    background-color: rgb(var(--board-bg));
+    border: 1px solid rgba(0, 0, 0, 0.25);
+    box-shadow:
+        inset 0 2px 0 rgba(255, 255, 255, 0.35),
+        inset 0 -3px 6px rgba(0, 0, 0, 0.12),
+        0 2px 5px rgba(0, 0, 0, 0.15);
+    text-align: left;
+}
+
+.board-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 6px;
+    border-radius: 8px;
+}
+
+#rows {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.row-num {
+    width: 14px;
+    font-size: 10px;
+    font-weight: 700;
+    text-align: right;
+    opacity: 0.55;
+}
+
+.peg-holes {
+    display: inline-flex;
+    gap: 7px;
+}
+
+/* A drilled hole: dark inset, lighter bottom rim */
+.peg-hole {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background-color: rgba(0, 0, 0, 0.18);
+    box-shadow:
+        inset 0 2px 5px rgba(0, 0, 0, 0.4),
+        inset 0 -1px 2px rgba(255, 255, 255, 0.15);
+}
+
+/* A colored peg: glossy 3D look */
+.peg {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    box-shadow:
+        inset -2px -3px 5px rgba(0, 0, 0, 0.3),
+        inset 2px 3px 4px rgba(255, 255, 255, 0.4),
+        0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+/* The row currently being filled */
+.board-row.current {
+    background-color: rgba(255, 255, 255, 0.35);
+}
+
+.board-row.winning {
+    background-color: rgba(63, 166, 74, 0.25);
+}
+
+.board-row.current .peg-hole.editable {
+    cursor: pointer;
+}
+
+/* Outline the hole where the next palette peg will land */
+.peg-hole.next {
+    box-shadow:
+        inset 0 2px 5px rgba(0, 0, 0, 0.4),
+        0 0 0 2px rgba(255, 255, 255, 0.55);
+}
+
+/* ---------- Secret row (top, under its lid) ---------- */
+
+.secret-row {
+    padding-bottom: 9px;
+    margin-bottom: 6px;
+    border-bottom: 2px solid rgba(0, 0, 0, 0.2);
+}
+
+.secret-holes-wrap {
+    position: relative;
+    display: inline-flex;
+}
+
+.secret-lid {
+    position: absolute;
+    inset: -3px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    background-color: rgb(var(--lid-bg));
+    color: #ffffff;
+    font-size: 14px;
+    font-weight: 700;
+    pointer-events: none;
+    box-shadow:
+        0 2px 4px rgba(0, 0, 0, 0.3),
+        inset 0 1px 2px rgba(255, 255, 255, 0.25);
+    transition: transform 0.45s ease, opacity 0.45s ease;
+}
+
+/* Pegs hidden under the lid pop in once it lifts */
+.secret-row .peg {
+    opacity: 0;
+    transform: scale(0.5);
+    transition: opacity 0.3s ease 0.2s, transform 0.3s ease 0.2s;
+}
+
+.secret-row.revealed .secret-lid {
+    transform: translateY(-115%);
+    opacity: 0;
+}
+
+.secret-row.revealed .peg {
+    opacity: 1;
+    transform: scale(1);
+}
+
+/* ---------- Feedback grid (2x2, right of each row) ---------- */
+
+.feedback-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 13px);
+    grid-auto-rows: 13px;
+    gap: 3px;
+    margin-left: auto;
+}
+
+.fb-hole {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background-color: rgba(0, 0, 0, 0.15);
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+.fb-peg {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+}
+
+.fb-peg.black {
+    background-color: #171717;
+}
+
+.fb-peg.white {
+    background-color: #f7f7f7;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
+}
+
+/* ---------- Palette + buttons ---------- */
+
+#control-panel {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+#palette {
+    display: flex;
+    gap: 10px;
+    padding: 8px 12px;
+    border-radius: 12px;
+    background-color: rgba(var(--ink-color), 0.06);
+    border: 1px solid rgba(var(--ink-color), 0.12);
+}
+
+.palette-peg {
+    width: 34px;
+    height: 34px;
+    border: none;
+    border-radius: 50%;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    box-shadow:
+        inset -2px -3px 5px rgba(0, 0, 0, 0.3),
+        inset 2px 3px 4px rgba(255, 255, 255, 0.4),
+        0 2px 3px rgba(0, 0, 0, 0.25);
+}
+
+#game-buttons {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.panel-key {
+    min-width: 42px;
+    height: 42px;
+    padding: 0 12px;
+    border: none;
+    border-radius: 8px;
+    font-size: 16px;
+    font-weight: 600;
+    color: rgb(var(--ink-color));
+    background-color: rgb(var(--button-background-color));
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.panel-key.primary {
+    font-weight: 700;
+}
+
+@media (hover: hover) {
+    .palette-peg:not(:disabled):hover {
+        transform: translateY(-3px) scale(1.08);
+        filter: brightness(1.07);
+        box-shadow: 0 6px 12px rgba(0, 0, 0, 0.3);
+    }
+
+    .panel-key:not(:disabled):hover {
+        transform: translateY(-4px);
+        filter: brightness(0.95);
+        box-shadow: 0 4px 0 rgba(var(--ink-color), 0.3);
+    }
+}
+
+@media (hover: hover) and (prefers-color-scheme: dark) {
+    .palette-peg:not(:disabled):hover {
+        box-shadow: 0 6px 12px rgba(0, 0, 0, 0.45);
+    }
+
+    .panel-key:not(:disabled):hover {
+        box-shadow: 0 4px 0 rgba(0, 0, 0, 0.3);
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .palette-peg,
+    .panel-key {
+        transition: transform 0.1s, box-shadow 0.1s, filter 0.1s, opacity 0.1s;
+    }
+}
+
+.palette-peg:not(:disabled):active {
+    transform: scale(0.9);
+}
+
+.panel-key:not(:disabled):active {
+    transform: translateY(1px);
+    background-color: rgba(var(--button-background-color), 0.65);
+}
+
+/* Game over: palette and editing buttons are disabled; Nouvelle partie
+   stays active */
+.palette-peg:disabled,
+.panel-key:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .secret-lid,
+    .secret-row .peg {
+        transition: none;
+    }
+}
+
+/* ---------- Dark mode: darker plastic board ---------- */
+
+@media (prefers-color-scheme: dark) {
+    #board {
+        --board-bg: 56, 50, 42;
+        --lid-bg: 28, 24, 19;
+        border-color: rgba(255, 255, 255, 0.12);
+        box-shadow:
+            inset 0 2px 0 rgba(255, 255, 255, 0.08),
+            inset 0 -3px 6px rgba(0, 0, 0, 0.4),
+            0 2px 5px rgba(0, 0, 0, 0.4);
+    }
+
+    .secret-row {
+        border-bottom-color: rgba(255, 255, 255, 0.15);
+    }
+
+    /* All holes share one color in dark mode, kept close to the original
+       dark hole tone (a slight light overlay instead of the 0.5 black):
+       it stays darker than the board's highlights but lighter than the
+       black feedback pegs (#171717), so those remain visible */
+    .peg-hole,
+    .fb-hole {
+        background-color: rgba(255, 255, 255, 0.1);
+    }
+
+    .board-row.current {
+        background-color: rgba(255, 255, 255, 0.08);
+    }
+
+    .board-row.winning {
+        background-color: rgba(63, 166, 74, 0.3);
+    }
+
+    .peg-hole.next {
+        box-shadow:
+            inset 0 2px 5px rgba(0, 0, 0, 0.6),
+            0 0 0 2px rgba(255, 255, 255, 0.35);
+    }
+
+    .fb-peg.black {
+        box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25);
+    }
+
+    #game-status.won {
+        color: #8fd694;
+    }
+
+    #game-status.lost {
+        color: #ef9a9a;
+    }
+}
+
+/* ---------- Mobile: board fills the screen, controls pinned at the bottom
+   (same pattern as the solver keypad) ---------- */
+
+@media screen and (max-width: 480px) {
+    #main-content {
+        height: calc(100vh - var(--header-size));
+        height: calc(100dvh - var(--header-size));
+    }
+
+    #game-section {
+        max-width: none;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        /* palette + buttons row + panel padding + home indicator safe area */
+        padding-bottom: calc(150px + env(safe-area-inset-bottom));
+    }
+
+    #board {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+    }
+
+    #control-panel {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 90;
+        margin-top: 0;
+        padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+        background-color: rgb(var(--section-background-color));
+        border-top: 1px solid rgba(var(--ink-color), 0.15);
+        box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.18);
+    }
+}
