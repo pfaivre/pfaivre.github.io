@@ -19,59 +19,44 @@
     <div>ShiftWork clocks</div>
   </header> -->
   <div id="main-content">
-    <div class="section">
-      <h2 class="title">Toronto</h2>
-      <div id="Toronto" class="shiftwork_clock"
-           data-timezone="America/Toronto"
-           data-day-start="9" data-day-end="17">
-      </div>
+    <div id="add_clock_button" class="section">
+      <button class="add_button standard_button" onclick="open_new_clock_modal()" title="Add a clock">+</button>
     </div>
+  </div>
 
-    <div class="section">
-      <h2 class="title">New-York</h2>
-      <div id="New-York" class="shiftwork_clock"
-           data-timezone="America/New_York"
-           data-day-start="9" data-day-end="17">
+  <button id="reset_button" class="standard_button" onclick="reset_clocks()" title="Reset to default">↺</button>
+
+  <div id="new-clock-modal" class="modal-overlay hidden">
+    <div class="modal">
+      <h2 class="title">New clock</h2>
+
+      <div class="modal-section">
+        <div class="modal-label">Time zone</div>
+        <label class="modal-option">
+          <select id="new-clock-timezone"></select>
+        </label>
       </div>
-    </div>
 
-    <div class="section">
-      <h2 class="title">London</h2>
-      <div id="London" class="shiftwork_clock"
-           data-timezone="Europe/London"
-           data-day-start="9" data-day-end="17">
+      <div class="modal-section">
+        <div class="modal-label">Name (defaults to the city of the time zone)</div>
+        <label class="modal-option">
+          <input type="text" id="new-clock-name" maxlength="32">
+        </label>
       </div>
-    </div>
 
-    <div class="section">
-      <h2 class="title">Paris</h2>
-      <div id="Paris" class="shiftwork_clock"
-           data-timezone="Europe/Paris"
-           data-day-start="9" data-day-end="17">
+      <div class="modal-section">
+        <div class="modal-label">Day hours (shift highlight)</div>
+        <label class="modal-option">
+          from
+          <select id="new-clock-day-start"></select>
+          to
+          <select id="new-clock-day-end"></select>
+        </label>
       </div>
-    </div>
 
-    <div class="section">
-      <h2 class="title">Nicosia</h2>
-      <div id="Nicosia" class="shiftwork_clock"
-           data-timezone="Europe/Nicosia"
-           data-day-start="9" data-day-end="17">
-      </div>
-    </div>
-
-    <div class="section">
-      <h2 class="title">Singapore</h2>
-      <div id="Singapore" class="shiftwork_clock"
-           data-timezone="Asia/Singapore"
-           data-day-start="9" data-day-end="17">
-      </div>
-    </div>
-
-    <div class="section">
-      <h2 class="title">Manila</h2>
-      <div id="Manila" class="shiftwork_clock"
-           data-timezone="Asia/Manila"
-           data-day-start="16" data-day-end="0">
+      <div class="modal-buttons">
+        <button id="btn-cancel-new-clock" class="control-button subtle" type="button">Cancel</button>
+        <button id="btn-add-new-clock" class="control-button primary" type="button">Add clock</button>
       </div>
     </div>
   </div>

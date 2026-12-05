@@ -17,11 +17,418 @@
  *     <script src="shiftwork_clock.js"></script>
  */
 
-var clocks = document.querySelectorAll('.shiftwork_clock');
+var clocks = [];
 
-clocks.forEach(function(e) {
-    initialize_shiftwork_clock(e.id, e.dataset.timezone);
-});
+var DEFAULT_CLOCKS = [
+    { label: "Toronto",   timezone: "America/Toronto",  dayStart: 9,  dayEnd: 17 },
+    { label: "New-York",  timezone: "America/New_York", dayStart: 9,  dayEnd: 17 },
+    { label: "London",    timezone: "Europe/London",    dayStart: 9,  dayEnd: 17 },
+    { label: "Paris",     timezone: "Europe/Paris",     dayStart: 9,  dayEnd: 17 },
+    { label: "Nicosia",   timezone: "Europe/Nicosia",   dayStart: 9,  dayEnd: 17 },
+    { label: "Singapore", timezone: "Asia/Singapore",   dayStart: 9,  dayEnd: 17 },
+    { label: "Manila",    timezone: "Asia/Manila",      dayStart: 16, dayEnd: 0  }
+];
+
+initialize_page();
+wire_new_clock_modal();
+wire_clock_drag();
+
+
+function clock_id(label) {
+    return label.replace(/[^A-Za-z0-9]+/g, "_");
+}
+
+function initialize_page() {
+    // Fetch clocks from storage, seeding the defaults on first visit
+    if (localStorage.getItem("shiftwork-clocks") === null) {
+        clocks = DEFAULT_CLOCKS.map(function (c) {
+            return { id: clock_id(c.label), label: c.label, timezone: c.timezone,
+                     dayStart: c.dayStart, dayEnd: c.dayEnd };
+        });
+        localStorage.setItem("shiftwork-clocks", JSON.stringify(clocks));
+    }
+    clocks = JSON.parse(localStorage.getItem("shiftwork-clocks"));
+
+    clocks.forEach(function (c) { add_clock_section(c); });
+}
+
+// Build the DOM section for one clock and start its timer. Returns the section.
+function add_clock_section(c) {
+    var main_content_el = document.getElementById('main-content');
+    var section_el = document.createElement("div");
+    section_el.classList.add("section");
+    var title_el = document.createElement("h2");
+    title_el.classList.add("title");
+    title_el.textContent = c.label;
+    var close_button_el = document.createElement("button");
+    close_button_el.classList.add("close_button");
+    close_button_el.onclick = function () { remove_clock(c.id); };
+    close_button_el.title = "Remove this clock";
+    close_button_el.innerHTML = "🗙";
+    var clock_el = document.createElement("div");
+    clock_el.classList.add("shiftwork_clock");
+    clock_el.id = c.id;
+    clock_el.dataset.timezone = c.timezone;
+    clock_el.dataset.dayStart = c.dayStart;
+    clock_el.dataset.dayEnd = c.dayEnd;
+    section_el.append(title_el, clock_el, close_button_el);
+    main_content_el.insertBefore(section_el, document.getElementById("add_clock_button"));
+
+    initialize_shiftwork_clock(clock_el.id, clock_el.dataset.timezone);
+    return section_el;
+}
+
+function add_clock(label, timezone, dayStart, dayEnd) {
+    var id = clock_id(label);
+    if (clocks.some(function (c) { return c.id === id; })) {
+        console.log("A clock already exists with the ID " + id + " (" + label + ")");
+        return;
+    }
+    var old_rects = capture_section_rects();
+    var c = { id: id, label: label, timezone: timezone, dayStart: dayStart, dayEnd: dayEnd };
+    clocks.push(c);
+    localStorage.setItem("shiftwork-clocks", JSON.stringify(clocks));
+
+    var section_el = add_clock_section(c);
+    // the new clock pops in while the existing ones glide to their new spots
+    flip_animate_sections(old_rects);
+    animate_section_appear(section_el);
+}
+
+function remove_clock(id) {
+    var old_rects = capture_section_rects();
+    clocks = clocks.filter(function (c) { return c.id !== id; });
+    localStorage.setItem("shiftwork-clocks", JSON.stringify(clocks));
+
+    var clock_el = document.getElementById(id);
+    if (clock_el) {
+        clock_el.parentElement.remove();
+    }
+    // the remaining clocks glide together to close the gap
+    flip_animate_sections(old_rects);
+}
+
+function reset_clocks() {
+    localStorage.removeItem("shiftwork-clocks");
+    clock_sections().forEach(function (s) { s.remove(); });
+    initialize_page();
+}
+
+// ---------- New-clock pop-up ----------
+// Same mechanism as the digital-clocks app: pick the time zone from a list
+// (no free text), the name defaults to the zone's city until the user edits
+// it manually, plus the shift day hours that drive the day/night highlight.
+
+var new_clock_name_touched = false;
+
+function city_from_timezone(time_zone) {
+    // "America/New_York" -> "New York"
+    return time_zone.split("/").pop().replace(/_/g, " ");
+}
+
+function supported_timezones() {
+    if (window.Intl && typeof Intl.supportedValuesOf === "function") {
+        return Intl.supportedValuesOf("timeZone");
+    }
+    // Fallback for older browsers: a few common zones
+    return ["UTC", "Europe/London", "Europe/Paris", "Europe/Nicosia",
+            "America/New_York", "America/Toronto", "Asia/Singapore",
+            "Asia/Manila", "Australia/Sydney", "Pacific/Auckland"];
+}
+
+function fill_hour_select(select, selected) {
+    for (var h = 0; h < 24; h++) {
+        var opt = document.createElement("option");
+        opt.value = String(h);
+        opt.textContent = h + ":00";
+        if (h === selected) {
+            opt.selected = true;
+        }
+        select.appendChild(opt);
+    }
+}
+
+function sync_new_clock_name() {
+    // Keep the default city name in step with the zone until the user types
+    if (new_clock_name_touched) {
+        return;
+    }
+    document.getElementById("new-clock-name").value =
+        city_from_timezone(document.getElementById("new-clock-timezone").value);
+}
+
+function open_new_clock_modal() {
+    var select = document.getElementById("new-clock-timezone");
+    if (select.options.length === 0) {
+        supported_timezones().forEach(function (tz) {
+            var opt = document.createElement("option");
+            opt.value = tz;
+            opt.textContent = city_from_timezone(tz) + " (" + tz + ")";
+            select.appendChild(opt);
+        });
+    }
+    var day_start = document.getElementById("new-clock-day-start");
+    if (day_start.options.length === 0) {
+        fill_hour_select(day_start, 9);
+        fill_hour_select(document.getElementById("new-clock-day-end"), 17);
+    }
+    // Pre-select the visitor's local zone when it is in the list
+    var local_tz = "";
+    try {
+        local_tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+    } catch (e) { /* keep the fallback below */ }
+    if (local_tz && select.querySelector('option[value="' + local_tz + '"]')) {
+        select.value = local_tz;
+    } else {
+        select.value = "Europe/Paris";
+    }
+    new_clock_name_touched = false;
+    sync_new_clock_name();
+    document.getElementById("new-clock-modal").classList.remove("hidden");
+}
+
+function close_new_clock_modal() {
+    document.getElementById("new-clock-modal").classList.add("hidden");
+}
+
+function on_add_new_clock() {
+    var time_zone = document.getElementById("new-clock-timezone").value;
+    var label = document.getElementById("new-clock-name").value.trim();
+    if (label === "") {
+        label = city_from_timezone(time_zone);
+    }
+    label = label.substring(0, 32);
+    var dayStart = parseInt(document.getElementById("new-clock-day-start").value, 10);
+    var dayEnd = parseInt(document.getElementById("new-clock-day-end").value, 10);
+    close_new_clock_modal();
+    add_clock(label, time_zone, dayStart, dayEnd);
+}
+
+function wire_new_clock_modal() {
+    document.getElementById("new-clock-timezone").addEventListener("change", sync_new_clock_name);
+    document.getElementById("new-clock-name").addEventListener("input", function () {
+        new_clock_name_touched = true;
+    });
+    document.getElementById("btn-add-new-clock").addEventListener("click", on_add_new_clock);
+    document.getElementById("btn-cancel-new-clock").addEventListener("click", close_new_clock_modal);
+    // close the pop-up by clicking the backdrop or pressing Escape
+    document.getElementById("new-clock-modal").addEventListener("click", function (event) {
+        if (event.target === this) {
+            close_new_clock_modal();
+        }
+    });
+    document.addEventListener("keydown", function (event) {
+        if (event.key === "Escape") {
+            close_new_clock_modal();
+        }
+    });
+}
+
+// ---------- Animations ----------
+// FLIP: snapshot section positions before a DOM change, then glide each
+// section from its old spot to its new one. Skipped when the user prefers
+// reduced motion or the browser has no Web Animations API.
+
+function animations_enabled() {
+    return typeof window !== 'undefined' && window.matchMedia &&
+        !window.matchMedia('(prefers-reduced-motion: reduce)').matches &&
+        typeof Element !== 'undefined' && typeof Element.prototype.animate === 'function';
+}
+
+function capture_section_rects() {
+    var rects = new Map();
+    clock_sections().forEach(function (s) {
+        var r = s.getBoundingClientRect();
+        rects.set(s, { left: r.left, top: r.top });
+    });
+    return rects;
+}
+
+function flip_animate_sections(old_rects) {
+    if (!animations_enabled()) {
+        return;
+    }
+    clock_sections().forEach(function (s) {
+        var old = old_rects.get(s);
+        if (!old) {
+            return;
+        }
+        var now = s.getBoundingClientRect();
+        var dx = old.left - now.left;
+        var dy = old.top - now.top;
+        if (dx !== 0 || dy !== 0) {
+            s.animate(
+                [{ transform: 'translate(' + dx + 'px, ' + dy + 'px)' },
+                 { transform: 'translate(0px, 0px)' }],
+                { duration: 200, easing: 'ease-out' }
+            );
+        }
+    });
+}
+
+function animate_section_appear(section_el) {
+    if (!animations_enabled()) {
+        return;
+    }
+    section_el.animate(
+        [{ opacity: 0, transform: 'scale(0.8)' }, { opacity: 1, transform: 'scale(1)' }],
+        { duration: 200, easing: 'ease-out' }
+    );
+}
+
+// ---------- Drag & drop: drag a clock to reorder it ----------
+// Pointer events (not HTML5 drag & drop) so it works with touch too.
+
+var clock_drag = null;      // { section, startX, startY, active, ghost, target }
+var CLOCK_DRAG_THRESHOLD_PX = 6;
+
+// Clock sections in DOM order (the add-button section holds no clock)
+function clock_sections() {
+    var els = document.querySelectorAll('#main-content > .section');
+    var out = [];
+    for (var i = 0; i < els.length; i++) {
+        if (els[i].querySelector('.shiftwork_clock')) {
+            out.push(els[i]);
+        }
+    }
+    return out;
+}
+
+function on_clock_pointer_down(event) {
+    if (event.button !== 0) {
+        return;
+    }
+    var section = event.target.closest ? event.target.closest('.section') : null;
+    if (!section || !section.querySelector('.shiftwork_clock')) {
+        return; // the add-button section is not draggable
+    }
+    if (event.target.closest('.close_button')) {
+        return; // let the close button work normally
+    }
+    clock_drag = {
+        section: section,
+        startX: event.clientX,
+        startY: event.clientY,
+        active: false,
+        ghost: null,
+        target: null
+    };
+}
+
+function start_clock_drag_ghost(event) {
+    var ghost = document.createElement('div');
+    ghost.id = 'drag-ghost';
+    ghost.appendChild(clock_drag.section.querySelector('.shiftwork_clock').cloneNode(true));
+    document.body.appendChild(ghost);
+    clock_drag.ghost = ghost;
+    move_clock_drag_ghost(event);
+    clock_drag.section.classList.add('dragging');
+}
+
+function move_clock_drag_ghost(event) {
+    clock_drag.ghost.style.left = (event.clientX + 10) + 'px';
+    clock_drag.ghost.style.top = (event.clientY + 10) + 'px';
+}
+
+// Clock section under the pointer: { section, before } — before=true inserts
+// the dragged clock in front of it, false right after it.
+function clock_drop_target_at(x, y) {
+    var el = document.elementFromPoint(x, y);
+    while (el && el !== document.body) {
+        if (el.classList && el.classList.contains('section') &&
+            el.querySelector('.shiftwork_clock') && el !== clock_drag.section) {
+            var r = el.getBoundingClientRect();
+            return { section: el, before: x < r.left + r.width / 2 };
+        }
+        el = el.parentElement;
+    }
+    return null;
+}
+
+function clear_clock_drop_highlights() {
+    var els = document.querySelectorAll('.section.drop-before, .section.drop-after');
+    for (var i = 0; i < els.length; i++) {
+        els[i].classList.remove('drop-before');
+        els[i].classList.remove('drop-after');
+    }
+}
+
+function highlight_clock_drop_target(target) {
+    clear_clock_drop_highlights();
+    if (target) {
+        target.section.classList.add(target.before ? 'drop-before' : 'drop-after');
+    }
+}
+
+function on_clock_pointer_move(event) {
+    if (!clock_drag) {
+        return;
+    }
+    if (!clock_drag.active) {
+        if (Math.abs(event.clientX - clock_drag.startX) < CLOCK_DRAG_THRESHOLD_PX &&
+            Math.abs(event.clientY - clock_drag.startY) < CLOCK_DRAG_THRESHOLD_PX) {
+            return;
+        }
+        clock_drag.active = true;
+        start_clock_drag_ghost(event);
+    }
+    move_clock_drag_ghost(event);
+    clock_drag.target = clock_drop_target_at(event.clientX, event.clientY);
+    highlight_clock_drop_target(clock_drag.target);
+}
+
+function apply_clock_drop() {
+    var target = clock_drag.target;
+    if (!target) {
+        return;
+    }
+    var old_rects = capture_section_rects();
+    var main = document.getElementById('main-content');
+    if (target.before) {
+        main.insertBefore(clock_drag.section, target.section);
+    } else {
+        main.insertBefore(clock_drag.section,
+            target.section.nextSibling || document.getElementById('add_clock_button'));
+    }
+    persist_clock_order();
+    flip_animate_sections(old_rects);
+}
+
+// Reorder the stored clocks to match the DOM order
+function persist_clock_order() {
+    var by_id = {};
+    clocks.forEach(function (c) { by_id[c.id] = c; });
+    clocks = clock_sections().map(function (s) {
+        return by_id[s.querySelector('.shiftwork_clock').id];
+    });
+    localStorage.setItem("shiftwork-clocks", JSON.stringify(clocks));
+}
+
+function cleanup_clock_drag() {
+    if (clock_drag.ghost) {
+        clock_drag.ghost.remove();
+    }
+    clock_drag.section.classList.remove('dragging');
+    clear_clock_drop_highlights();
+    clock_drag = null;
+}
+
+function on_clock_pointer_up() {
+    if (!clock_drag) {
+        return;
+    }
+    if (clock_drag.active) {
+        apply_clock_drop();
+    }
+    cleanup_clock_drag();
+}
+
+function wire_clock_drag() {
+    document.getElementById('main-content').addEventListener('pointerdown', on_clock_pointer_down);
+    document.addEventListener('pointermove', on_clock_pointer_move);
+    document.addEventListener('pointerup', on_clock_pointer_up);
+    document.addEventListener('pointercancel', on_clock_pointer_up);
+}
 
 
 function initialize_shiftwork_clock(id, time_zone) {

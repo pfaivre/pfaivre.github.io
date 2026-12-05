@@ -2,6 +2,7 @@
     --ink-color: 0, 0, 0;
     --page-background-color: 248, 249, 250;
     --header-background-color: 172, 173, 174;
+    --section-background-color: 255, 255, 255;
     --clock-background-color: 238, 238, 238;
     --highlight-background-color: 153, 153, 153;
 
@@ -213,10 +214,11 @@ header div {
         --ink-color: 249, 249, 249;
         --header-background-color: 31, 31, 31;
         --page-background-color: 34, 35, 34;
+        --section-background-color: 44, 44, 44;
         --clock-background-color: 48, 48, 48;
         --highlight-background-color: 96, 96, 96;
 
-        --button-background-color: 48, 48, 48;
+        --button-background-color: 80, 80, 80;
         --button-hover-background-color: 96, 96, 96;
         --button-active-background-color: 48, 48, 48;
 
@@ -246,4 +248,190 @@ header div {
     .link-button {
         transition: transform 0s;
     }
+}
+
+/* New-clock pop-up: same overlay/card style as the Rummikub new-game modal */
+.hidden {
+    display: none !important;
+}
+
+.modal-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: rgba(0, 0, 0, 0.45);
+}
+
+.modal-overlay.hidden {
+    display: none;
+}
+
+.modal {
+    min-width: 260px;
+    max-width: 90vw;
+    padding: 8px 16px 16px;
+    border-radius: 12px;
+    /* white card like Rummikub's, so the gray .control-button.subtle
+       (Cancel) stays visible against it */
+    background-color: rgb(var(--section-background-color));
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+}
+
+.modal .title {
+    margin: 8px 0 0;
+    font-size: 16px;
+    font-weight: 700;
+}
+
+.modal-section {
+    margin: 12px 0 0;
+}
+
+.modal-label {
+    margin-bottom: 4px;
+    font-size: 11px;
+    font-weight: 700;
+    opacity: 0.8;
+}
+
+.modal-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+@media (hover: hover) {
+    .modal-option:hover {
+        background-color: rgba(var(--ink-color), 0.06);
+    }
+}
+
+.modal-option select,
+.modal-option input[type="text"] {
+    width: 100%;
+    font: inherit;
+    font-size: 13px;
+    padding: 4px 6px;
+    border: 1px solid rgba(var(--ink-color), 0.3);
+    border-radius: 6px;
+    color: rgb(var(--ink-color));
+    background-color: rgb(var(--section-background-color));
+}
+
+.modal-buttons {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 16px;
+}
+
+/* Modal buttons: the same "3D" control-button style as Rummikub */
+.control-button {
+    min-height: 40px;
+    padding: 0 12px;
+    border: none;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: rgb(var(--ink-color));
+    background-color: rgb(var(--button-background-color));
+    box-shadow: 0 4px 0 rgba(var(--ink-color), 0.35);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+/* Hover rules come before the :active rules below on purpose: at equal
+   specificity the later rule wins, so a press that is also hovered must
+   collapse the shadow (active) instead of lifting (hover). Hover is
+   scoped to :not(:disabled) and to devices that actually have hover. */
+@media (hover: hover) {
+    .control-button:not(:disabled):hover {
+        filter: brightness(0.92);
+        transform: translateY(-2px);
+        box-shadow: 0 6px 0 rgba(var(--ink-color), 0.35);
+    }
+
+    .control-button.primary:not(:disabled):hover {
+        filter: brightness(1.08);
+        transform: translateY(-2px);
+        box-shadow: 0 6px 0 #2c7a36;
+    }
+
+    .control-button.subtle:not(:disabled):hover {
+        box-shadow: 0 5px 0 rgba(var(--ink-color), 0.25);
+    }
+}
+
+/* Dark mode: --ink-color is near-white there, so hover shadows must not
+   glow; keep them real dark instead (later source order wins in dark). */
+@media (hover: hover) and (prefers-color-scheme: dark) {
+    .control-button:not(:disabled):hover {
+        box-shadow: 0 6px 0 rgba(0, 0, 0, 0.28);
+    }
+
+    .control-button.primary:not(:disabled):hover {
+        filter: brightness(1.02);
+        box-shadow: 0 6px 0 #2c7a36;
+    }
+
+    .control-button.subtle:not(:disabled):hover {
+        box-shadow: 0 5px 0 rgba(0, 0, 0, 0.28);
+    }
+}
+
+.control-button:not(:disabled):active {
+    transform: translateY(4px);
+    box-shadow: 0 0 0 rgba(var(--ink-color), 0);
+}
+
+.control-button.primary {
+    color: #ffffff;
+    background-color: #3fa64a;
+    box-shadow: 0 4px 0 #2c7a36;
+}
+
+.control-button.primary:not(:disabled):active {
+    transform: translateY(4px);
+    box-shadow: 0 0 0 #2c7a36;
+}
+
+.control-button.subtle {
+    min-height: 32px;
+    font-size: 12px;
+    opacity: 0.7;
+    box-shadow: 0 3px 0 rgba(var(--ink-color), 0.25);
+}
+
+/* Drag & drop: drag a clock to reorder it (pointer events, works on touch) */
+.digital_clock {
+    /* the drag owns the gesture instead of page scrolling / text selection */
+    touch-action: none;
+    user-select: none;
+    cursor: grab;
+}
+
+.section.dragging {
+    opacity: 0.35;
+}
+
+.section.drop-before {
+    box-shadow: -4px 0 0 0 rgb(var(--ink-color));
+}
+
+.section.drop-after {
+    box-shadow: 4px 0 0 0 rgb(var(--ink-color));
+}
+
+#drag-ghost {
+    position: fixed;
+    z-index: 100;
+    pointer-events: none;
+    opacity: 0.9;
 }
