@@ -17,6 +17,9 @@ var COLOR_HEX = ['#3FA64A', '#EE6A1C', '#3F7FE8', '#E0B000', '#9B45B0', '#B5612A
 var SHOW_SOLUTIONS = 24;
 var RANK_THRESHOLD = 512;
 
+// A valid try line: CODE_LENGTH letters followed by two digits ("ABCD12")
+var TRY_REGEX = new RegExp('^([' + LETTERS + ']{' + CODE_LENGTH + '})(\\d)(\\d)$');
+
 var ALL_CODES = null;
 
 // The entered tries, one per line ("ABCD12\nEEFF01\n..."). The trailing
@@ -90,7 +93,7 @@ function parse_input(text) {
         if (!line) {
             continue;
         }
-        var m = line.match(/^([A-F]{4})(\d)(\d)$/);
+        var m = line.match(TRY_REGEX);
         if (!m) {
             invalid.push(lines[i].trim());
             continue;
@@ -155,20 +158,30 @@ function rank_solutions(possible) {
 
 /* ---------- On-screen keypad ---------- */
 
+// The line currently being edited, plus whether the last line is a complete
+// try missing its trailing newline (reachable by backspacing over the
+// automatic newline): accepted input then starts a fresh try after it.
+function active_line() {
+    var lines = input_text.split('\n');
+    var line = lines[lines.length - 1];
+    var fresh = line.length >= CODE_LENGTH + 2;
+    return { line: fresh ? '' : line, fresh: fresh };
+}
+
 // Would this character be accepted right now? Input is blocked when at most
 // one candidate solution remains, and each try only takes letters in its
-// first CODE_LENGTH positions and digits in its last two.
+// first CODE_LENGTH positions and peg counts (digits 0..CODE_LENGTH) in its
+// last two.
 function can_insert(text) {
     if (solutions_blocked) {
         return false;
     }
-    var lines = input_text.split('\n');
-    var line = lines[lines.length - 1];
-    if (line.length >= CODE_LENGTH + 2) {
-        line = ''; // complete try without trailing newline: input starts a fresh one
-    }
+    var line = active_line().line;
     var is_digit = text >= '0' && text <= '9';
-    return is_digit ? line.length >= CODE_LENGTH : line.length < CODE_LENGTH;
+    if (is_digit) {
+        return text <= String(CODE_LENGTH) && line.length >= CODE_LENGTH;
+    }
+    return line.length < CODE_LENGTH;
 }
 
 // Append a character to the current try. Once a try is complete (4 letters +
@@ -177,33 +190,22 @@ function insert_text(text) {
     if (!can_insert(text)) {
         return;
     }
-    var lines = input_text.split('\n');
-    var line = lines[lines.length - 1];
-    // A complete try without a trailing newline (reachable by backspacing
-    // over the automatic one): any accepted input starts a fresh try, so
-    // there is never a state where no input is accepted.
-    var fresh = line.length >= CODE_LENGTH + 2;
-    if (fresh) {
+    var active = active_line();
+    if (active.fresh) {
         input_text += '\n';
-        line = '';
     }
     input_text += text;
-    if (line.length + 1 === CODE_LENGTH + 2) {
+    if (active.line.length + 1 === CODE_LENGTH + 2) {
         input_text += '\n';
     }
     render();
 }
 
 function keypad_backspace() {
-    // A trailing newline only marks "the next guess starts here" — it is not
-    // an input. Consume it together with the last entered character, so one
-    // press removes exactly one peg/digit and the cursor stays on the line
-    // being edited instead of jumping to a fresh empty line.
-    if (input_text.length > 1 && input_text.charAt(input_text.length - 1) === '\n') {
-        input_text = input_text.slice(0, -2);
-    } else {
-        input_text = input_text.slice(0, -1);
-    }
+    // Remove exactly one character per press. A trailing newline only marks
+    // "the next guess starts here": it gets its own press, and the complete
+    // line left without it is handled as fresh by active_line().
+    input_text = input_text.slice(0, -1);
     render();
 }
 
@@ -248,6 +250,8 @@ function insert_text_animated(text, button) {
     if (!from || !animations_enabled()) {
         return;
     }
+    // render() rebuilds #guesses from scratch, so the row must be re-queried
+    // after the insert — a NodeList captured before it holds detached nodes.
     var row = document.querySelectorAll('#guesses .guess-row')[row_index];
     if (!row) {
         return;
@@ -304,6 +308,21 @@ function make_hole() {
     return hole;
 }
 
+// Split a raw line into its letter part (at most CODE_LENGTH) and digit part
+function classify_line(line) {
+    var letters = '';
+    var digits = '';
+    for (var k = 0; k < line.length; k++) {
+        var ch = line.charAt(k);
+        if (LETTERS.indexOf(ch) >= 0 && letters.length < CODE_LENGTH) {
+            letters += ch;
+        } else if (ch >= '0' && ch <= '9') {
+            digits += ch;
+        }
+    }
+    return { letters: letters, digits: digits };
+}
+
 // Display the entered tries as rows of pegs plus their two feedback digits
 function render_guesses() {
     var box = document.getElementById('guesses');
@@ -321,18 +340,13 @@ function render_guesses() {
         row.className = 'guess-row' + (is_current ? ' current' : '');
         var code = document.createElement('span');
         code.className = 'solution-code';
+        var parts = classify_line(line);
         var letters = 0;
-        var digits = '';
-        for (var k = 0; k < line.length; k++) {
-            var ch = line.charAt(k);
-            var li = LETTERS.indexOf(ch);
-            if (li >= 0 && letters < CODE_LENGTH) {
-                code.appendChild(make_peg(li));
-                letters++;
-            } else if (ch >= '0' && ch <= '9') {
-                digits += ch;
-            }
+        for (var k = 0; k < parts.letters.length; k++) {
+            code.appendChild(make_peg(LETTERS.indexOf(parts.letters.charAt(k))));
+            letters++;
         }
+        var digits = parts.digits;
         var peg_count = letters;
         var holes = [];
         for (; letters < CODE_LENGTH; letters++) {
@@ -364,6 +378,8 @@ function render_guesses() {
         }
         box.appendChild(row);
     }
+    // Keep the active row visible once the list overflows its box
+    box.scrollTop = box.scrollHeight;
 }
 
 function build_keypad() {
@@ -439,8 +455,9 @@ function render() {
     update_keypad_enabled();
 
     if (possible.length === 0) {
-        label.textContent = 'Aucune solution possible — vérifiez vos essais.';
-        status.textContent = 'Saisie fermée — utilisez ⌫ pour supprimer des essais.';
+        // Keep any malformed-line message in #status; the blocked-input hint
+        // goes to the label, which wraps instead of truncating like #status.
+        label.textContent = 'Aucune solution possible — vérifiez vos essais. Saisie fermée (⌫ fonctionne encore).';
         return;
     }
     if (parsed.tries.length === 0) {
@@ -448,7 +465,7 @@ function render() {
     } else if (possible.length === 1) {
         label.textContent = '1 solution possible — saisie fermée (⌫ fonctionne encore) :';
     } else {
-        label.textContent = possible.length + ' solution' + (possible.length > 1 ? 's' : '') + ' possible' + (possible.length > 1 ? 's' : '') +
+        label.textContent = possible.length + (possible.length > 1 ? ' solutions possibles' : ' solution possible') +
             ' — meilleurs essais suivants d\'abord' +
             (possible.length > SHOW_SOLUTIONS ? ' (' + SHOW_SOLUTIONS + ' affichés)' : '') + ':';
     }
@@ -459,7 +476,7 @@ function render() {
         row.className = 'solution-row' + (parsed.tries.length > 0 && s === 0 ? ' best' : '');
         var tag = document.createElement('span');
         tag.className = 'solution-tag';
-        tag.textContent = (parsed.tries.length > 0 && s === 0) ? 'mieux' : '';
+        tag.textContent = (parsed.tries.length > 0 && s === 0) ? 'meilleur' : '';
         row.appendChild(tag);
         var code = document.createElement('span');
         code.className = 'solution-code';
@@ -491,7 +508,9 @@ if (typeof document !== 'undefined') {
         } else if (e.key.length === 1) {
             var k = e.key.toUpperCase();
             if (LETTERS.indexOf(k) >= 0 || (k >= '0' && k <= String(CODE_LENGTH))) {
-                insert_text(k);
+                // Same gate and feedback path as the keypad (no button to
+                // shake or animate from on a physical key)
+                insert_text_animated(k, null);
                 e.preventDefault();
             }
         }

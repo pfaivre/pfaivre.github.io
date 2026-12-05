@@ -220,19 +220,44 @@ test('insert_text: a letter is rejected in a digit slot', () => {
     assertEqual(M.input_text, 'ABCD2');
 });
 
-test('keypad_backspace: one press removes exactly one input, cursor line stays last', () => {
+test('can_insert: digits above CODE_LENGTH are rejected everywhere', () => {
+    reset_input();
+    assertTrue(!M.can_insert('5'), 'no digit above CODE_LENGTH in a letter slot');
+    for (const ch of 'ABCD') {
+        M.insert_text(ch);
+    }
+    assertTrue(!M.can_insert('5'), 'no peg count above CODE_LENGTH in a digit slot');
+    M.insert_text('5');
+    assertEqual(M.input_text, 'ABCD', 'rejected digit must not change the model');
+    assertTrue(M.can_insert('4'), 'CODE_LENGTH itself stays allowed');
+});
+
+test('keypad_backspace: one press removes exactly one character', () => {
     reset_input();
     for (const ch of 'ABCD12') {
         M.insert_text(ch);
     }
+    assertEqual(M.input_text, 'ABCD12\n');
     M.keypad_backspace();
-    assertEqual(M.input_text, 'ABCD1', 'trailing auto-newline consumed with the digit');
-    for (const expected of ['ABCD', 'ABC', 'AB', 'A', '']) {
+    assertEqual(M.input_text, 'ABCD12', 'the auto-newline gets its own press');
+    for (const expected of ['ABCD1', 'ABCD', 'ABC', 'AB', 'A', '']) {
         M.keypad_backspace();
         assertEqual(M.input_text, expected);
     }
     M.keypad_backspace();
     assertEqual(M.input_text, '', 'backspace on empty input is a no-op');
+});
+
+test('backspacing over the auto-newline: the next letter starts a fresh try', () => {
+    reset_input();
+    for (const ch of 'ABCD12') {
+        M.insert_text(ch);
+    }
+    M.keypad_backspace();
+    assertEqual(M.input_text, 'ABCD12');
+    assertTrue(M.can_insert('E'), 'a complete line without its newline accepts a new try');
+    M.insert_text('E');
+    assertEqual(M.input_text, 'ABCD12\nE');
 });
 
 test('keypad_backspace: partially deleting a line keeps new input on that line', () => {
@@ -243,10 +268,9 @@ test('keypad_backspace: partially deleting a line keeps new input on that line',
     assertEqual(M.input_text, 'ABCD12\nEEFF01\n');
     M.keypad_backspace();
     M.keypad_backspace();
-    M.keypad_backspace();
-    assertEqual(M.input_text, 'ABCD12\nEEF');
-    M.insert_text('F');
-    assertEqual(M.input_text, 'ABCD12\nEEFF', 'new input joins the partially deleted line');
+    assertEqual(M.input_text, 'ABCD12\nEEFF0');
+    M.insert_text('2');
+    assertEqual(M.input_text, 'ABCD12\nEEFF02\n', 'new input joins the partially deleted line');
 });
 
 test('input is blocked when at most one solution remains, backspace still works', () => {
@@ -259,7 +283,9 @@ test('input is blocked when at most one solution remains, backspace still works'
     M.insert_text('E');
     assertEqual(M.input_text, 'ABCD12\n', 'blocked input changes nothing');
     M.keypad_backspace();
-    assertEqual(M.input_text, 'ABCD1', 'backspace is never blocked');
+    assertEqual(M.input_text, 'ABCD12', 'backspace is never blocked');
+    M.keypad_backspace();
+    assertEqual(M.input_text, 'ABCD1');
     M.solutions_blocked = false;
     assertTrue(M.can_insert('2'));
 });
