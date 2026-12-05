@@ -1,0 +1,130 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320" width="320" height="320">
+  <defs>
+    <!-- light background, same cool tone as the other icons -->
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f7fafd"/>
+      <stop offset="0.55" stop-color="#eaeff7"/>
+      <stop offset="1" stop-color="#dbe4f1"/>
+    </linearGradient>
+    <!-- faint blobs in the game's peg colors (no yellow, to avoid a warm cast) -->
+    <radialGradient id="blobGreen">
+      <stop offset="0" stop-color="#3FA64A" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#3FA64A" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="blobOrange">
+      <stop offset="0" stop-color="#EE6A1C" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#EE6A1C" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="blobBlue">
+      <stop offset="0" stop-color="#3F7FE8" stop-opacity="0.13"/>
+      <stop offset="1" stop-color="#3F7FE8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="blobPurple">
+      <stop offset="0" stop-color="#9B45B0" stop-opacity="0.13"/>
+      <stop offset="1" stop-color="#9B45B0" stop-opacity="0"/>
+    </radialGradient>
+    <!-- glossy pegs: light top-left, base color, dark rim (game colors) -->
+    <radialGradient id="pegGreen" cx="0.35" cy="0.3" r="0.9">
+      <stop offset="0" stop-color="#8BCA92"/>
+      <stop offset="0.55" stop-color="#3FA64A"/>
+      <stop offset="1" stop-color="#2F7C37"/>
+    </radialGradient>
+    <radialGradient id="pegBlue" cx="0.35" cy="0.3" r="0.9">
+      <stop offset="0" stop-color="#8BB2F1"/>
+      <stop offset="0.55" stop-color="#3F7FE8"/>
+      <stop offset="1" stop-color="#2F5FAE"/>
+    </radialGradient>
+    <radialGradient id="pegOrange" cx="0.35" cy="0.3" r="0.9">
+      <stop offset="0" stop-color="#F4A576"/>
+      <stop offset="0.55" stop-color="#EE6A1C"/>
+      <stop offset="1" stop-color="#B24F15"/>
+    </radialGradient>
+    <radialGradient id="pegPurple" cx="0.35" cy="0.3" r="0.9">
+      <stop offset="0" stop-color="#C38FCF"/>
+      <stop offset="0.55" stop-color="#9B45B0"/>
+      <stop offset="1" stop-color="#743384"/>
+    </radialGradient>
+    <radialGradient id="pegYellow" cx="0.35" cy="0.3" r="0.9">
+      <stop offset="0" stop-color="#ECCF66"/>
+      <stop offset="0.55" stop-color="#E0B000"/>
+      <stop offset="1" stop-color="#A88400"/>
+    </radialGradient>
+    <!-- board hole -->
+    <radialGradient id="hole" cx="0.5" cy="0.4" r="0.7">
+      <stop offset="0" stop-color="#5a6272"/>
+      <stop offset="1" stop-color="#333947"/>
+    </radialGradient>
+    <filter id="soft4" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="4"/>
+    </filter>
+    <filter id="soft6" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="6"/>
+    </filter>
+  </defs>
+
+  <!-- background -->
+  <rect width="320" height="320" fill="url(#bg)"/>
+  <circle cx="28" cy="30" r="150" fill="url(#blobGreen)"/>
+  <circle cx="296" cy="36" r="150" fill="url(#blobOrange)"/>
+  <circle cx="292" cy="296" r="150" fill="url(#blobBlue)"/>
+  <circle cx="24" cy="294" r="150" fill="url(#blobPurple)"/>
+
+  <!-- dotted trajectory of the incoming peg -->
+  <path d="M 248 18 Q 212 56 158 126" fill="none" stroke="#9aa4b5" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="0.1 10" opacity="0.9"/>
+
+  <!-- sparkles -->
+  <path d="M 0 -11 C 1.6 -3.2 3.2 -1.6 11 0 C 3.2 1.6 1.6 3.2 0 11 C -1.6 3.2 -3.2 1.6 -11 0 C -3.2 -1.6 -1.6 -3.2 0 -11 Z"
+        transform="translate(196 52)" fill="#F2C94C" opacity="0.9"/>
+  <path d="M 0 -11 C 1.6 -3.2 3.2 -1.6 11 0 C 3.2 1.6 1.6 3.2 0 11 C -1.6 3.2 -3.2 1.6 -11 0 C -3.2 -1.6 -1.6 -3.2 0 -11 Z"
+        transform="translate(112 66) scale(0.65)" fill="#F2C94C" opacity="0.6"/>
+
+  <!-- falling peg (D, yellow), tumbling in -->
+  <g transform="translate(150 90) rotate(20)">
+    <circle r="27" fill="url(#pegYellow)"/>
+    <ellipse cx="-8" cy="-10" rx="11" ry="7" fill="#ffffff" opacity="0.45" transform="rotate(-25)"/>
+    <text y="1" text-anchor="middle" dominant-baseline="central" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="24" fill="#ffffff" opacity="0.95">D</text>
+  </g>
+
+  <!-- row of four pegs seated in holes, on a playful wave -->
+  <g font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="26" text-anchor="middle" dominant-baseline="central">
+    <!-- ground shadows -->
+    <ellipse cx="64" cy="252" rx="30" ry="7" fill="#3a4150" opacity="0.18" filter="url(#soft4)"/>
+    <ellipse cx="126" cy="236" rx="30" ry="7" fill="#3a4150" opacity="0.18" filter="url(#soft4)"/>
+    <ellipse cx="188" cy="252" rx="30" ry="7" fill="#3a4150" opacity="0.18" filter="url(#soft4)"/>
+    <ellipse cx="250" cy="236" rx="30" ry="7" fill="#3a4150" opacity="0.18" filter="url(#soft4)"/>
+    <!-- holes -->
+    <circle cx="64" cy="222" r="32" fill="url(#hole)"/>
+    <circle cx="126" cy="206" r="32" fill="url(#hole)"/>
+    <circle cx="188" cy="222" r="32" fill="url(#hole)"/>
+    <circle cx="250" cy="206" r="32" fill="url(#hole)"/>
+    <!-- pegs: A green, C blue, B orange, E purple -->
+    <g transform="translate(64 214) rotate(-8)">
+      <circle r="29" fill="url(#pegGreen)"/>
+      <ellipse cx="-8" cy="-11" rx="12" ry="7.5" fill="#ffffff" opacity="0.45" transform="rotate(-25)"/>
+      <text y="1" fill="#ffffff" opacity="0.95">A</text>
+    </g>
+    <g transform="translate(126 198) rotate(5)">
+      <circle r="29" fill="url(#pegBlue)"/>
+      <ellipse cx="-8" cy="-11" rx="12" ry="7.5" fill="#ffffff" opacity="0.45" transform="rotate(-25)"/>
+      <text y="1" fill="#ffffff" opacity="0.95">C</text>
+    </g>
+    <g transform="translate(188 214) rotate(-4)">
+      <circle r="29" fill="url(#pegOrange)"/>
+      <ellipse cx="-8" cy="-11" rx="12" ry="7.5" fill="#ffffff" opacity="0.45" transform="rotate(-25)"/>
+      <text y="1" fill="#ffffff" opacity="0.95">B</text>
+    </g>
+    <g transform="translate(250 198) rotate(9)">
+      <circle r="29" fill="url(#pegPurple)"/>
+      <ellipse cx="-8" cy="-11" rx="12" ry="7.5" fill="#ffffff" opacity="0.45" transform="rotate(-25)"/>
+      <text y="1" fill="#ffffff" opacity="0.95">E</text>
+    </g>
+  </g>
+
+  <!-- feedback pegs: two right place (black), one right color (white), one empty -->
+  <g>
+    <circle cx="116" cy="280" r="9" fill="#2b2f36"/>
+    <circle cx="144" cy="280" r="9" fill="#2b2f36"/>
+    <circle cx="172" cy="280" r="9" fill="#ffffff" stroke="#b9c0cc" stroke-width="1.5"/>
+    <circle cx="200" cy="280" r="9" fill="none" stroke="#b9c0cc" stroke-width="1.5"/>
+  </g>
+</svg>
