@@ -21,11 +21,36 @@
 
   <div id="main-content">
     <div id="add_clock_button", class="section">
-      <button class="add_button standard_button" onclick="prompt_new_clock()" title="Add a clock">+</button>
+      <button class="add_button standard_button" onclick="open_new_clock_modal()" title="Add a clock">+</button>
     </div>
   </div>
 
   <button id="reset_button" class="standard_button" onclick="reset_clocks()" title="Reset to default">↺</button>
+
+  <div id="new-clock-modal" class="modal-overlay hidden">
+    <div class="modal">
+      <h2 class="title">New clock</h2>
+
+      <div class="modal-section">
+        <div class="modal-label">Time zone</div>
+        <label class="modal-option">
+          <select id="new-clock-timezone"></select>
+        </label>
+      </div>
+
+      <div class="modal-section">
+        <div class="modal-label">Name (defaults to the city of the time zone)</div>
+        <label class="modal-option">
+          <input type="text" id="new-clock-name" maxlength="32">
+        </label>
+      </div>
+
+      <div class="modal-buttons">
+        <button id="btn-cancel-new-clock" class="control-button subtle" type="button">Cancel</button>
+        <button id="btn-add-new-clock" class="control-button primary" type="button">Add clock</button>
+      </div>
+    </div>
+  </div>
 
   <script src="digital_clocks.js"></script>
 </body>

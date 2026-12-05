@@ -8,6 +8,8 @@ var MD5 = function(d){var r = M(V(Y(X(d),8*d.length)));return r.toLowerCase()};f
 var clocks = {};
 
 initialize_page();
+wire_new_clock_modal();
+wire_clock_drag();
 
 
 function initialize_page() {
@@ -109,23 +111,301 @@ function update_digital_clock(id, time_zone) {
 }
 
 
-function prompt_new_clock() {
-    label = window.prompt("Name", "Paris");
-    if (label == null || label == "") {
+// New-clock pop-up: pick the time zone from a list (no free text), the name
+// defaults to the zone's city until the user edits it manually.
+var new_clock_name_touched = false;
+
+function city_from_timezone(time_zone) {
+    // "America/New_York" -> "New York"
+    return time_zone.split("/").pop().replace(/_/g, " ");
+}
+
+function supported_timezones() {
+    if (window.Intl && typeof Intl.supportedValuesOf === "function") {
+        return Intl.supportedValuesOf("timeZone");
+    }
+    // Fallback for older browsers: a few common zones
+    return ["UTC", "Europe/London", "Europe/Paris", "Europe/Nicosia",
+            "America/New_York", "America/Toronto", "Asia/Singapore",
+            "Asia/Manila", "Australia/Sydney", "Pacific/Auckland"];
+}
+
+function sync_new_clock_name() {
+    // Keep the default city name in step with the zone until the user types
+    if (new_clock_name_touched) {
         return;
+    }
+    document.getElementById("new-clock-name").value =
+        city_from_timezone(document.getElementById("new-clock-timezone").value);
+}
+
+function open_new_clock_modal() {
+    var select = document.getElementById("new-clock-timezone");
+    if (select.options.length === 0) {
+        supported_timezones().forEach(function (tz) {
+            var opt = document.createElement("option");
+            opt.value = tz;
+            opt.textContent = city_from_timezone(tz) + " (" + tz + ")";
+            select.appendChild(opt);
+        });
+    }
+    // Pre-select the visitor's local zone when it is in the list
+    var local_tz = "";
+    try {
+        local_tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+    } catch (e) { /* keep the fallback below */ }
+    if (local_tz && select.querySelector('option[value="' + local_tz + '"]')) {
+        select.value = local_tz;
+    } else {
+        select.value = "Europe/Paris";
+    }
+    new_clock_name_touched = false;
+    sync_new_clock_name();
+    document.getElementById("new-clock-modal").classList.remove("hidden");
+}
+
+function close_new_clock_modal() {
+    document.getElementById("new-clock-modal").classList.add("hidden");
+}
+
+function on_add_new_clock() {
+    var time_zone = document.getElementById("new-clock-timezone").value;
+    var label = document.getElementById("new-clock-name").value.trim();
+    if (label === "") {
+        label = city_from_timezone(time_zone);
     }
     label = label.substring(0, 32);
+    close_new_clock_modal();
+    add_clock(MD5(label), label, time_zone);
+}
 
-    time_zone = window.prompt("Time zone", "Europe/Paris");
-    if (time_zone == null || time_zone == "") {
+function wire_new_clock_modal() {
+    document.getElementById("new-clock-timezone").addEventListener("change", sync_new_clock_name);
+    document.getElementById("new-clock-name").addEventListener("input", function () {
+        new_clock_name_touched = true;
+    });
+    document.getElementById("btn-add-new-clock").addEventListener("click", on_add_new_clock);
+    document.getElementById("btn-cancel-new-clock").addEventListener("click", close_new_clock_modal);
+    // close the pop-up by clicking the backdrop or pressing Escape
+    document.getElementById("new-clock-modal").addEventListener("click", function (event) {
+        if (event.target === this) {
+            close_new_clock_modal();
+        }
+    });
+    document.addEventListener("keydown", function (event) {
+        if (event.key === "Escape") {
+            close_new_clock_modal();
+        }
+    });
+}
+
+// ---------- Animations ----------
+// FLIP: snapshot section positions before a DOM change, then glide each
+// section from its old spot to its new one. Skipped when the user prefers
+// reduced motion or the browser has no Web Animations API.
+
+function animations_enabled() {
+    return typeof window !== 'undefined' && window.matchMedia &&
+        !window.matchMedia('(prefers-reduced-motion: reduce)').matches &&
+        typeof Element !== 'undefined' && typeof Element.prototype.animate === 'function';
+}
+
+function capture_section_rects() {
+    var rects = new Map();
+    clock_sections().forEach(function (s) {
+        var r = s.getBoundingClientRect();
+        rects.set(s, { left: r.left, top: r.top });
+    });
+    return rects;
+}
+
+function flip_animate_sections(old_rects) {
+    if (!animations_enabled()) {
         return;
     }
-    time_zone = time_zone.substring(0, 32);
+    clock_sections().forEach(function (s) {
+        var old = old_rects.get(s);
+        if (!old) {
+            return;
+        }
+        var now = s.getBoundingClientRect();
+        var dx = old.left - now.left;
+        var dy = old.top - now.top;
+        if (dx !== 0 || dy !== 0) {
+            s.animate(
+                [{ transform: 'translate(' + dx + 'px, ' + dy + 'px)' },
+                 { transform: 'translate(0px, 0px)' }],
+                { duration: 200, easing: 'ease-out' }
+            );
+        }
+    });
+}
 
-    var id_string = label;
-    id_hash = MD5(id_string);
+function animate_section_appear(section_el) {
+    if (!animations_enabled()) {
+        return;
+    }
+    section_el.animate(
+        [{ opacity: 0, transform: 'scale(0.8)' }, { opacity: 1, transform: 'scale(1)' }],
+        { duration: 200, easing: 'ease-out' }
+    );
+}
 
-    add_clock(id_hash, label, time_zone);
+// ---------- Drag & drop: drag a clock to reorder it ----------
+// Pointer events (not HTML5 drag & drop) so it works with touch too. Same
+// pattern as the Rummikub tile drag: a ghost follows the pointer, the source
+// section is dimmed, the drop target shows a side bar, and the new order is
+// stored on drop.
+
+var clock_drag = null;      // { section, startX, startY, active, ghost, target }
+var CLOCK_DRAG_THRESHOLD_PX = 6;
+
+// Clock sections in DOM order (the add-button section holds no clock)
+function clock_sections() {
+    var els = document.querySelectorAll('#main-content > .section');
+    var out = [];
+    for (var i = 0; i < els.length; i++) {
+        if (els[i].querySelector('.digital_clock')) {
+            out.push(els[i]);
+        }
+    }
+    return out;
+}
+
+function on_clock_pointer_down(event) {
+    if (event.button !== 0) {
+        return;
+    }
+    var section = event.target.closest ? event.target.closest('.section') : null;
+    if (!section || !section.querySelector('.digital_clock')) {
+        return; // the add-button section is not draggable
+    }
+    if (event.target.closest('.close_button')) {
+        return; // let the close button work normally
+    }
+    clock_drag = {
+        section: section,
+        startX: event.clientX,
+        startY: event.clientY,
+        active: false,
+        ghost: null,
+        target: null
+    };
+}
+
+function start_clock_drag_ghost(event) {
+    var ghost = document.createElement('div');
+    ghost.id = 'drag-ghost';
+    ghost.appendChild(clock_drag.section.querySelector('.digital_clock').cloneNode(true));
+    document.body.appendChild(ghost);
+    clock_drag.ghost = ghost;
+    move_clock_drag_ghost(event);
+    clock_drag.section.classList.add('dragging');
+}
+
+function move_clock_drag_ghost(event) {
+    clock_drag.ghost.style.left = (event.clientX + 10) + 'px';
+    clock_drag.ghost.style.top = (event.clientY + 10) + 'px';
+}
+
+// Clock section under the pointer: { section, before } — before=true inserts
+// the dragged clock in front of it, false right after it.
+function clock_drop_target_at(x, y) {
+    var el = document.elementFromPoint(x, y);
+    while (el && el !== document.body) {
+        if (el.classList && el.classList.contains('section') &&
+            el.querySelector('.digital_clock') && el !== clock_drag.section) {
+            var r = el.getBoundingClientRect();
+            return { section: el, before: x < r.left + r.width / 2 };
+        }
+        el = el.parentElement;
+    }
+    return null;
+}
+
+function clear_clock_drop_highlights() {
+    var els = document.querySelectorAll('.section.drop-before, .section.drop-after');
+    for (var i = 0; i < els.length; i++) {
+        els[i].classList.remove('drop-before');
+        els[i].classList.remove('drop-after');
+    }
+}
+
+function highlight_clock_drop_target(target) {
+    clear_clock_drop_highlights();
+    if (target) {
+        target.section.classList.add(target.before ? 'drop-before' : 'drop-after');
+    }
+}
+
+function on_clock_pointer_move(event) {
+    if (!clock_drag) {
+        return;
+    }
+    if (!clock_drag.active) {
+        if (Math.abs(event.clientX - clock_drag.startX) < CLOCK_DRAG_THRESHOLD_PX &&
+            Math.abs(event.clientY - clock_drag.startY) < CLOCK_DRAG_THRESHOLD_PX) {
+            return;
+        }
+        clock_drag.active = true;
+        start_clock_drag_ghost(event);
+    }
+    move_clock_drag_ghost(event);
+    clock_drag.target = clock_drop_target_at(event.clientX, event.clientY);
+    highlight_clock_drop_target(clock_drag.target);
+}
+
+function apply_clock_drop() {
+    var target = clock_drag.target;
+    if (!target) {
+        return;
+    }
+    var old_rects = capture_section_rects();
+    var main = document.getElementById('main-content');
+    if (target.before) {
+        main.insertBefore(clock_drag.section, target.section);
+    } else {
+        main.insertBefore(clock_drag.section,
+            target.section.nextSibling || document.getElementById('add_clock_button'));
+    }
+    persist_clock_order();
+    flip_animate_sections(old_rects);
+}
+
+// Reorder the stored clocks to match the DOM order
+function persist_clock_order() {
+    var by_id = {};
+    clocks.forEach(function (c) { by_id[c.id] = c; });
+    clocks = clock_sections().map(function (s) {
+        return by_id[s.querySelector('.digital_clock').id];
+    });
+    localStorage.setItem('clocks', JSON.stringify(clocks));
+}
+
+function cleanup_clock_drag() {
+    if (clock_drag.ghost) {
+        clock_drag.ghost.remove();
+    }
+    clock_drag.section.classList.remove('dragging');
+    clear_clock_drop_highlights();
+    clock_drag = null;
+}
+
+function on_clock_pointer_up() {
+    if (!clock_drag) {
+        return;
+    }
+    if (clock_drag.active) {
+        apply_clock_drop();
+    }
+    cleanup_clock_drag();
+}
+
+function wire_clock_drag() {
+    document.getElementById('main-content').addEventListener('pointerdown', on_clock_pointer_down);
+    document.addEventListener('pointermove', on_clock_pointer_move);
+    document.addEventListener('pointerup', on_clock_pointer_up);
+    document.addEventListener('pointercancel', on_clock_pointer_up);
 }
 
 
@@ -142,6 +422,7 @@ function add_clock(id, label, timezone) {
 
     // Add clocks to the page and activate them
     var main_content_el = document.getElementById('main-content');
+    var old_rects = capture_section_rects();
     var section_el = document.createElement("div");
     section_el.classList.add("section");
     var close_button_el = document.createElement("button");
@@ -158,10 +439,14 @@ function add_clock(id, label, timezone) {
     main_content_el.insertBefore(section_el, document.getElementById("add_clock_button"));
 
     initialize_digital_clock(clock_el.id, clock_el.dataset.timezone, clock_el.dataset.label);
+    // the new clock pops in while the existing ones glide to their new spots
+    flip_animate_sections(old_rects);
+    animate_section_appear(section_el);
 }
 
 function remove_clock(id) {
     // Remove clock from the storage
+    var old_rects = capture_section_rects();
     clocks = clocks.filter(c => !(c.id == id));
     localStorage.setItem("clocks", JSON.stringify(clocks));
     // ar = ar.filter(item => !(item > 3));
@@ -169,6 +454,8 @@ function remove_clock(id) {
     // Remove the element from the DOM
     var clock_section_el = document.getElementById(id).parentElement;
     clock_section_el.remove();
+    // the remaining clocks glide together to close the gap
+    flip_animate_sections(old_rects);
 }
 
 function reset_clocks() {
