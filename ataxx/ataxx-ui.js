@@ -14,6 +14,15 @@ function tap_feedback() {
     }
 }
 
+// WAAPI is used for the move animation; skip it entirely when the user
+// prefers reduced motion or the browser lacks Element.animate
+function animations_enabled() {
+    return typeof document !== 'undefined' && typeof document.querySelectorAll === 'function' &&
+        typeof window !== 'undefined' && window.matchMedia &&
+        !window.matchMedia('(prefers-reduced-motion: reduce)').matches &&
+        typeof Element !== 'undefined' && typeof Element.prototype.animate === 'function';
+}
+
 function player_label(p) {
     return PLAYER_NAMES[p];
 }
@@ -106,9 +115,13 @@ function render() {
         b.classList.toggle('dest', is_dest);
         b.classList.toggle('jump', is_dest && dests[i] === true);
         b.classList.toggle('last-move', !!state.last_move && state.last_move.to === i);
+        // a re-render always shows the final position; the move animation
+        // re-adds 'landing' on the destination cell while the flyer is in flight
+        b.classList.remove('landing');
         b.disabled = state.over;
         b.innerHTML = v === EMPTY ? '' :
-            '<span class="disc" aria-hidden="true">' + PLAYER_LETTERS[v] + '</span>';
+            '<span class="disc ' + (v === RED ? 'red' : 'blue') + '" aria-hidden="true">' +
+            PLAYER_LETTERS[v] + '</span>';
         var label = cell_name(i) + ', ';
         if (v === EMPTY) {
             label += is_dest ? 'vide, destination possible' : 'vide';
@@ -176,10 +189,10 @@ function do_move(from, to) {
     }
     announce(msg);
     tap_feedback();
-    after_move();
+    after_move(state.last_move);
 }
 
-function after_move() {
+function after_move(move) {
     if (state.over) {
         var c = state.final_counts || counts_on(state.board);
         if (state.winner === 0) {
@@ -196,6 +209,208 @@ function after_move() {
     }
     render();
     maybe_ai_turn();
+    // animate last: maybe_ai_turn may re-render (thinking state), and render
+    // clears the 'landing' class the animation sets on the destination cell
+    if (move) {
+        animate_move(move);
+    }
+    if (state.over) {
+        // let the final move's flyer/flip settle, then celebrate
+        var gid = state.game_id;
+        setTimeout(function() {
+            if (state && state.game_id === gid) {
+                animate_game_over();
+            }
+        }, 450);
+    }
+}
+
+/* ---------- win celebration ----------
+   On a win: the board pulses gold twice, every winning disc does a full
+   360deg golden spin waving across the board, and sparkles pop over it.
+   On a draw: the board pulses and every disc does a small bounce wave. */
+
+function animate_game_over() {
+    if (!animations_enabled()) {
+        return;
+    }
+    var board = document.getElementById('board');
+    board.animate([
+        { boxShadow: '0 0 0 0 rgba(255, 193, 7, 0)' },
+        { boxShadow: '0 0 0 6px rgba(255, 193, 7, 0.9), 0 0 30px 8px rgba(255, 193, 7, 0.55)', offset: 0.25 },
+        { boxShadow: '0 0 0 0 rgba(255, 193, 7, 0)', offset: 0.5 },
+        { boxShadow: '0 0 0 8px rgba(255, 193, 7, 0.95), 0 0 44px 14px rgba(255, 193, 7, 0.6)', offset: 0.75 },
+        { boxShadow: '0 0 0 0 rgba(255, 193, 7, 0)' }
+    ], { duration: 1600, easing: 'ease-in-out' });
+    var i, disc;
+    if (state.winner) {
+        for (i = 0; i < CELL_COUNT; i++) {
+            if (state.board[i] !== state.winner) {
+                continue;
+            }
+            disc = cell_buttons[i].querySelector('.disc');
+            if (disc && disc.animate) {
+                // wave: delay grows with the diagonal (row + col), so the
+                // spin sweeps the board corner to corner with no two pieces
+                // clumped at a capped delay
+                disc.animate([
+                    { transform: 'perspective(600px) rotateY(0deg) scale(1)', boxShadow: '0 0 0 0 rgba(255, 193, 7, 0)' },
+                    { transform: 'perspective(600px) rotateY(180deg) scale(1.35)', boxShadow: '0 0 18px 5px rgba(255, 193, 7, 0.85)', offset: 0.5 },
+                    { transform: 'perspective(600px) rotateY(360deg) scale(1)', boxShadow: '0 0 0 0 rgba(255, 193, 7, 0)' }
+                ], { duration: 1400, delay: (row_of(i) + col_of(i)) * 55, easing: 'ease-in-out' });
+            }
+        }
+        spawn_sparkles(board);
+    } else {
+        for (i = 0; i < CELL_COUNT; i++) {
+            if (state.board[i] === EMPTY) {
+                continue;
+            }
+            disc = cell_buttons[i].querySelector('.disc');
+            if (disc && disc.animate) {
+                disc.animate([
+                    { transform: 'scale(1)' },
+                    { transform: 'scale(1.15)' },
+                    { transform: 'scale(1)' }
+                ], { duration: 380, delay: (row_of(i) + col_of(i)) * 45, easing: 'ease-out' });
+            }
+        }
+    }
+}
+
+function spawn_sparkle(board, k) {
+    var s = document.createElement('span');
+    s.className = 'sparkle';
+    s.setAttribute('aria-hidden', 'true');
+    // bigger and varied: 16-30px stars
+    var size = 16 + Math.random() * 14;
+    s.style.width = size + 'px';
+    s.style.height = size + 'px';
+    s.style.margin = (-size / 2) + 'px 0 0 ' + (-size / 2) + 'px';
+    s.style.left = (5 + Math.random() * 90) + '%';
+    s.style.top = (5 + Math.random() * 90) + '%';
+    board.appendChild(s);
+    var anim = s.animate([
+        { transform: 'scale(0) rotate(0deg)', opacity: 0 },
+        { transform: 'scale(1.8) rotate(50deg)', opacity: 1, offset: 0.35 },
+        { transform: 'scale(0) rotate(120deg)', opacity: 0 }
+    ], { duration: 1100 + Math.random() * 800, delay: 200 + k * 70, easing: 'ease-out' });
+    anim.onfinish = function() { s.remove(); };
+}
+
+function spawn_sparkles(board) {
+    for (var k = 0; k < 16; k++) {
+        spawn_sparkle(board, k);
+    }
+}
+
+/* ---------- move animation ----------
+   The board re-renders from state on every move, so the moving piece is
+   drawn as a temporary "flyer" disc that flies from the origin cell to the
+   destination cell on top of the rendered board; captured discs pulse once
+   they have flipped color. All WAAPI, skipped under prefers-reduced-motion. */
+
+function spawn_flyer(move, player, on_landed) {
+    var board = document.getElementById('board');
+    // the flyer is absolutely positioned inside #board, so its left/top must
+    // be board-relative: viewport rects minus the board's own rect
+    var board_rect = board.getBoundingClientRect();
+    var from_rect = cell_buttons[move.from].getBoundingClientRect();
+    var to_rect = cell_buttons[move.to].getBoundingClientRect();
+    var size = Math.min(from_rect.width, from_rect.height) * 0.78; // same inset as .cell .disc
+    var f = document.createElement('span');
+    f.className = 'disc flyer ' + (player === RED ? 'red' : 'blue');
+    f.setAttribute('aria-hidden', 'true');
+    f.textContent = PLAYER_LETTERS[player];
+    f.style.width = size + 'px';
+    f.style.height = size + 'px';
+    f.style.fontSize = Math.round(size * 0.55) + 'px';
+    f.style.left = (from_rect.left - board_rect.left + from_rect.width / 2 - size / 2) + 'px';
+    f.style.top = (from_rect.top - board_rect.top + from_rect.height / 2 - size / 2) + 'px';
+    board.appendChild(f);
+    var dx = (to_rect.left + to_rect.width / 2) - (from_rect.left + from_rect.width / 2);
+    var dy = (to_rect.top + to_rect.height / 2) - (from_rect.top + from_rect.height / 2);
+    var keyframes;
+    if (move.jump) {
+        // the origin is already empty in the re-render: the flyer is the
+        // piece in flight and lands exactly on the rendered destination disc
+        keyframes = [
+            { transform: 'translate(0px, 0px) scale(0.85)', opacity: 1 },
+            { transform: 'translate(' + dx + 'px, ' + dy + 'px) scale(1)', opacity: 1 }
+        ];
+    } else {
+        // clone: the origin disc stays. The flyer must stay fully opaque
+        // until it reaches the destination — the destination disc is hidden
+        // ('landing') until onfinish, so fading the flyer out first would
+        // make the piece dissolve and pop back. Landing on an identical
+        // disc and swapping at onfinish is seamless.
+        keyframes = [
+            { transform: 'translate(0px, 0px) scale(0.6)', opacity: 1 },
+            { transform: 'translate(' + dx + 'px, ' + dy + 'px) scale(1)', opacity: 1 }
+        ];
+    }
+    var anim = f.animate(keyframes, { duration: 240, easing: 'cubic-bezier(.2,.7,.3,1)' });
+    anim.onfinish = function() {
+        f.remove();
+        if (on_landed) {
+            on_landed();
+        }
+    };
+}
+
+function color_class(player) {
+    return player === RED ? 'red' : 'blue';
+}
+
+// Two-sided flip for a converted piece: the cell temporarily holds a rig
+// with a front face in the OLD color and a back face (pre-rotated 180deg) in
+// the NEW color, both backface-visibility:hidden. Spinning the rig 0->180deg
+// shows the old face up to 90deg (edge-on), then the new face — the color
+// swap happens while the disc is edge-on, like a real two-sided coin.
+// At the end the rig is replaced by the plain disc the render produced.
+function flip_cell(cell, from_player, to_player, delay) {
+    var rig = document.createElement('span');
+    rig.className = 'flip-rig';
+    rig.setAttribute('aria-hidden', 'true');
+    var front = document.createElement('span');
+    front.className = 'disc flip-face flip-front ' + color_class(from_player);
+    front.textContent = PLAYER_LETTERS[from_player];
+    var back = document.createElement('span');
+    back.className = 'disc flip-face flip-back ' + color_class(to_player);
+    back.textContent = PLAYER_LETTERS[to_player];
+    rig.appendChild(front);
+    rig.appendChild(back);
+    cell.innerHTML = '';
+    cell.appendChild(rig);
+    var anim = rig.animate([
+        { transform: 'perspective(600px) rotateY(0deg)' },
+        { transform: 'perspective(600px) rotateY(180deg)' }
+    ], { duration: 340, delay: delay, easing: 'ease-in-out' });
+    anim.onfinish = function() {
+        // a newer render may already have replaced the rig: leave the cell alone then
+        if (cell.contains(rig)) {
+            cell.innerHTML = '<span class="disc ' + color_class(to_player) + '" aria-hidden="true">' +
+                PLAYER_LETTERS[to_player] + '</span>';
+        }
+    };
+}
+
+function animate_move(move) {
+    if (!animations_enabled()) {
+        return;
+    }
+    // hide the destination disc while the flyer is in flight, so a clone
+    // never shows three discs (origin + destination + flyer) at once
+    var mover = state.board[move.to];
+    var dest_cell = cell_buttons[move.to];
+    dest_cell.classList.add('landing');
+    spawn_flyer(move, mover, function() {
+        dest_cell.classList.remove('landing');
+    });
+    var cells = state.last_captured_cells || [];
+    for (var k = 0; k < cells.length; k++) {
+        flip_cell(cell_buttons[cells[k]], other(mover), mover, 140 + k * 60);
+    }
 }
 
 /* ---------- AI turn ---------- */
@@ -221,7 +436,7 @@ function maybe_ai_turn() {
             }
             announce(msg);
         }
-        after_move();
+        after_move(move ? state.last_move : null);
     }, 400);
 }
 
@@ -239,7 +454,7 @@ function on_undo() {
     selected = null;
     announce('Coup annulé. À ' + player_label(state.turn).toLowerCase() + ' de jouer.');
     tap_feedback();
-    after_move();
+    after_move(null);
 }
 
 /* ---------- new-game modal ---------- */

@@ -65,17 +65,24 @@ header .header-back {
     font-weight: 700;
 }
 
+/* solid background-color under the gloss gradient: the `background:`
+   shorthand would reset the color to transparent, so any mode that strips
+   gradients (or an extension overriding images) would leave a bare letter */
 .disc.red {
     background-color: #c0392b;
+    background-image: radial-gradient(circle at 35% 30%, #e0655a, #c0392b 55%, #8e2a20);
 }
 
 .disc.blue {
     background-color: #2e6da4;
+    background-image: radial-gradient(circle at 35% 30%, #6b9bd1, #2e6da4 55%, #1f4e78);
 }
 
 /* ---------- board ---------- */
 
 #board {
+    /* containing block for the move-animation flyer */
+    position: relative;
     display: grid;
     grid-template-columns: repeat(7, 1fr);
     gap: 4px;
@@ -83,6 +90,30 @@ header .header-back {
     max-width: 480px;
     margin: 10px auto 0;
     aspect-ratio: 1;
+    /* so the win-pulse box-shadow follows the board's rounded corners */
+    border-radius: 10px;
+}
+
+/* golden 4-point star popped over the board during the win celebration
+   (WAAPI scales/rotates it; removed when the animation ends). Size and
+   offset are set inline per sparkle. */
+.sparkle {
+    position: absolute;
+    z-index: 20;
+    width: 24px;
+    height: 24px;
+    pointer-events: none;
+    background: radial-gradient(circle, #fffde7 0%, #ffe082 40%, #ffc107 70%, #ffb300 100%);
+    clip-path: polygon(50% 0%, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0% 50%, 38% 38%);
+}
+
+/* temporary disc flown from origin to destination during a move (WAAPI
+   translates it; removed when the animation ends) */
+.flyer {
+    position: absolute;
+    z-index: 10;
+    pointer-events: none;
+    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35);
 }
 
 .cell {
@@ -121,19 +152,6 @@ header .header-back {
     box-shadow: 0 2px 4px rgba(0, 0, 0, 0.25);
 }
 
-/* solid background-color under the gloss gradient: the `background:`
-   shorthand would reset the color to transparent, so any mode that strips
-   gradients (or an extension overriding images) would leave a bare letter */
-.cell.red .disc {
-    background-color: #c0392b;
-    background-image: radial-gradient(circle at 35% 30%, #e0655a, #c0392b 55%, #8e2a20);
-}
-
-.cell.blue .disc {
-    background-color: #2e6da4;
-    background-image: radial-gradient(circle at 35% 30%, #6b9bd1, #2e6da4 55%, #1f4e78);
-}
-
 /* selection and destination highlights: outline + marker, so they survive
    even if the disc colors are hard to tell apart */
 .cell.selected {
@@ -159,6 +177,39 @@ header .header-back {
 
 .cell.last-move {
     box-shadow: inset 0 0 0 2px rgba(63, 166, 74, 0.65);
+}
+
+/* while the move flyer is in flight, the destination disc (already rendered
+   from state) is hidden so it does not double with the flying piece; the
+   class is removed when the animation ends */
+.cell.landing .disc {
+    visibility: hidden;
+}
+
+/* ---------- two-sided capture flip ----------
+   A converted cell temporarily holds a .flip-rig instead of its disc: two
+   .flip-face discs stacked back to back (front = old color, back = new
+   color, pre-rotated 180deg). The rig spins rotateY 0->180deg; each face is
+   hidden when facing away, so the color swap happens while edge-on. */
+.flip-rig {
+    position: absolute;
+    inset: 11%; /* same box as .cell .disc */
+    transform-style: preserve-3d;
+    pointer-events: none;
+}
+
+/* faces fill the rig (this rule comes after .cell .disc, so at equal
+   specificity its inset wins) */
+.cell .flip-face {
+    inset: 0;
+    width: auto;
+    height: auto;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+}
+
+.flip-back {
+    transform: rotateY(180deg);
 }
 
 /* ---------- status and controls ---------- */
@@ -287,13 +338,11 @@ header .header-back {
    prefers-contrast: more keeps author colors, so the gradient discs above
    already show in that mode. */
 @media (forced-colors: active) {
-    .cell.red .disc,
     .disc.red {
         background-color: CanvasText;
         color: Canvas;
     }
 
-    .cell.blue .disc,
     .disc.blue {
         background-color: Highlight;
         color: HighlightText;
