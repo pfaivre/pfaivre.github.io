@@ -11,7 +11,7 @@
  * changes and old caches are dropped on activate.
  */
 
-var CACHE = 'mastermind-v2';
+var CACHE = 'mastermind-v3';
 
 var APP_SHELL = [
     './',
@@ -27,7 +27,8 @@ var APP_SHELL = [
     '../images/mastermind.svg',
     './icons/icon-180.png',
     './icons/icon-192.png',
-    './icons/icon-512.png'
+    './icons/icon-512.png',
+    './icons/icon-maskable-512.png'
 ];
 
 self.addEventListener('install', function(e) {
