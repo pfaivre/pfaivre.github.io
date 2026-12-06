@@ -245,6 +245,9 @@ h2 {
         min-height: 44px;
         padding: 8px;
         font-size: 13px;
+        /* the button is capped at max-width 128px but the grid track is
+           wider: center it in its track so the icon stays centered */
+        margin: 2px auto;
     }
 }
 
