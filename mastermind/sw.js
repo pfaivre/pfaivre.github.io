@@ -2,14 +2,16 @@
  * Mastermind service worker: makes the app installable and fully usable
  * offline. Registered from index.html and game.html with scope /mastermind/.
  *
- * Strategy: navigations (HTML pages) go network-first so deploys are picked
- * up immediately, falling back to the cache when offline; every other
- * same-origin GET (CSS, JS, images, the manifest) is cache-first and the
- * response is stored for next time. The cache is versioned: bump CACHE when
- * the app shell changes and old caches are dropped on activate.
+ * Strategy: every same-origin GET goes network-first, so deploys are picked
+ * up immediately (each response is also stored in the cache); when offline,
+ * the cache is the fallback, and navigations fall back to the app shell.
+ * Cache-first assets were the cause of stale installs: an installed app kept
+ * serving the old components.css (without .sr-only, so sr-only divs like
+ * kbd-help became visible). The cache is versioned: bump CACHE when APP_SHELL
+ * changes and old caches are dropped on activate.
  */
 
-var CACHE = 'mastermind-v1';
+var CACHE = 'mastermind-v2';
 
 var APP_SHELL = [
     './',
@@ -57,31 +59,24 @@ self.addEventListener('fetch', function(e) {
     if (new URL(e.request.url).origin !== self.location.origin) {
         return;
     }
-    if (e.request.mode === 'navigate') {
-        e.respondWith(
-            fetch(e.request).then(function(resp) {
+    // network-first for everything (pages and assets alike): the cache is
+    // only the offline fallback, so installed apps never serve stale CSS/JS
+    e.respondWith(
+        fetch(e.request).then(function(resp) {
+            if (resp.ok) {
                 var copy = resp.clone();
                 caches.open(CACHE).then(function(cache) { cache.put(e.request, copy); });
-                return resp;
-            }).catch(function() {
-                return caches.match(e.request).then(function(hit) {
-                    return hit || caches.match('./index.html');
-                });
-            })
-        );
-        return;
-    }
-    e.respondWith(
-        caches.match(e.request).then(function(hit) {
-            if (hit) {
-                return hit;
             }
-            return fetch(e.request).then(function(resp) {
-                if (resp.ok) {
-                    var copy = resp.clone();
-                    caches.open(CACHE).then(function(cache) { cache.put(e.request, copy); });
+            return resp;
+        }).catch(function() {
+            return caches.match(e.request).then(function(hit) {
+                if (hit) {
+                    return hit;
                 }
-                return resp;
+                if (e.request.mode === 'navigate') {
+                    return caches.match('./index.html');
+                }
+                return Response.error();
             });
         })
     );
