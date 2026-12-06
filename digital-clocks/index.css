@@ -34,6 +34,9 @@ body {
 header {
     display: flex;
     background-color: rgb(var(--header-background-color));
+    /* system-ui like the other apps, not the body's Montserrat: the back
+       arrow glyph (←) renders differently (thinner) in Montserrat */
+    font-family: system-ui, sans;
 }
 
 header div,
