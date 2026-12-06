@@ -1,0 +1,276 @@
+/* Ataxx specific styles */
+
+/* Wider hit area for the header back arrow (its height is capped by the
+   32px header, so pad horizontally to reach a ~44px target) */
+header .header-back {
+    padding: 0 12px;
+}
+
+/* 44px touch target for the subtle buttons of the game card (components.css
+   keeps the shared 32px default for the other apps) */
+#game-section .control-button.subtle {
+    min-height: 44px;
+}
+
+#main-content {
+    justify-content: center;
+}
+
+#game-section {
+    flex-grow: 0;
+    flex-basis: auto;
+    width: 100%;
+    max-width: 560px;
+    min-width: 0;
+}
+
+/* ---------- scoreboard ---------- */
+
+#scoreboard {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin: 8px 0 0;
+}
+
+.score-chip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border: 1px solid rgba(var(--ink-color), 0.25);
+    border-radius: 8px;
+    background-color: rgba(var(--ink-color), 0.04);
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.score-chip.current {
+    border-color: #3fa64a;
+    box-shadow: 0 0 0 2px rgba(63, 166, 74, 0.35);
+}
+
+/* small discs in the chips: same colors as the board discs, letter always
+   shown so the chips are readable without color */
+.disc {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.disc.red {
+    background-color: #c0392b;
+}
+
+.disc.blue {
+    background-color: #2e6da4;
+}
+
+/* ---------- board ---------- */
+
+#board {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 4px;
+    width: 100%;
+    max-width: 480px;
+    margin: 10px auto 0;
+    aspect-ratio: 1;
+}
+
+.cell {
+    position: relative;
+    aspect-ratio: 1;
+    padding: 0;
+    border: 1px solid rgba(var(--ink-color), 0.18);
+    border-radius: 18%;
+    background-color: rgba(var(--ink-color), 0.07);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+@media (hover: hover) {
+    .cell:not(:disabled):hover {
+        background-color: rgba(var(--ink-color), 0.13);
+    }
+}
+
+.cell:focus-visible {
+    outline: 3px solid rgba(var(--ink-color), 0.75);
+    outline-offset: 1px;
+}
+
+.cell:disabled {
+    cursor: default;
+}
+
+/* the piece: a disc with its letter always visible (color-blind cue) */
+.cell .disc {
+    position: absolute;
+    inset: 11%;
+    width: auto;
+    height: auto;
+    font-size: clamp(12px, 3.4vw, 20px);
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.25);
+}
+
+.cell.red .disc {
+    background: radial-gradient(circle at 35% 30%, #e0655a, #c0392b 55%, #8e2a20);
+}
+
+.cell.blue .disc {
+    background: radial-gradient(circle at 35% 30%, #6b9bd1, #2e6da4 55%, #1f4e78);
+}
+
+/* selection and destination highlights: outline + marker, so they survive
+   even if the disc colors are hard to tell apart */
+.cell.selected {
+    outline: 3px solid #3fa64a;
+    outline-offset: 1px;
+}
+
+/* clone destination: small dot; jump destination: ring (different shape, not
+   just a different shade) */
+.cell.dest::after {
+    content: '';
+    position: absolute;
+    inset: 38%;
+    border-radius: 50%;
+    background-color: rgba(var(--ink-color), 0.4);
+}
+
+.cell.dest.jump::after {
+    inset: 20%;
+    background-color: transparent;
+    border: 3px solid rgba(var(--ink-color), 0.6);
+}
+
+.cell.last-move {
+    box-shadow: inset 0 0 0 2px rgba(63, 166, 74, 0.65);
+}
+
+/* ---------- status and controls ---------- */
+
+#status {
+    min-height: 1.4em;
+    margin-top: 10px;
+    text-align: center;
+    font-weight: 600;
+}
+
+#controls {
+    display: flex;
+    justify-content: center;
+    margin-top: 8px;
+}
+
+/* ---------- new-game pop-up (same pattern as the other games) ---------- */
+
+.modal-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: rgba(0, 0, 0, 0.45);
+}
+
+.modal-overlay.hidden {
+    display: none;
+}
+
+.modal {
+    min-width: 260px;
+    max-width: 90vw;
+    padding: 8px 16px 16px;
+    border-radius: 12px;
+    background-color: rgb(var(--section-background-color));
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+}
+
+.modal-section {
+    margin: 12px 0 0;
+}
+
+.modal-label {
+    margin-bottom: 4px;
+    font-size: 11px;
+    font-weight: 700;
+    opacity: 0.8;
+}
+
+.modal-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+@media (hover: hover) {
+    .modal-option:hover {
+        background-color: rgba(var(--ink-color), 0.06);
+    }
+}
+
+.modal-option input {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    accent-color: #3fa64a;
+}
+
+.modal-option select {
+    font: inherit;
+    font-size: 13px;
+    padding: 4px 6px;
+    border: 1px solid rgba(var(--ink-color), 0.3);
+    border-radius: 6px;
+    color: rgb(var(--ink-color));
+    background-color: rgb(var(--section-background-color));
+}
+
+.modal-buttons {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 16px;
+}
+
+/* ---------- High contrast / forced colors ----------
+   In forced-colors mode the browser flattens backgrounds and strips shadows,
+   so cells would lose their edges and the destination markers their fill
+   (WCAG 1.4.11 asks 3:1 for component boundaries). prefers-contrast: more
+   keeps author colors; the same rules are harmless there. */
+@media (forced-colors: active), (prefers-contrast: more) {
+    .cell {
+        border: 1px solid CanvasText;
+    }
+
+    .cell.dest::after {
+        background-color: CanvasText;
+    }
+
+    .cell.dest.jump::after {
+        background-color: transparent;
+        border: 3px solid CanvasText;
+    }
+
+    .cell.selected {
+        outline: 3px solid Highlight;
+    }
+
+    .score-chip.current {
+        border-color: Highlight;
+    }
+}
