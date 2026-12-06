@@ -138,11 +138,28 @@ function minimax_worst(guess, set) {
     return max;
 }
 
-// Possible solutions sorted by preference: lowest worst-case first (minimax,
-// Knuth's strategy). The full 1296-code set costs ~160ms, once, at game
-// start — so the opening guess is ranked too: the best opening (AABB-type)
-// leaves at most 256 candidates in the worst case.
+// Ranking the full 1296-code set costs ~160ms, and render() re-ranks on
+// every keystroke while the first try is still being typed (the candidate
+// set only narrows once a complete try is entered), so the opening ranking
+// is computed once and reused: ALL_CODES is fixed and minimax is
+// deterministic, so it never changes. The best opening (AABB-type) leaves
+// at most 256 candidates in the worst case.
+var RANKED_ALL_CODES = null;
+
 function rank_solutions(possible) {
+    var all = build_all_codes();
+    if (possible.length === all.length) {
+        if (!RANKED_ALL_CODES) {
+            RANKED_ALL_CODES = rank_codes(all);
+        }
+        return RANKED_ALL_CODES;
+    }
+    return rank_codes(possible);
+}
+
+// Possible solutions sorted by preference: lowest worst-case first (minimax,
+// Knuth's strategy)
+function rank_codes(possible) {
     var ranked = possible.map(function(c) { return { code: c, worst: null }; });
     for (var i = 0; i < ranked.length; i++) {
         ranked[i].worst = minimax_worst(ranked[i].code, possible);

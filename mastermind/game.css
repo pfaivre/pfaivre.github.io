@@ -114,8 +114,12 @@ body,
         inset 0 -1px 2px rgba(255, 255, 255, 0.15);
 }
 
-/* A colored peg: glossy 3D look */
+/* A colored peg: glossy 3D look, with its letter always shown so the peg
+   stays readable without color vision */
 .peg {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     width: 24px;
     height: 24px;
     border-radius: 50%;
@@ -125,10 +129,10 @@ body,
         0 1px 2px rgba(0, 0, 0, 0.3);
 }
 
-/* The peg's letter: hidden by default (physical-board look), shown in
-   high-contrast / forced-colors mode — see the media block in components.css */
 .peg-letter {
-    display: none;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
 }
 
 /* The row currently being filled */
@@ -255,7 +259,11 @@ body,
 }
 
 .palette-peg {
-    /* 44px: comfortable touch target (Apple HIG) */
+    /* 44px: comfortable touch target (Apple HIG); the letter is always shown
+       so the palette stays readable without color vision */
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     width: 44px;
     height: 44px;
     border: none;
@@ -268,10 +276,10 @@ body,
         0 2px 3px rgba(0, 0, 0, 0.25);
 }
 
-/* The palette peg's letter: hidden by default (color-only look), shown in
-   high-contrast / forced-colors mode — see the media block at the end */
 .palette-letter {
-    display: none;
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1;
 }
 
 #game-buttons {
@@ -361,12 +369,11 @@ a:focus-visible {
 /* ---------- High contrast / forced colors ----------
    In forced-colors mode (e.g. Windows High Contrast) the browser strips author
    background colors and shadows. Color is the core information channel of the
-   board, so pegs opt back into their colors (forced-color-adjust: none) and
-   additionally show their letter (hidden by default above), which makes them
-   readable for color-blind users too. Shadow highlights vanish in forced
-   colors and become solid outlines. prefers-contrast: more (macOS "increase
-   contrast") keeps colors; the extra rules are harmless there. Kept at the end
-   of the file so it wins over the default rules above at equal specificity. */
+   board, so pegs opt back into their colors (forced-color-adjust: none).
+   Shadow highlights vanish in forced colors and become solid outlines.
+   prefers-contrast: more (macOS "increase contrast") keeps colors; the extra
+   rules are harmless there. Kept at the end of the file so it wins over the
+   default rules above at equal specificity. */
 @media (forced-colors: active), (prefers-contrast: more) {
     .peg,
     .palette-peg {
@@ -410,28 +417,6 @@ a:focus-visible {
         font-weight: 700;
         line-height: 1;
         color: #171717;
-    }
-
-    .peg,
-    .palette-peg {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-    }
-
-    .peg-letter,
-    .palette-letter {
-        display: inline;
-        font-weight: 700;
-        line-height: 1;
-    }
-
-    .peg-letter {
-        font-size: 11px;
-    }
-
-    .palette-letter {
-        font-size: 16px;
     }
 
     .peg-hole.next {

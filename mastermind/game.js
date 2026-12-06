@@ -35,8 +35,11 @@ var palette_buttons = [];
 // The peg clone currently flying from the palette to its hole, if any.
 // Every re-render shows the placed pegs right away, so a stale flyer would
 // look like an extra peg entered: cancel it whenever the board re-renders
-// (fast clicks, backspace, submit, new game).
-var active_flyer_anim = null;
+// (fast clicks, backspace, submit, new game). Named game_flyer_anim (not
+// active_flyer_anim) because mastermind.js declares a same-named var and both
+// scripts share one global scope on game.html — a shared name would let the
+// two UIs clobber each other's flyer tracking.
+var game_flyer_anim = null;
 
 function random_code() {
     var code = [];
@@ -139,10 +142,8 @@ function feedback_pegs(black, white) {
 
 /* ---------- Board UI ---------- */
 
-// A plain colored peg (no letter by default, like on a physical board); the
-// color name stays available via title/aria-label. The letter span is hidden
-// by default and shown in high-contrast/forced-colors mode (components.css),
-// so color-blind users can read the pegs too.
+// A colored peg with its letter always shown: color alone is not enough for
+// color-blind users. The color name also stays available via title/aria-label.
 function make_board_peg(index) {
     var peg = document.createElement('span');
     peg.className = 'peg';
@@ -349,8 +350,8 @@ function update_controls() {
 }
 
 function render_game() {
-    if (active_flyer_anim) {
-        active_flyer_anim.cancel();
+    if (game_flyer_anim) {
+        game_flyer_anim.cancel();
     }
     render_rows();
     render_secret();
@@ -370,8 +371,8 @@ function build_palette() {
             button.title = 'Couleur ' + LETTERS.charAt(index);
             button.setAttribute('aria-label', 'Placer un pion ' + LETTERS.charAt(index) + ' — ' + COLOR_NAMES_FR[index]);
             button.style.backgroundColor = COLOR_HEX[index];
-            // Letter shown only in high-contrast/forced-colors mode (see
-            // game.css): by default the palette keeps its color-only look
+            // Letter always shown (see game.css) so the palette stays
+            // readable without color vision
             var letter = document.createElement('span');
             letter.className = 'palette-letter';
             letter.setAttribute('aria-hidden', 'true');
@@ -459,10 +460,10 @@ function place_color_animated(index, button) {
          { transform: 'translate(' + to.left + 'px, ' + to.top + 'px) scale(' + s + ')', transformOrigin: 'top left' }],
         { duration: 260, easing: 'cubic-bezier(0.3, 0.7, 0.4, 1)' }
     );
-    active_flyer_anim = anim;
+    game_flyer_anim = anim;
     var land = function() {
-        if (active_flyer_anim === anim) {
-            active_flyer_anim = null;
+        if (game_flyer_anim === anim) {
+            game_flyer_anim = null;
         }
         flyer.remove();
         peg.style.visibility = '';
