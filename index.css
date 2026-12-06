@@ -229,6 +229,23 @@ h2 {
         padding: 12px;
         padding-top: 8px;
     }
+
+    /* bigger app icons and touch targets on phones */
+    .links-box {
+        grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+    }
+
+    .icon,
+    .icon img {
+        width: 48px;
+        height: 48px;
+    }
+
+    .link-button {
+        min-height: 44px;
+        padding: 8px;
+        font-size: 13px;
+    }
 }
 
 /* Touch devices have no hover: avoid the sticky zoom effect after a tap */
@@ -292,5 +309,39 @@ h2 {
 @media (prefers-reduced-motion: reduce) {
     .link-button {
         transition: transform 0s;
+    }
+
+    .link-button:hover {
+        transform: none;
+    }
+}
+
+/* Keyboard focus: a clear, high-contrast ring on every link when navigating
+   by keyboard. Uses --ink-color so it stays visible in dark mode. */
+a:focus-visible {
+    outline: 3px solid rgba(var(--ink-color), 0.75);
+    outline-offset: 2px;
+}
+
+/* ---------- High contrast / forced colors ----------
+   In forced-colors mode the browser flattens backgrounds to system colors and
+   strips shadows, so the sections would lose their edges and the app links
+   their boundaries (WCAG 1.4.11 asks 3:1 for component boundaries).
+   prefers-contrast: more (macOS "increase contrast") keeps author colors; the
+   extra rules are harmless there. Kept at the end of the file so it wins over
+   the default rules above at equal specificity. */
+@media (forced-colors: active), (prefers-contrast: more) {
+    .section {
+        border: 1px solid CanvasText;
+        box-shadow: none;
+    }
+
+    .link-button {
+        border: 1px solid transparent;
+    }
+
+    .link-button:hover,
+    .link-button:focus-visible {
+        border-color: CanvasText;
     }
 }
