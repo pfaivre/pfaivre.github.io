@@ -113,6 +113,7 @@ test('captures: opponent pieces adjacent to the destination convert', () => {
     s.turn = RED;
     assert.ok(A.apply_move(idx(2, 2), idx(2, 3))); // clone next to both BLUEs
     assert.equal(s.last_captured, 2);
+    assert.deepEqual(s.last_captured_cells.slice().sort((a, b) => a - b), [idx(3, 2), idx(3, 3)]);
     assert.equal(s.board[idx(3, 3)], RED);
     assert.equal(s.board[idx(3, 2)], RED);
     assert.equal(s.board[idx(5, 5)], BLUE);

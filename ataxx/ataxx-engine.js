@@ -105,8 +105,9 @@ function legal_moves_on(board, player) {
     return out;
 }
 
-// applies a valid move on the given board (mutates it); returns captured count
-function apply_on(board, move) {
+// applies a valid move on the given board (mutates it); returns the captured
+// count, and when `out` is given, pushes the captured cell indices into it
+function apply_on(board, move, out) {
     var p = board[move.from];
     var opp = other(p);
     if (move.jump) {
@@ -128,6 +129,9 @@ function apply_on(board, move) {
                 if (board[j] === opp) {
                     board[j] = p;
                     captured++;
+                    if (out) {
+                        out.push(j);
+                    }
                 }
             }
         }
@@ -182,6 +186,7 @@ function new_game() {
         passed_player: 0, // set when the opponent had to pass after our move
         last_move: null,
         last_captured: 0,
+        last_captured_cells: [], // indices flipped by the last move (for the UI animation)
         move_count: 0,
         history: [], // { board, turn, last_move, move_count } snapshots for undo
         game_id: game_counter
@@ -209,7 +214,9 @@ function apply_move(from, to) {
         move_count: state.move_count
     });
     var move = { from: from, to: to, jump: dist === 2 };
-    state.last_captured = apply_on(state.board, move);
+    var captured_cells = [];
+    state.last_captured = apply_on(state.board, move, captured_cells);
+    state.last_captured_cells = captured_cells;
     state.last_move = move;
     state.move_count++;
     state.passed_player = 0;
@@ -248,6 +255,7 @@ function undo_move() {
     state.winner = 0;
     state.passed_player = 0;
     state.last_captured = 0;
+    state.last_captured_cells = [];
     state.final_counts = null;
     return true;
 }
