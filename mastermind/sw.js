@@ -11,7 +11,7 @@
  * changes and old caches are dropped on activate.
  */
 
-var CACHE = 'mastermind-v3';
+var CACHE = 'mastermind-v4';
 
 var APP_SHELL = [
     './',
