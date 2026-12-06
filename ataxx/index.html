@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="fr-FR">
+
+<head>
+  <title>Ataxx</title>
+  <meta charset="utf-8">
+  <!-- viewport-fit=cover lets env(safe-area-inset-*) apply in standalone (home-screen) mode -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- Installable as a home-screen app (PWA): manifest + iOS standalone tags -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#acadae">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1f1f1f">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Ataxx">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" href="../images/ataxx.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../index.css">
+  <link rel="stylesheet" href="../components.css">
+  <link rel="stylesheet" href="ataxx.css">
+</head>
+
+<body>
+  <a class="skip-link" href="#main-content">Aller au contenu principal</a>
+  <header>
+    <a class="header-back" href="../index.html" title="Retour à la page d'accueil" aria-label="Retour à la page d'accueil">&#8592;</a>
+    <div class="header-logo">
+      <img class="front" src="../images/ataxx.svg" alt="" />
+      <img class="backdrop-glow" src="../images/ataxx.svg" alt="" />
+    </div>
+    <h1>Ataxx</h1>
+  </header>
+
+  <main id="main-content" tabindex="-1">
+    <section class="section" id="game-section" aria-labelledby="game-title">
+      <div class="section-head">
+        <button id="btn-new-game" class="control-button subtle" type="button" title="Recommencer une partie">Nouvelle partie</button>
+        <h2 class="title" id="game-title">Ataxx</h2>
+      </div>
+
+      <div id="kbd-help" class="sr-only">Clavier : les flèches déplacent la visée entre les cases du plateau ; Entrée ou Espace sélectionne un de vos pions, désélectionne, ou joue vers la destination visée.</div>
+
+      <div class="info-label">
+        Cliquez sur un de vos pions, puis sur une case destination (point = clone à distance 1,
+        anneau = saut à distance 2). Les pions adverses adjacents à la destination sont capturés.
+      </div>
+
+      <div id="scoreboard" role="group" aria-label="Score">
+        <div class="score-chip" id="chip-red">
+          <span class="disc red" aria-hidden="true">R</span>
+          <span id="chip-red-name">Rouge</span>&nbsp;:
+          <span id="score-red-count">0</span>
+        </div>
+        <div class="score-chip" id="chip-blue">
+          <span class="disc blue" aria-hidden="true">B</span>
+          <span id="chip-blue-name">Bleu</span>&nbsp;:
+          <span id="score-blue-count">0</span>
+        </div>
+      </div>
+
+      <div id="board" role="group" aria-label="Plateau de 7 par 7" aria-describedby="kbd-help"></div>
+
+      <div id="status" role="status" aria-live="polite" aria-atomic="true" tabindex="-1"></div>
+      <!-- Quiet live echo of each move, so actions are announced without
+           re-reading the whole board -->
+      <div id="move-echo" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+      <div id="controls">
+        <button id="btn-undo" class="control-button subtle" type="button" title="Annuler le dernier coup">Annuler</button>
+      </div>
+    </section>
+  </main>
+
+  <div id="new-game-modal" class="modal-overlay hidden">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="new-game-title" tabindex="-1">
+      <h2 class="title" id="new-game-title">Nouvelle partie</h2>
+
+      <div class="modal-section">
+        <div class="modal-label">Mode de jeu</div>
+        <label class="modal-option">
+          <input type="radio" name="game-mode" value="ai" checked>
+          Contre l'IA
+        </label>
+        <label class="modal-option">
+          <input type="radio" name="game-mode" value="local">
+          Deux joueurs (local)
+        </label>
+      </div>
+
+      <div class="modal-section hidden" id="ai-options">
+        <div class="modal-label">Difficulté de l'IA</div>
+        <label class="modal-option">
+          <select id="opt-difficulty">
+            <option value="easy">Facile — coups aléatoires</option>
+            <option value="normal" selected>Normal — meilleur coup immédiat</option>
+            <option value="hard">Difficile — réflexion sur 3 coups</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="modal-buttons">
+        <button id="btn-cancel-new-game" class="control-button subtle" type="button">Annuler</button>
+        <button id="btn-start-new-game" class="control-button primary" type="button">Commencer</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="ataxx-engine.js"></script>
+  <script src="ataxx-ui.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', function() {
+        navigator.serviceWorker.register('sw.js');
+      });
+    }
+  </script>
+</body>
+
+</html>
