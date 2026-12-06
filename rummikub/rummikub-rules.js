@@ -33,8 +33,9 @@ var JOKER_POINTS = 30;
 var hint_mode = 'best';
 
 // Game settings, chosen in the new-game pop-up. mode: 'training' (solo
-// against the draw pile) or 'ai' (against 1-3 AI opponents, ai_difficulty
-// 'easy' plays a single move per turn, 'normal' plays its best moves).
+// against the draw pile) or 'ai' (against 1-3 AI opponents, ai_difficulty:
+// 'easy' plays a single shallow move per turn, 'normal' loops its best
+// moves, 'hard' searches reorgs deeper — see AI_LEVELS in rummikub-hint.js).
 // include_jokers shrinks the pool to 104 tiles; allow_hint / allow_auto
 // disable the two helper buttons.
 var settings = {

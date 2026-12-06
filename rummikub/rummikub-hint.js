@@ -46,20 +46,32 @@ function plan_is_safe(plan) {
     return ok;
 }
 
+// Caps keeping the reorganize search polynomial: a meld created with the
+// help of table tiles holds at most REORG_CREATE_MAX tiles, and at most
+// REORG_ADD_MAX tiles are added to an existing meld in a single move.
+var REORG_CREATE_MAX = MIN_MELD + 2;
+var REORG_ADD_MAX = MIN_MELD + 1;
+
 // Finds a playable move, for the hint button. Returns null, or
 // { tiles: [rack tiles to play], meld: target table meld or null, kind:
 //   'extend' | 'new' | 'reorg', points: number }.
 // mode: 'any' returns the first valid move found, 'best' (the hint_mode
 // default) the move playing the most rack tiles, tie-broken by points.
+// profile: optional { create_max, add_max } overriding the reorg search
+// depth caps (used by the AI difficulty levels); the hint button and
+// auto-play use the default caps.
 // Strategy:
 //  1. extend an existing table meld with one rack tile
 //  2. a brand new meld made of rack tiles only
-//  3. reorganize: build a new meld from rack tiles plus table tile(s)
-//     taken from meld(s) that stay valid without them
+//  3. reorganize: rack tiles plus table tile(s) from other meld(s), either
+//     forming a brand-new meld or added to an existing one; donor melds
+//     must stay valid without their tiles, possibly after a repair
 // Before the initial meld is done, only rack-only melds worth at least
 // INITIAL_MIN_POINTS are legal, so steps 1 and 3 are skipped.
-function find_hint(mode) {
+function find_hint(mode, profile) {
     mode = mode || hint_mode;
+    var create_max = profile && profile.create_max ? profile.create_max : REORG_CREATE_MAX;
+    var add_max = profile && profile.add_max ? profile.add_max : REORG_ADD_MAX;
     if (!state || state.over) {
         return null;
     }
@@ -145,8 +157,8 @@ function find_hint(mode) {
     }
 
     // Calls cb(subset) for every subset of `entries` of size
-    // MIN_MELD..max_size, smallest sizes first.
-    function each_subset(entries, max_size, cb) {
+    // min_size..max_size, smallest sizes first (min_size defaults to MIN_MELD).
+    function each_subset(entries, max_size, cb, min_size) {
         var m = entries.length;
         var cur = [];
         function rec(start, depth, target) {
@@ -160,7 +172,7 @@ function find_hint(mode) {
                 cur.pop();
             }
         }
-        for (var size = MIN_MELD; size <= max_size; size++) {
+        for (var size = min_size || MIN_MELD; size <= max_size; size++) {
             rec(0, 0, size);
         }
     }
@@ -247,6 +259,8 @@ function find_hint(mode) {
     //  - pull a single tile from another meld into the rest (e.g. to free a
     //    joker from a set {1 red, J, 1 orange}, move a 1 of another color
     //    from a full set of 1s into it);
+    //  - fill the rest with a single rack tile (e.g. the set {1R, J, 1O}
+    //    left as {1R, 1O} when its joker is taken becomes {1R, 1O, 1K});
     //  - split the rest into two valid melds, optionally after adding one
     //    rack tile to it (e.g. sever the blue run 4-5-J-7-8-9-10 at the
     //    joker and split 3-4-5 / 7-8-9-10 using a rack 3 blue).
@@ -286,6 +300,14 @@ function find_hint(mode) {
                 if (is_valid_meld(rest.concat([eff[k][p]]))) {
                     return { actions: [{ op: 'move', tiles: [eff[k][p]], meld: state.table[meld_index] }], rack: [] };
                 }
+            }
+        }
+        for (r = 0; r < rack.length; r++) {
+            if (subset_rack_ids[rack[r].id]) {
+                continue; // already part of the new meld
+            }
+            if (is_valid_meld(rest.concat([rack[r]]))) {
+                return { actions: [{ op: 'move', tiles: [rack[r]], meld: state.table[meld_index] }], rack: [rack[r]] };
             }
         }
         var parts = split_parts(rest);
@@ -337,58 +359,88 @@ function find_hint(mode) {
         return { actions: actions, rack: rack_used };
     }
 
-    // 3. reorganize: a NEW meld built from rack tiles plus table tile(s) taken from
-    //     meld(s) that stay valid without them — e.g. 11-12 from the rack
-    //     plus a 13 taken from a set of 13s, 2+J taken from a run to form a
-    //     set with a rack 2, or a rack 6 plus a 6 and a joker taken from two
-    //     different melds
-    var entries = rack_entries();
-    state.table.forEach(function(meld, mi) {
-        meld.forEach(function(t, ti) {
-            entries.push({ tile: t, from_rack: false, meld: mi, pos: ti });
+    // 3. reorganize: rack tiles plus table tile(s) taken from OTHER meld(s)
+    //    that stay valid without them (possibly after a repair). The tiles
+    //    either form a brand-new meld (target = null) or are added to an
+    //    existing meld (target = its index) — e.g. 11-12 from the rack plus
+    //    a 13 taken from a set of 13s, 2+J taken from a run to form a set
+    //    with a rack 2, several rack tiles extending one run at once, or a
+    //    joker freed from a set and added to a run while a rack tile fills
+    //    the set.
+    function search_target(target) {
+        var entries = rack_entries();
+        state.table.forEach(function(meld, mi) {
+            if (target !== null && mi === target) {
+                return; // the target only grows; its own tiles are not donors
+            }
+            meld.forEach(function(t, ti) {
+                entries.push({ tile: t, from_rack: false, meld: mi, pos: ti });
+            });
         });
-    });
-    var pools = build_pools(entries);
-    for (var pi = 0; pi < pools.length; pi++) {
-        var found3 = null;
-        // reorg pools also contain table tiles and can be large, so keep the
-        // subset size capped here to stay polynomial
-        each_subset(pools[pi], MIN_MELD + 1, function(subset) {
-            if (found3) {
-                return;
-            }
-            var rack_tiles = subset.filter(function(e) { return e.from_rack; });
-            if (rack_tiles.length === 0) {
-                return; // must play at least one rack tile
-            }
-            var donors = subset.filter(function(e) { return !e.from_rack; });
-            if (donors.length === 0) {
-                return; // rack-only meld: already covered by step 2
-            }
-            if (!is_valid_meld(subset_tiles(subset))) {
-                return;
-            }
-            var repair = donors_repair(subset);
-            if (repair === null) {
-                return;
-            }
-            var donor = donors[0];
-            var played = rack_tiles.map(function(e) { return e.tile; }).concat(repair.rack);
-            var c = {
-                tiles: played,
-                meld: state.table[donor.meld],
-                kind: 'reorg',
-                points: subset_points(rack_tiles) + subset_points(repair.rack.map(function(t) { return { tile: t }; })),
-                plan: [{ op: 'create', tiles: subset_tiles(subset) }].concat(repair.actions)
-            };
-            if (mode === 'any') {
-                if (plan_is_safe(c.plan)) {
-                    found3 = c;
+        var pools = build_pools(entries);
+        // reorg pools also contain table tiles and can be large, so subset
+        // sizes stay capped to keep the search polynomial
+        var min_size = target === null ? MIN_MELD : 1;
+        var max_size = target === null ? create_max : add_max;
+        for (var pi = 0; pi < pools.length; pi++) {
+            var found3 = null;
+            each_subset(pools[pi], max_size, function(subset) {
+                if (found3) {
+                    return;
                 }
-            } else {
-                candidates.push(c);
+                var rack_tiles = subset.filter(function(e) { return e.from_rack; });
+                if (rack_tiles.length === 0) {
+                    return; // must play at least one rack tile
+                }
+                var donors = subset.filter(function(e) { return !e.from_rack; });
+                if (target === null && donors.length === 0) {
+                    return; // rack-only meld: already covered by step 2
+                }
+                var tiles = subset_tiles(subset);
+                if (target === null) {
+                    if (!is_valid_meld(tiles)) {
+                        return;
+                    }
+                } else if (!is_valid_meld(state.table[target].concat(tiles))) {
+                    return;
+                }
+                var repair = donors_repair(subset);
+                if (repair === null) {
+                    return;
+                }
+                var played = rack_tiles.map(function(e) { return e.tile; }).concat(repair.rack);
+                var first = { op: target === null ? 'create' : 'move', tiles: tiles };
+                if (target !== null) {
+                    first.meld = state.table[target];
+                }
+                var c = {
+                    tiles: played,
+                    meld: target === null ? state.table[donors[0].meld] : state.table[target],
+                    kind: donors.length > 0 ? 'reorg' : 'extend',
+                    points: subset_points(rack_tiles) + subset_points(repair.rack.map(function(t) { return { tile: t }; })),
+                    plan: [first].concat(repair.actions)
+                };
+                if (mode === 'any') {
+                    if (plan_is_safe(c.plan)) {
+                        found3 = c;
+                    }
+                } else {
+                    candidates.push(c);
+                }
+            }, min_size);
+            if (found3) {
+                return found3;
             }
-        });
+        }
+        return null;
+    }
+
+    var found3 = search_target(null);
+    if (found3) {
+        return found3;
+    }
+    for (var ti = 0; ti < state.table.length; ti++) {
+        found3 = search_target(ti);
         if (found3) {
             return found3;
         }
@@ -442,22 +494,31 @@ function run_as(opp, fn) {
     return result;
 }
 
+// AI difficulty levels. Each level picks the search mode ('any' = first move
+// found, 'best' = most rack tiles), how many moves are played per turn, and
+// the reorg search depth caps passed to find_hint — deeper caps find bigger
+// reorganizations but cost time (worst case ~0.5 s per move at 'hard').
+var AI_LEVELS = {
+    easy:   { mode: 'any',  max_moves: 1,  create_max: MIN_MELD,         add_max: 1 },
+    normal: { mode: 'best', max_moves: 50, create_max: REORG_CREATE_MAX, add_max: REORG_ADD_MAX },
+    hard:   { mode: 'best', max_moves: 50, create_max: MIN_MELD + 4,     add_max: MIN_MELD + 3 }
+};
+
 // Plays one full turn for an AI opponent: applies the moves it can find
 // (like the auto-play button), then validates the turn; if it cannot play,
 // it draws (which ends the game when the pool is empty).
-// difficulty: 'easy' plays a single move ('any'), 'normal' loops the 'best'
-// move until none is left. on_step(step), if given, is called just before
+// difficulty: a key of AI_LEVELS ('easy', 'normal', 'hard'); unknown values
+// fall back to 'normal'. on_step(step), if given, is called just before
 // each plan step is applied. Returns { played, points, drew, won }.
 function ai_play_turn(opp, difficulty, on_step) {
+    var level = AI_LEVELS[difficulty] || AI_LEVELS.normal;
     var h0 = state.history.length;
     var summary = run_as(opp, function() {
         var played = [];
         var points = 0;
         var h;
         var moves = 0;
-        var mode = difficulty === 'easy' ? 'any' : 'best';
-        var max_moves = difficulty === 'easy' ? 1 : 50;
-        while (moves < max_moves && (h = find_hint(mode)) && h.plan && h.tiles.length > 0) {
+        while (moves < level.max_moves && (h = find_hint(level.mode, level)) && h.plan && h.tiles.length > 0) {
             moves++;
             for (var s = 0; s < h.plan.length; s++) {
                 if (on_step) {

@@ -391,13 +391,20 @@ if (typeof document !== 'undefined') {
             on_rack_background_click();
         }
     });
-    document.getElementById('btn-draw').addEventListener('click', on_draw);
-    document.getElementById('btn-undo').addEventListener('click', on_undo);
-    document.getElementById('btn-validate').addEventListener('click', on_validate);
-    document.getElementById('btn-new-meld').addEventListener('click', on_new_meld);
-    document.getElementById('btn-new-game').addEventListener('click', open_new_game_modal);
-    document.getElementById('btn-start-new-game').addEventListener('click', on_start_new_game);
-    document.getElementById('btn-cancel-new-game').addEventListener('click', close_new_game_modal);
+    // Action buttons pulse briefly on press (haptic feedback on mobile)
+    function bind_button(id, fn) {
+        document.getElementById(id).addEventListener('click', function() {
+            tap_feedback();
+            fn();
+        });
+    }
+    bind_button('btn-draw', on_draw);
+    bind_button('btn-undo', on_undo);
+    bind_button('btn-validate', on_validate);
+    bind_button('btn-new-meld', on_new_meld);
+    bind_button('btn-new-game', open_new_game_modal);
+    bind_button('btn-start-new-game', on_start_new_game);
+    bind_button('btn-cancel-new-game', close_new_game_modal);
     // close the pop-up by clicking the backdrop or pressing Escape
     document.getElementById('new-game-modal').addEventListener('click', function(event) {
         if (event.target === this) {
@@ -409,8 +416,8 @@ if (typeof document !== 'undefined') {
             close_new_game_modal();
         }
     });
-    document.getElementById('btn-hint').addEventListener('click', on_hint);
-    document.getElementById('btn-auto').addEventListener('click', on_auto);
+    bind_button('btn-hint', on_hint);
+    bind_button('btn-auto', on_auto);
     var mode_radios = document.querySelectorAll('input[name="game-mode"]');
     for (var i = 0; i < mode_radios.length; i++) {
         mode_radios[i].addEventListener('change', update_ai_options_visibility);

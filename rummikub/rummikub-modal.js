@@ -33,7 +33,8 @@ function on_start_new_game() {
     settings.include_jokers = document.getElementById('opt-jokers').checked;
     var n = parseInt(document.getElementById('opt-opponents').value, 10);
     settings.ai_opponents = isNaN(n) ? 1 : Math.min(3, Math.max(1, n));
-    settings.ai_difficulty = document.getElementById('opt-difficulty').value === 'easy' ? 'easy' : 'normal';
+    var diff = document.getElementById('opt-difficulty').value;
+    settings.ai_difficulty = AI_LEVELS[diff] ? diff : 'normal';
     close_new_game_modal();
     hint = null;
     auto_playing = false; // abandon any AI turn still running

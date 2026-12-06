@@ -29,12 +29,14 @@ function on_tile_click(tile) {
     } else {
         move_tiles_to_meld(selected.slice(), state.table[container_of(tile).meld], tile);
     }
+    tap_feedback();
     render();
 }
 
 function on_rack_background_click() {
     if (selected.length > 0 && !state.over && !auto_playing) {
         move_tiles_to_rack(selected.slice());
+        tap_feedback();
         render();
     }
 }
@@ -42,6 +44,7 @@ function on_rack_background_click() {
 function on_meld_background_click(meld_index) {
     if (selected.length > 0 && !state.over && !auto_playing) {
         move_tiles_to_meld(selected.slice(), state.table[meld_index], null);
+        tap_feedback();
         render();
     }
 }

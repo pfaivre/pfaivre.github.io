@@ -83,9 +83,10 @@ async function on_auto() {
     set_status('Meilleurs coups en cours…', 'hint');
     var played_any = false;
     var h;
-    // each iteration plays at least one rack tile, so this terminates
+    // each iteration plays at least one rack tile, so this terminates;
+    // searched at the 'hard' AI depth (AI_LEVELS.hard), like the hardest AI
     auto_loop:
-    while (!stale() && (h = find_hint()) && h.plan && h.tiles.length > 0) {
+    while (!stale() && (h = find_hint(hint_mode, AI_LEVELS.hard)) && h.plan && h.tiles.length > 0) {
         played_any = true;
         for (var s = 0; s < h.plan.length; s++) {
             var step = h.plan[s];

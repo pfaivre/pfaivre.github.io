@@ -8,6 +8,16 @@ function animations_enabled() {
         typeof Element !== 'undefined' && typeof Element.prototype.animate === 'function';
 }
 
+// Short haptic pulse on button and tile taps. navigator.vibrate is missing on
+// desktop browsers and on iOS Safari (it only fires for home-screen web apps
+// there), so guard before calling. A click counts as the required user
+// gesture.
+function tap_feedback() {
+    if (typeof navigator !== 'undefined' && navigator.vibrate) {
+        navigator.vibrate(15);
+    }
+}
+
 // Records the current on-screen position of every tile element
 function capture_tile_positions() {
     var rects = {};
