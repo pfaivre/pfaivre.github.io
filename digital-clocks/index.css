@@ -153,13 +153,9 @@ header .header-back {
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
 }
 
-/* Touch devices have no hover, so the remove button would stay invisible:
-   keep it visible there (it is still revealed on keyboard focus) */
-@media (hover: none) {
-    .section .close_button {
-        opacity: 1;
-    }
-}
+/* On touch the corner remove button stays hidden (hover-only): tapping a
+   clock opens the fixed bottom action panel instead — see #clock-actions.
+   Keyboard users still get it via :focus above. */
 
 .digital_clock {
     transition: all 0.2s ease-in-out;
@@ -397,6 +393,26 @@ header .header-back {
     opacity: 0.9;
 }
 
+/* Bottom action panel shown when a clock is tapped on touch: holds the
+   remove action, dismisses on outside tap / Escape (wired in the JS) */
+#clock-actions {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 90;
+    display: flex;
+    justify-content: center;
+    padding: 10px 10px calc(10px + env(safe-area-inset-bottom));
+    background-color: rgb(var(--section-background-color));
+    border-top: 1px solid rgba(var(--ink-color), 0.15);
+    box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.18);
+}
+
+#btn-remove-clock {
+    min-height: 44px;
+}
+
 /* Keyboard focus: a clear, high-contrast ring on every interactive element of
    the page (clock cards, close/add/reset buttons, links, modal inputs) when
    navigating by keyboard. Uses --ink-color so it stays visible in dark mode. */
@@ -425,15 +441,11 @@ a:focus-visible,
         border: 1px solid CanvasText;
     }
 
-    /* keep the highlight card distinguishable instead of flattening it to
-       the system background */
+    /* keep the highlight card and the remove button distinguishable instead
+       of flattening them to system colors */
     .section.highlight,
     .close_button {
         forced-color-adjust: none;
-    }
-
-    .close_button {
-        opacity: 1;
     }
 
     /* the pop-up must stay distinguishable from the page behind it */
@@ -457,5 +469,10 @@ a:focus-visible,
     .section.drop-after {
         box-shadow: none;
         border-right: 4px solid CanvasText;
+    }
+
+    #clock-actions {
+        border-top: 1px solid CanvasText;
+        box-shadow: none;
     }
 }

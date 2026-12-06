@@ -7,7 +7,7 @@
   <!-- without a viewport meta, phones render the page at a ~980px desktop
      width and zoom out, so the clocks would be tiny on mobile -->
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="icon" href="../images/digital-clock.png" type="image/png">
+  <link rel="icon" href="../images/digital-clock.svg" type="image/svg+xml">
   <link rel="stylesheet" href="index.css">
   <link rel="stylesheet" href="../components.css">
 </head>
@@ -17,8 +17,8 @@
   <header>
     <a class="header-back" href="../index.html" title="Back to the home page" aria-label="Back to the home page">&#8592;</a>
     <div class="header-logo">
-      <img class="front" src="../images/digital-clock.png" alt="" />
-      <img class="backdrop-glow" src="../images/digital-clock.png" alt="" />
+      <img class="front" src="../images/digital-clock.svg" alt="" />
+      <img class="backdrop-glow" src="../images/digital-clock.svg" alt="" />
     </div>
     <h1>World clocks</h1>
   </header>
@@ -32,6 +32,13 @@
   <div id="clock-echo" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
   <button id="reset_button" class="standard_button" onclick="reset_clocks()" title="Reset to the default clocks" aria-label="Reset to the default clocks">&#8635;</button>
+
+  <!-- On touch, tapping a clock opens this fixed bottom panel with the remove
+       action (the corner × buttons stay hover/focus-only); tapping elsewhere
+       or pressing Escape dismisses it -->
+  <div id="clock-actions" class="hidden" role="region" aria-label="Clock actions">
+    <button id="btn-remove-clock" class="control-button" type="button">Remove clock</button>
+  </div>
 
   <div id="new-clock-modal" class="modal-overlay hidden">
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="new-clock-title" tabindex="-1">

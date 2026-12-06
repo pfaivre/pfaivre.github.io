@@ -54,14 +54,13 @@ function load_clocks() {
     });
 }
 
-// One clock card: a focusable list item holding the clock face and its
-// remove button. Shared by initialize_page() and add_clock().
+// One clock card: a list item holding the clock face (an interactive button,
+// so focusable elements keep an interactive role — Firefox a11y check) and
+// its remove button. Shared by initialize_page() and add_clock().
 function make_clock_section(c) {
     var section_el = document.createElement("div");
     section_el.classList.add("section");
     section_el.setAttribute("role", "listitem");
-    section_el.tabIndex = 0;
-    section_el.setAttribute("aria-label", c.label + " clock");
     if (c.hasOwnProperty("tags") && c.tags.includes("highlight")) {
         section_el.classList.add("highlight");
     }
@@ -77,6 +76,11 @@ function make_clock_section(c) {
     clock_el.id = c.id;
     clock_el.dataset.label = c.label;
     clock_el.dataset.timezone = c.timezone;
+    // the clock face is the card's button: Enter/Space opens the action
+    // panel, arrows reorder (handled in wire_clock_drag)
+    clock_el.setAttribute("role", "button");
+    clock_el.tabIndex = 0;
+    clock_el.setAttribute("aria-label", c.label + " clock");
     section_el.append(clock_el, close_button_el);
     return section_el;
 }
@@ -488,6 +492,9 @@ function on_clock_pointer_up() {
     }
     if (clock_drag.active) {
         apply_clock_drop();
+        // the click that follows a drag must not open the action panel
+        suppress_clock_click = true;
+        setTimeout(function () { suppress_clock_click = false; }, 0);
     }
     cleanup_clock_drag();
 }
@@ -497,12 +504,10 @@ function wire_clock_drag() {
     document.addEventListener('pointermove', on_clock_pointer_move);
     document.addEventListener('pointerup', on_clock_pointer_up);
     document.addEventListener('pointercancel', on_clock_pointer_up);
-    // keyboard alternative to drag & drop: focus a clock card, then
-    // ArrowLeft / ArrowRight moves it one slot in that direction
+    // keyboard alternative to drag & drop: focus a clock, then
+    // ArrowLeft / ArrowRight moves it one slot in that direction;
+    // Enter / Space opens the action panel (same as tapping on touch)
     document.getElementById('main-content').addEventListener('keydown', function (event) {
-        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') {
-            return;
-        }
         var section = event.target.closest ? event.target.closest('.section') : null;
         if (!section || !section.querySelector('.digital_clock')) {
             return;
@@ -510,9 +515,90 @@ function wire_clock_drag() {
         if (event.target.closest('.close_button')) {
             return; // let the button keep its normal keys
         }
+        if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            show_clock_actions(section);
+            return;
+        }
+        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') {
+            return;
+        }
         event.preventDefault();
         move_clock_section(section, event.key === 'ArrowLeft' ? -1 : 1);
     });
+    // tap a clock (on touch) to open its action panel; tap elsewhere to close
+    document.getElementById('main-content').addEventListener('click', function (event) {
+        if (suppress_clock_click) {
+            return; // the click that follows a drag must not open the panel
+        }
+        if (event.target.closest('.close_button') || event.target.closest('.add_button')) {
+            return;
+        }
+        var section = event.target.closest ? event.target.closest('.section') : null;
+        if (!section || !section.querySelector('.digital_clock')) {
+            return;
+        }
+        if (window.matchMedia && window.matchMedia('(hover: none)').matches) {
+            show_clock_actions(section);
+        }
+    });
+    document.addEventListener('click', function (event) {
+        var panel = document.getElementById('clock-actions');
+        if (!panel || panel.classList.contains('hidden')) {
+            return;
+        }
+        if (event.target.closest && (event.target.closest('#clock-actions') || event.target.closest('.section'))) {
+            return;
+        }
+        hide_clock_actions();
+    });
+    document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape') {
+            hide_clock_actions();
+        }
+    });
+    document.getElementById('btn-remove-clock').addEventListener('click', function () {
+        if (action_clock_id) {
+            remove_clock(action_clock_id);
+        }
+        hide_clock_actions();
+    });
+}
+
+// ---------- Bottom action panel (touch): remove the tapped clock ----------
+
+var action_clock_id = null;
+var action_return_focus = null;
+var suppress_clock_click = false; // set after a drag so its click is ignored
+
+function show_clock_actions(section) {
+    var panel = document.getElementById('clock-actions');
+    var btn = document.getElementById('btn-remove-clock');
+    if (!panel || !btn) {
+        return;
+    }
+    var clock_el = section.querySelector('.digital_clock');
+    action_clock_id = clock_el ? clock_el.id : null;
+    var label = clock_el ? clock_el.dataset.label : '';
+    btn.textContent = 'Remove the ' + label + ' clock';
+    btn.setAttribute('aria-label', 'Remove the ' + label + ' clock');
+    action_return_focus = document.activeElement;
+    panel.classList.remove('hidden');
+    btn.focus();
+}
+
+function hide_clock_actions() {
+    var panel = document.getElementById('clock-actions');
+    if (!panel || panel.classList.contains('hidden')) {
+        return;
+    }
+    panel.classList.add('hidden');
+    action_clock_id = null;
+    if (action_return_focus && action_return_focus !== document.body && action_return_focus.focus &&
+        (!document.contains || document.contains(action_return_focus))) {
+        action_return_focus.focus();
+    }
+    action_return_focus = null;
 }
 
 // Quiet live-region echo of clock actions for screen readers
@@ -533,7 +619,8 @@ function move_clock_section(section, dir) {
     }
     var main = document.getElementById('main-content');
     var old_rects = capture_section_rects();
-    var was_focused = document.activeElement === section;
+    var focus_el = section.querySelector('.digital_clock');
+    var was_focused = focus_el && document.activeElement === focus_el;
     if (dir < 0) {
         main.insertBefore(section, sections[j]);
     } else {
@@ -542,8 +629,8 @@ function move_clock_section(section, dir) {
     }
     persist_clock_order();
     flip_animate_sections(old_rects);
-    if (was_focused) {
-        section.focus();
+    if (was_focused && focus_el && focus_el.focus) {
+        focus_el.focus();
     }
     var label = section.querySelector('.digital_clock').dataset.label;
     announce_clock(label + ' moved to position ' + (j + 1) + ' of ' + sections.length);
