@@ -38,11 +38,25 @@ header {
     background-color: rgb(var(--header-background-color));
 }
 
-header div {
+header div,
+header h1 {
     margin-left: 8px;
     line-height: var(--header-size);
 
     color: white;
+}
+
+/* the header brand is an h1 (one per page) but keeps its plain look */
+header h1 {
+    margin: 0 0 0 8px;
+    font-size: 1em;
+    font-weight: 400;
+}
+
+/* Wider hit area for the header back arrow (its height is capped by the
+   32px header, so pad horizontally to reach a ~44px target) */
+header .header-back {
+    padding: 0 12px;
 }
 
 .header-logo {
@@ -127,6 +141,17 @@ h2 {
     }
 }
 
+/* Narrow screens: let tall content start at the top so the page scrolls
+   naturally instead of being clipped by flex centering */
+@media screen and (max-width: 480px) {
+    #main-content {
+        /* extra top padding so the fixed reset button (44px, below the
+           header) never overlaps the first row of clocks */
+        padding: 52px 10px 10px;
+        align-content: flex-start;
+    }
+}
+
 
 /**
  * Dark mode
@@ -174,13 +199,16 @@ h2 {
 
 /* ---------- Add / remove / reorder clocks (same as the digital-clocks app) ---------- */
 
+/* On touch the corner remove button stays hidden (hover-only): tapping a
+   clock opens the fixed bottom action panel instead — see #clock-actions.
+   Keyboard users still get it via :focus below. */
 .section .close_button {
     display: block;
     position: absolute;
-    width: 24px;
-    height: 24px;
-    top: -3px;
-    right: -3px;
+    width: 28px;
+    height: 28px;
+    top: -5px;
+    right: -5px;
     border: none;
 
     opacity: 0;
@@ -188,6 +216,8 @@ h2 {
     border-radius: 50%;
     background-color: rgb(var(--close-button-background-color));
     text-align: center;
+    line-height: 1;
+    font-size: 16px;
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
 }
 
@@ -214,13 +244,20 @@ h2 {
     margin: auto;
     width: 100%;
     height: 100%;
+    /* 44px touch target (Apple HIG / WCAG 2.5.8 is 24px minimum) */
+    min-height: 44px;
 }
 
 #reset_button {
     position: absolute;
-    top: 4px;
+    /* below the 32px header, not on top of it */
+    top: calc(var(--header-size) + 4px);
     left: 4px;
 
+    /* 44px touch target */
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
     font-size: 1.5em;
     border-radius: 50%;
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
@@ -323,6 +360,15 @@ h2 {
     cursor: grab;
 }
 
+/* On touch there is no hover and the page may need to scroll: let vertical
+   swipes scroll the page (pan-y) and keep horizontal drags for reordering
+   (the page has no horizontal scroll, so the pointer events reach us) */
+@media (hover: none) {
+    .shiftwork_clock {
+        touch-action: pan-y;
+    }
+}
+
 .section.dragging {
     opacity: 0.35;
 }
@@ -340,4 +386,104 @@ h2 {
     z-index: 100;
     pointer-events: none;
     opacity: 0.9;
+}
+
+/* Bottom action panel shown when a clock is tapped on touch: holds the
+   remove action, dismisses on outside tap / Escape (wired in the JS) */
+#clock-actions {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 90;
+    display: flex;
+    justify-content: center;
+    padding: 10px 10px calc(10px + env(safe-area-inset-bottom));
+    background-color: rgb(var(--section-background-color));
+    border-top: 1px solid rgba(var(--ink-color), 0.15);
+    box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.18);
+}
+
+#btn-remove-clock {
+    min-height: 44px;
+}
+
+/* Keyboard focus: a clear, high-contrast ring on every interactive element of
+   the page (clock faces, close/add/reset buttons, links, modal inputs) when
+   navigating by keyboard. Uses --ink-color so it stays visible in dark mode. */
+.shiftwork_clock:focus-visible,
+.close_button:focus-visible,
+.add_button:focus-visible,
+#reset_button:focus-visible,
+a:focus-visible,
+.modal-option select:focus-visible,
+.modal-option input:focus-visible {
+    outline: 3px solid rgba(var(--ink-color), 0.75);
+    outline-offset: 2px;
+}
+
+/* ---------- High contrast / forced colors ----------
+   In forced-colors mode the browser flattens backgrounds to system colors and
+   strips shadows, so cards, buttons and the modal would lose their edges, the
+   round clock face (whose day/night gradient is dropped) would blend into the
+   card, and the drop side-bars would vanish. prefers-contrast: more (macOS
+   "increase contrast") keeps author colors; the extra rules are harmless
+   there. Kept at the end of the file so it wins over the default rules above
+   at equal specificity. */
+@media (forced-colors: active), (prefers-contrast: more) {
+    .section,
+    .add_button,
+    #reset_button {
+        border: 1px solid CanvasText;
+    }
+
+    /* keep the round clock face distinguishable: the hands and dial numbers
+       become CanvasText on Canvas automatically, the border keeps the edge */
+    .shiftwork_clock {
+        border: 2px solid CanvasText;
+    }
+
+    /* keep the remove button distinguishable instead of flattening it to
+       system colors */
+    .close_button {
+        forced-color-adjust: none;
+    }
+
+    /* the pop-up must stay distinguishable from the page behind it */
+    .modal-overlay {
+        forced-color-adjust: none;
+    }
+
+    .modal {
+        border: 2px solid CanvasText;
+        box-shadow: none;
+    }
+}
+
+@media (forced-colors: active) {
+    /* The JS paints the day/night shift highlight as an inline conic-gradient
+       on the clock face; forced colors drops it and flattens the hand divs to
+       Canvas (white on the white card = invisible hands). Keep the author
+       colors for the clock and its parts so hands, dial and gradient stay
+       visible; the 2px CanvasText border above keeps the round edge. */
+    .shiftwork_clock,
+    .shiftwork_clock * {
+        forced-color-adjust: none;
+    }
+
+    /* drop indicators rely on box-shadow, which forced colors strips */
+    .section.drop-before {
+        box-shadow: none;
+        border-left: 4px solid CanvasText;
+    }
+
+    .section.drop-after {
+        box-shadow: none;
+        border-right: 4px solid CanvasText;
+    }
+
+    #clock-actions {
+        border-top: 1px solid CanvasText;
+        box-shadow: none;
+    }
 }

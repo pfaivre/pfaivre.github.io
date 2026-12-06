@@ -1,9 +1,12 @@
 <!doctype html>
-<html lang="fr_FR">
+<html lang="en">
 
 <head>
   <title>ShiftWork clocks</title>
   <meta charset="utf-8">
+  <!-- without a viewport meta, phones render the page at a ~980px desktop
+     width and zoom out, so the clocks would be tiny on mobile -->
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" href="../images/analog-clock.png" type="image/png">
   <link rel="stylesheet" href="index.css">
   <link rel="stylesheet" href="../components.css">
@@ -11,47 +14,57 @@
 </head>
 
 <body>
-  <!-- <header>
-    <a class="header-back" href="../index.html" title="Retour à la page d'accueil">&#8592;</a>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+  <header>
+    <a class="header-back" href="../index.html" title="Back to the home page" aria-label="Back to the home page">&#8592;</a>
     <div class="header-logo">
-      <img class="front" src="../images/analog-clock.png" />
-      <img class="backdrop-glow" src="../images/analog-clock.png" />
+      <img class="front" src="../images/analog-clock.png" alt="" />
+      <img class="backdrop-glow" src="../images/analog-clock.png" alt="" />
     </div>
-    <div>ShiftWork clocks</div>
-  </header> -->
-  <div id="main-content">
+    <h1>ShiftWork clocks</h1>
+  </header>
+  <main id="main-content" tabindex="-1" role="list" aria-label="Clocks">
     <div id="add_clock_button" class="section">
-      <button class="add_button standard_button" onclick="open_new_clock_modal()" title="Add a clock">+</button>
+      <button class="add_button standard_button" onclick="open_new_clock_modal()" title="Add a clock" aria-label="Add a clock">+</button>
     </div>
+  </main>
+  <!-- quiet live echo of clock actions (added / removed / reordered) -->
+  <div id="clock-echo" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+  <button id="reset_button" class="standard_button" onclick="reset_clocks()" title="Reset to the default clocks" aria-label="Reset to the default clocks">&#8635;</button>
+
+  <!-- On touch, tapping a clock opens this fixed bottom panel with the remove
+       action (the corner × buttons stay hover/focus-only); tapping elsewhere
+       or pressing Escape dismisses it -->
+  <div id="clock-actions" class="hidden" role="region" aria-label="Clock actions">
+    <button id="btn-remove-clock" class="control-button" type="button">Remove clock</button>
   </div>
 
-  <button id="reset_button" class="standard_button" onclick="reset_clocks()" title="Reset to default">↺</button>
-
   <div id="new-clock-modal" class="modal-overlay hidden">
-    <div class="modal">
-      <h2 class="title">New clock</h2>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="new-clock-title" tabindex="-1">
+      <h2 class="title" id="new-clock-title">New clock</h2>
 
       <div class="modal-section">
-        <div class="modal-label">Time zone</div>
+        <div class="modal-label" id="new-clock-timezone-label">Time zone</div>
         <label class="modal-option">
-          <select id="new-clock-timezone"></select>
+          <select id="new-clock-timezone" aria-labelledby="new-clock-timezone-label"></select>
         </label>
       </div>
 
       <div class="modal-section">
-        <div class="modal-label">Name (defaults to the city of the time zone)</div>
+        <div class="modal-label" id="new-clock-name-label">Name (defaults to the city of the time zone)</div>
         <label class="modal-option">
-          <input type="text" id="new-clock-name" maxlength="32">
+          <input type="text" id="new-clock-name" maxlength="32" aria-labelledby="new-clock-name-label">
         </label>
       </div>
 
       <div class="modal-section">
-        <div class="modal-label">Day hours (shift highlight)</div>
+        <div class="modal-label" id="new-clock-hours-label">Day hours (shift highlight)</div>
         <label class="modal-option">
           from
-          <select id="new-clock-day-start"></select>
+          <select id="new-clock-day-start" aria-label="Shift day start hour" aria-describedby="new-clock-hours-label"></select>
           to
-          <select id="new-clock-day-end"></select>
+          <select id="new-clock-day-end" aria-label="Shift day end hour" aria-describedby="new-clock-hours-label"></select>
         </label>
       </div>
 
