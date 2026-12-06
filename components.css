@@ -265,3 +265,35 @@
 .standard_button:active {
     background-color: rgb(var(--button-active-background-color));
 }
+
+/* ---------- High contrast / forced colors ----------
+   Outside accessibility modes the buttons keep their plain 3D-shadow look
+   (no border, original green). In forced-colors mode the browser flattens
+   backgrounds to system colors and strips shadows, so the button edge would
+   disappear (WCAG 1.4.11 asks 3:1 for component boundaries); and the primary
+   button's white-on-#3fa64a text only reaches 3.1:1, below the 4.5:1 AA text
+   minimum. prefers-contrast: more (macOS "increase contrast") keeps author
+   colors, so the same fixes apply there. Kept at the end of the file so it
+   wins over the base rules above at equal specificity. */
+@media (forced-colors: active), (prefers-contrast: more) {
+    .control-button {
+        border: 1px solid CanvasText;
+    }
+
+    .control-button.primary {
+        background-color: #2c7a36;
+        box-shadow: 0 4px 0 #1f5c29;
+    }
+
+    .control-button.primary:not(:disabled):hover {
+        box-shadow: 0 6px 0 #1f5c29;
+    }
+
+    .control-button.primary:not(:disabled):active {
+        box-shadow: 0 0 0 #1f5c29;
+    }
+
+    .control-button.primary:disabled {
+        box-shadow: 0 4px 0 #1f5c29;
+    }
+}

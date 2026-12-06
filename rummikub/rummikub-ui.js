@@ -3,7 +3,11 @@
 
 /* ---------- UI ---------- */
 
-var COLOR_HEX = ['#3a3a3a', '#c0392b', '#2e6da4', '#d68910']; // noir, rouge, bleu, orange
+// noir, rouge, bleu, orange. Orange is #b45309, not a brighter orange: tile
+// numbers are 18px text and need 4.5:1 (WCAG AA) on the white tile — #d68910
+// only reaches ~2.8:1. Dark mode overrides it with a lighter orange (see
+// rummikub.css), like it already does for noir.
+var COLOR_HEX = ['#3a3a3a', '#c0392b', '#2e6da4', '#b45309'];
 
 function tile_color_hex(tile) {
     return tile.color === 'joker' ? '#7d3c98' : COLOR_HEX[tile.color];
@@ -29,12 +33,35 @@ var auto_playing = false;
 // human's tiles (dimmed): { human_rack: [...] }, null otherwise
 var ai_view = null;
 
+// First letter of the tile's color (N/R/B/O), shown only in high-contrast /
+// forced-colors mode (see rummikub.css) — the color-blind cue, like the peg
+// letters in Mastermind. Jokers already read "J".
+function tile_color_letter(tile) {
+    return tile.color === 'joker' ? '' : COLORS[tile.color].charAt(0).toUpperCase();
+}
+
+function tile_aria_label(tile) {
+    var c = container_of(tile);
+    return tile_full_label(tile) + ', ' +
+        (c.zone === 'rack' ? 'dans votre rack' : 'groupe ' + (c.meld + 1) + ' de la table');
+}
+
 function make_tile_element(tile) {
     var el = tile_elements[tile.id];
     if (!el) {
         el = document.createElement('div');
         el.tileId = tile.id;
+        // a tile is a button: focusable and activatable with Enter/Space, so
+        // the whole game stays playable from the keyboard
+        el.setAttribute('role', 'button');
+        el.tabIndex = 0;
         el.addEventListener('click', function() { on_tile_click(tile); });
+        el.addEventListener('keydown', function(event) {
+            if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                on_tile_click(tile);
+            }
+        });
         el.addEventListener('pointerdown', function(event) { on_tile_pointer_down(event, tile); });
         tile_elements[tile.id] = el;
         tile_by_id[tile.id] = tile;
@@ -44,8 +71,16 @@ function make_tile_element(tile) {
         (hint && hint.tiles.indexOf(tile) !== -1 ? ' hint' : '');
     el.style.color = tile.color === 'joker' ? '#7d3c98' : COLOR_HEX[tile.color];
     el.textContent = tile_label(tile);
+    // letter span, hidden by default and shown in high-contrast mode
+    var letter = document.createElement('span');
+    letter.className = 'tile-letter';
+    letter.setAttribute('aria-hidden', 'true');
+    letter.textContent = tile_color_letter(tile);
+    el.appendChild(letter);
     el.title = tile.color === 'joker' ? 'Joker (30 points)' :
         tile_label(tile) + ' ' + COLORS[tile.color];
+    el.setAttribute('aria-label', tile_aria_label(tile));
+    el.setAttribute('aria-pressed', is_selected(tile) ? 'true' : 'false');
     return el;
 }
 
@@ -57,6 +92,9 @@ function make_meld_element(meld, meld_index) {
     var el = document.createElement('div');
     el.className = 'meld' + (hint && hint.meld === meld ? ' hint-target' : '');
     el.meldIndex = meld_index;
+    el.setAttribute('role', 'group');
+    el.setAttribute('aria-label', 'Groupe ' + (meld_index + 1) + ' : ' +
+        meld.map(tile_full_label).join(', '));
     meld_elements[meld_index] = el;
     el.addEventListener('click', function(event) {
         if (event.target === el) {
@@ -169,12 +207,23 @@ function render_opponents() {
         meta.textContent = opp.rack.length + ' tuile' + (opp.rack.length > 1 ? 's' : '') +
             (opp.initial_done ? ' · pose initiale faite' : '');
         chip.appendChild(meta);
+        chip.setAttribute('role', 'listitem');
+        chip.setAttribute('aria-label', opp.name + ', ' +
+            opp.rack.length + ' tuile' + (opp.rack.length > 1 ? 's' : '') +
+            (opp.thinking ? ', réfléchit' : '') +
+            (state.over && state.winner === opp.name ? ', gagnant' : '') +
+            (opp.initial_done ? ', pose initiale faite' : ''));
         el.appendChild(chip);
     });
 }
 
 function render() {
     var old_rects = animations_enabled() ? capture_tile_positions() : null;
+    // Rebuilding the table/rack re-appends the cached tile elements, which
+    // drops keyboard focus (removing a focused node resets it to <body>):
+    // remember a focused tile and restore focus after the rebuild.
+    var active_tile = document.activeElement && document.activeElement.tileId != null ?
+        document.activeElement : null;
 
     document.querySelector('#game-section .title').textContent =
         settings.mode === 'ai' ? 'Rummikub — contre l\'IA' : 'Rummikub — mode solo';
@@ -261,7 +310,13 @@ function render() {
                 mini.className = 'mini-tile' + (tile.color === 'joker' ? ' joker' : ' color-' + COLORS[tile.color]);
                 mini.style.color = tile.color === 'joker' ? '#7d3c98' : COLOR_HEX[tile.color];
                 mini.textContent = tile_label(tile);
+                var mini_letter = document.createElement('span');
+                mini_letter.className = 'tile-letter';
+                mini_letter.setAttribute('aria-hidden', 'true');
+                mini_letter.textContent = tile_color_letter(tile);
+                mini.appendChild(mini_letter);
                 mini.title = tile_full_label(tile);
+                mini.setAttribute('aria-label', tile_full_label(tile));
                 minis.appendChild(mini);
             });
             row.appendChild(minis);
@@ -305,6 +360,17 @@ function render() {
     document.getElementById('btn-hint').classList.toggle('hidden', !settings.allow_hint);
     document.getElementById('btn-auto').classList.toggle('hidden', !settings.allow_auto);
     document.getElementById('pool-note').textContent = settings.include_jokers ? '' : ' · sans jokers';
+    // restore focus on the tile the user was on before the rebuild
+    if (active_tile && document.contains(active_tile)) {
+        active_tile.focus();
+    }
+    // A focused control that just became disabled (game over, mid-autoplay)
+    // would lose focus to <body>: move focus to the status line (tabindex=-1,
+    // live region) so keyboard users land on the announcement.
+    var active_el = document.activeElement;
+    if (active_el && active_el !== document.body && active_el.disabled) {
+        document.getElementById('status').focus();
+    }
 
     var status = document.getElementById('status');
     if (state.over) {
@@ -333,6 +399,8 @@ function render() {
         status.className = '';
     }
 
+    render_selection_echo();
+
     if (old_rects) {
         animate_tile_movements(old_rects);
     }
@@ -341,6 +409,34 @@ function render() {
 // Transient status message that survives re-renders (render() would
 // otherwise clear it); cleared by the next action or successful turn.
 var status_override = null;
+
+// Visually-hidden live region echoing the current selection, plus one-shot
+// announcements of tile moves set by the input handlers (pending_announcement
+// is consumed by the next render). Only writes when the message changes, so
+// screen readers don't re-announce on every render.
+var pending_announcement = null;
+var last_echo = '';
+
+function render_selection_echo() {
+    var el = document.getElementById('selection-echo');
+    if (!el) {
+        return;
+    }
+    var msg;
+    if (pending_announcement) {
+        msg = pending_announcement;
+        pending_announcement = null;
+    } else if (selected.length > 0) {
+        msg = 'Sélection : ' + selected.map(tile_full_label).join(', ') +
+            ' — ' + selected.length + ' tuile' + (selected.length > 1 ? 's' : '');
+    } else {
+        msg = '';
+    }
+    if (msg !== last_echo) {
+        el.textContent = msg;
+        last_echo = msg;
+    }
+}
 
 function set_status(message, cls) {
     status_override = message ? { message: message, cls: cls || '' } : null;

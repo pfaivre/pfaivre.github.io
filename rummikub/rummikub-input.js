@@ -22,12 +22,19 @@ function on_tile_click(tile) {
     }
     if (is_selected(tile)) {
         selected.splice(selected.indexOf(tile), 1);
+        pending_announcement = tile_full_label(tile) + ' désélectionnée.';
     } else if (selected.length === 0) {
         selected.push(tile);
+        pending_announcement = tile_full_label(tile) + ' sélectionnée.';
     } else if (container_of(tile).zone === 'rack') {
         selected.push(tile);
+        pending_announcement = tile_full_label(tile) + ' ajoutée à la sélection.';
     } else {
-        move_tiles_to_meld(selected.slice(), state.table[container_of(tile).meld], tile);
+        var c = container_of(tile);
+        pending_announcement = selected.map(tile_full_label).join(', ') +
+            (selected.length > 1 ? ' déplacées avant ' : ' déplacée avant ') +
+            tile_full_label(tile) + ' (groupe ' + (c.meld + 1) + ').';
+        move_tiles_to_meld(selected.slice(), state.table[c.meld], tile);
     }
     tap_feedback();
     render();
@@ -35,6 +42,8 @@ function on_tile_click(tile) {
 
 function on_rack_background_click() {
     if (selected.length > 0 && !state.over && !auto_playing) {
+        pending_announcement = selected.map(tile_full_label).join(', ') +
+            (selected.length > 1 ? ' remises au rack.' : ' remise au rack.');
         move_tiles_to_rack(selected.slice());
         tap_feedback();
         render();
@@ -43,6 +52,9 @@ function on_rack_background_click() {
 
 function on_meld_background_click(meld_index) {
     if (selected.length > 0 && !state.over && !auto_playing) {
+        pending_announcement = selected.map(tile_full_label).join(', ') +
+            (selected.length > 1 ? ' ajoutées' : ' ajoutée') +
+            ' à la fin du groupe ' + (meld_index + 1) + '.';
         move_tiles_to_meld(selected.slice(), state.table[meld_index], null);
         tap_feedback();
         render();
@@ -96,6 +108,8 @@ function on_undo() {
 function on_new_meld() {
     hint = null;
     if (selected.length > 0 && !state.over) {
+        pending_announcement = selected.map(tile_full_label).join(', ') +
+            ' : nouveau groupe créé sur la table.';
         create_meld(selected.slice());
         render();
     }
@@ -125,6 +139,9 @@ function on_tile_pointer_down(event, tile) {
 function start_drag_ghost(event) {
     var ghost = document.createElement('div');
     ghost.id = 'drag-ghost';
+    // purely visual drag clone: keep it out of the accessibility tree (its
+    // ghost tiles would otherwise be announced as extra tiles)
+    ghost.setAttribute('aria-hidden', 'true');
     drag.tiles.forEach(function(tile) {
         var g = document.createElement('div');
         g.className = 'tile ghost-tile' + (tile.color === 'joker' ? ' joker' : ' color-' + COLORS[tile.color]);

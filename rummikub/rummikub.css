@@ -1,5 +1,17 @@
 /* Rummikub specific styles */
 
+/* Wider hit area for the header back arrow (its height is capped by the
+   32px header, so pad horizontally to reach a ~44px target) */
+header .header-back {
+    padding: 0 12px;
+}
+
+/* 44px touch target for the subtle buttons of the game card (components.css
+   keeps the shared 32px default for the other apps) */
+#game-section .control-button.subtle {
+    min-height: 44px;
+}
+
 #main-content {
     justify-content: center;
     /* stretch so the history card always matches the game card's height */
@@ -161,7 +173,8 @@ body,
 .table-empty {
     margin: auto;
     font-size: 12px;
-    opacity: 0.5;
+    /* 0.75 rather than 0.5: at 12px the text needs a 4.5:1 contrast ratio */
+    opacity: 0.75;
 }
 
 /* One display row holds several melds side by side; a meld that does not
@@ -236,6 +249,14 @@ body,
 .tile.joker {
     border-style: double;
     border-width: 4px;
+}
+
+/* The tile's color letter (N/R/B/O): hidden by default (color-only look),
+   shown in high-contrast / forced-colors mode — see the media block at the
+   end of this file. This is the color-blind cue, like the peg letters in
+   Mastermind */
+.tile-letter {
+    display: none;
 }
 
 @media (hover: hover) {
@@ -329,7 +350,8 @@ body,
 }
 
 .history-empty {
-    opacity: 0.5;
+    /* 0.75 rather than 0.5: 12px text needs a 4.5:1 contrast ratio */
+    opacity: 0.75;
 }
 
 .history-entry {
@@ -425,7 +447,9 @@ body,
 }
 
 #status.won {
-    color: #3fa64a;
+    /* #2c7a36, not #3fa64a: 13px text needs 4.5:1 (WCAG AA) and #3fa64a only
+       reaches 3.1:1 on the white card; #2c7a36 reaches 5.3:1 */
+    color: #2c7a36;
 }
 
 /* The win message pulses a few times while the tiles spin */
@@ -614,8 +638,41 @@ body,
         color: #d0d0d0 !important;
     }
 
+    /* the base tile colors are tuned for the white tile and fall below 4.5:1
+       on the dark card: use lighter variants there (like noir above) */
+    .tile.color-orange,
+    .mini-tile.color-orange {
+        color: #ffb74d !important;
+    }
+
+    .tile.color-rouge,
+    .mini-tile.color-rouge {
+        color: #ff8a80 !important;
+    }
+
+    .tile.color-bleu,
+    .mini-tile.color-bleu {
+        color: #82b1ff !important;
+    }
+
+    .tile.joker,
+    .mini-tile.joker {
+        color: #ce93d8 !important;
+    }
+
     #status.hint {
         color: #7ed491;
+    }
+
+    /* the base status colors are tuned for the white card: .won is 4.5:1 and
+       .error/.lost only 2.6:1 on the dark card — use lighter variants */
+    #status.won {
+        color: #7ed491;
+    }
+
+    #status.error,
+    #status.lost {
+        color: #ff8a80;
     }
 }
 
@@ -696,9 +753,97 @@ body,
         min-width: 0;
     }
 
-    /* keep the end of the page (rack, history) clear of the fixed panel */
+    /* keep the end of the page (rack, history) clear of the fixed panel;
+       160px because the subtle buttons grew to 44px (two 44px rows + gaps
+       + padding + safe area) */
     #main-content {
-        padding-bottom: 140px;
+        padding-bottom: 160px;
     }
 
+}
+
+/* Keyboard focus: a clear, high-contrast ring on every interactive element of
+   the page (tiles, buttons, links, modal inputs) when navigating by keyboard.
+   Uses --ink-color so it stays visible in dark mode. */
+.tile:focus-visible,
+.control-button:focus-visible,
+a:focus-visible,
+.modal-option input:focus-visible,
+.modal-option select:focus-visible {
+    outline: 3px solid rgba(var(--ink-color), 0.75);
+    outline-offset: 2px;
+}
+
+/* ---------- High contrast / forced colors ----------
+   In forced-colors mode (e.g. Windows High Contrast) the browser overrides
+   author colors with system colors — which would flatten every tile to the
+   same text color, since a tile's color IS its information. Tiles opt back
+   into their authored colors (forced-color-adjust: none) and additionally
+   show their color letter (hidden by default above), which covers color
+   blindness too. Indicators that rely on shadows (selection, drop targets)
+   vanish in forced colors and become solid CanvasText outlines instead.
+   prefers-contrast: more (macOS "increase contrast") keeps colors; the extra
+   rules are harmless there. Kept at the end of the file so it wins over the
+   default rules above at equal specificity. */
+@media (forced-colors: active), (prefers-contrast: more) {
+    .tile,
+    .mini-tile {
+        forced-color-adjust: none;
+    }
+
+    .tile.selected {
+        box-shadow: none;
+        outline: 3px solid CanvasText;
+        outline-offset: 2px;
+    }
+
+    .tile.drop-before {
+        box-shadow: none;
+        outline: 2px solid CanvasText;
+        outline-offset: 2px;
+    }
+
+    .tile.hint {
+        animation: none;
+        outline-color: CanvasText;
+    }
+
+    .meld.hint-target {
+        border-color: CanvasText;
+        box-shadow: none;
+    }
+
+    .meld.drop-target,
+    .table-row.drop-target,
+    #table.drop-target,
+    #rack.drop-target,
+    .rack-row.drop-target {
+        outline-color: CanvasText;
+    }
+
+    /* shape cue on top of color: the tile's color letter (N/R/B/O), so the
+       four colors stay distinguishable even if colors compress */
+    .tile-letter {
+        display: inline;
+        margin-left: 2px;
+        font-size: 10px;
+        font-weight: 700;
+    }
+
+    .mini-tile .tile-letter {
+        margin-left: 1px;
+        font-size: 7px;
+    }
+
+    /* the pop-up must stay distinguishable from the page behind it: forced
+       colors flattens the card's shadow and background to system colors */
+    .modal-overlay {
+        /* keep the dimming backdrop instead of a flat system color */
+        forced-color-adjust: none;
+    }
+
+    .modal {
+        border: 2px solid CanvasText;
+        box-shadow: none;
+    }
 }
