@@ -54,6 +54,33 @@ function load_clocks() {
     });
 }
 
+// One clock card: a focusable list item holding the clock face and its
+// remove button. Shared by initialize_page() and add_clock().
+function make_clock_section(c) {
+    var section_el = document.createElement("div");
+    section_el.classList.add("section");
+    section_el.setAttribute("role", "listitem");
+    section_el.tabIndex = 0;
+    section_el.setAttribute("aria-label", c.label + " clock");
+    if (c.hasOwnProperty("tags") && c.tags.includes("highlight")) {
+        section_el.classList.add("highlight");
+    }
+    var close_button_el = document.createElement("button");
+    close_button_el.classList.add("close_button");
+    close_button_el.type = "button";
+    close_button_el.onclick = function () { remove_clock(c.id); };
+    close_button_el.title = "Remove the " + c.label + " clock";
+    close_button_el.setAttribute("aria-label", "Remove the " + c.label + " clock");
+    close_button_el.textContent = "×";
+    var clock_el = document.createElement("div");
+    clock_el.classList.add("digital_clock");
+    clock_el.id = c.id;
+    clock_el.dataset.label = c.label;
+    clock_el.dataset.timezone = c.timezone;
+    section_el.append(clock_el, close_button_el);
+    return section_el;
+}
+
 function initialize_page() {
     // Fetch clocks from storage, falling back to the defaults
     clocks = load_clocks();
@@ -65,25 +92,10 @@ function initialize_page() {
     var main_content_el = document.getElementById('main-content');
     var add_button_el = document.getElementById("add_clock_button");
     clocks.forEach(function (c) {
-        var section_el = document.createElement("div");
-        section_el.classList.add("section");
-        if (c.hasOwnProperty("tags") && c.tags.includes("highlight")) {
-            section_el.classList.add("highlight");
-        }
-        var close_button_el = document.createElement("button");
-        close_button_el.classList.add("close_button");
-        close_button_el.onclick = function () { remove_clock(c.id); };
-        close_button_el.title = "Remove this clock";
-        close_button_el.innerHTML = "🗙"
-        var clock_el = document.createElement("div");
-        clock_el.classList.add("digital_clock");
-        clock_el.id = c.id;
-        clock_el.dataset.label = c.label;
-        clock_el.dataset.timezone = c.timezone;
-        section_el.append(clock_el, close_button_el);
+        var section_el = make_clock_section(c);
         main_content_el.insertBefore(section_el, add_button_el);
 
-        initialize_digital_clock(clock_el.id, clock_el.dataset.timezone, clock_el.dataset.label);
+        initialize_digital_clock(c.id, c.timezone, c.label);
     });
 }
 
@@ -139,7 +151,7 @@ function update_digital_clock(id, time_zone) {
         timeEl = clockEl.querySelector('.time');
 
     // Set the digital clock value
-    timeEl.innerHTML = `${h.toString().padStart(2, "0")}:${m.toString().padStart(2, "0")}`;
+    timeEl.textContent = `${h.toString().padStart(2, "0")}:${m.toString().padStart(2, "0")}`;
 }
 
 
@@ -171,6 +183,9 @@ function sync_new_clock_name() {
         city_from_timezone(document.getElementById("new-clock-timezone").value);
 }
 
+// The element that had focus before the dialog opened, so close restores it
+var modal_last_focus = null;
+
 function open_new_clock_modal() {
     var select = document.getElementById("new-clock-timezone");
     if (select.options.length === 0) {
@@ -193,11 +208,23 @@ function open_new_clock_modal() {
     }
     new_clock_name_touched = false;
     sync_new_clock_name();
-    document.getElementById("new-clock-modal").classList.remove("hidden");
+    var overlay = document.getElementById("new-clock-modal");
+    overlay.classList.remove("hidden");
+    modal_last_focus = document.activeElement;
+    // move focus into the dialog (the .modal card has tabindex=-1)
+    var card = overlay.querySelector(".modal");
+    if (card) {
+        card.focus();
+    }
 }
 
 function close_new_clock_modal() {
     document.getElementById("new-clock-modal").classList.add("hidden");
+    // hand focus back to the control that opened the dialog
+    if (modal_last_focus && modal_last_focus !== document.body && modal_last_focus.focus) {
+        modal_last_focus.focus();
+    }
+    modal_last_focus = null;
 }
 
 function on_add_new_clock() {
@@ -218,15 +245,45 @@ function wire_new_clock_modal() {
     });
     document.getElementById("btn-add-new-clock").addEventListener("click", on_add_new_clock);
     document.getElementById("btn-cancel-new-clock").addEventListener("click", close_new_clock_modal);
-    // close the pop-up by clicking the backdrop or pressing Escape
+    // close the pop-up by clicking the backdrop or pressing Escape; keep Tab
+    // focus cycling inside the open dialog
     document.getElementById("new-clock-modal").addEventListener("click", function (event) {
         if (event.target === this) {
             close_new_clock_modal();
         }
     });
     document.addEventListener("keydown", function (event) {
+        var overlay = document.getElementById("new-clock-modal");
+        if (overlay.classList.contains("hidden")) {
+            return;
+        }
         if (event.key === "Escape") {
             close_new_clock_modal();
+            return;
+        }
+        if (event.key !== "Tab") {
+            return;
+        }
+        var els = overlay.querySelectorAll("button, input, select, a[href]");
+        var items = [];
+        for (var i = 0; i < els.length; i++) {
+            if (!els[i].disabled) {
+                items.push(els[i]);
+            }
+        }
+        if (items.length === 0) {
+            return;
+        }
+        var first = items[0];
+        var last = items[items.length - 1];
+        var active = document.activeElement;
+        var inside = items.indexOf(active) !== -1;
+        if (event.shiftKey && (!inside || active === first)) {
+            event.preventDefault();
+            last.focus();
+        } else if (!event.shiftKey && (!inside || active === last)) {
+            event.preventDefault();
+            first.focus();
         }
     });
 }
@@ -328,6 +385,8 @@ function on_clock_pointer_down(event) {
 function start_clock_drag_ghost(event) {
     var ghost = document.createElement('div');
     ghost.id = 'drag-ghost';
+    // purely visual drag clone: keep it out of the accessibility tree
+    ghost.setAttribute('aria-hidden', 'true');
     ghost.appendChild(clock_drag.section.querySelector('.digital_clock').cloneNode(true));
     document.body.appendChild(ghost);
     clock_drag.ghost = ghost;
@@ -438,6 +497,56 @@ function wire_clock_drag() {
     document.addEventListener('pointermove', on_clock_pointer_move);
     document.addEventListener('pointerup', on_clock_pointer_up);
     document.addEventListener('pointercancel', on_clock_pointer_up);
+    // keyboard alternative to drag & drop: focus a clock card, then
+    // ArrowLeft / ArrowRight moves it one slot in that direction
+    document.getElementById('main-content').addEventListener('keydown', function (event) {
+        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') {
+            return;
+        }
+        var section = event.target.closest ? event.target.closest('.section') : null;
+        if (!section || !section.querySelector('.digital_clock')) {
+            return;
+        }
+        if (event.target.closest('.close_button')) {
+            return; // let the button keep its normal keys
+        }
+        event.preventDefault();
+        move_clock_section(section, event.key === 'ArrowLeft' ? -1 : 1);
+    });
+}
+
+// Quiet live-region echo of clock actions for screen readers
+function announce_clock(msg) {
+    var el = document.getElementById('clock-echo');
+    if (el) {
+        el.textContent = msg;
+    }
+}
+
+// Move a clock card one slot left (dir=-1) or right (dir=+1) and persist
+function move_clock_section(section, dir) {
+    var sections = clock_sections();
+    var i = sections.indexOf(section);
+    var j = i + dir;
+    if (i === -1 || j < 0 || j >= sections.length) {
+        return;
+    }
+    var main = document.getElementById('main-content');
+    var old_rects = capture_section_rects();
+    var was_focused = document.activeElement === section;
+    if (dir < 0) {
+        main.insertBefore(section, sections[j]);
+    } else {
+        main.insertBefore(section,
+            sections[j].nextSibling || document.getElementById('add_clock_button'));
+    }
+    persist_clock_order();
+    flip_animate_sections(old_rects);
+    if (was_focused) {
+        section.focus();
+    }
+    var label = section.querySelector('.digital_clock').dataset.label;
+    announce_clock(label + ' moved to position ' + (j + 1) + ' of ' + sections.length);
 }
 
 
@@ -455,39 +564,32 @@ function add_clock(id, label, timezone) {
     // Add clocks to the page and activate them
     var main_content_el = document.getElementById('main-content');
     var old_rects = capture_section_rects();
-    var section_el = document.createElement("div");
-    section_el.classList.add("section");
-    var close_button_el = document.createElement("button");
-    close_button_el.classList.add("close_button");
-    close_button_el.onclick = function () { remove_clock(id); }
-    close_button_el.title = "Remove this clock";
-    close_button_el.innerHTML = "🗙"
-    var clock_el = document.createElement("div");
-    clock_el.classList.add("digital_clock");
-    clock_el.id = id;
-    clock_el.dataset.label = label;
-    clock_el.dataset.timezone = timezone;
-    section_el.append(clock_el, close_button_el);
+    var c = { "id": id, "label": label, "timezone": timezone };
+    var section_el = make_clock_section(c);
     main_content_el.insertBefore(section_el, document.getElementById("add_clock_button"));
 
-    initialize_digital_clock(clock_el.id, clock_el.dataset.timezone, clock_el.dataset.label);
+    initialize_digital_clock(id, timezone, label);
     // the new clock pops in while the existing ones glide to their new spots
     flip_animate_sections(old_rects);
     animate_section_appear(section_el);
+    announce_clock('Clock added: ' + label);
 }
 
 function remove_clock(id) {
     // Remove clock from the storage
     var old_rects = capture_section_rects();
+    var removed = clocks.filter(c => c.id == id)[0];
     clocks = clocks.filter(c => !(c.id == id));
     save_clocks();
-    // ar = ar.filter(item => !(item > 3));
 
     // Remove the element from the DOM
     var clock_section_el = document.getElementById(id).parentElement;
     clock_section_el.remove();
     // the remaining clocks glide together to close the gap
     flip_animate_sections(old_rects);
+    if (removed) {
+        announce_clock('Clock removed: ' + removed.label);
+    }
 }
 
 function reset_clocks() {
@@ -502,4 +604,5 @@ function reset_clocks() {
 
     // Re-initialize the page
     initialize_page()
+    announce_clock('Clocks reset to the defaults');
 }
