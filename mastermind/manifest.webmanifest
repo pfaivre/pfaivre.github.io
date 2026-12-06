@@ -4,7 +4,7 @@
   "description": "Solveur de Mastermind et partie contre l'ordinateur",
   "lang": "fr",
   "dir": "ltr",
-  "start_url": "./index.html",
+  "start_url": "./game.html",
   "scope": "./",
   "display": "standalone",
   "background_color": "#f8f9fa",
