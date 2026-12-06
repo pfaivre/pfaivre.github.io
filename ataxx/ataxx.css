@@ -121,12 +121,17 @@ header .header-back {
     box-shadow: 0 2px 4px rgba(0, 0, 0, 0.25);
 }
 
+/* solid background-color under the gloss gradient: the `background:`
+   shorthand would reset the color to transparent, so any mode that strips
+   gradients (or an extension overriding images) would leave a bare letter */
 .cell.red .disc {
-    background: radial-gradient(circle at 35% 30%, #e0655a, #c0392b 55%, #8e2a20);
+    background-color: #c0392b;
+    background-image: radial-gradient(circle at 35% 30%, #e0655a, #c0392b 55%, #8e2a20);
 }
 
 .cell.blue .disc {
-    background: radial-gradient(circle at 35% 30%, #6b9bd1, #2e6da4 55%, #1f4e78);
+    background-color: #2e6da4;
+    background-image: radial-gradient(circle at 35% 30%, #6b9bd1, #2e6da4 55%, #1f4e78);
 }
 
 /* selection and destination highlights: outline + marker, so they survive
@@ -272,5 +277,25 @@ header .header-back {
 
     .score-chip.current {
         border-color: Highlight;
+    }
+}
+
+/* Forced-colors mode flattens every author background to Canvas, which
+   would turn each piece into a bare letter on an invisible disc. Give each
+   player a distinct system-color fill (the letter stays on top), so the
+   circle keeps a color there too. Scoped to forced-colors only:
+   prefers-contrast: more keeps author colors, so the gradient discs above
+   already show in that mode. */
+@media (forced-colors: active) {
+    .cell.red .disc,
+    .disc.red {
+        background-color: CanvasText;
+        color: Canvas;
+    }
+
+    .cell.blue .disc,
+    .disc.blue {
+        background-color: Highlight;
+        color: HighlightText;
     }
 }
