@@ -22,16 +22,17 @@
 </head>
 
 <body>
+  <a class="skip-link" href="#main-content">Aller au contenu principal</a>
   <header>
-    <a class="header-back" href="../index.html" title="Retour à la page d'accueil">&#8592;</a>
+    <a class="header-back" href="../index.html" title="Retour à la page d'accueil" aria-label="Retour à la page d'accueil">&#8592;</a>
     <div class="header-logo">
       <img class="front" src="../images/mastermind.svg" />
       <img class="backdrop-glow" src="../images/mastermind.svg" />
     </div>
-    <div>Mastermind</div>
+    <h1>Mastermind</h1>
   </header>
 
-  <div id="main-content">
+  <main id="main-content" tabindex="-1">
     <div class="section" id="game-section">
       <div class="section-head">
         <button id="btn-new-game" class="control-button subtle" type="button" title="Recommencer une partie">Nouvelle partie</button>
@@ -39,28 +40,29 @@
       </div>
       <div class="mode-switch"><a href="index.html">&#8592; Mode solveur</a></div>
 
-      <div id="game-status" aria-live="polite"></div>
+      <div id="game-status" aria-live="polite" aria-atomic="true" tabindex="-1"></div>
+      <div id="kbd-help" class="sr-only">Raccourcis clavier : A à F pour placer un pion, Retour arrière pour retirer le dernier pion, Entrée pour valider l'essai.</div>
 
-      <div id="board">
-        <div id="secret-row" class="board-row secret-row">
-          <span class="row-num"></span>
-          <span class="secret-holes-wrap">
+      <div id="board" aria-describedby="kbd-help">
+        <div id="secret-row" class="board-row secret-row" role="img">
+          <span class="row-num" aria-hidden="true"></span>
+          <span class="secret-holes-wrap" aria-hidden="true">
             <span class="peg-holes"></span>
             <span class="secret-lid">?</span>
           </span>
         </div>
-        <div id="rows"></div>
+        <div id="rows" role="list"></div>
       </div>
 
       <div id="control-panel">
         <div id="palette" aria-label="Palette de couleurs"></div>
         <div id="game-buttons">
-          <button id="btn-back" class="panel-key" type="button" title="Retirer le dernier pion">⌫</button>
+          <button id="btn-back" class="panel-key" type="button" title="Retirer le dernier pion" aria-label="Retirer le dernier pion">⌫</button>
           <button id="btn-submit" class="panel-key primary" type="button" title="Valider l'essai">Valider</button>
         </div>
       </div>
     </div>
-  </div>
+  </main>
 
   <script src="mastermind.js"></script>
   <script src="game.js"></script>

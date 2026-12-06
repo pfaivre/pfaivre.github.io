@@ -28,11 +28,19 @@ header {
     background-color: rgb(var(--header-background-color));
 }
 
-header div {
+header div,
+header h1 {
     margin-left: 8px;
     line-height: var(--header-size);
 
     color: white;
+}
+
+/* the header brand can be an h1 (one per page) but keeps its plain look */
+header h1 {
+    margin: 0 0 0 8px;
+    font-size: 1em;
+    font-weight: 400;
 }
 
 .header-logo {

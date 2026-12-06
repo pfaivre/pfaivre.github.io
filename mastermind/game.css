@@ -1,3 +1,15 @@
+/* Wider hit area for the header back arrow (its height is capped by the
+   32px header, so pad horizontally to reach a ~44px target) */
+header .header-back {
+    padding: 0 12px;
+}
+
+/* 44px touch target for the subtle header button (components.css keeps the
+   shared 32px default for the other apps) */
+#game-section .control-button.subtle {
+    min-height: 44px;
+}
+
 /* Mastermind — regular game mode (game.html): a physical-board layout.
    The board is a vertical plastic-looking panel: the secret code sits in
    the top row under a lid, and each guess row has CODE_LENGTH peg holes on
@@ -111,6 +123,12 @@ body,
         inset -2px -3px 5px rgba(0, 0, 0, 0.3),
         inset 2px 3px 4px rgba(255, 255, 255, 0.4),
         0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+/* The peg's letter: hidden by default (physical-board look), shown in
+   high-contrast / forced-colors mode — see the media block in components.css */
+.peg-letter {
+    display: none;
 }
 
 /* The row currently being filled */
@@ -237,8 +255,9 @@ body,
 }
 
 .palette-peg {
-    width: 34px;
-    height: 34px;
+    /* 44px: comfortable touch target (Apple HIG) */
+    width: 44px;
+    height: 44px;
     border: none;
     border-radius: 50%;
     cursor: pointer;
@@ -249,6 +268,12 @@ body,
         0 2px 3px rgba(0, 0, 0, 0.25);
 }
 
+/* The palette peg's letter: hidden by default (color-only look), shown in
+   high-contrast / forced-colors mode — see the media block at the end */
+.palette-letter {
+    display: none;
+}
+
 #game-buttons {
     display: flex;
     justify-content: center;
@@ -257,8 +282,8 @@ body,
 }
 
 .panel-key {
-    min-width: 42px;
-    height: 42px;
+    min-width: 44px;
+    height: 44px;
     padding: 0 12px;
     border: none;
     border-radius: 8px;
@@ -320,6 +345,118 @@ body,
 .panel-key:disabled {
     opacity: 0.35;
     cursor: default;
+}
+
+/* Keyboard focus: a clear, high-contrast ring on every interactive element of
+   the page (palette pegs, panel keys, buttons, links) when navigating by
+   keyboard. Uses --ink-color so it stays visible in dark mode. */
+.palette-peg:focus-visible,
+.panel-key:focus-visible,
+.control-button:focus-visible,
+a:focus-visible {
+    outline: 3px solid rgba(var(--ink-color), 0.75);
+    outline-offset: 2px;
+}
+
+/* ---------- High contrast / forced colors ----------
+   In forced-colors mode (e.g. Windows High Contrast) the browser strips author
+   background colors and shadows. Color is the core information channel of the
+   board, so pegs opt back into their colors (forced-color-adjust: none) and
+   additionally show their letter (hidden by default above), which makes them
+   readable for color-blind users too. Shadow highlights vanish in forced
+   colors and become solid outlines. prefers-contrast: more (macOS "increase
+   contrast") keeps colors; the extra rules are harmless there. Kept at the end
+   of the file so it wins over the default rules above at equal specificity. */
+@media (forced-colors: active), (prefers-contrast: more) {
+    .peg,
+    .palette-peg {
+        forced-color-adjust: none;
+    }
+
+    /* flatten the 3D gloss: a solid disc with a crisp border reads better
+       in high contrast than inset shadows */
+    .peg,
+    .palette-peg {
+        box-shadow: none;
+        border: 2px solid rgba(var(--ink-color), 0.8);
+    }
+
+    /* feedback pegs: keep the authored black/white — without this,
+       forced-colors flattens both to the same system background and they
+       become invisible */
+    .fb-peg {
+        forced-color-adjust: none;
+    }
+
+    /* strong ring around each feedback peg: the hole's background is a system
+       color in forced-colors (often near-white), so the white peg needs a
+       dark edge to stay distinct — CanvasText adapts to the HC theme */
+    .fb-peg.black,
+    .fb-peg.white {
+        box-shadow: 0 0 0 2px CanvasText;
+    }
+
+    /* shape cue on top of color: a cross inside the white peg, so black vs
+       white feedback stays distinguishable even if colors compress */
+    .fb-peg {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .fb-peg.white::after {
+        content: '×';
+        font-size: 9px;
+        font-weight: 700;
+        line-height: 1;
+        color: #171717;
+    }
+
+    .peg,
+    .palette-peg {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .peg-letter,
+    .palette-letter {
+        display: inline;
+        font-weight: 700;
+        line-height: 1;
+    }
+
+    .peg-letter {
+        font-size: 11px;
+    }
+
+    .palette-letter {
+        font-size: 16px;
+    }
+
+    .peg-hole.next {
+        box-shadow: none;
+        outline: 2px solid CanvasText;
+        outline-offset: 1px;
+    }
+
+    .board-row.current {
+        outline: 2px solid CanvasText;
+    }
+}
+
+@media (forced-colors: active) {
+    /* the plastic board loses its background and shadows: keep it delineated */
+    #board {
+        box-shadow: none;
+        border: 2px solid CanvasText;
+    }
+
+    .peg-hole,
+    .fb-hole,
+    .secret-lid {
+        border: 1px solid CanvasText;
+    }
 }
 
 @media (prefers-reduced-motion: reduce) {

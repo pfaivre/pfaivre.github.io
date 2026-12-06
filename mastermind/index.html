@@ -22,22 +22,23 @@
 </head>
 
 <body>
+  <a class="skip-link" href="#main-content">Aller au contenu principal</a>
   <header>
-    <a class="header-back" href="../index.html" title="Retour à la page d'accueil">&#8592;</a>
+    <a class="header-back" href="../index.html" title="Retour à la page d'accueil" aria-label="Retour à la page d'accueil">&#8592;</a>
     <div class="header-logo">
       <img class="front" src="../images/mastermind.svg" />
       <img class="backdrop-glow" src="../images/mastermind.svg" />
     </div>
-    <div>Mastermind</div>
+    <h1>Mastermind</h1>
   </header>
 
-  <div id="main-content">
+  <main id="main-content" tabindex="-1">
     <div class="section" id="game-section">
       <h2 class="title">Solveur de Mastermind</h2>
       <div class="mode-switch"><a href="game.html">Jouer une partie contre l'ordinateur &#8594;</a></div>
 
       <div class="info-label">Entrez vos essais : 4 lettres (A–F), puis les pions bien placés et mal placés — l'essai suivant commence automatiquement</div>
-      <div id="guesses" aria-live="polite"></div>
+      <div id="guesses" aria-describedby="kbd-help"></div>
 
       <div id="keypad">
         <div id="color-keys"></div>
@@ -45,12 +46,16 @@
       </div>
 
       <div id="results">
-        <div id="status"></div>
-        <div id="solutions-label" class="info-label"></div>
-        <div id="solutions"></div>
+        <!-- Quiet live echo of the row being typed: #guesses itself is not a
+             live region, so each keystroke doesn't re-announce the whole list -->
+        <div id="input-echo" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+        <div id="kbd-help" class="sr-only">Raccourcis clavier : A à F pour une couleur, 0 à 4 pour un nombre de pions, Retour arrière pour supprimer le dernier caractère.</div>
+        <div id="status" role="alert"></div>
+        <div id="solutions-label" class="info-label" aria-live="polite" aria-atomic="true" tabindex="-1"></div>
+        <div id="solutions" role="list"></div>
       </div>
     </div>
-  </div>
+  </main>
 
   <script src="mastermind.js"></script>
   <script>
