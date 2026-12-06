@@ -38,39 +38,75 @@ function clock_id(label) {
     return label.replace(/[^A-Za-z0-9]+/g, "_");
 }
 
+function default_clocks() {
+    return DEFAULT_CLOCKS.map(function (c) {
+        return { id: clock_id(c.label), label: c.label, timezone: c.timezone,
+                 dayStart: c.dayStart, dayEnd: c.dayEnd };
+    });
+}
+
+function save_clocks() {
+    localStorage.setItem("shiftwork-clocks", JSON.stringify(clocks));
+}
+
+function load_clocks() {
+    var stored = null;
+    try {
+        stored = JSON.parse(localStorage.getItem("shiftwork-clocks"));
+    } catch (e) {
+        stored = null;
+    }
+    if (!Array.isArray(stored)) {
+        return default_clocks();
+    }
+    // Keep only well-formed entries so one bad record can't break page init
+    return stored.filter(function (c) {
+        return c && typeof c.id === "string" &&
+            typeof c.label === "string" && typeof c.timezone === "string";
+    });
+}
+
 function initialize_page() {
     // Fetch clocks from storage, seeding the defaults on first visit
+    clocks = load_clocks();
     if (localStorage.getItem("shiftwork-clocks") === null) {
-        clocks = DEFAULT_CLOCKS.map(function (c) {
-            return { id: clock_id(c.label), label: c.label, timezone: c.timezone,
-                     dayStart: c.dayStart, dayEnd: c.dayEnd };
-        });
-        localStorage.setItem("shiftwork-clocks", JSON.stringify(clocks));
+        save_clocks();
     }
-    clocks = JSON.parse(localStorage.getItem("shiftwork-clocks"));
 
     clocks.forEach(function (c) { add_clock_section(c); });
 }
 
 // Build the DOM section for one clock and start its timer. Returns the section.
+// One clock card: a list item holding the title, the clock face (an
+// interactive button, so focusable elements keep an interactive role —
+// Firefox a11y check) and its remove button.
 function add_clock_section(c) {
     var main_content_el = document.getElementById('main-content');
     var section_el = document.createElement("div");
     section_el.classList.add("section");
+    section_el.setAttribute("role", "listitem");
     var title_el = document.createElement("h2");
     title_el.classList.add("title");
     title_el.textContent = c.label;
     var close_button_el = document.createElement("button");
     close_button_el.classList.add("close_button");
+    close_button_el.type = "button";
     close_button_el.onclick = function () { remove_clock(c.id); };
-    close_button_el.title = "Remove this clock";
-    close_button_el.innerHTML = "🗙";
+    close_button_el.title = "Remove the " + c.label + " clock";
+    close_button_el.setAttribute("aria-label", "Remove the " + c.label + " clock");
+    close_button_el.textContent = "×";
     var clock_el = document.createElement("div");
     clock_el.classList.add("shiftwork_clock");
     clock_el.id = c.id;
+    clock_el.dataset.label = c.label;
     clock_el.dataset.timezone = c.timezone;
     clock_el.dataset.dayStart = c.dayStart;
     clock_el.dataset.dayEnd = c.dayEnd;
+    // the clock face is the card's button: Enter/Space opens the action
+    // panel, arrows reorder (handled in wire_clock_drag)
+    clock_el.setAttribute("role", "button");
+    clock_el.tabIndex = 0;
+    clock_el.setAttribute("aria-label", c.label + " clock");
     section_el.append(title_el, clock_el, close_button_el);
     main_content_el.insertBefore(section_el, document.getElementById("add_clock_button"));
 
@@ -87,18 +123,20 @@ function add_clock(label, timezone, dayStart, dayEnd) {
     var old_rects = capture_section_rects();
     var c = { id: id, label: label, timezone: timezone, dayStart: dayStart, dayEnd: dayEnd };
     clocks.push(c);
-    localStorage.setItem("shiftwork-clocks", JSON.stringify(clocks));
+    save_clocks();
 
     var section_el = add_clock_section(c);
     // the new clock pops in while the existing ones glide to their new spots
     flip_animate_sections(old_rects);
     animate_section_appear(section_el);
+    announce_clock('Clock added: ' + label);
 }
 
 function remove_clock(id) {
     var old_rects = capture_section_rects();
+    var removed = clocks.filter(function (c) { return c.id === id; })[0];
     clocks = clocks.filter(function (c) { return c.id !== id; });
-    localStorage.setItem("shiftwork-clocks", JSON.stringify(clocks));
+    save_clocks();
 
     var clock_el = document.getElementById(id);
     if (clock_el) {
@@ -106,12 +144,16 @@ function remove_clock(id) {
     }
     // the remaining clocks glide together to close the gap
     flip_animate_sections(old_rects);
+    if (removed) {
+        announce_clock('Clock removed: ' + removed.label);
+    }
 }
 
 function reset_clocks() {
     localStorage.removeItem("shiftwork-clocks");
     clock_sections().forEach(function (s) { s.remove(); });
     initialize_page();
+    announce_clock('Clocks reset to the defaults');
 }
 
 // ---------- New-clock pop-up ----------
@@ -157,6 +199,9 @@ function sync_new_clock_name() {
         city_from_timezone(document.getElementById("new-clock-timezone").value);
 }
 
+// The element that had focus before the dialog opened, so close restores it
+var modal_last_focus = null;
+
 function open_new_clock_modal() {
     var select = document.getElementById("new-clock-timezone");
     if (select.options.length === 0) {
@@ -184,11 +229,23 @@ function open_new_clock_modal() {
     }
     new_clock_name_touched = false;
     sync_new_clock_name();
-    document.getElementById("new-clock-modal").classList.remove("hidden");
+    var overlay = document.getElementById("new-clock-modal");
+    overlay.classList.remove("hidden");
+    modal_last_focus = document.activeElement;
+    // move focus into the dialog (the .modal card has tabindex=-1)
+    var card = overlay.querySelector(".modal");
+    if (card) {
+        card.focus();
+    }
 }
 
 function close_new_clock_modal() {
     document.getElementById("new-clock-modal").classList.add("hidden");
+    // hand focus back to the control that opened the dialog
+    if (modal_last_focus && modal_last_focus !== document.body && modal_last_focus.focus) {
+        modal_last_focus.focus();
+    }
+    modal_last_focus = null;
 }
 
 function on_add_new_clock() {
@@ -211,15 +268,45 @@ function wire_new_clock_modal() {
     });
     document.getElementById("btn-add-new-clock").addEventListener("click", on_add_new_clock);
     document.getElementById("btn-cancel-new-clock").addEventListener("click", close_new_clock_modal);
-    // close the pop-up by clicking the backdrop or pressing Escape
+    // close the pop-up by clicking the backdrop or pressing Escape; keep Tab
+    // focus cycling inside the open dialog
     document.getElementById("new-clock-modal").addEventListener("click", function (event) {
         if (event.target === this) {
             close_new_clock_modal();
         }
     });
     document.addEventListener("keydown", function (event) {
+        var overlay = document.getElementById("new-clock-modal");
+        if (overlay.classList.contains("hidden")) {
+            return;
+        }
         if (event.key === "Escape") {
             close_new_clock_modal();
+            return;
+        }
+        if (event.key !== "Tab") {
+            return;
+        }
+        var els = overlay.querySelectorAll("button, input, select, a[href]");
+        var items = [];
+        for (var i = 0; i < els.length; i++) {
+            if (!els[i].disabled) {
+                items.push(els[i]);
+            }
+        }
+        if (items.length === 0) {
+            return;
+        }
+        var first = items[0];
+        var last = items[items.length - 1];
+        var active = document.activeElement;
+        var inside = items.indexOf(active) !== -1;
+        if (event.shiftKey && (!inside || active === first)) {
+            event.preventDefault();
+            last.focus();
+        } else if (!event.shiftKey && (!inside || active === last)) {
+            event.preventDefault();
+            first.focus();
         }
     });
 }
@@ -318,6 +405,8 @@ function on_clock_pointer_down(event) {
 function start_clock_drag_ghost(event) {
     var ghost = document.createElement('div');
     ghost.id = 'drag-ghost';
+    // purely visual drag clone: keep it out of the accessibility tree
+    ghost.setAttribute('aria-hidden', 'true');
     ghost.appendChild(clock_drag.section.querySelector('.shiftwork_clock').cloneNode(true));
     document.body.appendChild(ghost);
     clock_drag.ghost = ghost;
@@ -401,7 +490,7 @@ function persist_clock_order() {
     clocks = clock_sections().map(function (s) {
         return by_id[s.querySelector('.shiftwork_clock').id];
     });
-    localStorage.setItem("shiftwork-clocks", JSON.stringify(clocks));
+    save_clocks();
 }
 
 function cleanup_clock_drag() {
@@ -419,6 +508,9 @@ function on_clock_pointer_up() {
     }
     if (clock_drag.active) {
         apply_clock_drop();
+        // the click that follows a drag must not open the action panel
+        suppress_clock_click = true;
+        setTimeout(function () { suppress_clock_click = false; }, 0);
     }
     cleanup_clock_drag();
 }
@@ -428,6 +520,136 @@ function wire_clock_drag() {
     document.addEventListener('pointermove', on_clock_pointer_move);
     document.addEventListener('pointerup', on_clock_pointer_up);
     document.addEventListener('pointercancel', on_clock_pointer_up);
+    // keyboard alternative to drag & drop: focus a clock, then
+    // ArrowLeft / ArrowRight moves it one slot in that direction;
+    // Enter / Space opens the action panel (same as tapping on touch)
+    document.getElementById('main-content').addEventListener('keydown', function (event) {
+        var section = event.target.closest ? event.target.closest('.section') : null;
+        if (!section || !section.querySelector('.shiftwork_clock')) {
+            return;
+        }
+        if (event.target.closest('.close_button')) {
+            return; // let the button keep its normal keys
+        }
+        if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            show_clock_actions(section);
+            return;
+        }
+        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') {
+            return;
+        }
+        event.preventDefault();
+        move_clock_section(section, event.key === 'ArrowLeft' ? -1 : 1);
+    });
+    // tap a clock (on touch) to open its action panel; tap elsewhere to close
+    document.getElementById('main-content').addEventListener('click', function (event) {
+        if (suppress_clock_click) {
+            return; // the click that follows a drag must not open the panel
+        }
+        if (event.target.closest('.close_button') || event.target.closest('.add_button')) {
+            return;
+        }
+        var section = event.target.closest ? event.target.closest('.section') : null;
+        if (!section || !section.querySelector('.shiftwork_clock')) {
+            return;
+        }
+        if (window.matchMedia && window.matchMedia('(hover: none)').matches) {
+            show_clock_actions(section);
+        }
+    });
+    document.addEventListener('click', function (event) {
+        var panel = document.getElementById('clock-actions');
+        if (!panel || panel.classList.contains('hidden')) {
+            return;
+        }
+        if (event.target.closest && (event.target.closest('#clock-actions') || event.target.closest('.section'))) {
+            return;
+        }
+        hide_clock_actions();
+    });
+    document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape') {
+            hide_clock_actions();
+        }
+    });
+    document.getElementById('btn-remove-clock').addEventListener('click', function () {
+        if (action_clock_id) {
+            remove_clock(action_clock_id);
+        }
+        hide_clock_actions();
+    });
+}
+
+// ---------- Bottom action panel (touch): remove the tapped clock ----------
+
+var action_clock_id = null;
+var action_return_focus = null;
+var suppress_clock_click = false; // set after a drag so its click is ignored
+
+function show_clock_actions(section) {
+    var panel = document.getElementById('clock-actions');
+    var btn = document.getElementById('btn-remove-clock');
+    if (!panel || !btn) {
+        return;
+    }
+    var clock_el = section.querySelector('.shiftwork_clock');
+    action_clock_id = clock_el ? clock_el.id : null;
+    var label = clock_el ? clock_el.dataset.label : '';
+    btn.textContent = 'Remove the ' + label + ' clock';
+    btn.setAttribute('aria-label', 'Remove the ' + label + ' clock');
+    action_return_focus = document.activeElement;
+    panel.classList.remove('hidden');
+    btn.focus();
+}
+
+function hide_clock_actions() {
+    var panel = document.getElementById('clock-actions');
+    if (!panel || panel.classList.contains('hidden')) {
+        return;
+    }
+    panel.classList.add('hidden');
+    action_clock_id = null;
+    if (action_return_focus && action_return_focus !== document.body && action_return_focus.focus &&
+        (!document.contains || document.contains(action_return_focus))) {
+        action_return_focus.focus();
+    }
+    action_return_focus = null;
+}
+
+// Quiet live-region echo of clock actions for screen readers
+function announce_clock(msg) {
+    var el = document.getElementById('clock-echo');
+    if (el) {
+        el.textContent = msg;
+    }
+}
+
+// Move a clock card one slot left (dir=-1) or right (dir=+1) and persist
+function move_clock_section(section, dir) {
+    var sections = clock_sections();
+    var i = sections.indexOf(section);
+    var j = i + dir;
+    if (i === -1 || j < 0 || j >= sections.length) {
+        return;
+    }
+    var main = document.getElementById('main-content');
+    var old_rects = capture_section_rects();
+    var focus_el = section.querySelector('.shiftwork_clock');
+    var was_focused = focus_el && document.activeElement === focus_el;
+    if (dir < 0) {
+        main.insertBefore(section, sections[j]);
+    } else {
+        main.insertBefore(section,
+            sections[j].nextSibling || document.getElementById('add_clock_button'));
+    }
+    persist_clock_order();
+    flip_animate_sections(old_rects);
+    if (was_focused && focus_el && focus_el.focus) {
+        focus_el.focus();
+    }
+    var label = section.querySelector('.shiftwork_clock').dataset.label;
+    announce_clock(label + ' moved to position ' + (j + 1) + ' of ' + sections.length);
 }
 
 
@@ -524,7 +746,7 @@ function update_shiftwork_clock(id, time_zone) {
     hhEl.style.transform = `rotate(${hDeg/2}deg)`;
 
     // Set the digital clock value
-    timeupEl.innerHTML = `${h.toString().padStart(2, "0")}:${m.toString().padStart(2, "0")}`;
+    timeupEl.textContent = `${h.toString().padStart(2, "0")}:${m.toString().padStart(2, "0")}`;
     
     // Move the digital clock depending on the hand position
     if (h > 6 && h < 18) {
