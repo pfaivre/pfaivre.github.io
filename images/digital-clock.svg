@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320" width="320" height="320">
+  <defs>
+    <!-- light background, same cool tone as the other icons -->
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f7fafd"/>
+      <stop offset="0.55" stop-color="#eaeff7"/>
+      <stop offset="1" stop-color="#dbe4f1"/>
+    </linearGradient>
+    <!-- faint blobs: LCD green, screen blue, slate -->
+    <radialGradient id="blobGreen">
+      <stop offset="0" stop-color="#3FA64A" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#3FA64A" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="blobBlue">
+      <stop offset="0" stop-color="#3F7FE8" stop-opacity="0.15"/>
+      <stop offset="1" stop-color="#3F7FE8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="blobSlate">
+      <stop offset="0" stop-color="#5a6272" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#5a6272" stop-opacity="0"/>
+    </radialGradient>
+    <!-- watch body: dark slate plastic -->
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4a5265"/>
+      <stop offset="0.5" stop-color="#333a4b"/>
+      <stop offset="1" stop-color="#232837"/>
+    </linearGradient>
+    <!-- screen: deep blue-black glass -->
+    <linearGradient id="screen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1b2130"/>
+      <stop offset="1" stop-color="#10141f"/>
+    </linearGradient>
+    <filter id="soft4" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="4"/>
+    </filter>
+    <filter id="glow" x="-80%" y="-80%" width="260%" height="260%">
+      <feGaussianBlur stdDeviation="6"/>
+    </filter>
+  </defs>
+
+  <!-- background -->
+  <rect width="320" height="320" fill="url(#bg)"/>
+  <circle cx="26" cy="30" r="150" fill="url(#blobGreen)"/>
+  <circle cx="296" cy="40" r="150" fill="url(#blobBlue)"/>
+  <circle cx="290" cy="294" r="150" fill="url(#blobSlate)"/>
+  <circle cx="22" cy="292" r="150" fill="url(#blobGreen)"/>
+
+  <!-- ground shadow -->
+  <ellipse cx="160" cy="272" rx="96" ry="14" fill="#3a4150" opacity="0.18" filter="url(#soft4)"/>
+
+  <!-- watch body -->
+  <rect x="66" y="76" width="188" height="168" rx="30" fill="url(#body)"/>
+  <!-- crown button -->
+  <rect x="254" y="118" width="12" height="26" rx="6" fill="#232837"/>
+  <rect x="254" y="160" width="12" height="18" rx="6" fill="#232837"/>
+  <!-- screen -->
+  <rect x="84" y="94" width="152" height="132" rx="18" fill="url(#screen)"/>
+  <!-- glass gloss -->
+  <ellipse cx="122" cy="116" rx="52" ry="20" fill="#ffffff" opacity="0.07" transform="rotate(-18 122 116)"/>
+
+  <!-- glowing LCD digits 12:34 -->
+  <g font-family="'Courier New', ui-monospace, monospace" font-weight="700" font-size="46" text-anchor="middle">
+    <text x="160" y="172" fill="#7df0a8" opacity="0.55" filter="url(#glow)">12:34</text>
+    <text x="160" y="172" fill="#8ff5b4">12:34</text>
+  </g>
+  <!-- tiny AM indicator -->
+  <text x="222" y="112" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="11" fill="#8ff5b4" opacity="0.8">AM</text>
+</svg>

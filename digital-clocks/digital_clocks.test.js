@@ -121,7 +121,8 @@ function make_document() {
     add_button_section.classList.add('section');
     main.append(add_button_section);
     ['new-clock-timezone', 'new-clock-name', 'btn-add-new-clock',
-     'btn-cancel-new-clock', 'new-clock-modal'].forEach(id => {
+     'btn-cancel-new-clock', 'new-clock-modal', 'clock-actions',
+     'btn-remove-clock'].forEach(id => {
         const el = make_element('div', doc);
         el.id = id;
         doc.body.append(el);
