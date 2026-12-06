@@ -7,6 +7,21 @@ function update_ai_options_visibility() {
     document.getElementById('ai-options').classList.toggle('hidden', !mode || mode.value !== 'ai');
 }
 
+// The element that had focus before the dialog opened, so close restores it
+var modal_last_focus = null;
+
+function modal_focusables() {
+    var overlay = document.getElementById('new-game-modal');
+    var els = overlay.querySelectorAll('button, input, select, a[href]');
+    var items = [];
+    for (var i = 0; i < els.length; i++) {
+        if (!els[i].disabled) {
+            items.push(els[i]);
+        }
+    }
+    return items;
+}
+
 function open_new_game_modal() {
     document.getElementById('opt-hint').checked = settings.allow_hint;
     document.getElementById('opt-auto').checked = settings.allow_auto;
@@ -18,11 +33,49 @@ function open_new_game_modal() {
         mode.checked = true;
     }
     update_ai_options_visibility();
-    document.getElementById('new-game-modal').classList.remove('hidden');
+    var overlay = document.getElementById('new-game-modal');
+    overlay.classList.remove('hidden');
+    modal_last_focus = document.activeElement;
+    // move focus into the dialog (the .modal card has tabindex=-1)
+    overlay.querySelector('.modal').focus();
 }
 
 function close_new_game_modal() {
     document.getElementById('new-game-modal').classList.add('hidden');
+    // hand focus back to the control that opened the dialog
+    if (modal_last_focus && modal_last_focus !== document.body &&
+        document.contains(modal_last_focus)) {
+        modal_last_focus.focus();
+    }
+    modal_last_focus = null;
+}
+
+if (typeof document !== 'undefined') {
+    // keep Tab focus cycling inside the open dialog
+    document.addEventListener('keydown', function(event) {
+        if (event.key !== 'Tab') {
+            return;
+        }
+        var overlay = document.getElementById('new-game-modal');
+        if (!overlay || overlay.classList.contains('hidden')) {
+            return;
+        }
+        var items = modal_focusables();
+        if (items.length === 0) {
+            return;
+        }
+        var first = items[0];
+        var last = items[items.length - 1];
+        var active = document.activeElement;
+        var inside = items.indexOf(active) !== -1;
+        if (event.shiftKey && (!inside || active === first)) {
+            event.preventDefault();
+            last.focus();
+        } else if (!event.shiftKey && (!inside || active === last)) {
+            event.preventDefault();
+            first.focus();
+        }
+    });
 }
 
 function on_start_new_game() {

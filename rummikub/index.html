@@ -22,21 +22,24 @@
 </head>
 
 <body>
+  <a class="skip-link" href="#main-content">Aller au contenu principal</a>
   <header>
-    <a class="header-back" href="../index.html" title="Retour à la page d'accueil">&#8592;</a>
+    <a class="header-back" href="../index.html" title="Retour à la page d'accueil" aria-label="Retour à la page d'accueil">&#8592;</a>
     <div class="header-logo">
-      <img class="front" src="../images/rummikub.svg" />
-      <img class="backdrop-glow" src="../images/rummikub.svg" />
+      <img class="front" src="../images/rummikub.svg" alt="" />
+      <img class="backdrop-glow" src="../images/rummikub.svg" alt="" />
     </div>
-    <div>Rummikub</div>
+    <h1>Rummikub</h1>
   </header>
 
-  <div id="main-content">
-    <div class="section" id="game-section">
+  <main id="main-content" tabindex="-1">
+    <section class="section" id="game-section" aria-labelledby="game-title">
       <div class="section-head">
         <button id="btn-new-game" class="control-button subtle" type="button" title="Recommencer une partie">Nouvelle partie</button>
-        <h2 class="title">Rummikub — mode solo</h2>
+        <h2 class="title" id="game-title">Rummikub — mode solo</h2>
       </div>
+
+      <div id="kbd-help" class="sr-only">Clavier : Tab parcourt les tuiles et les boutons ; Entrée ou Espace sélectionne une tuile, la désélectionne, ou déplace la sélection vers la tuile visée ; les boutons d'action (Valider, Piocher…) s'activent avec Entrée.</div>
 
       <div class="info-label">
         Cliquez sur des tuiles pour les sélectionner, puis cliquez sur un groupe de la table
@@ -44,14 +47,17 @@
         Cliquez sur votre rack pour y remettre la sélection.
       </div>
 
-      <div id="opponents" class="hidden"></div>
+      <div id="opponents" class="hidden" role="list" aria-label="Adversaires"></div>
 
       <div id="table-section">
-        <div class="area-label">Table</div>
-        <div id="table"></div>
+        <div class="area-label" id="table-label">Table</div>
+        <div id="table" role="group" aria-labelledby="table-label" aria-describedby="kbd-help"></div>
       </div>
 
-      <div id="status"></div>
+      <div id="status" role="status" aria-live="polite" aria-atomic="true" tabindex="-1"></div>
+      <!-- Quiet live echo of the current selection and of tile moves, so each
+           action is announced without re-reading the whole board -->
+      <div id="selection-echo" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
       <div id="controls">
         <div class="controls-side controls-left">
@@ -69,26 +75,26 @@
       </div>
 
       <div id="rack-section">
-        <div class="area-label">
+        <div class="area-label" id="rack-label">
           <span>Votre rack</span>
           <span id="initial-label" class="info-label"></span>
           <span class="pool">Pioche : <span id="pool-count"></span><span id="pool-note"></span></span>
         </div>
-        <div id="rack"></div>
+        <div id="rack" role="group" aria-labelledby="rack-label" aria-describedby="kbd-help"></div>
       </div>
-    </div>
+    </section>
 
-    <div class="section" id="history-panel">
-      <h2 class="title">Historique</h2>
+    <section class="section" id="history-panel" aria-labelledby="history-title">
+      <h2 class="title" id="history-title">Historique</h2>
       <div id="history-scroll">
-        <div id="history"></div>
+        <div id="history" role="log" aria-label="Historique des tours"></div>
       </div>
-    </div>
-  </div>
+    </section>
+  </main>
 
   <div id="new-game-modal" class="modal-overlay hidden">
-    <div class="modal">
-      <h2 class="title">Nouvelle partie</h2>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="new-game-title" tabindex="-1">
+      <h2 class="title" id="new-game-title">Nouvelle partie</h2>
 
       <div class="modal-section">
         <div class="modal-label">Mode de jeu</div>
