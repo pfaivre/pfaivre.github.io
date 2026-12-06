@@ -32,6 +32,12 @@ var game_phase = PHASE_PLAYING;
 // Palette buttons (disabled once the game is over)
 var palette_buttons = [];
 
+// The peg clone currently flying from the palette to its hole, if any.
+// Every re-render shows the placed pegs right away, so a stale flyer would
+// look like an extra peg entered: cancel it whenever the board re-renders
+// (fast clicks, backspace, submit, new game).
+var active_flyer_anim = null;
+
 function random_code() {
     var code = [];
     for (var i = 0; i < CODE_LENGTH; i++) {
@@ -233,9 +239,23 @@ function render_rows() {
         }
         box.appendChild(row);
     }
-    // Keep the active row visible once the board overflows on mobile
+    // Keep the active row visible once the board overflows on mobile, but
+    // scroll only the minimum needed: jumping to the bottom on every input
+    // would hide the first rows (the active row starts at the top of the
+    // board, not at the bottom).
     var board = document.getElementById('board');
-    board.scrollTop = board.scrollHeight;
+    var row_els = box.querySelectorAll('.board-row');
+    var active_index = game_phase === PHASE_PLAYING ? guess_rows.length : guess_rows.length - 1;
+    var active_row = active_index >= 0 ? row_els[active_index] : null;
+    if (active_row) {
+        var board_rect = board.getBoundingClientRect();
+        var row_rect = active_row.getBoundingClientRect();
+        if (row_rect.bottom > board_rect.bottom) {
+            board.scrollTop += row_rect.bottom - board_rect.bottom;
+        } else if (row_rect.top < board_rect.top) {
+            board.scrollTop -= board_rect.top - row_rect.top;
+        }
+    }
 }
 
 // The secret row is always rendered (pegs under the lid); the lid lifts
@@ -297,6 +317,9 @@ function update_controls() {
 }
 
 function render_game() {
+    if (active_flyer_anim) {
+        active_flyer_anim.cancel();
+    }
     render_rows();
     render_secret();
     render_status();
@@ -315,13 +338,13 @@ function build_palette() {
             button.title = 'Couleur ' + LETTERS.charAt(index);
             button.setAttribute('aria-label', 'Placer un pion ' + LETTERS.charAt(index));
             button.style.backgroundColor = COLOR_HEX[index];
-            button.onclick = function() { tap_feedback(); place_color_animated(index, button); };
+            on_press(button, function() { place_color_animated(index, button); });
             palette_buttons.push(button);
             palette.appendChild(button);
         })(i);
     }
-    document.getElementById('btn-back').onclick = function() { tap_feedback(); remove_last_peg(); };
-    document.getElementById('btn-submit').onclick = function() { tap_feedback(); submit_current_animated(); };
+    on_press(document.getElementById('btn-back'), remove_last_peg);
+    on_press(document.getElementById('btn-submit'), submit_current_animated);
     document.getElementById('btn-new-game').onclick = function() { tap_feedback(); new_game(); };
 }
 
@@ -338,9 +361,9 @@ function shake_button(button) {
     }
 }
 
-// Palette click: place right away, then FLIP-animate the new peg from the
-// palette button to its hole (like the solver keypad). A rejected tap (row
-// full or game over) just shakes the button.
+// Palette click: place right away, then fly the new peg from the palette
+// button to its hole. A rejected tap (row full or game over) just shakes
+// the button.
 function place_color_animated(index, button) {
     if (!can_place()) {
         shake_button(button);
@@ -371,14 +394,38 @@ function place_color_animated(index, button) {
     if (!(to.width > 0)) {
         return;
     }
-    var dx = from.left - to.left;
-    var dy = from.top - to.top;
-    var s = from.width / to.width;
-    peg.animate(
-        [{ transform: 'translate(' + dx + 'px, ' + dy + 'px) scale(' + s + ')', transformOrigin: 'top left' },
-         { transform: 'translate(0px, 0px) scale(1)', transformOrigin: 'top left' }],
+    // The board clips its overflow (overflow-y: auto on mobile), so a peg
+    // animated inside its hole stays invisible while it is still outside
+    // the board — and the palette sits below the board. Fly a
+    // fixed-position clone appended to <body> instead, which nothing
+    // clips, and reveal the real peg in its hole when the flight lands.
+    var flyer = peg.cloneNode(true);
+    flyer.style.position = 'fixed';
+    flyer.style.left = '0px';
+    flyer.style.top = '0px';
+    flyer.style.width = from.width + 'px';
+    flyer.style.height = from.height + 'px';
+    flyer.style.margin = '0';
+    flyer.style.pointerEvents = 'none';
+    flyer.style.zIndex = '200';
+    document.body.appendChild(flyer);
+    peg.style.visibility = 'hidden';
+    var s = to.width / from.width;
+    var anim = flyer.animate(
+        [{ transform: 'translate(' + from.left + 'px, ' + from.top + 'px) scale(1)', transformOrigin: 'top left' },
+         { transform: 'translate(' + to.left + 'px, ' + to.top + 'px) scale(' + s + ')', transformOrigin: 'top left' }],
         { duration: 260, easing: 'cubic-bezier(0.3, 0.7, 0.4, 1)' }
     );
+    active_flyer_anim = anim;
+    var land = function() {
+        if (active_flyer_anim === anim) {
+            active_flyer_anim = null;
+        }
+        flyer.remove();
+        peg.style.visibility = '';
+    };
+    anim.onfinish = land;
+    anim.oncancel = land;
 }
 
 // Validate the active row, then pop the feedback pegs in one by one
