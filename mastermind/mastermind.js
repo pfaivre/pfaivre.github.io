@@ -32,6 +32,11 @@ var solutions_blocked = false;
 // Keypad buttons that insert a character (disabled while solutions_blocked)
 var input_buttons = [];
 
+// The slot clone currently flying from a keypad button to its slot, if any.
+// Every re-render shows the entered characters right away, so a stale flyer
+// would look like an extra one: cancel it whenever the display re-renders.
+var active_flyer_anim = null;
+
 // Returns black * 10 + white (white is always < 10)
 function score_fast(a, b) {
     var black = 0;
@@ -223,8 +228,52 @@ function tap_feedback() {
     }
 }
 
-// Keypad click: insert right away, then FLIP-animate the new peg/digit from
-// the button's position to its slot in the guesses display (like the tile
+// Wrap a button's action so that one physical press = one action. Touch
+// presses are handled on touchend and canceled there: the browser then does
+// not synthesize a click for the tap, which is what otherwise duplicates a
+// rapid double-tap as a "ghost" click ~300ms later (two rapid presses on the
+// backspace button would remove three characters). Mouse and keyboard
+// activation still go through click, with a short dedup window so a
+// re-delivered click within PRESS_DEDUP_MS of the previous accepted press on
+// the same button is ignored — a human double-tap is slower than that, so
+// genuinely rapid presses, including on different buttons, all go through.
+var PRESS_DEDUP_MS = 50;
+
+function on_press(button, action) {
+    var last = 0;
+    var last_touch = 0;
+    function run() {
+        var now = Date.now();
+        if (now - last < PRESS_DEDUP_MS) {
+            return;
+        }
+        last = now;
+        tap_feedback();
+        action();
+    }
+    button.addEventListener('touchend', function(e) {
+        // A touch that slid off the button is not a press (click wouldn't fire)
+        var t = e.changedTouches[0];
+        var r = button.getBoundingClientRect();
+        if (t.clientX < r.left || t.clientX > r.right ||
+            t.clientY < r.top || t.clientY > r.bottom) {
+            return;
+        }
+        e.preventDefault();
+        last_touch = Date.now();
+        run();
+    }, { passive: false });
+    button.onclick = function() {
+        // Skip the click synthesized from a touch already handled above
+        if (Date.now() - last_touch < 500) {
+            return;
+        }
+        run();
+    };
+}
+
+// Keypad click: insert right away, then fly the new peg/digit from the
+// button's position to its slot in the guesses display (like the tile
 // draw in Rummikub). A rejected character (wrong position, blocked input)
 // just shakes the button — no flight. Inserting first means fast clicks
 // each animate to their own successive slot.
@@ -271,14 +320,40 @@ function insert_text_animated(text, button) {
     if (!(to.width > 0)) {
         return;
     }
-    var dx = from.left - to.left;
-    var dy = from.top - to.top;
-    var s = from.width / to.width;
-    el.animate(
-        [{ transform: 'translate(' + dx + 'px, ' + dy + 'px) scale(' + s + ')', transformOrigin: 'top left' },
-         { transform: 'translate(0px, 0px) scale(1)', transformOrigin: 'top left' }],
+    // #guesses clips its overflow (overflow-y: auto with a fixed max-height),
+    // so a slot animated in place stays invisible while it is still outside
+    // the box — and the keypad sits below it. Fly a fixed-position clone
+    // appended to <body> instead, which nothing clips, and reveal the real
+    // slot when the flight lands.
+    var flyer = el.cloneNode(true);
+    flyer.style.position = 'fixed';
+    flyer.style.left = '0px';
+    flyer.style.top = '0px';
+    flyer.style.width = from.width + 'px';
+    flyer.style.height = from.height + 'px';
+    flyer.style.margin = '0';
+    flyer.style.pointerEvents = 'none';
+    flyer.style.zIndex = '200';
+    document.body.appendChild(flyer);
+    el.style.visibility = 'hidden';
+    // The digit slot is not square, so scale each axis to land exactly on it
+    var sx = to.width / from.width;
+    var sy = to.height / from.height;
+    var anim = flyer.animate(
+        [{ transform: 'translate(' + from.left + 'px, ' + from.top + 'px) scale(1)', transformOrigin: 'top left' },
+         { transform: 'translate(' + to.left + 'px, ' + to.top + 'px) scale(' + sx + ', ' + sy + ')', transformOrigin: 'top left' }],
         { duration: 260, easing: 'cubic-bezier(0.3, 0.7, 0.4, 1)' }
     );
+    active_flyer_anim = anim;
+    var land = function() {
+        if (active_flyer_anim === anim) {
+            active_flyer_anim = null;
+        }
+        flyer.remove();
+        el.style.visibility = '';
+    };
+    anim.onfinish = land;
+    anim.oncancel = land;
 }
 
 // Dark text on light colors, white text on dark colors
@@ -391,7 +466,7 @@ function build_keypad() {
             button.title = 'Couleur ' + LETTERS.charAt(index);
             button.style.backgroundColor = COLOR_HEX[index];
             button.style.color = key_text_color(COLOR_HEX[index]);
-            button.onclick = function() { tap_feedback(); insert_text_animated(LETTERS.charAt(index), button); };
+            on_press(button, function() { insert_text_animated(LETTERS.charAt(index), button); });
             input_buttons.push(button);
             color_keys.appendChild(button);
         })(i);
@@ -404,7 +479,7 @@ function build_keypad() {
             button.type = 'button';
             button.textContent = String(digit);
             button.title = 'Nombre de pions : ' + digit;
-            button.onclick = function() { tap_feedback(); insert_text_animated(String(digit), button); };
+            on_press(button, function() { insert_text_animated(String(digit), button); });
             input_buttons.push(button);
             digit_keys.appendChild(button);
         })(n);
@@ -414,7 +489,7 @@ function build_keypad() {
     back.type = 'button';
     back.textContent = '⌫';
     back.title = 'Supprimer le dernier caractère';
-    back.onclick = function() { tap_feedback(); keypad_backspace(); };
+    on_press(back, keypad_backspace);
     digit_keys.appendChild(back);
 }
 
@@ -426,6 +501,9 @@ function update_keypad_enabled() {
 }
 
 function render() {
+    if (active_flyer_anim) {
+        active_flyer_anim.cancel();
+    }
     render_guesses();
     // Parse only up to the last newline: a trailing line may still be in
     // progress and must not be reported as malformed.
