@@ -75,6 +75,7 @@ function make_element(tag, doc) {
             return out;
         },
         addEventListener() {},
+        setAttribute(k, v) { this[k] = v; },
         setPointerCapture() {},
         animate() {},
         getBoundingClientRect() { return { left: 0, top: 0, width: 0, height: 0 }; },
