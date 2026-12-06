@@ -139,29 +139,44 @@ function feedback_pegs(black, white) {
 
 /* ---------- Board UI ---------- */
 
-// A plain colored peg (no letter, like on a physical board); the color name
-// stays available via title/aria-label
+// A plain colored peg (no letter by default, like on a physical board); the
+// color name stays available via title/aria-label. The letter span is hidden
+// by default and shown in high-contrast/forced-colors mode (components.css),
+// so color-blind users can read the pegs too.
 function make_board_peg(index) {
     var peg = document.createElement('span');
     peg.className = 'peg';
     peg.style.backgroundColor = COLOR_HEX[index];
     peg.title = 'Couleur ' + LETTERS.charAt(index);
     peg.setAttribute('aria-label', 'Couleur ' + LETTERS.charAt(index));
+    var letter = document.createElement('span');
+    letter.className = 'peg-letter';
+    letter.setAttribute('aria-hidden', 'true');
+    letter.textContent = LETTERS.charAt(index);
+    letter.style.color = key_text_color(COLOR_HEX[index]);
+    peg.appendChild(letter);
     return peg;
 }
 
 function build_row_shell(row_index) {
     var row = document.createElement('div');
     row.className = 'board-row';
+    row.setAttribute('role', 'listitem');
+    // The visual internals (number, peg holes, feedback grid) are aria-hidden:
+    // the row's own aria-label already summarizes it ("Essai 2 : ABCD — 1 bien
+    // placé, ..."), so screen readers don't wade through every peg span.
     var num = document.createElement('span');
     num.className = 'row-num';
+    num.setAttribute('aria-hidden', 'true');
     num.textContent = String(row_index + 1);
     row.appendChild(num);
     var holes = document.createElement('span');
     holes.className = 'peg-holes';
+    holes.setAttribute('aria-hidden', 'true');
     row.appendChild(holes);
     var fb = document.createElement('span');
     fb.className = 'feedback-grid';
+    fb.setAttribute('aria-hidden', 'true');
     row.appendChild(fb);
     return { row: row, holes: holes, fb: fb };
 }
@@ -194,6 +209,16 @@ function render_rows() {
         }
         if (submitted && game_phase === PHASE_WON && i === guess_rows.length - 1) {
             row.classList.add('winning');
+        }
+        if (is_current) {
+            // spell the placed pegs (code_to_string pads to CODE_LENGTH, so
+            // build the partial label from current_guess directly)
+            var placed = '';
+            for (var p = 0; p < current_guess.length; p++) {
+                placed += (p > 0 ? ' ' : '') + LETTERS[current_guess[p]];
+            }
+            row.setAttribute('aria-label', 'Essai ' + (i + 1) + ' en cours' +
+                (placed ? ' : ' + placed : ''));
         }
         if (submitted) {
             var g = guess_rows[i];
@@ -309,11 +334,18 @@ function render_status() {
 
 function update_controls() {
     var playing = game_phase === PHASE_PLAYING;
+    var active = document.activeElement;
     for (var i = 0; i < palette_buttons.length; i++) {
         palette_buttons[i].disabled = !playing;
     }
     document.getElementById('btn-submit').disabled = !can_submit();
     document.getElementById('btn-back').disabled = !playing || current_guess.length === 0;
+    // A focused control that just became disabled (game over, or backspace
+    // emptied the row) loses focus to <body>: move focus to the status line
+    // (tabindex=-1, live region) so keyboard users land on the message.
+    if (active && active !== document.body && active.disabled) {
+        document.getElementById('game-status').focus();
+    }
 }
 
 function render_game() {
@@ -336,8 +368,16 @@ function build_palette() {
             button.className = 'palette-peg';
             button.type = 'button';
             button.title = 'Couleur ' + LETTERS.charAt(index);
-            button.setAttribute('aria-label', 'Placer un pion ' + LETTERS.charAt(index));
+            button.setAttribute('aria-label', 'Placer un pion ' + LETTERS.charAt(index) + ' — ' + COLOR_NAMES_FR[index]);
             button.style.backgroundColor = COLOR_HEX[index];
+            // Letter shown only in high-contrast/forced-colors mode (see
+            // game.css): by default the palette keeps its color-only look
+            var letter = document.createElement('span');
+            letter.className = 'palette-letter';
+            letter.setAttribute('aria-hidden', 'true');
+            letter.textContent = LETTERS.charAt(index);
+            letter.style.color = key_text_color(COLOR_HEX[index]);
+            button.appendChild(letter);
             on_press(button, function() { place_color_animated(index, button); });
             palette_buttons.push(button);
             palette.appendChild(button);
@@ -400,6 +440,9 @@ function place_color_animated(index, button) {
     // fixed-position clone appended to <body> instead, which nothing
     // clips, and reveal the real peg in its hole when the flight lands.
     var flyer = peg.cloneNode(true);
+    // Purely visual flight clone: keep it out of the accessibility tree (it
+    // inherits the peg's aria-label/title and would otherwise be announced)
+    flyer.setAttribute('aria-hidden', 'true');
     flyer.style.position = 'fixed';
     flyer.style.left = '0px';
     flyer.style.top = '0px';

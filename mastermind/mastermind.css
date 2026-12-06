@@ -1,5 +1,11 @@
 /* Mastermind specific styles */
 
+/* Wider hit area for the header back arrow (its height is capped by the
+   32px header, so pad horizontally to reach a ~44px target) */
+header .header-back {
+    padding: 0 12px;
+}
+
 #main-content {
     justify-content: center;
     align-items: center;
@@ -217,8 +223,9 @@ body,
 }
 
 .color-key {
-    width: 42px;
-    height: 42px;
+    /* 44px: comfortable touch target (Apple HIG) */
+    width: 44px;
+    height: 44px;
     border: 2px solid rgba(var(--ink-color), 0.25);
     border-radius: 50%;
     font-size: 16px;
@@ -228,8 +235,8 @@ body,
 }
 
 .digit-key {
-    min-width: 42px;
-    height: 42px;
+    min-width: 44px;
+    height: 44px;
     border: none;
     border-radius: 8px;
     font-size: 16px;
@@ -302,6 +309,52 @@ body,
     cursor: default;
 }
 
+/* Keyboard focus: a clear, high-contrast ring on every interactive element of
+   the page (keys, buttons, links) when navigating by keyboard. Uses
+   --ink-color so it stays visible in dark mode. */
+.color-key:focus-visible,
+.digit-key:focus-visible,
+.control-button:focus-visible,
+a:focus-visible {
+    outline: 3px solid rgba(var(--ink-color), 0.75);
+    outline-offset: 2px;
+}
+
+/* ---------- High contrast / forced colors ----------
+   In forced-colors mode (e.g. Windows High Contrast) the browser strips author
+   background colors and shadows. Color is the core information channel here,
+   so pegs and color keys opt back into their colors (forced-color-adjust:
+   none) — the pegs also carry letters, which covers color blindness. Shadow
+   highlights vanish in forced colors and become solid outlines.
+   prefers-contrast: more (macOS "increase contrast") keeps colors, the extra
+   rules are harmless there. Kept at the end of the file so it wins over the
+   default rules above at equal specificity. */
+@media (forced-colors: active), (prefers-contrast: more) {
+    .code-peg,
+    .color-key {
+        forced-color-adjust: none;
+    }
+
+    /* crisp solid edge instead of the faint default border */
+    .code-peg,
+    .color-key {
+        box-shadow: none;
+        border: 2px solid rgba(var(--ink-color), 0.8);
+    }
+
+    .code-hole.next,
+    .guess-digit.next {
+        box-shadow: none;
+        outline: 2px solid CanvasText;
+        outline-offset: 1px;
+    }
+
+    .guess-row.current,
+    .solution-row.best {
+        outline: 2px solid CanvasText;
+    }
+}
+
 @media screen and (max-width: 480px) {
     /* Definite height so the section can fill the viewport (dvh accounts for
        the mobile URL bar) */
@@ -325,7 +378,7 @@ body,
             "hint   hint"
             "guesses results";
         gap: 8px;
-        /* two key rows (42px each) + gaps + panel padding, plus the home
+        /* two key rows (44px each) + gaps + panel padding, plus the home
            indicator safe area */
         padding-bottom: calc(120px + env(safe-area-inset-bottom));
     }

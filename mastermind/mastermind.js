@@ -14,6 +14,8 @@ var CODE_LENGTH = 4;
 var LETTERS = 'ABCDEF';
 // Slightly desaturated: A green, B orange, C blue, D yellow, E purple, F brown
 var COLOR_HEX = ['#3FA64A', '#EE6A1C', '#3F7FE8', '#E0B000', '#9B45B0', '#B5612A'];
+// French color names for accessible labels (A vert, B orange, ...)
+var COLOR_NAMES_FR = ['vert', 'orange', 'bleu', 'jaune', 'violet', 'marron'];
 var SHOW_SOLUTIONS = 24;
 
 // A valid try line: CODE_LENGTH letters followed by two digits ("ABCD12")
@@ -326,6 +328,9 @@ function insert_text_animated(text, button) {
     // appended to <body> instead, which nothing clips, and reveal the real
     // slot when the flight lands.
     var flyer = el.cloneNode(true);
+    // Purely visual flight clone: keep it out of the accessibility tree (it
+    // inherits the slot's aria-label/title and would otherwise be announced)
+    flyer.setAttribute('aria-hidden', 'true');
     flyer.style.position = 'fixed';
     flyer.style.left = '0px';
     flyer.style.top = '0px';
@@ -464,6 +469,7 @@ function build_keypad() {
             button.type = 'button';
             button.textContent = LETTERS.charAt(index);
             button.title = 'Couleur ' + LETTERS.charAt(index);
+            button.setAttribute('aria-label', 'Couleur ' + LETTERS.charAt(index) + ' — ' + COLOR_NAMES_FR[index]);
             button.style.backgroundColor = COLOR_HEX[index];
             button.style.color = key_text_color(COLOR_HEX[index]);
             on_press(button, function() { insert_text_animated(LETTERS.charAt(index), button); });
@@ -479,6 +485,7 @@ function build_keypad() {
             button.type = 'button';
             button.textContent = String(digit);
             button.title = 'Nombre de pions : ' + digit;
+            button.setAttribute('aria-label', 'Nombre de pions : ' + digit);
             on_press(button, function() { insert_text_animated(String(digit), button); });
             input_buttons.push(button);
             digit_keys.appendChild(button);
@@ -489,15 +496,65 @@ function build_keypad() {
     back.type = 'button';
     back.textContent = '⌫';
     back.title = 'Supprimer le dernier caractère';
+    back.setAttribute('aria-label', 'Supprimer le dernier caractère');
     on_press(back, keypad_backspace);
     digit_keys.appendChild(back);
 }
 
 // Enable/disable the inserting keypad buttons (backspace always stays active)
 function update_keypad_enabled() {
+    var active = document.activeElement;
     for (var i = 0; i < input_buttons.length; i++) {
         input_buttons[i].disabled = solutions_blocked;
     }
+    // A focused key that just became disabled loses focus to <body>: move
+    // focus to the solutions label (tabindex=-1, live region) so keyboard
+    // users land on the "saisie fermée" announcement instead of nowhere.
+    if (solutions_blocked && active && active !== document.body && active.disabled) {
+        var label = document.getElementById('solutions-label');
+        if (label) {
+            label.focus();
+        }
+    }
+}
+
+// Visually-hidden live region echoing the row currently being typed, so screen
+// readers hear each keystroke without #guesses (no longer a live region)
+// re-announcing the whole list on every change.
+function render_input_echo() {
+    var echo = document.getElementById('input-echo');
+    if (!echo) {
+        return;
+    }
+    var lines = input_text.split('\n');
+    var active = active_line();
+    var complete = 0;
+    for (var i = 0; i < lines.length - 1; i++) {
+        if (lines[i].trim()) {
+            complete++;
+        }
+    }
+    // a complete last line without its trailing newline (backspaced over it)
+    // already counts as a finished try
+    if (active.fresh) {
+        complete++;
+    }
+    var parts = classify_line(active.line);
+    var msg = 'Essai ' + (complete + 1) + ' en cours : ';
+    if (parts.letters.length === 0 && parts.digits.length === 0) {
+        msg += 'vide';
+    } else {
+        if (parts.letters.length > 0) {
+            msg += 'lettres ' + parts.letters.split('').join(' ');
+        }
+        if (parts.digits.length > 0) {
+            msg += (parts.letters.length > 0 ? ', ' : '') + 'pions ' + parts.digits.split('').join(' ');
+        }
+    }
+    if (solutions_blocked) {
+        msg += ' — saisie fermée';
+    }
+    echo.textContent = msg;
 }
 
 function render() {
@@ -505,6 +562,7 @@ function render() {
         active_flyer_anim.cancel();
     }
     render_guesses();
+    render_input_echo();
     // Parse only up to the last newline: a trailing line may still be in
     // progress and must not be reported as malformed.
     var complete = input_text;
@@ -551,6 +609,7 @@ function render() {
     for (var s = 0; s < shown.length; s++) {
         var row = document.createElement('div');
         row.className = 'solution-row' + (s === 0 ? ' best' : '');
+        row.setAttribute('role', 'listitem');
         var tag = document.createElement('span');
         tag.className = 'solution-tag';
         tag.textContent = s === 0 ? 'meilleur' : '';
@@ -566,6 +625,10 @@ function render() {
         var badge = document.createElement('span');
         badge.className = 'worst-badge';
         badge.textContent = shown[s].worst === null ? '' : String(shown[s].worst);
+        if (shown[s].worst !== null) {
+            badge.setAttribute('aria-label', 'pire cas : ' + shown[s].worst +
+                (shown[s].worst === 1 ? ' candidat' : ' candidats'));
+        }
         row.appendChild(badge);
         list.appendChild(row);
     }
