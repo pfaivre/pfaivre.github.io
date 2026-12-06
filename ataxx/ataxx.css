@@ -1,5 +1,21 @@
 /* Ataxx specific styles */
 
+/* iOS Safari zooms the page on a double-tap; rapid taps to move a piece
+   must not trigger it. touch-action: manipulation keeps panning and
+   pinch-zoom (unlike user-scalable=no in the viewport, which WCAG 1.4.4
+   discourages) and only disables the double-tap-zoom gesture. Set on body
+   so it covers every element, and repeated on the interactive ones in case
+   a future rule sets touch-action on an ancestor. */
+body {
+    touch-action: manipulation;
+}
+
+.cell,
+.control-button,
+.link-button {
+    touch-action: manipulation;
+}
+
 /* Wider hit area for the header back arrow (its height is capped by the
    32px header, so pad horizontally to reach a ~44px target) */
 header .header-back {
