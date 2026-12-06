@@ -939,3 +939,114 @@ test('ai_play_turn respects the first-turn rule for the AI too', () => {
         assert.equal(opp.rack.length, 4);
     });
 });
+
+test('find_hint: extends one table run with several rack tiles in a single move', () => {
+    // blue run 1-2-3 on the table, rack 4 blue + 5 blue: the best move adds
+    // both tiles at once instead of one tile per hint
+    setup({
+        rack: [T('r4', 2, 4), T('r5', 2, 5), T('f', 1, 9)],
+        table: [[T('a', 2, 1), T('b', 2, 2), T('c', 2, 3)]]
+    });
+    const h = R.find_hint();
+    assert.ok(h, 'expected a hint');
+    assert.equal(h.tiles.length, 2);
+    assert.deepEqual(h.tiles.map(t => t.id).sort(), ['r4', 'r5']);
+    h.plan.forEach(step => R.apply_plan_step(step));
+    assert.equal(R.validate_turn().ok, true, 'plan must leave a validatable table');
+});
+
+test('find_hint: reorg creating a 5-tile meld with a donor tile', () => {
+    // full set of 3s on the table; rack blue 2,4,5,6 (gap at 3). Taking the
+    // 3 blue from the set makes the run 2-3-4-5-6 and plays all 4 rack tiles,
+    // beyond the old 4-tile cap on reorg-created melds
+    setup({
+        rack: [T('r2', 2, 2), T('r4', 2, 4), T('r5', 2, 5), T('r6', 2, 6)],
+        table: [[T('a', 1, 3), T('b', 2, 3), T('c', 3, 3), T('d', 0, 3)]]
+    });
+    const h = R.find_hint();
+    assert.ok(h, 'expected a hint');
+    assert.equal(h.kind, 'reorg');
+    assert.equal(h.tiles.length, 4);
+    h.plan.forEach(step => R.apply_plan_step(step));
+    assert.equal(R.validate_turn().ok, true, 'plan must leave a validatable table');
+});
+
+test('find_hint: joker freed from a set into an existing run, rack tile fills the set', () => {
+    // set {1R, J, 1O} + blue run 2-3-4, rack {1K, 6B}: the joker joins the run
+    // (as the 5) while the 1K fills the set, so the 6B fits too — the whole
+    // turn plays both rack tiles
+    setup({
+        rack: [T('k1', 0, 1), T('b6', 2, 6)],
+        table: [
+            [T('a', 1, 1), J('j'), T('b', 3, 1)],
+            [T('c', 2, 2), T('d', 2, 3), T('e', 2, 4)]
+        ]
+    });
+    const s = R.getState();
+    let played = 0, h, n = 0;
+    while (n++ < 10 && (h = R.find_hint('best')) && h.plan && h.tiles.length > 0) {
+        played += h.tiles.length;
+        h.plan.forEach(step => R.apply_plan_step(step));
+    }
+    assert.equal(played, 2, 'both rack tiles should be playable this turn');
+    assert.equal(s.rack.length, 0);
+    assert.equal(R.validate_turn().ok, true, 'plan must leave a validatable table');
+});
+
+test('find_hint: the profile knob changes the reorg search depth', () => {
+    // same position as the 5-tile reorg test: with a shallow create cap the
+    // solver only finds the 3-tile rack-only run, with the default cap it
+    // finds the reorg playing all 4 rack tiles
+    const mk = () => setup({
+        rack: [T('r2', 2, 2), T('r4', 2, 4), T('r5', 2, 5), T('r6', 2, 6)],
+        table: [[T('a', 1, 3), T('b', 2, 3), T('c', 3, 3), T('d', 0, 3)]]
+    });
+    mk();
+    let h = R.find_hint('best', { create_max: 4, add_max: 4 });
+    assert.ok(h);
+    assert.equal(h.tiles.length, 3, 'shallow cap misses the 5-tile reorg');
+    mk();
+    h = R.find_hint('best');
+    assert.ok(h);
+    assert.equal(h.tiles.length, 4, 'default depth finds the reorg');
+});
+
+test('ai levels: three distinct profiles, and hard respects the first-turn rule', () => {
+    assert.ok(R.AI_LEVELS.easy && R.AI_LEVELS.normal && R.AI_LEVELS.hard, 'three levels defined');
+    assert.ok(R.AI_LEVELS.easy.create_max < R.AI_LEVELS.normal.create_max &&
+              R.AI_LEVELS.normal.create_max < R.AI_LEVELS.hard.create_max, 'depth increases per level');
+    assert.equal(R.AI_LEVELS.easy.max_moves, 1);
+    with_ai(1, () => {
+        R.new_game();
+        const s = R.getState();
+        const opp = s.opponents[0];
+        // table already has a meld, AI has not done its initial meld yet:
+        // even at hard depth it must not touch the existing group
+        s.table = [[T('x', 0, 10), T('y', 1, 10), T('z', 2, 10)]];
+        opp.rack = [J('j'), T('a', 0, 1), T('b', 1, 2)];
+        opp.initial_done = false;
+        const sum = R.ai_play_turn(opp, 'hard');
+        assert.equal(sum.drew, true, 'no legal first move at any depth: the AI draws');
+        assert.equal(s.table.length, 1, 'existing meld untouched');
+        assert.equal(s.table[0].length, 3);
+    });
+});
+
+test('auto-play button searches at the hard depth (find_hint(hint_mode, AI_LEVELS.hard))', () => {
+    // full set of 4s on the table, rack blue 2,3,5,6,7,8: only a 7-tile reorg
+    // (run 2-3-4-5-6-7-8 with the donor 4 blue) plays all 6 rack tiles in one
+    // move; the default caps stop at 4
+    const mk = () => setup({
+        rack: [T('r2', 2, 2), T('r3', 2, 3), T('r5', 2, 5), T('r6', 2, 6), T('r7', 2, 7), T('r8', 2, 8)],
+        table: [[T('a', 1, 4), T('b', 2, 4), T('c', 3, 4), T('d', 0, 4)]]
+    });
+    mk();
+    let h = R.find_hint(R.hint_mode, R.AI_LEVELS.hard); // what on_auto calls
+    assert.ok(h);
+    assert.equal(h.tiles.length, 6, 'hard depth finds the 7-tile reorg in one move');
+    h.plan.forEach(step => R.apply_plan_step(step));
+    assert.equal(R.validate_turn().ok, true);
+    mk();
+    h = R.find_hint(); // the hint button keeps the default depth
+    assert.equal(h.tiles.length, 4);
+});
