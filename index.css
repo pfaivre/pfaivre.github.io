@@ -1,4 +1,11 @@
 
+html {
+    /* iOS Safari inflates text sizes (font boosting) unless this is set —
+       the header h1 was rendering much bigger than its 16px on iPhone */
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+}
+
 :root {
     --ink-color: 0, 0, 0;
     --page-background-color: 248, 249, 250;
