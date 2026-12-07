@@ -20,8 +20,19 @@ var BLUE = 2;
 var PLAYER_NAMES = ['', 'Rouge', 'Bleu'];
 var PLAYER_LETTERS = ['', 'R', 'B']; // always drawn on the discs (color-blind cue)
 
-// difficulty -> search depth for the AI (easy = random, normal = greedy 1-ply)
-var AI_LEVELS = { easy: 0, normal: 1, hard: 3 };
+// difficulty -> search profile for the AI. The search is iterative deepening
+// from depth 1 up to max_depth, aborted when budget_ms is spent (the UI runs
+// it in a Web Worker, so the budget bounds the wait, not the freeze). easy
+// stays beatable: 1-ply evaluation plus a blunder chance.
+var AI_LEVELS = {
+    easy: { max_depth: 1, budget_ms: 50, blunder: 0.3 },
+    normal: { max_depth: 4, budget_ms: 300, blunder: 0 },
+    hard: { max_depth: 8, budget_ms: 1500, blunder: 0 }
+};
+// extra plies followed at the horizon, capturing moves only (quiescence)
+var QUIESCENCE_DEPTH = 4;
+// the search checks its deadline every 512 nodes
+var TIME_CHECK_MASK = 511;
 
 // mode: 'ai' (human Rouge vs computer Bleu) or 'local' (two humans)
 var settings = { mode: 'ai', difficulty: 'normal' };
@@ -273,37 +284,166 @@ function evaluate_on(board, player) {
     return piece_diff_on(board, player) * 10 + mob;
 }
 
-function minimax(board, player, depth, alpha, beta, ai_player) {
-    if (over_on(board)) {
-        var diff = piece_diff_on(board, ai_player);
-        if (diff > 0) {
-            return 100000 + diff;
+// Leaf evaluation from the counts and move lists already computed for the
+// node, so the search does not rescan the board per leaf.
+function leaf_score(counts, moves, opp_moves, player, ai_player) {
+    var diff = counts.red - counts.blue;
+    var mob = moves.length - opp_moves.length;
+    if (ai_player !== player) {
+        diff = -diff;
+        mob = -mob;
+    }
+    return diff * 10 + mob;
+}
+
+function terminal_score(counts, ai_player) {
+    var diff = ai_player === RED ? counts.red - counts.blue : counts.blue - counts.red;
+    if (diff > 0) {
+        return 100000 + diff;
+    }
+    if (diff < 0) {
+        return -100000 + diff;
+    }
+    return 0;
+}
+
+// Captures a move landing on `to` would make, computed without applying it.
+function captures_on(board, to, opp) {
+    var r = row_of(to);
+    var c = col_of(to);
+    var n = 0;
+    for (var dr = -1; dr <= 1; dr++) {
+        for (var dc = -1; dc <= 1; dc++) {
+            if (dr === 0 && dc === 0) {
+                continue;
+            }
+            var nr = r + dr;
+            var nc = c + dc;
+            if (in_board(nr, nc) && board[idx(nr, nc)] === opp) {
+                n++;
+            }
         }
-        if (diff < 0) {
-            return -100000 + diff;
-        }
+    }
+    return n;
+}
+
+// Search context shared by one ai_choose_move call: past the deadline the
+// current iteration is aborted and the root keeps the previous depth's best.
+function new_search_ctx(budget_ms) {
+    return { deadline: Date.now() + budget_ms, aborted: false, nodes: 0 };
+}
+
+function check_time(ctx) {
+    if ((ctx.nodes & TIME_CHECK_MASK) === 0 && Date.now() > ctx.deadline) {
+        ctx.aborted = true;
+    }
+}
+
+// Quiescence: at the horizon, follow capturing moves only, so the evaluation
+// never stands just before a capture swings it. Same alpha-beta shape as
+// minimax (max for the AI player, min for the opponent).
+function quiescence(board, player, alpha, beta, ai_player, ctx, qleft) {
+    ctx.nodes++;
+    check_time(ctx);
+    if (ctx.aborted) {
         return 0;
     }
-    if (depth === 0) {
-        return evaluate_on(board, ai_player);
-    }
     var moves = legal_moves_on(board, player);
-    if (moves.length === 0) {
-        // pass: the other player moves again (over_on ruled out a double pass)
-        return minimax(board, other(player), depth, alpha, beta, ai_player);
+    var opp_moves = legal_moves_on(board, other(player));
+    var c = counts_on(board);
+    if (c.empty === 0 || c.red === 0 || c.blue === 0 ||
+        (moves.length === 0 && opp_moves.length === 0)) {
+        return terminal_score(c, ai_player);
     }
-    // try capturing moves first for better alpha-beta pruning
-    var scored = moves.map(function(m) {
-        var copy = board.slice();
-        return { move: m, captured: apply_on(copy, m) };
-    });
-    scored.sort(function(a, b) { return b.captured - a.captured; });
+    var opp = other(player);
+    var caps = [];
+    for (var i = 0; i < moves.length; i++) {
+        var cap = captures_on(board, moves[i].to, opp);
+        if (cap > 0) {
+            caps.push({ move: moves[i], cap: cap });
+        }
+    }
+    if (qleft <= 0 || caps.length === 0) {
+        return leaf_score(c, moves, opp_moves, player, ai_player);
+    }
+    caps.sort(function(a, b) { return b.cap - a.cap; });
     if (player === ai_player) {
         var best = -Infinity;
-        for (var i = 0; i < scored.length; i++) {
+        for (i = 0; i < caps.length; i++) {
+            var copy = board.slice();
+            apply_on(copy, caps[i].move);
+            best = Math.max(best, quiescence(copy, opp, alpha, beta, ai_player, ctx, qleft - 1));
+            if (ctx.aborted) {
+                return 0;
+            }
+            alpha = Math.max(alpha, best);
+            if (beta <= alpha) {
+                break;
+            }
+        }
+        return best;
+    }
+    var worst = Infinity;
+    for (var k = 0; k < caps.length; k++) {
+        var copy2 = board.slice();
+        apply_on(copy2, caps[k].move);
+        worst = Math.min(worst, quiescence(copy2, opp, alpha, beta, ai_player, ctx, qleft - 1));
+        if (ctx.aborted) {
+            return 0;
+        }
+        beta = Math.min(beta, worst);
+        if (beta <= alpha) {
+            break;
+        }
+    }
+    return worst;
+}
+
+// Alpha-beta minimax. One movegen per player plus one count per node; the
+// game-over test, the pass and the leaf all reuse those. Captures are ordered
+// first (computed without applying) for better pruning. ctx/qleft are
+// optional so older callers keep working.
+function minimax(board, player, depth, alpha, beta, ai_player, ctx, qleft) {
+    if (!ctx) {
+        ctx = new_search_ctx(Infinity);
+    }
+    if (qleft === undefined) {
+        qleft = QUIESCENCE_DEPTH;
+    }
+    ctx.nodes++;
+    check_time(ctx);
+    if (ctx.aborted) {
+        return 0;
+    }
+    var moves = legal_moves_on(board, player);
+    var opp_moves = legal_moves_on(board, other(player));
+    var c = counts_on(board);
+    if (c.empty === 0 || c.red === 0 || c.blue === 0 ||
+        (moves.length === 0 && opp_moves.length === 0)) {
+        return terminal_score(c, ai_player);
+    }
+    if (moves.length === 0) {
+        // pass: the other player moves again (a double pass is terminal above)
+        return minimax(board, other(player), depth, alpha, beta, ai_player, ctx, qleft);
+    }
+    if (depth === 0) {
+        return quiescence(board, player, alpha, beta, ai_player, ctx, qleft);
+    }
+    var opp = other(player);
+    var scored = [];
+    for (var i = 0; i < moves.length; i++) {
+        scored.push({ move: moves[i], cap: captures_on(board, moves[i].to, opp) });
+    }
+    scored.sort(function(a, b) { return b.cap - a.cap; });
+    if (player === ai_player) {
+        var best = -Infinity;
+        for (i = 0; i < scored.length; i++) {
             var copy = board.slice();
             apply_on(copy, scored[i].move);
-            best = Math.max(best, minimax(copy, other(player), depth - 1, alpha, beta, ai_player));
+            best = Math.max(best, minimax(copy, opp, depth - 1, alpha, beta, ai_player, ctx, qleft));
+            if (ctx.aborted) {
+                return 0;
+            }
             alpha = Math.max(alpha, best);
             if (beta <= alpha) {
                 break;
@@ -315,7 +455,10 @@ function minimax(board, player, depth, alpha, beta, ai_player) {
     for (var k = 0; k < scored.length; k++) {
         var copy2 = board.slice();
         apply_on(copy2, scored[k].move);
-        worst = Math.min(worst, minimax(copy2, other(player), depth - 1, alpha, beta, ai_player));
+        worst = Math.min(worst, minimax(copy2, opp, depth - 1, alpha, beta, ai_player, ctx, qleft));
+        if (ctx.aborted) {
+            return 0;
+        }
         beta = Math.min(beta, worst);
         if (beta <= alpha) {
             break;
@@ -324,34 +467,28 @@ function minimax(board, player, depth, alpha, beta, ai_player) {
     return worst;
 }
 
-// Picks a move for the current player. easy = random, normal = greedy
-// 1-ply on piece difference, hard = alpha-beta minimax of depth AI_LEVELS.
-function ai_choose_move(difficulty) {
-    if (!state || state.over) {
-        return null;
-    }
-    var moves = legal_moves_on(state.board, state.turn);
+// One root iteration: the best moves for `turn` on `board` at exactly `depth`
+// plies, as { moves, score }. Depth 1 (evaluate_on per move) always completes;
+// deeper depths honor ctx and return null when aborted mid-iteration. Pure:
+// no timers, so the UI can slice iterative deepening into macrotasks.
+function ai_root_moves(board, turn, depth, ctx) {
+    var moves = legal_moves_on(board, turn);
     if (moves.length === 0) {
         return null;
     }
-    var level = AI_LEVELS[difficulty];
-    if (!level) {
-        level = 0;
-    }
-    if (level === 0) {
-        return moves[Math.floor(Math.random() * moves.length)];
-    }
-    var ai_player = state.turn;
     var best_score = -Infinity;
     var best_moves = [];
     for (var i = 0; i < moves.length; i++) {
-        var copy = state.board.slice();
+        var copy = board.slice();
         apply_on(copy, moves[i]);
         var score;
-        if (level === 1) {
-            score = piece_diff_on(copy, ai_player) * 10;
+        if (depth <= 1) {
+            score = evaluate_on(copy, turn);
         } else {
-            score = minimax(copy, other(ai_player), level - 1, -Infinity, Infinity, ai_player);
+            score = minimax(copy, other(turn), depth - 1, -Infinity, Infinity, turn, ctx);
+            if (ctx.aborted) {
+                return null;
+            }
         }
         if (score > best_score) {
             best_score = score;
@@ -360,5 +497,40 @@ function ai_choose_move(difficulty) {
             best_moves.push(moves[i]);
         }
     }
-    return best_moves[Math.floor(Math.random() * best_moves.length)];
+    return { moves: best_moves, score: best_score };
+}
+
+// Picks a move for the current player. Depth 1 always completes and seeds the
+// best set — for easy it is the whole search, on top of the blunder chance.
+// Deeper levels iterate depths 2..max_depth under one shared deadline; each
+// completed depth replaces the best set, an aborted one is discarded.
+// budget_ms overrides the level's budget (used by tests).
+function ai_choose_move(difficulty, budget_ms) {
+    if (!state || state.over) {
+        return null;
+    }
+    var moves = legal_moves_on(state.board, state.turn);
+    if (moves.length === 0) {
+        return null;
+    }
+    var level = AI_LEVELS[difficulty] || AI_LEVELS.normal;
+    if (Math.random() < (level.blunder || 0)) {
+        return moves[Math.floor(Math.random() * moves.length)];
+    }
+    var ctx = new_search_ctx(budget_ms || level.budget_ms);
+    var best = ai_root_moves(state.board, state.turn, 1, ctx);
+    for (var depth = 2; depth <= level.max_depth && best; depth++) {
+        var res = ai_root_moves(state.board, state.turn, depth, ctx);
+        if (!res) {
+            break; // aborted: keep the previous depth's best
+        }
+        best = res;
+        if (Math.abs(best.score) >= 100000) {
+            break; // forced win/loss found, no need to search deeper
+        }
+    }
+    if (!best) {
+        best = ai_root_moves(state.board, state.turn, 1, new_search_ctx(Infinity));
+    }
+    return best.moves[Math.floor(Math.random() * best.moves.length)];
 }

@@ -237,6 +237,82 @@ test('ai normal prefers the move that gains the most pieces', () => {
     assert.equal(captured, 2, 'normal AI picks a double capture over a quiet move');
 });
 
+test('ai easy blunders sometimes but mostly plays a 1-ply best move', () => {
+    const s = setup();
+    const moves = A.legal_moves_on(s.board, RED);
+    const best = [];
+    let bestScore = -Infinity;
+    for (const m of moves) {
+        const copy = s.board.slice();
+        A.apply_on(copy, m);
+        const sc = A.evaluate_on(copy, RED);
+        if (sc > bestScore) { bestScore = sc; best.length = 0; best.push(m); }
+        else if (sc === bestScore) { best.push(m); }
+    }
+    let blunders = 0;
+    for (let i = 0; i < 300; i++) {
+        const m = A.ai_choose_move('easy');
+        assert.ok(moves.some(b => b.from === m.from && b.to === m.to), 'easy move is legal');
+        if (!best.some(b => b.from === m.from && b.to === m.to)) blunders++;
+    }
+    // with a 30% blunder chance, 300 calls missing the best set is ~impossible
+    // if easy is random, and never blundering is impossible if it is 1-ply
+    assert.ok(blunders > 0, 'easy sometimes deviates from the best move');
+    assert.ok(blunders < 300, 'easy still plays a best move most of the time');
+});
+
+test('ai returns a legal move at every difficulty from a mid-game position', () => {
+    const s = setup();
+    for (let i = 0; i < 10 && !s.over; i++) {
+        const moves = A.legal_moves_on(s.board, s.turn);
+        if (!moves.length) break;
+        const m = moves[Math.floor(Math.random() * moves.length)];
+        A.apply_move(m.from, m.to);
+    }
+    if (s.over) return; // random game ended early, nothing to check
+    for (const diff of ['easy', 'normal', 'hard']) {
+        const move = A.ai_choose_move(diff);
+        const legal = A.legal_moves_on(s.board, s.turn)
+            .some(m => m.from === move.from && m.to === move.to);
+        assert.ok(legal, diff + ' move must be legal mid-game');
+    }
+});
+
+test('ai hard with a tiny budget still returns a legal move quickly', () => {
+    const s = setup();
+    const t0 = Date.now();
+    const move = A.ai_choose_move('hard', 1); // 1 ms: deeper iterations abort
+    const elapsed = Date.now() - t0;
+    const legal = A.legal_moves_on(s.board, RED)
+        .some(m => m.from === move.from && m.to === move.to);
+    assert.ok(legal, 'fallback depth-1 move is legal');
+    assert.ok(elapsed < 5000, 'budget bounds the search, took ' + elapsed + 'ms');
+});
+
+test('quiescence: a last-piece capture is found even at depth 0', () => {
+    const board = empty_board();
+    board[idx(2, 2)] = RED;
+    board[idx(3, 3)] = BLUE;
+    const s = setup(board);
+    s.turn = RED;
+    // depth 0 would evaluate statically; quiescence follows the capture and
+    // finds the wipe-out (terminal score > 90000)
+    const score = A.minimax(s.board, RED, 0, -Infinity, Infinity, RED);
+    assert.ok(score > 90000, 'capture of the last Bleu piece is seen, score=' + score);
+});
+
+test('ai_root_moves: depth 1 returns legal moves, an expired ctx aborts depth 2', () => {
+    const s = setup();
+    const r1 = A.ai_root_moves(s.board, RED, 1, A.new_search_ctx(Infinity));
+    assert.ok(r1 && r1.moves.length > 0, 'depth 1 returns moves');
+    const legal = A.legal_moves_on(s.board, RED);
+    assert.ok(r1.moves.every(m => legal.some(b => b.from === m.from && b.to === m.to)),
+        'depth-1 moves are legal');
+    // deadline in the past: the search aborts at the first time check
+    const r2 = A.ai_root_moves(s.board, RED, 2, A.new_search_ctx(-1));
+    assert.equal(r2, null, 'expired deadline aborts the iteration');
+});
+
 test('a full random game terminates with a consistent result', () => {
     const s = setup();
     let guard = 0;
