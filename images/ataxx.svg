@@ -9,7 +9,7 @@
     <stop offset="0" stop-color="#3d4454"/><stop offset="1" stop-color="#2c313c"/>
   </linearGradient>
   <radialGradient id="hole" cx="0.5" cy="0.4" r="0.75">
-    <stop offset="0" stop-color="#4a5162"/><stop offset="1" stop-color="#343a47"/>
+    <stop offset="0" stop-color="#545c6e"/><stop offset="1" stop-color="#3c4250"/>
   </radialGradient>
   <radialGradient id="pegRed" cx="0.35" cy="0.3" r="0.9">
     <stop offset="0" stop-color="#e0655a"/><stop offset="0.55" stop-color="#c0392b"/><stop offset="1" stop-color="#8e2a20"/>
@@ -24,49 +24,12 @@
 <circle cx="472" cy="468" r="160" fill="url(#blobRed)"/>
 <rect x="81" y="85" width="350" height="350" rx="26" fill="#1c2029" opacity="0.25" filter="url(#soft6)"/>
 <rect x="81" y="81" width="350" height="350" rx="26" fill="url(#boardBg)"/>
-<rect x="89" y="89" width="76" height="76" rx="14" fill="url(#hole)"/>
-<rect x="175" y="89" width="76" height="76" rx="14" fill="url(#hole)"/>
-<rect x="261" y="89" width="76" height="76" rx="14" fill="url(#hole)"/>
-<rect x="347" y="89" width="76" height="76" rx="14" fill="url(#hole)"/>
-<rect x="89" y="175" width="76" height="76" rx="14" fill="url(#hole)"/>
-<rect x="175" y="175" width="76" height="76" rx="14" fill="url(#hole)"/>
-<rect x="261" y="175" width="76" height="76" rx="14" fill="url(#hole)"/>
-<rect x="347" y="175" width="76" height="76" rx="14" fill="url(#hole)"/>
-<rect x="89" y="261" width="76" height="76" rx="14" fill="url(#hole)"/>
-<rect x="175" y="261" width="76" height="76" rx="14" fill="url(#hole)"/>
-<rect x="261" y="261" width="76" height="76" rx="14" fill="url(#hole)"/>
-<rect x="347" y="261" width="76" height="76" rx="14" fill="url(#hole)"/>
-<rect x="89" y="347" width="76" height="76" rx="14" fill="url(#hole)"/>
-<rect x="175" y="347" width="76" height="76" rx="14" fill="url(#hole)"/>
-<rect x="261" y="347" width="76" height="76" rx="14" fill="url(#hole)"/>
-<rect x="347" y="347" width="76" height="76" rx="14" fill="url(#hole)"/>
-<circle cx="213.0" cy="213.0" r="11" fill="#e8ebf2" opacity="0.9"/>
-<circle cx="299.0" cy="385.0" r="11" fill="#e8ebf2" opacity="0.9"/>
-<circle cx="213.0" cy="127.0" r="24" fill="none" stroke="#e8ebf2" stroke-width="5" opacity="0.9"/>
-<circle cx="385.0" cy="299.0" r="24" fill="none" stroke="#e8ebf2" stroke-width="5" opacity="0.9"/>
-<circle cx="127.0" cy="385.0" r="28" fill="url(#pegRed)"/>
-<ellipse cx="118.0" cy="374.0" rx="10" ry="6.5" fill="#ffffff" opacity="0.4" transform="rotate(-25 118.0 374.0)"/>
-<text x="127.0" y="386.0" text-anchor="middle" dominant-baseline="central" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="28" fill="#ffffff">R</text>
-<circle cx="127.0" cy="299.0" r="28" fill="url(#pegRed)"/>
-<ellipse cx="118.0" cy="288.0" rx="10" ry="6.5" fill="#ffffff" opacity="0.4" transform="rotate(-25 118.0 288.0)"/>
-<text x="127.0" y="300.0" text-anchor="middle" dominant-baseline="central" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="28" fill="#ffffff">R</text>
-<circle cx="213.0" cy="385.0" r="28" fill="url(#pegRed)"/>
-<ellipse cx="204.0" cy="374.0" rx="10" ry="6.5" fill="#ffffff" opacity="0.4" transform="rotate(-25 204.0 374.0)"/>
-<text x="213.0" y="386.0" text-anchor="middle" dominant-baseline="central" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="28" fill="#ffffff">R</text>
-<circle cx="213.0" cy="299.0" r="28" fill="url(#pegRed)"/>
-<ellipse cx="204.0" cy="288.0" rx="10" ry="6.5" fill="#ffffff" opacity="0.4" transform="rotate(-25 204.0 288.0)"/>
-<text x="213.0" y="300.0" text-anchor="middle" dominant-baseline="central" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="28" fill="#ffffff">R</text>
-<circle cx="385.0" cy="127.0" r="28" fill="url(#pegBlue)"/>
-<ellipse cx="376.0" cy="116.0" rx="10" ry="6.5" fill="#ffffff" opacity="0.4" transform="rotate(-25 376.0 116.0)"/>
-<text x="385.0" y="128.0" text-anchor="middle" dominant-baseline="central" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="28" fill="#ffffff">B</text>
-<circle cx="385.0" cy="213.0" r="28" fill="url(#pegBlue)"/>
-<ellipse cx="376.0" cy="202.0" rx="10" ry="6.5" fill="#ffffff" opacity="0.4" transform="rotate(-25 376.0 202.0)"/>
-<text x="385.0" y="214.0" text-anchor="middle" dominant-baseline="central" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="28" fill="#ffffff">B</text>
-<circle cx="299.0" cy="127.0" r="28" fill="url(#pegBlue)"/>
-<ellipse cx="290.0" cy="116.0" rx="10" ry="6.5" fill="#ffffff" opacity="0.4" transform="rotate(-25 290.0 116.0)"/>
-<text x="299.0" y="128.0" text-anchor="middle" dominant-baseline="central" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="28" fill="#ffffff">B</text>
-<circle cx="299.0" cy="213.0" r="28" fill="url(#pegBlue)"/>
-<ellipse cx="290.0" cy="202.0" rx="10" ry="6.5" fill="#ffffff" opacity="0.4" transform="rotate(-25 290.0 202.0)"/>
-<text x="299.0" y="214.0" text-anchor="middle" dominant-baseline="central" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="28" fill="#ffffff">B</text>
-<rect x="170" y="256" width="86" height="86" rx="17" fill="none" stroke="#3fa64a" stroke-width="6"/>
+<rect x="101" y="101" width="148" height="148" rx="20" fill="url(#hole)"/>
+<rect x="263" y="101" width="148" height="148" rx="20" fill="url(#hole)"/>
+<rect x="101" y="263" width="148" height="148" rx="20" fill="url(#hole)"/>
+<rect x="263" y="263" width="148" height="148" rx="20" fill="url(#hole)"/>
+<circle cx="337.0" cy="175.0" r="62" fill="url(#pegBlue)"/>
+<ellipse cx="325.0" cy="161.0" rx="22" ry="14" fill="#ffffff" opacity="0.4" transform="rotate(-25 325.0 161.0)"/>
+<circle cx="175.0" cy="337.0" r="62" fill="url(#pegRed)"/>
+<ellipse cx="163.0" cy="323.0" rx="22" ry="14" fill="#ffffff" opacity="0.4" transform="rotate(-25 163.0 323.0)"/>
 </svg>

@@ -9,7 +9,7 @@
  * are dropped on activate.
  */
 
-var CACHE = 'ataxx-v4';
+var CACHE = 'ataxx-v5';
 
 var APP_SHELL = [
     './',
@@ -17,6 +17,7 @@ var APP_SHELL = [
     './ataxx.css',
     './ataxx-engine.js',
     './ataxx-ui.js',
+    './ataxx-worker.js',
     './manifest.webmanifest',
     '../index.css',
     '../components.css',
@@ -30,7 +31,15 @@ var APP_SHELL = [
 self.addEventListener('install', function(e) {
     e.waitUntil(
         caches.open(CACHE)
-            .then(function(cache) { return cache.addAll(APP_SHELL); })
+            .then(function(cache) {
+                // cache each shell file individually: one missing or failed
+                // asset must not abort the whole installation
+                return Promise.all(APP_SHELL.map(function(url) {
+                    return cache.add(url).catch(function(err) {
+                        console.warn('sw: could not cache', url, err);
+                    });
+                }));
+            })
             .then(function() { return self.skipWaiting(); })
     );
 });

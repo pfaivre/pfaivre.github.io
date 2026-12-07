@@ -237,6 +237,30 @@ header .header-back {
     font-weight: 600;
 }
 
+/* while the AI is thinking in its worker, animate trailing dots after the
+   status text ("L'IA réfléchit…") */
+#status.thinking::after {
+    content: '';
+    display: inline-block;
+    width: 1.2em;
+    text-align: left;
+    animation: thinking-dots 1.2s steps(1) infinite;
+}
+
+@keyframes thinking-dots {
+    0% { content: ''; }
+    25% { content: '.'; }
+    50% { content: '..'; }
+    75% { content: '...'; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #status.thinking::after {
+        animation: none;
+        content: '…';
+    }
+}
+
 #controls {
     display: flex;
     justify-content: center;

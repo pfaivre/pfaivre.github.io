@@ -92,9 +92,9 @@
         <div class="modal-label">Difficulté de l'IA</div>
         <label class="modal-option">
           <select id="opt-difficulty">
-            <option value="easy">Facile — coups aléatoires</option>
-            <option value="normal" selected>Normal — meilleur coup immédiat</option>
-            <option value="hard">Difficile — réflexion sur 3 coups</option>
+            <option value="easy">Facile — réflexion d'un coup, parfois au hasard</option>
+            <option value="normal" selected>Normal — réflexion sur plusieurs coups</option>
+            <option value="hard">Difficile — réflexion approfondie</option>
           </select>
         </label>
       </div>
@@ -109,9 +109,12 @@
   <script src="ataxx-engine.js"></script>
   <script src="ataxx-ui.js"></script>
   <script>
-    if ('serviceWorker' in navigator) {
+    // Service workers require an http(s) origin; on file:// the origin is
+    // 'null' and register() rejects with an unhandled promise error, so skip
+    // it there — and catch any other registration failure (e.g. SW disabled).
+    if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
       window.addEventListener('load', function() {
-        navigator.serviceWorker.register('sw.js');
+        navigator.serviceWorker.register('sw.js').catch(function() {});
       });
     }
   </script>

@@ -140,6 +140,7 @@ function render() {
     document.getElementById('chip-blue').classList.toggle('current', !state.over && state.turn === BLUE);
     document.getElementById('chip-blue-name').textContent =
         settings.mode === 'ai' ? 'Bleu (IA)' : 'Bleu';
+    document.getElementById('status').classList.toggle('thinking', ai_thinking);
     document.getElementById('btn-undo').disabled = state.history.length === 0 || ai_thinking;
 }
 
@@ -413,30 +414,150 @@ function animate_move(move) {
     }
 }
 
-/* ---------- AI turn ---------- */
+/* ---------- AI turn ----------
+   The search runs in a Web Worker (ataxx-worker.js) so even the hardest
+   level never blocks the page; while it thinks, the status line says so.
+   Without Worker support (e.g. file:// in some browsers) it falls back to
+   the synchronous call. Stale replies are dropped via game_id, and the
+   move still goes through apply_move, so legality is never bypassed. */
+
+var ai_worker = null; // Worker instance, or false when unavailable
+var ai_pending = null; // { gid } while a worker reply is in flight
+
+// Workers are blocked on file:// in some browsers: never create one there.
+// If one fails anyway (async error event, not a throw), fall back to the
+// synchronous search so the game never hangs.
+function get_ai_worker() {
+    if (ai_worker === null && typeof Worker !== 'undefined' &&
+        (typeof location === 'undefined' || location.protocol !== 'file:')) {
+        try {
+            ai_worker = new Worker('ataxx-worker.js');
+            ai_worker.addEventListener('error', function() {
+                ai_worker = false;
+                if (ai_pending) {
+                    var gid = ai_pending.gid;
+                    ai_pending = null;
+                    fallback_sync_ai(gid);
+                }
+            });
+        } catch (err) {
+            ai_worker = false;
+        }
+    }
+    return ai_worker || null;
+}
+
+// Fallback for when no worker is available (e.g. file://, where browsers
+// block workers): the search runs on the main thread, but sliced — one
+// depth per macrotask with a short per-slice deadline, so the page keeps
+// painting and reacting while the AI thinks. The overall level budget
+// still bounds the total thinking time.
+var AI_SLICE_MS = 120; // min slice: keeps the UI breathing between depths
+var AI_SLICE_MAX_MS = 350; // max slice: lets a deeper depth finish in one go
+
+function fallback_sync_ai(gid) {
+    if (!ai_thinking || !state || state.game_id !== gid) {
+        return;
+    }
+    var level = AI_LEVELS[settings.difficulty] || AI_LEVELS.normal;
+    var deadline = Date.now() + level.budget_ms;
+    var best = null;
+    var depth = 1;
+    var last_ms = 0;
+    function step() {
+        if (!ai_thinking || !state || state.game_id !== gid) {
+            return; // a new game started meanwhile
+        }
+        var remaining = deadline - Date.now();
+        if (remaining <= 0 && best) {
+            var m0 = best.moves[Math.floor(Math.random() * best.moves.length)];
+            finish_ai_move(m0.from, m0.to, gid);
+            return;
+        }
+        // adaptive slice: the next depth costs roughly 8x the previous one
+        // (branching), so grow the slice accordingly, within [MIN, MAX]
+        var slice = Math.min(Math.max(AI_SLICE_MS, last_ms * 8), AI_SLICE_MAX_MS, Math.max(remaining, AI_SLICE_MS));
+        var t0 = Date.now();
+        var res = ai_root_moves(state.board, state.turn, depth, new_search_ctx(slice));
+        last_ms = Date.now() - t0;
+        if (res) {
+            best = res; // depth 1 always completes, so best is set from step 1
+        }
+        if (!res || depth >= level.max_depth || Date.now() >= deadline ||
+            Math.abs(best.score) >= 100000) {
+            var move = best.moves[Math.floor(Math.random() * best.moves.length)];
+            finish_ai_move(move.from, move.to, gid);
+            return;
+        }
+        depth++;
+        setTimeout(step, 0); // yield to the UI between depths
+    }
+    step();
+}
+
+function finish_ai_move(from, to, gid) {
+    if (!state || state.game_id !== gid) {
+        return; // a new game started meanwhile
+    }
+    ai_thinking = false;
+    var move = null;
+    if (from >= 0 && to >= 0 && apply_move(from, to)) {
+        move = state.last_move;
+        var msg = 'L\u2019IA joue ' + move_description(move) + '.';
+        if (state.last_captured > 0) {
+            msg += ' ' + state.last_captured + (state.last_captured > 1 ? ' pions capturés.' : ' pion capturé.');
+        }
+        announce(msg);
+    }
+    after_move(move);
+}
 
 function maybe_ai_turn() {
-    if (settings.mode !== 'ai' || !state || state.over || state.turn !== BLUE) {
+    if (settings.mode !== 'ai' || !state || state.over || state.turn !== BLUE || ai_thinking) {
         return;
     }
     ai_thinking = true;
+    set_status('L\u2019IA réfléchit\u2026');
     render();
     var gid = state.game_id;
+    var worker = get_ai_worker();
     setTimeout(function() {
         if (!state || state.game_id !== gid) {
             return; // a new game started meanwhile
         }
-        var move = ai_choose_move(settings.difficulty);
-        ai_thinking = false;
-        if (move) {
-            apply_move(move.from, move.to);
-            var msg = 'L\u2019IA joue ' + move_description(state.last_move) + '.';
-            if (state.last_captured > 0) {
-                msg += ' ' + state.last_captured + (state.last_captured > 1 ? ' pions capturés.' : ' pion capturé.');
-            }
-            announce(msg);
+        if (worker) {
+            ai_pending = { gid: gid };
+            var onmsg = function(ev) {
+                var d = ev.data || {};
+                if (d.game_id !== gid) {
+                    return;
+                }
+                worker.removeEventListener('message', onmsg);
+                ai_pending = null;
+                finish_ai_move(d.from, d.to, gid);
+            };
+            worker.addEventListener('message', onmsg);
+            worker.postMessage({
+                game_id: gid,
+                board: state.board,
+                turn: state.turn,
+                difficulty: settings.difficulty
+            });
+            // safety net: a worker that silently never answers must not
+            // freeze the game — after the budget plus slack, search sync
+            var budget = (AI_LEVELS[settings.difficulty] || AI_LEVELS.normal).budget_ms;
+            setTimeout(function() {
+                if (ai_pending && ai_pending.gid === gid && ai_thinking &&
+                    state && state.game_id === gid) {
+                    worker.removeEventListener('message', onmsg);
+                    ai_pending = null;
+                    fallback_sync_ai(gid);
+                }
+            }, budget + 3000);
+        } else {
+            // no worker (file://, old browser): sliced main-thread search
+            fallback_sync_ai(gid);
         }
-        after_move(move ? state.last_move : null);
     }, 400);
 }
 
