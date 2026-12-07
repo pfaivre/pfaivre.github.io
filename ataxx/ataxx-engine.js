@@ -27,7 +27,7 @@ var PLAYER_LETTERS = ['', 'R', 'B']; // always drawn on the discs (color-blind c
 var AI_LEVELS = {
     easy: { max_depth: 1, budget_ms: 50, blunder: 0.3 },
     normal: { max_depth: 4, budget_ms: 300, blunder: 0 },
-    hard: { max_depth: 8, budget_ms: 1500, blunder: 0 }
+    hard: { max_depth: 8, budget_ms: 3000, blunder: 0 }
 };
 // extra plies followed at the horizon, capturing moves only (quiescence)
 var QUIESCENCE_DEPTH = 4;
@@ -278,22 +278,59 @@ function piece_diff_on(board, player) {
     return player === RED ? c.red - c.blue : c.blue - c.red;
 }
 
+// Pieces of `player` that an enemy piece can capture next move (enemy within
+// Chebyshev distance 2, i.e. able to land adjacent). The AI was leaving such
+// pieces hanging; the evaluation now prices them in.
+function exposure_on(board, player) {
+    var opp = other(player);
+    var exposed = 0;
+    for (var i = 0; i < CELL_COUNT; i++) {
+        if (board[i] !== player) {
+            continue;
+        }
+        var r = row_of(i);
+        var c = col_of(i);
+        var threatened = false;
+        for (var dr = -2; dr <= 2 && !threatened; dr++) {
+            for (var dc = -2; dc <= 2 && !threatened; dc++) {
+                if (dr === 0 && dc === 0) {
+                    continue;
+                }
+                var nr = r + dr;
+                var nc = c + dc;
+                if (in_board(nr, nc) && board[idx(nr, nc)] === opp) {
+                    threatened = true;
+                }
+            }
+        }
+        if (threatened) {
+            exposed++;
+        }
+    }
+    return exposed;
+}
+
+var EXPOSURE_WEIGHT = 4;
+
 function evaluate_on(board, player) {
     var mob = legal_moves_on(board, player).length -
         legal_moves_on(board, other(player)).length;
-    return piece_diff_on(board, player) * 10 + mob;
+    return piece_diff_on(board, player) * 10 + mob +
+        (exposure_on(board, other(player)) - exposure_on(board, player)) * EXPOSURE_WEIGHT;
 }
 
 // Leaf evaluation from the counts and move lists already computed for the
-// node, so the search does not rescan the board per leaf.
-function leaf_score(counts, moves, opp_moves, player, ai_player) {
+// node; exposure is one extra scan of the board.
+function leaf_score(board, counts, moves, opp_moves, player, ai_player) {
     var diff = counts.red - counts.blue;
     var mob = moves.length - opp_moves.length;
+    var expo = exposure_on(board, other(player)) - exposure_on(board, player);
     if (ai_player !== player) {
         diff = -diff;
         mob = -mob;
+        expo = -expo;
     }
-    return diff * 10 + mob;
+    return diff * 10 + mob + expo * EXPOSURE_WEIGHT;
 }
 
 function terminal_score(counts, ai_player) {
@@ -364,7 +401,7 @@ function quiescence(board, player, alpha, beta, ai_player, ctx, qleft) {
         }
     }
     if (qleft <= 0 || caps.length === 0) {
-        return leaf_score(c, moves, opp_moves, player, ai_player);
+        return leaf_score(board, c, moves, opp_moves, player, ai_player);
     }
     caps.sort(function(a, b) { return b.cap - a.cap; });
     if (player === ai_player) {
