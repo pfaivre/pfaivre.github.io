@@ -301,6 +301,18 @@ test('quiescence: a last-piece capture is found even at depth 0', () => {
     assert.ok(score > 90000, 'capture of the last Bleu piece is seen, score=' + score);
 });
 
+test('exposure_on: a piece is exposed when an enemy is within Chebyshev distance 2', () => {
+    const board = empty_board();
+    board[idx(3, 3)] = RED;
+    board[idx(3, 5)] = BLUE; // distance 2: can jump adjacent and capture
+    board[idx(0, 0)] = BLUE; // far away: no threat
+    assert.equal(A.exposure_on(board, RED), 1, 'the Rouge piece is threatened by the near Bleu');
+    assert.equal(A.exposure_on(board, BLUE), 1, 'only the near Bleu is threatened');
+    board[idx(3, 5)] = EMPTY;
+    board[idx(3, 6)] = BLUE; // distance 3: cannot reach in one move
+    assert.equal(A.exposure_on(board, RED), 0, 'distance 3 is safe');
+});
+
 test('ai_root_moves: depth 1 returns legal moves, an expired ctx aborts depth 2', () => {
     const s = setup();
     const r1 = A.ai_root_moves(s.board, RED, 1, A.new_search_ctx(Infinity));
