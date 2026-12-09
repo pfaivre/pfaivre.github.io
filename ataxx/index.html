@@ -44,6 +44,7 @@
       <div class="info-label">
         Cliquez sur un de vos pions, puis sur une case destination (point = clone à distance 1,
         anneau = saut à distance 2). Les pions adverses adjacents à la destination sont capturés.
+        Les cases hachurées sont bloquées : aucun pion ne peut s'y poser.
       </div>
 
       <div id="scoreboard" role="group" aria-label="Score">
@@ -89,14 +90,129 @@
       </div>
 
       <div class="modal-section hidden" id="ai-options">
-        <div class="modal-label">Difficulté de l'IA</div>
-        <label class="modal-option">
-          <select id="opt-difficulty">
-            <option value="easy">Facile — réflexion d'un coup, parfois au hasard</option>
-            <option value="normal" selected>Normal — réflexion sur plusieurs coups</option>
-            <option value="hard">Difficile — réflexion approfondie</option>
-          </select>
-        </label>
+        <div class="modal-label" id="difficulty-label">Difficulté de l'IA</div>
+        <div class="anim-options" role="radiogroup" aria-labelledby="difficulty-label">
+          <label class="anim-option">
+            <input type="radio" name="game-difficulty" value="easy" class="sr-only">
+            <span class="anim-card">
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <rect x="4" y="14" width="4" height="6" rx="1" fill="currentColor"/>
+                <rect x="10" y="8" width="4" height="12" rx="1" fill="currentColor" opacity="0.18"/>
+                <rect x="16" y="2" width="4" height="18" rx="1" fill="currentColor" opacity="0.18"/>
+              </svg>
+              <span class="anim-name">Facile</span>
+            </span>
+          </label>
+          <label class="anim-option">
+            <input type="radio" name="game-difficulty" value="normal" class="sr-only" checked>
+            <span class="anim-card">
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <rect x="4" y="14" width="4" height="6" rx="1" fill="currentColor"/>
+                <rect x="10" y="8" width="4" height="12" rx="1" fill="currentColor"/>
+                <rect x="16" y="2" width="4" height="18" rx="1" fill="currentColor" opacity="0.18"/>
+              </svg>
+              <span class="anim-name">Normal</span>
+            </span>
+          </label>
+          <label class="anim-option">
+            <input type="radio" name="game-difficulty" value="hard" class="sr-only">
+            <span class="anim-card">
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <rect x="4" y="14" width="4" height="6" rx="1" fill="currentColor"/>
+                <rect x="10" y="8" width="4" height="12" rx="1" fill="currentColor"/>
+                <rect x="16" y="2" width="4" height="18" rx="1" fill="currentColor"/>
+              </svg>
+              <span class="anim-name">Difficile</span>
+            </span>
+          </label>
+        </div>
+      </div>
+
+      <div class="modal-section">
+        <div class="modal-label" id="animations-label">Animations</div>
+        <div class="anim-options" role="radiogroup" aria-labelledby="animations-label">
+          <label class="anim-option">
+            <input type="radio" name="game-animations" value="full" class="sr-only" checked>
+            <span class="anim-card">
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <circle cx="7" cy="13" r="4" fill="#c0392b"/>
+                <path d="M11.5 13q1.5-4 3 0t3 0t3 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                <path d="M18.4 11.2 20.6 13l-2.2 1.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M17 3l.75 1.9 1.9.75-1.9.75L17 8.3l-.75-1.9-1.9-.75 1.9-.75z" fill="currentColor"/>
+              </svg>
+              <span class="anim-name">Complètes</span>
+            </span>
+          </label>
+          <label class="anim-option">
+            <input type="radio" name="game-animations" value="moves" class="sr-only">
+            <span class="anim-card">
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <circle cx="6.5" cy="12" r="4" fill="#c0392b"/>
+                <path d="M11 12h9M17 8.8 20.2 12 17 15.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              <span class="anim-name">Simples</span>
+            </span>
+          </label>
+          <label class="anim-option">
+            <input type="radio" name="game-animations" value="off" class="sr-only">
+            <span class="anim-card">
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <circle cx="12" cy="12" r="5" fill="currentColor" opacity="0.35"/>
+                <path d="M5.8 5.8l12.4 12.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+              </svg>
+              <span class="anim-name">Aucune</span>
+            </span>
+          </label>
+        </div>
+      </div>
+
+      <div class="modal-section">
+        <div class="modal-label" id="pattern-label">Obstacles</div>
+        <div class="anim-options" role="radiogroup" aria-labelledby="pattern-label">
+          <label class="anim-option">
+            <input type="radio" name="game-pattern" value="none" class="sr-only" checked>
+            <span class="anim-card">
+              <svg viewBox="0 0 28 28" aria-hidden="true" focusable="false">
+                <rect x="0.3" y="0.3" width="27.4" height="27.4" rx="3" fill="currentColor" opacity="0.1"/>
+                <path d="M0 0V28M4 0V28M8 0V28M12 0V28M16 0V28M20 0V28M24 0V28M28 0V28M0 0H28M0 4H28M0 8H28M0 12H28M0 16H28M0 20H28M0 24H28M0 28H28" stroke="currentColor" stroke-width="0.6" opacity="0.55" fill="none"/>
+              </svg>
+              <span class="anim-name">Aucun</span>
+            </span>
+          </label>
+          <label class="anim-option">
+            <input type="radio" name="game-pattern" value="column" class="sr-only">
+            <span class="anim-card">
+              <svg viewBox="0 0 28 28" aria-hidden="true" focusable="false">
+                <rect x="0.3" y="0.3" width="27.4" height="27.4" rx="3" fill="currentColor" opacity="0.1"/>
+                <path d="M0 0V28M4 0V28M8 0V28M12 0V28M16 0V28M20 0V28M24 0V28M28 0V28M0 0H28M0 4H28M0 8H28M0 12H28M0 16H28M0 20H28M0 24H28M0 28H28" stroke="currentColor" stroke-width="0.6" opacity="0.55" fill="none"/>
+                <path d="M12 4h4v4h-4z M12 8h4v4h-4z M12 16h4v4h-4z M12 20h4v4h-4z" fill="currentColor"/>
+              </svg>
+              <span class="anim-name">Colonne</span>
+            </span>
+          </label>
+          <label class="anim-option">
+            <input type="radio" name="game-pattern" value="quincunx" class="sr-only">
+            <span class="anim-card">
+              <svg viewBox="0 0 28 28" aria-hidden="true" focusable="false">
+                <rect x="0.3" y="0.3" width="27.4" height="27.4" rx="3" fill="currentColor" opacity="0.1"/>
+                <path d="M0 0V28M4 0V28M8 0V28M12 0V28M16 0V28M20 0V28M24 0V28M28 0V28M0 0H28M0 4H28M0 8H28M0 12H28M0 16H28M0 20H28M0 24H28M0 28H28" stroke="currentColor" stroke-width="0.6" opacity="0.55" fill="none"/>
+                <path d="M4 4h4v4H4z M20 4h4v4h-4z M12 12h4v4h-4z M4 20h4v4H4z M20 20h4v4h-4z" fill="currentColor"/>
+              </svg>
+              <span class="anim-name">Quinconce</span>
+            </span>
+          </label>
+          <label class="anim-option">
+            <input type="radio" name="game-pattern" value="zigzag" class="sr-only">
+            <span class="anim-card">
+              <svg viewBox="0 0 28 28" aria-hidden="true" focusable="false">
+                <rect x="0.3" y="0.3" width="27.4" height="27.4" rx="3" fill="currentColor" opacity="0.1"/>
+                <path d="M0 0V28M4 0V28M8 0V28M12 0V28M16 0V28M20 0V28M24 0V28M28 0V28M0 0H28M0 4H28M0 8H28M0 12H28M0 16H28M0 20H28M0 24H28M0 28H28" stroke="currentColor" stroke-width="0.6" opacity="0.55" fill="none"/>
+                <path d="M8 4h4v4H8z M16 4h4v4h-4z M20 8h4v4h-4z M4 12h4v4H4z M12 12h4v4h-4z M20 12h4v4h-4z M4 16h4v4H4z M8 20h4v4H8z M16 20h4v4h-4z" fill="currentColor"/>
+              </svg>
+              <span class="anim-name">Zigzag</span>
+            </span>
+          </label>
+        </div>
       </div>
 
       <div class="modal-buttons">
