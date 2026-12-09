@@ -160,7 +160,7 @@ test('game over when the board is full; winner has the most pieces', () => {
     assert.ok(A.apply_move(idx(3, 3), idx(3, 4))); // fills the last cell
     assert.equal(s.over, true);
     assert.equal(s.winner, RED);
-    assert.deepEqual(s.final_counts, { red: 48, blue: 1, empty: 0 });
+    assert.deepEqual(s.final_counts, { red: 48, blue: 1, empty: 0, blocked: 0 });
 });
 
 test('over_on: true for a full board, false for the fresh game', () => {
@@ -313,6 +313,87 @@ test('exposure_on: a piece is exposed when an enemy is within Chebyshev distance
     assert.equal(A.exposure_on(board, RED), 0, 'distance 3 is safe');
 });
 
+test('tactical_scan_on: hang counts real landing cells, expo the coarse distance-2 count', () => {
+    const board = empty_board();
+    board[idx(3, 3)] = RED;
+    board[idx(3, 5)] = BLUE; // distance 2 from the Rouge piece
+    let t = A.tactical_scan_on(board);
+    assert.equal(t.expoR, 1, 'coarse count: the Rouge piece has a Bleu within distance 2');
+    assert.equal(t.expoB, 1);
+    // Bleu can land on (2,3), (2,4), (3,4), (4,3), (4,4): five cells adjacent to the Rouge piece
+    assert.equal(t.hangR, 5, 'hang: five landing cells threaten the Rouge piece');
+    assert.equal(t.hangB, 5, 'symmetric for the Bleu piece');
+    board[idx(3, 5)] = EMPTY;
+    board[idx(3, 3)] = EMPTY;
+    board[idx(3, 2)] = RED;
+    board[idx(3, 6)] = BLUE; // distance 4: no landing cell within reach
+    t = A.tactical_scan_on(board);
+    assert.equal(t.expoR, 0, 'coarse count: distance 4 is safe');
+    assert.equal(t.hangR, 0, 'hang: distance 4 gives no landing cell');
+});
+
+test('tactical_scan_on: corners and growth potential on the fresh game', () => {
+    const t = A.tactical_scan_on(A.new_game().board);
+    assert.equal(t.corR, 2, 'Rouge owns a1 and g7');
+    assert.equal(t.corB, 2, 'Bleu owns a7 and g1');
+    assert.equal(t.potR, 16, 'each corner piece reaches 8 empty cells');
+    assert.equal(t.potB, 16);
+    assert.equal(t.hangR, 0, 'nothing is capturable at the start');
+    assert.equal(t.expoR, 0, 'no enemy within distance 2 at the start');
+});
+
+test('the AI avoids a capture that the opponent recaptures immediately', () => {
+    const board = empty_board();
+    board[idx(3, 1)] = RED;  // Rouge piece
+    board[idx(3, 3)] = BLUE; // bait: cloning (3,1)->(3,2) captures it...
+    board[idx(1, 2)] = BLUE; // ...but Bleu (1,2)/(5,2) then lands on (2,2)/(4,2)
+    board[idx(5, 2)] = BLUE; // and flips (3,2) and (3,3) back
+    board[idx(6, 0)] = RED; board[idx(0, 6)] = RED;
+    board[idx(0, 0)] = BLUE; board[idx(6, 6)] = BLUE;
+    const s = setup(board);
+    s.turn = RED;
+    const move = A.ai_choose_move('normal');
+    assert.ok(!(move.from === idx(3, 1) && move.to === idx(3, 2)),
+        'normal AI does not take the recapturable bait');
+    // the tactical scan prices the bait landing as more hanging than a quiet clone
+    const bait = board.slice();
+    A.apply_on(bait, { from: idx(3, 1), to: idx(3, 2), jump: false });
+    const quiet = board.slice();
+    A.apply_on(quiet, { from: idx(3, 1), to: idx(4, 1), jump: false });
+    assert.ok(A.tactical_scan_on(bait).hangR > A.tactical_scan_on(quiet).hangR,
+        'the bait landing hangs more Rouge pieces than the quiet clone');
+});
+
+test('ai_moves_on: dominated jumps are cut while the board is open, kept when the origin is attackable or the board is nearly full', () => {
+    const board = empty_board();
+    board[idx(3, 3)] = RED;
+    board[idx(4, 4)] = RED; // adjacent to (5,5): the clone (4,4)->(5,5) exists
+    // the jump (3,3)->(5,5) converts the same as that clone but empties (3,3),
+    // and (3,3) is safe here, so it is dominated and cut
+    let moves = A.ai_moves_on(board, RED, 47);
+    assert.ok(!moves.some(m => m.from === idx(3, 3) && m.to === idx(5, 5) && m.jump), 'dominated jump is cut');
+    assert.ok(moves.some(m => m.from === idx(4, 4) && m.to === idx(5, 5) && !m.jump), 'dominating clone is kept');
+    assert.ok(moves.some(m => m.from === idx(3, 3) && m.to === idx(1, 1) && m.jump), 'jump to a cell no own piece borders is kept');
+    assert.ok(moves.every(m => A.legal_moves_on(board, RED).some(l => l.from === m.from && l.to === m.to)),
+        'ai moves are a subset of legal moves');
+    // few empties left: endgame keeps all jumps
+    moves = A.ai_moves_on(board, RED, 10);
+    assert.ok(moves.some(m => m.from === idx(3, 3) && m.to === idx(5, 5) && m.jump), 'endgame keeps the dominated jump');
+    // origin attackable next move: the jump saves the piece, keep it
+    const b2 = empty_board();
+    b2[idx(3, 3)] = RED;
+    b2[idx(4, 4)] = RED;
+    b2[idx(1, 2)] = BLUE; // can land on (2,2), adjacent to (3,3)
+    moves = A.ai_moves_on(b2, RED, 46);
+    assert.ok(moves.some(m => m.from === idx(3, 3) && m.to === idx(5, 5) && m.jump), 'jump from an attackable origin is kept');
+    // no legal move -> no ai move
+    const boxed = empty_board();
+    for (let r = 1; r <= 5; r++) for (let c = 1; c <= 5; c++) boxed[idx(r, c)] = RED;
+    for (let i = 0; i < 49; i++) if (boxed[i] === EMPTY) boxed[i] = BLUE;
+    assert.equal(A.legal_moves_on(boxed, RED).length, 0);
+    assert.equal(A.ai_moves_on(boxed, RED, 0).length, 0);
+});
+
 test('ai_root_moves: depth 1 returns legal moves, an expired ctx aborts depth 2', () => {
     const s = setup();
     const r1 = A.ai_root_moves(s.board, RED, 1, A.new_search_ctx(Infinity));
@@ -341,4 +422,89 @@ test('a full random game terminates with a consistent result', () => {
         (A.legal_moves_on(s.board, RED).length === 0 &&
          A.legal_moves_on(s.board, BLUE).length === 0), 'over reason is valid');
     assert.equal(s.winner, c.red === c.blue ? 0 : (c.red > c.blue ? RED : BLUE));
+});
+
+/* ---------- blocked tiles (patterns) ---------- */
+
+test('patterns: built-in patterns never block the four starting corners', () => {
+    for (const kind of Object.keys(A.BOARD_PATTERNS)) {
+        const cells = A.BOARD_PATTERNS[kind].cells;
+        for (const corner of [A.idx(0, 0), A.idx(0, 6), A.idx(6, 0), A.idx(6, 6)]) {
+            assert.ok(cells.indexOf(corner) === -1, kind + ' must not block a corner');
+        }
+    }
+});
+
+test('column pattern matches the requested shape (broken center column, 4 cells)', () => {
+    const cells = A.BOARD_PATTERNS.column.cells.slice().sort((a, b) => a - b);
+    const expected = [A.idx(1, 3), A.idx(2, 3), A.idx(4, 3), A.idx(5, 3)].sort((a, b) => a - b);
+    assert.deepEqual(cells, expected);
+    assert.ok(cells.indexOf(A.idx(3, 3)) === -1, 'center stays free');
+    assert.ok(cells.indexOf(A.idx(0, 3)) === -1 && cells.indexOf(A.idx(6, 3)) === -1, 'edges stay free');
+});
+
+test('quincunx pattern matches the requested shape (five-face of a die, 5 cells)', () => {
+    const cells = A.BOARD_PATTERNS.quincunx.cells.slice().sort((a, b) => a - b);
+    const expected = [A.idx(1, 1), A.idx(1, 5), A.idx(3, 3), A.idx(5, 1), A.idx(5, 5)].sort((a, b) => a - b);
+    assert.deepEqual(cells, expected);
+});
+
+test('new_game with pattern: blocked cells are BLOCKED, corners hold pieces, counts split', () => {
+    A.settings.pattern = 'column';
+    const s = A.new_game();
+    assert.equal(s.board[A.idx(1, 3)], A.BLOCKED, 'column cell blocked');
+    assert.equal(s.board[A.idx(3, 3)], A.EMPTY, 'center free in column pattern');
+    assert.equal(s.board[A.idx(6, 0)], A.RED, 'a1 still RED');
+    assert.equal(s.board[A.idx(0, 6)], A.RED, 'g7 still RED');
+    const c = A.counts_on(s.board);
+    assert.equal(c.blocked, 4, 'column has 4 blocked cells');
+    assert.equal(c.empty, 45 - 4, 'blocked are not counted as empty');
+    assert.equal(c.red, 2);
+    assert.equal(c.blue, 2);
+    A.settings.pattern = 'none';
+});
+
+test('blocked cells are never offered as move destinations', () => {
+    A.settings.pattern = 'quincunx';
+    const s = A.new_game();
+    // clear pieces but keep the blocked cells
+    s.board = s.board.map(v => (v === A.BLOCKED ? A.BLOCKED : A.EMPTY));
+    s.board[A.idx(2, 2)] = A.RED; // r2c2, adjacent to quincunx cells (1,1) and (3,3)
+    const moves = A.moves_from_on(s.board, A.idx(2, 2));
+    for (const t of [A.idx(1, 1), A.idx(3, 3)]) {
+        assert.ok(!moves.some(m => m.to === t), 'blocked cell ' + t + ' not offered');
+    }
+    assert.ok(moves.length > 0, 'free cells are still offered');
+    A.settings.pattern = 'none';
+});
+
+test('apply_move refuses a destination on a blocked cell', () => {
+    A.settings.pattern = 'quincunx';
+    const s = A.new_game();
+    s.board = s.board.map(v => (v === A.BLOCKED ? A.BLOCKED : A.EMPTY));
+    s.board[A.idx(2, 2)] = A.RED;
+    s.turn = A.RED;
+    assert.equal(A.apply_move(A.idx(2, 2), A.idx(1, 1)), false, 'blocked destination refused');
+    assert.equal(s.board[A.idx(2, 2)], A.RED, 'origin unchanged');
+    assert.equal(s.move_count, 0, 'no move recorded');
+    assert.equal(A.apply_move(A.idx(2, 2), A.idx(2, 3)), true, 'free destination accepted');
+    A.settings.pattern = 'none';
+});
+
+test('over_on/counts_on treat blocked as neither empty nor piece', () => {
+    A.settings.pattern = 'quincunx';
+    const s = A.new_game();
+    const c = A.counts_on(s.board);
+    assert.equal(c.blocked, 5, 'quincunx has 5 blocked cells');
+    assert.equal(c.empty, 45 - 5);
+    assert.equal(A.over_on(s.board), false, 'game not over at start');
+    A.settings.pattern = 'none';
+});
+
+test('zigzag pattern matches the requested shape (9 cells, corners free)', () => {
+    const cells = A.BOARD_PATTERNS.zigzag.cells.slice().sort((a, b) => a - b);
+    const expected = [[1, 2], [1, 4], [2, 5], [3, 1], [3, 3], [3, 5], [4, 1], [5, 2], [5, 4]]
+        .map(p => A.idx(p[0], p[1])).sort((a, b) => a - b);
+    assert.deepEqual(cells, expected);
+    assert.equal(cells.length, 9);
 });

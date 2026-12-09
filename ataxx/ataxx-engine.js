@@ -17,6 +17,7 @@ var CELL_COUNT = BOARD_SIZE * BOARD_SIZE;
 var EMPTY = 0;
 var RED = 1;
 var BLUE = 2;
+var BLOCKED = 3; // blocked tile (pattern obstacle): stored in the board array, so every "is this cell free?" check rejects it
 var PLAYER_NAMES = ['', 'Rouge', 'Bleu'];
 var PLAYER_LETTERS = ['', 'R', 'B']; // always drawn on the discs (color-blind cue)
 
@@ -35,7 +36,9 @@ var QUIESCENCE_DEPTH = 4;
 var TIME_CHECK_MASK = 511;
 
 // mode: 'ai' (human Rouge vs computer Bleu) or 'local' (two humans)
-var settings = { mode: 'ai', difficulty: 'normal' };
+// animations: 'full' (hover lean + jelly moves), 'moves' (translation/flip only), 'off'
+// pattern: key of BOARD_PATTERNS — blocked tiles for the new game
+var settings = { mode: 'ai', difficulty: 'normal', animations: 'full', pattern: 'none' };
 
 var state = null;
 var game_counter = 0; // bumped on every new_game, to abort stale async AI turns
@@ -72,6 +75,69 @@ function chebyshev(i, j) {
     var dc = Math.abs(col_of(i) - col_of(j));
     return Math.max(dr, dc);
 }
+
+/* ---------- blocked-tile patterns ----------
+   Selectable at new-game time. Blocked cells are stored in the board array
+   as BLOCKED, so every "is this cell free?" check (move generation, apply,
+   AI search) rejects them automatically. The built-in patterns never
+   include the four starting corners, so the initial placement always works. */
+function pattern_cells(kind) {
+    var cells = [];
+    var mid = (BOARD_SIZE - 1) / 2; // 3 on a 7x7 board
+    if (kind === 'zigzag') {
+        // lightning-bolt zigzag, 9 cells, corners free
+        // .......
+        // ..x.x..
+        // .....x.
+        // .x.x.x.
+        // .x.....
+        // ..x.x..
+        // .......
+        var zz = [[1, 2], [1, 4], [2, 5], [3, 1], [3, 3], [3, 5], [4, 1], [5, 2], [5, 4]];
+        for (var z = 0; z < zz.length; z++) {
+            cells.push(idx(zz[z][0], zz[z][1]));
+        }
+        return cells;
+    }
+    for (var r = 0; r < BOARD_SIZE; r++) {
+        for (var c = 0; c < BOARD_SIZE; c++) {
+            var hit = false;
+            if (kind === 'column') {
+                // broken center column: c == mid, but neither the center nor the edges
+                // .......
+                // ...x...
+                // ...x...
+                // .......
+                // ...x...
+                // ...x...
+                // .......
+                hit = c === mid && r !== 0 && r !== mid && r !== BOARD_SIZE - 1;
+            } else if (kind === 'quincunx') {
+                // five-face of a die: center + the four cells at (mid±2, mid±2)
+                // .......
+                // .x...x.
+                // .......
+                // ...x...
+                // .......
+                // .x...x.
+                // .......
+                hit = (r === mid && c === mid) ||
+                    (Math.abs(r - mid) === 2 && Math.abs(c - mid) === 2);
+            }
+            if (hit) {
+                cells.push(idx(r, c));
+            }
+        }
+    }
+    return cells;
+}
+
+var BOARD_PATTERNS = {
+    none: { label: 'Aucun', cells: [] },
+    column: { label: 'Colonne', cells: pattern_cells('column') },
+    quincunx: { label: 'Quinconce', cells: pattern_cells('quincunx') },
+    zigzag: { label: 'Zigzag', cells: pattern_cells('zigzag') }
+};
 
 /* ---------- pure board operations (work on any board array) ---------- */
 
@@ -151,17 +217,19 @@ function apply_on(board, move, out) {
 }
 
 function counts_on(board) {
-    var red = 0, blue = 0, empty = 0;
+    var red = 0, blue = 0, empty = 0, blocked = 0;
     for (var i = 0; i < CELL_COUNT; i++) {
         if (board[i] === RED) {
             red++;
         } else if (board[i] === BLUE) {
             blue++;
+        } else if (board[i] === BLOCKED) {
+            blocked++;
         } else {
-            empty++;
+            empty++; // playable empty cells only; blocked are not "empty" for game-over
         }
     }
-    return { red: red, blue: blue, empty: empty };
+    return { red: red, blue: blue, empty: empty, blocked: blocked };
 }
 
 function over_on(board) {
@@ -185,10 +253,15 @@ function new_game() {
     for (var i = 0; i < CELL_COUNT; i++) {
         board.push(EMPTY);
     }
-    board[idx(BOARD_SIZE - 1, 0)] = RED; // a1
-    board[idx(0, BOARD_SIZE - 1)] = RED; // g7
-    board[idx(0, 0)] = BLUE; // a7
-    board[idx(BOARD_SIZE - 1, BOARD_SIZE - 1)] = BLUE; // g1
+    var pat = BOARD_PATTERNS[settings.pattern] || BOARD_PATTERNS.none;
+    for (var b = 0; b < pat.cells.length; b++) {
+        board[pat.cells[b]] = BLOCKED;
+    }
+    // corners are never blocked by the built-in patterns; guard anyway
+    if (board[idx(BOARD_SIZE - 1, 0)] === EMPTY) { board[idx(BOARD_SIZE - 1, 0)] = RED; } // a1
+    if (board[idx(0, BOARD_SIZE - 1)] === EMPTY) { board[idx(0, BOARD_SIZE - 1)] = RED; } // g7
+    if (board[idx(0, 0)] === EMPTY) { board[idx(0, 0)] = BLUE; } // a7
+    if (board[idx(BOARD_SIZE - 1, BOARD_SIZE - 1)] === EMPTY) { board[idx(BOARD_SIZE - 1, BOARD_SIZE - 1)] = BLUE; } // g1
     state = {
         board: board,
         turn: RED,
@@ -273,14 +346,10 @@ function undo_move() {
 
 /* ---------- AI ---------- */
 
-function piece_diff_on(board, player) {
-    var c = counts_on(board);
-    return player === RED ? c.red - c.blue : c.blue - c.red;
-}
-
-// Pieces of `player` that an enemy piece can capture next move (enemy within
-// Chebyshev distance 2, i.e. able to land adjacent). The AI was leaving such
-// pieces hanging; the evaluation now prices them in.
+// Pieces of `player` with an enemy piece within Chebyshev distance 2 (coarse
+// threat count; kept as a standalone helper and unit-tested). The evaluation
+// below uses the richer tactical_scan_on, which also checks that the enemy
+// actually has an empty landing cell adjacent to the piece.
 function exposure_on(board, player) {
     var opp = other(player);
     var exposed = 0;
@@ -310,27 +379,141 @@ function exposure_on(board, player) {
     return exposed;
 }
 
-var EXPOSURE_WEIGHT = 4;
+/* One pass over the board computing the tactical features the evaluation
+   prices in, per side (R = Rouge, B = Bleu):
+   - pot: distinct empty cells within Chebyshev distance 2 of a piece — the
+     growth potential (clone targets), high in the early game
+   - hang: sum over empty cells the OPPONENT can land on of the number of own
+     pieces adjacent to that cell — the pieces the opponent could actually
+     flip next move, counted once per threatening landing cell (a piece
+     menaced from several cells weighs more). Unlike exposure_on, this
+     requires a real empty landing cell, so pieces boxed in by their own are
+     not priced as capturable.
+   - expo: pieces with an enemy within Chebyshev distance 2 (coarse count)
+   - cor: corner cells owned — corners have only 3 adjacent cells, so they are
+     stable anchors */
+function tactical_scan_on(board) {
+    var reachR = new Int8Array(CELL_COUNT), reachB = new Int8Array(CELL_COUNT);
+    var adjR = new Int8Array(CELL_COUNT), adjB = new Int8Array(CELL_COUNT);
+    var nearR = new Int8Array(CELL_COUNT), nearB = new Int8Array(CELL_COUNT);
+    for (var i = 0; i < CELL_COUNT; i++) {
+        var p = board[i];
+        if (!p) {
+            continue;
+        }
+        var r = row_of(i);
+        var c = col_of(i);
+        var reach = p === RED ? reachR : reachB;
+        var adj = p === RED ? adjR : adjB;
+        var near = p === RED ? nearR : nearB;
+        for (var dr = -2; dr <= 2; dr++) {
+            var nr = r + dr;
+            if (nr < 0 || nr >= BOARD_SIZE) {
+                continue;
+            }
+            for (var dc = -2; dc <= 2; dc++) {
+                if (dr === 0 && dc === 0) {
+                    continue;
+                }
+                var nc = c + dc;
+                if (nc < 0 || nc >= BOARD_SIZE) {
+                    continue;
+                }
+                var j = idx(nr, nc);
+                reach[j] = 1;
+                near[j] |= p;
+            }
+        }
+        for (dr = -1; dr <= 1; dr++) {
+            nr = r + dr;
+            if (nr < 0 || nr >= BOARD_SIZE) {
+                continue;
+            }
+            for (dc = -1; dc <= 1; dc++) {
+                if (dr === 0 && dc === 0) {
+                    continue;
+                }
+                nc = c + dc;
+                if (nc < 0 || nc >= BOARD_SIZE) {
+                    continue;
+                }
+                adj[idx(nr, nc)]++;
+            }
+        }
+    }
+    var potR = 0, potB = 0, hangR = 0, hangB = 0, corR = 0, corB = 0, expoR = 0, expoB = 0;
+    for (var l = 0; l < CELL_COUNT; l++) {
+        if (board[l] === EMPTY) {
+            if (reachR[l]) {
+                potR++;
+            }
+            if (reachB[l]) {
+                potB++;
+            }
+            if (reachB[l]) {
+                hangR += adjR[l]; // Bleu can land on l: Rouge pieces around it flip
+            }
+            if (reachR[l]) {
+                hangB += adjB[l];
+            }
+        } else if (board[l] === RED) {
+            if (nearB[l]) {
+                expoR++;
+            }
+        } else if (nearR[l]) {
+            expoB++;
+        }
+    }
+    var corners = [idx(0, 0), idx(0, BOARD_SIZE - 1),
+        idx(BOARD_SIZE - 1, 0), idx(BOARD_SIZE - 1, BOARD_SIZE - 1)];
+    for (var k = 0; k < corners.length; k++) {
+        if (board[corners[k]] === RED) {
+            corR++;
+        } else if (board[corners[k]] === BLUE) {
+            corB++;
+        }
+    }
+    return {
+        potR: potR, potB: potB, hangR: hangR, hangB: hangB,
+        corR: corR, corB: corB, expoR: expoR, expoB: expoB
+    };
+}
+
+// Evaluation weights, all relative to the piece count. The piece count
+// dominates on purpose: cloning grows it by one, and no tactical term may
+// outweigh that — with the old exposure term at weight 4 a cluster of exposed
+// pieces could outprice the +10 of a clone, which made the AI jump away
+// instead of cloning in the early game. hang is the main tactical term: it
+// prices only pieces the opponent can really capture next move (unlike the
+// coarse exposure_on count), strongly enough that "hard" stops leaving pieces
+// en prise; pot rewards growth potential, cor rewards corner anchors.
+// Tuned by head-to-head games at several budgets (see git history): hang 4
+// beat hang 2/3 and kept the coarse expo term out.
+var EVAL_WEIGHTS = { piece: 12, mob: 1, hang: 4, expo: 0, pot: 0.5, corner: 2 };
+
+// Score from `player`'s perspective out of one tactical scan.
+function eval_from_terms(t, counts, mob, player) {
+    var diff = player === RED ? counts.red - counts.blue : counts.blue - counts.red;
+    var sgn = player === RED ? 1 : -1;
+    return EVAL_WEIGHTS.piece * diff + EVAL_WEIGHTS.mob * mob +
+        EVAL_WEIGHTS.hang * sgn * (t.hangR - t.hangB) +
+        EVAL_WEIGHTS.expo * sgn * (t.expoR - t.expoB) +
+        EVAL_WEIGHTS.pot * sgn * (t.potR - t.potB) +
+        EVAL_WEIGHTS.corner * sgn * (t.corR - t.corB);
+}
 
 function evaluate_on(board, player) {
     var mob = legal_moves_on(board, player).length -
         legal_moves_on(board, other(player)).length;
-    return piece_diff_on(board, player) * 10 + mob +
-        (exposure_on(board, other(player)) - exposure_on(board, player)) * EXPOSURE_WEIGHT;
+    return eval_from_terms(tactical_scan_on(board), counts_on(board), mob, player);
 }
 
 // Leaf evaluation from the counts and move lists already computed for the
-// node; exposure is one extra scan of the board.
+// node; the tactical terms come from one extra scan of the board.
 function leaf_score(board, counts, moves, opp_moves, player, ai_player) {
-    var diff = counts.red - counts.blue;
     var mob = moves.length - opp_moves.length;
-    var expo = exposure_on(board, other(player)) - exposure_on(board, player);
-    if (ai_player !== player) {
-        diff = -diff;
-        mob = -mob;
-        expo = -expo;
-    }
-    return diff * 10 + mob + expo * EXPOSURE_WEIGHT;
+    var s = eval_from_terms(tactical_scan_on(board), counts, mob, player);
+    return ai_player === player ? s : -s;
 }
 
 function terminal_score(counts, ai_player) {
@@ -364,6 +547,118 @@ function captures_on(board, to, opp) {
     return n;
 }
 
+// While at least JUMP_CUT_MIN_EMPTIES cells are empty, the AI search prunes
+// "dominated" jumps: a jump to a cell that one of our own pieces is adjacent to
+// converts exactly the pieces the clone to that cell converts (conversions
+// depend only on the destination), but also empties the origin — so while the
+// board is open, the clone dominates the jump. The jump is kept when the origin
+// piece is attackable next move (the jump saves it) and in the endgame (a jump
+// can be the only way not to fill the board in a lost position). 0 disables the
+// cut. Precedent: the spamalot/gataxx engine's JUMPS_CUT_* movegen modes, which
+// cut such jumps only above jumpCutMinEmpties empty cells. The rules and the UI
+// keep using legal_moves_on; this only narrows the AI's own search.
+var JUMP_CUT_MIN_EMPTIES = 12;
+
+// AI move list for the search: clones, plus the jumps that are not dominated
+// (see JUMP_CUT_MIN_EMPTIES). A subset of legal_moves_on, and empty exactly when
+// legal_moves_on is (a cut jump always has its dominating clone in the list).
+function ai_moves_on(board, player, empty_count) {
+    var moves = legal_moves_on(board, player);
+    if (JUMP_CUT_MIN_EMPTIES <= 0 || empty_count < JUMP_CUT_MIN_EMPTIES) {
+        return moves;
+    }
+    var opp = other(player);
+    // cells the opponent could land on next (within Chebyshev 2 of an enemy piece)
+    var reachOpp = new Int8Array(CELL_COUNT);
+    for (var i = 0; i < CELL_COUNT; i++) {
+        if (board[i] !== opp) {
+            continue;
+        }
+        var r = row_of(i);
+        var c = col_of(i);
+        for (var dr = -2; dr <= 2; dr++) {
+            var nr = r + dr;
+            if (nr < 0 || nr >= BOARD_SIZE) {
+                continue;
+            }
+            for (var dc = -2; dc <= 2; dc++) {
+                if (!dr && !dc) {
+                    continue;
+                }
+                var nc = c + dc;
+                if (nc < 0 || nc >= BOARD_SIZE) {
+                    continue;
+                }
+                reachOpp[idx(nr, nc)] = 1;
+            }
+        }
+    }
+    var out = [];
+    for (var k = 0; k < moves.length; k++) {
+        var mv = moves[k];
+        if (!mv.jump) {
+            out.push(mv);
+            continue;
+        }
+        // dominated iff some own piece is adjacent to the destination (so a
+        // clone to it exists)
+        var tr = row_of(mv.to);
+        var tc = col_of(mv.to);
+        var dominated = false;
+        for (dr = -1; dr <= 1 && !dominated; dr++) {
+            nr = tr + dr;
+            if (nr < 0 || nr >= BOARD_SIZE) {
+                continue;
+            }
+            for (dc = -1; dc <= 1; dc++) {
+                if (!dr && !dc) {
+                    continue;
+                }
+                nc = tc + dc;
+                if (nc < 0 || nc >= BOARD_SIZE) {
+                    continue;
+                }
+                if (board[idx(nr, nc)] === player) {
+                    dominated = true;
+                    break;
+                }
+            }
+        }
+        if (!dominated) {
+            out.push(mv);
+            continue;
+        }
+        // keep the jump only if the origin piece is attackable next move
+        var fr = row_of(mv.from);
+        var fc = col_of(mv.from);
+        var attackable = false;
+        for (dr = -1; dr <= 1 && !attackable; dr++) {
+            nr = fr + dr;
+            if (nr < 0 || nr >= BOARD_SIZE) {
+                continue;
+            }
+            for (dc = -1; dc <= 1; dc++) {
+                if (!dr && !dc) {
+                    continue;
+                }
+                nc = fc + dc;
+                if (nc < 0 || nc >= BOARD_SIZE) {
+                    continue;
+                }
+                var l = idx(nr, nc);
+                if (board[l] === EMPTY && reachOpp[l]) {
+                    attackable = true;
+                    break;
+                }
+            }
+        }
+        if (attackable) {
+            out.push(mv);
+        }
+    }
+    return out;
+}
+
 // Search context shared by one ai_choose_move call: past the deadline the
 // current iteration is aborted and the root keeps the previous depth's best.
 function new_search_ctx(budget_ms) {
@@ -385,9 +680,9 @@ function quiescence(board, player, alpha, beta, ai_player, ctx, qleft) {
     if (ctx.aborted) {
         return 0;
     }
-    var moves = legal_moves_on(board, player);
-    var opp_moves = legal_moves_on(board, other(player));
     var c = counts_on(board);
+    var moves = ai_moves_on(board, player, c.empty);
+    var opp_moves = legal_moves_on(board, other(player));
     if (c.empty === 0 || c.red === 0 || c.blue === 0 ||
         (moves.length === 0 && opp_moves.length === 0)) {
         return terminal_score(c, ai_player);
@@ -397,13 +692,13 @@ function quiescence(board, player, alpha, beta, ai_player, ctx, qleft) {
     for (var i = 0; i < moves.length; i++) {
         var cap = captures_on(board, moves[i].to, opp);
         if (cap > 0) {
-            caps.push({ move: moves[i], cap: cap });
+            caps.push({ move: moves[i], cap: cap, key: cap * 2 + (moves[i].jump ? 0 : 1) });
         }
     }
     if (qleft <= 0 || caps.length === 0) {
         return leaf_score(board, c, moves, opp_moves, player, ai_player);
     }
-    caps.sort(function(a, b) { return b.cap - a.cap; });
+    caps.sort(function(a, b) { return b.key - a.key; });
     if (player === ai_player) {
         var best = -Infinity;
         for (i = 0; i < caps.length; i++) {
@@ -452,9 +747,9 @@ function minimax(board, player, depth, alpha, beta, ai_player, ctx, qleft) {
     if (ctx.aborted) {
         return 0;
     }
-    var moves = legal_moves_on(board, player);
-    var opp_moves = legal_moves_on(board, other(player));
     var c = counts_on(board);
+    var moves = ai_moves_on(board, player, c.empty);
+    var opp_moves = legal_moves_on(board, other(player));
     if (c.empty === 0 || c.red === 0 || c.blue === 0 ||
         (moves.length === 0 && opp_moves.length === 0)) {
         return terminal_score(c, ai_player);
@@ -469,9 +764,11 @@ function minimax(board, player, depth, alpha, beta, ai_player, ctx, qleft) {
     var opp = other(player);
     var scored = [];
     for (var i = 0; i < moves.length; i++) {
-        scored.push({ move: moves[i], cap: captures_on(board, moves[i].to, opp) });
+        var cap = captures_on(board, moves[i].to, opp);
+        // clones first among equal captures: cloning grows the piece count
+        scored.push({ move: moves[i], key: cap * 2 + (moves[i].jump ? 0 : 1) });
     }
-    scored.sort(function(a, b) { return b.cap - a.cap; });
+    scored.sort(function(a, b) { return b.key - a.key; });
     if (player === ai_player) {
         var best = -Infinity;
         for (i = 0; i < scored.length; i++) {
@@ -509,7 +806,7 @@ function minimax(board, player, depth, alpha, beta, ai_player, ctx, qleft) {
 // deeper depths honor ctx and return null when aborted mid-iteration. Pure:
 // no timers, so the UI can slice iterative deepening into macrotasks.
 function ai_root_moves(board, turn, depth, ctx) {
-    var moves = legal_moves_on(board, turn);
+    var moves = ai_moves_on(board, turn, counts_on(board).empty);
     if (moves.length === 0) {
         return null;
     }

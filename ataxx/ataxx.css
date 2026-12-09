@@ -79,19 +79,37 @@ header .header-back {
     color: #ffffff;
     font-size: 11px;
     font-weight: 700;
+    /* jelly thickness, light from above: a light inset at the top edge, a
+       shade inset at the bottom (refraction rim), plus the drop shadow.
+       On the base rule so board discs, score-chip discs and the flyer all
+       share it (the flyer overrides the outer shadow with a bigger one). */
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+    box-shadow:
+        inset 0 2px 3px rgba(255, 255, 255, 0.45),
+        inset 0 -4px 7px rgba(0, 0, 0, 0.3),
+        0 2px 4px rgba(0, 0, 0, 0.25);
 }
 
-/* solid background-color under the gloss gradient: the `background:`
-   shorthand would reset the color to transparent, so any mode that strips
-   gradients (or an extension overriding images) would leave a bare letter */
+/* Translucent jelly fill (classic droplet recipe): an alpha background-color
+   so the cell behind shows through, then stacked radial gradients — white
+   specular highlight toward the light, saturated body, darker rim — plus a
+   faint bottom caustic where light exits the drop. background-color stays
+   as the flat fallback when gradients are stripped (the `background:`
+   shorthand would reset it to transparent, so it stays a separate property). */
 .disc.red {
-    background-color: #c0392b;
-    background-image: radial-gradient(circle at 35% 30%, #e0655a, #c0392b 55%, #8e2a20);
+    background-color: rgba(192, 57, 43, 0.62);
+    background-image:
+        radial-gradient(circle at 32% 26%, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0.3) 20%, rgba(255, 255, 255, 0) 42%),
+        radial-gradient(circle at 70% 85%, rgba(255, 176, 160, 0.4) 0%, rgba(255, 176, 160, 0) 45%),
+        radial-gradient(circle at 50% 48%, rgba(224, 101, 90, 0.8) 0%, rgba(192, 57, 43, 0.72) 55%, rgba(126, 32, 24, 0.92) 100%);
 }
 
 .disc.blue {
-    background-color: #2e6da4;
-    background-image: radial-gradient(circle at 35% 30%, #6b9bd1, #2e6da4 55%, #1f4e78);
+    background-color: rgba(46, 109, 164, 0.62);
+    background-image:
+        radial-gradient(circle at 32% 26%, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0.3) 20%, rgba(255, 255, 255, 0) 42%),
+        radial-gradient(circle at 70% 85%, rgba(170, 205, 240, 0.4) 0%, rgba(170, 205, 240, 0) 45%),
+        radial-gradient(circle at 50% 48%, rgba(107, 155, 209, 0.8) 0%, rgba(46, 109, 164, 0.72) 55%, rgba(31, 78, 120, 0.92) 100%);
 }
 
 /* ---------- board ---------- */
@@ -124,12 +142,22 @@ header .header-back {
 }
 
 /* temporary disc flown from origin to destination during a move (WAAPI
-   translates it; removed when the animation ends) */
+   translates it; removed when the animation ends). The translucent fill
+   plus a backdrop blur makes the board — and any piece under the flight
+   path — show softly through the flying piece, like a drop in mid-air.
+   backdrop-filter is kept off the resting discs on purpose: they sit on a
+   flat cell, so the blur is invisible there, and re-blurring per frame
+   during the hover lean would cost paint time for nothing. */
 .flyer {
     position: absolute;
     z-index: 10;
     pointer-events: none;
-    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35);
+    -webkit-backdrop-filter: blur(2px) saturate(1.4);
+    backdrop-filter: blur(2px) saturate(1.4);
+    box-shadow:
+        inset 0 2px 3px rgba(255, 255, 255, 0.45),
+        inset 0 -4px 7px rgba(0, 0, 0, 0.3),
+        0 3px 8px rgba(0, 0, 0, 0.35);
 }
 
 .cell {
@@ -149,6 +177,14 @@ header .header-back {
     }
 }
 
+/* blocked tiles (pattern obstacles): hatched, never playable */
+.cell.blocked {
+    background-color: rgba(var(--ink-color), 0.12);
+    background-image: repeating-linear-gradient(45deg,
+        rgba(var(--ink-color), 0.32) 0 3px, transparent 3px 8px);
+    cursor: not-allowed;
+}
+
 .cell:focus-visible {
     outline: 3px solid rgba(var(--ink-color), 0.75);
     outline-offset: 1px;
@@ -158,14 +194,31 @@ header .header-back {
     cursor: default;
 }
 
-/* the piece: a disc with its letter always visible (color-blind cue) */
+/* the piece: a disc with its letter always visible (color-blind cue).
+   No box-shadow here: the jelly shadow stack on the .disc base rule applies. */
 .cell .disc {
     position: absolute;
     inset: 11%;
     width: auto;
     height: auto;
     font-size: clamp(12px, 3.4vw, 20px);
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.25);
+}
+
+/* hover proximity lean: ataxx-ui.js sets --hx/--hy (lean), --ha (cursor
+   angle) and --hs (stretch) on the cell when the cursor nears a movable
+   disc. The disc translates toward the cursor and elongates along that
+   axis: rotate by --ha, scale X by --hs, rotate back. Direct child only, so
+   the capture flip-rig's faces keep their rotateY. Gated on hover +
+   no-preference for reduced motion; the JS checks the same queries. The
+   transition smooths the per-frame updates into a soft lean. */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .cell > .disc {
+        transform: translate(var(--hx, 0px), var(--hy, 0px))
+            rotate(var(--ha, 0deg))
+            scale(var(--hs, 1), 1)
+            rotate(calc(var(--ha, 0deg) * -1));
+        transition: transform 150ms ease-out;
+    }
 }
 
 /* selection and destination highlights: outline + marker, so they survive
@@ -343,6 +396,58 @@ header .header-back {
     margin-top: 16px;
 }
 
+/* ---------- animation level picker ----------
+   Horizontal radio group of icon cards: the native radio stays in the DOM
+   (sr-only) so Tab focus, arrow-key moves and form semantics keep working;
+   the visible card is the sibling .anim-card, highlighted through
+   input:checked + .anim-card (no :has() needed). Icon on top, level name
+   beneath. */
+.anim-options {
+    display: flex;
+    gap: 8px;
+}
+
+.anim-option {
+    flex: 1;
+    cursor: pointer;
+}
+
+.anim-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 8px 4px 6px;
+    border: 1px solid rgba(var(--ink-color), 0.25);
+    border-radius: 8px;
+    color: rgb(var(--ink-color));
+    font-size: 12px;
+    font-weight: 600;
+    text-align: center;
+}
+
+.anim-card svg {
+    width: 30px;
+    height: 30px;
+}
+
+@media (hover: hover) {
+    .anim-option:hover .anim-card {
+        background-color: rgba(var(--ink-color), 0.06);
+    }
+}
+
+.anim-option input:checked + .anim-card {
+    border-color: #3fa64a;
+    box-shadow: 0 0 0 2px rgba(63, 166, 74, 0.35);
+    background-color: rgba(63, 166, 74, 0.08);
+}
+
+.anim-option input:focus-visible + .anim-card {
+    outline: 3px solid rgba(var(--ink-color), 0.75);
+    outline-offset: 1px;
+}
+
 /* ---------- High contrast / forced colors ----------
    In forced-colors mode the browser flattens backgrounds and strips shadows,
    so cells would lose their edges and the destination markers their fill
@@ -351,6 +456,12 @@ header .header-back {
 @media (forced-colors: active), (prefers-contrast: more) {
     .cell {
         border: 1px solid CanvasText;
+    }
+
+    /* blocked tiles stay distinguishable when backgrounds are flattened */
+    .cell.blocked {
+        border-style: dashed;
+        background-image: none;
     }
 
     .cell.dest::after {
@@ -369,6 +480,10 @@ header .header-back {
     .score-chip.current {
         border-color: Highlight;
     }
+
+    .anim-option input:checked + .anim-card {
+        border-color: Highlight;
+    }
 }
 
 /* Forced-colors mode flattens every author background to Canvas, which
@@ -378,6 +493,12 @@ header .header-back {
    prefers-contrast: more keeps author colors, so the gradient discs above
    already show in that mode. */
 @media (forced-colors: active) {
+    .disc {
+        /* back to solid system fills: no translucent gradients, no shadows */
+        background-image: none;
+        text-shadow: none;
+    }
+
     .disc.red {
         background-color: CanvasText;
         color: Canvas;

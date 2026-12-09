@@ -14,10 +14,20 @@ function tap_feedback() {
     }
 }
 
+// Animation level from the new-game modal: 'full' (hover lean + fluid jelly
+// moves), 'moves' (plain flyer translation / capture flip / win only) or
+// 'off'. The OS-level prefers-reduced-motion stays a hard override on top
+// of this.
+function animations_setting() {
+    return settings.animations || 'full';
+}
+
 // WAAPI is used for the move animation; skip it entirely when the user
-// prefers reduced motion or the browser lacks Element.animate
+// disabled animations, prefers reduced motion, or the browser lacks
+// Element.animate
 function animations_enabled() {
-    return typeof document !== 'undefined' && typeof document.querySelectorAll === 'function' &&
+    return animations_setting() !== 'off' &&
+        typeof document !== 'undefined' && typeof document.querySelectorAll === 'function' &&
         typeof window !== 'undefined' && window.matchMedia &&
         !window.matchMedia('(prefers-reduced-motion: reduce)').matches &&
         typeof Element !== 'undefined' && typeof Element.prototype.animate === 'function';
@@ -66,6 +76,8 @@ function build_board() {
         cell_buttons.push(b);
     }
     board.addEventListener('keydown', on_board_keydown);
+    board.addEventListener('pointermove', on_board_pointermove);
+    board.addEventListener('pointerleave', on_board_pointerleave);
 }
 
 function on_board_keydown(e) {
@@ -111,6 +123,7 @@ function render() {
         var is_dest = Object.prototype.hasOwnProperty.call(dests, i);
         b.classList.toggle('red', v === RED);
         b.classList.toggle('blue', v === BLUE);
+        b.classList.toggle('blocked', v === BLOCKED);
         b.classList.toggle('selected', i === selected);
         b.classList.toggle('dest', is_dest);
         b.classList.toggle('jump', is_dest && dests[i] === true);
@@ -119,11 +132,13 @@ function render() {
         // re-adds 'landing' on the destination cell while the flyer is in flight
         b.classList.remove('landing');
         b.disabled = state.over;
-        b.innerHTML = v === EMPTY ? '' :
+        b.innerHTML = (v === EMPTY || v === BLOCKED) ? '' :
             '<span class="disc ' + (v === RED ? 'red' : 'blue') + '" aria-hidden="true">' +
             PLAYER_LETTERS[v] + '</span>';
         var label = cell_name(i) + ', ';
-        if (v === EMPTY) {
+        if (v === BLOCKED) {
+            label += 'bloquée';
+        } else if (v === EMPTY) {
             label += is_dest ? 'vide, destination possible' : 'vide';
         } else {
             label += 'pion ' + player_label(v).toLowerCase();
@@ -142,6 +157,134 @@ function render() {
         settings.mode === 'ai' ? 'Bleu (IA)' : 'Bleu';
     document.getElementById('status').classList.toggle('thinking', ai_thinking);
     document.getElementById('btn-undo').disabled = state.history.length === 0 || ai_thinking;
+    // re-sync the hover lean: the turn may have changed which discs move
+    apply_hover_shifts();
+}
+
+/* ---------- animation tunables ----------
+   HOVER_*: cursor-proximity lean/stretch of the movable discs (hover
+   section below). JELLY_*: the 'full'-level landing effect — the flyer's
+   fluid flight and the jelly wobble. The impact pose (JELLY_IMPACT_ALONG /
+   JELLY_IMPACT_ACROSS) is shared by spawn_flyer's final frame and
+   jelly_land's first keyframe, so the landing swap stays seamless. In the
+   rotated travel frame, "along" is the travel axis, "across" is
+   perpendicular to it. */
+var HOVER_RADIUS_CELLS = 0.8;    // proximity radius, in cell widths
+var HOVER_MAX_SHIFT = 0.05;      // max lean, as a fraction of the cell width
+var HOVER_MAX_STRETCH = 0.07;    // max elongation along the cursor axis (scale = 1 + this)
+
+var JELLY_FLIGHT_MS = 260;           // fluid flyer duration ('full' level)
+var JELLY_FLIGHT_EASE = 'cubic-bezier(.3,.6,.35,1)';
+var JELLY_WHOOSH_ALONG = 1.07;       // mid-flight stretch, along / across travel
+var JELLY_WHOOSH_ACROSS = 0.93;
+var JELLY_WHOOSH_AT = 0.55;          // whoosh keyframe offset (also the translate fraction)
+var JELLY_IMPACT_ALONG = 1.18;       // flyer's final frame = wobble's first keyframe
+var JELLY_IMPACT_ACROSS = 0.82;
+var JELLY_WOBBLE = [                 // rebound keyframes: [scaleAlong, scaleAcross, offset]
+    [0.93, 1.07, 0.35],
+    [1.04, 0.96, 0.65],
+    [0.99, 1.01, 0.85]
+];
+var JELLY_LAND_MS = 400;             // wobble duration once the flyer has landed
+
+/* ---------- hover proximity lean ----------
+   On a fine pointer (mouse/trackpad), the discs of the side to move lean a
+   few pixels toward the cursor and elongate along that axis when it comes
+   close, like pieces reacting to a hand hovering above them. Purely
+   decorative: touch pointers and prefers-reduced-motion get nothing, and
+   game state is never touched. The effect is carried by --hx/--hy (lean),
+   --ha (cursor angle) and --hs (stretch) custom properties set on the cell,
+   so the per-move re-render (which rebuilds the disc spans) never wipes it. */
+
+var last_pointer = null;       // last board pointermove, client coords {x, y}
+var hover_raf = 0;             // pending requestAnimationFrame id
+
+function hover_capable() {
+    return animations_setting() === 'full' &&
+        typeof window !== 'undefined' && window.matchMedia &&
+        window.matchMedia('(hover: hover) and (pointer: fine)').matches &&
+        !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function clear_hover_shifts() {
+    for (var i = 0; i < cell_buttons.length; i++) {
+        cell_buttons[i].style.removeProperty('--hx');
+        cell_buttons[i].style.removeProperty('--hy');
+        cell_buttons[i].style.removeProperty('--ha');
+        cell_buttons[i].style.removeProperty('--hs');
+    }
+}
+
+// Recompute the lean of every movable disc from last_pointer. Runs on a rAF
+// after each pointermove, and synchronously at the end of render() so the
+// lean survives re-renders and disappears as soon as the turn changes.
+function apply_hover_shifts() {
+    if (cell_buttons.length !== CELL_COUNT || !last_pointer) {
+        return;
+    }
+    if (!hover_capable()) {
+        // animations switched to 'moves'/'off' (or reduced motion): drop any
+        // lean left over from before
+        clear_hover_shifts();
+        return;
+    }
+    var movable = is_human_turn() && !ai_thinking && !state.over;
+    for (var i = 0; i < CELL_COUNT; i++) {
+        var cell = cell_buttons[i];
+        if (!movable || state.board[i] !== state.turn) {
+            cell.style.removeProperty('--hx');
+            cell.style.removeProperty('--hy');
+            cell.style.removeProperty('--ha');
+            cell.style.removeProperty('--hs');
+            continue;
+        }
+        var r = cell.getBoundingClientRect();
+        var dx = last_pointer.x - (r.left + r.width / 2);
+        var dy = last_pointer.y - (r.top + r.height / 2);
+        var dist = Math.sqrt(dx * dx + dy * dy);
+        var radius = r.width * HOVER_RADIUS_CELLS;
+        if (dist <= 0 || dist >= radius) {
+            cell.style.removeProperty('--hx');
+            cell.style.removeProperty('--hy');
+            cell.style.removeProperty('--ha');
+            cell.style.removeProperty('--hs');
+            continue;
+        }
+        // lean profile: 0 when the cursor sits on the disc center or at the
+        // rim, maximal halfway out — the direction never jitters near the
+        // center and the effect fades smoothly at the edge
+        var u = dist / radius;
+        var lean = 4 * u * (1 - u); // 0..1
+        var k = lean * HOVER_MAX_SHIFT * r.width;
+        cell.style.setProperty('--hx', (dx / dist * k).toFixed(2) + 'px');
+        cell.style.setProperty('--hy', (dy / dist * k).toFixed(2) + 'px');
+        // elongation along the cursor axis: the CSS rotates by --ha, scales X
+        // by --hs, then rotates back, so the disc stretches toward the cursor
+        cell.style.setProperty('--ha', (Math.atan2(dy, dx) * 180 / Math.PI).toFixed(1) + 'deg');
+        cell.style.setProperty('--hs', (1 + lean * HOVER_MAX_STRETCH).toFixed(4));
+    }
+}
+
+function on_board_pointermove(e) {
+    if (e.pointerType === 'touch' || !hover_capable()) {
+        return;
+    }
+    last_pointer = { x: e.clientX, y: e.clientY };
+    if (!hover_raf && typeof requestAnimationFrame === 'function') {
+        hover_raf = requestAnimationFrame(function() {
+            hover_raf = 0;
+            apply_hover_shifts();
+        });
+    }
+}
+
+function on_board_pointerleave() {
+    last_pointer = null;
+    if (hover_raf && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(hover_raf);
+        hover_raf = 0;
+    }
+    clear_hover_shifts();
 }
 
 /* ---------- input ---------- */
@@ -307,9 +450,12 @@ function spawn_sparkles(board) {
 
 /* ---------- move animation ----------
    The board re-renders from state on every move, so the moving piece is
-   drawn as a temporary "flyer" disc that flies from the origin cell to the
-   destination cell on top of the rendered board; captured discs pulse once
-   they have flipped color. All WAAPI, skipped under prefers-reduced-motion. */
+   drawn as a temporary "flyer" disc that translates from the origin cell to
+   the destination cell on top of the rendered board; captured discs flip
+   color once they have turned. At the 'full' animation level the flight is
+   one fluid motion — stretch mid-flight, impact squash, jelly rebound on
+   landing; at 'moves' it is the plain translation only. All WAAPI, skipped
+   under prefers-reduced-motion or when animations are off. */
 
 function spawn_flyer(move, player, on_landed) {
     var board = document.getElementById('board');
@@ -331,26 +477,44 @@ function spawn_flyer(move, player, on_landed) {
     board.appendChild(f);
     var dx = (to_rect.left + to_rect.width / 2) - (from_rect.left + from_rect.width / 2);
     var dy = (to_rect.top + to_rect.height / 2) - (from_rect.top + from_rect.height / 2);
+    // Both variants keep the flyer fully opaque until it reaches the
+    // destination — the destination disc is hidden ('landing') until
+    // onfinish, so fading the flyer out first would make the piece dissolve
+    // and pop back. Landing on an identical disc and swapping at onfinish
+    // is seamless. Start scale: jump = the origin is already empty in the
+    // re-render; clone = the origin disc stays, the flyer is the new piece.
+    var start = move.jump ?
+        'translate(0px, 0px) scale(0.85)' :
+        'translate(0px, 0px) scale(0.6)';
+    var fluid = animations_setting() === 'full';
     var keyframes;
-    if (move.jump) {
-        // the origin is already empty in the re-render: the flyer is the
-        // piece in flight and lands exactly on the rendered destination disc
+    if (fluid) {
+        // 'full': one fluid motion — whoosh stretch along the direction of
+        // travel mid-flight (JELLY_WHOOSH_*), then the impact pose as the
+        // final frame (JELLY_IMPACT_*), the exact pose jelly_land starts
+        // from, so the swap at landing is seamless.
+        var a = Math.atan2(dy, dx) * 180 / Math.PI;
+        var rot = 'rotate(' + a.toFixed(1) + 'deg) ';
+        var back = ' rotate(' + (-a).toFixed(1) + 'deg)';
         keyframes = [
-            { transform: 'translate(0px, 0px) scale(0.85)', opacity: 1 },
-            { transform: 'translate(' + dx + 'px, ' + dy + 'px) scale(1)', opacity: 1 }
+            { transform: start, opacity: 1 },
+            { transform: 'translate(' + (dx * JELLY_WHOOSH_AT).toFixed(1) + 'px, ' + (dy * JELLY_WHOOSH_AT).toFixed(1) + 'px) ' +
+                rot + 'scale(' + JELLY_WHOOSH_ALONG + ', ' + JELLY_WHOOSH_ACROSS + ')' + back,
+                opacity: 1, offset: JELLY_WHOOSH_AT },
+            { transform: 'translate(' + dx + 'px, ' + dy + 'px) ' +
+                rot + 'scale(' + JELLY_IMPACT_ALONG + ', ' + JELLY_IMPACT_ACROSS + ')' + back, opacity: 1 }
         ];
     } else {
-        // clone: the origin disc stays. The flyer must stay fully opaque
-        // until it reaches the destination — the destination disc is hidden
-        // ('landing') until onfinish, so fading the flyer out first would
-        // make the piece dissolve and pop back. Landing on an identical
-        // disc and swapping at onfinish is seamless.
+        // 'moves': plain translation only
         keyframes = [
-            { transform: 'translate(0px, 0px) scale(0.6)', opacity: 1 },
+            { transform: start, opacity: 1 },
             { transform: 'translate(' + dx + 'px, ' + dy + 'px) scale(1)', opacity: 1 }
         ];
     }
-    var anim = f.animate(keyframes, { duration: 240, easing: 'cubic-bezier(.2,.7,.3,1)' });
+    var anim = f.animate(keyframes, {
+        duration: fluid ? JELLY_FLIGHT_MS : 240,
+        easing: fluid ? JELLY_FLIGHT_EASE : 'cubic-bezier(.2,.7,.3,1)'
+    });
     anim.onfinish = function() {
         f.remove();
         if (on_landed) {
@@ -396,6 +560,41 @@ function flip_cell(cell, from_player, to_player, delay) {
     };
 }
 
+/* Jelly landing ('full' animation level only): when a move's flyer lands,
+   the destination disc rebounds with a quick elastic wobble along the
+   direction of travel, like a jelly piece hitting the board. Its first
+   keyframe is the flyer's final impact pose (spawn_flyer ends squashed in
+   'full' mode), so the wobble continues the flight seamlessly instead of
+   starting abruptly. Human and AI moves both go through animate_move. The
+   squash axis is the move's direction: rotate so the local Y axis points
+   along it, scale, rotate back. */
+function jelly_land(cell, move) {
+    var disc = cell.querySelector('.disc');
+    if (!disc || typeof disc.animate !== 'function') {
+        return;
+    }
+    var from = cell_buttons[move.from].getBoundingClientRect();
+    var to = cell.getBoundingClientRect();
+    var dx = (to.left + to.width / 2) - (from.left + from.width / 2);
+    var dy = (to.top + to.height / 2) - (from.top + from.height / 2);
+    var a = Math.atan2(dy, dx) * 180 / Math.PI;
+    var rot = 'rotate(' + a.toFixed(1) + 'deg) ';
+    var back = ' rotate(' + (-a).toFixed(1) + 'deg)';
+    // keyframes from the tunables: impact pose (= the flyer's last frame),
+    // then the JELLY_WOBBLE rebound, then rest
+    var kfs = [{
+        transform: rot + 'scale(' + JELLY_IMPACT_ALONG + ', ' + JELLY_IMPACT_ACROSS + ')' + back
+    }];
+    for (var w = 0; w < JELLY_WOBBLE.length; w++) {
+        kfs.push({
+            transform: rot + 'scale(' + JELLY_WOBBLE[w][0] + ', ' + JELLY_WOBBLE[w][1] + ')' + back,
+            offset: JELLY_WOBBLE[w][2]
+        });
+    }
+    kfs.push({ transform: rot + 'scale(1, 1)' + back });
+    disc.animate(kfs, { duration: JELLY_LAND_MS, easing: 'ease-out' });
+}
+
 function animate_move(move) {
     if (!animations_enabled()) {
         return;
@@ -407,6 +606,9 @@ function animate_move(move) {
     dest_cell.classList.add('landing');
     spawn_flyer(move, mover, function() {
         dest_cell.classList.remove('landing');
+        if (animations_setting() === 'full') {
+            jelly_land(dest_cell, move);
+        }
     });
     var cells = state.last_captured_cells || [];
     for (var k = 0; k < cells.length; k++) {
@@ -600,7 +802,18 @@ function modal_focusables() {
 }
 
 function open_new_game_modal() {
-    document.getElementById('opt-difficulty').value = settings.difficulty;
+    var diff_radio = document.querySelector('input[name="game-difficulty"][value="' + settings.difficulty + '"]');
+    if (diff_radio) {
+        diff_radio.checked = true;
+    }
+    var anim_radio = document.querySelector('input[name="game-animations"][value="' + animations_setting() + '"]');
+    if (anim_radio) {
+        anim_radio.checked = true;
+    }
+    var pat_radio = document.querySelector('input[name="game-pattern"][value="' + (settings.pattern || 'none') + '"]');
+    if (pat_radio) {
+        pat_radio.checked = true;
+    }
     var mode = document.querySelector('input[name="game-mode"][value="' + settings.mode + '"]');
     if (mode) {
         mode.checked = true;
@@ -624,8 +837,15 @@ function close_new_game_modal() {
 function on_start_new_game() {
     var mode = document.querySelector('input[name="game-mode"]:checked');
     settings.mode = mode && mode.value === 'local' ? 'local' : 'ai';
-    var diff = document.getElementById('opt-difficulty').value;
+    var diff_radio = document.querySelector('input[name="game-difficulty"]:checked');
+    var diff = diff_radio ? diff_radio.value : 'normal';
     settings.difficulty = AI_LEVELS[diff] !== undefined ? diff : 'normal';
+    var anim_radio = document.querySelector('input[name="game-animations"]:checked');
+    var anim = anim_radio ? anim_radio.value : 'full';
+    settings.animations = anim === 'off' || anim === 'moves' ? anim : 'full';
+    var pat_radio = document.querySelector('input[name="game-pattern"]:checked');
+    var pat = pat_radio ? pat_radio.value : 'none';
+    settings.pattern = BOARD_PATTERNS[pat] ? pat : 'none';
     close_new_game_modal();
     selected = null;
     ai_thinking = false;
