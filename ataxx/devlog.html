@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="fr-FR">
+
+<head>
+  <title>Ataxx — Devlog de l'IA</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#acadae">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1f1f1f">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Ataxx">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" href="../images/ataxx.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../index.css">
+  <link rel="stylesheet" href="../components.css">
+  <link rel="stylesheet" href="ataxx.css">
+  <script src="../components.js" defer></script>
+</head>
+
+<body>
+  <a class="skip-link" href="#main-content">Aller au contenu principal</a>
+  <header>
+    <a class="header-back" href="./index.html" title="Retour au jeu Ataxx" aria-label="Retour au jeu Ataxx">&#8592;</a>
+    <div class="header-logo">
+      <img class="front" src="../images/ataxx.svg" alt="" />
+      <img class="backdrop-glow" src="../images/ataxx.svg" alt="" />
+    </div>
+    <h1>Ataxx — devlog de l'IA</h1>
+  </header>
+
+  <main id="main-content" tabindex="-1">
+    <article class="section article">
+      <p class="meta">
+        Journal de conception de l'adversaire computer du jeu.
+        Fichiers de référence&nbsp;:
+        <a href="./AI-NOTES.md">AI-NOTES.md</a> (notes de recherche brutes),
+        <a href="./ataxx-ai.js">ataxx-ai.js</a> (l'IA),
+        <a href="./ataxx-ai-worker.js">ataxx-ai-worker.js</a> (le worker),
+        <a href="./ataxx-engine.js">ataxx-engine.js</a> (moteur pur).
+      </p>
+      <!-- Pour marquer un paragraphe rédigé par l'IA (style partagé, voir
+           components.css) : <p class="ai-generated">…</p> -->
+
+      <!-- ============================================================
+           Contexte
+           TODO : pourquoi réécrire l'IA (état avant, limites constatées)
+           ============================================================ -->
+      <h2>1. Contexte</h2>
+      <p>Il y a de cela vingt ans, j'ai commencé à utiliser Linux au quotidien sur mon ordinateur personnel.
+        Il s'agissait d'Ubuntu 6.10 « Edgy Eft » dont je garde un souvenir tendre. C'était la promesse de nouveauté et de
+        liberté. Le jeune passionné d'informatique que j'étais y voyait un terrain de jeu sans limites.
+      </p>
+      <figure>
+        <a class="img-zoom" href="./images/ubuntu-6.10.png" target="_blank" rel="noopener">
+          <img src="./images/ubuntu-6.10.png" alt="Capture d'écran d'Ubuntu 6.10 « Edgy Eft »">
+        </a>
+        <figcaption>Ubuntu 6.10 « Edgy Eft » dans toute sa splendeur tel que je l'ai découvert en 2006.</figcaption>
+      </figure>
+      <p>
+        Cet OS venait installé avec quelques jeux, dont un m'a fasciné pour une raison qui m'échappe. Peut être que sa
+        simplicité et son accessibilité ont séduit le piètre joueur que j'étais. Il s'agissait d'Ataxx, une adaptation
+        open source d'un ancien jeu d'arcade.
+      </p>
+      <p>
+        Aujourd'hui j'ai fait du développement logiciel mon métier et j'ai voulu décortiquer ce qui fait l'essence de
+        ce jeu. J'en ai profité pour trouver des manières efficaces de travailler avec l'IA générative. C'est donc
+        l'objet de cette petite étude.
+      </p>
+
+      <!-- ============================================================
+           Première version
+           ============================================================ -->
+      <h2>2. Première version</h2>
+      <p class="placeholder">Jeu fonctionnel, mais des difficultés à créer une IA forte.</p>
+
+      <!-- ============================================================
+           Étape 1 : clean slate — supprimer l'ancienne IA, coup aléatoire
+           ============================================================ -->
+      <h2>3. Étape 1 — repartir de zéro</h2>
+      <p>Le jeu était fonctionnel, mais l'IA était vraiment aux fraises. Même en difficile, il était trivial de le
+        vaincre en début de partie&nbsp;: elle avait tendance à exposer ses pions trop facilement.
+      </p>
+      <p>J'ai donc cherché à réécrire entièrement son algorithme. Je m'y suis pris en trois étapes avec ce prompt:
+      </p>
+      <pre class="wrap"><code>/goal let's rewrite entirely the AI opponent of the Ataxx app.
+1. remove existing code related to AI player; replace it by a dummy random legal move
+2. Look at existing literature about the game, its strategies and existing engines to undertand what makes a good move and how to build an efficient AI player. Write down the results in a markdown file in the app folder.
+3. Code an AI opponent based on these principles with 3 level of difficulties. Try to isolate the AI player code in a separate file if that makes sense to.
+
+Ask for confirmation at the end of each of these 3 steps.
+You can use gjs and chromium for local testing.
+</code></pre>
+      <p>Pourquoi ces trois étapes&nbsp;:</p>
+      <ol>
+          <li>L'ancien code était un empilement d'algorithmes vibe codés sans direction claire. Il était devenu ingérable.
+            Je l'ai remplacé par une IA aléatoire pour avoir une base la plus simple possible, mais toujours fonctionnelle.
+          </li>
+          <li>Avant de coder quoi que ce soit, j'ai voulut faire un état de l'art. De nombreuses personnes se sont
+            penchées sur le sujet par le passé. J'ai donc fait rédiger par l'agent une brève étude sourcée de l'état de
+            la connaissance sur ce jeu&nbsp;: <a href="./AI-NOTES.md">AI-NOTES.md</a></li>
+          <li>Une fois la connaissance rassemblée, on peut faire coder l'agent sur une base saine.</li>
+        </ol>
+      <figure>
+        <a class="img-zoom" href="./images/agent-ai-rewrite-session.png" target="_blank" rel="noopener">
+          <img src="./images/agent-ai-rewrite-session.png" alt="Capture d'écran de Mistral Vibe avec le prompt précédent">
+        </a>
+        <figcaption>Usage de la commande /goal pour itérer de manière automatique dans le développement.</figcaption>
+      </figure>
+
+
+      <!-- ============================================================
+           Étape 2 : recherche littérature / stratégies / moteurs
+           ============================================================ -->
+      <h2>4. Étape 2 — la recherche</h2>
+      <p class="placeholder">À rédiger&nbsp;: règles et complexité du jeu, principes stratégiques
+        (coins, pièces sûres, mobilité…), survey des moteurs existants
+        (gataxx, tiktaxx, gataxx Java/UAI, papiers MCTS…).
+        Les notes complètes avec sources&nbsp;: <a href="./AI-NOTES.md">AI-NOTES.md</a>.</p>
+
+      <!-- ============================================================
+           Étape 3 : conception et implémentation de la nouvelle IA
+           ============================================================ -->
+      <h2>5. Étape 3 — la nouvelle IA</h2>
+      <p class="placeholder">À rédiger…</p>
+      <h3>Architecture</h3>
+      <p class="placeholder">À rédiger&nbsp;: séparation moteur pur (<code>ataxx-engine.js</code>)
+        / IA pure (<code>ataxx-ai.js</code>) / UI / worker ; pourquoi un fichier séparé ;
+        pourquoi le worker + repli synchrone sur file://.</p>
+      <figure>
+        <svg class="diagram" viewBox="0 0 880 380" role="img"
+             aria-label="Schéma de l'architecture de l'IA : l'UI envoie la position au worker, la recherche tourne dans ataxx-ai.js sur des copies du plateau gérées par le moteur pur, et le coup renvoyé est validé par apply_move.">
+          <title>Architecture de l'adversaire IA</title>
+          <defs>
+            <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/>
+            </marker>
+          </defs>
+
+          <!-- main thread, left column -->
+          <rect class="box" x="30" y="40" width="240" height="110" rx="10"/>
+          <text class="t" x="150" y="72" text-anchor="middle">ataxx-ui.js</text>
+          <text class="b" x="150" y="94" text-anchor="middle">saisie, rendu,</text>
+          <text class="b" x="150" y="112" text-anchor="middle">apply_move (validation)</text>
+
+          <rect class="box" x="30" y="250" width="240" height="100" rx="10"/>
+          <text class="t" x="150" y="282" text-anchor="middle">ataxx-engine.js</text>
+          <text class="b" x="150" y="304" text-anchor="middle">moteur pur : règles du jeu,</text>
+          <text class="b" x="150" y="322" text-anchor="middle">legal_moves_on, apply_on</text>
+
+          <!-- worker thread, right -->
+          <rect class="box worker" x="500" y="40" width="350" height="310" rx="12"/>
+          <text class="t" x="675" y="68" text-anchor="middle">ataxx-ai-worker.js — Worker</text>
+
+          <rect class="box" x="525" y="85" width="300" height="230" rx="10"/>
+          <text class="t" x="675" y="112" text-anchor="middle">ataxx-ai.js</text>
+          <text class="b" x="675" y="130" text-anchor="middle">ai_choose_move(difficulty)</text>
+          <text class="b" x="540" y="156">• negamax αβ, profondeur itérative</text>
+          <text class="b" x="540" y="176">• TT Zobrist + quiescence (captures)</text>
+          <text class="b" x="540" y="196">• coupe des sauts dominés (JumpCut)</text>
+          <text class="b" x="540" y="216">• évaluation : matériau, mobilité,</text>
+          <text class="b" x="540" y="234">  pièces pendues, coins/bords, potentiel</text>
+          <text class="b" x="540" y="260">niveaux — easy 60 ms, normal 400 ms,</text>
+          <text class="b" x="540" y="278">hard 2,5 s (repli synchro sur file://)</text>
+
+          <!-- arrows -->
+          <line class="arr" x1="270" y1="78" x2="496" y2="78"/>
+          <text class="l" x="383" y="52" text-anchor="middle">postMessage</text>
+          <text class="l" x="383" y="66" text-anchor="middle">{board, turn, difficulty}</text>
+
+          <line class="arr" x1="500" y1="150" x2="274" y2="150"/>
+          <text class="l" x="387" y="170" text-anchor="middle">postMessage {from, to}</text>
+
+          <line class="arr" x1="150" y1="154" x2="150" y2="246"/>
+          <text class="l" x="162" y="204">apply_move(from, to) : validation du coup</text>
+
+          <line class="arr" x1="525" y1="300" x2="276" y2="296"/>
+          <text class="l" x="385" y="318" text-anchor="middle">simulation : legal_moves_on / apply_on</text>
+        </svg>
+        <figcaption>Schéma de l'architecture de l'adversaire IA : l'UI envoie la position au worker,
+          la recherche tourne dans <code>ataxx-ai.js</code> sur des copies du plateau gérées par le
+          moteur pur, et le coup renvoyé est validé par <code>apply_move</code>.</figcaption>
+      </figure>
+      <figure>
+        <svg class="diagram" viewBox="0 0 900 610" role="img"
+             aria-label="Détail de ataxx-ai.js : ai_choose_move pilote une boucle de profondeur itérative (ai_root_moves) qui appelle negamax (alpha-bêta, table de transposition, quiescence, coupe des sauts) ; les feuilles sont évaluées par evaluate_on.">
+          <title>Plongée dans ataxx-ai.js</title>
+          <!-- the arrowhead marker (#arr) is defined once, in the diagram above -->
+
+          <!-- main spine, left -->
+          <rect class="box" x="40" y="30" width="400" height="76" rx="10"/>
+          <text class="t" x="240" y="58" text-anchor="middle">ai_choose_move(difficulty, budget_ms)</text>
+          <text class="b" x="240" y="80" text-anchor="middle">easy : 30 % de blunder → coup aléatoire</text>
+
+          <line class="arr" x1="240" y1="106" x2="240" y2="126"/>
+
+          <rect class="box" x="40" y="130" width="400" height="60" rx="10"/>
+          <text class="t" x="240" y="154" text-anchor="middle">new_search_ctx(budget_ms)</text>
+          <text class="b" x="240" y="174" text-anchor="middle">deadline · nodes · aborted · TT (Map) · jump_cut</text>
+
+          <line class="arr" x1="240" y1="190" x2="240" y2="210"/>
+
+          <rect class="box" x="40" y="214" width="400" height="92" rx="10"/>
+          <text class="t" x="240" y="238" text-anchor="middle">profondeur itérative (ID)</text>
+          <text class="b" x="60" y="260">for depth = 1..max_depth :</text>
+          <text class="b" x="60" y="278">ai_root_moves(board, turn, depth, ctx)</text>
+          <text class="b" x="60" y="296">abandon → garde le meilleur de la depth précédente</text>
+
+          <line class="arr" x1="240" y1="306" x2="240" y2="326"/>
+
+          <rect class="box" x="40" y="330" width="400" height="170" rx="10"/>
+          <text class="t" x="240" y="356" text-anchor="middle">negamax(board, player, depth, α, β, ctx, qleft)</text>
+          <text class="b" x="60" y="380">terminal → ±(WIN_SCORE + marge)</text>
+          <text class="b" x="60" y="398">pas de coups → passe : -negamax(adv)</text>
+          <text class="b" x="60" y="416">depth = 0 → quiescence (à droite)</text>
+          <text class="b" x="60" y="434">ordre : TT &gt; captures &gt; coins/bords &gt; clones</text>
+          <text class="b" x="60" y="452">coupe αβ, puis stockage TT</text>
+          <text class="b" x="60" y="470">apply_on sur une copie du plateau par fils</text>
+
+          <line class="arr" x1="240" y1="500" x2="240" y2="520"/>
+
+          <rect class="box" x="40" y="524" width="400" height="60" rx="10"/>
+          <text class="t" x="240" y="548" text-anchor="middle">move {from, to} renvoyé à l'UI</text>
+          <text class="b" x="240" y="568" text-anchor="middle">apply_move(from, to) valide le coup</text>
+
+          <!-- detail boxes, right -->
+          <line class="arr" x1="440" y1="260" x2="496" y2="260"/>
+          <rect class="box" x="500" y="214" width="360" height="92" rx="10"/>
+          <text class="t" x="680" y="240" text-anchor="middle">ai_moves_on(…, jump_cut)</text>
+          <text class="b" x="520" y="264">coups légaux, moins les sauts dominés</text>
+          <text class="b" x="520" y="282">(JumpCut) tant que le plateau est ouvert</text>
+
+          <line class="arr" x1="440" y1="370" x2="496" y2="370"/>
+          <text class="l" x="468" y="360" text-anchor="middle">depth 0</text>
+          <rect class="box" x="500" y="330" width="360" height="80" rx="10"/>
+          <text class="t" x="680" y="356" text-anchor="middle">quiescence (horizon)</text>
+          <text class="b" x="520" y="380">stand-pat = evaluate_on,</text>
+          <text class="b" x="520" y="398">puis captures seules (qleft)</text>
+
+          <line class="arr" x1="440" y1="470" x2="496" y2="470"/>
+          <rect class="box" x="500" y="440" width="360" height="70" rx="10"/>
+          <text class="t" x="680" y="466" text-anchor="middle">table de transposition (Zobrist)</text>
+          <text class="b" x="520" y="490">board_hash → {depth, score, flag, move}</text>
+
+          <line class="arr" x1="680" y1="410" x2="680" y2="520"/>
+          <text class="l" x="692" y="470">évalue les feuilles</text>
+          <rect class="box" x="500" y="524" width="360" height="76" rx="10"/>
+          <text class="t" x="680" y="548" text-anchor="middle">evaluate_on(board, player)</text>
+          <text class="b" x="520" y="570">10·Δpièces + 1·Δmob − 3·Δpendues + 4·Δcoins</text>
+          <text class="b" x="520" y="588">+ 1·Δbords + 0,8·phase·Δpotentiel</text>
+        </svg>
+        <figcaption>Plongée dans <code>ataxx-ai.js</code> : la boucle de profondeur itérative pilote
+          <code>negamax</code> (alpha-bêta + TT + quiescence + coupe des sauts), et les feuilles sont
+          notées par <code>evaluate_on</code>.</figcaption>
+      </figure>
+      <h3>Recherche</h3>
+      <p class="placeholder">À rédiger&nbsp;: negamax alpha-bêta à profondeur itérative, table de
+        transposition de Zobrist, quiescence sur les captures, ordre des coups,
+        coupe des sauts dominés (JumpCut), gestion des passes.</p>
+      <h3>Évaluation</h3>
+      <p class="placeholder">À rédiger&nbsp;: différence de pièces, mobilité, pièces « pendues »
+        (capturables au coup suivant), coins/bords, potentiel de croissance en ouverture —
+        et pondération selon la phase de la partie.</p>
+      <h3>Les trois niveaux</h3>
+      <p class="placeholder">À rédiger&nbsp;: facile / normal / difficile — profondeur, budget,
+        table de transposition, coupe des sauts, taux d'erreur volontaire.</p>
+
+      <!-- ============================================================
+           Tests et mesures
+           ============================================================ -->
+      <h2>6. Tests et mesures</h2>
+      <p class="placeholder">À rédiger&nbsp;: tests unitaires headless (gjs), positions tactiques
+        (capture gagnante, double capture, appât à ne pas prendre), matchs IA vs IA
+        et ce que les benchmarks ont montré.</p>
+
+      <!-- ============================================================
+           Rétrospective
+           ============================================================ -->
+      <h2>7. Leçons et pistes</h2>
+      <p class="placeholder">À rédiger&nbsp;: ce qui a bien marché, ce qui surprend, idées
+        d'amélioration (poids appris, variantes Hexxagon, etc.).</p>
+    </article>
+  </main>
+</body>
+
+</html>

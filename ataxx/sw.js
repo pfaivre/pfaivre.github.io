@@ -9,18 +9,25 @@
  * are dropped on activate.
  */
 
-var CACHE = 'ataxx-v5';
+var CACHE = 'ataxx-v12';
 
 var APP_SHELL = [
     './',
     './index.html',
     './ataxx.css',
     './ataxx-engine.js',
+    './ataxx-ai.js',
     './ataxx-ui.js',
-    './ataxx-worker.js',
+    './ataxx-ai-worker.js',
+    './devlog.html',
+    './images/ubuntu-6.10.png',
+    './images/agent-ai-rewrite-session.png',
+    './images/agent-ai-rewrite-session-end.png',
+    './AI-NOTES.md',
     './manifest.webmanifest',
     '../index.css',
     '../components.css',
+    '../components.js',
     '../images/ataxx.svg',
     './icons/icon-180.png',
     './icons/icon-192.png',
