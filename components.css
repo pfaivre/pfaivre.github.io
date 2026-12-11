@@ -626,17 +626,19 @@ pre.wrap {
     }
 }
 
-/* Paragraphs written by an AI: accent bar + tint + a small "IA" badge, so
-   readers can tell at a glance who wrote what. Use <p class="ai-generated">. */
-.article p.ai-generated {
+/* Content written by an AI: accent bar + tint + a small "IA" badge, so
+   readers can tell at a glance who wrote what. Put class="ai-generated" on a
+   single paragraph, or on a whole block (div) containing a list + paragraphs:
+   the bar and badge then appear once for the whole block. */
+.article .ai-generated {
     border-left: 3px solid #3fa64a;
     background: rgba(63, 166, 74, 0.08);
     padding: 8px 12px;
     border-radius: 0 8px 8px 0;
 }
 
-.article p.ai-generated::before {
-    content: "IA";
+.article .ai-generated::before {
+    content: "Rédigé par IA";
     display: inline-block;
     margin-right: 8px;
     padding: 0 6px;
@@ -649,8 +651,19 @@ pre.wrap {
     vertical-align: middle;
 }
 
+/* badge on its own line when the class is on a block, and no trailing margin */
+.article div.ai-generated::before {
+    display: block;
+    width: fit-content;
+    margin: 0 0 6px;
+}
+
+.article .ai-generated > :last-child {
+    margin-bottom: 0;
+}
+
 @media (prefers-color-scheme: dark) {
-    .article p.ai-generated {
+    .article .ai-generated {
         background: rgba(63, 166, 74, 0.16);
     }
 
@@ -696,11 +709,11 @@ pre.wrap {
 
     /* AI-generated badge: same white-on-green contrast issue as the primary
        button, same fix; the accent bar keeps the paragraph visible */
-    .article p.ai-generated {
+    .article .ai-generated {
         border-left-color: CanvasText;
     }
 
-    .article p.ai-generated::before {
+    .article .ai-generated::before {
         background-color: #2c7a36;
         border: 1px solid CanvasText;
     }

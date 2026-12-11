@@ -255,6 +255,168 @@ You can use gjs and chromium for local testing.
           <code>negamax</code> (alpha-bêta + TT + quiescence + coupe des sauts), et les feuilles sont
           notées par <code>evaluate_on</code>.</figcaption>
       </figure>
+      <div class="ai-generated">
+        <p><strong>Glossaire</strong> — chaque notion en une ligne :</p>
+        <ul>
+          <li><strong>Profondeur</strong> (depth) : nombre de demi-coups que l'IA regarde à l'avance.</li>
+          <li><strong>Profondeur itérative</strong> : chercher à profondeur 1, puis 2, 3… jusqu'à épuisement
+            du temps, en gardant le meilleur coup de la dernière profondeur terminée.</li>
+          <li><strong>Négamax + alpha-bêta</strong> : parcours de l'arbre des coups où chaque camp maximise
+            son propre score ; la fenêtre [α, β] coupe les branches qui ne peuvent plus changer le résultat.</li>
+          <li><strong>Ordre des coups</strong> : essayer d'abord les coups prometteurs (captures, coins,
+            bords) pour que l'élagage alpha-bêta coupe le plus tôt possible.</li>
+          <li><strong>Hachage de Zobrist</strong> : résumer une position en un nombre de 32 bits, en XORant
+            une clé aléatoire par case occupée (plus une clé pour le camp au trait).</li>
+          <li><strong>Table de transposition (TT)</strong> : dictionnaire « haché → meilleur score et coup
+            connus », pour ne pas recalculer une position déjà rencontrée par un autre ordre de coups.</li>
+          <li><strong>Quiescence</strong> : à la profondeur 0, ne prolonger la recherche que le long des
+            captures, pour ne pas évaluer une position juste avant qu'une capture ne la change.</li>
+          <li><strong>JumpCut</strong> : ignorer les sauts « dominés » — quand un clone voisin capture les
+            mêmes pièces sans vider la case d'origine.</li>
+          <li><strong>Évaluation statique</strong> : note d'une position sans chercher plus loin (pièces,
+            mobilité, pièces pendues, coins/bords, potentiel de croissance).</li>
+          <li><strong>Passe</strong> : quand un joueur n'a aucun coup légal, c'est l'autre qui rejoue.</li>
+        </ul>
+        <p>Comment tout cela s'assemble : pour choisir son coup, l'IA lance une recherche à profondeur
+          itérative. Chaque coup candidat est joué sur une copie du plateau, puis le négamax explore la suite
+          avec élagage alpha-bêta ; la table de transposition évite de revisiter une position déjà vue et
+          fournit le coup à essayer en premier ; à la profondeur 0, la quiescence ne suit plus que les
+          captures ; les feuilles restantes sont notées par l'évaluation statique. Si un joueur doit passer,
+          la recherche continue simplement avec l'autre camp. Le tout est surveillé par une échéance, vérifiée
+          tous les 512 nœuds : si le temps manque, la recherche s'interrompt proprement et l'IA joue le
+          meilleur coup de la dernière profondeur terminée — elle a donc toujours un coup, même en cas de
+          timeout.</p>
+        <p>Les trois niveaux de difficulté ne changent que les réglages de cette machinerie : profondeur
+          maximale, budget de temps, table de transposition et JumpCut activés ou non, et pour le niveau
+          facile un taux d'erreur volontaire (30 % de coups aléatoires) afin de rester battable.</p>
+      </div>
+      <figure>
+        <svg class="diagram" viewBox="0 0 920 410" role="img"
+             aria-label="Trois extraits de plateau 5×5 : clone et saut depuis une pièce rouge avec capture des pièces adjacentes ; saut dominé coupé au profit du clone équivalent (JumpCut) ; pièces pendues autour d'une case d'atterrissage bleue.">
+          <title>Sur le plateau : clone, saut, capture, JumpCut, pièces pendues</title>
+          <!-- the arrowhead marker (#arr) is defined once, in the first diagram above -->
+
+          <!-- panel 1: clone / jump / capture (board origin 30,80) -->
+          <text class="t" x="140" y="56" text-anchor="middle">Clone, saut, capture</text>
+          <rect class="cell" x="30" y="80" width="44" height="44" rx="7"/>
+          <rect class="cell" x="74" y="80" width="44" height="44" rx="7"/>
+          <rect class="cell" x="118" y="80" width="44" height="44" rx="7"/>
+          <rect class="cell" x="162" y="80" width="44" height="44" rx="7"/>
+          <rect class="cell" x="206" y="80" width="44" height="44" rx="7"/>
+          <rect class="cell" x="30" y="124" width="44" height="44" rx="7"/>
+          <rect class="cell" x="74" y="124" width="44" height="44" rx="7"/>
+          <rect class="cell hl" x="118" y="124" width="44" height="44" rx="7"/>
+          <rect class="cell" x="162" y="124" width="44" height="44" rx="7"/>
+          <rect class="cell" x="206" y="124" width="44" height="44" rx="7"/>
+          <rect class="cell" x="30" y="168" width="44" height="44" rx="7"/>
+          <rect class="cell" x="74" y="168" width="44" height="44" rx="7"/>
+          <rect class="cell" x="118" y="168" width="44" height="44" rx="7"/>
+          <rect class="cell hl" x="162" y="168" width="44" height="44" rx="7"/>
+          <rect class="cell" x="206" y="168" width="44" height="44" rx="7"/>
+          <rect class="cell" x="30" y="212" width="44" height="44" rx="7"/>
+          <rect class="cell" x="74" y="212" width="44" height="44" rx="7"/>
+          <rect class="cell" x="118" y="212" width="44" height="44" rx="7"/>
+          <rect class="cell" x="162" y="212" width="44" height="44" rx="7"/>
+          <rect class="cell" x="206" y="212" width="44" height="44" rx="7"/>
+          <rect class="cell" x="30" y="256" width="44" height="44" rx="7"/>
+          <rect class="cell" x="74" y="256" width="44" height="44" rx="7"/>
+          <rect class="cell" x="118" y="256" width="44" height="44" rx="7"/>
+          <rect class="cell" x="162" y="256" width="44" height="44" rx="7"/>
+          <rect class="cell" x="206" y="256" width="44" height="44" rx="7"/>
+          <circle class="peg-r" cx="96" cy="146" r="15"/>
+          <circle class="peg-b" cx="140" cy="190" r="15"/>
+          <line class="arr green" x1="113" y1="146" x2="123" y2="146"/>
+          <line class="arr red" x1="112" y1="154" x2="168" y2="182"/>
+          <path class="arr blue" d="M 154 152 Q 172 168 154 184"/>
+          <text class="l" x="140" y="325" text-anchor="middle">flèche verte : clone (distance 1), l'origine reste</text>
+          <text class="l" x="140" y="345" text-anchor="middle">flèche rouge : saut (distance 2), l'origine se vide</text>
+          <text class="l" x="140" y="365" text-anchor="middle">flèche bleue : capture des pièces adjacentes à l'arrivée</text>
+
+          <!-- panel 2: dominated jump / JumpCut (board origin 330,80) -->
+          <text class="t" x="440" y="56" text-anchor="middle">Saut dominé (JumpCut)</text>
+          <rect class="cell" x="330" y="80" width="44" height="44" rx="7"/>
+          <rect class="cell" x="374" y="80" width="44" height="44" rx="7"/>
+          <rect class="cell" x="418" y="80" width="44" height="44" rx="7"/>
+          <rect class="cell" x="462" y="80" width="44" height="44" rx="7"/>
+          <rect class="cell" x="506" y="80" width="44" height="44" rx="7"/>
+          <rect class="cell" x="330" y="124" width="44" height="44" rx="7"/>
+          <rect class="cell" x="374" y="124" width="44" height="44" rx="7"/>
+          <rect class="cell" x="418" y="124" width="44" height="44" rx="7"/>
+          <rect class="cell" x="462" y="124" width="44" height="44" rx="7"/>
+          <rect class="cell" x="506" y="124" width="44" height="44" rx="7"/>
+          <rect class="cell" x="330" y="168" width="44" height="44" rx="7"/>
+          <rect class="cell" x="374" y="168" width="44" height="44" rx="7"/>
+          <rect class="cell" x="418" y="168" width="44" height="44" rx="7"/>
+          <rect class="cell hl" x="462" y="168" width="44" height="44" rx="7"/>
+          <rect class="cell" x="506" y="168" width="44" height="44" rx="7"/>
+          <rect class="cell" x="330" y="212" width="44" height="44" rx="7"/>
+          <rect class="cell" x="374" y="212" width="44" height="44" rx="7"/>
+          <rect class="cell" x="418" y="212" width="44" height="44" rx="7"/>
+          <rect class="cell" x="462" y="212" width="44" height="44" rx="7"/>
+          <rect class="cell" x="506" y="212" width="44" height="44" rx="7"/>
+          <rect class="cell" x="330" y="256" width="44" height="44" rx="7"/>
+          <rect class="cell" x="374" y="256" width="44" height="44" rx="7"/>
+          <rect class="cell" x="418" y="256" width="44" height="44" rx="7"/>
+          <rect class="cell" x="462" y="256" width="44" height="44" rx="7"/>
+          <rect class="cell" x="506" y="256" width="44" height="44" rx="7"/>
+          <circle class="peg-r" cx="396" cy="146" r="15"/>
+          <circle class="peg-r" cx="484" cy="234" r="15"/>
+          <circle class="peg-b" cx="528" cy="234" r="15"/>
+          <line class="arr red cut" x1="412" y1="154" x2="468" y2="182"/>
+          <line x1="432" y1="160" x2="448" y2="176" stroke="#c0392b" stroke-width="2.5"/>
+          <line x1="448" y1="160" x2="432" y2="176" stroke="#c0392b" stroke-width="2.5"/>
+          <line class="arr green" x1="484" y1="218" x2="484" y2="204"/>
+          <path class="arr blue" d="M 497 200 Q 520 210 516 222"/>
+          <text class="l" x="440" y="325" text-anchor="middle">saut en tiretés vers une case adjacente à un allié :</text>
+          <text class="l" x="440" y="345" text-anchor="middle">coupé — le clone voisin capture pareil (JumpCut)</text>
+          <text class="l" x="440" y="365" text-anchor="middle">clone équivalent (vert) joué à la place ; capture bleue</text>
+
+          <!-- panel 3: hanging pieces (board origin 630,80) -->
+          <text class="t" x="740" y="56" text-anchor="middle">Pièces pendues</text>
+          <rect class="cell" x="630" y="80" width="44" height="44" rx="7"/>
+          <rect class="cell" x="674" y="80" width="44" height="44" rx="7"/>
+          <rect class="cell" x="718" y="80" width="44" height="44" rx="7"/>
+          <rect class="cell" x="762" y="80" width="44" height="44" rx="7"/>
+          <rect class="cell" x="806" y="80" width="44" height="44" rx="7"/>
+          <rect class="cell" x="630" y="124" width="44" height="44" rx="7"/>
+          <rect class="cell" x="674" y="124" width="44" height="44" rx="7"/>
+          <rect class="cell" x="718" y="124" width="44" height="44" rx="7"/>
+          <rect class="cell" x="762" y="124" width="44" height="44" rx="7"/>
+          <rect class="cell" x="806" y="124" width="44" height="44" rx="7"/>
+          <rect class="cell" x="630" y="168" width="44" height="44" rx="7"/>
+          <rect class="cell" x="674" y="168" width="44" height="44" rx="7"/>
+          <rect class="cell hl" x="718" y="168" width="44" height="44" rx="7"/>
+          <rect class="cell" x="762" y="168" width="44" height="44" rx="7"/>
+          <rect class="cell" x="806" y="168" width="44" height="44" rx="7"/>
+          <rect class="cell" x="630" y="212" width="44" height="44" rx="7"/>
+          <rect class="cell" x="674" y="212" width="44" height="44" rx="7"/>
+          <rect class="cell" x="718" y="212" width="44" height="44" rx="7"/>
+          <rect class="cell" x="762" y="212" width="44" height="44" rx="7"/>
+          <rect class="cell" x="806" y="212" width="44" height="44" rx="7"/>
+          <rect class="cell" x="630" y="256" width="44" height="44" rx="7"/>
+          <rect class="cell" x="674" y="256" width="44" height="44" rx="7"/>
+          <rect class="cell" x="718" y="256" width="44" height="44" rx="7"/>
+          <rect class="cell" x="762" y="256" width="44" height="44" rx="7"/>
+          <rect class="cell" x="806" y="256" width="44" height="44" rx="7"/>
+          <circle class="peg-b" cx="652" cy="102" r="15"/>
+          <circle class="peg-r" cx="740" cy="146" r="15"/>
+          <circle class="ring" cx="740" cy="146" r="19"/>
+          <circle class="peg-r" cx="696" cy="190" r="15"/>
+          <circle class="ring" cx="696" cy="190" r="19"/>
+          <circle class="peg-r" cx="740" cy="234" r="15"/>
+          <circle class="ring" cx="740" cy="234" r="19"/>
+          <circle class="peg-r" cx="784" cy="190" r="15"/>
+          <circle class="ring" cx="784" cy="190" r="19"/>
+          <line class="arr blue cut" x1="666" y1="116" x2="726" y2="176"/>
+          <text class="l" x="740" y="325" text-anchor="middle">case vide à distance 2 d'un pion bleu :</text>
+          <text class="l" x="740" y="345" text-anchor="middle">atterrissage possible (tiretés) — les 4 rouges adjacentes</text>
+          <text class="l" x="740" y="365" text-anchor="middle">sont « pendues » (pénalisées ×3 dans l'évaluation)</text>
+        </svg>
+        <figcaption>Extraits de plateau 5×5 : à gauche, le clone (distance 1) et le saut (distance 2)
+          depuis une pièce rouge, et la capture des pièces adjacentes au point d'arrivée ; au centre, un
+          saut dominé ignoré au profit du clone équivalent (JumpCut) ; à droite, les pièces « pendues »
+          autour d'une case où l'adversaire peut atterrir.</figcaption>
+      </figure>
       <h3>Recherche</h3>
       <p class="placeholder">À rédiger&nbsp;: negamax alpha-bêta à profondeur itérative, table de
         transposition de Zobrist, quiescence sur les captures, ordre des coups,
@@ -276,9 +438,62 @@ You can use gjs and chromium for local testing.
         et ce que les benchmarks ont montré.</p>
 
       <!-- ============================================================
+           Une IA toujours faible en début de partie
+           ============================================================ -->
+      <h2>7. Une IA toujours faible en début de partie</h2>
+      <p class="placeholder">À rédiger&nbsp;: en jouant des parties (en local et une fois publié)
+        l'IA en mode difficile a toujours tendence à exposer ses pièces à outrance.
+        J'ai alors cherché à "montrer" à mon agent la situation que je continue de rencontrer.
+        Pour cela, j'ai commencé par lui faire créer un système de notation de partie.
+      </p>
+      <pre class="wrap"><code>Can you add a way to track player movements in the JavaScript console?
+Something like chess notation. So that we can easily study a past game.</code></pre>
+      <p>Ça m'a permis d'obtenir le déroulement de la partie dans console du navigateur&nbsp;:</p>
+      <pre class="wrap"><code>Ataxx — nouvelle partie (mode ai, motif none). Chaque coup est journalisé ici ; ataxx_log() dans la console réaffiche la partie.
+1. Rouge: a1-b2
+2. Bleu: a7-b6
+3. Rouge: b2-c3
+4. Bleu: b6-d4x1
+5. Rouge: b2-c4x2
+6. Bleu: a7-c5x2
+7. Rouge: c3-d5x3
+8. Bleu: g1-e3x1
+9. Rouge: d5-d3x2  (Bleu passe)
+Fin de partie : Rouge gagne 7 à 0 en 9 coups.</code></pre>
+
+      <p>J'ai ensuite donné ça à mon agent en lui demandant comment l'IA pouvait choisir ces mouvements
+        qui semblent être en contradiction avec les règles énoncées plus haut, notamment le <i>JumpCut</i>.
+      </p>
+      <p>
+        Cela lui a permis de découvrir la raison du problème, qui n'était pas vraiment lié à l'algorithme, mais plutôt
+        à la manière don't il est utilisé dans les contraintes du navigateur. Comme il l'explique&nbsp;:
+      </p>
+      <div class="ai-generated">
+        <p><strong>Le piège du repli file:// — diagnostiqué et corrigé.</strong> Une partie jouée en
+          local (file://) contre le niveau « difficile » s'est terminée 7 à 0 en 9 coups, et le journal
+          des coups (<code>ataxx_log()</code>) montrait des sauts qui prenaient une pièce sur-le-champ
+          (b6-d4x1) sans voir la recapture. Première hypothèse : un saut « dominé » que le JumpCut aurait dû
+          couper. En rejouant la partie, non : chaque coup de Bleu figurait bien dans la liste filtrée
+          <code>ai_moves_on(…, jump_cut=true)</code> — le JumpCut faisait son travail (24 coups sur 29
+          au coup 4), ces sauts n'étaient simplement pas dominés.</p>
+        <p>Le vrai coupable était le repli synchrone utilisé sur file:// (pas de worker) : la recherche y
+          avance par tranches, et une profondeur qui dépassait sa tranche était interrompue — l'ancien
+          code considérait alors toute interruption comme un « stop » et jouait le meilleur coup de la
+          dernière profondeur terminée. Résultat : dès que la profondeur 2 dépassait 120 ms, la
+          recherche s'arrêtait à la profondeur 1, même avec ~2,4 s de budget restant. À profondeur 1,
+          l'IA choisit « prendre la capture » sans voir la recapture deux coups plus loin — d'où le
+          b6-d4x1. Le worker, lui, partage une seule échéance globale : la profondeur 2 aurait eu tout le
+          temps restant.</p>
+        <p>Correction : si une tranche est interrompue mais qu'il reste du budget, la même profondeur est
+          relancée avec tout le temps restant (comme la dernière itération du worker) ; on ne s'arrête que
+          quand le budget est épuisé ou que la profondeur max est atteinte. Vérifié en simulation headless
+          à la position du coup 4 : l'ancien repli choisissait b6-d4 (profondeur 1), le repli corrigé
+          choisit g1-f2, comme le worker. La suite de tests reste à 40/40.</p>
+      </div>
+      <!-- ============================================================
            Rétrospective
            ============================================================ -->
-      <h2>7. Leçons et pistes</h2>
+      <h2>8. Leçons et pistes</h2>
       <p class="placeholder">À rédiger&nbsp;: ce qui a bien marché, ce qui surprend, idées
         d'amélioration (poids appris, variantes Hexxagon, etc.).</p>
     </article>
