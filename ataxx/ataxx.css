@@ -169,6 +169,9 @@ header .header-back {
     background-color: rgba(var(--ink-color), 0.07);
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
+    /* cells are buttons: the disc letters must not get selected on click/drag */
+    -webkit-user-select: none;
+    user-select: none;
 }
 
 @media (hover: hover) {
@@ -296,9 +299,31 @@ header .header-back {
     -webkit-backface-visibility: hidden;
 }
 
-.flip-back {
-    transform: rotateY(180deg);
+/* faces sit half the coin's thickness out, so the edge plane fits between */
+.flip-front {
+    transform: translateZ(4px);
 }
+
+.flip-back {
+    transform: rotateY(180deg) translateZ(4px);
+}
+
+/* the coin's edge: a vertical plane on the rotation axis. At rest it is
+   edge-on to the viewer (invisible); mid-flip it faces the viewer and gives
+   the piece its thickness */
+.flip-edge {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 8px; /* coin thickness */
+    margin-left: -4px;
+    border-radius: 0;
+    transform: rotateY(90deg);
+}
+
+.flip-edge.red { background-color: #8e2a20; }
+.flip-edge.blue { background-color: #1f4e78; }
 
 /* ---------- status and controls ---------- */
 
@@ -530,6 +555,10 @@ header .header-back {
     .disc.blue {
         background-color: Highlight;
         color: HighlightText;
+    }
+
+    .flip-edge {
+        background-color: CanvasText;
     }
 }
 

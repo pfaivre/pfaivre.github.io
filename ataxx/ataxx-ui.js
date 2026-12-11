@@ -178,6 +178,8 @@ var JELLY_WOBBLE = [                 // rebound keyframes: [scaleAlong, scaleAcr
     [0.99, 1.01, 0.85]
 ];
 var JELLY_LAND_MS = 400;             // wobble duration once the flyer has landed
+var FLIP_MS = 340;                   // capture flip (coin spin) duration
+var WIN_SPIN_MS = 1400;              // win celebration: winning discs' 360° spin
 
 /* ---------- hover proximity lean ----------
    On a fine pointer (mouse/trackpad), the discs of the side to move lean a
@@ -364,6 +366,52 @@ function after_move(move) {
    360deg golden spin waving across the board, and sparkles pop over it.
    On a draw: the board pulses and every disc does a small bounce wave. */
 
+// Win celebration spin for one cell: same coin rig as flip_cell (two faces
+// + edge plane, so the piece keeps its thickness while edge-on), spun a
+// full 360deg. The gold glow is added on top of each face's real jelly shadow
+// (read via getComputedStyle) so the shading is never flattened mid-spin.
+function spin_cell_coin(cell, player, delay) {
+    var old = cell.querySelector(':scope > .disc');
+    if (!old || !old.animate) {
+        return;
+    }
+    var base_shadow = getComputedStyle(old).boxShadow;
+    var rig = document.createElement('span');
+    rig.className = 'flip-rig';
+    rig.setAttribute('aria-hidden', 'true');
+    var front = document.createElement('span');
+    front.className = 'disc flip-face flip-front ' + color_class(player);
+    front.textContent = PLAYER_LETTERS[player];
+    var back = document.createElement('span');
+    back.className = 'disc flip-face flip-back ' + color_class(player);
+    back.textContent = PLAYER_LETTERS[player];
+    var edge = document.createElement('span');
+    edge.className = 'flip-edge ' + color_class(player);
+    rig.appendChild(front);
+    rig.appendChild(back);
+    rig.appendChild(edge);
+    cell.innerHTML = '';
+    cell.appendChild(rig);
+    [front, back].forEach(function(f) {
+        f.animate([
+            { boxShadow: base_shadow },
+            { boxShadow: base_shadow + ', 0 0 18px 5px rgba(255, 193, 7, 0.85)', offset: 0.5 },
+            { boxShadow: base_shadow }
+        ], { duration: WIN_SPIN_MS, delay: delay, easing: 'ease-in-out' });
+    });
+    var anim = rig.animate([
+        { transform: 'perspective(100px) rotateY(0deg) scale(1)' },
+        { transform: 'perspective(100px) rotateY(180deg) scale(1.35)', offset: 0.5 },
+        { transform: 'perspective(100px) rotateY(360deg) scale(1)' }
+    ], { duration: WIN_SPIN_MS, delay: delay, easing: 'ease-in-out' });
+    anim.onfinish = function() {
+        if (cell.contains(rig)) {
+            cell.innerHTML = '<span class="disc ' + color_class(player) +
+                '" aria-hidden="true">' + PLAYER_LETTERS[player] + '</span>';
+        }
+    };
+}
+
 function animate_game_over() {
     if (!animations_enabled()) {
         return;
@@ -377,22 +425,31 @@ function animate_game_over() {
         { boxShadow: '0 0 0 0 rgba(255, 193, 7, 0)' }
     ], { duration: 1600, easing: 'ease-in-out' });
     var i, disc;
+    // The celebration starts while the last move's animation may still be in
+    // flight (flyer + landing hide, capture flip-rig): settle those cells
+    // first — show the landing disc and replace any rig by the plain disc —
+    // so every piece is visible and actually spins.
+    for (i = 0; i < CELL_COUNT; i++) {
+        if (state.board[i] === EMPTY) {
+            continue;
+        }
+        var cell = cell_buttons[i];
+        cell.classList.remove('landing');
+        var rig = cell.querySelector('.flip-rig');
+        if (rig) {
+            cell.innerHTML = '<span class="disc ' + color_class(state.board[i]) +
+                '" aria-hidden="true">' + PLAYER_LETTERS[state.board[i]] + '</span>';
+        }
+    }
     if (state.winner) {
         for (i = 0; i < CELL_COUNT; i++) {
             if (state.board[i] !== state.winner) {
                 continue;
             }
-            disc = cell_buttons[i].querySelector('.disc');
-            if (disc && disc.animate) {
-                // wave: delay grows with the diagonal (row + col), so the
-                // spin sweeps the board corner to corner with no two pieces
-                // clumped at a capped delay
-                disc.animate([
-                    { transform: 'perspective(600px) rotateY(0deg) scale(1)', boxShadow: '0 0 0 0 rgba(255, 193, 7, 0)' },
-                    { transform: 'perspective(600px) rotateY(180deg) scale(1.35)', boxShadow: '0 0 18px 5px rgba(255, 193, 7, 0.85)', offset: 0.5 },
-                    { transform: 'perspective(600px) rotateY(360deg) scale(1)', boxShadow: '0 0 0 0 rgba(255, 193, 7, 0)' }
-                ], { duration: 1400, delay: (row_of(i) + col_of(i)) * 55, easing: 'ease-in-out' });
-            }
+            // wave: delay grows with the diagonal (row + col), so the
+            // spin sweeps the board corner to corner with no two pieces
+            // clumped at a capped delay
+            spin_cell_coin(cell_buttons[i], state.winner, (row_of(i) + col_of(i)) * 55);
         }
         spawn_sparkles(board);
     } else {
@@ -400,7 +457,7 @@ function animate_game_over() {
             if (state.board[i] === EMPTY) {
                 continue;
             }
-            disc = cell_buttons[i].querySelector('.disc');
+            disc = cell_buttons[i].querySelector(':scope > .disc');
             if (disc && disc.animate) {
                 disc.animate([
                     { transform: 'scale(1)' },
@@ -523,14 +580,18 @@ function flip_cell(cell, from_player, to_player, delay) {
     var back = document.createElement('span');
     back.className = 'disc flip-face flip-back ' + color_class(to_player);
     back.textContent = PLAYER_LETTERS[to_player];
+    // the coin's edge, visible while the rig is near edge-on
+    var edge = document.createElement('span');
+    edge.className = 'flip-edge ' + color_class(to_player);
     rig.appendChild(front);
     rig.appendChild(back);
+    rig.appendChild(edge);
     cell.innerHTML = '';
     cell.appendChild(rig);
     var anim = rig.animate([
-        { transform: 'perspective(600px) rotateY(0deg)' },
-        { transform: 'perspective(600px) rotateY(180deg)' }
-    ], { duration: 340, delay: delay, easing: 'ease-in-out' });
+        { transform: 'perspective(100px) rotateY(0deg)' },
+        { transform: 'perspective(100px) rotateY(180deg)' }
+    ], { duration: FLIP_MS, delay: delay, easing: 'ease-in-out' });
     anim.onfinish = function() {
         // a newer render may already have replaced the rig: leave the cell alone then
         if (cell.contains(rig)) {
