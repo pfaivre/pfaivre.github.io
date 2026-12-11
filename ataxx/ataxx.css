@@ -177,12 +177,31 @@ header .header-back {
     }
 }
 
-/* blocked tiles (pattern obstacles): hatched, never playable */
+/* blocked tiles (pattern obstacles): raised walls — the hatched top face
+   (::before) covers the whole cell (same base surface as the cell beneath),
+   then the whole wall is translated up by the side-face height so that its
+   base (the bottom of the box-shadow) aligns with the other cells' bottom
+   edge; z-index keeps the raised part painted over the cell above (the grid
+   gap is only 4px) */
 .cell.blocked {
-    background-color: rgba(var(--ink-color), 0.12);
-    background-image: repeating-linear-gradient(45deg,
-        rgba(var(--ink-color), 0.32) 0 3px, transparent 3px 8px);
     cursor: not-allowed;
+    z-index: 1;
+}
+
+.cell.blocked::before {
+    content: "";
+    position: absolute;
+    inset: -1px; /* cover the border box too: exactly the cell's own size */
+    transform: translateY(-8px); /* lift the wall: shadow bottom = cell bottom */
+    border: 1px solid rgba(var(--ink-color), 0.18); /* same outline as .cell */
+    border-radius: 18%;
+    /* opaque top surface: ink blended into the section background (fallback
+       below for browsers without color-mix), hatch stripes on top of it */
+    background-color: rgba(var(--ink-color), 0.16);
+    background-color: color-mix(in srgb, rgb(var(--ink-color)) 18%, rgb(var(--section-background-color)));
+    background-image: repeating-linear-gradient(45deg,
+        rgba(var(--ink-color), 0.12) 0 3px, transparent 3px 8px);
+    box-shadow: 0 8px 0 rgba(var(--ink-color), 0.32); /* the wall's side face */
 }
 
 .cell:focus-visible {
@@ -396,11 +415,11 @@ header .header-back {
     margin-top: 16px;
 }
 
-/* ---------- animation level picker ----------
+/* ---------- modal option picker (obstacles) ----------
    Horizontal radio group of icon cards: the native radio stays in the DOM
    (sr-only) so Tab focus, arrow-key moves and form semantics keep working;
    the visible card is the sibling .anim-card, highlighted through
-   input:checked + .anim-card (no :has() needed). Icon on top, level name
+   input:checked + .anim-card (no :has() needed). Icon on top, option name
    beneath. */
 .anim-options {
     display: flex;
@@ -458,10 +477,14 @@ header .header-back {
         border: 1px solid CanvasText;
     }
 
-    /* blocked tiles stay distinguishable when backgrounds are flattened */
-    .cell.blocked {
-        border-style: dashed;
+    /* blocked tiles stay clearly visible when backgrounds are flattened to
+       system colors: solid CanvasText wall face (max contrast on Canvas),
+       no hatch, no shadow */
+    .cell.blocked::before {
         background-image: none;
+        background-color: CanvasText;
+        border: 1px solid Canvas;
+        box-shadow: none;
     }
 
     .cell.dest::after {

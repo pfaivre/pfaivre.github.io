@@ -22,10 +22,11 @@ var PLAYER_NAMES = ['', 'Rouge', 'Bleu'];
 var PLAYER_LETTERS = ['', 'R', 'B']; // always drawn on the discs (color-blind cue)
 
 // mode: 'ai' (human Rouge vs computer Bleu) or 'local' (two humans)
-// animations: 'full' (hover lean + jelly moves), 'moves' (translation/flip only), 'off'
 // pattern: key of BOARD_PATTERNS — blocked tiles for the new game
 // log_moves: echo every move to the console in chess-like notation (see log_move)
-var settings = { mode: 'ai', difficulty: 'normal', animations: 'full', pattern: 'none', log_moves: true };
+// animations are not a setting anymore: always full, unless the OS asks for
+// reduced motion (see animations_enabled in ataxx-ui.js)
+var settings = { mode: 'ai', difficulty: 'normal', pattern: 'none', log_moves: true };
 
 var state = null;
 var game_counter = 0; // bumped on every new_game, to abort stale async AI turns

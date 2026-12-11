@@ -10,6 +10,11 @@
 
 importScripts('ataxx-engine.js', 'ataxx-ai.js');
 
+// The worker only searches; moves are logged on the main thread by
+// apply_move. Silence the engine here, otherwise every new_game() below
+// prints the "nouvelle partie" header into the page console.
+settings.log_moves = false;
+
 onmessage = function(e) {
     var d = e.data || {};
     new_game(); // resets the engine state, then we graft the real position on it

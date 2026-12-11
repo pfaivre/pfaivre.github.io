@@ -14,20 +14,12 @@ function tap_feedback() {
     }
 }
 
-// Animation level from the new-game modal: 'full' (hover lean + fluid jelly
-// moves), 'moves' (plain flyer translation / capture flip / win only) or
-// 'off'. The OS-level prefers-reduced-motion stays a hard override on top
-// of this.
-function animations_setting() {
-    return settings.animations || 'full';
-}
-
-// WAAPI is used for the move animation; skip it entirely when the user
-// disabled animations, prefers reduced motion, or the browser lacks
-// Element.animate
+// Animations are always full now (the picker was removed from the new-game
+// modal); the OS-level prefers-reduced-motion is the only switch left.
+// WAAPI is used for the move animation; skip it entirely under reduced
+// motion or when the browser lacks Element.animate.
 function animations_enabled() {
-    return animations_setting() !== 'off' &&
-        typeof document !== 'undefined' && typeof document.querySelectorAll === 'function' &&
+    return typeof document !== 'undefined' && typeof document.querySelectorAll === 'function' &&
         typeof window !== 'undefined' && window.matchMedia &&
         !window.matchMedia('(prefers-reduced-motion: reduce)').matches &&
         typeof Element !== 'undefined' && typeof Element.prototype.animate === 'function';
@@ -200,8 +192,7 @@ var last_pointer = null;       // last board pointermove, client coords {x, y}
 var hover_raf = 0;             // pending requestAnimationFrame id
 
 function hover_capable() {
-    return animations_setting() === 'full' &&
-        typeof window !== 'undefined' && window.matchMedia &&
+    return typeof window !== 'undefined' && window.matchMedia &&
         window.matchMedia('(hover: hover) and (pointer: fine)').matches &&
         !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
@@ -223,8 +214,7 @@ function apply_hover_shifts() {
         return;
     }
     if (!hover_capable()) {
-        // animations switched to 'moves'/'off' (or reduced motion): drop any
-        // lean left over from before
+        // reduced motion: drop any lean left over from before
         clear_hover_shifts();
         return;
     }
@@ -455,7 +445,7 @@ function spawn_sparkles(board) {
    color once they have turned. At the 'full' animation level the flight is
    one fluid motion — stretch mid-flight, impact squash, jelly rebound on
    landing; at 'moves' it is the plain translation only. All WAAPI, skipped
-   under prefers-reduced-motion or when animations are off. */
+   under prefers-reduced-motion. */
 
 function spawn_flyer(move, player, on_landed) {
     var board = document.getElementById('board');
@@ -486,34 +476,24 @@ function spawn_flyer(move, player, on_landed) {
     var start = move.jump ?
         'translate(0px, 0px) scale(0.85)' :
         'translate(0px, 0px) scale(0.6)';
-    var fluid = animations_setting() === 'full';
-    var keyframes;
-    if (fluid) {
-        // 'full': one fluid motion — whoosh stretch along the direction of
-        // travel mid-flight (JELLY_WHOOSH_*), then the impact pose as the
-        // final frame (JELLY_IMPACT_*), the exact pose jelly_land starts
-        // from, so the swap at landing is seamless.
-        var a = Math.atan2(dy, dx) * 180 / Math.PI;
-        var rot = 'rotate(' + a.toFixed(1) + 'deg) ';
-        var back = ' rotate(' + (-a).toFixed(1) + 'deg)';
-        keyframes = [
-            { transform: start, opacity: 1 },
-            { transform: 'translate(' + (dx * JELLY_WHOOSH_AT).toFixed(1) + 'px, ' + (dy * JELLY_WHOOSH_AT).toFixed(1) + 'px) ' +
-                rot + 'scale(' + JELLY_WHOOSH_ALONG + ', ' + JELLY_WHOOSH_ACROSS + ')' + back,
-                opacity: 1, offset: JELLY_WHOOSH_AT },
-            { transform: 'translate(' + dx + 'px, ' + dy + 'px) ' +
-                rot + 'scale(' + JELLY_IMPACT_ALONG + ', ' + JELLY_IMPACT_ACROSS + ')' + back, opacity: 1 }
-        ];
-    } else {
-        // 'moves': plain translation only
-        keyframes = [
-            { transform: start, opacity: 1 },
-            { transform: 'translate(' + dx + 'px, ' + dy + 'px) scale(1)', opacity: 1 }
-        ];
-    }
+    // one fluid motion — whoosh stretch along the direction of travel
+    // mid-flight (JELLY_WHOOSH_*), then the impact pose as the final frame
+    // (JELLY_IMPACT_*), the exact pose jelly_land starts from, so the swap at
+    // landing is seamless.
+    var a = Math.atan2(dy, dx) * 180 / Math.PI;
+    var rot = 'rotate(' + a.toFixed(1) + 'deg) ';
+    var back = ' rotate(' + (-a).toFixed(1) + 'deg)';
+    var keyframes = [
+        { transform: start, opacity: 1 },
+        { transform: 'translate(' + (dx * JELLY_WHOOSH_AT).toFixed(1) + 'px, ' + (dy * JELLY_WHOOSH_AT).toFixed(1) + 'px) ' +
+            rot + 'scale(' + JELLY_WHOOSH_ALONG + ', ' + JELLY_WHOOSH_ACROSS + ')' + back,
+            opacity: 1, offset: JELLY_WHOOSH_AT },
+        { transform: 'translate(' + dx + 'px, ' + dy + 'px) ' +
+            rot + 'scale(' + JELLY_IMPACT_ALONG + ', ' + JELLY_IMPACT_ACROSS + ')' + back, opacity: 1 }
+    ];
     var anim = f.animate(keyframes, {
-        duration: fluid ? JELLY_FLIGHT_MS : 240,
-        easing: fluid ? JELLY_FLIGHT_EASE : 'cubic-bezier(.2,.7,.3,1)'
+        duration: JELLY_FLIGHT_MS,
+        easing: JELLY_FLIGHT_EASE
     });
     anim.onfinish = function() {
         f.remove();
@@ -606,9 +586,7 @@ function animate_move(move) {
     dest_cell.classList.add('landing');
     spawn_flyer(move, mover, function() {
         dest_cell.classList.remove('landing');
-        if (animations_setting() === 'full') {
-            jelly_land(dest_cell, move);
-        }
+        jelly_land(dest_cell, move);
     });
     var cells = state.last_captured_cells || [];
     for (var k = 0; k < cells.length; k++) {
@@ -717,8 +695,8 @@ function fallback_sync_ai(gid) {
 }
 
 function finish_ai_move(from, to, gid) {
-    if (!state || state.game_id !== gid) {
-        return; // a new game started meanwhile
+    if (!ai_thinking || !state || state.game_id !== gid) {
+        return; // already finished (e.g. late worker reply after the fallback), or new game
     }
     ai_thinking = false;
     var move = null;
@@ -748,11 +726,13 @@ function maybe_ai_turn() {
         }
         if (worker) {
             ai_pending = { gid: gid };
+            var safety = null; // timer id of the sync-fallback safety net
             var onmsg = function(ev) {
                 var d = ev.data || {};
                 if (d.game_id !== gid) {
                     return;
                 }
+                clearTimeout(safety); // the worker answered: cancel the fallback
                 if (settings.log_moves && typeof console !== 'undefined' && console.log) {
                     console.log('[ataxx] coup reçu du worker');
                 }
@@ -770,7 +750,7 @@ function maybe_ai_turn() {
             // safety net: a worker that silently never answers must not
             // freeze the game — after the budget plus slack, search sync
             var budget = (AI_LEVELS[settings.difficulty] || AI_LEVELS.normal).budget_ms;
-            setTimeout(function() {
+            safety = setTimeout(function() {
                 if (ai_pending && ai_pending.gid === gid && ai_thinking &&
                     state && state.game_id === gid) {
                     worker.removeEventListener('message', onmsg);
@@ -828,10 +808,6 @@ function open_new_game_modal() {
     if (diff_radio) {
         diff_radio.checked = true;
     }
-    var anim_radio = document.querySelector('input[name="game-animations"][value="' + animations_setting() + '"]');
-    if (anim_radio) {
-        anim_radio.checked = true;
-    }
     var pat_radio = document.querySelector('input[name="game-pattern"][value="' + (settings.pattern || 'none') + '"]');
     if (pat_radio) {
         pat_radio.checked = true;
@@ -862,9 +838,6 @@ function on_start_new_game() {
     var diff_radio = document.querySelector('input[name="game-difficulty"]:checked');
     var diff = diff_radio ? diff_radio.value : 'normal';
     settings.difficulty = AI_LEVELS[diff] !== undefined ? diff : 'normal';
-    var anim_radio = document.querySelector('input[name="game-animations"]:checked');
-    var anim = anim_radio ? anim_radio.value : 'full';
-    settings.animations = anim === 'off' || anim === 'moves' ? anim : 'full';
     var pat_radio = document.querySelector('input[name="game-pattern"]:checked');
     var pat = pat_radio ? pat_radio.value : 'none';
     settings.pattern = BOARD_PATTERNS[pat] ? pat : 'none';

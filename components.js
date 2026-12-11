@@ -157,6 +157,74 @@
             h.appendChild(a);
         });
 
+        /* ---------- table of contents ----------
+           Every .toc ul (the side nav on desktop, the <details> on mobile)
+           gets links to the article's h2/h3 (h3 nested under the previous
+           h2). The ids were assigned just above, so the links always match.
+           A scroll-spy marks the section currently in view with aria-current. */
+        var toc_lists = document.querySelectorAll('.toc ul');
+        if (toc_lists.length > 0 && !toc_lists[0].hasChildNodes()) {
+            var toc_links = {}; // heading id -> [anchor elements]
+            Array.prototype.forEach.call(headings, function(h) {
+                if (h.tagName !== 'H2' && h.tagName !== 'H3') {
+                    return;
+                }
+                var is_sub = h.tagName === 'H3';
+                Array.prototype.forEach.call(toc_lists, function(list) {
+                    var li = document.createElement('li');
+                    if (is_sub) {
+                        li.className = 'toc-sub';
+                    }
+                    var a = document.createElement('a');
+                    a.href = '#' + h.id;
+                    a.textContent = h.textContent.trim();
+                    (toc_links[h.id] = toc_links[h.id] || []).push(a);
+                    li.appendChild(a);
+                    list.appendChild(li);
+                });
+            });
+            // picking a section in the mobile <details> TOC closes it —
+            // but only when the click actually hit a link, not the padding
+            // between links
+            Array.prototype.forEach.call(toc_lists, function(list) {
+                list.addEventListener('click', function(e) {
+                    var a = e.target && e.target.closest ? e.target.closest('a') : null;
+                    if (!a) {
+                        return;
+                    }
+                    var d = list.closest ? list.closest('details') : null;
+                    if (d) {
+                        d.removeAttribute('open');
+                    }
+                });
+            });
+            if ('IntersectionObserver' in window && Object.keys(toc_links).length > 0) {
+                var current_id = null;
+                var spy = new IntersectionObserver(function(entries) {
+                    entries.forEach(function(en) {
+                        if (!en.isIntersecting || !toc_links[en.target.id] ||
+                            current_id === en.target.id) {
+                            return;
+                        }
+                        if (current_id) {
+                            Array.prototype.forEach.call(toc_links[current_id], function(a) {
+                                a.removeAttribute('aria-current');
+                            });
+                        }
+                        current_id = en.target.id;
+                        Array.prototype.forEach.call(toc_links[current_id], function(a) {
+                            a.setAttribute('aria-current', 'true');
+                        });
+                    });
+                }, { rootMargin: '-72px 0px -70% 0px' });
+                Array.prototype.forEach.call(headings, function(h) {
+                    if (toc_links[h.id]) {
+                        spy.observe(h);
+                    }
+                });
+            }
+        }
+
         /* ---------- copy button on code blocks ----------
            Every .article pre gets a copy icon at its top-right corner
            (revealed on hover/focus); clicking copies the block's text. */
