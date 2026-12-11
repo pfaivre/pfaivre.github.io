@@ -24,7 +24,7 @@ var DIFFICULTIES = ['easy', 'normal', 'hard'];
 var AI_LEVELS = {
     easy: { max_depth: 1, budget_ms: 60, tt: false, jump_cut: false, blunder: 0.3, margin: 0.3 },
     normal: { max_depth: 6, budget_ms: 400, tt: true, jump_cut: true, blunder: 0, margin: 0 },
-    hard: { max_depth: 14, budget_ms: 2500, tt: true, jump_cut: true, blunder: 0, margin: 0 }
+    hard: { max_depth: 14, budget_ms: 5000, tt: true, jump_cut: true, blunder: 0, margin: 0 }
 };
 
 var WIN_SCORE = 100000; // terminal base; the final margin rides on top
@@ -158,9 +158,11 @@ function scan_board(board) {
     return { pot: pot, hang: hang, cor: cor, edge: edge };
 }
 
-// Static evaluation from `player`'s perspective. The growth-potential weight
-// fades as the board fills (endgame: material and stability dominate).
-function evaluate_on(board, player) {
+// Static evaluation terms from `player`'s perspective, weighted. Exposed
+// individually (not just summed) so the trace UI can show *why* a position
+// scores the way it does. The growth-potential weight fades as the board
+// fills (endgame: material and stability dominate).
+function eval_terms(board, player) {
     var c = counts_on(board);
     var s = scan_board(board);
     var opp = other(player);
@@ -168,12 +170,21 @@ function evaluate_on(board, player) {
     var mob = legal_moves_on(board, player).length - legal_moves_on(board, opp).length;
     var denom = CELL_COUNT - c.blocked - 4; // playable cells at the game start
     var phase = denom > 0 ? c.empty / denom : 0; // 1 at the start, 0 when full
-    return EVAL_WEIGHTS.piece * diff +
-        EVAL_WEIGHTS.mob * mob +
-        EVAL_WEIGHTS.hang * (s.hang[opp] - s.hang[player]) +
-        EVAL_WEIGHTS.corner * (s.cor[player] - s.cor[opp]) +
-        EVAL_WEIGHTS.edge * (s.edge[player] - s.edge[opp]) +
-        EVAL_WEIGHTS.pot * (0.4 + 0.6 * phase) * (s.pot[player] - s.pot[opp]);
+    return {
+        piece: EVAL_WEIGHTS.piece * diff,
+        mob: EVAL_WEIGHTS.mob * mob,
+        hang: EVAL_WEIGHTS.hang * (s.hang[opp] - s.hang[player]),
+        corner: EVAL_WEIGHTS.corner * (s.cor[player] - s.cor[opp]),
+        edge: EVAL_WEIGHTS.edge * (s.edge[player] - s.edge[opp]),
+        pot: EVAL_WEIGHTS.pot * (0.4 + 0.6 * phase) * (s.pot[player] - s.pot[opp])
+    };
+}
+
+// Static evaluation from `player`'s perspective: the sum of the terms, in the
+// same order as the former inline expression, so the value is unchanged.
+function evaluate_on(board, player) {
+    var t = eval_terms(board, player);
+    return t.piece + t.mob + t.hang + t.corner + t.edge + t.pot;
 }
 
 // Terminal score from `player`'s perspective: the final margin rides on top of
@@ -343,18 +354,71 @@ function order_moves(board, moves, opp, tt_move) {
     return moves;
 }
 
+/* ---------- principal variation (display only) ---------- */
+
+// Follow the TT's best moves from `board` for up to `depth` plies: the line of
+// play the search currently expects. Display only — the search itself never
+// relies on it, and entries may come from a shallower iteration, which is fine
+// for a preview.
+function pv_from(board, player, depth, tt) {
+    var pv = [];
+    if (!tt) {
+        return pv;
+    }
+    var b = board.slice();
+    var p = player;
+    for (var d = 0; d < depth; d++) {
+        var entry = tt.get(board_hash(b, p));
+        if (!entry || !entry.move) {
+            break;
+        }
+        pv.push({ from: entry.move.from, to: entry.move.to });
+        apply_on(b, entry.move);
+        p = other(p);
+    }
+    return pv;
+}
+
+// PV starting with a known root move (the root position itself is never stored
+// in the TT, so the root move is prepended explicitly).
+function pv_with_root(board, turn, depth, tt, root_move) {
+    var child = board.slice();
+    apply_on(child, root_move);
+    return [{ from: root_move.from, to: root_move.to }].concat(
+        pv_from(child, other(turn), Math.max(0, depth - 1), tt));
+}
+
 /* ---------- search ---------- */
 
 // Search context shared by one ai_choose_move call: past the deadline the
 // current iteration is aborted and the root keeps the previous depth's best.
 // tt/jump_cut/margin are set from the difficulty level by the caller.
+// report (optional) is a callback receiving progress events for a live
+// visualization of the search — {type:'nodes'|'root'|'depth'|'start'|'done',
+// ...} — always with nodes and ms since the ctx was created. It never
+// influences the search itself.
 function new_search_ctx(budget_ms) {
-    return { deadline: Date.now() + budget_ms, aborted: false, nodes: 0, tt: null, jump_cut: false, margin: 0 };
+    return {
+        deadline: Date.now() + budget_ms,
+        start: Date.now(),
+        aborted: false,
+        nodes: 0,
+        cur_depth: 0, // root depth currently being searched (for 'nodes' events)
+        tt: null,
+        jump_cut: false,
+        margin: 0,
+        report: null
+    };
 }
 
 function check_time(ctx) {
     if ((ctx.nodes & TIME_CHECK_MASK) === 0 && Date.now() > ctx.deadline) {
         ctx.aborted = true;
+    }
+    // live node counter for the trace UI: every 16384 nodes (the deadline
+    // check above already runs every 512, this one is much rarer)
+    if (ctx.report && (ctx.nodes & 16383) === 0) {
+        ctx.report({ type: 'nodes', depth: ctx.cur_depth, nodes: ctx.nodes, ms: Date.now() - ctx.start });
     }
 }
 
@@ -500,6 +564,8 @@ function ai_root_moves(board, turn, depth, ctx) {
     }
     var opp = other(turn);
     order_moves(board, moves, opp, null);
+    ctx.cur_depth = depth;
+    var report = ctx.report;
     var best_score = -Infinity;
     var best_moves = [];
     var margin = ctx.margin || 0;
@@ -521,6 +587,18 @@ function ai_root_moves(board, turn, depth, ctx) {
         } else if (score >= best_score - margin) {
             best_moves.push(moves[i]);
         }
+        if (report) {
+            var best_child = board.slice();
+            apply_on(best_child, best_moves[0]);
+            report({
+                type: 'root', depth: depth, index: i, count: moves.length,
+                from: moves[i].from, to: moves[i].to, score: score,
+                best_from: best_moves[0].from, best_to: best_moves[0].to, best_score: best_score,
+                pv: pv_with_root(board, turn, depth, ctx.tt, best_moves[0]),
+                eval: eval_terms(best_child, turn),
+                nodes: ctx.nodes, ms: Date.now() - ctx.start
+            });
+        }
     }
     return { moves: best_moves, score: best_score };
 }
@@ -529,7 +607,10 @@ function ai_root_moves(board, turn, depth, ctx) {
 // the best set; deeper levels iterate depths 2..max_depth under one shared
 // deadline, each completed depth replacing the best set, an aborted one
 // discarded. budget_ms overrides the level's budget (used by tests).
-function ai_choose_move(difficulty, budget_ms) {
+// on_report (optional) receives the start/depth/done progress events; the
+// per-root-move and node events come from ai_root_moves/check_time via
+// ctx.report, so the UI (or the worker) can visualize the search live.
+function ai_choose_move(difficulty, budget_ms, on_report) {
     if (!state || state.over) {
         return null;
     }
@@ -539,19 +620,42 @@ function ai_choose_move(difficulty, budget_ms) {
     }
     var level = AI_LEVELS[difficulty] || AI_LEVELS.normal;
     if (Math.random() < (level.blunder || 0)) {
+        if (on_report) {
+            on_report({ type: 'done', blunder: true, nodes: 0, ms: 0 });
+        }
         return moves[Math.floor(Math.random() * moves.length)];
     }
     var ctx = new_search_ctx(budget_ms || level.budget_ms);
     ctx.tt = level.tt ? new Map() : null;
     ctx.jump_cut = !!level.jump_cut;
     ctx.margin = level.margin || 0;
+    ctx.report = on_report || null;
+    if (on_report) {
+        on_report({
+            type: 'start', difficulty: difficulty,
+            max_depth: level.max_depth, budget_ms: ctx.deadline - ctx.start
+        });
+    }
     var best = ai_root_moves(state.board, state.turn, 1, ctx);
+    var reached = best ? 1 : 0;
     for (var depth = 2; depth <= level.max_depth && best; depth++) {
         var res = ai_root_moves(state.board, state.turn, depth, ctx);
         if (!res) {
             break; // aborted: keep the previous depth's best
         }
         best = res;
+        reached = depth;
+        if (on_report) {
+            var child = state.board.slice();
+            apply_on(child, best.moves[0]);
+            on_report({
+                type: 'depth', depth: depth, score: best.score,
+                from: best.moves[0].from, to: best.moves[0].to,
+                pv: pv_with_root(state.board, state.turn, depth, ctx.tt, best.moves[0]),
+                eval: eval_terms(child, state.turn),
+                nodes: ctx.nodes, ms: Date.now() - ctx.start
+            });
+        }
         if (Math.abs(best.score) >= WIN_SCORE) {
             break; // forced win/loss found, no need to search deeper
         }
@@ -559,5 +663,17 @@ function ai_choose_move(difficulty, budget_ms) {
     if (!best) {
         best = ai_root_moves(state.board, state.turn, 1, new_search_ctx(Infinity));
     }
-    return best.moves[Math.floor(Math.random() * best.moves.length)];
+    var move = best.moves[Math.floor(Math.random() * best.moves.length)];
+    if (on_report) {
+        var child2 = state.board.slice();
+        apply_on(child2, move);
+        on_report({
+            type: 'done', depth: reached, score: best.score,
+            from: move.from, to: move.to,
+            pv: pv_with_root(state.board, state.turn, reached, ctx.tt, move),
+            eval: eval_terms(child2, state.turn),
+            nodes: ctx.nodes, ms: Date.now() - ctx.start
+        });
+    }
+    return move;
 }
