@@ -63,15 +63,72 @@
         </div>
       </div>
 
-      <div id="board" role="group" aria-label="Plateau de 7 par 7" aria-describedby="kbd-help"></div>
+      <div id="board-wrap">
+        <!-- row/column coordinates (a–g top, 7–1 left), shown only when the
+             AI trace is on (body.trace-on), so the move notations in the trace
+             panel can be read on the board -->
+        <div class="coord coord-top" aria-hidden="true"><span>a</span><span>b</span><span>c</span><span>d</span><span>e</span><span>f</span><span>g</span></div>
+        <div class="coord coord-left" aria-hidden="true"><span>7</span><span>6</span><span>5</span><span>4</span><span>3</span><span>2</span><span>1</span></div>
+        <div id="board" role="group" aria-label="Plateau de 7 par 7" aria-describedby="kbd-help"></div>
+      </div>
 
       <div id="status" role="status" aria-live="polite" aria-atomic="true" tabindex="-1"></div>
       <!-- Quiet live echo of each move, so actions are announced without
            re-reading the whole board -->
       <div id="move-echo" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
+      <!-- Live visualization of the AI search while it thinks (worker or
+           sync fallback both stream progress events); filled by ataxx-ui.js.
+           On the board, violet outlines the root move being evaluated and
+           gold the best move found so far. -->
+      <section id="ai-trace" class="hidden" aria-label="Recherche de l'IA en direct">
+        <div class="trace-head">
+          <span class="trace-title">Recherche de l'IA</span>
+          <span class="trace-stat" id="trace-depth" title="Profondeur atteinte par l'itération en cours">prof. —</span>
+          <span class="trace-stat" id="trace-nodes" title="Nœuds explorés">—</span>
+          <span class="trace-stat" id="trace-speed" title="Nœuds explorés par seconde"></span>
+          <span class="trace-stat" id="trace-time" title="Temps de réflexion écoulé">—</span>
+        </div>
+        <div class="trace-line" title="Progression du scan des coups racines à la profondeur courante">
+          <span class="trace-label">Scan</span>
+          <div class="trace-bar">
+            <div id="trace-bar-fill"></div>
+          </div>
+        </div>
+        <div class="trace-row">Coup essayé&nbsp;: <b id="trace-current">—</b> <span class="trace-score" id="trace-current-score"></span></div>
+        <div class="trace-row">Meilleur coup&nbsp;: <b id="trace-best">—</b> <span class="trace-score" id="trace-best-score"></span></div>
+        <div class="trace-row" title="Variante principale : la ligne de jeu attendue après le meilleur coup">PV&nbsp;: <span id="trace-pv">—</span></div>
+        <div class="trace-line" title="Évaluation du meilleur coup (centre = 0, droite = avantage IA, mat = plein)">
+          <span class="trace-label">Éval</span>
+          <div class="trace-eval">
+            <div class="trace-eval-fill" id="trace-eval-fill"></div>
+          </div>
+        </div>
+        <div class="trace-eval-terms" id="trace-eval-terms" title="Détail de l'évaluation de la position après le meilleur coup"></div>
+        <div class="trace-line" title="Score relatif de la partie après chaque coup (évaluation de la position, échelle ±120, mat = bord) : Rouge en haut, Bleu en bas">
+          <span class="trace-label">Score</span>
+          <svg id="trace-spark" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="spark-grad" gradientUnits="userSpaceOnUse" x1="0" y1="2" x2="0" y2="22">
+                <stop class="spark-stop-red" offset="0"></stop>
+                <stop class="spark-stop-mid" offset="0.5"></stop>
+                <stop class="spark-stop-blue" offset="1"></stop>
+              </linearGradient>
+            </defs>
+            <line class="spark-zero" x1="0" y1="12" x2="100" y2="12"></line>
+            <polyline id="trace-spark-line" points=""></polyline>
+          </svg>
+        </div>
+        <ol class="trace-log" id="trace-log"></ol>
+        <div class="trace-legend">
+          <span class="sw sw-cur" aria-hidden="true"></span>coup en cours d'évaluation
+          <span class="sw sw-best" aria-hidden="true"></span>meilleur coup trouvé
+        </div>
+      </section>
+
       <div id="controls">
         <button id="btn-undo" class="control-button subtle" type="button" title="Annuler le dernier coup">Annuler</button>
+        <button id="btn-trace" class="control-button subtle" type="button" aria-pressed="false" title="Afficher ou masquer la recherche de l'IA en direct">Recherche IA</button>
       </div>
     </section>
   </main>

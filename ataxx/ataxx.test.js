@@ -418,6 +418,57 @@ test('a full AI-vs-AI game terminates and every AI move is legal', () => {
     assert.ok(s.over, 'game ended within 500 moves');
 });
 
+test('ai_choose_move reports search progress through the optional callback', () => {
+    setup();
+    const events = [];
+    const move = A.ai_choose_move('normal', 150, (info) => events.push(info));
+    assert.ok(move && typeof move.from === 'number', 'still returns a move with a reporter');
+    assert.ok(A.apply_move(move.from, move.to), 'the chosen move is legal');
+    const types = events.map(e => e.type);
+    assert.ok(types.indexOf('start') !== -1, 'start event');
+    assert.ok(types.indexOf('root') !== -1, 'root events while scanning the root moves');
+    assert.ok(types.indexOf('depth') !== -1, 'depth events for completed iterations');
+    assert.ok(types.indexOf('done') !== -1, 'done event at the end');
+    const done = events[events.length - 1];
+    assert.equal(done.type, 'done');
+    assert.equal(done.from, move.from, 'done reports the move actually returned');
+    assert.equal(done.to, move.to);
+    assert.ok(done.nodes > 0, 'node count reported');
+    const root = events.find(e => e.type === 'root');
+    assert.ok(typeof root.from === 'number' && typeof root.best_from === 'number',
+        'root events carry the current and the best move so far');
+    assert.ok(typeof root.score === 'number' && typeof root.best_score === 'number');
+    assert.ok(root.count > 0 && root.index >= 0 && root.index < root.count);
+    assert.ok(Array.isArray(root.pv) && root.pv.length >= 1 &&
+        root.pv[0].from === root.best_from && root.pv[0].to === root.best_to,
+        'root events carry the PV, starting with the best move');
+    assert.ok(root.eval && typeof root.eval.piece === 'number' && typeof root.eval.pot === 'number',
+        'root events carry the eval-terms breakdown');
+    const depth_ev = events.find(e => e.type === 'depth');
+    assert.ok(depth_ev && Array.isArray(depth_ev.pv) && depth_ev.pv.length >= 1 && depth_ev.eval,
+        'depth events carry the PV and the eval breakdown too');
+});
+
+test('eval_terms: the six weighted terms sum exactly to evaluate_on', () => {
+    const s = setup();
+    const t = A.eval_terms(s.board, RED);
+    assert.deepEqual(Object.keys(t).sort(), ['corner', 'edge', 'hang', 'mob', 'piece', 'pot']);
+    assert.equal(t.piece + t.mob + t.hang + t.corner + t.edge + t.pot, A.evaluate_on(s.board, RED));
+});
+
+test('pv_from / pv_with_root: the PV follows the TT best moves, empty without a TT', () => {
+    const s = setup();
+    const ctx = A.new_search_ctx(Infinity);
+    ctx.tt = new Map();
+    const res = A.ai_root_moves(s.board, RED, 3, ctx);
+    assert.ok(res, 'search completed');
+    const pv = A.pv_with_root(s.board, RED, 3, ctx.tt, res.moves[0]);
+    assert.ok(pv.length >= 1, 'PV non-empty after a search with a TT');
+    assert.equal(pv[0].from, res.moves[0].from, 'PV starts with the root move');
+    assert.equal(pv[0].to, res.moves[0].to);
+    assert.deepEqual(A.pv_from(s.board, RED, 3, null), [], 'no TT -> empty PV');
+});
+
 /* ---------- blocked tiles (patterns) ---------- */
 
 test('patterns: built-in patterns never block the four starting corners', () => {

@@ -114,6 +114,23 @@ header .header-back {
 
 /* ---------- board ---------- */
 
+/* the board sits in a wrapper that reserves a slim band on top and on the
+   left for the coordinate labels (a–g, 7–1), shown only when the AI trace
+   is on (body.trace-on). The wrapper owns the sizing; the board fills the
+   remaining content box. The band is a fixed px custom property so the
+   strips' offsets match the padding exactly, whatever the font sizes (an em
+   value would resolve differently on the strips than on the wrapper) */
+#board-wrap {
+    --coord-band: 22px;
+    position: relative;
+    width: 100%;
+    max-width: 480px;
+    margin: 10px auto 0;
+    padding-top: var(--coord-band);  /* room for the column labels */
+    padding-left: var(--coord-band); /* room for the row labels */
+    box-sizing: border-box;
+}
+
 #board {
     /* containing block for the move-animation flyer */
     position: relative;
@@ -121,11 +138,54 @@ header .header-back {
     grid-template-columns: repeat(7, 1fr);
     gap: 4px;
     width: 100%;
-    max-width: 480px;
-    margin: 10px auto 0;
     aspect-ratio: 1;
     /* so the win-pulse box-shadow follows the board's rounded corners */
     border-radius: 10px;
+}
+
+/* coordinate strips: absolutely positioned in the wrapper's padding bands.
+   Each strip spans exactly the board's content box and uses the board's own
+   grid (7 tracks, same 4px gap), so every label sits centered over its
+   row/column without any measured positions */
+.coord {
+    display: none; /* visible only with body.trace-on */
+    position: absolute;
+    font-size: 11px;
+    line-height: 1;
+    color: rgb(var(--ink-color));
+    opacity: 0.65;
+    pointer-events: none;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+/* each label is centered inside its grid track on both axes (the span
+   stretches to fill the track, place-items centers the glyph) */
+.coord > span {
+    display: grid;
+    place-items: center;
+}
+
+body.trace-on .coord {
+    display: grid;
+}
+
+.coord-top {
+    top: 0;
+    left: var(--coord-band);
+    right: 0;
+    height: var(--coord-band); /* the single row stretches to fill the band */
+    grid-template-columns: repeat(7, 1fr);
+    gap: 4px;
+}
+
+.coord-left {
+    top: var(--coord-band);
+    left: 0;
+    bottom: 0;
+    width: var(--coord-band); /* the single column stretches to fill the band */
+    grid-template-rows: repeat(7, 1fr);
+    gap: 4px;
 }
 
 /* golden 4-point star popped over the board during the win celebration
@@ -270,6 +330,21 @@ header .header-back {
     box-shadow: inset 0 0 0 2px rgba(63, 166, 74, 0.65);
 }
 
+/* AI search trace highlights, set by ataxx-ui.js from the worker's progress
+   events while the AI thinks: violet = the root move currently being
+   evaluated, gold = the best move found so far (gold marks the valuable one;
+   outline, like .selected, so it stays visible even if the disc colors are
+   hard to tell apart) */
+.cell.ai-cur {
+    outline: 3px solid #8e44ad;
+    outline-offset: 1px;
+}
+
+.cell.ai-best {
+    outline: 3px solid #e6a700;
+    outline-offset: 1px;
+}
+
 /* while the move flyer is in flight, the destination disc (already rendered
    from state) is hidden so it does not double with the flying piece; the
    class is removed when the animation ends */
@@ -361,7 +436,236 @@ header .header-back {
 #controls {
     display: flex;
     justify-content: center;
+    gap: 8px;
     margin-top: 8px;
+}
+
+/* ---------- AI search trace panel ----------
+   Live view of the AI's search while it thinks (filled by ataxx-ui.js from
+   the worker's progress events). Numbers are tabular so they don't jitter
+   while updating. */
+
+#ai-trace {
+    max-width: 480px;
+    margin: 10px auto 0;
+    padding: 10px 14px;
+    border: 1px solid rgba(var(--ink-color), 0.14);
+    border-radius: 12px;
+    background-color: rgba(var(--ink-color), 0.05);
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+#ai-trace.hidden {
+    display: none;
+}
+
+.trace-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 12px;
+}
+
+.trace-title {
+    font-weight: 700;
+}
+
+.trace-stat {
+    font-variant-numeric: tabular-nums;
+    opacity: 0.85;
+}
+
+/* each bar sits on its own line, with a small label on its left saying what
+   it shows (the full explanation is the line's tooltip) */
+.trace-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+}
+
+.trace-label {
+    flex: 0 0 3.2em;
+    font-size: 11px;
+    text-align: right;
+    opacity: 0.7;
+}
+
+/* progress of the root-move scan at the current depth */
+.trace-bar {
+    flex: 1;
+    height: 6px;
+    border-radius: 3px;
+    background-color: rgba(var(--ink-color), 0.12);
+    overflow: hidden;
+}
+
+#trace-bar-fill {
+    height: 100%;
+    width: 0;
+    background-color: #2e6da4;
+    transition: width 80ms linear;
+}
+
+.trace-row {
+    margin-top: 4px;
+}
+
+.trace-row b,
+.trace-score {
+    font-variant-numeric: tabular-nums;
+}
+
+.trace-score {
+    opacity: 0.8;
+}
+
+/* evaluation bar of the best move: centered on 0, right half = advantage to
+   the AI (blue), left half = advantage to the human (red), full = mate */
+.trace-eval {
+    position: relative;
+    flex: 1;
+    height: 8px;
+    border-radius: 4px;
+    background-color: rgba(var(--ink-color), 0.12);
+    overflow: hidden;
+}
+
+.trace-eval::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background-color: rgba(var(--ink-color), 0.5);
+}
+
+.trace-eval-fill {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 0;
+}
+
+.trace-eval-fill.pos {
+    background-color: rgba(46, 109, 164, 0.85);
+}
+
+.trace-eval-fill.neg {
+    background-color: rgba(192, 57, 43, 0.85);
+}
+
+/* one row per completed depth: best move, score, nodes, time */
+.trace-log {
+    max-height: 7.5em;
+    margin: 6px 0 0;
+    padding-left: 1.4em;
+    overflow: auto;
+    font-size: 12px;
+    opacity: 0.85;
+    font-variant-numeric: tabular-nums;
+}
+
+/* PV line (plain move notation, plies joined by arrows) */
+#trace-pv {
+    font-variant-numeric: tabular-nums;
+    word-break: break-all;
+}
+
+/* per-term eval breakdown of the position after the best move: why the score */
+.trace-eval-terms {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 10px;
+    margin-top: 4px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+.term-name {
+    opacity: 0.7;
+    margin-right: 3px;
+}
+
+/* term values are from the AI's perspective: blue = good for the AI */
+.term-val.pos {
+    color: #2e6da4;
+    font-weight: 600;
+}
+
+.term-val.neg {
+    color: #c0392b;
+    font-weight: 600;
+}
+
+/* sparkline of the relative score over the game (one point per move, Rouge's
+   perspective: up = Rouge, down = Bleu), on the same line pattern as the bars:
+   small label left, svg fills the rest. The svg stretches non-uniformly
+   (preserveAspectRatio="none"), so strokes use non-scaling-stroke to stay
+   thin; the line's gradient (red top -> ink mid -> blue bottom) is in the
+   svg's <defs>, its stops colored from here */
+#trace-spark {
+    flex: 1;
+    height: 32px;
+    display: block;
+}
+
+.spark-zero {
+    stroke: rgba(var(--ink-color), 0.35);
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
+}
+
+.spark-stop-red {
+    stop-color: #c0392b;
+}
+
+.spark-stop-mid {
+    stop-color: rgb(var(--ink-color));
+    opacity: 0.55;
+}
+
+.spark-stop-blue {
+    stop-color: #2e6da4;
+}
+
+#trace-spark-line {
+    fill: none;
+    stroke: url(#spark-grad);
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+}
+
+/* legend for the board highlights: violet = move being evaluated, gold = best */
+.trace-legend {
+    margin-top: 8px;
+    font-size: 11px;
+    opacity: 0.75;
+}
+
+.sw {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    margin: 0 4px 0 10px;
+    border-radius: 2px;
+    vertical-align: -1px;
+}
+
+.sw:first-child {
+    margin-left: 0;
+}
+
+.sw-cur {
+    border: 2px solid #8e44ad;
+}
+
+.sw-best {
+    border: 2px solid #e6a700;
 }
 
 /* ---------- new-game pop-up (same pattern as the other games) ---------- */
