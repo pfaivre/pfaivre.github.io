@@ -13,6 +13,18 @@
     display: none !important;
 }
 
+/* Utility: wrap content on overflow instead of scrolling or clipping.
+   On <pre> code blocks it also switches to pre-wrap so long lines fold
+   at any point: <pre class="wrap"><code>…</code></pre> */
+.wrap {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+pre.wrap {
+    white-space: pre-wrap;
+}
+
 /* Utility: visually hidden but still exposed to screen readers (live-region
    echoes, extra labels for icon-only controls, keyboard help) */
 .sr-only {
@@ -266,6 +278,391 @@
     background-color: rgb(var(--button-active-background-color));
 }
 
+/* ---------- Blog / article pages (devlogs, …) ----------
+   Reusable prose layout, shared by every app that hosts a written page.
+   The page wraps its content in <article class="section article">. */
+
+/* Readable column for prose: a bit wider than a strict measure, with
+   comfortable inner padding (the .section box already adds its own) */
+.article {
+    max-width: 80ch;
+    margin: 0 auto;
+    padding: 16px clamp(16px, 6vw, 48px) 24px;
+}
+
+/* Article titles: bigger, thin and left-aligned — the base h2 (14px, bold,
+   centered) is meant for the small app section headers, not for prose */
+.article h2 {
+    margin: 2.2em 0 0.6em;
+    font-size: 1.5em;
+    font-weight: 300;
+    line-height: 1.25;
+    text-align: left;
+}
+
+.article h3 {
+    margin: 1.6em 0 0.4em;
+    font-size: 1.15em;
+    font-weight: 400;
+    text-align: left;
+}
+
+/* Justified prose; hyphenation needs the page lang, which the pages set */
+.article p {
+    text-align: justify;
+    hyphens: auto;
+}
+
+/* Lists in prose: airy item spacing, muted but slightly bolder markers,
+   justified like the surrounding paragraphs */
+.article ul,
+.article ol {
+    margin: 1.2em 0;
+    padding-left: 1.8em;
+}
+
+.article li {
+    margin: 0.55em 0;
+    padding-left: 0.35em;
+    line-height: 1.65;
+    text-align: justify;
+    hyphens: auto;
+}
+
+.article li::marker {
+    color: rgb(var(--ink-color) / 0.55);
+    font-weight: 600;
+}
+
+/* nested lists breathe a little less */
+.article li ul,
+.article li ol {
+    margin: 0.4em 0;
+}
+
+/* Links in prose: ink-colored with a soft underline (the site's muted
+   look), accent green on hover/focus. The heading anchors and the image
+   zoom links have their own styles and are excluded. */
+.article a:not(.heading-anchor):not(.img-zoom) {
+    color: rgb(var(--ink-color) / 0.88);
+    font-weight: 500;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-decoration-color: rgb(var(--ink-color) / 0.35);
+    text-underline-offset: 3px;
+    transition: color 0.15s ease-out, text-decoration-color 0.15s ease-out;
+}
+
+.article a:not(.heading-anchor):not(.img-zoom):hover,
+.article a:not(.heading-anchor):not(.img-zoom):focus-visible {
+    color: #2f8f3e; /* darker green keeps 4.5:1 on light backgrounds */
+    text-decoration-color: currentColor;
+}
+
+/* Dark mode: near-white base (much more readable than the default link
+   blue on dark), brighter green accent on hover */
+@media (prefers-color-scheme: dark) {
+    .article a:not(.heading-anchor):not(.img-zoom) {
+        color: rgb(var(--ink-color) / 0.92);
+        text-decoration-color: rgb(var(--ink-color) / 0.5);
+    }
+
+    .article a:not(.heading-anchor):not(.img-zoom):hover,
+    .article a:not(.heading-anchor):not(.img-zoom):focus-visible {
+        color: #6fd385;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .article a:not(.heading-anchor):not(.img-zoom) {
+        transition: none;
+    }
+}
+
+.article .meta {
+    color: rgb(var(--ink-color) / 0.6);
+    font-size: 0.9em;
+}
+
+.article .placeholder {
+    opacity: 0.55;
+    font-style: italic;
+}
+
+/* Code in prose. Inline <code> gets a subtle pill; <pre><code> blocks get a
+   tinted, bordered, rounded panel with monospace type, horizontal scrolling
+   on narrow screens. */
+.article code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    font-size: 0.9em;
+    background: rgb(127 127 127 / 0.15);
+    padding: 0.1em 0.35em;
+    border-radius: 5px;
+}
+
+.article pre {
+    position: relative; /* anchors the copy button */
+    overflow-x: auto;
+    margin: 1.2em 0;
+    padding: 12px 14px;
+    border: 1px solid rgb(var(--ink-color) / 0.12);
+    border-radius: 10px;
+    background: rgb(127 127 127 / 0.12);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+}
+
+/* code inside a pre block: inherit the panel's font, no pill of its own */
+.article pre code {
+    padding: 0;
+    background: none;
+    border-radius: 0;
+    font-size: inherit;
+}
+
+/* Copy button on code blocks (components.js appends it to every
+   .article pre): top-right corner, revealed on hover / keyboard focus,
+   copies the block's text to the clipboard. */
+.copy-code {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: none;
+    border-radius: 7px;
+    color: rgb(var(--ink-color) / 0.6);
+    background: transparent;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.15s ease-out;
+}
+
+.article pre:hover .copy-code,
+.article pre:focus-within .copy-code,
+.copy-code:focus-visible {
+    opacity: 1;
+}
+
+.copy-code:hover {
+    background: rgb(var(--button-background-color));
+    color: rgb(var(--ink-color));
+}
+
+.copy-code svg {
+    width: 15px;
+    height: 15px;
+}
+
+/* brief green flash after a successful copy */
+.copy-code.copied {
+    color: #3fa64a;
+    opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .copy-code {
+        transition: none;
+    }
+}
+
+/* Images in prose: fluid width, rounded, softly lifted off the page, with a
+   caption below. Use <figure><img …><figcaption>…</figcaption></figure> */
+.article figure {
+    margin: 1.5em auto;
+    text-align: center;
+}
+
+.article figure img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin: 0 auto;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+    border: 1px solid rgba(128, 128, 128, 0.5)
+}
+
+.article figcaption {
+    margin-top: 8px;
+    font-size: 0.85em;
+    color: rgb(var(--ink-color) / 0.65);
+}
+
+/* Inline SVG diagrams in figures scale like images; strokes and text use
+   currentColor so diagrams follow the ink color in light and dark mode */
+.article figure svg {
+    max-width: 100%;
+    height: auto;
+}
+
+.article svg.diagram {
+    color: rgb(var(--ink-color));
+}
+
+.diagram .box {
+    fill: none;
+    stroke: currentColor;
+    stroke-opacity: 0.45;
+    stroke-width: 1.5;
+}
+
+.diagram .worker {
+    stroke-dasharray: 7 5;
+    stroke-opacity: 0.6;
+}
+
+.diagram text {
+    font-family: inherit;
+    fill: currentColor;
+}
+
+.diagram .t { font-size: 13px; font-weight: 700; }
+.diagram .b { font-size: 12px; }
+.diagram .l { font-size: 11px; font-style: italic; fill-opacity: 0.65; }
+
+.diagram .arr {
+    stroke: currentColor;
+    stroke-opacity: 0.55;
+    stroke-width: 1.5;
+    fill: none;
+    marker-end: url(#arr);
+}
+
+/* Clickable article images: zoom cursor and a slightly deeper shadow on
+   hover/focus. components.js turns the click into an in-page lightbox;
+   without JS the link still opens the raw image in a new tab. */
+.article figure a.img-zoom {
+    display: inline-block;
+    max-width: 100%;
+}
+
+.article figure a.img-zoom img {
+    cursor: zoom-in;
+}
+
+.article figure a.img-zoom:hover img,
+.article figure a.img-zoom:focus-visible img {
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.3);
+}
+
+/* Lightbox overlay showing a full-size article image (created by
+   components.js and appended to <body>) */
+.lightbox {
+    position: fixed;
+    inset: 0;
+    z-index: 300;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 4vmin;
+    background: rgba(0, 0, 0, 0.85);
+    cursor: zoom-out;
+}
+
+.lightbox[hidden] {
+    display: none;
+}
+
+.lightbox img {
+    max-width: 100%;
+    max-height: 100%;
+    border-radius: 8px;
+    box-shadow: 0 8px 40px rgba(0, 0, 0, 0.6);
+    cursor: zoom-out;
+}
+
+/* the whole overlay is the dialog: no extra focus ring around it */
+.lightbox:focus {
+    outline: none;
+}
+
+/* ---------- Heading anchor links ----------
+   components.js appends a link-icon anchor (a.heading-anchor) to every
+   h1..h6, assigning a slug id to the heading when it has none. The icon
+   sits inline, right beside the heading text, and is revealed on hover
+   or keyboard focus; clicking it copies the full section URL to the clipboard
+   without navigating (the href stays a working #id link as fallback). */
+.heading-anchor {
+    margin-left: 8px;
+    font-weight: 400;
+    text-decoration: none;
+    color: rgb(var(--ink-color) / 0.45);
+    opacity: 0;
+    transition: opacity 0.15s ease-out;
+}
+
+/* the link icon scales with the heading's font size */
+.heading-anchor svg {
+    width: 0.75em;
+    height: 0.75em;
+    display: inline-block;
+    vertical-align: -0.08em;
+}
+
+:is(h1, h2, h3, h4, h5, h6):hover .heading-anchor,
+:is(h1, h2, h3, h4, h5, h6):focus-within .heading-anchor,
+.heading-anchor:focus-visible {
+    opacity: 1;
+}
+
+.heading-anchor:hover {
+    color: rgb(var(--ink-color));
+}
+
+/* brief green flash after a successful copy */
+.heading-anchor.copied {
+    color: #3fa64a;
+    opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .heading-anchor {
+        transition: none;
+    }
+}
+
+/* Paragraphs written by an AI: accent bar + tint + a small "IA" badge, so
+   readers can tell at a glance who wrote what. Use <p class="ai-generated">. */
+.article p.ai-generated {
+    border-left: 3px solid #3fa64a;
+    background: rgba(63, 166, 74, 0.08);
+    padding: 8px 12px;
+    border-radius: 0 8px 8px 0;
+}
+
+.article p.ai-generated::before {
+    content: "IA";
+    display: inline-block;
+    margin-right: 8px;
+    padding: 0 6px;
+    border-radius: 6px;
+    background: #3fa64a;
+    color: #ffffff;
+    font-size: 0.7em;
+    font-weight: 700;
+    line-height: 1.6;
+    vertical-align: middle;
+}
+
+@media (prefers-color-scheme: dark) {
+    .article p.ai-generated {
+        background: rgba(63, 166, 74, 0.16);
+    }
+
+    .article figure img {
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+    }
+
+    .article pre {
+        background: rgb(127 127 127 / 0.2);
+    }
+}
+
 /* ---------- High contrast / forced colors ----------
    Outside accessibility modes the buttons keep their plain 3D-shadow look
    (no border, original green). In forced-colors mode the browser flattens
@@ -295,5 +692,39 @@
 
     .control-button.primary:disabled {
         box-shadow: 0 4px 0 #1f5c29;
+    }
+
+    /* AI-generated badge: same white-on-green contrast issue as the primary
+       button, same fix; the accent bar keeps the paragraph visible */
+    .article p.ai-generated {
+        border-left-color: CanvasText;
+    }
+
+    .article p.ai-generated::before {
+        background-color: #2c7a36;
+        border: 1px solid CanvasText;
+    }
+
+    .article figure img {
+        border: 1px solid CanvasText;
+        box-shadow: none;
+    }
+
+    .lightbox img {
+        border: 1px solid CanvasText;
+    }
+
+    .article pre {
+        border-color: CanvasText;
+        background: Canvas;
+    }
+
+    .article code {
+        background: Canvas;
+        border: 1px solid CanvasText;
+    }
+
+    .copy-code {
+        border: 1px solid CanvasText;
     }
 }

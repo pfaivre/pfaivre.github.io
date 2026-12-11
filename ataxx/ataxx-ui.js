@@ -617,11 +617,12 @@ function animate_move(move) {
 }
 
 /* ---------- AI turn ----------
-   The search runs in a Web Worker (ataxx-worker.js) so even the hardest
-   level never blocks the page; while it thinks, the status line says so.
-   Without Worker support (e.g. file:// in some browsers) it falls back to
-   the synchronous call. Stale replies are dropped via game_id, and the
-   move still goes through apply_move, so legality is never bypassed. */
+   The search (ataxx-ai.js) runs in a Web Worker (ataxx-ai-worker.js) so
+   even the hardest level never blocks the page; while it thinks, the status
+   line says so. Without Worker support (e.g. file:// in some browsers) it
+   falls back to a sliced synchronous search. Stale replies are dropped via
+   game_id, and the move still goes through apply_move, so legality never
+   depends on the AI. */
 
 var ai_worker = null; // Worker instance, or false when unavailable
 var ai_pending = null; // { gid } while a worker reply is in flight
@@ -633,7 +634,7 @@ function get_ai_worker() {
     if (ai_worker === null && typeof Worker !== 'undefined' &&
         (typeof location === 'undefined' || location.protocol !== 'file:')) {
         try {
-            ai_worker = new Worker('ataxx-worker.js');
+            ai_worker = new Worker('ataxx-ai-worker.js');
             ai_worker.addEventListener('error', function() {
                 ai_worker = false;
                 if (ai_pending) {
@@ -651,11 +652,10 @@ function get_ai_worker() {
 
 // Fallback for when no worker is available (e.g. file://, where browsers
 // block workers): the search runs on the main thread, but sliced — one
-// depth per macrotask with a short per-slice deadline, so the page keeps
-// painting and reacting while the AI thinks. The overall level budget
-// still bounds the total thinking time.
+// depth per macrotask so the page keeps painting between depths. The
+// transposition table is shared by all slices and a slice may use the
+// whole remaining budget, so the reached depth matches the worker's.
 var AI_SLICE_MS = 120; // min slice: keeps the UI breathing between depths
-var AI_SLICE_MAX_MS = 350; // max slice: lets a deeper depth finish in one go
 
 function fallback_sync_ai(gid) {
     if (!ai_thinking || !state || state.game_id !== gid) {
@@ -663,6 +663,7 @@ function fallback_sync_ai(gid) {
     }
     var level = AI_LEVELS[settings.difficulty] || AI_LEVELS.normal;
     var deadline = Date.now() + level.budget_ms;
+    var tt = level.tt ? new Map() : null; // one table shared by all slices, like the worker's single ctx
     var best = null;
     var depth = 1;
     var last_ms = 0;
@@ -677,16 +678,22 @@ function fallback_sync_ai(gid) {
             return;
         }
         // adaptive slice: the next depth costs roughly 8x the previous one
-        // (branching), so grow the slice accordingly, within [MIN, MAX]
-        var slice = Math.min(Math.max(AI_SLICE_MS, last_ms * 8), AI_SLICE_MAX_MS, Math.max(remaining, AI_SLICE_MS));
+        // (branching), so grow the slice accordingly, capped by the whole
+        // level budget — a deep iteration can then finish in one slice,
+        // exactly like in the worker
+        var slice = Math.min(Math.max(AI_SLICE_MS, last_ms * 8), level.budget_ms, Math.max(remaining, AI_SLICE_MS));
         var t0 = Date.now();
-        var res = ai_root_moves(state.board, state.turn, depth, new_search_ctx(slice));
+        var ctx = new_search_ctx(slice);
+        ctx.tt = tt;
+        ctx.jump_cut = !!level.jump_cut;
+        ctx.margin = level.margin || 0;
+        var res = ai_root_moves(state.board, state.turn, depth, ctx);
         last_ms = Date.now() - t0;
         if (res) {
             best = res; // depth 1 always completes, so best is set from step 1
         }
         if (!res || depth >= level.max_depth || Date.now() >= deadline ||
-            Math.abs(best.score) >= 100000) {
+            Math.abs(best.score) >= WIN_SCORE) {
             var move = best.moves[Math.floor(Math.random() * best.moves.length)];
             finish_ai_move(move.from, move.to, gid);
             return;
@@ -707,7 +714,7 @@ function finish_ai_move(from, to, gid) {
         move = state.last_move;
         var msg = 'L\u2019IA joue ' + move_description(move) + '.';
         if (state.last_captured > 0) {
-            msg += ' ' + state.last_captured + (state.last_captured > 1 ? ' pions capturés.' : ' pion capturé.');
+            msg += ' ' + state.last_captured + (state.last_captured > 1 ? ' pions captur\u00e9s.' : ' pion captur\u00e9.');
         }
         announce(msg);
     }
@@ -719,7 +726,7 @@ function maybe_ai_turn() {
         return;
     }
     ai_thinking = true;
-    set_status('L\u2019IA réfléchit\u2026');
+    set_status('L\u2019IA r\u00e9fl\u00e9chit\u2026');
     render();
     var gid = state.game_id;
     var worker = get_ai_worker();

@@ -1,14 +1,14 @@
-/* ataxx-worker.js — runs the AI search off the main thread so a long
-   "hard" reflection never freezes the page. Not loaded by index.html (the
-   test loader only reads the <script src> list), the UI creates it with
-   new Worker('ataxx-worker.js').
+/* ataxx-ai-worker.js — runs the AI search (ataxx-ai.js) off the main thread
+   so a long "hard" reflection never freezes the page. Not loaded by
+   index.html (the test loader only reads the <script src> list), the UI
+   creates it with new Worker('ataxx-ai-worker.js').
 
    Protocol: receive { game_id, board, turn, difficulty, budget_ms }, answer
    { game_id, from, to } (from/to = -1 when there is no move). The reply is
    still validated by apply_move on the main thread, so legality never
    depends on the worker. */
 
-importScripts('ataxx-engine.js');
+importScripts('ataxx-engine.js', 'ataxx-ai.js');
 
 onmessage = function(e) {
     var d = e.data || {};
