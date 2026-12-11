@@ -509,3 +509,34 @@ header .header-back {
         color: HighlightText;
     }
 }
+
+/* ---------- board excerpts in devlog diagrams ----------
+   Ataxx-specific primitives for the SVG diagrams of devlog.html (grid
+   cells, pegs, colored arrows); the generic .diagram .box/.arr skeleton
+   stays in ../components.css. */
+.diagram .cell {
+    fill: currentColor;
+    fill-opacity: 0.07;
+    stroke: currentColor;
+    stroke-opacity: 0.3;
+    stroke-width: 1;
+}
+
+.diagram .cell.hl {
+    fill-opacity: 0.25;
+}
+
+.diagram .peg-r { fill: #c0392b; }
+.diagram .peg-b { fill: #2e6da4; }
+
+/* ring marking a piece at stake (e.g. hanging) */
+.diagram .ring {
+    fill: none;
+    stroke: #e6a817;
+    stroke-width: 3;
+}
+
+.diagram .arr.red { stroke: #c0392b; stroke-opacity: 0.9; }
+.diagram .arr.blue { stroke: #2e6da4; stroke-opacity: 0.9; }
+.diagram .arr.green { stroke: #3fa64a; stroke-opacity: 0.95; }
+.diagram .arr.cut { stroke-dasharray: 5 4; stroke-opacity: 0.75; }

@@ -7,6 +7,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const A = require('./ataxx.js');
 
+A.settings.log_moves = false; // keep the test output clean; re-enabled in the log tests
+
 const { EMPTY, RED, BLUE } = A;
 const idx = (r, c) => r * 7 + c;
 
@@ -517,4 +519,42 @@ test('zigzag pattern matches the requested shape (9 cells, corners free)', () =>
         .map(p => A.idx(p[0], p[1])).sort((a, b) => a - b);
     assert.deepEqual(cells, expected);
     assert.equal(cells.length, 9);
+});
+
+/* ---------- console move log (chess-like notation) ---------- */
+
+test('move_notation: from-to squares, capture suffix, pass', () => {
+    assert.equal(A.move_notation({ from: A.idx(6, 0), to: A.idx(5, 1), jump: false }, 0), 'a1-b2');
+    assert.equal(A.move_notation({ from: A.idx(6, 0), to: A.idx(4, 2), jump: true }, 3), 'a1-c3x3');
+    assert.equal(A.move_notation(null, 0), 'pass');
+});
+
+test('apply_move appends notation to state.moves_log; undo_move pops it', () => {
+    const s = setup();
+    assert.equal(s.moves_log.length, 0);
+    assert.equal(A.apply_move(A.idx(6, 0), A.idx(5, 1)), true, 'a1-b2 clone');
+    assert.equal(s.moves_log.length, 1);
+    assert.ok(/^1\. Rouge: a1-b2$/.test(s.moves_log[0]), s.moves_log[0]);
+    // capture suffix: clone (2,2)->(2,3) flips the Bleu at (3,3)
+    const board = empty_board();
+    board[idx(2, 2)] = RED;
+    board[idx(3, 3)] = BLUE;
+    const s2 = setup(board);
+    s2.turn = RED;
+    A.apply_move(A.idx(2, 2), A.idx(2, 3));
+    assert.ok(/Rouge: c5-d5x1/.test(s2.moves_log[0]), s2.moves_log[0]);
+    A.undo_move();
+    assert.equal(s2.moves_log.length, 0, 'undo pops the log entry');
+    assert.deepEqual(A.game_log(), []);
+});
+
+test('log_moves=true records entries and echoes without throwing (console output goes to stdout)', () => {
+    A.settings.log_moves = true; // gjs routes console.log to stdout; just exercise the path
+    try {
+        const s = setup();
+        A.apply_move(A.idx(6, 0), A.idx(5, 1));
+        assert.ok(s.moves_log.some(l => /^1\. Rouge: a1-b2/.test(l)), JSON.stringify(s.moves_log));
+    } finally {
+        A.settings.log_moves = false;
+    }
 });

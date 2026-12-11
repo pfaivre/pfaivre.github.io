@@ -637,6 +637,9 @@ function get_ai_worker() {
             ai_worker = new Worker('ataxx-ai-worker.js');
             ai_worker.addEventListener('error', function() {
                 ai_worker = false;
+                if (settings.log_moves && typeof console !== 'undefined' && console.log) {
+                    console.log('[ataxx] le worker a levé une erreur, repli synchrone');
+                }
                 if (ai_pending) {
                     var gid = ai_pending.gid;
                     ai_pending = null;
@@ -653,13 +656,17 @@ function get_ai_worker() {
 // Fallback for when no worker is available (e.g. file://, where browsers
 // block workers): the search runs on the main thread, but sliced — one
 // depth per macrotask so the page keeps painting between depths. The
-// transposition table is shared by all slices and a slice may use the
-// whole remaining budget, so the reached depth matches the worker's.
+// transposition table is shared by all slices, and a depth that outgrows
+// its slice is retried with the whole remaining budget (like the worker's
+// single deadline), so the reached depth matches the worker's.
 var AI_SLICE_MS = 120; // min slice: keeps the UI breathing between depths
 
 function fallback_sync_ai(gid) {
     if (!ai_thinking || !state || state.game_id !== gid) {
         return;
+    }
+    if (settings.log_moves && typeof console !== 'undefined' && console.log) {
+        console.log('[ataxx] repli synchrone sur le thread principal (pas de worker)');
     }
     var level = AI_LEVELS[settings.difficulty] || AI_LEVELS.normal;
     var deadline = Date.now() + level.budget_ms;
@@ -667,6 +674,7 @@ function fallback_sync_ai(gid) {
     var best = null;
     var depth = 1;
     var last_ms = 0;
+    var last_aborted = false;
     function step() {
         if (!ai_thinking || !state || state.game_id !== gid) {
             return; // a new game started meanwhile
@@ -680,8 +688,11 @@ function fallback_sync_ai(gid) {
         // adaptive slice: the next depth costs roughly 8x the previous one
         // (branching), so grow the slice accordingly, capped by the whole
         // level budget — a deep iteration can then finish in one slice,
-        // exactly like in the worker
-        var slice = Math.min(Math.max(AI_SLICE_MS, last_ms * 8), level.budget_ms, Math.max(remaining, AI_SLICE_MS));
+        // exactly like in the worker. If the previous slice aborted, give
+        // this depth all the remaining time instead of stopping early.
+        var slice = last_aborted && remaining > 0
+            ? remaining
+            : Math.min(Math.max(AI_SLICE_MS, last_ms * 8), level.budget_ms, Math.max(remaining, AI_SLICE_MS));
         var t0 = Date.now();
         var ctx = new_search_ctx(slice);
         ctx.tt = tt;
@@ -689,16 +700,17 @@ function fallback_sync_ai(gid) {
         ctx.margin = level.margin || 0;
         var res = ai_root_moves(state.board, state.turn, depth, ctx);
         last_ms = Date.now() - t0;
+        last_aborted = !res;
         if (res) {
             best = res; // depth 1 always completes, so best is set from step 1
+            depth++;
         }
-        if (!res || depth >= level.max_depth || Date.now() >= deadline ||
-            Math.abs(best.score) >= WIN_SCORE) {
+        if ((!res && remaining <= 0) || depth >= level.max_depth || Date.now() >= deadline ||
+            (best && Math.abs(best.score) >= WIN_SCORE)) {
             var move = best.moves[Math.floor(Math.random() * best.moves.length)];
             finish_ai_move(move.from, move.to, gid);
             return;
         }
-        depth++;
         setTimeout(step, 0); // yield to the UI between depths
     }
     step();
@@ -740,6 +752,9 @@ function maybe_ai_turn() {
                 var d = ev.data || {};
                 if (d.game_id !== gid) {
                     return;
+                }
+                if (settings.log_moves && typeof console !== 'undefined' && console.log) {
+                    console.log('[ataxx] coup reçu du worker');
                 }
                 worker.removeEventListener('message', onmsg);
                 ai_pending = null;
@@ -910,6 +925,12 @@ if (typeof document !== 'undefined') {
             first.focus();
         }
     });
+    // console helper to study a game: re-print and return the full move log
+    window.ataxx_log = function() {
+        var s = game_log().join('\n');
+        console.log(s);
+        return s;
+    };
     new_game();
     set_status('À ' + player_label(state.turn).toLowerCase() + ' de jouer.');
     render();

@@ -24,7 +24,8 @@ var PLAYER_LETTERS = ['', 'R', 'B']; // always drawn on the discs (color-blind c
 // mode: 'ai' (human Rouge vs computer Bleu) or 'local' (two humans)
 // animations: 'full' (hover lean + jelly moves), 'moves' (translation/flip only), 'off'
 // pattern: key of BOARD_PATTERNS — blocked tiles for the new game
-var settings = { mode: 'ai', difficulty: 'normal', animations: 'full', pattern: 'none' };
+// log_moves: echo every move to the console in chess-like notation (see log_move)
+var settings = { mode: 'ai', difficulty: 'normal', animations: 'full', pattern: 'none', log_moves: true };
 
 var state = null;
 var game_counter = 0; // bumped on every new_game, to abort stale async AI turns
@@ -54,6 +55,16 @@ function col_of(i) {
 // chess-like name: a1 is the bottom-left cell (row BOARD_SIZE-1)
 function cell_name(i) {
     return 'abcdefg'.charAt(col_of(i)) + (BOARD_SIZE - row_of(i));
+}
+
+// Chess-like notation for one move: "e4-e5" (the distance tells clone from
+// jump), with "xN" appended when N opponent pieces are captured.
+function move_notation(move, captured) {
+    if (!move) {
+        return 'pass';
+    }
+    return cell_name(move.from) + '-' + cell_name(move.to) +
+        (captured > 0 ? 'x' + captured : '');
 }
 
 function chebyshev(i, j) {
@@ -258,10 +269,45 @@ function new_game() {
         last_captured: 0,
         last_captured_cells: [], // indices flipped by the last move (for the UI animation)
         move_count: 0,
-        history: [], // { board, turn, last_move, move_count } snapshots for undo
+        history: [], // { board, turn, last_move, move_count, log_len } snapshots for undo
+        moves_log: [], // chess-like notation of every applied move, for the console
         game_id: game_counter
     };
+    if (settings.log_moves && typeof console !== 'undefined' && console.log) {
+        console.log('Ataxx — nouvelle partie (mode ' + settings.mode +
+            ', motif ' + settings.pattern + '). Chaque coup est journalisé ici ; ' +
+            'ataxx_log() dans la console réaffiche la partie.');
+    }
     return state;
+}
+
+// The move log of the current game (notation strings), as a copy.
+function game_log() {
+    return state ? state.moves_log.slice() : [];
+}
+
+// Console tracking: append one chess-like line per applied move, e.g.
+// "3. Rouge: c3-e5x2" (xN = N captures; a forced pass is noted in the same
+// line), and a summary line when the game ends. Echoed to the console unless
+// settings.log_moves is false.
+function log_move(mover, move) {
+    var n = state.move_count;
+    var entries = [n + '. ' + PLAYER_NAMES[mover] + ': ' +
+        move_notation(move, state.last_captured) +
+        (state.passed_player ? '  (' + PLAYER_NAMES[state.passed_player] + ' passe)' : '')];
+    if (state.over) {
+        var c = state.final_counts || counts_on(state.board);
+        entries.push('Fin de partie : ' + (state.winner === 0 ? 'égalité' : PLAYER_NAMES[state.winner] +
+            ' gagne') + ' ' + Math.max(c.red, c.blue) + ' à ' + Math.min(c.red, c.blue) +
+            ' en ' + n + ' coups.');
+    }
+    var can_log = settings.log_moves && typeof console !== 'undefined' && console.log;
+    for (var i = 0; i < entries.length; i++) {
+        state.moves_log.push(entries[i]);
+        if (can_log) {
+            console.log(entries[i]);
+        }
+    }
 }
 
 // Applies a move for the current player. Returns true when the move was
@@ -281,7 +327,8 @@ function apply_move(from, to) {
         board: state.board.slice(),
         turn: state.turn,
         last_move: state.last_move,
-        move_count: state.move_count
+        move_count: state.move_count,
+        log_len: state.moves_log.length
     });
     var move = { from: from, to: to, jump: dist === 2 };
     var captured_cells = [];
@@ -308,6 +355,7 @@ function apply_move(from, to) {
         state.winner = c.red === c.blue ? 0 : (c.red > c.blue ? RED : BLUE);
         state.final_counts = c;
     }
+    log_move(mover, move);
     return true;
 }
 
@@ -327,6 +375,9 @@ function undo_move() {
     state.last_captured = 0;
     state.last_captured_cells = [];
     state.final_counts = null;
+    if (typeof h.log_len === 'number') {
+        state.moves_log.length = h.log_len;
+    }
     return true;
 }
 
