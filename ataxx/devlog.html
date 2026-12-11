@@ -49,12 +49,35 @@
       <!-- Pour marquer un paragraphe rédigé par l'IA (style partagé, voir
            components.css) : <p class="ai-generated">…</p> -->
 
+      <h2>TL;DR</h2>
+      <p>
+        Pour chercher des manières efficaces de <i>vibe coder</i>, j'ai répliqué un jeu de mon enfance: Ataxx.
+        Malgré son apparente simplicité, lui écrire un joueur IA efficace n'est pas une tâche triviale, même avec un LLM.
+      </p>
+      <p>
+        En un seul prompt, j'ai rapidement produit une première version fonctionnelle, mais avec une IA vraiment faible.
+        Par la suite, j'ai répété à mon agent LLM que l'IA jouait tout le temps des coups non-optimaux. À chaque fois
+        il m'ajoutait une couche de code supplémentaire. Ça restait fonctionnel, mais l'IA était toujours aussi mauvaise,
+        et le code devenait un bazarre ingérable.
+      </p>
+      <p>
+        J'ai essayé une nouvelle approche&nbsp;: faire suivre à mon agent un plan précis pour l'inciter à creuser les
+        jalons importants. Raser l'ancien -> Étudier l'état de l'art -> Coder une version cohérente sur ces connaissances.
+      </p>
+      <p>
+        Ça a produit un code beaucoup plus propre et organisé, mais ça n'a pas du tout réglé mon problème d'IA faible.
+      </p>
+      <p>
+        C'est en ajoutant de l'observabilité à l'agent LLM (au travers de logs) qu'il a pu découvrir la source du
+        problème&nbsp;:
+      </p>
+
       <!-- ============================================================
            Contexte
            TODO : pourquoi réécrire l'IA (état avant, limites constatées)
            ============================================================ -->
       <h2>1. Contexte</h2>
-      <p>Il y a de cela vingt ans, j'ai commencé à utiliser Linux au quotidien sur mon ordinateur personnel.
+      <p>Il y vingt ans, j'ai commencé à utiliser Linux au quotidien sur mon ordinateur personnel.
         Il s'agissait d'Ubuntu 6.10 « Edgy Eft » dont je garde un souvenir tendre. C'était la promesse de nouveauté et de
         liberté. Le jeune passionné d'informatique que j'étais y voyait un terrain de jeu sans limites.
       </p>
@@ -96,8 +119,7 @@
 3. Code an AI opponent based on these principles with 3 level of difficulties. Try to isolate the AI player code in a separate file if that makes sense to.
 
 Ask for confirmation at the end of each of these 3 steps.
-You can use gjs and chromium for local testing.
-</code></pre>
+You can use gjs and chromium for local testing.</code></pre>
       <p>Pourquoi ces trois étapes&nbsp;:</p>
       <ol>
           <li>L'ancien code était un empilement d'algorithmes vibe codés sans direction claire. Il était devenu ingérable.

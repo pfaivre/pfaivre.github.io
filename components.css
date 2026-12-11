@@ -123,6 +123,9 @@ pre.wrap {
     font-size: 13px;
     font-weight: 600;
     color: rgb(var(--ink-color));
+    /* buttons are controls, not content: never selectable on click/drag */
+    -webkit-user-select: none;
+    user-select: none;
     background-color: rgb(var(--button-background-color));
     box-shadow: 0 4px 0 rgba(var(--ink-color), 0.35);
     cursor: pointer;
