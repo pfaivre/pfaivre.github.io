@@ -217,7 +217,14 @@ h2 {
 
 @media screen and (max-width: 480px) {
     #main-content {
-        padding: 10px;
+        /* phones: sections stick to the left/right edges — zero side padding
+           and no horizontal gap — but keep the vertical spacing (top/bottom
+           padding, gap between stacked sections). The content keeps the
+           section's own 8px padding. (app stylesheets load after this one,
+           so e.g. Rummikub's padding-bottom for its fixed bottom panel still
+           applies) */
+        padding: 10px 0;
+        gap: 8px 0;
         /* let tall content start at the top so the page scrolls naturally
            instead of being clipped by flex centering */
         align-content: flex-start;
@@ -226,8 +233,7 @@ h2 {
     .section {
         min-width: 0;
         flex-basis: 100%;
-        padding: 12px;
-        padding-top: 8px;
+        padding: 8px;
     }
 
     /* bigger app icons and touch targets on phones */

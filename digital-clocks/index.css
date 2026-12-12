@@ -83,7 +83,7 @@ header {
     #main-content {
         /* extra top padding so the fixed reset button (44px, below the
            header) never overlaps the first row of clocks */
-        padding: 52px 10px 10px;
+        padding: 52px 0 10px;
         align-content: flex-start;
     }
 }
