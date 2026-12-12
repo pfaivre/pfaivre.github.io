@@ -102,7 +102,11 @@ function for_neighbors(i, max_dist, fn) {
 
 // Precomputed once at load from for_neighbors: NEIGHBORS[d][i] is the array of
 // in-board cells within Chebyshev distance d of cell i (i excluded).
+// NEIGHBOR_JUMP[i] is parallel to NEIGHBORS[2][i]: true when the cell is at
+// distance exactly 2 (a jump destination), so move generation never recomputes
+// chebyshev per cell in the hot loop.
 var NEIGHBORS = { 1: [], 2: [] };
+var NEIGHBOR_JUMP = [];
 (function init_neighbors() {
     for (var i = 0; i < CELL_COUNT; i++) {
         for (var d = 1; d <= 2; d++) {
@@ -110,6 +114,27 @@ var NEIGHBORS = { 1: [], 2: [] };
             for_neighbors(i, d, function(j) { list.push(j); });
             NEIGHBORS[d][i] = list;
         }
+        var nb2 = NEIGHBORS[2][i];
+        var jumps = [];
+        for (var k = 0; k < nb2.length; k++) {
+            jumps.push(chebyshev(i, nb2[k]) === 2);
+        }
+        NEIGHBOR_JUMP[i] = jumps;
+    }
+})();
+
+// Per-cell edge/corner flags, precomputed at load (used by the AI's scan and
+// move ordering instead of recomputing row/col bounds per cell).
+var IS_EDGE = new Int8Array(CELL_COUNT);
+var IS_CORNER = new Int8Array(CELL_COUNT);
+(function init_cell_flags() {
+    for (var i = 0; i < CELL_COUNT; i++) {
+        var r = row_of(i);
+        var c = col_of(i);
+        var edge = r === 0 || r === BOARD_SIZE - 1 || c === 0 || c === BOARD_SIZE - 1;
+        IS_EDGE[i] = edge ? 1 : 0;
+        IS_CORNER[i] = (edge && (r === 0 || r === BOARD_SIZE - 1) &&
+            (c === 0 || c === BOARD_SIZE - 1)) ? 1 : 0;
     }
 })();
 
@@ -185,10 +210,11 @@ function moves_from_on(board, i) {
         return out;
     }
     var nb = NEIGHBORS[2][i];
+    var jf = NEIGHBOR_JUMP[i];
     for (var k = 0; k < nb.length; k++) {
         var j = nb[k];
         if (board[j] === EMPTY) {
-            out.push({ from: i, to: j, jump: chebyshev(i, j) === 2 });
+            out.push({ from: i, to: j, jump: jf[k] });
         }
     }
     return out;
@@ -202,6 +228,26 @@ function legal_moves_on(board, player) {
         }
     }
     return out;
+}
+
+// Number of legal moves of `player` — exactly legal_moves_on(...).length, but
+// counted straight from the NEIGHBORS tables without building move objects:
+// for the hot spots that only need the count (eval mobility, pass and
+// game-over checks). Note this counts move instances, i.e. a destination
+// reachable from two pieces counts twice, like legal_moves_on.
+function move_count_on(board, player) {
+    var n = 0;
+    for (var i = 0; i < CELL_COUNT; i++) {
+        if (board[i] === player) {
+            var nb = NEIGHBORS[2][i];
+            for (var k = 0; k < nb.length; k++) {
+                if (board[nb[k]] === EMPTY) {
+                    n++;
+                }
+            }
+        }
+    }
+    return n;
 }
 
 // applies a valid move on the given board (mutates it); returns the captured
@@ -228,6 +274,23 @@ function apply_on(board, move, out) {
     return captured;
 }
 
+// Exact inverse of apply_on: empties the destination, restores the origin for
+// a jump, and flips the captured cells back to the opponent. `captured_cells`
+// must be the array apply_on filled through its `out` parameter. The search
+// uses this to play/unplay moves on a shared board instead of copying the
+// board per node.
+function unapply_on(board, move, captured_cells) {
+    var p = board[move.to]; // the mover's piece, still on the destination
+    board[move.to] = EMPTY;
+    if (move.jump) {
+        board[move.from] = p;
+    }
+    var opp = other(p);
+    for (var i = 0; i < captured_cells.length; i++) {
+        board[captured_cells[i]] = opp;
+    }
+}
+
 function counts_on(board) {
     var red = 0, blue = 0, empty = 0, blocked = 0;
     for (var i = 0; i < CELL_COUNT; i++) {
@@ -249,8 +312,8 @@ function over_on(board) {
     if (c.empty === 0 || c.red === 0 || c.blue === 0) {
         return true;
     }
-    return legal_moves_on(board, RED).length === 0 &&
-        legal_moves_on(board, BLUE).length === 0;
+    return move_count_on(board, RED) === 0 &&
+        move_count_on(board, BLUE) === 0;
 }
 
 /* ---------- game state ---------- */
@@ -358,20 +421,20 @@ function apply_move(from, to) {
     // turn resolution: opponent moves next, unless they have no move (pass)
     var mover = state.turn;
     var opp = other(mover);
-    // one movegen per side, reused for the game-over test below (the same
-    // condition as over_on) — 2 calls instead of 4
-    var mover_moves = legal_moves_on(state.board, mover);
-    var opp_moves = legal_moves_on(state.board, opp);
-    if (opp_moves.length > 0) {
+    // counts only (no move lists built): the pass and game-over checks below
+    // test emptiness, not the moves themselves — same condition as over_on
+    var mover_has = move_count_on(state.board, mover) > 0;
+    var opp_has = move_count_on(state.board, opp) > 0;
+    if (opp_has) {
         state.turn = opp;
-    } else if (mover_moves.length > 0) {
+    } else if (mover_has) {
         state.passed_player = opp; // opponent passes, mover plays again
     } else {
         state.turn = opp; // nobody can move; the game-over check ends it
     }
     var c = counts_on(state.board);
     if (c.empty === 0 || c.red === 0 || c.blue === 0 ||
-        (mover_moves.length === 0 && opp_moves.length === 0)) {
+        (!mover_has && !opp_has)) {
         state.over = true;
         state.winner = c.red === c.blue ? 0 : (c.red > c.blue ? RED : BLUE);
         state.final_counts = c;

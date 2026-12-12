@@ -513,6 +513,115 @@ test('for_neighbors: one implementation of the board geometry (corner/edge/cente
     assert.equal(new Set(seen).size, seen.length, 'no duplicates');
 });
 
+test('NEIGHBOR_JUMP: parallel to NEIGHBORS[2] and equal to chebyshev === 2 for every cell', () => {
+    for (let i = 0; i < 49; i++) {
+        const nb = A.NEIGHBORS[2][i];
+        const jf = A.NEIGHBOR_JUMP[i];
+        assert.equal(nb.length, jf.length, 'parallel arrays for cell ' + i);
+        for (let k = 0; k < nb.length; k++) {
+            assert.equal(jf[k], A.chebyshev(i, nb[k]) === 2,
+                'jump flag wrong for ' + i + ' -> ' + nb[k]);
+        }
+    }
+});
+
+test('move_count_on: identical to legal_moves_on(...).length (fresh, mid-game, all patterns)', () => {
+    const s = setup();
+    assert.equal(A.move_count_on(s.board, RED), A.legal_moves_on(s.board, RED).length);
+    // mid-game: overlapping reaches (a destination reachable from two pieces
+    // counts twice, exactly like legal_moves_on)
+    for (let i = 0; i < 12 && !s.over; i++) {
+        const ms = A.legal_moves_on(s.board, s.turn);
+        if (!ms.length) break;
+        const mv = ms[(i * 7) % ms.length];
+        A.apply_move(mv.from, mv.to);
+    }
+    for (const p of [A.RED, A.BLUE]) {
+        assert.equal(A.move_count_on(s.board, p), A.legal_moves_on(s.board, p).length,
+            'mid-game count for player ' + p);
+    }
+    for (const pattern of ['column', 'quincunx', 'zigzag']) {
+        A.settings.pattern = pattern;
+        const sp = A.new_game();
+        assert.equal(A.move_count_on(sp.board, A.RED), A.legal_moves_on(sp.board, A.RED).length,
+            pattern + ' count');
+        A.settings.pattern = 'none';
+    }
+});
+
+test('eval_terms mobility: unchanged — EVAL_WEIGHTS.mob times the legal_moves_on difference', () => {
+    const s = setup();
+    for (let i = 0; i < 10 && !s.over; i++) {
+        const ms = A.legal_moves_on(s.board, s.turn);
+        if (!ms.length) break;
+        const mv = ms[(i * 5) % ms.length];
+        A.apply_move(mv.from, mv.to);
+    }
+    const t = A.eval_terms(s.board, s.turn);
+    const mobDiff = A.legal_moves_on(s.board, s.turn).length -
+        A.legal_moves_on(s.board, A.other(s.turn)).length;
+    assert.equal(t.mob, A.EVAL_WEIGHTS.mob * mobDiff,
+        'mob term must stay the legal-move count difference');
+});
+
+test('scan_board: mob and counts match move_count_on / counts_on (multiplicity included)', () => {
+    const s = setup();
+    for (let i = 0; i < 10 && !s.over; i++) {
+        const ms = A.legal_moves_on(s.board, s.turn);
+        if (!ms.length) break;
+        const mv = ms[(i * 5) % ms.length];
+        A.apply_move(mv.from, mv.to);
+    }
+    const sc = A.scan_board(s.board);
+    assert.equal(sc.mob[A.RED], A.move_count_on(s.board, A.RED), 'mob RED = move count RED');
+    assert.equal(sc.mob[A.BLUE], A.move_count_on(s.board, A.BLUE), 'mob BLUE = move count BLUE');
+    assert.deepEqual(sc.counts, A.counts_on(s.board), 'counts identical to counts_on');
+    // and the eval still sums the same six terms
+    const t = A.eval_terms(s.board, s.turn);
+    assert.equal(t.piece + t.mob + t.hang + t.corner + t.edge + t.pot, A.evaluate_on(s.board, s.turn));
+});
+
+test('unapply_on exactly reverts apply_on (clone, jump, with and without captures)', () => {
+    const board = empty_board();
+    board[idx(2, 2)] = RED;
+    board[idx(3, 3)] = BLUE;
+    board[idx(3, 4)] = BLUE;
+    board[idx(5, 5)] = BLUE;
+    const s = setup(board);
+    const before = s.board.slice();
+    for (const move of [
+        { from: A.idx(2, 2), to: A.idx(2, 3), jump: false },  // clone, captures 2
+        { from: A.idx(2, 2), to: A.idx(4, 4), jump: true },          // jump, no capture
+        { from: A.idx(2, 2), to: A.idx(3, 2), jump: false }        // clone, captures (3,3)
+    ]) {
+        const cap = [];
+        A.apply_on(s.board, move, cap);
+        A.unapply_on(s.board, move, cap);
+        assert.deepEqual(s.board, before, 'board restored after ' + A.move_notation(move));
+    }
+});
+
+test('the search never mutates the board it is given (make/unmake)', () => {
+    const s = setup();
+    for (let i = 0; i < 10 && !s.over; i++) {
+        const ms = A.legal_moves_on(s.board, s.turn);
+        if (!ms.length) break;
+        const mv = ms[(i * 5) % ms.length];
+        A.apply_move(mv.from, mv.to);
+    }
+    const before = s.board.slice();
+    for (const diff of ['easy', 'normal', 'hard']) {
+        A.ai_choose_move(s.board, s.turn, diff, 200);
+        assert.deepEqual(s.board, before, diff + ' ai_choose_move left the board untouched');
+    }
+    const ctx = A.new_search_ctx(Infinity);
+    ctx.tt = new Map();
+    ctx.jump_cut = true;
+    A.ai_root_moves(s.board, s.turn, 3, ctx);
+    assert.deepEqual(s.board, before, 'ai_root_moves left the board untouched');
+    assert.ok(A.legal_moves_on(s.board, s.turn).length > 0, 'position still playable');
+});
+
 test('a full AI-vs-AI game terminates and every AI move is legal', () => {
     const s = setup();
     let guard = 0;

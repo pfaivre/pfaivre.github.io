@@ -86,6 +86,12 @@ function board_hash(board, player) {
 
 /* ---------- evaluation ---------- */
 
+// Scratch buffers reused across scan_board calls (the AI is single-threaded
+// and scan_board never re-enters itself), zeroed at the start of each call —
+// avoids allocating four Int8Array(CELL_COUNT) per evaluation.
+var SCAN_REACH = [new Int8Array(CELL_COUNT), new Int8Array(CELL_COUNT)];
+var SCAN_ADJ = [new Int8Array(CELL_COUNT), new Int8Array(CELL_COUNT)];
+
 // One pass over the board computing, per side (indexed by player value,
 // 1 = RED, 2 = BLUE):
 //   - pot: empty cells within Chebyshev distance 2 of a piece (clone targets,
@@ -94,43 +100,60 @@ function board_hash(board, player) {
 //     adjacent to that cell — the pieces the opponent could actually flip
 //     next move, counted once per threatening landing cell
 //   - cor / edge: corner / edge cells owned (stable anchors, few neighbors)
+//   - mob: legal-move count of the side (empty cells within distance 2 of a
+//     piece, counted per piece like legal_moves_on, i.e. with multiplicity)
+//   - counts: { red, blue, empty, blocked }, same as counts_on
+// Only the small per-side summary arrays are freshly allocated per call.
 function scan_board(board) {
-    var reach = [new Int8Array(CELL_COUNT), new Int8Array(CELL_COUNT)];
-    var adj = [new Int8Array(CELL_COUNT), new Int8Array(CELL_COUNT)];
+    var reach = SCAN_REACH;
+    var adj = SCAN_ADJ;
+    reach[0].fill(0); reach[1].fill(0);
+    adj[0].fill(0); adj[1].fill(0);
+    var pot = [0, 0, 0], hang = [0, 0, 0], cor = [0, 0, 0], edge = [0, 0, 0], mob = [0, 0, 0];
+    var red = 0, blue = 0;
     for (var i = 0; i < CELL_COUNT; i++) {
         var p = board[i];
         if (!p || p === BLOCKED) {
             continue;
         }
         var pi = p - 1; // 0 for RED, 1 for BLUE
+        if (p === RED) {
+            red++;
+        } else {
+            blue++;
+        }
+        if (IS_CORNER[i]) {
+            cor[p]++;
+        } else if (IS_EDGE[i]) {
+            edge[p]++;
+        }
         var nb2 = NEIGHBORS[2][i];
         for (var k = 0; k < nb2.length; k++) {
-            reach[pi][nb2[k]] = 1;
+            var j = nb2[k];
+            reach[pi][j] = 1;
+            if (board[j] === EMPTY) {
+                mob[p]++; // one legal move per (piece, empty destination); player-value indexed like pot/hang
+            }
         }
         var nb1 = NEIGHBORS[1][i];
         for (var k2 = 0; k2 < nb1.length; k2++) {
             adj[pi][nb1[k2]]++;
         }
     }
-    var pot = [0, 0, 0], hang = [0, 0, 0], cor = [0, 0, 0], edge = [0, 0, 0];
+    var empty = 0, blocked = 0;
     for (var l = 0; l < CELL_COUNT; l++) {
         if (board[l] === EMPTY) {
+            empty++;
             if (reach[0][l]) { pot[RED]++; }
             if (reach[1][l]) { pot[BLUE]++; }
             if (reach[1][l]) { hang[RED] += adj[0][l]; } // Bleu lands on l: Rouge pieces around flip
             if (reach[0][l]) { hang[BLUE] += adj[1][l]; }
-        } else if (board[l] !== BLOCKED) {
-            var rl = row_of(l), cl = col_of(l);
-            var on_edge = rl === 0 || rl === BOARD_SIZE - 1 || cl === 0 || cl === BOARD_SIZE - 1;
-            var on_corner = on_edge && (rl === 0 || rl === BOARD_SIZE - 1) && (cl === 0 || cl === BOARD_SIZE - 1);
-            if (on_corner) {
-                cor[board[l]]++;
-            } else if (on_edge) {
-                edge[board[l]]++;
-            }
+        } else if (board[l] === BLOCKED) {
+            blocked++;
         }
     }
-    return { pot: pot, hang: hang, cor: cor, edge: edge };
+    return { pot: pot, hang: hang, cor: cor, edge: edge, mob: mob,
+             counts: { red: red, blue: blue, empty: empty, blocked: blocked } };
 }
 
 // Static evaluation terms from `player`'s perspective, weighted. Exposed
@@ -138,11 +161,14 @@ function scan_board(board) {
 // scores the way it does. The growth-potential weight fades as the board
 // fills (endgame: material and stability dominate).
 function eval_terms(board, player) {
-    var c = counts_on(board);
+    // one scan_board pass gives counts AND mobility — no separate counts_on
+    // or move_count_on calls (mob is exactly the legal-move count, multiplicity
+    // included, so the evaluation is unchanged)
     var s = scan_board(board);
+    var c = s.counts;
     var opp = other(player);
     var diff = player === RED ? c.red - c.blue : c.blue - c.red;
-    var mob = legal_moves_on(board, player).length - legal_moves_on(board, opp).length;
+    var mob = s.mob[player] - s.mob[opp];
     var denom = CELL_COUNT - c.blocked - 4; // playable cells at the game start
     var phase = denom > 0 ? c.empty / denom : 0; // 1 at the start, 0 when full
     return {
@@ -205,14 +231,31 @@ function captures_on(board, to, opp) {
 // the origin piece is attackable next move (the jump saves it) and in the
 // endgame. Precedent: the gataxx engine's JumpCut (worth ~+88 Elo there). A
 // subset of legal_moves_on, and empty exactly when legal_moves_on is.
+// Scratch buffer for the opponent-reach bitmap in ai_moves_on, reused
+// across calls (zeroed at the start of each use) instead of allocating a new
+// Int8Array per node.
+var REACH_OPP_SCRATCH = new Int8Array(CELL_COUNT);
+
 function ai_moves_on(board, player, empty_count, jump_cut) {
     var moves = legal_moves_on(board, player);
     if (!jump_cut || JUMP_CUT_MIN_EMPTIES <= 0 || empty_count < JUMP_CUT_MIN_EMPTIES) {
         return moves;
     }
+    // no jump moves -> nothing can be cut: skip the opponent-reach scan
+    var any_jump = false;
+    for (var i = 0; i < moves.length; i++) {
+        if (moves[i].jump) {
+            any_jump = true;
+            break;
+        }
+    }
+    if (!any_jump) {
+        return moves;
+    }
     var opp = other(player);
     // cells the opponent could land on next (within Chebyshev 2 of an enemy piece)
-    var reachOpp = new Int8Array(CELL_COUNT);
+    var reachOpp = REACH_OPP_SCRATCH;
+    reachOpp.fill(0);
     for (var i = 0; i < CELL_COUNT; i++) {
         if (board[i] !== opp) {
             continue;
@@ -265,10 +308,8 @@ function order_moves(board, moves, opp, tt_move) {
     for (var i = 0; i < moves.length; i++) {
         var mv = moves[i];
         var key = captures_on(board, mv.to, opp) * 16;
-        var r = row_of(mv.to);
-        var c = col_of(mv.to);
-        if (r === 0 || r === BOARD_SIZE - 1 || c === 0 || c === BOARD_SIZE - 1) {
-            key += (r === 0 || r === BOARD_SIZE - 1) && (c === 0 || c === BOARD_SIZE - 1) ? 8 : 4;
+        if (IS_EDGE[mv.to]) {
+            key += IS_CORNER[mv.to] ? 8 : 4;
         }
         if (!mv.jump) {
             key += 1; // cloning grows the piece count
@@ -398,7 +439,7 @@ function quiescence(board, player, alpha, beta, ctx, qleft, ply) {
     var opp = other(player);
     var moves = ai_moves_on(board, player, c.empty, ctx.jump_cut);
     if (c.empty === 0 || c.red === 0 || c.blue === 0 ||
-        (moves.length === 0 && legal_moves_on(board, opp).length === 0)) {
+        (moves.length === 0 && move_count_on(board, opp) === 0)) {
         return terminal_score(c, player, ply);
     }
     var stand = evaluate_on(board, player);
@@ -423,10 +464,15 @@ function quiescence(board, player, alpha, beta, ctx, qleft, ply) {
     }
     caps.sort(function(a, b) { return b.key - a.key; });
     var best = stand;
+    var pool = ctx.cap_pool || (ctx.cap_pool = []);
     for (var k = 0; k < caps.length; k++) {
-        var copy = board.slice();
-        apply_on(copy, caps[k].move);
-        var sc = -quiescence(copy, opp, -beta, -alpha, ctx, qleft - 1, ply + 1);
+        // make/unmake on the shared board; the captured-cells list is pooled
+        // per ply so the recursion can't clobber it before the unmake
+        var cap = pool[ply] || (pool[ply] = []);
+        cap.length = 0;
+        apply_on(board, caps[k].move, cap);
+        var sc = -quiescence(board, opp, -beta, -alpha, ctx, qleft - 1, ply + 1);
+        unapply_on(board, caps[k].move, cap);
         if (ctx.aborted) {
             return 0;
         }
@@ -457,7 +503,7 @@ function negamax(board, player, depth, alpha, beta, ctx, qleft, ply) {
     var opp = other(player);
     var moves = ai_moves_on(board, player, c.empty, ctx.jump_cut);
     if (c.empty === 0 || c.red === 0 || c.blue === 0 ||
-        (moves.length === 0 && legal_moves_on(board, opp).length === 0)) {
+        (moves.length === 0 && move_count_on(board, opp) === 0)) {
         return terminal_score(c, player, ply);
     }
     var key = null;
@@ -500,10 +546,14 @@ function negamax(board, player, depth, alpha, beta, ctx, qleft, ply) {
     var orig_alpha = alpha;
     var best = -Infinity;
     var best_move = null;
+    var pool = ctx.cap_pool || (ctx.cap_pool = []);
     for (var i = 0; i < moves.length; i++) {
-        var copy = board.slice();
-        apply_on(copy, moves[i]);
-        var sc = -negamax(copy, opp, depth - 1, -beta, -alpha, ctx, qleft, ply + 1);
+        // make/unmake on the shared board (no board copy per node)
+        var cap = pool[ply] || (pool[ply] = []);
+        cap.length = 0;
+        apply_on(board, moves[i], cap);
+        var sc = -negamax(board, opp, depth - 1, -beta, -alpha, ctx, qleft, ply + 1);
+        unapply_on(board, moves[i], cap);
         if (ctx.aborted) {
             return 0;
         }
@@ -551,17 +601,20 @@ function ai_root_moves(board, turn, depth, ctx) {
     var best_score = -Infinity;
     var best_moves = [];
     var margin = ctx.margin || 0;
+    var cap = [];
     for (var i = 0; i < moves.length; i++) {
-        var copy = board.slice();
-        apply_on(copy, moves[i]);
+        // make/unmake on the shared board (no board copy per root move)
+        cap.length = 0;
+        apply_on(board, moves[i], cap);
         var score;
         if (depth <= 1) {
-            score = evaluate_on(copy, turn);
+            score = evaluate_on(board, turn);
         } else {
-            score = -negamax(copy, opp, depth - 1, -Infinity, Infinity, ctx, QUIESCENCE_DEPTH, 1);
-            if (ctx.aborted) {
-                return null;
-            }
+            score = -negamax(board, opp, depth - 1, -Infinity, Infinity, ctx, QUIESCENCE_DEPTH, 1);
+        }
+        unapply_on(board, moves[i], cap);
+        if (ctx.aborted) {
+            return null;
         }
         if (score > best_score) {
             best_score = score;
@@ -755,7 +808,7 @@ function* ai_run_session(sess, slice_fn) {
 // needs no graft and the tests stay headless. Returns null when the side to
 // move has no legal move.
 function ai_choose_move(board, turn, difficulty, budget_ms, on_report) {
-    if (!board || legal_moves_on(board, turn).length === 0) {
+    if (!board || move_count_on(board, turn) === 0) {
         return null;
     }
     var sess = ai_new_search(board, turn, difficulty, budget_ms, on_report);
