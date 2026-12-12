@@ -328,6 +328,8 @@ function apply_move(from, to) {
         board: state.board.slice(),
         turn: state.turn,
         last_move: state.last_move,
+        last_captured: state.last_captured,
+        last_captured_cells: (state.last_captured_cells || []).slice(),
         move_count: state.move_count,
         log_len: state.moves_log.length
     });
@@ -373,8 +375,8 @@ function undo_move() {
     state.over = false;
     state.winner = 0;
     state.passed_player = 0;
-    state.last_captured = 0;
-    state.last_captured_cells = [];
+    state.last_captured = h.last_captured || 0;
+    state.last_captured_cells = h.last_captured_cells || [];
     state.final_counts = null;
     if (typeof h.log_len === 'number') {
         state.moves_log.length = h.log_len;

@@ -78,7 +78,7 @@
       <div id="move-echo" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
       <!-- Live visualization of the AI search while it thinks (worker or
-           sync fallback both stream progress events); filled by ataxx-ui.js.
+           sync fallback both stream progress events); filled by ataxx-trace.js.
            On the board, violet outlines the root move being evaluated and
            gold the best move found so far. -->
       <section id="ai-trace" class="hidden" aria-label="Recherche de l'IA en direct">
@@ -246,6 +246,9 @@
 
   <script src="ataxx-engine.js"></script>
   <script src="ataxx-ai.js"></script>
+  <script src="ataxx-anim.js"></script>
+  <script src="ataxx-trace.js"></script>
+  <script src="ataxx-ai-turn.js"></script>
   <script src="ataxx-ui.js"></script>
   <script>
     // Service workers require an http(s) origin; on file:// the origin is

@@ -148,8 +148,12 @@ function start_drag_ghost(event) {
     drag.tiles.forEach(function(tile) {
         var g = document.createElement('div');
         g.className = 'tile ghost-tile' + (tile.color === 'joker' ? ' joker' : ' color-' + COLORS[tile.color]);
-        g.style.color = tile.color === 'joker' ? '#7d3c98' : COLOR_HEX[tile.color];
         g.textContent = tile_label(tile);
+        var g_letter = document.createElement('span');
+        g_letter.className = 'tile-letter';
+        g_letter.setAttribute('aria-hidden', 'true');
+        g_letter.textContent = tile_color_letter(tile);
+        g.appendChild(g_letter);
         ghost.appendChild(g);
     });
     document.body.appendChild(ghost);

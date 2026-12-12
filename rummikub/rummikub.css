@@ -234,6 +234,8 @@ body,
 
 .tile {
     display: flex;
+    /* tiles are taller than wide: stack the number over the color letter */
+    flex-direction: column;
     align-items: center;
     justify-content: center;
     width: 34px;
@@ -261,12 +263,36 @@ body,
     border-width: 4px;
 }
 
-/* The tile's color letter (N/R/B/O): hidden by default (color-only look),
-   shown in high-contrast / forced-colors mode — see the media block at the
-   end of this file. This is the color-blind cue, like the peg letters in
-   Mastermind */
+/* Tile colors, light mode, keyed by the .color-* / .joker classes the JS puts
+   on each tile (covers the board/rack tiles, the .mini-tile history tiles and
+   the drag ghost). The tile border uses currentColor, so it follows.
+   Rouge and orange sit ~50° of hue apart (#be123c crimson vs #a16207 amber)
+   so they stay distinguishable even when a display compresses hues; both
+   reach 4.5:1 (WCAG AA) on the white tile for the 18px number (6.3:1 and 4.9:1
+   — a brighter orange like #d68910 only reaches ~2.8:1).
+   Dark-mode variants: see the dark block further down. */
+.tile.color-noir, .mini-tile.color-noir { color: #3a3a3a; }
+.tile.color-rouge, .mini-tile.color-rouge { color: #be123c; }
+.tile.color-bleu, .mini-tile.color-bleu { color: #2e6da4; }
+.tile.color-orange, .mini-tile.color-orange { color: #a16207; }
+.tile.joker, .mini-tile.joker { color: #7d3c98; }
+
+/* The tile's color letter (N/R/B/O) is always shown, like the peg letters in
+   Mastermind: a shape cue on top of color, so the four colors stay
+   distinguishable even when a display compresses hues (red vs orange) or
+   the player is color-blind */
 .tile-letter {
-    display: none;
+    display: inline;
+    margin-left: 0;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.mini-tile .tile-letter {
+    margin-left: 0;
+    font-size: 6px;
+    line-height: 1;
 }
 
 @media (hover: hover) {
@@ -413,6 +439,7 @@ body,
 /* Miniature tile chips in the history */
 .mini-tile {
     display: inline-flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
     width: 18px;
@@ -641,36 +668,40 @@ body,
 }
 
 /**
- * Dark mode: black tiles become white so they stay visible on the dark
- * background (the border uses currentColor, so it follows along).
- * !important is needed because the tile color is set as an inline style.
+ * Dark mode tile colors: the light values above are tuned for the white tile
+ * and fall below 4.5:1 on the dark card, so each color gets a lighter variant
+ * here (noir becomes near-white so it stays visible on the dark background;
+ * the border uses currentColor, so it follows along). This block sits later
+ * in the file than the base rules at equal specificity, so it wins in dark
+ * mode without !important.
  */
 @media (prefers-color-scheme: dark) {
     .tile.color-noir,
     .mini-tile.color-noir {
-        color: #d0d0d0 !important;
+        color: #d0d0d0;
     }
 
-    /* the base tile colors are tuned for the white tile and fall below 4.5:1
-       on the dark card: use lighter variants there (like noir above) */
+    /* #ffd54f, a yellower amber than the base #a16207: on the dark card the
+       rouge #ff8a80 and a plain orange sit only ~25° of hue apart, which some
+       displays compress; 45° (yellow) keeps orange clearly off red */
     .tile.color-orange,
     .mini-tile.color-orange {
-        color: #ffb74d !important;
+        color: #ffd54f;
     }
 
     .tile.color-rouge,
     .mini-tile.color-rouge {
-        color: #ff8a80 !important;
+        color: #ff8a80;
     }
 
     .tile.color-bleu,
     .mini-tile.color-bleu {
-        color: #82b1ff !important;
+        color: #82b1ff;
     }
 
     .tile.joker,
     .mini-tile.joker {
-        color: #ce93d8 !important;
+        color: #ce93d8;
     }
 
     #status.hint {
@@ -791,9 +822,9 @@ a:focus-visible,
    In forced-colors mode (e.g. Windows High Contrast) the browser overrides
    author colors with system colors — which would flatten every tile to the
    same text color, since a tile's color IS its information. Tiles opt back
-   into their authored colors (forced-color-adjust: none) and additionally
-   show their color letter (hidden by default above), which covers color
-   blindness too. Indicators that rely on shadows (selection, drop targets)
+   into their authored colors (forced-color-adjust: none); the color letter
+   is always shown (base rule above), which covers color blindness too.
+   Indicators that rely on shadows (selection, drop targets)
    vanish in forced colors and become solid CanvasText outlines instead.
    prefers-contrast: more (macOS "increase contrast") keeps colors; the extra
    rules are harmless there. Kept at the end of the file so it wins over the
@@ -832,20 +863,6 @@ a:focus-visible,
     #rack.drop-target,
     .rack-row.drop-target {
         outline-color: CanvasText;
-    }
-
-    /* shape cue on top of color: the tile's color letter (N/R/B/O), so the
-       four colors stay distinguishable even if colors compress */
-    .tile-letter {
-        display: inline;
-        margin-left: 2px;
-        font-size: 10px;
-        font-weight: 700;
-    }
-
-    .mini-tile .tile-letter {
-        margin-left: 1px;
-        font-size: 7px;
     }
 
     /* the pop-up must stay distinguishable from the page behind it: forced

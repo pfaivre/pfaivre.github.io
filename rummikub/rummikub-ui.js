@@ -3,15 +3,9 @@
 
 /* ---------- UI ---------- */
 
-// noir, rouge, bleu, orange. Orange is #b45309, not a brighter orange: tile
-// numbers are 18px text and need 4.5:1 (WCAG AA) on the white tile — #d68910
-// only reaches ~2.8:1. Dark mode overrides it with a lighter orange (see
-// rummikub.css), like it already does for noir.
-var COLOR_HEX = ['#3a3a3a', '#c0392b', '#2e6da4', '#b45309'];
-
-function tile_color_hex(tile) {
-    return tile.color === 'joker' ? '#7d3c98' : COLOR_HEX[tile.color];
-}
+// Tile colors (noir/rouge/bleu/orange/joker) live in rummikub.css on the
+// .color-* / .joker classes — light values as base rules, dark-mode variants
+// in the media block there — so no inline style is needed here.
 
 function is_selected(tile) {
     return selected.indexOf(tile) !== -1;
@@ -69,7 +63,6 @@ function make_tile_element(tile) {
     el.className = 'tile' + (tile.color === 'joker' ? ' joker' : ' color-' + COLORS[tile.color]) +
         (is_selected(tile) ? ' selected' : '') +
         (hint && hint.tiles.indexOf(tile) !== -1 ? ' hint' : '');
-    el.style.color = tile.color === 'joker' ? '#7d3c98' : COLOR_HEX[tile.color];
     el.textContent = tile_label(tile);
     // letter span, hidden by default and shown in high-contrast mode
     var letter = document.createElement('span');
@@ -308,7 +301,6 @@ function render() {
                     return;
                 }
                 mini.className = 'mini-tile' + (tile.color === 'joker' ? ' joker' : ' color-' + COLORS[tile.color]);
-                mini.style.color = tile.color === 'joker' ? '#7d3c98' : COLOR_HEX[tile.color];
                 mini.textContent = tile_label(tile);
                 var mini_letter = document.createElement('span');
                 mini_letter.className = 'tile-letter';
