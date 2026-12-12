@@ -70,7 +70,10 @@ var ZOB_TURN = 0;
     ZOB_TURN = ZOBRIST[CELL_COUNT * 4];
 })();
 
-function board_hash(board, player) {
+// Cell-only Zobrist hash (no side-to-move key): EMPTY cells contribute 0
+// (exactly like board_hash, which skips v == 0), so the per-node key is
+// cells_hash(board) ^ (player === BLUE ? ZOB_TURN : 0).
+function cells_hash(board) {
     var h = 0;
     for (var i = 0; i < CELL_COUNT; i++) {
         var v = board[i];
@@ -78,10 +81,82 @@ function board_hash(board, player) {
             h ^= ZOBRIST[i * 4 + v];
         }
     }
-    if (player === BLUE) {
-        h ^= ZOB_TURN;
-    }
     return h >>> 0;
+}
+
+function board_hash(board, player) {
+    return (cells_hash(board) ^ (player === BLUE ? ZOB_TURN : 0)) >>> 0;
+}
+
+/* ---------- tracked make/unmake (incremental node state) ----------
+
+   The search plays every move on one shared board (make/unmake). Instead of
+   recomputing counts_on (a 49-cell pass) and the Zobrist hash (another
+   49-cell pass) at every node, apply_track/unapply_track maintain them
+   incrementally in ctx.st = { hash, counts } with exact integer updates, so
+   st.hash always equals cells_hash(board) and st.counts equals
+   counts_on(board) — the tests verify this over random games. Only non-zero
+   cell values are XORed, matching board_hash. */
+
+function apply_track(board, move, out, st) {
+    var p = board[move.from];
+    var opp = other(p);
+    var h = st.hash;
+    var c = st.counts;
+    if (move.jump) {
+        h ^= ZOBRIST[move.from * 4 + p]; // clone keeps the origin piece: no XOR
+        board[move.from] = EMPTY;
+        if (p === RED) { c.red--; } else { c.blue--; }
+        c.empty++;
+    }
+    board[move.to] = p;
+    h ^= ZOBRIST[move.to * 4 + p];
+    if (p === RED) { c.red++; } else { c.blue++; }
+    c.empty--;
+    var captured = 0;
+    var nb = NEIGHBORS[1][move.to];
+    for (var k = 0; k < nb.length; k++) {
+        var j = nb[k];
+        if (board[j] === opp) {
+            board[j] = p;
+            h ^= ZOBRIST[j * 4 + opp];
+            h ^= ZOBRIST[j * 4 + p];
+            captured++;
+            if (opp === RED) { c.red--; } else { c.blue--; }
+            if (p === RED) { c.red++; } else { c.blue++; }
+            if (out) {
+                out.push(j);
+            }
+        }
+    }
+    st.hash = h >>> 0;
+    return captured;
+}
+
+function unapply_track(board, move, captured_cells, st) {
+    var p = board[move.to];
+    var opp = other(p);
+    var h = st.hash;
+    var c = st.counts;
+    h ^= ZOBRIST[move.to * 4 + p];
+    board[move.to] = EMPTY;
+    if (p === RED) { c.red--; } else { c.blue--; }
+    c.empty++;
+    if (move.jump) {
+        board[move.from] = p;
+        h ^= ZOBRIST[move.from * 4 + p];
+        if (p === RED) { c.red++; } else { c.blue++; }
+        c.empty--;
+    }
+    for (var i = 0; i < captured_cells.length; i++) {
+        var j = captured_cells[i];
+        board[j] = opp;
+        h ^= ZOBRIST[j * 4 + p];
+        h ^= ZOBRIST[j * 4 + opp];
+        if (p === RED) { c.red--; } else { c.blue--; }
+        if (opp === RED) { c.red++; } else { c.blue++; }
+    }
+    st.hash = h >>> 0;
 }
 
 /* ---------- evaluation ---------- */
@@ -153,7 +228,15 @@ function scan_board(board) {
         }
     }
     return { pot: pot, hang: hang, cor: cor, edge: edge, mob: mob,
-             counts: { red: red, blue: blue, empty: empty, blocked: blocked } };
+             counts: { red: red, blue: blue, empty: empty, blocked: blocked },
+             // the scratch tables themselves, valid until the next scan_board
+             // call (consumers must read what they need before any recursive
+             // call rescans):
+             // - adj[p-1][j] = number of p pieces adjacent to j (exactly
+             //   captures_on(board, j, other(p)))
+             // - reach[p-1][j] = 1 when some p piece is within Chebyshev 2 of j
+             //   (exactly the opponent-landing bitmap the jump-cut needs)
+             adj: adj, reach: reach };
 }
 
 // Static evaluation terms from `player`'s perspective, weighted. Exposed
@@ -164,7 +247,13 @@ function eval_terms(board, player) {
     // one scan_board pass gives counts AND mobility — no separate counts_on
     // or move_count_on calls (mob is exactly the legal-move count, multiplicity
     // included, so the evaluation is unchanged)
-    var s = scan_board(board);
+    return eval_terms_scan(scan_board(board), player);
+}
+
+// Same terms, but from an existing scan_board result (the quiescence search
+// scans once per node and reuses the result for the stand-pat, the terminal
+// check via mob, and the capture filter via adj — no second pass).
+function eval_terms_scan(s, player) {
     var c = s.counts;
     var opp = other(player);
     var diff = player === RED ? c.red - c.blue : c.blue - c.red;
@@ -236,24 +325,13 @@ function captures_on(board, to, opp) {
 // Int8Array per node.
 var REACH_OPP_SCRATCH = new Int8Array(CELL_COUNT);
 
-function ai_moves_on(board, player, empty_count, jump_cut) {
-    var moves = legal_moves_on(board, player);
-    if (!jump_cut || JUMP_CUT_MIN_EMPTIES <= 0 || empty_count < JUMP_CUT_MIN_EMPTIES) {
-        return moves;
-    }
-    // no jump moves -> nothing can be cut: skip the opponent-reach scan
-    var any_jump = false;
-    for (var i = 0; i < moves.length; i++) {
-        if (moves[i].jump) {
-            any_jump = true;
-            break;
-        }
-    }
-    if (!any_jump) {
-        return moves;
-    }
-    var opp = other(player);
-    // cells the opponent could land on next (within Chebyshev 2 of an enemy piece)
+// Cells the opponent could land on next (within Chebyshev 2 of an enemy
+// piece), built into REACH_OPP_SCRATCH. Called lazily — only once a dominated
+// jump is actually found — because the scan costs a full pass over the enemy
+// pieces and most nodes have no dominated jump at all. The result is a pure
+// function of the board, so lazy building yields exactly the same kept set as
+// building it up front.
+function scan_reach_opp(board, opp) {
     var reachOpp = REACH_OPP_SCRATCH;
     reachOpp.fill(0);
     for (var i = 0; i < CELL_COUNT; i++) {
@@ -265,40 +343,95 @@ function ai_moves_on(board, player, empty_count, jump_cut) {
             reachOpp[nb[k]] = 1;
         }
     }
-    var out = [];
+    return reachOpp;
+}
+
+// Jump-cut decision for one jump move: a jump is cut when it is dominated
+// (some own piece is adjacent to the destination, so the clone to it exists
+// and dominates) AND the origin piece is not attackable next move (no empty
+// cell adjacent to the origin that the opponent could land on). reachOpp is
+// passed null and built on demand via scan_reach_opp.
+function keep_jump_cut(board, player, opp, mv, reach) {
+    var nbTo = NEIGHBORS[1][mv.to];
+    var dominated = false;
+    for (var nk = 0; nk < nbTo.length; nk++) {
+        if (board[nbTo[nk]] === player) {
+            dominated = true;
+            break;
+        }
+    }
+    if (!dominated) {
+        return true;
+    }
+    var reachOpp = reach.value || (reach.value = scan_reach_opp(board, opp));
+    var nbFrom = NEIGHBORS[1][mv.from];
+    for (var nk = 0; nk < nbFrom.length; nk++) {
+        var l = nbFrom[nk];
+        if (board[l] === EMPTY && reachOpp[l]) {
+            return true; // origin attackable: the jump saves it, keep it
+        }
+    }
+    return false;
+}
+
+function ai_moves_on(board, player, empty_count, jump_cut) {
+    var moves = legal_moves_on(board, player);
+    if (!jump_cut || JUMP_CUT_MIN_EMPTIES <= 0 || empty_count < JUMP_CUT_MIN_EMPTIES) {
+        return moves;
+    }
+    var opp = other(player);
+    var reach = { value: null };
+    var out = null; // switch to a filtered copy at the first cut move
     for (var k = 0; k < moves.length; k++) {
         var mv = moves[k];
-        if (!mv.jump) {
-            out.push(mv);
+        if (mv.jump && !keep_jump_cut(board, player, opp, mv, reach)) {
+            if (!out) {
+                out = moves.slice(0, k); // everything before was kept
+            }
             continue;
         }
-        // dominated iff some own piece is adjacent to the destination (so a
-        // clone to it exists)
-        var dominated = false;
-        var nbTo = NEIGHBORS[1][mv.to];
-        for (var nk = 0; nk < nbTo.length && !dominated; nk++) {
-            if (board[nbTo[nk]] === player) {
-                dominated = true;
-            }
-        }
-        if (!dominated) {
-            out.push(mv);
-            continue;
-        }
-        // keep the jump only if the origin piece is attackable next move
-        var attackable = false;
-        var nbFrom = NEIGHBORS[1][mv.from];
-        for (var nk = 0; nk < nbFrom.length && !attackable; nk++) {
-            var l = nbFrom[nk];
-            if (board[l] === EMPTY && reachOpp[l]) {
-                attackable = true;
-            }
-        }
-        if (attackable) {
+        if (out) {
             out.push(mv);
         }
     }
-    return out;
+    return out || moves;
+}
+
+// Capture moves of `player` for the quiescence search, generated directly in
+// legal_moves_on order. The capture count of a destination j is read from the
+// scan's adjacency table — adjOpp[j] is exactly captures_on(board, j, opp) —
+// and the jump-cut's opponent-reach bitmap is the scan's reach table, so no
+// per-move neighbor rescan and no extra reach pass. Jump-cut is applied to the
+// capture jumps with the same per-move rule as ai_moves_on, so the kept set
+// (and its order, before the caller's stable sort) is identical.
+function cap_moves_on(board, player, opp, adjOpp, reachOpp, empty_count, jump_cut) {
+    var caps = [];
+    var cut = jump_cut && JUMP_CUT_MIN_EMPTIES > 0 && empty_count >= JUMP_CUT_MIN_EMPTIES;
+    var reach = { value: reachOpp };
+    for (var i = 0; i < CELL_COUNT; i++) {
+        if (board[i] !== player) {
+            continue;
+        }
+        var nb = NEIGHBORS[2][i];
+        var jf = NEIGHBOR_JUMP[i];
+        for (var k = 0; k < nb.length; k++) {
+            var j = nb[k];
+            if (board[j] !== EMPTY) {
+                continue;
+            }
+            var cap = adjOpp[j];
+            if (cap === 0) {
+                continue;
+            }
+            var jump = jf[k];
+            var mv = { from: i, to: j, jump: jump };
+            if (cut && jump && !keep_jump_cut(board, player, opp, mv, reach)) {
+                continue;
+            }
+            caps.push({ move: mv, key: cap * 2 + (jump ? 0 : 1) });
+        }
+    }
+    return caps;
 }
 
 // Search order: the transposition-table best move first, then captures (more
@@ -399,7 +532,10 @@ function new_search_ctx(budget_ms) {
         tt: null,
         jump_cut: false,
         margin: 0,
-        report: null
+        report: null,
+        st: null // { hash, counts }: incremental cells_hash/counts_on of the
+        // shared board, maintained by apply_track/unapply_track (lazy init in
+        // negamax/quiescence, fresh at every root call)
     };
 }
 
@@ -435,14 +571,22 @@ function quiescence(board, player, alpha, beta, ctx, qleft, ply) {
     if (ctx.aborted) {
         return 0;
     }
-    var c = counts_on(board);
+    if (!ctx.st) {
+        ctx.st = { hash: cells_hash(board), counts: counts_on(board) };
+    }
+    var c = ctx.st.counts; // exact counts_on(board), maintained incrementally
     var opp = other(player);
-    var moves = ai_moves_on(board, player, c.empty, ctx.jump_cut);
+    // one scan gives the stand-pat terms AND both mobilities — the terminal
+    // check reads mob (mob[p] is exactly move_count_on(board, p), and
+    // ai_moves_on is empty exactly when legal_moves_on is) — so no separate
+    // movegen pass is needed just for the terminal test
+    var s = scan_board(board);
     if (c.empty === 0 || c.red === 0 || c.blue === 0 ||
-        (moves.length === 0 && move_count_on(board, opp) === 0)) {
+        (s.mob[player] === 0 && s.mob[opp] === 0)) {
         return terminal_score(c, player, ply);
     }
-    var stand = evaluate_on(board, player);
+    var t = eval_terms_scan(s, player);
+    var stand = t.piece + t.mob + t.hang + t.corner + t.edge + t.pot;
     if (stand >= beta) {
         return stand;
     }
@@ -452,13 +596,9 @@ function quiescence(board, player, alpha, beta, ctx, qleft, ply) {
     if (qleft <= 0) {
         return stand;
     }
-    var caps = [];
-    for (var i = 0; i < moves.length; i++) {
-        var cap = captures_on(board, moves[i].to, opp);
-        if (cap > 0) {
-            caps.push({ move: moves[i], key: cap * 2 + (moves[i].jump ? 0 : 1) });
-        }
-    }
+    // captures only, counted straight from the scan's adjacency table, with the
+    // scan's reach table as the jump-cut's opponent-landing bitmap
+    var caps = cap_moves_on(board, player, opp, s.adj[opp - 1], s.reach[opp - 1], c.empty, ctx.jump_cut);
     if (caps.length === 0) {
         return stand;
     }
@@ -470,9 +610,9 @@ function quiescence(board, player, alpha, beta, ctx, qleft, ply) {
         // per ply so the recursion can't clobber it before the unmake
         var cap = pool[ply] || (pool[ply] = []);
         cap.length = 0;
-        apply_on(board, caps[k].move, cap);
+        apply_track(board, caps[k].move, cap, ctx.st);
         var sc = -quiescence(board, opp, -beta, -alpha, ctx, qleft - 1, ply + 1);
-        unapply_on(board, caps[k].move, cap);
+        unapply_track(board, caps[k].move, cap, ctx.st);
         if (ctx.aborted) {
             return 0;
         }
@@ -499,7 +639,10 @@ function negamax(board, player, depth, alpha, beta, ctx, qleft, ply) {
     if (ctx.aborted) {
         return 0;
     }
-    var c = counts_on(board);
+    if (!ctx.st) {
+        ctx.st = { hash: cells_hash(board), counts: counts_on(board) };
+    }
+    var c = ctx.st.counts; // exact counts_on(board), maintained incrementally
     var opp = other(player);
     var moves = ai_moves_on(board, player, c.empty, ctx.jump_cut);
     if (c.empty === 0 || c.red === 0 || c.blue === 0 ||
@@ -509,7 +652,7 @@ function negamax(board, player, depth, alpha, beta, ctx, qleft, ply) {
     var key = null;
     var tt_move = null;
     if (ctx.tt) {
-        key = board_hash(board, player);
+        key = (ctx.st.hash ^ (player === BLUE ? ZOB_TURN : 0)) >>> 0;
         var entry = ctx.tt.get(key);
         if (entry) {
             tt_move = entry.move;
@@ -551,9 +694,9 @@ function negamax(board, player, depth, alpha, beta, ctx, qleft, ply) {
         // make/unmake on the shared board (no board copy per node)
         var cap = pool[ply] || (pool[ply] = []);
         cap.length = 0;
-        apply_on(board, moves[i], cap);
+        apply_track(board, moves[i], cap, ctx.st);
         var sc = -negamax(board, opp, depth - 1, -beta, -alpha, ctx, qleft, ply + 1);
-        unapply_on(board, moves[i], cap);
+        unapply_track(board, moves[i], cap, ctx.st);
         if (ctx.aborted) {
             return 0;
         }
@@ -589,7 +732,10 @@ function negamax(board, player, depth, alpha, beta, ctx, qleft, ply) {
 // level to vary its play). Depth 1 (evaluate_on per move) always completes;
 // deeper depths honor ctx and return null when aborted mid-iteration.
 function ai_root_moves(board, turn, depth, ctx) {
-    var c = counts_on(board);
+    // fresh incremental state for this root call (the shared board is back at
+    // the root position: every apply above was paired with an unapply)
+    ctx.st = { hash: cells_hash(board), counts: counts_on(board) };
+    var c = ctx.st.counts;
     var moves = ai_moves_on(board, turn, c.empty, ctx.jump_cut);
     if (moves.length === 0) {
         return null;
@@ -605,14 +751,14 @@ function ai_root_moves(board, turn, depth, ctx) {
     for (var i = 0; i < moves.length; i++) {
         // make/unmake on the shared board (no board copy per root move)
         cap.length = 0;
-        apply_on(board, moves[i], cap);
+        apply_track(board, moves[i], cap, ctx.st);
         var score;
         if (depth <= 1) {
             score = evaluate_on(board, turn);
         } else {
             score = -negamax(board, opp, depth - 1, -Infinity, Infinity, ctx, QUIESCENCE_DEPTH, 1);
         }
-        unapply_on(board, moves[i], cap);
+        unapply_track(board, moves[i], cap, ctx.st);
         if (ctx.aborted) {
             return null;
         }

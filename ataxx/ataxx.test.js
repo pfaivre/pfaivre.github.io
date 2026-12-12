@@ -884,3 +884,55 @@ test('log_moves=true records entries and echoes without throwing (console output
         A.settings.log_moves = false;
     }
 });
+
+test('apply_track/unapply_track: incremental hash and counts stay exact over random games', () => {
+    let seed = 1234;
+    const rnd = () => {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        return seed / 4294967296;
+    };
+    for (let g = 0; g < 5; g++) {
+        const s = setup();
+        let turn = RED;
+        const st = { hash: A.cells_hash(s.board), counts: A.counts_on(s.board) };
+        for (let p = 0; p < 60; p++) {
+            const moves = A.legal_moves_on(s.board, turn);
+            if (!moves.length) { turn = A.other(turn); continue; } // pass
+            const mv = moves[Math.floor(rnd() * moves.length)];
+            const before = s.board.slice();
+            const cap = [];
+            A.apply_track(s.board, mv, cap, st);
+            assert.deepEqual(st.counts, A.counts_on(s.board), 'counts after apply_track');
+            assert.equal(st.hash, A.cells_hash(s.board), 'hash after apply_track');
+            if (rnd() < 0.5) {
+                // undo and redo the same move, checking exact restoration
+                A.unapply_track(s.board, mv, cap, st);
+                assert.deepEqual(s.board, before, 'board restored by unapply_track');
+                assert.deepEqual(st.counts, A.counts_on(s.board), 'counts after unapply_track');
+                assert.equal(st.hash, A.cells_hash(s.board), 'hash after unapply_track');
+                A.apply_track(s.board, mv, cap, st);
+                assert.deepEqual(st.counts, A.counts_on(s.board), 'counts after re-apply');
+                assert.equal(st.hash, A.cells_hash(s.board), 'hash after re-apply');
+            }
+            turn = A.other(turn);
+        }
+    }
+});
+
+test('tracked search state: a hard search leaves ctx.st equal to a fresh scan of the root', () => {
+    const s = setup();
+    for (let i = 0; i < 12 && !s.over; i++) {
+        const ms = A.legal_moves_on(s.board, s.turn);
+        if (!ms.length) break;
+        A.apply_move(ms[(i * 7) % ms.length].from, ms[(i * 7) % ms.length].to);
+    }
+    const ctx = A.new_search_ctx(300);
+    ctx.tt = new Map();
+    ctx.jump_cut = true;
+    A.ai_root_moves(s.board, s.turn, 3, ctx);
+    assert.deepEqual(ctx.st.counts, A.counts_on(s.board), 'root counts after the search');
+    assert.equal(ctx.st.hash, A.cells_hash(s.board), 'root hash after the search');
+    assert.equal(A.board_hash(s.board, s.turn),
+        (ctx.st.hash ^ (s.turn === BLUE ? A.ZOB_TURN : 0)) >>> 0,
+        'node key built from st.hash matches board_hash');
+});

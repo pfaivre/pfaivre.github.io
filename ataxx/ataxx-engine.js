@@ -221,10 +221,21 @@ function moves_from_on(board, i) {
 }
 
 function legal_moves_on(board, player) {
+    // one output array filled in place (cell order, then neighbor order — the
+    // same order the old concat of moves_from_on produced), no per-piece
+    // intermediate arrays: this runs at every search node
     var out = [];
     for (var i = 0; i < CELL_COUNT; i++) {
-        if (board[i] === player) {
-            out = out.concat(moves_from_on(board, i));
+        if (board[i] !== player) {
+            continue;
+        }
+        var nb = NEIGHBORS[2][i];
+        var jf = NEIGHBOR_JUMP[i];
+        for (var k = 0; k < nb.length; k++) {
+            var j = nb[k];
+            if (board[j] === EMPTY) {
+                out.push({ from: i, to: j, jump: jf[k] });
+            }
         }
     }
     return out;
