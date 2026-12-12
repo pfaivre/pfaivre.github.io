@@ -220,6 +220,25 @@ test('undo restores last_captured and last_captured_cells', () => {
         'undo restores the previous move captured cells');
 });
 
+test('undo restores passed_player from before the undone move', () => {
+    const board = empty_board();
+    for (let i = 0; i < 49; i++) board[i] = RED;
+    board[idx(0, 0)] = BLUE;   // Bleu's only piece
+    board[idx(3, 4)] = EMPTY;
+    board[idx(4, 4)] = EMPTY;
+    const s = setup(board);
+    s.turn = RED;
+    assert.ok(A.apply_move(idx(3, 3), idx(3, 4)), 'M1: clone away from Bleu');
+    assert.equal(s.passed_player, BLUE, 'M1 leaves Bleu with no move: forced pass');
+    assert.equal(s.turn, RED, 'Rouge plays again');
+    assert.ok(A.apply_move(idx(2, 2), idx(4, 4)), 'M2: jump frees (2,2), in Bleu reach');
+    assert.equal(s.passed_player, 0, 'M2: Bleu can move again, no pass');
+    assert.equal(s.turn, BLUE);
+    assert.ok(A.undo_move());
+    assert.equal(s.turn, RED, 'undo restores the turn');
+    assert.equal(s.passed_player, BLUE, 'undo restores the pass status from before M2');
+});
+
 /* ---------- AI (ataxx-ai.js) ---------- */
 
 test('ai_choose_move returns a legal move at every difficulty', () => {
@@ -315,6 +334,42 @@ test('ai hard with a tiny budget still returns a legal move quickly', () => {
         .some(m => m.from === move.from && m.to === move.to);
     assert.ok(legal, 'fallback depth-1 move is legal');
     assert.ok(elapsed < 5000, 'budget bounds the search, took ' + elapsed + 'ms');
+});
+
+test('ai_run_session: aborted slices are retried, reaching the same depth as one unsliced run', () => {
+    const s = setup();
+    const budget = 3000;
+    // worker path: the driver drained in one go, single hard deadline
+    const sessFull = A.ai_new_search(s.board, RED, 'normal', budget);
+    const g1 = A.ai_run_session(sessFull, null);
+    let r1 = g1.next();
+    while (!r1.done) r1 = g1.next();
+    // fallback path: the same driver pulled with the fallback's slice policy —
+    // tiny slices, but an aborted step is relaunched with all the remaining
+    // time (see fallback_sync_ai in ataxx-ai-turn.js)
+    const sessSliced = A.ai_new_search(s.board, RED, 'normal', budget);
+    let lastSt = null;
+    const g2 = A.ai_run_session(sessSliced, () => {
+        const remaining = sessSliced.hard_deadline - Date.now();
+        return lastSt === 'aborted' && remaining > 0 ? remaining : 5;
+    });
+    let r2 = g2.next();
+    while (!r2.done) {
+        lastSt = r2.value;
+        r2 = g2.next();
+    }
+    const legal = A.legal_moves_on(s.board, RED);
+    assert.ok(r1.value && legal.some(m => m.from === r1.value.from && m.to === r1.value.to),
+        'unsliced move is legal');
+    assert.ok(r2.value && legal.some(m => m.from === r2.value.from && m.to === r2.value.to),
+        'sliced move is legal');
+    // the regression this pins: an aborted slice must be retried, not treated
+    // as a stop — with enough total time the sliced run reaches the same
+    // depth (here the cap) as the unsliced one, not a collapsed depth 1
+    assert.ok(sessSliced.reached >= 2, 'sliced run did not collapse to depth 1, reached ' + sessSliced.reached);
+    assert.equal(sessSliced.reached, sessFull.reached, 'sliced and unsliced reached the same depth');
+    assert.equal(sessSliced.best.score, sessFull.best.score, 'same best score');
+    assert.deepEqual(sessSliced.best.moves, sessFull.best.moves, 'identical tied best sets');
 });
 
 test('quiescence: a last-piece capture is found even at depth 0', () => {
@@ -424,6 +479,38 @@ test('ai_root_moves: depth 1 returns legal moves, an expired ctx aborts depth 2,
     assert.ok(r3.moves.length >= r1.moves.length, 'margin widens the set');
     assert.ok(r1.moves.every(m => r3.moves.some(b => b.from === m.from && b.to === m.to)),
         'the exact best moves stay in the widened set');
+});
+
+test('ctx_with_deadline: keeps the level config, changes only the deadline', () => {
+    const ctx = A.new_search_ctx(10);
+    ctx.tt = new Map();
+    ctx.jump_cut = true;
+    ctx.margin = 0.3;
+    const report = function() {};
+    ctx.report = report;
+    const copy = A.ctx_with_deadline(ctx, Infinity);
+    assert.equal(copy.tt, ctx.tt, 'same transposition table');
+    assert.equal(copy.jump_cut, true, 'jump_cut kept');
+    assert.equal(copy.margin, 0.3, 'margin kept');
+    assert.equal(copy.report, report, 'report callback kept');
+    assert.equal(copy.deadline, Infinity, 'deadline moved to Infinity');
+    assert.notEqual(copy.deadline, ctx.deadline, 'the original ctx is untouched');
+});
+
+test('for_neighbors: one implementation of the board geometry (corner/edge/center)', () => {
+    const count = (i, d) => { let n = 0; A.for_neighbors(i, d, () => { n++; }); return n; };
+    const center = A.idx(3, 3);
+    assert.equal(count(center, 1), 8, 'center: 8 adjacent cells');
+    assert.equal(count(center, 2), 24, 'center: 24 cells in reach');
+    assert.equal(count(A.idx(0, 0), 1), 3, 'corner: 3 adjacent cells');
+    assert.equal(count(A.idx(0, 0), 2), 8, 'corner: 8 cells in reach');
+    assert.equal(count(A.idx(0, 3), 2), 14, 'edge: 14 cells in reach (3x5 clipped square minus the origin)');
+    const seen = [];
+    A.for_neighbors(center, 2, (j) => seen.push(j));
+    assert.ok(seen.indexOf(center) === -1, 'the origin itself is excluded');
+    assert.ok(seen.every(j => A.chebyshev(center, j) >= 1 && A.chebyshev(center, j) <= 2),
+        'every visited cell is within the distance');
+    assert.equal(new Set(seen).size, seen.length, 'no duplicates');
 });
 
 test('a full AI-vs-AI game terminates and every AI move is legal', () => {

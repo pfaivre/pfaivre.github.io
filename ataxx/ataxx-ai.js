@@ -103,40 +103,13 @@ function scan_board(board) {
             continue;
         }
         var pi = p - 1; // 0 for RED, 1 for BLUE
-        var r = row_of(i);
-        var c = col_of(i);
-        var dr, dc, nr, nc;
-        for (dr = -2; dr <= 2; dr++) {
-            nr = r + dr;
-            if (nr < 0 || nr >= BOARD_SIZE) {
-                continue;
-            }
-            for (dc = -2; dc <= 2; dc++) {
-                if (!dr && !dc) {
-                    continue;
-                }
-                nc = c + dc;
-                if (nc < 0 || nc >= BOARD_SIZE) {
-                    continue;
-                }
-                reach[pi][idx(nr, nc)] = 1;
-            }
+        var nb2 = NEIGHBORS[2][i];
+        for (var k = 0; k < nb2.length; k++) {
+            reach[pi][nb2[k]] = 1;
         }
-        for (dr = -1; dr <= 1; dr++) {
-            nr = r + dr;
-            if (nr < 0 || nr >= BOARD_SIZE) {
-                continue;
-            }
-            for (dc = -1; dc <= 1; dc++) {
-                if (!dr && !dc) {
-                    continue;
-                }
-                nc = c + dc;
-                if (nc < 0 || nc >= BOARD_SIZE) {
-                    continue;
-                }
-                adj[pi][idx(nr, nc)]++;
-            }
+        var nb1 = NEIGHBORS[1][i];
+        for (var k2 = 0; k2 < nb1.length; k2++) {
+            adj[pi][nb1[k2]]++;
         }
     }
     var pot = [0, 0, 0], hang = [0, 0, 0], cor = [0, 0, 0], edge = [0, 0, 0];
@@ -214,19 +187,11 @@ function terminal_score(c, player, ply) {
 
 // Captures a move landing on `to` would make, computed without applying it.
 function captures_on(board, to, opp) {
-    var r = row_of(to);
-    var c = col_of(to);
     var n = 0;
-    for (var dr = -1; dr <= 1; dr++) {
-        for (var dc = -1; dc <= 1; dc++) {
-            if (dr === 0 && dc === 0) {
-                continue;
-            }
-            var nr = r + dr;
-            var nc = c + dc;
-            if (in_board(nr, nc) && board[idx(nr, nc)] === opp) {
-                n++;
-            }
+    var nb = NEIGHBORS[1][to];
+    for (var k = 0; k < nb.length; k++) {
+        if (board[nb[k]] === opp) {
+            n++;
         }
     }
     return n;
@@ -252,23 +217,9 @@ function ai_moves_on(board, player, empty_count, jump_cut) {
         if (board[i] !== opp) {
             continue;
         }
-        var r = row_of(i);
-        var c = col_of(i);
-        for (var dr = -2; dr <= 2; dr++) {
-            var nr = r + dr;
-            if (nr < 0 || nr >= BOARD_SIZE) {
-                continue;
-            }
-            for (var dc = -2; dc <= 2; dc++) {
-                if (!dr && !dc) {
-                    continue;
-                }
-                var nc = c + dc;
-                if (nc < 0 || nc >= BOARD_SIZE) {
-                    continue;
-                }
-                reachOpp[idx(nr, nc)] = 1;
-            }
+        var nb = NEIGHBORS[2][i];
+        for (var k = 0; k < nb.length; k++) {
+            reachOpp[nb[k]] = 1;
         }
     }
     var out = [];
@@ -280,26 +231,11 @@ function ai_moves_on(board, player, empty_count, jump_cut) {
         }
         // dominated iff some own piece is adjacent to the destination (so a
         // clone to it exists)
-        var tr = row_of(mv.to);
-        var tc = col_of(mv.to);
         var dominated = false;
-        for (dr = -1; dr <= 1 && !dominated; dr++) {
-            nr = tr + dr;
-            if (nr < 0 || nr >= BOARD_SIZE) {
-                continue;
-            }
-            for (dc = -1; dc <= 1; dc++) {
-                if (!dr && !dc) {
-                    continue;
-                }
-                nc = tc + dc;
-                if (nc < 0 || nc >= BOARD_SIZE) {
-                    continue;
-                }
-                if (board[idx(nr, nc)] === player) {
-                    dominated = true;
-                    break;
-                }
+        var nbTo = NEIGHBORS[1][mv.to];
+        for (var nk = 0; nk < nbTo.length && !dominated; nk++) {
+            if (board[nbTo[nk]] === player) {
+                dominated = true;
             }
         }
         if (!dominated) {
@@ -307,27 +243,12 @@ function ai_moves_on(board, player, empty_count, jump_cut) {
             continue;
         }
         // keep the jump only if the origin piece is attackable next move
-        var fr = row_of(mv.from);
-        var fc = col_of(mv.from);
         var attackable = false;
-        for (dr = -1; dr <= 1 && !attackable; dr++) {
-            nr = fr + dr;
-            if (nr < 0 || nr >= BOARD_SIZE) {
-                continue;
-            }
-            for (dc = -1; dc <= 1; dc++) {
-                if (!dr && !dc) {
-                    continue;
-                }
-                nc = fc + dc;
-                if (nc < 0 || nc >= BOARD_SIZE) {
-                    continue;
-                }
-                var l = idx(nr, nc);
-                if (board[l] === EMPTY && reachOpp[l]) {
-                    attackable = true;
-                    break;
-                }
+        var nbFrom = NEIGHBORS[1][mv.from];
+        for (var nk = 0; nk < nbFrom.length && !attackable; nk++) {
+            var l = nbFrom[nk];
+            if (board[l] === EMPTY && reachOpp[l]) {
+                attackable = true;
             }
         }
         if (attackable) {
@@ -398,6 +319,26 @@ function pv_with_root(board, turn, depth, tt, root_move) {
         pv_from(child, other(turn), Math.max(0, depth - 1), tt));
 }
 
+/* ---------- progress-event payload (shared by root/depth/done) ---------- */
+
+// The payload every search progress event carries besides its own fields: the
+// tied best set (for the done event: just the move actually played), the PV
+// after the leading best move, the eval-terms breakdown of that child
+// position, and the node/time counters. One builder, so the three event
+// kinds (root in ai_root_moves, depth via depth_event, done in
+// ai_search_finish) can never drift apart.
+function event_payload(board, turn, depth, ctx, best_move, best_moves) {
+    var child = board.slice();
+    apply_on(child, best_move);
+    return {
+        best_all: best_moves.map(function(m) { return { from: m.from, to: m.to }; }),
+        pv: pv_with_root(board, turn, depth, ctx.tt, best_move),
+        eval: eval_terms(child, turn),
+        nodes: ctx.nodes,
+        ms: Date.now() - ctx.start
+    };
+}
+
 /* ---------- search ---------- */
 
 // Search context shared by one ai_choose_move call: past the deadline the
@@ -419,6 +360,18 @@ function new_search_ctx(budget_ms) {
         margin: 0,
         report: null
     };
+}
+
+// A copy of ctx with only the deadline changed, keeping the level's config
+// (tt/jump_cut/margin/report): used to redo a depth-1 that a tiny budget cut
+// short, so the redo searches exactly like the session would have.
+function ctx_with_deadline(ctx, budget_ms) {
+    var copy = new_search_ctx(budget_ms);
+    copy.tt = ctx.tt;
+    copy.jump_cut = ctx.jump_cut;
+    copy.margin = ctx.margin;
+    copy.report = ctx.report;
+    return copy;
 }
 
 function check_time(ctx) {
@@ -617,19 +570,20 @@ function ai_root_moves(board, turn, depth, ctx) {
             best_moves.push(moves[i]);
         }
         if (report) {
-            var best_child = board.slice();
-            apply_on(best_child, best_moves[0]);
-            report({
-                type: 'root', depth: depth, index: i, count: moves.length,
-                from: moves[i].from, to: moves[i].to, score: score,
-                best_from: best_moves[0].from, best_to: best_moves[0].to, best_score: best_score,
-                // the whole tied best set, not just the first move: the final
-                // pick is random among these, so the UI highlights all of them
-                best_all: best_moves.map(function(mv) { return { from: mv.from, to: mv.to }; }),
-                pv: pv_with_root(board, turn, depth, ctx.tt, best_moves[0]),
-                eval: eval_terms(best_child, turn),
-                nodes: ctx.nodes, ms: Date.now() - ctx.start
-            });
+            // the whole tied best set, not just the first move: the final
+            // pick is random among these, so the UI highlights all of them
+            var payload = event_payload(board, turn, depth, ctx, best_moves[0], best_moves);
+            payload.type = 'root';
+            payload.depth = depth;
+            payload.index = i;
+            payload.count = moves.length;
+            payload.from = moves[i].from;
+            payload.to = moves[i].to;
+            payload.score = score;
+            payload.best_from = best_moves[0].from;
+            payload.best_to = best_moves[0].to;
+            payload.best_score = best_score;
+            report(payload);
         }
     }
     return { moves: best_moves, score: best_score };
@@ -637,10 +591,10 @@ function ai_root_moves(board, turn, depth, ctx) {
 
 /* ---------- resumable iterative-deepening session ----------
 
-   One session per AI turn, shared by the two search drivers so they can never
-   drift: the worker (ai_choose_move) runs it to completion under one hard
-   deadline, the file:// fallback (fallback_sync_ai in ataxx-ai-turn.js) slices
-   it over macrotasks, one depth per step. All state — hard deadline,
+   One session per AI turn, driven by the single ai_run_session loop (below)
+   so the two paths can never drift: the worker (ai_choose_move) drains it
+   under one hard deadline, the file:// fallback (fallback_sync_ai in
+   ataxx-ai-turn.js) pulls one step per macrotask. All state — hard deadline,
    transposition table, best move set so far, node count — lives in the
    session; the progress events are built by the single helpers below. */
 
@@ -725,18 +679,14 @@ function ai_search_step(sess, slice_ms) {
 // eval-terms breakdown of the position after the leading move — the single
 // builder shared by the worker and the sliced fallback.
 function depth_event(sess, res) {
-    var ctx = sess.ctx;
     var mv = res.moves[0];
-    var child = sess.board.slice();
-    apply_on(child, mv);
-    return {
-        type: 'depth', depth: sess.depth, score: res.score,
-        from: mv.from, to: mv.to,
-        best_all: res.moves.map(function(m) { return { from: m.from, to: m.to }; }),
-        pv: pv_with_root(sess.board, sess.turn, sess.depth, ctx.tt, mv),
-        eval: eval_terms(child, sess.turn),
-        nodes: ctx.nodes, ms: Date.now() - ctx.start
-    };
+    var payload = event_payload(sess.board, sess.turn, sess.depth, sess.ctx, mv, res.moves);
+    payload.type = 'depth';
+    payload.depth = sess.depth;
+    payload.score = res.score;
+    payload.from = mv.from;
+    payload.to = mv.to;
+    return payload;
 }
 
 // Ends a session: picks randomly among the tied best moves, emits the 'done'
@@ -744,8 +694,10 @@ function depth_event(sess, res) {
 // to move has no legal move at all).
 function ai_search_finish(sess) {
     if (!sess.best) {
-        // depth 1 was cut short (tiny budget): redo it without a deadline
-        sess.best = ai_root_moves(sess.board, sess.turn, 1, new_search_ctx(Infinity));
+        // depth 1 was cut short (tiny budget): redo it without a deadline,
+        // keeping the level's config (tt/jump_cut/margin/report)
+        sess.best = ai_root_moves(sess.board, sess.turn, 1,
+            ctx_with_deadline(sess.ctx, Infinity));
         sess.reached = 1;
     }
     if (!sess.best) {
@@ -754,33 +706,54 @@ function ai_search_finish(sess) {
     var ctx = sess.ctx;
     var move = sess.best.moves[Math.floor(Math.random() * sess.best.moves.length)];
     if (ctx.report) {
-        var child = sess.board.slice();
-        apply_on(child, move);
-        ctx.report({
-            type: 'done', depth: sess.reached, score: sess.best.score,
-            from: move.from, to: move.to,
-            best_all: [{ from: move.from, to: move.to }], // the move actually played
-            pv: pv_with_root(sess.board, sess.turn, sess.reached, ctx.tt, move),
-            eval: eval_terms(child, sess.turn),
-            nodes: ctx.nodes, ms: Date.now() - ctx.start
-        });
+        // best_all carries just the move actually played
+        var payload = event_payload(sess.board, sess.turn, sess.reached, ctx, move, [move]);
+        payload.type = 'done';
+        payload.depth = sess.reached;
+        payload.score = sess.best.score;
+        payload.from = move.from;
+        payload.to = move.to;
+        ctx.report(payload);
     }
     return move;
 }
 
-// Picks a move for `turn` on `board` with a resumable search session (see
-// ai_new_search): the worker drives it to completion under one hard
-// deadline, the file:// fallback slices the same session over macrotasks, so
-// both paths share the iterative-deepening loop, the transposition table and
-// the progress events. Depth 1 always completes and seeds the best set;
-// deeper levels iterate depths 2..max_depth, each completed depth replacing
-// the best set, an aborted one discarded. budget_ms overrides the level's
-// budget (used by tests). on_report (optional) receives the start/depth/done
-// progress events; the per-root-move and node events come from
-// ai_root_moves/check_time via ctx.report, so the UI (or the worker) can
-// visualize the search live. Pure: the position is passed explicitly and the
-// global `state` is never read, so the worker needs no graft and the tests
-// stay headless. Returns null when the side to move has no legal move.
+/* ---------- the single session driver ----------
+
+   One loop drives every search session, so the worker and the file://
+   fallback can never drift apart (this seam once shipped a bug: an aborted
+   slice was mistaken for a stop and the search collapsed to depth 1 with
+   time left). The worker (ai_choose_move) drains ai_run_session in one go
+   under the single hard deadline; the fallback (fallback_sync_ai in
+   ataxx-ai-turn.js) pulls one step per macrotask so the page keeps painting. */
+
+// Drives `sess` one ai_search_step per pull; each yield carries the step's
+// status ('depth' | 'aborted' | 'done'). slice_fn (null = Infinity, the
+// worker's single hard deadline) returns the ms budget of the next step. An
+// aborted step is retried while the hard deadline is still ahead and ends the
+// loop once time is out. The generator's return value is the chosen move
+// (ai_search_finish: random among the tied best), null when the side to move
+// has no legal move.
+function* ai_run_session(sess, slice_fn) {
+    var st = 'depth';
+    while (st === 'depth' || (st === 'aborted' && Date.now() < sess.hard_deadline)) {
+        st = ai_search_step(sess, slice_fn ? slice_fn() : Infinity);
+        yield st;
+    }
+    return ai_search_finish(sess);
+}
+
+// Picks a move for `turn` on `board` by draining the single session driver
+// (ai_run_session) under one hard deadline. Depth 1 always completes and
+// seeds the best set; deeper levels iterate depths 2..max_depth, each
+// completed depth replacing the best set, an aborted one discarded.
+// budget_ms overrides the level's budget (used by tests). on_report
+// (optional) receives the start/depth/done progress events; the per-root-move
+// and node events come from ai_root_moves/check_time via ctx.report, so the
+// UI (or the worker) can visualize the search live. Pure: the position is
+// passed explicitly and the global `state` is never read, so the worker
+// needs no graft and the tests stay headless. Returns null when the side to
+// move has no legal move.
 function ai_choose_move(board, turn, difficulty, budget_ms, on_report) {
     if (!board || legal_moves_on(board, turn).length === 0) {
         return null;
@@ -789,9 +762,10 @@ function ai_choose_move(board, turn, difficulty, budget_ms, on_report) {
     if (sess.done) {
         return sess.blunder; // easy-level blunder: random legal move, no search
     }
-    var st = ai_search_step(sess, Infinity);
-    while (st === 'depth') {
-        st = ai_search_step(sess, Infinity); // one hard deadline: an abort ends the loop
+    var gen = ai_run_session(sess, null);
+    var r = gen.next();
+    while (!r.done) {
+        r = gen.next();
     }
-    return ai_search_finish(sess);
+    return r.value;
 }

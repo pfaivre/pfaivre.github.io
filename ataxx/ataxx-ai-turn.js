@@ -65,14 +65,12 @@ function get_ai_worker() {
 }
 
 // Fallback for when no worker is available (e.g. file://, where browsers
-// block workers): the search runs on the main thread, but sliced — one
-// depth per macrotask so the page keeps painting between depths. It drives
-// the same resumable session as the worker (ai_new_search/ai_search_step in
-// ataxx-ai.js), so the iterative-deepening loop, the shared transposition
-// table and the progress events can never drift between the two paths.
-// A depth that outgrows its slice is retried with the whole remaining budget
-// (like the worker's single deadline), so the reached depth matches.
-var AI_SLICE_MS = 120; // min slice: keeps the UI breathing between depths
+// block workers): the search runs on the main thread, sliced — the one
+// shared driver (ai_run_session in ataxx-ai.js) is pulled one step per
+// macrotask so the page keeps painting between steps. A step that outgrows
+// its slice is retried by the driver with a bigger slice (up to the whole
+// remaining budget), so the reached depth matches the worker's.
+var AI_SLICE_MS = 120; // min slice: keeps the UI breathing between steps
 
 function fallback_sync_ai(gid) {
     if (!ai_thinking || !state || state.game_id !== gid) {
@@ -89,36 +87,37 @@ function fallback_sync_ai(gid) {
             sess.blunder ? sess.blunder.to : -1, gid);
         return;
     }
+    // the ONE driver (ai_run_session) runs this session too, pulled one step
+    // per macrotask — worker and fallback can never drift
     var last_ms = 0;
     var last_aborted = false;
-    function step() {
-        if (!ai_thinking || !state || state.game_id !== gid) {
-            return; // a new game started meanwhile
-        }
-        var remaining = sess.hard_deadline - Date.now();
-        if (remaining <= 0 && sess.best) {
-            var m0 = ai_search_finish(sess);
-            finish_ai_move(m0 ? m0.from : -1, m0 ? m0.to : -1, gid);
-            return;
-        }
+    var gen = ai_run_session(sess, function() {
         // adaptive slice: the next depth costs roughly 8x the previous one
         // (branching), so grow the slice accordingly, capped by the whole
         // level budget — a deep iteration can then finish in one slice,
         // exactly like in the worker. If the previous slice aborted, give
         // this depth all the remaining time instead of stopping early.
-        var slice = last_aborted && remaining > 0
-            ? remaining
-            : Math.min(Math.max(AI_SLICE_MS, last_ms * 8), sess.level.budget_ms, Math.max(remaining, AI_SLICE_MS));
+        var remaining = sess.hard_deadline - Date.now();
+        if (last_aborted && remaining > 0) {
+            return remaining;
+        }
+        return Math.min(Math.max(AI_SLICE_MS, last_ms * 8), sess.level.budget_ms,
+            Math.max(remaining, AI_SLICE_MS));
+    });
+    function step() {
+        if (!ai_thinking || !state || state.game_id !== gid) {
+            return; // a new game started meanwhile
+        }
         var t0 = Date.now();
-        var st = ai_search_step(sess, slice);
+        var r = gen.next();
         last_ms = Date.now() - t0;
-        last_aborted = st === 'aborted';
-        if (st === 'done' || (st === 'aborted' && remaining <= 0)) {
-            var move = ai_search_finish(sess);
+        last_aborted = r.value === 'aborted';
+        if (r.done) {
+            var move = r.value; // ai_search_finish's pick, as the generator's return value
             finish_ai_move(move ? move.from : -1, move ? move.to : -1, gid);
             return;
         }
-        setTimeout(step, 0); // yield to the UI between depths
+        setTimeout(step, 0); // yield to the UI between steps
     }
     step();
 }

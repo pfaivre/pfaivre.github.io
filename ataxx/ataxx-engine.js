@@ -12,8 +12,8 @@
 
 var BOARD_SIZE = 7;
 var CELL_COUNT = BOARD_SIZE * BOARD_SIZE;
-// one name per var statement: the test loader (ataxx.js) exports the first
-// name of each top-level var declaration
+// one name per var statement: the test loader (ataxx.js) exports every
+// top-level declaration and rejects multi-name ones, so keep them single
 var EMPTY = 0;
 var RED = 1;
 var BLUE = 2;
@@ -73,6 +73,45 @@ function chebyshev(i, j) {
     var dc = Math.abs(col_of(i) - col_of(j));
     return Math.max(dr, dc);
 }
+
+// Calls fn(j) for every in-board cell j within Chebyshev distance max_dist of
+// i, excluding i itself (max_dist 1 = the 8 neighbors, 2 = the 24 cells a move
+// can reach). The single implementation of the board's neighbor geometry: the
+// NEIGHBORS tables below are built from it, and the search's hot loops
+// iterate those tables (no per-call bounds math, no closures).
+function for_neighbors(i, max_dist, fn) {
+    var r = row_of(i);
+    var c = col_of(i);
+    for (var dr = -max_dist; dr <= max_dist; dr++) {
+        var nr = r + dr;
+        if (nr < 0 || nr >= BOARD_SIZE) {
+            continue;
+        }
+        for (var dc = -max_dist; dc <= max_dist; dc++) {
+            if (dr === 0 && dc === 0) {
+                continue;
+            }
+            var nc = c + dc;
+            if (nc < 0 || nc >= BOARD_SIZE) {
+                continue;
+            }
+            fn(idx(nr, nc));
+        }
+    }
+}
+
+// Precomputed once at load from for_neighbors: NEIGHBORS[d][i] is the array of
+// in-board cells within Chebyshev distance d of cell i (i excluded).
+var NEIGHBORS = { 1: [], 2: [] };
+(function init_neighbors() {
+    for (var i = 0; i < CELL_COUNT; i++) {
+        for (var d = 1; d <= 2; d++) {
+            var list = [];
+            for_neighbors(i, d, function(j) { list.push(j); });
+            NEIGHBORS[d][i] = list;
+        }
+    }
+})();
 
 /* ---------- blocked-tile patterns ----------
    Selectable at new-game time. Blocked cells are stored in the board array
@@ -145,26 +184,11 @@ function moves_from_on(board, i) {
     if (board[i] === EMPTY) {
         return out;
     }
-    var r = row_of(i);
-    var c = col_of(i);
-    for (var dr = -2; dr <= 2; dr++) {
-        for (var dc = -2; dc <= 2; dc++) {
-            if (dr === 0 && dc === 0) {
-                continue;
-            }
-            var d = Math.max(Math.abs(dr), Math.abs(dc));
-            if (d > 2) {
-                continue;
-            }
-            var nr = r + dr;
-            var nc = c + dc;
-            if (!in_board(nr, nc)) {
-                continue;
-            }
-            var j = idx(nr, nc);
-            if (board[j] === EMPTY) {
-                out.push({ from: i, to: j, jump: d === 2 });
-            }
+    var nb = NEIGHBORS[2][i];
+    for (var k = 0; k < nb.length; k++) {
+        var j = nb[k];
+        if (board[j] === EMPTY) {
+            out.push({ from: i, to: j, jump: chebyshev(i, j) === 2 });
         }
     }
     return out;
@@ -190,24 +214,14 @@ function apply_on(board, move, out) {
     }
     board[move.to] = p;
     var captured = 0;
-    var r = row_of(move.to);
-    var c = col_of(move.to);
-    for (var dr = -1; dr <= 1; dr++) {
-        for (var dc = -1; dc <= 1; dc++) {
-            if (dr === 0 && dc === 0) {
-                continue;
-            }
-            var nr = r + dr;
-            var nc = c + dc;
-            if (in_board(nr, nc)) {
-                var j = idx(nr, nc);
-                if (board[j] === opp) {
-                    board[j] = p;
-                    captured++;
-                    if (out) {
-                        out.push(j);
-                    }
-                }
+    var nb = NEIGHBORS[1][move.to];
+    for (var k = 0; k < nb.length; k++) {
+        var j = nb[k];
+        if (board[j] === opp) {
+            board[j] = p;
+            captured++;
+            if (out) {
+                out.push(j);
             }
         }
     }
@@ -270,7 +284,7 @@ function new_game() {
         last_captured: 0,
         last_captured_cells: [], // indices flipped by the last move (for the UI animation)
         move_count: 0,
-        history: [], // { board, turn, last_move, move_count, log_len } snapshots for undo
+        history: [], // { board, turn, last_move, last_captured, last_captured_cells, move_count, passed_player, log_len } snapshots for undo
         moves_log: [], // chess-like notation of every applied move, for the console
         game_id: game_counter
     };
@@ -331,6 +345,7 @@ function apply_move(from, to) {
         last_captured: state.last_captured,
         last_captured_cells: (state.last_captured_cells || []).slice(),
         move_count: state.move_count,
+        passed_player: state.passed_player, // the pass status is part of the pre-move state
         log_len: state.moves_log.length
     });
     var move = { from: from, to: to, jump: dist === 2 };
@@ -343,17 +358,20 @@ function apply_move(from, to) {
     // turn resolution: opponent moves next, unless they have no move (pass)
     var mover = state.turn;
     var opp = other(mover);
-    if (legal_moves_on(state.board, opp).length > 0) {
+    // one movegen per side, reused for the game-over test below (the same
+    // condition as over_on) — 2 calls instead of 4
+    var mover_moves = legal_moves_on(state.board, mover);
+    var opp_moves = legal_moves_on(state.board, opp);
+    if (opp_moves.length > 0) {
         state.turn = opp;
-    } else if (legal_moves_on(state.board, mover).length > 0) {
+    } else if (mover_moves.length > 0) {
         state.passed_player = opp; // opponent passes, mover plays again
     } else {
         state.turn = opp; // nobody can move; the game-over check ends it
     }
     var c = counts_on(state.board);
     if (c.empty === 0 || c.red === 0 || c.blue === 0 ||
-        (legal_moves_on(state.board, RED).length === 0 &&
-         legal_moves_on(state.board, BLUE).length === 0)) {
+        (mover_moves.length === 0 && opp_moves.length === 0)) {
         state.over = true;
         state.winner = c.red === c.blue ? 0 : (c.red > c.blue ? RED : BLUE);
         state.final_counts = c;
@@ -372,12 +390,14 @@ function undo_move() {
     state.turn = h.turn;
     state.last_move = h.last_move;
     state.move_count = h.move_count;
+    state.passed_player = h.passed_player || 0;
+    // over/winner/final_counts reset to false/0/null: apply_move refuses to
+    // run on a finished game, so a snapshot never carries over = true
     state.over = false;
     state.winner = 0;
-    state.passed_player = 0;
+    state.final_counts = null;
     state.last_captured = h.last_captured || 0;
     state.last_captured_cells = h.last_captured_cells || [];
-    state.final_counts = null;
     if (typeof h.log_len === 'number') {
         state.moves_log.length = h.log_len;
     }
