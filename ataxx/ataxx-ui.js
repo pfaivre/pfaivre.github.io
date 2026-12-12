@@ -748,7 +748,7 @@ function on_ai_progress(info, gid) {
             gid: gid, log: [], done_depth: 0, cur_depth: 0, nodes: 0, ms: 0,
             root_index: -1, root_count: 0,
             cur_from: -1, cur_to: -1, cur_score: null,
-            best_from: -1, best_to: -1, best_score: null,
+            best_from: -1, best_to: -1, best_score: null, best_all: null,
             pv: null, eval: null
         };
     }
@@ -797,6 +797,9 @@ function on_ai_progress(info, gid) {
     if (info.eval) {
         t.eval = info.eval; // eval-terms breakdown of the position after it
     }
+    if (info.best_all) {
+        t.best_all = info.best_all; // the whole tied best set (done: the move played)
+    }
     schedule_trace_render();
 }
 
@@ -809,8 +812,10 @@ function schedule_trace_render() {
     }
 }
 
-// Move the violet (cur) / gold (best) outlines to the given cells.
-function set_trace_mark(kind, from, to) {
+// Move the violet (cur) / gold (best) outlines to the given cell indexes.
+// The best mark takes a list: several root moves can tie for the best score,
+// and all of them are highlighted (the final pick is random among the ties).
+function set_trace_mark(kind, cells) {
     var cls = kind === 'cur' ? 'ai-cur' : 'ai-best';
     var prev = trace_marks[kind];
     for (var k = 0; k < prev.length; k++) {
@@ -818,18 +823,19 @@ function set_trace_mark(kind, from, to) {
             cell_buttons[prev[k]].classList.remove(cls);
         }
     }
-    var next = [from, to];
-    for (var j = 0; j < next.length; j++) {
-        if (next[j] >= 0 && cell_buttons[next[j]]) {
-            cell_buttons[next[j]].classList.add(cls);
+    var next = [];
+    for (var j = 0; j < cells.length; j++) {
+        if (cells[j] >= 0 && cell_buttons[cells[j]]) {
+            cell_buttons[cells[j]].classList.add(cls);
+            next.push(cells[j]);
         }
     }
     trace_marks[kind] = next;
 }
 
 function clear_trace_marks() {
-    set_trace_mark('cur', -1, -1);
-    set_trace_mark('best', -1, -1);
+    set_trace_mark('cur', []);
+    set_trace_mark('best', []);
 }
 
 function render_ai_trace() {
@@ -854,7 +860,12 @@ function render_ai_trace() {
     document.getElementById('trace-current').textContent = t ? trace_notation(t.cur_from, t.cur_to) : '—';
     document.getElementById('trace-current-score').textContent = t ? trace_score_text(t.cur_score) : '';
     document.getElementById('trace-best').textContent = t ? trace_notation(t.best_from, t.best_to) : '—';
-    document.getElementById('trace-best-score').textContent = t ? trace_score_text(t.best_score) : '';
+    var best_txt = t ? trace_score_text(t.best_score) : '';
+    if (t && t.best_all && t.best_all.length > 1) {
+        // several moves tie for the best score: the played one is random among them
+        best_txt += ' · ' + (t.best_all.length - 1) + ' autre' + (t.best_all.length > 2 ? 's' : '') + ' à égalité';
+    }
+    document.getElementById('trace-best-score').textContent = best_txt;
     // eval bar: centered on 0 (the AI's perspective), half bar = ±TRACE_EVAL_SCALE, mat = full
     var eval = document.getElementById('trace-eval-fill');
     var sc = t ? t.best_score : null;
@@ -938,8 +949,15 @@ function render_ai_trace() {
     }
     // board highlights only make sense while a search is in flight
     if (t && ai_trace_on && ai_thinking) {
-        set_trace_mark('cur', t.cur_from, t.cur_to);
-        set_trace_mark('best', t.best_from, t.best_to);
+        set_trace_mark('cur', [t.cur_from, t.cur_to]);
+        var best_cells = [t.best_from, t.best_to];
+        if (t.best_all) {
+            best_cells = [];
+            for (var b = 0; b < t.best_all.length; b++) {
+                best_cells.push(t.best_all[b].from, t.best_all[b].to);
+            }
+        }
+        set_trace_mark('best', best_cells);
     } else {
         clear_trace_marks();
     }
@@ -1045,6 +1063,7 @@ function fallback_sync_ai(gid) {
             if (ai_trace_on) {
                 on_ai_progress({ type: 'done', depth: depth - 1, score: best.score,
                     from: m0.from, to: m0.to,
+                    best_all: [{ from: m0.from, to: m0.to }],
                     pv: pv_with_root(state.board, state.turn, depth - 1, tt, m0),
                     eval: trace_eval_after(state.board, state.turn, m0),
                     nodes: nodes_total, ms: Date.now() - t_start }, gid);
@@ -1076,6 +1095,7 @@ function fallback_sync_ai(gid) {
             if (ai_trace_on) {
                 on_ai_progress({ type: 'depth', depth: depth, score: res.score,
                     from: res.moves[0].from, to: res.moves[0].to,
+                    best_all: res.moves.map(function(mv) { return { from: mv.from, to: mv.to }; }),
                     pv: pv_with_root(state.board, state.turn, depth, tt, res.moves[0]),
                     eval: trace_eval_after(state.board, state.turn, res.moves[0]),
                     nodes: nodes_total, ms: Date.now() - t_start }, gid);
@@ -1088,6 +1108,7 @@ function fallback_sync_ai(gid) {
             if (ai_trace_on) {
                 on_ai_progress({ type: 'done', depth: depth - 1, score: best.score,
                     from: move.from, to: move.to,
+                    best_all: [{ from: move.from, to: move.to }],
                     pv: pv_with_root(state.board, state.turn, depth - 1, tt, move),
                     eval: trace_eval_after(state.board, state.turn, move),
                     nodes: nodes_total, ms: Date.now() - t_start }, gid);

@@ -434,6 +434,9 @@ test('ai_choose_move reports search progress through the optional callback', () 
     assert.equal(done.from, move.from, 'done reports the move actually returned');
     assert.equal(done.to, move.to);
     assert.ok(done.nodes > 0, 'node count reported');
+    assert.ok(Array.isArray(done.best_all) && done.best_all.length === 1 &&
+        done.best_all[0].from === move.from && done.best_all[0].to === move.to,
+        'done carries the single move actually played as best_all');
     const root = events.find(e => e.type === 'root');
     assert.ok(typeof root.from === 'number' && typeof root.best_from === 'number',
         'root events carry the current and the best move so far');
@@ -444,9 +447,65 @@ test('ai_choose_move reports search progress through the optional callback', () 
         'root events carry the PV, starting with the best move');
     assert.ok(root.eval && typeof root.eval.piece === 'number' && typeof root.eval.pot === 'number',
         'root events carry the eval-terms breakdown');
+    assert.ok(Array.isArray(root.best_all) && root.best_all.length >= 1 &&
+        root.best_all.some(b => b.from === root.best_from && b.to === root.best_to),
+        'root events carry the whole tied best set, including the first best move');
     const depth_ev = events.find(e => e.type === 'depth');
     assert.ok(depth_ev && Array.isArray(depth_ev.pv) && depth_ev.pv.length >= 1 && depth_ev.eval,
         'depth events carry the PV and the eval breakdown too');
+    assert.ok(depth_ev && Array.isArray(depth_ev.best_all) && depth_ev.best_all.length >= 1,
+        'depth events carry the tied best set too');
+});
+
+test('terminal_score: faster wins score higher, losses are delayed, draw is 0', () => {
+    const win_c = { red: 25, blue: 24, empty: 0, blocked: 0 };
+    const win1 = A.terminal_score(win_c, RED, 1);
+    const win3 = A.terminal_score(win_c, RED, 3);
+    assert.ok(win1 > win3, 'a win in 1 ply beats the same win in 3 plies');
+    assert.ok(win1 >= A.WIN_SCORE, 'still detected as a mate');
+    const loss1 = A.terminal_score(win_c, BLUE, 1);
+    const loss3 = A.terminal_score(win_c, BLUE, 3);
+    assert.ok(loss3 > loss1, 'a loss in 3 plies is less bad than in 1 ply');
+    assert.ok(loss1 <= -A.WIN_SCORE, 'still detected as a mate');
+    assert.equal(A.terminal_score({ red: 24, blue: 24, empty: 1, blocked: 0 }, RED, 5), 0, 'draw is 0');
+});
+
+test('endgame loop: when a jump and a clone both win, the fastest win (the clone) is preferred', () => {
+    const s = setup();
+    const idx = (r, c) => r * 7 + c;
+    const A1 = idx(6, 0), C3 = idx(4, 2), G7 = idx(0, 6);
+    // a1's neighbors are blocked, so once a1 is vacated by a jump nothing can
+    // clone into it — only a jump back. Two empty cells (c3, g7); red is sealed
+    // at Chebyshev >= 3 from a1, c3 and g7, so only blue can ever move.
+    s.board = new Array(49).fill(BLUE);
+    for (const n of [idx(6, 1), idx(5, 0), idx(5, 1)]) s.board[n] = A.BLOCKED;
+    s.board[C3] = A.EMPTY;
+    s.board[G7] = A.EMPTY;
+    for (let i = 0; i < 49; i++) {
+        if (s.board[i] === BLUE && A.chebyshev(i, A1) >= 3 && A.chebyshev(i, C3) >= 3 &&
+            A.chebyshev(i, G7) >= 3) {
+            s.board[i] = RED;
+        }
+    }
+    s.turn = BLUE;
+    s.over = false;
+    assert.equal(A.legal_moves_on(s.board, RED).length, 0, 'red is sealed');
+    const blue_moves = A.legal_moves_on(s.board, BLUE);
+    assert.ok(blue_moves.some(m => m.to === C3 && !m.jump), 'a clone to c3 exists');
+    assert.ok(blue_moves.some(m => m.from === A1 && m.to === C3 && m.jump), 'the a1-c3 jump exists');
+    // at depth 6 both kinds win with the same margin; with the ply term the
+    // clone (faster win) must strictly outscore every jump
+    const ctx = A.new_search_ctx(Infinity);
+    ctx.tt = new Map();
+    ctx.jump_cut = true;
+    const res = A.ai_root_moves(s.board, BLUE, 6, ctx);
+    assert.ok(res && res.moves.length > 0);
+    assert.ok(res.moves.every(m => !m.jump),
+        'all best moves are clones, no jump ties: ' + res.moves.map(m => A.move_notation(m)).join(', '));
+    for (let i = 0; i < 5; i++) {
+        const mv = A.ai_choose_move('hard', 500);
+        assert.ok(mv && !mv.jump, 'pick ' + i + ' is a clone, not a jump: ' + A.move_notation(mv));
+    }
 });
 
 test('eval_terms: the six weighted terms sum exactly to evaluate_on', () => {
