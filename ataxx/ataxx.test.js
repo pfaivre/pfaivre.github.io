@@ -200,21 +200,38 @@ test('undo after game over reopens the game', () => {
     assert.equal(s.turn, RED);
 });
 
+test('undo restores last_captured and last_captured_cells', () => {
+    const board = empty_board();
+    board[idx(2, 2)] = RED;
+    board[idx(5, 5)] = RED;
+    board[idx(3, 3)] = BLUE;
+    board[idx(3, 4)] = BLUE;
+    board[idx(6, 6)] = BLUE;
+    const s = setup(board);
+    s.turn = RED;
+    A.apply_move(idx(2, 2), idx(2, 3)); // clone, captures (3,3) and (3,4)
+    assert.equal(s.last_captured, 2);
+    const cells1 = s.last_captured_cells.slice().sort((a, b) => a - b);
+    A.apply_move(idx(6, 6), idx(5, 6)); // Bleu captures (5,5)
+    assert.equal(s.last_captured, 1);
+    assert.ok(A.undo_move());
+    assert.equal(s.last_captured, 2, 'undo restores the previous move capture count');
+    assert.deepEqual(s.last_captured_cells.slice().sort((a, b) => a - b), cells1,
+        'undo restores the previous move captured cells');
+});
+
 /* ---------- AI (ataxx-ai.js) ---------- */
 
 test('ai_choose_move returns a legal move at every difficulty', () => {
     for (const diff of ['easy', 'normal', 'hard']) {
         const s = setup();
-        const move = A.ai_choose_move(diff);
+        const move = A.ai_choose_move(s.board, s.turn, diff);
         const legal = A.legal_moves_on(s.board, RED).some(m => m.from === move.from && m.to === move.to);
         assert.ok(legal, diff + ' move must be legal');
     }
 });
 
-test('ai_choose_move returns null when the game is over or no move is possible', () => {
-    const s = setup();
-    s.over = true;
-    assert.equal(A.ai_choose_move('normal'), null, 'game over -> null');
+test('ai_choose_move returns null when no move is possible', () => {
     // Rouge boxed in with no empty cell in reach: no legal move
     const board = empty_board();
     for (let r = 1; r <= 5; r++) for (let c = 1; c <= 5; c++) board[idx(r, c)] = RED;
@@ -222,7 +239,10 @@ test('ai_choose_move returns null when the game is over or no move is possible',
     const s2 = setup(board);
     s2.turn = RED;
     assert.equal(A.legal_moves_on(s2.board, RED).length, 0);
-    assert.equal(A.ai_choose_move('normal'), null, 'no legal move -> null');
+    assert.equal(A.ai_choose_move(s2.board, RED, 'normal'), null, 'no legal move -> null');
+    // a full board (game over by filling) has no legal move either
+    const full = new Array(49).fill(RED);
+    assert.equal(A.ai_choose_move(full, RED, 'normal'), null, 'full board -> null');
 });
 
 test('ai hard takes the winning capture when available', () => {
@@ -232,7 +252,7 @@ test('ai hard takes the winning capture when available', () => {
     board[idx(3, 3)] = BLUE; // capturable from (2,2) by cloning to (2,3) or (3,2)
     const s = setup(board);
     s.turn = RED;
-    const move = A.ai_choose_move('hard');
+    const move = A.ai_choose_move(s.board, s.turn, 'hard');
     const copy = s.board.slice();
     A.apply_on(copy, move);
     assert.equal(A.counts_on(copy).blue, 0, 'hard AI captures the last Bleu piece');
@@ -246,7 +266,7 @@ test('ai normal prefers the move that gains the most pieces', () => {
     board[idx(3, 4)] = BLUE;
     const s = setup(board);
     s.turn = RED;
-    const move = A.ai_choose_move('normal');
+    const move = A.ai_choose_move(s.board, s.turn, 'normal');
     const copy = s.board.slice();
     const captured = A.apply_on(copy, move);
     assert.equal(captured, 2, 'normal AI picks a double capture over a quiet move');
@@ -258,7 +278,7 @@ test('ai easy sometimes deviates but mostly plays a near-best move', () => {
     const best = A.ai_root_moves(s.board, RED, 1, ctx); // margin 0: exact best set
     let deviating = 0;
     for (let i = 0; i < 300; i++) {
-        const m = A.ai_choose_move('easy');
+        const m = A.ai_choose_move(s.board, RED, 'easy');
         assert.ok(A.legal_moves_on(s.board, RED).some(b => b.from === m.from && b.to === m.to),
             'easy move is legal');
         if (!best.moves.some(b => b.from === m.from && b.to === m.to)) deviating++;
@@ -279,7 +299,7 @@ test('ai returns a legal move at every difficulty from a mid-game position', () 
     }
     if (s.over) return; // random game ended early, nothing to check
     for (const diff of ['easy', 'normal', 'hard']) {
-        const move = A.ai_choose_move(diff);
+        const move = A.ai_choose_move(s.board, s.turn, diff);
         const legal = A.legal_moves_on(s.board, s.turn)
             .some(m => m.from === move.from && m.to === move.to);
         assert.ok(legal, diff + ' move must be legal mid-game');
@@ -289,7 +309,7 @@ test('ai returns a legal move at every difficulty from a mid-game position', () 
 test('ai hard with a tiny budget still returns a legal move quickly', () => {
     const s = setup();
     const t0 = Date.now();
-    const move = A.ai_choose_move('hard', 1); // 1 ms: deeper iterations abort
+    const move = A.ai_choose_move(s.board, s.turn, 'hard', 1); // 1 ms: deeper iterations abort
     const elapsed = Date.now() - t0;
     const legal = A.legal_moves_on(s.board, RED)
         .some(m => m.from === move.from && m.to === move.to);
@@ -411,7 +431,7 @@ test('a full AI-vs-AI game terminates and every AI move is legal', () => {
     let guard = 0;
     while (!s.over && guard++ < 500) {
         const diff = s.turn === RED ? 'normal' : 'easy';
-        const m = A.ai_choose_move(diff);
+        const m = A.ai_choose_move(s.board, s.turn, diff);
         assert.ok(m, 'a non-over game always has a move for the side to play');
         assert.ok(A.apply_move(m.from, m.to), 'the AI move is accepted by apply_move');
     }
@@ -419,9 +439,9 @@ test('a full AI-vs-AI game terminates and every AI move is legal', () => {
 });
 
 test('ai_choose_move reports search progress through the optional callback', () => {
-    setup();
+    const s = setup();
     const events = [];
-    const move = A.ai_choose_move('normal', 150, (info) => events.push(info));
+    const move = A.ai_choose_move(s.board, s.turn, 'normal', 150, (info) => events.push(info));
     assert.ok(move && typeof move.from === 'number', 'still returns a move with a reporter');
     assert.ok(A.apply_move(move.from, move.to), 'the chosen move is legal');
     const types = events.map(e => e.type);
@@ -503,7 +523,7 @@ test('endgame loop: when a jump and a clone both win, the fastest win (the clone
     assert.ok(res.moves.every(m => !m.jump),
         'all best moves are clones, no jump ties: ' + res.moves.map(m => A.move_notation(m)).join(', '));
     for (let i = 0; i < 5; i++) {
-        const mv = A.ai_choose_move('hard', 500);
+        const mv = A.ai_choose_move(s.board, s.turn, 'hard', 500);
         assert.ok(mv && !mv.jump, 'pick ' + i + ' is a clone, not a jump: ' + A.move_notation(mv));
     }
 });
@@ -614,7 +634,7 @@ test('AI works on a board with obstacles (scan_board/evaluate/ai_choose_move ign
         assert.equal(scan.pot[RED] + scan.pot[BLUE] > 0, true, pattern + ': potential counted');
         assert.ok(Number.isFinite(A.evaluate_on(s.board, RED)), pattern + ': eval is finite');
         for (const diff of ['easy', 'normal', 'hard']) {
-            const move = A.ai_choose_move(diff);
+            const move = A.ai_choose_move(s.board, A.RED, diff);
             const legal = A.legal_moves_on(s.board, RED).some(m => m.from === move.from && m.to === move.to);
             assert.ok(legal, pattern + '/' + diff + ' move must be legal');
             assert.notEqual(s.board[move.to], A.BLOCKED, pattern + '/' + diff + ' never lands on a blocked cell');

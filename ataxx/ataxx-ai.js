@@ -1,9 +1,9 @@
 /* ataxx-ai.js — the AI opponent. Loaded after ataxx-engine.js (in index.html
    and in ataxx-ai-worker.js); uses the engine's board representation and pure
    helpers (legal_moves_on, apply_on, counts_on, row_of, col_of, idx, other,
-   RED/BLUE/EMPTY/BLOCKED, CELL_COUNT, BOARD_SIZE) and the global `state`.
-   This file is pure itself: no DOM, no timers, so it runs headless in the unit
-   tests (via ataxx.js) and inside the Web Worker.
+   RED/BLUE/EMPTY/BLOCKED, CELL_COUNT, BOARD_SIZE). This file is pure itself:
+   no DOM, no timers, no global state, so it runs headless in the unit tests
+   (via ataxx.js) and inside the Web Worker.
 
    Design follows the research notes in AI-NOTES.md: iterative-deepening
    negamax with alpha-beta pruning, move ordering (captures, then valuable
@@ -635,79 +635,163 @@ function ai_root_moves(board, turn, depth, ctx) {
     return { moves: best_moves, score: best_score };
 }
 
-// Picks a move for the current player. Depth 1 always completes and seeds
-// the best set; deeper levels iterate depths 2..max_depth under one shared
-// deadline, each completed depth replacing the best set, an aborted one
-// discarded. budget_ms overrides the level's budget (used by tests).
-// on_report (optional) receives the start/depth/done progress events; the
-// per-root-move and node events come from ai_root_moves/check_time via
-// ctx.report, so the UI (or the worker) can visualize the search live.
-function ai_choose_move(difficulty, budget_ms, on_report) {
-    if (!state || state.over) {
-        return null;
-    }
-    var moves = legal_moves_on(state.board, state.turn);
-    if (moves.length === 0) {
-        return null;
-    }
+/* ---------- resumable iterative-deepening session ----------
+
+   One session per AI turn, shared by the two search drivers so they can never
+   drift: the worker (ai_choose_move) runs it to completion under one hard
+   deadline, the file:// fallback (fallback_sync_ai in ataxx-ai-turn.js) slices
+   it over macrotasks, one depth per step. All state — hard deadline,
+   transposition table, best move set so far, node count — lives in the
+   session; the progress events are built by the single helpers below. */
+
+// Creates a search session for `turn` on `board`. budget_ms overrides the
+// level's budget (used by tests). on_report (optional) receives the
+// start/depth/done progress events; the per-root-move and node events flow
+// through ctx.report (ai_root_moves and check_time), exactly as before.
+function ai_new_search(board, turn, difficulty, budget_ms, on_report) {
     var level = AI_LEVELS[difficulty] || AI_LEVELS.normal;
-    if (Math.random() < (level.blunder || 0)) {
-        if (on_report) {
-            on_report({ type: 'done', blunder: true, nodes: 0, ms: 0 });
-        }
-        return moves[Math.floor(Math.random() * moves.length)];
-    }
     var ctx = new_search_ctx(budget_ms || level.budget_ms);
     ctx.tt = level.tt ? new Map() : null;
     ctx.jump_cut = !!level.jump_cut;
     ctx.margin = level.margin || 0;
     ctx.report = on_report || null;
+    var sess = {
+        board: board,
+        turn: turn,
+        level: level,
+        ctx: ctx,
+        hard_deadline: ctx.deadline,
+        depth: 1,
+        best: null,
+        reached: 0,
+        done: false,
+        blunder: null
+    };
+    // easy-level blunder: sometimes skip the search entirely and play a
+    // random legal move (keeps the level beatable)
+    if (Math.random() < (level.blunder || 0)) {
+        var all = legal_moves_on(board, turn);
+        sess.blunder = all.length ? all[Math.floor(Math.random() * all.length)] : null;
+        sess.done = true;
+        if (on_report) {
+            on_report({ type: 'done', blunder: true, nodes: 0, ms: 0 });
+        }
+        return sess;
+    }
     if (on_report) {
         on_report({
             type: 'start', difficulty: difficulty,
             max_depth: level.max_depth, budget_ms: ctx.deadline - ctx.start
         });
     }
-    var best = ai_root_moves(state.board, state.turn, 1, ctx);
-    var reached = best ? 1 : 0;
-    for (var depth = 2; depth <= level.max_depth && best; depth++) {
-        var res = ai_root_moves(state.board, state.turn, depth, ctx);
-        if (!res) {
-            break; // aborted: keep the previous depth's best
-        }
-        best = res;
-        reached = depth;
-        if (on_report) {
-            var child = state.board.slice();
-            apply_on(child, best.moves[0]);
-            on_report({
-                type: 'depth', depth: depth, score: best.score,
-                from: best.moves[0].from, to: best.moves[0].to,
-                best_all: best.moves.map(function(mv) { return { from: mv.from, to: mv.to }; }),
-                pv: pv_with_root(state.board, state.turn, depth, ctx.tt, best.moves[0]),
-                eval: eval_terms(child, state.turn),
-                nodes: ctx.nodes, ms: Date.now() - ctx.start
-            });
-        }
-        if (Math.abs(best.score) >= WIN_SCORE) {
-            break; // forced win/loss found, no need to search deeper
-        }
+    return sess;
+}
+
+// One iterative-deepening step of a session: searches sess.depth. Returns
+// 'depth' when that depth completed and the next one follows, 'done' when the
+// session is finished (max depth reached or a forced win/loss; sess.best is
+// final), or 'aborted' when the depth was cut short by its slice (sess.best
+// still holds the previous depth's result and sess.depth is unchanged, so
+// the caller may retry the same depth with a bigger slice). slice_ms bounds
+// this step only — the session's hard deadline always applies; the worker
+// passes Infinity, the sliced fallback passes its slice.
+function ai_search_step(sess, slice_ms) {
+    var ctx = sess.ctx;
+    if (sess.done) {
+        return 'done';
     }
-    if (!best) {
-        best = ai_root_moves(state.board, state.turn, 1, new_search_ctx(Infinity));
+    ctx.aborted = false;
+    ctx.deadline = (slice_ms == null || slice_ms === Infinity)
+        ? sess.hard_deadline
+        : Math.min(sess.hard_deadline, Date.now() + slice_ms);
+    var res = ai_root_moves(sess.board, sess.turn, sess.depth, ctx);
+    if (!res) {
+        return 'aborted';
     }
-    var move = best.moves[Math.floor(Math.random() * best.moves.length)];
-    if (on_report) {
-        var child2 = state.board.slice();
-        apply_on(child2, move);
-        on_report({
-            type: 'done', depth: reached, score: best.score,
+    sess.best = res;
+    sess.reached = sess.depth;
+    if (ctx.report && sess.depth >= 2) {
+        ctx.report(depth_event(sess, res));
+    }
+    if (Math.abs(res.score) >= WIN_SCORE || sess.depth >= sess.level.max_depth) {
+        sess.done = true;
+        return 'done';
+    }
+    sess.depth++;
+    return 'depth';
+}
+
+// Progress event for a completed depth: the tied best set, the PV and the
+// eval-terms breakdown of the position after the leading move — the single
+// builder shared by the worker and the sliced fallback.
+function depth_event(sess, res) {
+    var ctx = sess.ctx;
+    var mv = res.moves[0];
+    var child = sess.board.slice();
+    apply_on(child, mv);
+    return {
+        type: 'depth', depth: sess.depth, score: res.score,
+        from: mv.from, to: mv.to,
+        best_all: res.moves.map(function(m) { return { from: m.from, to: m.to }; }),
+        pv: pv_with_root(sess.board, sess.turn, sess.depth, ctx.tt, mv),
+        eval: eval_terms(child, sess.turn),
+        nodes: ctx.nodes, ms: Date.now() - ctx.start
+    };
+}
+
+// Ends a session: picks randomly among the tied best moves, emits the 'done'
+// event carrying the move actually played, and returns it (null when the side
+// to move has no legal move at all).
+function ai_search_finish(sess) {
+    if (!sess.best) {
+        // depth 1 was cut short (tiny budget): redo it without a deadline
+        sess.best = ai_root_moves(sess.board, sess.turn, 1, new_search_ctx(Infinity));
+        sess.reached = 1;
+    }
+    if (!sess.best) {
+        return null;
+    }
+    var ctx = sess.ctx;
+    var move = sess.best.moves[Math.floor(Math.random() * sess.best.moves.length)];
+    if (ctx.report) {
+        var child = sess.board.slice();
+        apply_on(child, move);
+        ctx.report({
+            type: 'done', depth: sess.reached, score: sess.best.score,
             from: move.from, to: move.to,
             best_all: [{ from: move.from, to: move.to }], // the move actually played
-            pv: pv_with_root(state.board, state.turn, reached, ctx.tt, move),
-            eval: eval_terms(child2, state.turn),
+            pv: pv_with_root(sess.board, sess.turn, sess.reached, ctx.tt, move),
+            eval: eval_terms(child, sess.turn),
             nodes: ctx.nodes, ms: Date.now() - ctx.start
         });
     }
     return move;
+}
+
+// Picks a move for `turn` on `board` with a resumable search session (see
+// ai_new_search): the worker drives it to completion under one hard
+// deadline, the file:// fallback slices the same session over macrotasks, so
+// both paths share the iterative-deepening loop, the transposition table and
+// the progress events. Depth 1 always completes and seeds the best set;
+// deeper levels iterate depths 2..max_depth, each completed depth replacing
+// the best set, an aborted one discarded. budget_ms overrides the level's
+// budget (used by tests). on_report (optional) receives the start/depth/done
+// progress events; the per-root-move and node events come from
+// ai_root_moves/check_time via ctx.report, so the UI (or the worker) can
+// visualize the search live. Pure: the position is passed explicitly and the
+// global `state` is never read, so the worker needs no graft and the tests
+// stay headless. Returns null when the side to move has no legal move.
+function ai_choose_move(board, turn, difficulty, budget_ms, on_report) {
+    if (!board || legal_moves_on(board, turn).length === 0) {
+        return null;
+    }
+    var sess = ai_new_search(board, turn, difficulty, budget_ms, on_report);
+    if (sess.done) {
+        return sess.blunder; // easy-level blunder: random legal move, no search
+    }
+    var st = ai_search_step(sess, Infinity);
+    while (st === 'depth') {
+        st = ai_search_step(sess, Infinity); // one hard deadline: an abort ends the loop
+    }
+    return ai_search_finish(sess);
 }
