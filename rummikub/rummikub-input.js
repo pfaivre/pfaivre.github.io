@@ -120,6 +120,9 @@ function on_new_meld() {
 var drag = null;            // { tiles, startX, startY, active, ghost, target }
 var suppress_next_click = false;
 var DRAG_THRESHOLD_PX = 6;
+// gap kept between the fingertip and the bottom of the drag ghost on touch
+var DRAG_GHOST_FINGER_GAP_PX = 24;
+var DRAG_GHOST_VIEWPORT_MARGIN_PX = 8;
 
 function on_tile_pointer_down(event, tile) {
     if (state.over || auto_playing || event.button !== 0) {
@@ -160,8 +163,22 @@ function start_drag_ghost(event) {
 }
 
 function move_drag_ghost(event) {
-    drag.ghost.style.left = (event.clientX + 10) + 'px';
-    drag.ghost.style.top = (event.clientY + 10) + 'px';
+    if (event.pointerType === 'mouse') {
+        drag.ghost.style.left = (event.clientX + 10) + 'px';
+        drag.ghost.style.top = (event.clientY + 10) + 'px';
+        return;
+    }
+    // touch/pen: the finger covers the area around the contact point, so the
+    // ghost would sit under it — put it above the finger instead, centered
+    // horizontally on the contact point and clamped inside the viewport
+    var w = drag.ghost.offsetWidth;
+    var h = drag.ghost.offsetHeight;
+    var x = Math.max(DRAG_GHOST_VIEWPORT_MARGIN_PX,
+        Math.min(event.clientX - w / 2, window.innerWidth - w - DRAG_GHOST_VIEWPORT_MARGIN_PX));
+    var y = Math.max(DRAG_GHOST_VIEWPORT_MARGIN_PX,
+        event.clientY - DRAG_GHOST_FINGER_GAP_PX - h);
+    drag.ghost.style.left = x + 'px';
+    drag.ghost.style.top = y + 'px';
 }
 
 // Drop target under the pointer: { type: 'before-tile', tile } |

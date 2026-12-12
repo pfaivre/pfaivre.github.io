@@ -175,6 +175,8 @@ body,
     font-size: 12px;
     /* 0.75 rather than 0.5: at 12px the text needs a 4.5:1 contrast ratio */
     opacity: 0.75;
+    -webkit-user-select: none;
+    user-select: none;
 }
 
 /* One display row holds several melds side by side; a meld that does not
@@ -242,7 +244,15 @@ body,
     font-size: 18px;
     font-weight: 700;
     cursor: pointer;
+    /* a touch starting on a tile drives the drag, never a page scroll:
+       without this the browser claims the gesture for panning and cancels
+       the pointer events mid-drag. The page stays scrollable from the gaps,
+       paddings and backgrounds around the tiles. */
+    touch-action: none;
+    /* tiles are game pieces, not text: never selectable on click/drag/long-press */
+    -webkit-user-select: none;
     user-select: none;
+    -webkit-touch-callout: none;
     -webkit-tap-highlight-color: transparent;
 }
 
@@ -412,6 +422,9 @@ body,
     background-color: rgb(var(--section-background-color));
     font-size: 10px;
     font-weight: 700;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
 }
 
 .mini-tile.joker {
