@@ -27,7 +27,9 @@ var AI_LEVELS = {
     hard: { max_depth: 14, budget_ms: 5000, tt: true, jump_cut: true, blunder: 0, margin: 0 }
 };
 
-var WIN_SCORE = 100000; // terminal base; the final margin rides on top
+var WIN_SCORE = 100000; // mate detection threshold: terminal scores use a
+// 2*WIN_SCORE base (see terminal_score) so any mate still satisfies
+// |score| >= WIN_SCORE
 var QUIESCENCE_DEPTH = 6; // capture-only plies followed at the horizon
 var TIME_CHECK_MASK = 511; // the search checks its deadline every 512 nodes
 var JUMP_CUT_MIN_EMPTIES = 12; // dominated jumps are cut only while the board is open
@@ -187,15 +189,23 @@ function evaluate_on(board, player) {
     return t.piece + t.mob + t.hang + t.corner + t.edge + t.pot;
 }
 
-// Terminal score from `player`'s perspective: the final margin rides on top of
-// the base so faster/larger wins are preferred.
-function terminal_score(c, player) {
+// Terminal score from `player`'s perspective. The final margin rides on top of
+// the base, and the ply distance (real moves from the root; passes don't
+// count) is subtracted for wins and added for losses: among several winning
+// lines the fastest win is preferred, and losses are delayed. This matters in
+// the endgame, where a jump and a clone can both win with the same margin —
+// without the ply term they tie and the random tie-break can pick the jump,
+// which makes no progress toward filling the board and can leave the game
+// cycling. The base is 2*WIN_SCORE so even the slowest mate stays above
+// WIN_SCORE and is still caught by the |score| >= WIN_SCORE checks.
+function terminal_score(c, player, ply) {
     var diff = player === RED ? c.red - c.blue : c.blue - c.red;
+    ply = ply || 0;
     if (diff > 0) {
-        return WIN_SCORE + diff;
+        return 2 * WIN_SCORE - 64 * ply + diff;
     }
     if (diff < 0) {
-        return -WIN_SCORE + diff;
+        return -2 * WIN_SCORE + 64 * ply + diff;
     }
     return 0;
 }
@@ -424,7 +434,8 @@ function check_time(ctx) {
 
 // Quiescence: at the horizon, follow capturing moves only, so the evaluation
 // never stands just before a capture swings it. Stand-pat plus captures.
-function quiescence(board, player, alpha, beta, ctx, qleft) {
+function quiescence(board, player, alpha, beta, ctx, qleft, ply) {
+    ply = ply || 0;
     ctx.nodes++;
     check_time(ctx);
     if (ctx.aborted) {
@@ -435,7 +446,7 @@ function quiescence(board, player, alpha, beta, ctx, qleft) {
     var moves = ai_moves_on(board, player, c.empty, ctx.jump_cut);
     if (c.empty === 0 || c.red === 0 || c.blue === 0 ||
         (moves.length === 0 && legal_moves_on(board, opp).length === 0)) {
-        return terminal_score(c, player);
+        return terminal_score(c, player, ply);
     }
     var stand = evaluate_on(board, player);
     if (stand >= beta) {
@@ -462,7 +473,7 @@ function quiescence(board, player, alpha, beta, ctx, qleft) {
     for (var k = 0; k < caps.length; k++) {
         var copy = board.slice();
         apply_on(copy, caps[k].move);
-        var sc = -quiescence(copy, opp, -beta, -alpha, ctx, qleft - 1);
+        var sc = -quiescence(copy, opp, -beta, -alpha, ctx, qleft - 1, ply + 1);
         if (ctx.aborted) {
             return 0;
         }
@@ -482,7 +493,8 @@ function quiescence(board, player, alpha, beta, ctx, qleft) {
 // Negamax with alpha-beta pruning and a Zobrist transposition table.
 // Terminal: board full, a side wiped out, or neither side can move (a double
 // pass); a single pass recurses with the same board and the other player.
-function negamax(board, player, depth, alpha, beta, ctx, qleft) {
+function negamax(board, player, depth, alpha, beta, ctx, qleft, ply) {
+    ply = ply || 0;
     ctx.nodes++;
     check_time(ctx);
     if (ctx.aborted) {
@@ -493,7 +505,7 @@ function negamax(board, player, depth, alpha, beta, ctx, qleft) {
     var moves = ai_moves_on(board, player, c.empty, ctx.jump_cut);
     if (c.empty === 0 || c.red === 0 || c.blue === 0 ||
         (moves.length === 0 && legal_moves_on(board, opp).length === 0)) {
-        return terminal_score(c, player);
+        return terminal_score(c, player, ply);
     }
     var key = null;
     var tt_move = null;
@@ -502,25 +514,34 @@ function negamax(board, player, depth, alpha, beta, ctx, qleft) {
         var entry = ctx.tt.get(key);
         if (entry) {
             tt_move = entry.move;
+            // mate scores are ply-relative (faster win = higher); the table
+            // stores them root-relative, so convert back to this node's ply
+            var escore = entry.score;
+            if (escore >= WIN_SCORE) {
+                escore -= 64 * ply;
+            } else if (escore <= -WIN_SCORE) {
+                escore += 64 * ply;
+            }
             if (entry.depth >= depth) {
                 if (entry.flag === 0) {
-                    return entry.score;
+                    return escore;
                 }
-                if (entry.flag === 1 && entry.score >= beta) {
-                    return entry.score;
+                if (entry.flag === 1 && escore >= beta) {
+                    return escore;
                 }
-                if (entry.flag === 2 && entry.score <= alpha) {
-                    return entry.score;
+                if (entry.flag === 2 && escore <= alpha) {
+                    return escore;
                 }
             }
         }
     }
     if (moves.length === 0) {
-        // pass: the other player moves again (a double pass is terminal above)
-        return -negamax(board, opp, depth - 1, -beta, -alpha, ctx, qleft);
+        // pass: the other player moves again (a double pass is terminal above);
+        // a pass is not a real move, so the ply distance stays unchanged
+        return -negamax(board, opp, depth - 1, -beta, -alpha, ctx, qleft, ply);
     }
     if (depth <= 0) {
-        return quiescence(board, player, alpha, beta, ctx, qleft);
+        return quiescence(board, player, alpha, beta, ctx, qleft, ply);
     }
     order_moves(board, moves, opp, tt_move);
     var orig_alpha = alpha;
@@ -529,7 +550,7 @@ function negamax(board, player, depth, alpha, beta, ctx, qleft) {
     for (var i = 0; i < moves.length; i++) {
         var copy = board.slice();
         apply_on(copy, moves[i]);
-        var sc = -negamax(copy, opp, depth - 1, -beta, -alpha, ctx, qleft);
+        var sc = -negamax(copy, opp, depth - 1, -beta, -alpha, ctx, qleft, ply + 1);
         if (ctx.aborted) {
             return 0;
         }
@@ -546,7 +567,15 @@ function negamax(board, player, depth, alpha, beta, ctx, qleft) {
     }
     if (ctx.tt && key !== null && !ctx.aborted) {
         var flag = best <= orig_alpha ? 2 : (best >= beta ? 1 : 0);
-        ctx.tt.set(key, { depth: depth, score: best, flag: flag, move: best_move });
+        // store mate scores root-relative (ply removed) so they can be
+        // converted back to the right ply when the entry is reused
+        var stored = best;
+        if (stored >= WIN_SCORE) {
+            stored += 64 * ply;
+        } else if (stored <= -WIN_SCORE) {
+            stored -= 64 * ply;
+        }
+        ctx.tt.set(key, { depth: depth, score: stored, flag: flag, move: best_move });
     }
     return best;
 }
@@ -576,7 +605,7 @@ function ai_root_moves(board, turn, depth, ctx) {
         if (depth <= 1) {
             score = evaluate_on(copy, turn);
         } else {
-            score = -negamax(copy, opp, depth - 1, -Infinity, Infinity, ctx, QUIESCENCE_DEPTH);
+            score = -negamax(copy, opp, depth - 1, -Infinity, Infinity, ctx, QUIESCENCE_DEPTH, 1);
             if (ctx.aborted) {
                 return null;
             }
@@ -594,6 +623,9 @@ function ai_root_moves(board, turn, depth, ctx) {
                 type: 'root', depth: depth, index: i, count: moves.length,
                 from: moves[i].from, to: moves[i].to, score: score,
                 best_from: best_moves[0].from, best_to: best_moves[0].to, best_score: best_score,
+                // the whole tied best set, not just the first move: the final
+                // pick is random among these, so the UI highlights all of them
+                best_all: best_moves.map(function(mv) { return { from: mv.from, to: mv.to }; }),
                 pv: pv_with_root(board, turn, depth, ctx.tt, best_moves[0]),
                 eval: eval_terms(best_child, turn),
                 nodes: ctx.nodes, ms: Date.now() - ctx.start
@@ -651,6 +683,7 @@ function ai_choose_move(difficulty, budget_ms, on_report) {
             on_report({
                 type: 'depth', depth: depth, score: best.score,
                 from: best.moves[0].from, to: best.moves[0].to,
+                best_all: best.moves.map(function(mv) { return { from: mv.from, to: mv.to }; }),
                 pv: pv_with_root(state.board, state.turn, depth, ctx.tt, best.moves[0]),
                 eval: eval_terms(child, state.turn),
                 nodes: ctx.nodes, ms: Date.now() - ctx.start
@@ -670,6 +703,7 @@ function ai_choose_move(difficulty, budget_ms, on_report) {
         on_report({
             type: 'done', depth: reached, score: best.score,
             from: move.from, to: move.to,
+            best_all: [{ from: move.from, to: move.to }], // the move actually played
             pv: pv_with_root(state.board, state.turn, reached, ctx.tt, move),
             eval: eval_terms(child2, state.turn),
             nodes: ctx.nodes, ms: Date.now() - ctx.start
