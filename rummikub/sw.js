@@ -48,7 +48,10 @@ self.addEventListener('activate', function(e) {
         caches.keys()
             .then(function(keys) {
                 return Promise.all(keys.map(function(key) {
-                    if (key !== CACHE) {
+                    // CacheStorage is per-origin and shared with the sibling
+                    // apps (ataxx, mastermind): drop only this app's own
+                    // previous cache versions, never another app's cache
+                    if (key !== CACHE && key.indexOf('rummikub-') === 0) {
                         return caches.delete(key);
                     }
                 }));
@@ -79,7 +82,11 @@ self.addEventListener('fetch', function(e) {
                     return hit;
                 }
                 if (e.request.mode === 'navigate') {
-                    return caches.match('./index.html');
+                    // the shell entry may have failed to cache at install
+                    // (each asset is cached individually): never respondWith(undefined)
+                    return caches.match('./index.html').then(function(shell) {
+                        return shell || Response.error();
+                    });
                 }
                 return Response.error();
             });
