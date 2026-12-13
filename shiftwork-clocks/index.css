@@ -24,6 +24,20 @@
     padding-top: 8px;
 }
 
+/* shiftwork-clocks only: the remove (×) button appears when the clock card is
+   clicked (the card then has .close-open), not on hover — neutralize the
+   shared hover reveal from ../clocks.css, which loads before this file.
+   Keyboard users still get the button through the shared :focus rule: the
+   :not(:focus) exemption keeps this higher-specificity rule from hiding a
+   focused × while the pointer happens to rest on the card. */
+.section:hover:not(.close-open) .close_button:not(:focus) {
+    opacity: 0;
+}
+
+.section.close-open .close_button {
+    opacity: 1;
+}
+
 /* clock name above each face (the other h2 properties come from the shared
    base rule in ../index.css) */
 h2 {
@@ -44,6 +58,14 @@ h2 {
            header) never overlaps the first row of clocks */
         padding: 52px 0 10px;
         align-content: flex-start;
+    }
+
+    /* phones: #main-content side padding is 0 (shared ../index.css rule), so
+       the card's own padding is the only side gutter — tighten it like the
+       shared 480px .section rule does (this file loads after ../index.css, so
+       without this the base 16px would win) */
+    .section {
+        padding: 8px;
     }
 }
 

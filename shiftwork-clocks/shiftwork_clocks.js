@@ -515,6 +515,25 @@ function on_clock_pointer_up() {
     cleanup_clock_drag();
 }
 
+// ---------- Click-to-reveal remove button (hover-capable devices) ----------
+
+// Reveal the × of the clicked clock card only; clicking the same card again
+// (or anywhere outside the cards, or Escape) hides it again.
+function toggle_close_open(section) {
+    var was_open = section.classList.contains('close-open');
+    clear_close_open();
+    if (!was_open) {
+        section.classList.add('close-open');
+    }
+}
+
+function clear_close_open() {
+    var open = document.querySelectorAll('.section.close-open');
+    for (var i = 0; i < open.length; i++) {
+        open[i].classList.remove('close-open');
+    }
+}
+
 function wire_clock_drag() {
     document.getElementById('main-content').addEventListener('pointerdown', on_clock_pointer_down);
     document.addEventListener('pointermove', on_clock_pointer_move);
@@ -542,10 +561,11 @@ function wire_clock_drag() {
         event.preventDefault();
         move_clock_section(section, event.key === 'ArrowLeft' ? -1 : 1);
     });
-    // tap a clock (on touch) to open its action panel; tap elsewhere to close
+    // click a clock to reveal its remove button (cards get .close-open);
+    // on touch there is no hover, so a tap opens the bottom action panel
     document.getElementById('main-content').addEventListener('click', function (event) {
         if (suppress_clock_click) {
-            return; // the click that follows a drag must not open the panel
+            return; // the click that follows a drag must not toggle anything
         }
         if (event.target.closest('.close_button') || event.target.closest('.add_button')) {
             return;
@@ -556,21 +576,25 @@ function wire_clock_drag() {
         }
         if (window.matchMedia && window.matchMedia('(hover: none)').matches) {
             show_clock_actions(section);
+        } else {
+            toggle_close_open(section);
         }
     });
     document.addEventListener('click', function (event) {
         var panel = document.getElementById('clock-actions');
-        if (!panel || panel.classList.contains('hidden')) {
-            return;
+        if (panel && !panel.classList.contains('hidden') &&
+            !(event.target.closest && (event.target.closest('#clock-actions') || event.target.closest('.section')))) {
+            hide_clock_actions();
         }
-        if (event.target.closest && (event.target.closest('#clock-actions') || event.target.closest('.section'))) {
-            return;
+        // a click outside the clock cards hides any revealed remove button
+        if (!(event.target.closest && event.target.closest('.section'))) {
+            clear_close_open();
         }
-        hide_clock_actions();
     });
     document.addEventListener('keydown', function (event) {
         if (event.key === 'Escape') {
             hide_clock_actions();
+            clear_close_open();
         }
     });
     document.getElementById('btn-remove-clock').addEventListener('click', function () {

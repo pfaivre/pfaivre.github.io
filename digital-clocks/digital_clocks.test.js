@@ -118,7 +118,6 @@ function make_document() {
     doc.body.append(main);
     const add_button_section = make_element('div', doc);
     add_button_section.id = 'add_clock_button';
-    add_button_section.classList.add('section');
     main.append(add_button_section);
     ['new-clock-timezone', 'new-clock-name', 'btn-add-new-clock',
      'btn-cancel-new-clock', 'new-clock-modal', 'clock-actions',
@@ -138,7 +137,7 @@ function load_app(storage_initial) {
     const factory = new Function('localStorage', 'document', 'window', 'setInterval',
         src + '\n;return {' +
         'STORAGE_KEY, MD5, default_clocks, load_clocks, save_clocks,' +
-        'initialize_page, add_clock, remove_clock, reset_clocks,' +
+        'initialize_page, add_clock, remove_clock, reset_clocks, toggle_highlight,' +
         'get clocks() { return clocks; }, set clocks(v) { clocks = v; }' +
         '};');
     const app = factory(localStorage, document, window, setInterval);
@@ -219,6 +218,18 @@ test('malformed entries are dropped, valid ones kept', () => {
     assertDeepEqual(app.clocks.map(c => c.id), ['a', 'c']);
 });
 
+test('entries with a malformed tags field are dropped, valid ones kept', () => {
+    const stored = [
+        { id: 'a', label: 'A', timezone: 'UTC', tags: 'highlight' },       // not an array
+        { id: 'b', label: 'B', timezone: 'UTC', tags: [1, 'highlight'] }, // non-string tag
+        { id: 'c', label: 'C', timezone: 'UTC', tags: [] },
+        { id: 'd', label: 'D', timezone: 'UTC', tags: ['highlight'] },
+        { id: 'e', label: 'E', timezone: 'UTC' },                          // no tags: fine
+    ];
+    const { app } = load_app({ 'digital-clocks': JSON.stringify(stored) });
+    assertDeepEqual(app.clocks.map(c => c.id), ['c', 'd', 'e']);
+});
+
 test('legacy "clocks" key is migrated to "digital-clocks"', () => {
     const legacy = [{ id: 'x', label: 'X', timezone: 'UTC' }];
     const { app, localStorage } = load_app({ 'clocks': JSON.stringify(legacy) });
@@ -227,6 +238,23 @@ test('legacy "clocks" key is migrated to "digital-clocks"', () => {
     assertEqual(localStorage.getItem('clocks'), null, 'old key removed after migration');
     assertDeepEqual(JSON.parse(localStorage.getItem('digital-clocks')), legacy,
         'data written under the new key');
+});
+
+test('toggle_highlight flips .highlight on the card and persists the tag', () => {
+    const { app, document, localStorage } = load_app({});
+    const sections = document.querySelectorAll('.section')
+        .filter(s => s.querySelector('.digital_clock') && !s.classList.contains('highlight'));
+    const section = sections[0];
+    assertTrue(section, 'a non-highlighted clock exists');
+    const id = section.querySelector('.digital_clock').id;
+    app.toggle_highlight(section);
+    assertTrue(section.classList.contains('highlight'), 'highlight class added');
+    assertTrue(JSON.parse(localStorage.getItem('digital-clocks'))
+        .find(c => c.id === id).tags.includes('highlight'), 'tag persisted');
+    app.toggle_highlight(section);
+    assertTrue(!section.classList.contains('highlight'), 'highlight class removed');
+    assertTrue(!JSON.parse(localStorage.getItem('digital-clocks'))
+        .find(c => c.id === id).tags.includes('highlight'), 'tag removed');
 });
 
 test('label is rendered via textContent, never innerHTML (stored-XSS fix)', () => {

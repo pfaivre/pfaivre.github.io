@@ -30,6 +30,9 @@ header .header-back {
     top: -5px;
     right: -5px;
     border: none;
+    /* the × is a control, not text: never selectable */
+    -webkit-user-select: none;
+    user-select: none;
 
     opacity: 0;
     color: rgb(var(--ink-color));
@@ -55,8 +58,10 @@ header .header-back {
     background-color: rgb(var(--close-button-active-background-color));
 }
 
-.section:has(> .add_button) {
-    padding: 0;
+/* The add-clock tile is not a .section card: a plain + button, centered in
+   its flex row (the card look of .section stays for the clocks only) */
+#add_clock_button {
+    align-self: center;
 }
 
 .add_button {

@@ -142,7 +142,6 @@ function make_document() {
     doc.body.append(main);
     const add_button_section = make_element('div', doc);
     add_button_section.id = 'add_clock_button';
-    add_button_section.classList.add('section');
     const add_button = make_element('button', doc);
     add_button.classList.add('add_button');
     add_button_section.append(add_button);

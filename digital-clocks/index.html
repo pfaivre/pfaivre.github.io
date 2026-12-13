@@ -26,7 +26,7 @@
   </header>
 
   <main id="main-content" tabindex="-1" role="list" aria-label="Clocks">
-    <div id="add_clock_button" class="section">
+    <div id="add_clock_button">
       <button class="add_button standard_button" onclick="open_new_clock_modal()" title="Add a clock" aria-label="Add a clock">+</button>
     </div>
   </main>
@@ -36,8 +36,9 @@
   <button id="reset_button" class="standard_button" onclick="reset_clocks()" title="Reset to the default clocks" aria-label="Reset to the default clocks">&#8635;</button>
 
   <!-- On touch, tapping a clock opens this fixed bottom panel with the remove
-       action (the corner × buttons stay hover/focus-only); tapping elsewhere
-       or pressing Escape dismisses it -->
+       action (on hover-capable devices the corner × button appears when the
+       clock card is clicked instead); tapping elsewhere or Escape dismisses
+       it -->
   <div id="clock-actions" class="hidden" role="region" aria-label="Clock actions">
     <button id="btn-remove-clock" class="control-button" type="button">Remove clock</button>
   </div>
