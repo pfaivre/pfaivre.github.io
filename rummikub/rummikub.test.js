@@ -1050,3 +1050,207 @@ test('auto-play button searches at the hard depth (find_hint(hint_mode, AI_LEVEL
     h = R.find_hint(); // the hint button keeps the default depth
     assert.equal(h.tiles.length, 4);
 });
+
+/* ---------- persistence (localStorage) ---------- */
+
+// The engine reads bare `localStorage`, so injecting a stub on globalThis is
+// enough to exercise save/load in the shared scope the loader built.
+function with_local_storage(fn) {
+    const store = new Map();
+    globalThis.localStorage = {
+        getItem: k => (store.has(k) ? store.get(k) : null),
+        setItem: (k, v) => { store.set(k, String(v)); },
+        removeItem: k => { store.delete(k); },
+    };
+    try {
+        fn(store);
+    } finally {
+        delete globalThis.localStorage;
+    }
+}
+
+// Pulls a tile out of the pool or any rack (in AI mode a needed tile may be
+// dealt to an opponent), so tests keep real integer tile ids (string ids are
+// rejected by load_saved_game on purpose).
+function pool_tile(s, color, number) {
+    const lists = [s.pool, s.rack].concat((s.opponents || []).map(o => o.rack));
+    for (const list of lists) {
+        const i = list.findIndex(t => t.color === color && t.number === number);
+        if (i !== -1) {
+            return list.splice(i, 1)[0];
+        }
+    }
+    assert.ok(false, 'tile available: ' + color + '/' + number);
+}
+
+test('persistence: new_game, validate and draw commit to storage; reload restores the game', () => {
+    with_local_storage((store) => {
+        R.settings.mode = 'ai';
+        R.settings.ai_opponents = 2;
+        R.settings.ai_difficulty = 'hard';
+        R.settings.allow_hint = false;
+        R.new_game();
+        assert.ok(store.has('rummikub-game'), 'new_game persists the fresh game');
+        const s = R.getState();
+        assert.equal(s.opponents.length, 2);
+        // first meld from the rack: noir 10-11-12 (33 points)
+        const meld = [pool_tile(s, 0, 10), pool_tile(s, 0, 11), pool_tile(s, 0, 12)];
+        s.rack = s.rack.concat(meld);
+        s.initial_done = false;
+        s.turn_start = R.snapshot();
+        R.create_meld(meld.slice());
+        assert.equal(R.validate_turn().ok, true, 'first meld validates');
+        assert.equal(R.getState().initial_done, true);
+        let saved = JSON.parse(store.get('rummikub-game'));
+        assert.equal(saved.game.table.length, 1, 'validated meld saved');
+        assert.equal(saved.game.initial_done, true, 'initial meld flag saved');
+        assert.equal(saved.settings.mode, 'ai', 'settings saved');
+        assert.equal(saved.settings.ai_difficulty, 'hard');
+        // drawing commits the turn too
+        const rack_before = R.getState().rack.length;
+        R.draw_tile();
+        saved = JSON.parse(store.get('rummikub-game'));
+        assert.equal(saved.game.rack.length, rack_before + 1, 'draw saved');
+        assert.equal(saved.game.history.length, 2, 'play + draw in the saved history');
+        // simulate a reload: clobber the live state, then restore
+        R.getState().rack = [];
+        R.getState().table = [];
+        R.getState().history = [];
+        R.settings.mode = 'training';
+        R.settings.ai_difficulty = 'easy';
+        assert.ok(R.load_saved_game(), 'saved game restored');
+        const r = R.getState();
+        assert.equal(r.table.length, 1, 'table restored');
+        assert.equal(r.table[0].length, 3, 'meld restored');
+        assert.equal(r.rack.length, rack_before + 1, 'rack restored');
+        assert.equal(r.history.length, 2, 'history restored');
+        assert.equal(r.history[0].type, 'play');
+        assert.equal(r.history[1].type, 'draw');
+        assert.equal(r.opponents.length, 2, 'opponents restored');
+        assert.equal(r.opponents[0].thinking, false, 'opponents not thinking after restore');
+        assert.equal(R.settings.mode, 'ai', 'settings restored');
+        assert.equal(R.settings.ai_difficulty, 'hard');
+        assert.equal(R.settings.allow_hint, false);
+        // the restored game is playable and consistent (no phantom pending turn)
+        assert.equal(R.has_pending_changes(), false);
+        assert.equal(r.pool.indexOf(r.rack[r.rack.length - 1]), -1, 'drawn tile is in the rack, not the pool');
+        R.draw_tile();
+        assert.equal(R.getState().rack.length, rack_before + 2, 'game continues after restore');
+        R.new_game();
+    });
+});
+
+test('persistence: a lost game clears the save, a won game keeps it', () => {
+    with_local_storage((store) => {
+        R.new_game();
+        assert.ok(store.has('rummikub-game'));
+        R.getState().over = true;
+        R.getState().won = false;
+        R.save_game();
+        assert.ok(!store.has('rummikub-game'), 'lost game drops the save');
+        R.getState().won = true;
+        R.getState().win_by = 'rack';
+        R.save_game();
+        assert.ok(store.has('rummikub-game'), 'won game keeps the save');
+        R.new_game();
+    });
+});
+
+test('persistence: a game won through validate_turn is saved as won', () => {
+    with_local_storage((store) => {
+        R.new_game();
+        const s = R.getState();
+        // empty the rack with a first meld of three 12s (36 points, valid set);
+        // real pool tiles so the saved ids pass load_saved_game's validation
+        const meld = [pool_tile(s, 0, 12), pool_tile(s, 1, 12), pool_tile(s, 2, 12)];
+        s.rack = meld;
+        s.initial_done = false;
+        s.turn_start = R.snapshot();
+        R.create_meld(meld.slice());
+        const res = R.validate_turn();
+        assert.equal(res.ok, true);
+        assert.equal(res.won, true);
+        // the save written by validate_turn must already carry the win flags
+        const saved = JSON.parse(store.get('rummikub-game'));
+        assert.equal(saved.game.over, true, 'won game saved as over');
+        assert.equal(saved.game.won, true, 'won flag saved');
+        assert.equal(saved.game.win_by, 'rack', 'win reason saved');
+        assert.equal(saved.game.rack.length, 0, 'empty rack saved');
+        // a reload restores the finished game instead of an unfinished one
+        R.getState().over = false;
+        R.getState().won = false;
+        R.getState().win_by = null;
+        R.getState().rack = [R.make_tile(0, 1)];
+        assert.ok(R.load_saved_game(), 'won game restored');
+        const r = R.getState();
+        assert.equal(r.over, true, 'restored game is over');
+        assert.equal(r.won, true, 'restored game is won');
+        assert.equal(r.win_by, 'rack');
+        assert.equal(r.rack.length, 0);
+        R.new_game();
+    });
+});
+
+test('persistence: saving is suspended while an AI rack is swapped in (run_as)', () => {
+    with_local_storage((store) => {
+        with_ai(1, () => {
+            R.new_game();
+            const before = store.get('rummikub-game');
+            const s = R.getState();
+            const opp = s.opponents[0];
+            opp.rack = [pool_tile(s, 1, 5), pool_tile(s, 1, 6), pool_tile(s, 1, 7)];
+            opp.initial_done = true;
+            R.ai_play_turn(opp, 'easy'); // validates/draws inside run_as
+            assert.equal(store.get('rummikub-game'), before,
+                'the swapped AI state never overwrites the human save');
+            const saved = JSON.parse(before);
+            assert.equal(saved.game.rack.length, R.RACK_SIZE, 'saved rack is the human one');
+        });
+        R.new_game();
+    });
+});
+
+test('persistence: malformed or inconsistent saves are rejected, live state untouched', () => {
+    with_local_storage((store) => {
+        R.new_game();
+        R.save_game();
+        const good = store.get('rummikub-game');
+        const before_rack = R.getState().rack.slice();
+        const clone = () => JSON.parse(good);
+        const bads = [
+            'garbage{',
+            '{}',
+            '{"game":null}',
+            good.replace('"initial_done":false', '"initial_done":"nope"'),
+            JSON.stringify(Object.assign(clone(), { game: Object.assign(clone().game, { rack: clone().game.rack.concat([clone().game.pool[0]]) }) })), // duplicate tile id
+            JSON.stringify(Object.assign(clone(), { game: Object.assign(clone().game, { table: [[{ id: 1, color: 9, number: 3 }]] }) })), // bad color
+            JSON.stringify(Object.assign(clone(), { game: Object.assign(clone().game, { rack: [{ id: 999999, color: 'joker', number: 5 }] }) })), // joker with a number
+            JSON.stringify(Object.assign(clone(), { game: Object.assign(clone().game, { history: [{ type: 'fly', tiles: [], points: 0, turn: 1 }] }) })), // bad history entry
+        ];
+        for (const bad of bads) {
+            store.set('rummikub-game', bad);
+            assert.equal(R.load_saved_game(), false, 'rejected: ' + bad.slice(0, 60));
+            assert.deepEqual(R.getState().rack, before_rack, 'live state untouched');
+        }
+        store.set('rummikub-game', good);
+        assert.ok(R.load_saved_game(), 'a valid payload still loads after rejections');
+        assert.equal(R.getState().rack.length, before_rack.length);
+        R.new_game();
+    });
+});
+
+test('persistence: tile ids continue after the highest restored id', () => {
+    with_local_storage((store) => {
+        R.new_game();
+        R.save_game();
+        assert.ok(R.load_saved_game());
+        const s = R.getState();
+        const ids = {};
+        s.pool.concat(s.rack).forEach(t => { ids[t.id] = true; });
+        s.table.forEach(m => m.forEach(t => { ids[t.id] = true; }));
+        s.opponents.forEach(o => o.rack.forEach(t => { ids[t.id] = true; }));
+        const t = R.make_tile(0, 1);
+        assert.ok(!ids[t.id], 'new tile id does not collide with restored tiles');
+        R.new_game();
+    });
+});

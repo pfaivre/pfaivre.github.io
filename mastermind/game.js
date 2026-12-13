@@ -41,6 +41,82 @@ var palette_buttons = [];
 // two UIs clobber each other's flyer tracking.
 var game_flyer_anim = null;
 
+/* ---------- persistence ----------
+
+   The in-progress game is saved to localStorage when a row is validated
+   (and on new game), so leaving the page mid-game (reload, tab close,
+   navigation) does not lose the submitted rows: the boot block below
+   restores them instead of dealing a new secret. Pegs placed in the active
+   row but not yet validated are not kept. A lost game is dropped (the next
+   visit starts fresh), but a won game stays saved, so the revealed board
+   survives a reload. Storage is optional: headless tests and browsers with
+   storage blocked simply play without persistence. */
+
+var GAME_STORAGE_KEY = 'mastermind-game';
+
+function save_game() {
+    if (!secret_code) {
+        return;
+    }
+    save_json(GAME_STORAGE_KEY, {
+        secret: secret_code,
+        rows: guess_rows,
+        current: current_guess,
+        phase: game_phase
+    });
+}
+
+function clear_saved_game() {
+    remove_raw(GAME_STORAGE_KEY);
+}
+
+// Persist on validation (submit) and new game only — not on every placed
+// peg. Playing and won games are saved (a won board is worth resuming);
+// a lost game is dropped, so the next visit starts fresh.
+function persist_game() {
+    if (game_phase === PHASE_LOST) {
+        clear_saved_game();
+    } else {
+        save_game();
+    }
+}
+
+function valid_color(v) {
+    return Number.isInteger(v) && v >= 0 && v < LETTERS.length;
+}
+
+// Load and strictly validate a saved game; returns true when a saved game
+// (in progress, or won) was restored, false when there is nothing valid to
+// resume. Anything malformed is ignored, and the caller starts fresh.
+// The raw read + JSON.parse live in ../storage.js.
+function load_saved_game() {
+    var data = load_json(GAME_STORAGE_KEY);
+    if (!data || (data.phase !== PHASE_PLAYING && data.phase !== PHASE_WON) ||
+        !Array.isArray(data.secret) ||
+        data.secret.length !== CODE_LENGTH || !data.secret.every(valid_color) ||
+        !Array.isArray(data.rows) || data.rows.length > MAX_ROWS ||
+        (data.phase === PHASE_WON && data.rows.length === 0) ||
+        (data.phase === PHASE_PLAYING && data.rows.length >= MAX_ROWS) ||
+        !Array.isArray(data.current) || data.current.length > CODE_LENGTH ||
+        !data.current.every(valid_color)) {
+        return false;
+    }
+    for (var r = 0; r < data.rows.length; r++) {
+        var row = data.rows[r];
+        if (!row || !Array.isArray(row.code) || row.code.length !== CODE_LENGTH ||
+            !row.code.every(valid_color) ||
+            !Number.isInteger(row.black) || !Number.isInteger(row.white) ||
+            row.black < 0 || row.white < 0 || row.black + row.white > CODE_LENGTH) {
+            return false;
+        }
+    }
+    secret_code = data.secret.slice();
+    guess_rows = data.rows;
+    current_guess = data.current;
+    game_phase = data.phase;
+    return true;
+}
+
 function random_code() {
     var code = [];
     for (var i = 0; i < CODE_LENGTH; i++) {
@@ -55,6 +131,7 @@ function new_game(secret) {
     guess_rows = [];
     current_guess = [];
     game_phase = PHASE_PLAYING;
+    persist_game();
     render_game();
 }
 
@@ -115,6 +192,7 @@ function submit_guess() {
     } else if (guess_rows.length >= MAX_ROWS) {
         game_phase = PHASE_LOST;
     }
+    persist_game();
     render_game();
     return row;
 }
@@ -357,6 +435,7 @@ function render_game() {
     render_secret();
     render_status();
     update_controls();
+    apply_hover_shifts(); // keep the lean after the re-render
 }
 
 /* ---------- Palette and buttons ---------- */
@@ -390,6 +469,41 @@ function build_palette() {
 }
 
 /* ---------- Animations (same gates as the solver keypad) ---------- */
+
+/* Jelly flight duration — per-app (ataxx uses 260). The shared jelly tunables
+   (JELLY_FLIGHT_EASE, JELLY_WHOOSH_*, JELLY_IMPACT_*, JELLY_WOBBLE,
+   JELLY_LAND_MS) and the landing wobble (fx_jelly_land) live in ../fx.js,
+   loaded before this file. The impact pose is shared by the flight's last
+   keyframe and the wobble's first, so the landing swap is seamless. */
+var JELLY_FLIGHT_MS = 320;
+
+// Jelly landing: when the flown peg lands in its hole, the real peg rebounds
+// with a quick elastic wobble along the flight direction (shared engine in
+// ../fx.js). Starts from the flyer's final impact pose.
+function jelly_peg(peg, from_rect, to_rect) {
+    fx_jelly_land(peg, from_rect, to_rect);
+}
+
+/* ---------- hover proximity lean (shared engine in ../fx.js) ----------
+   Bind make_hover_lean to the palette buttons: on a fine pointer, the
+   playable pegs lean a few pixels toward the cursor and elongate along that
+   axis. Purely decorative: touch pointers and prefers-reduced-motion get
+   nothing, and game state is never touched. The effect rides on
+   --hx/--hy/--ha/--hs custom properties, so the per-move re-render never
+   wipes it. */
+var hover_lean = make_hover_lean({
+    elements: function() { return palette_buttons; },
+    movable: function(el) { return game_phase === PHASE_PLAYING && !el.disabled; }
+});
+
+function hover_capable() { return fx_hover_capable(); }
+function clear_hover_shifts() { hover_lean.clear(); }
+// Recompute the lean of every palette peg. Runs on a rAF after each
+// pointermove, and synchronously at the end of render_game() so the lean
+// survives re-renders and disappears once the game is over.
+function apply_hover_shifts() { hover_lean.apply(); }
+function on_palette_pointermove(e) { hover_lean.on_pointermove(e); }
+function on_palette_pointerleave() { hover_lean.on_pointerleave(); }
 
 function shake_button(button) {
     if (button && animations_enabled()) {
@@ -455,10 +569,24 @@ function place_color_animated(index, button) {
     document.body.appendChild(flyer);
     peg.style.visibility = 'hidden';
     var s = to.width / from.width;
+    // one fluid motion like Ataxx: whoosh stretch mid-flight along the
+    // travel direction, then the impact squash as the final frame — the
+    // exact pose jelly_peg starts from, so the landing swap is seamless
+    var dx = to.left - from.left;
+    var dy = to.top - from.top;
+    var a = Math.atan2(dy, dx) * 180 / Math.PI;
+    var rot = 'rotate(' + a.toFixed(1) + 'deg) ';
+    var back = ' rotate(' + (-a).toFixed(1) + 'deg)';
     var anim = flyer.animate(
         [{ transform: 'translate(' + from.left + 'px, ' + from.top + 'px) scale(1)', transformOrigin: 'top left' },
-         { transform: 'translate(' + to.left + 'px, ' + to.top + 'px) scale(' + s + ')', transformOrigin: 'top left' }],
-        { duration: 260, easing: 'cubic-bezier(0.3, 0.7, 0.4, 1)' }
+         { transform: 'translate(' + (from.left + dx * JELLY_WHOOSH_AT).toFixed(1) + 'px, ' +
+             (from.top + dy * JELLY_WHOOSH_AT).toFixed(1) + 'px) ' +
+             rot + 'scale(' + (s * JELLY_WHOOSH_ALONG).toFixed(3) + ', ' + (s * JELLY_WHOOSH_ACROSS).toFixed(3) + ')' + back,
+           transformOrigin: 'top left', offset: JELLY_WHOOSH_AT },
+         { transform: 'translate(' + to.left + 'px, ' + to.top + 'px) ' +
+             rot + 'scale(' + (s * JELLY_IMPACT_ALONG).toFixed(3) + ', ' + (s * JELLY_IMPACT_ACROSS).toFixed(3) + ')' + back,
+           transformOrigin: 'top left' }],
+        { duration: JELLY_FLIGHT_MS, easing: JELLY_FLIGHT_EASE }
     );
     game_flyer_anim = anim;
     var land = function() {
@@ -467,6 +595,7 @@ function place_color_animated(index, button) {
         }
         flyer.remove();
         peg.style.visibility = '';
+        jelly_peg(peg, from, to); // the landed peg wobbles like jelly
     };
     anim.onfinish = land;
     anim.oncancel = land;
@@ -521,5 +650,13 @@ if (typeof document !== 'undefined' && document.getElementById('board')) {
         }
     });
     build_palette();
-    new_game();
+    var palette_el = document.getElementById('palette');
+    palette_el.addEventListener('pointermove', on_palette_pointermove);
+    palette_el.addEventListener('pointerleave', on_palette_pointerleave);
+    // resume the in-progress game saved before the page was left, if any
+    if (!load_saved_game()) {
+        new_game();
+    } else {
+        render_game();
+    }
 }

@@ -71,6 +71,9 @@ body,
         inset 0 -3px 6px rgba(0, 0, 0, 0.12),
         0 2px 5px rgba(0, 0, 0, 0.15);
     text-align: left;
+    /* the board is a game control, not readable text: never selectable */
+    -webkit-user-select: none;
+    user-select: none;
 }
 
 .board-row {
@@ -286,11 +289,30 @@ body,
     line-height: 1;
 }
 
+/* hover proximity lean (same effect as Ataxx): game.js sets --hx/--hy
+   (lean), --ha (cursor angle) and --hs (stretch) on a palette peg when the
+   cursor nears it — the peg translates toward the cursor and elongates
+   along that axis. Gated like in Ataxx; the JS checks the same queries.
+   The transition smooths the per-frame updates into a soft lean. */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .palette-peg {
+        transform: translate(var(--hx, 0px), var(--hy, 0px))
+            rotate(var(--ha, 0deg))
+            scale(var(--hs, 1), 1)
+            rotate(calc(var(--ha, 0deg) * -1));
+        transition: transform 150ms ease-out;
+    }
+}
+
 @media (hover: hover) {
     .palette-peg:not(:disabled):hover {
-        transform: translateY(-3px) scale(1.08);
-        filter: brightness(1.07);
-        box-shadow: 0 6px 12px rgba(0, 0, 0, 0.3);
+        filter: brightness(1.12);
+        /* keep the base inset shadows (the 3D look) and add the drop on
+           top — replacing the whole box-shadow would flatten the peg */
+        box-shadow:
+            inset -2px -3px 5px rgba(0, 0, 0, 0.3),
+            inset 2px 3px 4px rgba(255, 255, 255, 0.4),
+            0 6px 12px rgba(0, 0, 0, 0.3);
     }
 
     .panel-key:not(:disabled):hover {
@@ -302,7 +324,10 @@ body,
 
 @media (hover: hover) and (prefers-color-scheme: dark) {
     .palette-peg:not(:disabled):hover {
-        box-shadow: 0 6px 12px rgba(0, 0, 0, 0.45);
+        box-shadow:
+            inset -2px -3px 5px rgba(0, 0, 0, 0.3),
+            inset 2px 3px 4px rgba(255, 255, 255, 0.4),
+            0 6px 12px rgba(0, 0, 0, 0.45);
     }
 
     .panel-key:not(:disabled):hover {

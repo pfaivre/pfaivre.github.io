@@ -34,7 +34,10 @@
 
   <main id="main-content" tabindex="-1">
     <div class="section" id="game-section">
-      <h2 class="title">Solveur de Mastermind</h2>
+      <div class="section-head">
+        <button id="btn-clear" class="control-button subtle" type="button" title="Effacer tous les essais" aria-label="Effacer tous les essais">Effacer</button>
+        <h2 class="title">Solveur de Mastermind</h2>
+      </div>
       <div class="mode-switch"><a href="game.html">Jouer une partie contre l'ordinateur &#8594;</a></div>
 
       <div class="info-label">Entrez vos essais : 4 lettres (A–F), puis les pions bien placés et mal placés — l'essai suivant commence automatiquement</div>
@@ -57,6 +60,7 @@
     </div>
   </main>
 
+  <script src="../storage.js"></script>
   <script src="mastermind.js"></script>
   <script>
     if ('serviceWorker' in navigator) {

@@ -9,7 +9,7 @@
  * are dropped on activate.
  */
 
-var CACHE = 'ataxx-v17';
+var CACHE = 'ataxx-v20';
 
 var APP_SHELL = [
     './',
@@ -31,6 +31,8 @@ var APP_SHELL = [
     '../index.css',
     '../components.css',
     '../components.js',
+    '../fx.js',
+    '../storage.js',
     '../images/ataxx.svg',
     './icons/icon-180.png',
     './icons/icon-192.png',

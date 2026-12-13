@@ -104,6 +104,39 @@ function animate_turn_feedback(result) {
     }
 }
 
+// Opening deal: when a fresh game is dealt (boot without a saved game, or
+// "Commencer" in the new-game pop-up), the rack tiles fly in one by one from
+// the draw button — the same origin as a regular draw — to their slot.
+// fill:'backwards' keeps each tile invisible at the button until its turn
+// comes, so the deal reads as a real one-by-one draw. A restored game is
+// not animated: its tiles are already in play.
+function animate_initial_deal() {
+    if (!animations_enabled() || !state || state.over || state.rack.length === 0) {
+        return;
+    }
+    var origin = document.getElementById('btn-draw') || document.getElementById('pool-count');
+    var rack_el = document.getElementById('rack');
+    if (!origin || !rack_el) {
+        return;
+    }
+    var from = origin.getBoundingClientRect();
+    var from_x = from.left + from.width / 2;
+    var from_y = from.top + from.height / 2;
+    var tiles = rack_el.querySelectorAll('.tile');
+    for (var i = 0; i < tiles.length; i++) {
+        var rect = tiles[i].getBoundingClientRect();
+        var dx = from_x - (rect.left + rect.width / 2);
+        var dy = from_y - (rect.top + rect.height / 2);
+        tiles[i].animate(
+            [
+                { transform: 'translate(' + dx + 'px, ' + dy + 'px) scale(1.15)', opacity: 0 },
+                { transform: 'translate(0px, 0px) scale(1)', opacity: 1 }
+            ],
+            { duration: 300, delay: 150 + i * 80, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)', fill: 'backwards' }
+        );
+    }
+}
+
 // Win celebration: every tile on the table does a full 360° spin around the
 // vertical axis (perspective() in the transform gives the flip its depth),
 // peaking at half a turn with a golden glow and a small lift. At 90°/270°

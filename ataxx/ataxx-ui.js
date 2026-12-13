@@ -413,8 +413,12 @@ if (typeof document !== 'undefined') {
         console.log(s);
         return s;
     };
-    new_game();
+    // resume the game saved before the page was left, if any; otherwise fresh
+    if (!load_saved_game()) {
+        new_game();
+    }
     reset_ai_trace();
-    set_status('À ' + player_label(state.turn).toLowerCase() + ' de jouer.');
-    render();
+    // sets the status line, renders, and kicks maybe_ai_turn() when the
+    // restored game is waiting on the AI
+    after_move(null);
 }

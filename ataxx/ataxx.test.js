@@ -969,3 +969,116 @@ test('tracked search state: a hard search leaves ctx.st equal to a fresh scan of
         (ctx.st.hash ^ (s.turn === BLUE ? A.ZOB_TURN : 0)) >>> 0,
         'node key built from st.hash matches board_hash');
 });
+
+/* ---------- persistence (localStorage) ---------- */
+
+// The engine reads bare `localStorage`, so injecting a stub on globalThis is
+// enough to exercise save/load in the shared scope the loader built.
+function with_local_storage(fn) {
+    const store = new Map();
+    globalThis.localStorage = {
+        getItem: k => (store.has(k) ? store.get(k) : null),
+        setItem: (k, v) => { store.set(k, String(v)); },
+        removeItem: k => { store.delete(k); },
+    };
+    try {
+        fn(store);
+    } finally {
+        delete globalThis.localStorage;
+    }
+}
+
+test('persistence: moves are saved and load_saved_game restores them (undo history included)', () => {
+    with_local_storage((store) => {
+        setup();
+        assert.ok(A.apply_move(A.idx(6, 0), A.idx(5, 1)), 'a1-b2 clone applied');
+        assert.ok(store.has('ataxx-game'), 'game saved after a move');
+        const saved = JSON.parse(store.get('ataxx-game'));
+        assert.equal(saved.game.move_count, 1, 'saved move count');
+        // simulate a reload: corrupt the live state, then restore from storage
+        A.getState().move_count = 999;
+        assert.ok(A.load_saved_game(), 'saved game restored');
+        const st = A.getState();
+        assert.equal(st.move_count, 1, 'move count restored');
+        assert.equal(st.board[A.idx(5, 1)], A.RED, 'board restored');
+        assert.equal(st.moves_log.length, 1, 'move log restored');
+        assert.ok(A.undo_move(), 'undo works after a restore');
+        assert.equal(A.getState().move_count, 0);
+        assert.equal(A.getState().board[A.idx(5, 1)], A.EMPTY, 'undo restored the fresh board');
+    });
+});
+
+test('persistence: settings are saved and restored; malformed data is rejected', () => {
+    with_local_storage((store) => {
+        setup();
+        A.settings.mode = 'local';
+        A.settings.difficulty = 'hard';
+        A.settings.pattern = 'zigzag';
+        A.new_game(); // persists settings + the fresh game
+        A.settings.mode = 'ai';
+        A.settings.difficulty = 'normal';
+        A.settings.pattern = 'none';
+        assert.ok(A.load_saved_game(), 'restored');
+        assert.equal(A.settings.mode, 'local', 'mode restored');
+        assert.equal(A.settings.difficulty, 'hard', 'difficulty restored');
+        assert.equal(A.settings.pattern, 'zigzag', 'pattern restored');
+        // malformed payloads are rejected and leave the live state untouched
+        const before = A.getState().board.slice();
+        const validBoard = JSON.stringify(new Array(49).fill(0));
+        const bads = [
+            'garbage{',
+            '{"game":{"board":"nope"}}',
+            '{"game":{"board":' + validBoard + ',"turn":9,"over":false,"winner":0,"move_count":0,"history":[],"moves_log":[],"last_move":null,"last_captured_cells":[]}}',
+            '{"game":{"board":' + validBoard + ',"turn":1,"over":false,"winner":0,"move_count":0,"history":[{"board":[1]}],"moves_log":[],"last_move":null,"last_captured_cells":[]}}',
+        ];
+        for (const bad of bads) {
+            store.set('ataxx-game', bad);
+            assert.equal(A.load_saved_game(), false, 'rejected: ' + bad.slice(0, 50));
+            assert.deepEqual(A.getState().board, before, 'live state untouched');
+        }
+    });
+});
+
+test('persistence: a history entry missing a field undo_move reads is rejected', () => {
+    with_local_storage((store) => {
+        setup();
+        assert.ok(A.apply_move(A.idx(6, 0), A.idx(5, 1)), 'a move applied');
+        const good = JSON.parse(store.get('ataxx-game'));
+        assert.equal(good.game.history.length, 1, 'one snapshot saved');
+        const before = A.getState().board.slice();
+        const entry = good.game.history[0];
+
+        // each variant keeps a valid board but drops/mangles a field that
+        // undo_move() consumes — must be rejected, live state untouched
+        const variants = [];
+        for (const field of ['turn', 'move_count', 'last_captured',
+                             'last_captured_cells', 'passed_player', 'log_len', 'last_move']) {
+            const e = Object.assign({}, entry);
+            delete e[field];
+            variants.push(Object.assign({}, good, { game: Object.assign({}, good.game, { history: [e] }) }));
+        }
+        // valid board, but last_move with an out-of-range destination
+        variants.push(Object.assign({}, good, {
+            game: Object.assign({}, good.game, {
+                history: [Object.assign({}, entry, { last_move: { from: 0, to: -1, jump: true } })]
+            })
+        }));
+        // log_len beyond the saved moves_log length (would pad/truncate wrongly)
+        variants.push(Object.assign({}, good, {
+            game: Object.assign({}, good.game, { history: [Object.assign({}, entry, { log_len: 99 })] })
+        }));
+
+        for (const v of variants) {
+            store.set('ataxx-game', JSON.stringify(v));
+            assert.equal(A.load_saved_game(), false, 'rejected corrupt history entry');
+            assert.deepEqual(A.getState().board, before, 'live state untouched');
+        }
+
+        // the untouched save still loads and undo works on its history
+        store.set('ataxx-game', JSON.stringify(good));
+        assert.ok(A.load_saved_game(), 'valid history entry still loads');
+        assert.ok(A.undo_move(), 'undo works on the restored history');
+        assert.equal(A.getState().move_count, 0);
+        assert.equal(A.getState().board[A.idx(5, 1)], EMPTY, 'undo restored the fresh board');
+    });
+});

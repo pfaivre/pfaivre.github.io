@@ -17,8 +17,14 @@ if (!ok) {
     throw new Error('cannot read mastermind.js next to ' + scriptPath);
 }
 const src = byteArray.toString(bytes);
+// storage.js is loaded before mastermind.js on the page; mirror that here
+const [okFx, fxBytes] = GLib.file_get_contents(GLib.build_filenamev([dir, '..', 'storage.js']));
+if (!okFx) {
+    throw new Error('cannot read ../storage.js next to ' + scriptPath);
+}
+const storageSrc = byteArray.toString(fxBytes);
 
-const M = new Function(src + '\n;return {' +
+const M = new Function(storageSrc + '\n' + src + '\n;return {' +
     'CODE_LENGTH, LETTERS, COLOR_HEX, SHOW_SOLUTIONS,' +
     'score_fast, code_to_string, parse_input, compute_possible, build_all_codes,' +
     'minimax_worst, rank_solutions, key_text_color,' +
@@ -293,6 +299,82 @@ test('input is blocked when at most one solution remains, backspace still works'
     assertEqual(M.input_text, 'ABCD1');
     M.solutions_blocked = false;
     assertTrue(M.can_insert('2'));
+});
+
+/* ---------- persistence (localStorage) ---------- */
+
+function make_storage(initial) {
+    const data = new Map(Object.entries(initial || {}));
+    return {
+        getItem: k => (data.has(k) ? data.get(k) : null),
+        setItem: (k, v) => { data.set(k, String(v)); },
+        removeItem: k => { data.delete(k); },
+    };
+}
+
+// Load the solver in a fresh module scope with a localStorage stub, like
+// the page would after a reload.
+function load_solver_with_storage(storage) {
+    return new Function('localStorage', storageSrc + '\n' + src + '\n;return {' +
+        'CODE_LENGTH, LETTERS, SOLVER_STORAGE_KEY, can_insert, insert_text, keypad_backspace,' +
+        'clear_input, load_saved_solver, completed_tries_text,' +
+        'get input_text() { return input_text; }, set input_text(v) { input_text = v; },' +
+        'set render(fn) { render = fn; }' +
+        '};')(storage);
+}
+
+test('persistence: completed tries are saved on completion, not per keystroke, and restored on load', () => {
+    const storage = make_storage();
+    const S = load_solver_with_storage(storage);
+    S.render = function() {};
+    for (const ch of 'ABC') { S.insert_text(ch); }
+    assertEqual(storage.getItem(S.SOLVER_STORAGE_KEY), null, 'no write while a try is in progress');
+    S.insert_text('D');
+    S.insert_text('1');
+    S.insert_text('2'); // completes ABCD12 -> automatic newline
+    assertEqual(storage.getItem(S.SOLVER_STORAGE_KEY), 'ABCD12\n', 'saved when the try completes');
+    // "reload": a fresh module instance over the same storage
+    const S2 = load_solver_with_storage(storage);
+    S2.render = function() {};
+    assertTrue(S2.load_saved_solver(), 'saved tries restored');
+    assertEqual(S2.input_text, 'ABCD12\n', 'history restored');
+});
+
+test('persistence: backspace over a line boundary updates the saved tries, in-line backspace does not', () => {
+    const storage = make_storage({ 'mastermind-solver': 'ABCD12\nEEFF01\n' });
+    const S = load_solver_with_storage(storage);
+    S.render = function() {};
+    assertTrue(S.load_saved_solver());
+    assertEqual(S.input_text, 'ABCD12\nEEFF01\n');
+    S.keypad_backspace(); // removes the trailing newline
+    assertEqual(storage.getItem(S.SOLVER_STORAGE_KEY), 'ABCD12\n', 'history shrunk by the removed line');
+    S.keypad_backspace(); // removes a digit from the now-active line
+    assertEqual(storage.getItem(S.SOLVER_STORAGE_KEY), 'ABCD12\n', 'in-line backspace does not write');
+});
+
+test('persistence: malformed saved tries are rejected', () => {
+    const bads = ['ABCD12', 'ABCD12\nXX\n', 'ABCD99\n', 'ABCD12\nEEFF01', 'ABC12\n', 'ABCDE12\n'];
+    for (const bad of bads) {
+        const storage = make_storage({ 'mastermind-solver': bad });
+        const S = load_solver_with_storage(storage);
+        S.render = function() {};
+        assertTrue(!S.load_saved_solver(), 'rejected: ' + JSON.stringify(bad));
+        assertEqual(S.input_text, '', 'input stays empty');
+    }
+});
+
+test('persistence: clear_input empties the input and drops the saved tries', () => {
+    const storage = make_storage();
+    const S = load_solver_with_storage(storage);
+    S.render = function() {};
+    for (const ch of 'ABCD12') { S.insert_text(ch); }
+    assertEqual(storage.getItem(S.SOLVER_STORAGE_KEY), 'ABCD12\n', 'try saved');
+    S.clear_input();
+    assertEqual(S.input_text, '', 'input emptied');
+    assertEqual(storage.getItem(S.SOLVER_STORAGE_KEY), null, 'saved history dropped');
+    const S2 = load_solver_with_storage(storage);
+    S2.render = function() {};
+    assertTrue(!S2.load_saved_solver(), 'nothing restored after a clear');
 });
 
 /* ---------- summary ---------- */

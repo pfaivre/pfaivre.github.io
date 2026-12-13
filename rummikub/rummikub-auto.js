@@ -47,6 +47,7 @@ async function maybe_run_ai_turns() {
     }
     // fresh turn baseline for the human: the AI committed table changes
     state.turn_start = snapshot();
+    save_game(); // persist the position once the AI turns are done
     ai_view = null;
     auto_playing = false;
     set_status(state.over ? null : 'À vous de jouer.', '');

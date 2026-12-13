@@ -39,6 +39,52 @@ var input_buttons = [];
 // would look like an extra one: cancel it whenever the display re-renders.
 var active_flyer_anim = null;
 
+/* ---------- persistence ----------
+
+   The solver's whole state is input_text; everything else is re-derived by
+   render(). Only the completed try lines (up to the last newline) are
+   saved — when a try completes and when backspace removes a line boundary,
+   not on every keystroke — and restored on load, so leaving the page
+   mid-analysis keeps the entered history. Storage is optional: headless
+   tests and browsers with storage blocked simply start empty. */
+
+var SOLVER_STORAGE_KEY = 'mastermind-solver';
+
+// A saved line must be a complete, reachable try: CODE_LENGTH letters then
+// two digits, each at most CODE_LENGTH.
+var SAVED_LINE_REGEX = new RegExp('^([' + LETTERS + ']{' + CODE_LENGTH + '})([0-' + CODE_LENGTH + '])([0-' + CODE_LENGTH + '])$');
+
+// The completed tries: input_text up to and including the last newline
+function completed_tries_text() {
+    var i = input_text.lastIndexOf('\n');
+    return i === -1 ? '' : input_text.slice(0, i + 1);
+}
+
+function save_solver() {
+    save_raw(SOLVER_STORAGE_KEY, completed_tries_text());
+}
+
+// Restore the saved tries into input_text; returns true when valid saved
+// data was found, false otherwise (the caller keeps the empty input).
+// The raw read lives in ../storage.js.
+function load_saved_solver() {
+    var raw = load_raw(SOLVER_STORAGE_KEY);
+    if (!raw) {
+        return false;
+    }
+    var lines = raw.split('\n');
+    if (lines[lines.length - 1] !== '') {
+        return false; // saved text must end at a line boundary
+    }
+    for (var i = 0; i < lines.length - 1; i++) {
+        if (!SAVED_LINE_REGEX.test(lines[i].trim().toUpperCase())) {
+            return false;
+        }
+    }
+    input_text = raw;
+    return true;
+}
+
 // Returns black * 10 + white (white is always < 10)
 function score_fast(a, b) {
     var black = 0;
@@ -215,11 +261,21 @@ function insert_text(text) {
     var active = active_line();
     if (active.fresh) {
         input_text += '\n';
+        save_solver(); // the completed line above becomes part of the history
     }
     input_text += text;
     if (active.line.length + 1 === CODE_LENGTH + 2) {
         input_text += '\n';
+        save_solver(); // the try just completed: persist the history
     }
+    render();
+}
+
+// Clear all entered tries (the "Effacer" button): also drops the saved
+// history so a reload does not bring the tries back.
+function clear_input() {
+    input_text = '';
+    remove_raw(SOLVER_STORAGE_KEY);
     render();
 }
 
@@ -227,7 +283,11 @@ function keypad_backspace() {
     // Remove exactly one character per press. A trailing newline only marks
     // "the next guess starts here": it gets its own press, and the complete
     // line left without it is handled as fresh by active_line().
+    var removed_newline = input_text.charAt(input_text.length - 1) === '\n';
     input_text = input_text.slice(0, -1);
+    if (removed_newline) {
+        save_solver(); // a line boundary was removed: persist the shrunken history
+    }
     render();
 }
 
@@ -675,5 +735,8 @@ if (typeof document !== 'undefined' && document.getElementById('guesses')) {
         }
     });
     build_keypad();
+    document.getElementById('btn-clear').onclick = function() { tap_feedback(); clear_input(); };
+    // resume the tries saved before the page was left, if any
+    load_saved_solver();
     render();
 }

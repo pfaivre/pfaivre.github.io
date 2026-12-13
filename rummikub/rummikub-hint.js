@@ -484,7 +484,15 @@ function run_as(opp, fn) {
         table: state.table.map(function(m) { return m.slice(); })
     };
     selected = [];
-    var result = fn();
+    // while the opponent's rack is swapped in, the state is not a valid
+    // human game: never serialize it (see save_game)
+    save_suspended = true;
+    var result;
+    try {
+        result = fn();
+    } finally {
+        save_suspended = false;
+    }
     opp.rack = state.rack;
     opp.initial_done = state.initial_done;
     state.rack = saved_rack;

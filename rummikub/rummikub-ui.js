@@ -513,6 +513,13 @@ if (typeof document !== 'undefined') {
     document.addEventListener('pointermove', on_pointer_move);
     document.addEventListener('pointerup', on_pointer_up);
     document.addEventListener('pointercancel', on_pointer_cancel);
-    new_game();
-    render();
+    // resume the saved game when there is one, else deal a fresh one
+    // (animated tile by tile)
+    if (load_saved_game()) {
+        render();
+    } else {
+        new_game();
+        render();
+        animate_initial_deal();
+    }
 }

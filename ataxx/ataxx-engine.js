@@ -419,6 +419,115 @@ function over_on(board) {
         move_count_on(board, BLUE) === 0;
 }
 
+/* ---------- persistence ----------
+
+   The current game (board, turn, undo history, move log) and the settings
+   (mode, difficulty, pattern) are saved to localStorage on every move, so
+   leaving the page mid-game (reload, tab close, navigation) does not lose
+   it: the UI boot restores the saved game instead of dealing a fresh one.
+   Storage is optional: headless tests and browsers with storage blocked
+   simply play without persistence. */
+
+var ATAXX_STORAGE_KEY = 'ataxx-game';
+
+function valid_cell(i) {
+    return Number.isInteger(i) && i >= 0 && i < CELL_COUNT;
+}
+
+function valid_board(b) {
+    if (!Array.isArray(b) || b.length !== CELL_COUNT) {
+        return false;
+    }
+    for (var i = 0; i < CELL_COUNT; i++) {
+        var v = b[i];
+        if (v !== EMPTY && v !== RED && v !== BLUE && v !== BLOCKED) {
+            return false;
+        }
+    }
+    return true;
+}
+
+function valid_move(m) {
+    return !!m && valid_cell(m.from) && valid_cell(m.to) && typeof m.jump === 'boolean';
+}
+
+// A history snapshot must carry every field undo_move() reads back, so a
+// corrupt save is rejected here instead of crashing the UI on Undo.
+function valid_history_entry(e, log_len_max) {
+    return !!e && valid_board(e.board) &&
+        (e.turn === RED || e.turn === BLUE) &&
+        Number.isInteger(e.move_count) && e.move_count >= 0 &&
+        (e.last_move === null || valid_move(e.last_move)) &&
+        Number.isInteger(e.last_captured) && e.last_captured >= 0 &&
+        Array.isArray(e.last_captured_cells) && e.last_captured_cells.every(valid_cell) &&
+        (e.passed_player === 0 || e.passed_player === RED || e.passed_player === BLUE) &&
+        Number.isInteger(e.log_len) && e.log_len >= 0 && e.log_len <= log_len_max;
+}
+
+function save_game() {
+    if (!state) {
+        return;
+    }
+    save_json(ATAXX_STORAGE_KEY, {
+        counter: game_counter,
+        settings: {
+            mode: settings.mode,
+            difficulty: settings.difficulty,
+            pattern: settings.pattern
+        },
+        game: state
+    });
+}
+
+// Load and strictly validate a saved game; returns true when a valid game
+// was restored (settings included), false otherwise — the caller then
+// starts a fresh game. The raw read + JSON.parse live in ../storage.js.
+function load_saved_game() {
+    var data = load_json(ATAXX_STORAGE_KEY);
+    if (!data || !data.game || !valid_board(data.game.board)) {
+        return false;
+    }
+    var g = data.game;
+    if ((g.turn !== RED && g.turn !== BLUE) || typeof g.over !== 'boolean' ||
+        (g.winner !== 0 && g.winner !== RED && g.winner !== BLUE) ||
+        !Number.isInteger(g.move_count) || g.move_count < 0 ||
+        !Array.isArray(g.history) || !Array.isArray(g.moves_log) ||
+        !Array.isArray(g.last_captured_cells) || !g.last_captured_cells.every(valid_cell)) {
+        return false;
+    }
+    for (var h = 0; h < g.history.length; h++) {
+        if (!valid_history_entry(g.history[h], g.moves_log.length)) {
+            return false;
+        }
+    }
+    if (g.last_move !== null && !valid_move(g.last_move)) {
+        return false;
+    }
+    // settings: fall back to the defaults for anything unknown
+    var s = data.settings || {};
+    settings.mode = (s.mode === 'ai' || s.mode === 'local') ? s.mode : 'ai';
+    settings.difficulty = ['easy', 'normal', 'hard'].indexOf(s.difficulty) !== -1 ? s.difficulty : 'normal';
+    settings.pattern = BOARD_PATTERNS[s.pattern] ? s.pattern : 'none';
+    if (Number.isInteger(data.counter) && data.counter >= 0) {
+        game_counter = data.counter;
+    }
+    state = {
+        board: g.board,
+        turn: g.turn,
+        over: g.over,
+        winner: g.winner,
+        passed_player: (g.passed_player === RED || g.passed_player === BLUE) ? g.passed_player : 0,
+        last_move: g.last_move || null,
+        last_captured: Number.isInteger(g.last_captured) ? g.last_captured : 0,
+        last_captured_cells: g.last_captured_cells,
+        move_count: g.move_count,
+        history: g.history,
+        moves_log: g.moves_log.filter(function(l) { return typeof l === 'string'; }),
+        game_id: Number.isInteger(g.game_id) ? g.game_id : game_counter
+    };
+    return true;
+}
+
 /* ---------- game state ---------- */
 
 function getState() {
@@ -459,6 +568,7 @@ function new_game() {
             ', motif ' + settings.pattern + '). Chaque coup est journalisé ici ; ' +
             'ataxx_log() dans la console réaffiche la partie.');
     }
+    save_game();
     return state;
 }
 
@@ -543,6 +653,7 @@ function apply_move(from, to) {
         state.final_counts = c;
     }
     log_move(mover, move);
+    save_game();
     return true;
 }
 
@@ -567,6 +678,7 @@ function undo_move() {
     if (typeof h.log_len === 'number') {
         state.moves_log.length = h.log_len;
     }
+    save_game();
     return true;
 }
 

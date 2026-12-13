@@ -125,7 +125,7 @@ You can use gjs and chromium for local testing.</code></pre>
           <li>L'ancien code était un empilement d'algorithmes vibe codés sans direction claire. Il était devenu ingérable.
             Je l'ai remplacé par une IA aléatoire pour avoir une base la plus simple possible, mais toujours fonctionnelle.
           </li>
-          <li>Avant de coder quoi que ce soit, j'ai voulut faire un état de l'art. De nombreuses personnes se sont
+          <li>Avant de coder quoi que ce soit, j'ai voulu faire un état de l'art. De nombreuses personnes se sont
             penchées sur le sujet par le passé. J'ai donc fait rédiger par l'agent une brève étude sourcée de l'état de
             la connaissance sur ce jeu&nbsp;: <a href="./AI-NOTES.md">AI-NOTES.md</a></li>
           <li>Une fois la connaissance rassemblée, on peut faire coder l'agent sur une base saine.</li>
@@ -518,9 +518,340 @@ Fin de partie : Rouge gagne 7 à 0 en 9 coups.</code></pre>
           choisit g1-f2, comme le worker. La suite de tests reste à 40/40.</p>
       </div>
       <!-- ============================================================
+           Performance : mesurer d'abord, optimiser ensuite
+           ============================================================ -->
+      <h2>8. Performance&nbsp;: mesurer d'abord, optimiser ensuite</h2>
+      <div class="ai-generated">
+      <p>
+        Une fois l'IA fonctionnelle, le niveau « difficile » cherchait dans un budget de 5&nbsp;s mais
+        atteignait rarement la profondeur visée. Plutôt que d'ajouter du code au hasard, j'ai commencé
+        par mesurer — avec deux outils complémentaires.
+      </p>
+
+      <h3>Un banc de mesure headless (gjs)</h3>
+      <p>
+        Pas de Node dans cet environnement, mais <code>gjs</code> fait tourner le moteur et l'IA hors
+        navigateur. Le banc&nbsp;: une position de milieu de partie déterministe (20 coups aléatoires
+        tirés d'un générateur à graine fixe), une recherche « difficile » de 3&nbsp;s, et le nombre de
+        nœuds parcourus, lu sur l'événement <code>done</code> de la recherche. À chaque manche, le même
+        coup et le même score devaient ressortir — sinon l'optimisation changeait la recherche, pas
+        seulement sa vitesse. Point de départ&nbsp;: environ 150&nbsp;000 nœuds en 3&nbsp;s. La suite de
+        tests (58 tests, dont ceux qui épinglent l'évaluation terme à terme) tourne aussi sous gjs,
+        via un shim de <code>node:test</code>.
+      </p>
+
+      <h3>Le profiler de Firefox</h3>
+      <p>
+        Pour savoir où passait le temps, j'ai profilé la vraie page dans Firefox headless piloté par
+        Marionette&nbsp;: <code>Services.profiler</code> (<code>StartProfiler</code> /
+        <code>GetProfile</code>) appelé depuis un sandbox <code>system</code>, la recherche « difficile »
+        lancée sur la position gerée. En <code>file://</code> le worker est bloqué, donc la recherche
+        tourne sur le thread principal — idéal pour le profiler. Résultat&nbsp;: <code>ai_moves_on</code>
+        environ 29&nbsp;% et <code>scan_board</code> environ 27&nbsp;% du temps Ataxx — la génération de
+        coups et le scan d'évaluation, tous deux appelés à chaque nœud de la recherche.
+      </p>
+
+      <h3>Les manches d'optimisation</h3>
+      <ul>
+        <li><b>Tables précalculées et comptage sans objets</b>&nbsp;: table <code>NEIGHBOR_JUMP</code>
+          (plus de <code>chebyshev</code> dans la boucle chaude) et <code>move_count_on</code>, qui compte
+          les coups légaux sans construire les objets, pour l'évaluation et les tests de fin de partie.        <figure>
+          <svg class="diagram" viewBox="0 0 920 350" role="img" aria-label="Schéma de la première optimisation : table de voisinage précalculée (NEIGHBOR_JUMP) et comptage des coups sans allocation d'objets (move_count_on), à la place du calcul de chebyshev par case.">
+          <title>Tables précalculées et move_count_on</title>
+          <!-- the arrowhead marker (#arr) is defined once, in an earlier diagram -->
+<rect class="cell hl" x="40" y="80" width="44" height="44" rx="7"/>
+          <rect class="cell hl" x="84" y="80" width="44" height="44" rx="7"/>
+          <rect class="cell hl" x="128" y="80" width="44" height="44" rx="7"/>
+          <rect class="cell hl" x="172" y="80" width="44" height="44" rx="7"/>
+          <rect class="cell hl" x="216" y="80" width="44" height="44" rx="7"/>
+          <rect class="cell hl" x="40" y="124" width="44" height="44" rx="7"/>
+          <rect class="cell" x="84" y="124" width="44" height="44" rx="7"/>
+          <rect class="cell" x="128" y="124" width="44" height="44" rx="7"/>
+          <rect class="cell" x="172" y="124" width="44" height="44" rx="7"/>
+          <rect class="cell hl" x="216" y="124" width="44" height="44" rx="7"/>
+          <rect class="cell hl" x="40" y="168" width="44" height="44" rx="7"/>
+          <rect class="cell" x="84" y="168" width="44" height="44" rx="7"/>
+          <rect class="cell" x="128" y="168" width="44" height="44" rx="7"/>
+          <rect class="cell" x="172" y="168" width="44" height="44" rx="7"/>
+          <rect class="cell hl" x="216" y="168" width="44" height="44" rx="7"/>
+          <rect class="cell hl" x="40" y="212" width="44" height="44" rx="7"/>
+          <rect class="cell" x="84" y="212" width="44" height="44" rx="7"/>
+          <rect class="cell" x="128" y="212" width="44" height="44" rx="7"/>
+          <rect class="cell" x="172" y="212" width="44" height="44" rx="7"/>
+          <rect class="cell hl" x="216" y="212" width="44" height="44" rx="7"/>
+          <rect class="cell hl" x="40" y="256" width="44" height="44" rx="7"/>
+          <rect class="cell hl" x="84" y="256" width="44" height="44" rx="7"/>
+          <rect class="cell hl" x="128" y="256" width="44" height="44" rx="7"/>
+          <rect class="cell hl" x="172" y="256" width="44" height="44" rx="7"/>
+          <rect class="cell hl" x="216" y="256" width="44" height="44" rx="7"/>
+          <circle class="peg-r" cx="150" cy="190" r="15"/>
+          <text class="l" x="150" y="322" text-anchor="middle">les 16 cases surlignées : destinations</text>
+          <text class="l" x="150" y="338" text-anchor="middle">de saut — lues dans la table, pas calculées</text>
+          <rect class="box" x="330" y="60" width="290" height="72" rx="10"/>
+          <text class="t" x="475" y="82" text-anchor="middle">Avant</text>
+          <text class="b" x="475" y="102" text-anchor="middle">chebyshev(i, j) = max(|dr|, |dc|)</text>
+          <text class="b" x="475" y="118" text-anchor="middle">calculé pour chaque case, à chaque appel</text>
+          <line class="arr" x1="475" y1="132" x2="475" y2="150"/>
+          <rect class="box" x="330" y="150" width="290" height="72" rx="10"/>
+          <text class="t" x="475" y="172" text-anchor="middle">Après : table précalculée</text>
+          <text class="b" x="475" y="192" text-anchor="middle">NEIGHBORS[2][i] + NEIGHBOR_JUMP[i]</text>
+          <text class="b" x="475" y="208" text-anchor="middle">remplis au chargement, lus tels quels</text>
+          <line class="arr" x1="475" y1="222" x2="475" y2="240"/>
+          <rect class="box" x="330" y="240" width="290" height="72" rx="10"/>
+          <text class="t" x="475" y="262" text-anchor="middle">move_count_on</text>
+          <text class="b" x="475" y="282" text-anchor="middle">compte les coups légaux sans allouer</text>
+          <text class="b" x="475" y="298" text-anchor="middle">d'objets &#123;from, to, jump&#125; à chaque nœud</text>
+        </svg>
+        <figcaption>À gauche, les 16 cases à distance 2 d'une pièce (sauts) : au lieu de recalculer chebyshev(i, j) pour chaque case à chaque nœud, NEIGHBOR_JUMP[i][k] est précalculé au chargement. À droite, move_count_on compte les coups légaux sans construire les objets {from, to, jump} — utilisé par l'évaluation (mobilité) et les tests de fin de partie.</figcaption>
+      </figure>
+        </li>
+        <li><b>Un seul scan d'évaluation</b>&nbsp;: <code>scan_board</code> en une passe (potentiel,
+          pièces pendues, coins/bords, mobilité, comptes) avec tampons réutilisés&nbsp;; drapeaux
+          <code>IS_EDGE</code>/<code>IS_CORNER</code>&nbsp;; sortie anticipée dans
+          <code>ai_moves_on</code>.        <figure>
+          <svg class="diagram" viewBox="0 0 920 350" role="img" aria-label="Schéma de scan_board en une seule passe : un parcours des 49 cases alimente six résultats (potentiel, pièces pendues, coins/bords, mobilité, comptes, tables d'adjacence et de portée).">
+          <title>Un seul scan d'évaluation</title>
+          <!-- the arrowhead marker (#arr) is defined once, in an earlier diagram -->
+<rect class="cell" x="40" y="80" width="44" height="44" rx="7"/>
+          <rect class="cell" x="84" y="80" width="44" height="44" rx="7"/>
+          <rect class="cell" x="128" y="80" width="44" height="44" rx="7"/>
+          <rect class="cell" x="172" y="80" width="44" height="44" rx="7"/>
+          <rect class="cell" x="216" y="80" width="44" height="44" rx="7"/>
+          <rect class="cell" x="40" y="124" width="44" height="44" rx="7"/>
+          <rect class="cell" x="84" y="124" width="44" height="44" rx="7"/>
+          <rect class="cell" x="128" y="124" width="44" height="44" rx="7"/>
+          <rect class="cell" x="172" y="124" width="44" height="44" rx="7"/>
+          <rect class="cell" x="216" y="124" width="44" height="44" rx="7"/>
+          <rect class="cell" x="40" y="168" width="44" height="44" rx="7"/>
+          <rect class="cell" x="84" y="168" width="44" height="44" rx="7"/>
+          <rect class="cell" x="128" y="168" width="44" height="44" rx="7"/>
+          <rect class="cell hl" x="172" y="168" width="44" height="44" rx="7"/>
+          <rect class="cell" x="216" y="168" width="44" height="44" rx="7"/>
+          <rect class="cell" x="40" y="212" width="44" height="44" rx="7"/>
+          <rect class="cell" x="84" y="212" width="44" height="44" rx="7"/>
+          <rect class="cell" x="128" y="212" width="44" height="44" rx="7"/>
+          <rect class="cell" x="172" y="212" width="44" height="44" rx="7"/>
+          <rect class="cell" x="216" y="212" width="44" height="44" rx="7"/>
+          <rect class="cell" x="40" y="256" width="44" height="44" rx="7"/>
+          <rect class="cell" x="84" y="256" width="44" height="44" rx="7"/>
+          <rect class="cell" x="128" y="256" width="44" height="44" rx="7"/>
+          <rect class="cell" x="172" y="256" width="44" height="44" rx="7"/>
+          <rect class="cell" x="216" y="256" width="44" height="44" rx="7"/>
+          <circle class="peg-r" cx="106" cy="146" r="15"/>
+          <circle class="peg-b" cx="194" cy="234" r="15"/>
+          <circle class="peg-r" cx="150" cy="234" r="15"/>
+          <circle class="peg-b" cx="194" cy="146" r="15"/>
+          <text class="l" x="150" y="322" text-anchor="middle">case d'atterrissage surlignée : comptée</text>
+          <text class="l" x="150" y="338" text-anchor="middle">dans pot, hang, mob… en un seul passage</text>
+          <rect class="box" x="330" y="150" width="270" height="86" rx="10"/>
+          <text class="t" x="465" y="176" text-anchor="middle">scan_board</text>
+          <text class="b" x="465" y="196" text-anchor="middle">1 passage sur les 49 cases,</text>
+          <text class="b" x="465" y="210" text-anchor="middle">tampons SCAN_REACH / SCAN_ADJ</text>
+          <text class="b" x="465" y="226" text-anchor="middle">réutilisés, zéro allocation</text>
+          
+<line class="arr" x1="600" y1="185" x2="656" y2="70"/>          <line class="arr" x1="600" y1="185" x2="656" y2="120"/>          <line class="arr" x1="600" y1="185" x2="656" y2="170"/>          <line class="arr" x1="600" y1="185" x2="656" y2="220"/>          <line class="arr" x1="600" y1="185" x2="656" y2="270"/>          <line class="arr" x1="600" y1="185" x2="656" y2="320"/>
+          
+<rect class="box" x="660" y="50" width="230" height="40" rx="8"/>
+          <text class="b" x="672" y="75">pot — potentiel de croissance</text>          <rect class="box" x="660" y="100" width="230" height="40" rx="8"/>
+          <text class="b" x="672" y="125">hang — pièces pendues</text>          <rect class="box" x="660" y="150" width="230" height="40" rx="8"/>
+          <text class="b" x="672" y="175">cor / edge — coins et bords</text>          <rect class="box" x="660" y="200" width="230" height="40" rx="8"/>
+          <text class="b" x="672" y="225">mob — mobilité des 2 côtés</text>          <rect class="box" x="660" y="250" width="230" height="40" rx="8"/>
+          <text class="b" x="672" y="275">counts — comptes (fin de partie)</text>          <rect class="box" x="660" y="300" width="230" height="40" rx="8"/>
+          <text class="b" x="672" y="325">adj / reach — tables brutes</text>
+        </svg>
+        <figcaption>Avant : counts_on + 2× move_count_on + un scan séparé par évaluation. Après : un seul parcours du plateau produit tous les termes (et les tables brutes adj/reach réutilisées ensuite par la quiescence).</figcaption>
+      </figure>
+        </li>
+        <li><b>Make/unmake</b>&nbsp;: <code>unapply_on</code> plus une liste de captures réutilisée par
+          ply — plus de copie du plateau par nœud. Bilan de ces trois manches&nbsp;: 150k → 331k nœuds
+          (+120&nbsp;%), même coup, même score.        <figure>
+          <svg class="diagram" viewBox="0 0 920 340" role="img" aria-label="Schéma du make/unmake : au lieu de copier le plateau (49 cases) à chaque nœud de l'arbre de recherche, un seul plateau est modifié en place puis restauré exactement par unapply_on, avec une liste de captures réutilisée par ply.">
+          <title>Make/unmake</title>
+          <!-- the arrowhead marker (#arr) is defined once, in an earlier diagram -->
+<rect class="box" x="40" y="60" width="200" height="56" rx="10"/>
+          <text class="b" x="140" y="84" text-anchor="middle">nœud 1 : copie du plateau</text>
+          <text class="b" x="140" y="102" text-anchor="middle">49 cases copiées</text>
+          <rect class="box" x="40" y="140" width="200" height="56" rx="10"/>
+          <text class="b" x="140" y="164" text-anchor="middle">nœud 2 : copie du plateau</text>
+          <text class="b" x="140" y="182" text-anchor="middle">49 cases copiées</text>
+          <rect class="box" x="40" y="220" width="200" height="56" rx="10"/>
+          <text class="b" x="140" y="244" text-anchor="middle">nœud 3 : copie du plateau</text>
+          <text class="b" x="140" y="262" text-anchor="middle">49 cases copiées</text>
+          <line class="arr red cut" x1="140" y1="116" x2="140" y2="140"/>
+          <line class="arr red cut" x1="140" y1="196" x2="140" y2="220"/>
+          <text class="l" x="140" y="316" text-anchor="middle">avant : 1 copie du plateau par nœud visité</text>
+          <line class="arr green" x1="250" y1="168" x2="400" y2="168"/>
+          <rect class="box" x="400" y="118" width="200" height="100" rx="10"/>
+          <text class="t" x="500" y="146" text-anchor="middle">un seul plateau partagé</text>
+          <text class="b" x="500" y="168" text-anchor="middle">apply_on / unapply_on</text>
+          <text class="b" x="500" y="186" text-anchor="middle">joué / annulé en place</text>
+          <line class="arr" x1="420" y1="218" x2="300" y2="250"/>
+          <text class="l" x="352" y="244">unapply_on restaure exactement</text>
+          <rect class="box" x="660" y="118" width="230" height="100" rx="10"/>
+          <text class="t" x="775" y="146" text-anchor="middle">cap_pool[ply]</text>
+          <text class="b" x="775" y="168" text-anchor="middle">liste des cases capturées,</text>
+          <text class="b" x="775" y="186" text-anchor="middle">réutilisée à chaque profondeur</text>
+        </svg>
+        <figcaption>Avant (gauche) : une copie du plateau par nœud. Après (droite) : un seul plateau partagé ; apply_on joue le coup en place, unapply_on l'annule exactement (origine du saut, cases capturées) grâce à la liste remplie pendant le apply.</figcaption>
+      </figure>
+        </li>
+        <li><b>État incrémental</b>&nbsp;: hash de Zobrist et comptes tenus à jour dans
+          <code>apply_track</code>/<code>unapply_track</code> pendant le make/unmake — plus de
+          <code>counts_on</code>/<code>board_hash</code> par nœud (les tests différentiels les vérifient
+          à chaque coup contre un recalcul complet).        <figure>
+          <svg class="diagram" viewBox="0 0 920 350" role="img" aria-label="Schéma de l'état incrémental : un clone ne modifie qu'une case ; apply_track met à jour le hash de Zobrist et les comptes par simples XOR et deltas, au lieu de reparcourir les 49 cases à chaque nœud.">
+          <title>Hash et comptes incrémentaux</title>
+          <!-- the arrowhead marker (#arr) is defined once, in an earlier diagram -->
+<rect class="cell" x="30" y="90" width="44" height="44" rx="7"/>
+          <rect class="cell" x="74" y="90" width="44" height="44" rx="7"/>
+          <rect class="cell" x="118" y="90" width="44" height="44" rx="7"/>
+          <rect class="cell" x="162" y="90" width="44" height="44" rx="7"/>
+          <rect class="cell" x="206" y="90" width="44" height="44" rx="7"/>
+          <rect class="cell" x="30" y="134" width="44" height="44" rx="7"/>
+          <rect class="cell" x="74" y="134" width="44" height="44" rx="7"/>
+          <rect class="cell" x="118" y="134" width="44" height="44" rx="7"/>
+          <rect class="cell" x="162" y="134" width="44" height="44" rx="7"/>
+          <rect class="cell" x="206" y="134" width="44" height="44" rx="7"/>
+          <rect class="cell" x="30" y="178" width="44" height="44" rx="7"/>
+          <rect class="cell" x="74" y="178" width="44" height="44" rx="7"/>
+          <rect class="cell" x="118" y="178" width="44" height="44" rx="7"/>
+          <rect class="cell" x="162" y="178" width="44" height="44" rx="7"/>
+          <rect class="cell" x="206" y="178" width="44" height="44" rx="7"/>
+          <rect class="cell" x="30" y="222" width="44" height="44" rx="7"/>
+          <rect class="cell" x="74" y="222" width="44" height="44" rx="7"/>
+          <rect class="cell" x="118" y="222" width="44" height="44" rx="7"/>
+          <rect class="cell" x="162" y="222" width="44" height="44" rx="7"/>
+          <rect class="cell" x="206" y="222" width="44" height="44" rx="7"/>
+          <rect class="cell" x="30" y="266" width="44" height="44" rx="7"/>
+          <rect class="cell" x="74" y="266" width="44" height="44" rx="7"/>
+          <rect class="cell" x="118" y="266" width="44" height="44" rx="7"/>
+          <rect class="cell" x="162" y="266" width="44" height="44" rx="7"/>
+          <rect class="cell" x="206" y="266" width="44" height="44" rx="7"/>
+          <circle class="peg-r" cx="140" cy="200" r="15"/>
+          <text class="l" x="140" y="322" text-anchor="middle">avant le coup</text>
+          <line class="arr green" x1="258" y1="160" x2="298" y2="160"/>
+          <rect class="cell" x="310" y="90" width="44" height="44" rx="7"/>
+          <rect class="cell" x="354" y="90" width="44" height="44" rx="7"/>
+          <rect class="cell" x="398" y="90" width="44" height="44" rx="7"/>
+          <rect class="cell" x="442" y="90" width="44" height="44" rx="7"/>
+          <rect class="cell" x="486" y="90" width="44" height="44" rx="7"/>
+          <rect class="cell" x="310" y="134" width="44" height="44" rx="7"/>
+          <rect class="cell" x="354" y="134" width="44" height="44" rx="7"/>
+          <rect class="cell" x="398" y="134" width="44" height="44" rx="7"/>
+          <rect class="cell" x="442" y="134" width="44" height="44" rx="7"/>
+          <rect class="cell" x="486" y="134" width="44" height="44" rx="7"/>
+          <rect class="cell" x="310" y="178" width="44" height="44" rx="7"/>
+          <rect class="cell" x="354" y="178" width="44" height="44" rx="7"/>
+          <rect class="cell" x="398" y="178" width="44" height="44" rx="7"/>
+          <rect class="cell hl" x="442" y="178" width="44" height="44" rx="7"/>
+          <rect class="cell" x="486" y="178" width="44" height="44" rx="7"/>
+          <rect class="cell" x="310" y="222" width="44" height="44" rx="7"/>
+          <rect class="cell" x="354" y="222" width="44" height="44" rx="7"/>
+          <rect class="cell" x="398" y="222" width="44" height="44" rx="7"/>
+          <rect class="cell" x="442" y="222" width="44" height="44" rx="7"/>
+          <rect class="cell" x="486" y="222" width="44" height="44" rx="7"/>
+          <rect class="cell" x="310" y="266" width="44" height="44" rx="7"/>
+          <rect class="cell" x="354" y="266" width="44" height="44" rx="7"/>
+          <rect class="cell" x="398" y="266" width="44" height="44" rx="7"/>
+          <rect class="cell" x="442" y="266" width="44" height="44" rx="7"/>
+          <rect class="cell" x="486" y="266" width="44" height="44" rx="7"/>
+          <circle class="peg-r" cx="420" cy="200" r="15"/>
+          <circle class="peg-r" cx="464" cy="200" r="15"/>
+          <text class="l" x="420" y="322" text-anchor="middle">après le clone : 1 case a changé</text>
+          <rect class="box" x="560" y="60" width="330" height="72" rx="10"/>
+          <text class="t" x="725" y="82" text-anchor="middle">Avant : à chaque nœud</text>
+          <text class="b" x="725" y="102" text-anchor="middle">board_hash = 49 XOR · counts_on = 49 cases</text>
+          <line class="arr" x1="725" y1="132" x2="725" y2="152"/>
+          <rect class="box" x="560" y="152" width="330" height="104" rx="10"/>
+          <text class="t" x="725" y="176" text-anchor="middle">Après : apply_track / unapply_track</text>
+          <text class="b" x="725" y="198" text-anchor="middle">h ^= ZOBRIST[to*4+p] (+ from si saut, + captures)</text>
+          <text class="b" x="725" y="216" text-anchor="middle">comptes += delta — O(1) au lieu de 49</text>
+          <text class="b" x="725" y="236" text-anchor="middle">vérifié à chaque coup par les tests différentiels</text>
+        </svg>
+        <figcaption>Un coup ne change que quelques cases (destination, origine si saut, captures) : apply_track/unapply_track tiennent le hash de Zobrist (h ^= ZOBRIST[case*4+pièce]) et les comptes à jour en O(1), au lieu d'un parcours complet du plateau par nœud. Les tests vérifient l'égalité exacte avec un recalcul complet après chaque coup.</figcaption>
+      </figure>
+        </li>
+        <li><b>Quiescence qui réutilise son scan</b>&nbsp;: une instrumentation a montré que 99,9&nbsp;%
+          des nœuds sont des nœuds de quiescence. Désormais un seul <code>scan_board</code> par nœud
+          sert au stand-pat, au test de fin de partie (mobilité), au filtre des captures (table
+          d'adjacence) et au JumpCut (table de portée)&nbsp;; les coups capturants sont générés
+          directement, et la portée adverse n'est calculée que si un saut dominé est trouvé.
+          292k → 587k nœuds.        <figure>
+          <svg class="diagram" viewBox="0 0 920 360" role="img" aria-label="Schéma de la quiescence optimisée : un seul scan_board par nœud alimente l'évaluation (stand-pat), le test de fin de partie (mobilité), le filtre des captures (table d'adjacence) et le JumpCut (table de portée) ; les coups capturants sont générés directement.">
+          <title>Quiescence : un scan réutilisé</title>
+          <!-- the arrowhead marker (#arr) is defined once, in an earlier diagram -->
+<rect class="cell" x="40" y="80" width="44" height="44" rx="7"/>
+          <rect class="cell" x="84" y="80" width="44" height="44" rx="7"/>
+          <rect class="cell" x="128" y="80" width="44" height="44" rx="7"/>
+          <rect class="cell" x="172" y="80" width="44" height="44" rx="7"/>
+          <rect class="cell" x="216" y="80" width="44" height="44" rx="7"/>
+          <rect class="cell" x="40" y="124" width="44" height="44" rx="7"/>
+          <rect class="cell" x="84" y="124" width="44" height="44" rx="7"/>
+          <rect class="cell" x="128" y="124" width="44" height="44" rx="7"/>
+          <rect class="cell" x="172" y="124" width="44" height="44" rx="7"/>
+          <rect class="cell" x="216" y="124" width="44" height="44" rx="7"/>
+          <rect class="cell" x="40" y="168" width="44" height="44" rx="7"/>
+          <rect class="cell" x="84" y="168" width="44" height="44" rx="7"/>
+          <rect class="cell hl" x="128" y="168" width="44" height="44" rx="7"/>
+          <rect class="cell" x="172" y="168" width="44" height="44" rx="7"/>
+          <rect class="cell" x="216" y="168" width="44" height="44" rx="7"/>
+          <rect class="cell" x="40" y="212" width="44" height="44" rx="7"/>
+          <rect class="cell" x="84" y="212" width="44" height="44" rx="7"/>
+          <rect class="cell" x="128" y="212" width="44" height="44" rx="7"/>
+          <rect class="cell" x="172" y="212" width="44" height="44" rx="7"/>
+          <rect class="cell" x="216" y="212" width="44" height="44" rx="7"/>
+          <rect class="cell" x="40" y="256" width="44" height="44" rx="7"/>
+          <rect class="cell" x="84" y="256" width="44" height="44" rx="7"/>
+          <rect class="cell" x="128" y="256" width="44" height="44" rx="7"/>
+          <rect class="cell" x="172" y="256" width="44" height="44" rx="7"/>
+          <rect class="cell" x="216" y="256" width="44" height="44" rx="7"/>
+          <circle class="peg-r" cx="106" cy="190" r="15"/>
+          <circle class="peg-b" cx="194" cy="190" r="15"/>
+          <line class="arr blue" x1="194" y1="190" x2="150" y2="190"/>
+          <text class="l" x="150" y="322" text-anchor="middle">case vide adjacente à un pion bleu :</text>
+          <text class="l" x="150" y="338" text-anchor="middle">capture possible — suivie en quiescence</text>
+          <rect class="box" x="330" y="150" width="270" height="80" rx="10"/>
+          <text class="t" x="465" y="178" text-anchor="middle">1 scan_board par nœud</text>
+          <text class="b" x="465" y="200" text-anchor="middle">de quiescence (99,9 % des nœuds),</text>
+          <text class="b" x="465" y="218" text-anchor="middle">résultat partagé par tous</text>
+          <line class="arr" x1="465" y1="230" x2="465" y2="262"/>
+          <rect class="box" x="330" y="262" width="270" height="60" rx="10"/>
+          <text class="t" x="465" y="286" text-anchor="middle">cap_moves_on</text>
+          <text class="b" x="465" y="306" text-anchor="middle">coups capturants générés directement</text>
+          
+<line class="arr" x1="600" y1="190" x2="656" y2="72"/>          <line class="arr" x1="600" y1="190" x2="656" y2="134"/>          <line class="arr" x1="600" y1="190" x2="656" y2="196"/>          <line class="arr" x1="600" y1="190" x2="656" y2="258"/>
+          
+<rect class="box" x="660" y="50" width="230" height="44" rx="8"/>
+          <text class="b" x="672" y="77">stand-pat : eval_terms_scan</text>          <rect class="box" x="660" y="112" width="230" height="44" rx="8"/>
+          <text class="b" x="672" y="139">fin de partie : mob[p] == 0</text>          <rect class="box" x="660" y="174" width="230" height="44" rx="8"/>
+          <text class="b" x="672" y="201">captures : adj[opp][to], en O(1)</text>          <rect class="box" x="660" y="236" width="230" height="44" rx="8"/>
+          <text class="b" x="672" y="263">JumpCut : reach[opp], bitmap</text>
+        </svg>
+        <figcaption>En quiescence, un seul scan_board par nœud sert à tout : stand-pat (eval_terms_scan), test de fin (mob), captures (adj[opp][to] lu en O(1), plus de rescan par coup) et JumpCut (reach[opp], bitmap déjà calculé — plus de passe de portée séparée). cap_moves_on génère directement les coups capturants, dans le même ordre qu'avant.</figcaption>
+      </figure>
+        </li>
+      </ul>
+
+      <h3>Ce qui n'a pas marché (mesuré, puis annulé)</h3>
+      <p>
+        Le pooling des objets de coups (génération dans des tableaux réutilisés)&nbsp;: −6 à −10&nbsp;%.
+        SpiderMonkey alloue les objets de courte durée quasiment gratuitement — le coût est dans les
+        boucles, pas dans le GC. Les «&nbsp;killer moves&nbsp;»&nbsp;: −2&nbsp;%. Compter les captures
+        pendant la génération de coups&nbsp;: −18&nbsp;% (la génération tourne à chaque nœud, la
+        consommation non). Une évaluation entièrement incrémentale a aussi été envisagée puis écartée&nbsp;:
+        une capture modifie jusqu'à dix cases, et la mise à jour locale coûte autant qu'un scan complet.
+      </p>
+      <p>
+        Bilan&nbsp;: 150k → 587k nœuds en 3&nbsp;s (+291&nbsp;%), 58/58 tests, même coup et même score à
+        chaque manche, évaluation bit-identique. Le coût dominant restant est
+        <code>scan_board</code>, appelé une fois par nœud de quiescence.
+      </p>
+    </div>
+
+      <!-- ============================================================
            Rétrospective
            ============================================================ -->
-      <h2>8. Leçons et pistes</h2>
+      <h2>9. Leçons et pistes</h2>
         J'ai boucoup tourné en rond en développant ce projet. Je me suis enfoncé dans une boucle qui répétait encore
         et encore le même résultat. J'ai tenté d'en sortir en changeant ma manière de travailler avec mon agent.
       </p>
@@ -529,12 +860,30 @@ Fin de partie : Rouge gagne 7 à 0 en 9 coups.</code></pre>
         context et de retour d'information à mon agent pour le diriger vers la source du problème.
       </p>
       <p>
-        J'en tire deux choses que je vais m'appliquer à reprendre par la suite&nbsp;:
+        J'en tire plusieurs pratiques que je vais m'appliquer à reprendre par la suite&nbsp;:
         <ul>
-          <li><b>Faciliter l'introspection du produit généré</b>&nbsp;: ici, il s'agissait de logger dans la console 
-            JavaScript le déroulement de la partie, ainsi que des moments clés du programme (nouvelle partie, 
-            exceptions, etc.)</li>
-          <li>b</li>
+          <li><b>Faciliter l'introspection du produit généré</b>&nbsp;:
+            <ul>
+              <li>
+                Logger dans la console JavaScript le déroulement de la partie,
+                ainsi que des moments clés du programme (nouvelle partie, exceptions, etc.).
+              </li>
+              <li>
+                Faire profiler l'exécution de l'IA par l'agent avec un navigateur pour le laisser
+                inpsecter le temps passé dans chaque fonction.
+              </li>
+            </ul>
+          </li>
+          <li><b>Être critique envers le produit.</b>
+            L'agent va preqsue toujours délivrer un produit fonctionnel
+            mais très peu optimisé. Il faut insister auprès de l'agent pour lui faire décortiquer le
+            programme à l'aide des outils d'introspection qu'on lui a demandé.
+          </li>
+          <li><b>Ne pas être trop spécifique dans les demandes.</b>
+            Même un développeur expérimenté ne sait pas toujours la meilleure manière de résoudre
+            un problème. Formuler une demande à l'agent avec la réponse dans la question risque de
+            fermer les possibilités qu'il peut proposer.
+          </li>
         </ul>
       </p>
     </article>

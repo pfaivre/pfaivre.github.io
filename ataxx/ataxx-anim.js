@@ -5,132 +5,39 @@
    runtime-only, so the file stays loadable headless by the tests. Loaded
    before ataxx-ui.js, whose boot runs last. */
 /* ---------- animation tunables ----------
-
-   HOVER_*: cursor-proximity lean/stretch of the movable discs (hover
-   section below). JELLY_*: the 'full'-level landing effect — the flyer's
-   fluid flight and the jelly wobble. The impact pose (JELLY_IMPACT_ALONG /
-   JELLY_IMPACT_ACROSS) is shared by spawn_flyer's final frame and
-   jelly_land's first keyframe, so the landing swap stays seamless. In the
-   rotated travel frame, "along" is the travel axis, "across" is
-   perpendicular to it. */
-var HOVER_RADIUS_CELLS = 0.8;    // proximity radius, in cell widths
-var HOVER_MAX_SHIFT = 0.05;      // max lean, as a fraction of the cell width
-var HOVER_MAX_STRETCH = 0.07;    // max elongation along the cursor axis (scale = 1 + this)
-
+   The shared hover/jelly tunables (HOVER_*, JELLY_*) live in ../fx.js, loaded
+   before this file; only the ataxx-specific durations stay here. JELLY_FLIGHT_MS
+   is per-app (mastermind uses a different flight duration). The impact pose
+   (JELLY_IMPACT_ALONG / JELLY_IMPACT_ACROSS) is shared by spawn_flyer's final
+   frame and jelly_land's first keyframe, so the landing swap stays seamless. */
 var JELLY_FLIGHT_MS = 260;           // fluid flyer duration ('full' level)
-var JELLY_FLIGHT_EASE = 'cubic-bezier(.3,.6,.35,1)';
-var JELLY_WHOOSH_ALONG = 1.07;       // mid-flight stretch, along / across travel
-var JELLY_WHOOSH_ACROSS = 0.93;
-var JELLY_WHOOSH_AT = 0.55;          // whoosh keyframe offset (also the translate fraction)
-var JELLY_IMPACT_ALONG = 1.18;       // flyer's final frame = wobble's first keyframe
-var JELLY_IMPACT_ACROSS = 0.82;
-var JELLY_WOBBLE = [                 // rebound keyframes: [scaleAlong, scaleAcross, offset]
-    [0.93, 1.07, 0.35],
-    [1.04, 0.96, 0.65],
-    [0.99, 1.01, 0.85]
-];
-var JELLY_LAND_MS = 400;             // wobble duration once the flyer has landed
 var FLIP_MS = 340;                   // capture flip (coin spin) duration
 var WIN_SPIN_MS = 1400;              // win celebration: winning discs' 360° spin
 
 
 /* ---------- hover proximity lean ----------
-   On a fine pointer (mouse/trackpad), the discs of the side to move lean a
-   few pixels toward the cursor and elongate along that axis when it comes
-   close, like pieces reacting to a hand hovering above them. Purely
-   decorative: touch pointers and prefers-reduced-motion get nothing, and
-   game state is never touched. The effect is carried by --hx/--hy (lean),
-   --ha (cursor angle) and --hs (stretch) custom properties set on the cell,
-   so the per-move re-render (which rebuilds the disc spans) never wipes it. */
+   The shared hover-lean engine lives in ../fx.js (make_hover_lean); here we
+   just bind it to the board cells. On a fine pointer, the discs of the side
+   to move lean a few pixels toward the cursor and elongate along that axis.
+   Purely decorative: touch pointers and prefers-reduced-motion get nothing,
+   and game state is never touched. The effect rides on --hx/--hy/--ha/--hs
+   custom properties, so the per-move re-render (which rebuilds the disc
+   spans) never wipes it. */
+var hover_lean = make_hover_lean({
+    elements: function() { return cell_buttons.length === CELL_COUNT ? cell_buttons : []; },
+    movable: function(el, i) {
+        return is_human_turn() && !ai_thinking && !state.over && state.board[i] === state.turn;
+    }
+});
 
-var last_pointer = null;       // last board pointermove, client coords {x, y}
-var hover_raf = 0;             // pending requestAnimationFrame id
-
-function hover_capable() {
-    return typeof window !== 'undefined' && window.matchMedia &&
-        window.matchMedia('(hover: hover) and (pointer: fine)').matches &&
-        !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
-
-function clear_hover_shifts() {
-    for (var i = 0; i < cell_buttons.length; i++) {
-        cell_buttons[i].style.removeProperty('--hx');
-        cell_buttons[i].style.removeProperty('--hy');
-        cell_buttons[i].style.removeProperty('--ha');
-        cell_buttons[i].style.removeProperty('--hs');
-    }
-}
-
-// Recompute the lean of every movable disc from last_pointer. Runs on a rAF
-// after each pointermove, and synchronously at the end of render() so the
-// lean survives re-renders and disappears as soon as the turn changes.
-function apply_hover_shifts() {
-    if (cell_buttons.length !== CELL_COUNT || !last_pointer) {
-        return;
-    }
-    if (!hover_capable()) {
-        // reduced motion: drop any lean left over from before
-        clear_hover_shifts();
-        return;
-    }
-    var movable = is_human_turn() && !ai_thinking && !state.over;
-    for (var i = 0; i < CELL_COUNT; i++) {
-        var cell = cell_buttons[i];
-        if (!movable || state.board[i] !== state.turn) {
-            cell.style.removeProperty('--hx');
-            cell.style.removeProperty('--hy');
-            cell.style.removeProperty('--ha');
-            cell.style.removeProperty('--hs');
-            continue;
-        }
-        var r = cell.getBoundingClientRect();
-        var dx = last_pointer.x - (r.left + r.width / 2);
-        var dy = last_pointer.y - (r.top + r.height / 2);
-        var dist = Math.sqrt(dx * dx + dy * dy);
-        var radius = r.width * HOVER_RADIUS_CELLS;
-        if (dist <= 0 || dist >= radius) {
-            cell.style.removeProperty('--hx');
-            cell.style.removeProperty('--hy');
-            cell.style.removeProperty('--ha');
-            cell.style.removeProperty('--hs');
-            continue;
-        }
-        // lean profile: 0 when the cursor sits on the disc center or at the
-        // rim, maximal halfway out — the direction never jitters near the
-        // center and the effect fades smoothly at the edge
-        var u = dist / radius;
-        var lean = 4 * u * (1 - u); // 0..1
-        var k = lean * HOVER_MAX_SHIFT * r.width;
-        cell.style.setProperty('--hx', (dx / dist * k).toFixed(2) + 'px');
-        cell.style.setProperty('--hy', (dy / dist * k).toFixed(2) + 'px');
-        // elongation along the cursor axis: the CSS rotates by --ha, scales X
-        // by --hs, then rotates back, so the disc stretches toward the cursor
-        cell.style.setProperty('--ha', (Math.atan2(dy, dx) * 180 / Math.PI).toFixed(1) + 'deg');
-        cell.style.setProperty('--hs', (1 + lean * HOVER_MAX_STRETCH).toFixed(4));
-    }
-}
-
-function on_board_pointermove(e) {
-    if (e.pointerType === 'touch' || !hover_capable()) {
-        return;
-    }
-    last_pointer = { x: e.clientX, y: e.clientY };
-    if (!hover_raf && typeof requestAnimationFrame === 'function') {
-        hover_raf = requestAnimationFrame(function() {
-            hover_raf = 0;
-            apply_hover_shifts();
-        });
-    }
-}
-
-function on_board_pointerleave() {
-    last_pointer = null;
-    if (hover_raf && typeof cancelAnimationFrame === 'function') {
-        cancelAnimationFrame(hover_raf);
-        hover_raf = 0;
-    }
-    clear_hover_shifts();
-}
+function hover_capable() { return fx_hover_capable(); }
+function clear_hover_shifts() { hover_lean.clear(); }
+// Recompute the lean of every movable disc. Runs on a rAF after each
+// pointermove, and synchronously at the end of render() so the lean
+// survives re-renders and disappears as soon as the turn changes.
+function apply_hover_shifts() { hover_lean.apply(); }
+function on_board_pointermove(e) { hover_lean.on_pointermove(e); }
+function on_board_pointerleave() { hover_lean.on_pointerleave(); }
 
 
 /* ---------- win celebration ----------
@@ -157,8 +64,7 @@ function spin_cell_coin(cell, player, delay) {
     var back = document.createElement('span');
     back.className = 'disc flip-face flip-back ' + color_class(player);
     back.textContent = PLAYER_LETTERS[player];
-    var edge = document.createElement('span');
-    edge.className = 'flip-edge ' + color_class(player);
+    var edge = make_flip_edge(cell, player);
     rig.appendChild(front);
     rig.appendChild(back);
     rig.appendChild(edge);
@@ -171,10 +77,14 @@ function spin_cell_coin(cell, player, delay) {
             { boxShadow: base_shadow }
         ], { duration: WIN_SPIN_MS, delay: delay, easing: 'ease-in-out' });
     });
+    // Same rules as flip_cell: uniform transform lists (perspective +
+    // rotateY + scale) on every keyframe for clean interpolation, and
+    // scale(0.96) on the endpoints to cancel the z=+4px perspective zoom at
+    // the rig->disc swap.
     var anim = rig.animate([
-        { transform: 'perspective(100px) rotateY(0deg) scale(1)' },
+        { transform: 'perspective(100px) rotateY(0deg) scale(0.96)' },
         { transform: 'perspective(100px) rotateY(180deg) scale(1.35)', offset: 0.5 },
-        { transform: 'perspective(100px) rotateY(360deg) scale(1)' }
+        { transform: 'perspective(100px) rotateY(360deg) scale(0.96)' }
     ], { duration: WIN_SPIN_MS, delay: delay, easing: 'ease-in-out' });
     anim.onfinish = function() {
         if (cell.contains(rig)) {
@@ -337,6 +247,41 @@ function color_class(player) {
     return player === RED ? 'red' : 'blue';
 }
 
+var FLIP_EDGE_STRIPS = 20;      // strips around the coin's rim
+var FLIP_EDGE_THICKNESS = 8;    // px, the coin's thickness along its axis
+
+// The coin's edge: a hollow cylinder around the disc's axis, without its two
+// cap faces — N strips placed on a circle of radius R in the disc plane, each
+// spanning the 8px thickness along the axis. At rest the wall is edge-on
+// (invisible) and the faces cap the ends; mid-flip the near strips render as
+// the curved wall and the open ends show the background through. R is read
+// from the cell (the rig box is inset 11%), the strip height from the
+// circumference. Shared by flip_cell and spin_cell_coin.
+function make_flip_edge(cell, player) {
+    var edge = document.createElement('span');
+    edge.className = 'flip-edge ' + color_class(player);
+    // 6% under the disc radius (the rig box is inset 11% of the cell): the
+    // tube wall then sits just inside the rim instead of flush with it
+    var R = cell.getBoundingClientRect().width * 0.78 / 2 * 0.94;
+    // exact arc per strip plus a half-pixel: edges overlap just enough to
+    // hide anti-aliasing seams, not enough to be visible
+    var stripH = 2 * Math.PI * R / FLIP_EDGE_STRIPS + 0.5;
+    for (var s = 0; s < FLIP_EDGE_STRIPS; s++) {
+        var strip = document.createElement('span');
+        strip.className = 'flip-edge-strip';
+        strip.style.width = FLIP_EDGE_THICKNESS + 'px';
+        strip.style.height = stripH + 'px';
+        strip.style.marginLeft = (-FLIP_EDGE_THICKNESS / 2) + 'px';
+        strip.style.marginTop = (-stripH / 2) + 'px';
+        var a = s * 360 / FLIP_EDGE_STRIPS;
+        // centred on the rig, then swung onto the radius-R circle around the
+        // disc axis: strip width -> thickness (axis), height -> rim tangent
+        strip.style.transform = 'rotateZ(' + a + 'deg) translateX(' + R + 'px) rotateY(90deg)';
+        edge.appendChild(strip);
+    }
+    return edge;
+}
+
 // Two-sided flip for a converted piece: the cell temporarily holds a rig
 // with a front face in the OLD color and a back face (pre-rotated 180deg) in
 // the NEW color, both backface-visibility:hidden. Spinning the rig 0->180deg
@@ -354,16 +299,22 @@ function flip_cell(cell, from_player, to_player, delay) {
     back.className = 'disc flip-face flip-back ' + color_class(to_player);
     back.textContent = PLAYER_LETTERS[to_player];
     // the coin's edge, visible while the rig is near edge-on
-    var edge = document.createElement('span');
-    edge.className = 'flip-edge ' + color_class(to_player);
+    var edge = make_flip_edge(cell, to_player);
     rig.appendChild(front);
     rig.appendChild(back);
     rig.appendChild(edge);
     cell.innerHTML = '';
     cell.appendChild(rig);
+    // All keyframes keep the same transform list (perspective + rotateY +
+    // scale) so WAAPI interpolates them component-wise instead of falling
+    // back to matrix interpolation, which reverses the rotation mid-flip.
+    // The endpoints carry scale(0.96) to cancel the perspective zoom of a
+    // face at z=+4px (100/96): the rig then matches the plain disc's size at
+    // the swap, instead of shrinking visibly when the animation ends.
     var anim = rig.animate([
-        { transform: 'perspective(100px) rotateY(0deg)' },
-        { transform: 'perspective(100px) rotateY(180deg)' }
+        { transform: 'perspective(100px) rotateY(0deg) scale(0.96)' },
+        { transform: 'perspective(100px) rotateY(90deg) scale(1)', offset: 0.5 },
+        { transform: 'perspective(100px) rotateY(180deg) scale(0.96)' }
     ], { duration: FLIP_MS, delay: delay, easing: 'ease-in-out' });
     anim.onfinish = function() {
         // a newer render may already have replaced the rig: leave the cell alone then
@@ -376,37 +327,12 @@ function flip_cell(cell, from_player, to_player, delay) {
 
 /* Jelly landing ('full' animation level only): when a move's flyer lands,
    the destination disc rebounds with a quick elastic wobble along the
-   direction of travel, like a jelly piece hitting the board. Its first
-   keyframe is the flyer's final impact pose (spawn_flyer ends squashed in
-   'full' mode), so the wobble continues the flight seamlessly instead of
-   starting abruptly. Human and AI moves both go through animate_move. The
-   squash axis is the move's direction: rotate so the local Y axis points
-   along it, scale, rotate back. */
+   direction of travel. Its first keyframe is the flyer's final impact pose,
+   so the wobble continues the flight seamlessly. The wobble itself lives in
+   ../fx.js (fx_jelly_land); here we just resolve the move's rects. */
 function jelly_land(cell, move) {
-    var disc = cell.querySelector('.disc');
-    if (!disc || typeof disc.animate !== 'function') {
-        return;
-    }
-    var from = cell_buttons[move.from].getBoundingClientRect();
-    var to = cell.getBoundingClientRect();
-    var dx = (to.left + to.width / 2) - (from.left + from.width / 2);
-    var dy = (to.top + to.height / 2) - (from.top + from.height / 2);
-    var a = Math.atan2(dy, dx) * 180 / Math.PI;
-    var rot = 'rotate(' + a.toFixed(1) + 'deg) ';
-    var back = ' rotate(' + (-a).toFixed(1) + 'deg)';
-    // keyframes from the tunables: impact pose (= the flyer's last frame),
-    // then the JELLY_WOBBLE rebound, then rest
-    var kfs = [{
-        transform: rot + 'scale(' + JELLY_IMPACT_ALONG + ', ' + JELLY_IMPACT_ACROSS + ')' + back
-    }];
-    for (var w = 0; w < JELLY_WOBBLE.length; w++) {
-        kfs.push({
-            transform: rot + 'scale(' + JELLY_WOBBLE[w][0] + ', ' + JELLY_WOBBLE[w][1] + ')' + back,
-            offset: JELLY_WOBBLE[w][2]
-        });
-    }
-    kfs.push({ transform: rot + 'scale(1, 1)' + back });
-    disc.animate(kfs, { duration: JELLY_LAND_MS, easing: 'ease-out' });
+    fx_jelly_land(cell.querySelector('.disc'),
+        cell_buttons[move.from].getBoundingClientRect(), cell.getBoundingClientRect());
 }
 
 function animate_move(move) {

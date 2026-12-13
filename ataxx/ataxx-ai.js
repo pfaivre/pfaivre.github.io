@@ -25,7 +25,7 @@ var DIFFICULTIES = ['easy', 'normal', 'hard'];
 // macrotasks). easy stays beatable: depth 1 plus a blunder chance and a small
 // margin so it sometimes picks a near-best instead of the best move.
 var AI_LEVELS = {
-    easy: { max_depth: 1, budget_ms: 60, tt: false, jump_cut: false, blunder: 0.3, margin: 0.3 },
+    easy: { max_depth: 2, budget_ms: 60, tt: true, jump_cut: false, blunder: 0.3, margin: 0.3 },
     normal: { max_depth: 6, budget_ms: 400, tt: true, jump_cut: true, blunder: 0, margin: 0 },
     hard: { max_depth: 14, budget_ms: 5000, tt: true, jump_cut: true, blunder: 0, margin: 0 }
 };

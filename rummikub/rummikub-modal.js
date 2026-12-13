@@ -100,4 +100,5 @@ function on_start_new_game() {
     set_status(settings.mode === 'ai' ? 'À vous de jouer.' : null, '');
     new_game();
     render();
+    animate_initial_deal();
 }

@@ -49,6 +49,7 @@ function new_game() {
     }
     state.turn_start = snapshot();
     selected = [];
+    save_game();
 }
 
 function tile_full_label(tile) {
@@ -323,8 +324,10 @@ function validate_turn() {
         state.over = true;
         state.won = true;
         state.win_by = 'rack';
+        save_game(); // persist the win, not just the committed turn
         return { ok: true, won: true, reason: null, meld: null };
     }
+    save_game(); // the turn is committed: persist it
     return { ok: true, won: false, reason: null, meld: null };
 }
 
@@ -346,6 +349,7 @@ function draw_tile() {
             state.won = false;
         }
         selected = [];
+        save_game();
         return;
     }
     var drawn = state.pool.pop();
@@ -353,6 +357,7 @@ function draw_tile() {
     record_history({ type: 'draw', tiles: [drawn], points: 0 });
     state.turn_start = snapshot();
     selected = [];
+    save_game();
 }
 
 function undo_turn() {
@@ -418,5 +423,173 @@ function has_pending_changes() {
         }
     }
     return false;
+}
+
+/* ---------- persistence ----------
+
+   The current game (pool, rack, table, opponents, history) and the settings
+   are saved to localStorage whenever a turn is committed — validate, draw —
+   or a new game starts, not on every tile move: pending (unvalidated)
+   rearrangements are lost on reload, by design. A finished game is kept
+   only when it was won; a lost or drawn game clears the save, so a reload
+   starts fresh. The UI boot restores the saved game instead of dealing a
+   new one. Storage is optional: headless tests and browsers with storage
+   blocked simply play without persistence. While an AI opponent plays
+   (run_as swaps the racks into state), saving is suspended so that
+   intermediate state is never written. */
+
+var RUMMIKUB_STORAGE_KEY = 'rummikub-game';
+// true while run_as() has an opponent's rack swapped into state
+var save_suspended = false;
+
+function valid_tile(t) {
+    return !!t && Number.isInteger(t.id) && t.id > 0 &&
+        (t.color === 'joker' ||
+         (Number.isInteger(t.color) && t.color >= 0 && t.color < COLORS.length)) &&
+        Number.isInteger(t.number) && t.number >= 0 && t.number <= 13 &&
+        (t.color === 'joker' ? t.number === 0 : t.number >= 1);
+}
+
+function valid_tile_list(tiles) {
+    return Array.isArray(tiles) && tiles.every(valid_tile);
+}
+
+function valid_tile_table(table) {
+    return Array.isArray(table) && table.every(valid_tile_list);
+}
+
+function save_game() {
+    if (!state || save_suspended) {
+        return;
+    }
+    if (state.over && !state.won) {
+        // lost or drawn game: drop the save so a reload starts fresh
+        remove_raw(RUMMIKUB_STORAGE_KEY);
+        return;
+    }
+    save_json(RUMMIKUB_STORAGE_KEY, {
+        counter: game_counter,
+        settings: {
+            mode: settings.mode,
+            allow_hint: settings.allow_hint,
+            allow_auto: settings.allow_auto,
+            include_jokers: settings.include_jokers,
+            ai_opponents: settings.ai_opponents,
+            ai_difficulty: settings.ai_difficulty
+        },
+        game: {
+            pool: state.pool,
+            rack: state.rack,
+            table: state.table,
+            initial_done: state.initial_done,
+            turn_start: state.turn_start,
+            over: state.over,
+            won: state.won,
+            win_by: state.win_by,
+            winner: state.winner,
+            opponents: state.opponents,
+            game_id: state.game_id,
+            history: state.history
+        }
+    });
+}
+
+// Load and strictly validate a saved game; returns true when a valid game
+// was restored (settings included), false otherwise — the caller then
+// starts a fresh game. The raw read + JSON.parse live in ../storage.js.
+function load_saved_game() {
+    var data = load_json(RUMMIKUB_STORAGE_KEY);
+    if (!data || !data.game) {
+        return false;
+    }
+    var g = data.game;
+    if (!valid_tile_list(g.pool) || !valid_tile_list(g.rack) || !valid_tile_table(g.table) ||
+        !g.turn_start || !valid_tile_list(g.turn_start.rack) || !valid_tile_table(g.turn_start.table) ||
+        typeof g.initial_done !== 'boolean' || typeof g.over !== 'boolean' ||
+        typeof g.won !== 'boolean' ||
+        (g.win_by !== null && g.win_by !== 'rack' && g.win_by !== 'points') ||
+        (g.winner !== null && typeof g.winner !== 'string') ||
+        !Number.isInteger(g.game_id) || g.game_id < 0 ||
+        !Array.isArray(g.opponents) || !Array.isArray(g.history)) {
+        return false;
+    }
+    var i;
+    for (i = 0; i < g.opponents.length; i++) {
+        var o = g.opponents[i];
+        if (!o || typeof o.name !== 'string' || !valid_tile_list(o.rack) ||
+            typeof o.initial_done !== 'boolean') {
+            return false;
+        }
+    }
+    for (i = 0; i < g.history.length; i++) {
+        var h = g.history[i];
+        if (!h || (h.type !== 'play' && h.type !== 'draw') || !valid_tile_list(h.tiles) ||
+            !Number.isInteger(h.points) || h.points < 0 ||
+            !Number.isInteger(h.turn) || h.turn < 1 ||
+            (h.player !== undefined && typeof h.player !== 'string')) {
+            return false;
+        }
+    }
+    // every tile in play (pool + racks + table) must be unique; turn_start
+    // references the same tiles, so it is validated but not scanned
+    var seen = {};
+    var max_id = 0;
+    function scan(tiles) {
+        for (var k = 0; k < tiles.length; k++) {
+            if (seen[tiles[k].id]) {
+                return false;
+            }
+            seen[tiles[k].id] = true;
+            if (tiles[k].id > max_id) {
+                max_id = tiles[k].id;
+            }
+        }
+        return true;
+    }
+    if (!scan(g.pool) || !scan(g.rack)) {
+        return false;
+    }
+    for (i = 0; i < g.table.length; i++) {
+        if (!scan(g.table[i])) {
+            return false;
+        }
+    }
+    for (i = 0; i < g.opponents.length; i++) {
+        if (!scan(g.opponents[i].rack)) {
+            return false;
+        }
+    }
+    // settings: fall back to the defaults for anything unknown
+    var s = data.settings || {};
+    settings.mode = (s.mode === 'ai' || s.mode === 'training') ? s.mode : 'training';
+    settings.allow_hint = typeof s.allow_hint === 'boolean' ? s.allow_hint : true;
+    settings.allow_auto = typeof s.allow_auto === 'boolean' ? s.allow_auto : true;
+    settings.include_jokers = typeof s.include_jokers === 'boolean' ? s.include_jokers : true;
+    settings.ai_opponents = Number.isInteger(s.ai_opponents) ?
+        Math.min(3, Math.max(1, s.ai_opponents)) : 2;
+    settings.ai_difficulty = ['easy', 'normal', 'hard'].indexOf(s.ai_difficulty) !== -1 ?
+        s.ai_difficulty : 'normal';
+    if (Number.isInteger(data.counter) && data.counter >= 0) {
+        game_counter = data.counter;
+    }
+    next_tile_id = max_id + 1; // no future tile may reuse a restored id
+    state = {
+        pool: g.pool,
+        rack: g.rack,
+        table: g.table,
+        initial_done: g.initial_done,
+        turn_start: g.turn_start,
+        over: g.over,
+        won: g.won,
+        win_by: g.win_by,
+        winner: g.winner,
+        opponents: g.opponents.map(function(opp) {
+            return { name: opp.name, rack: opp.rack, initial_done: opp.initial_done, thinking: false };
+        }),
+        game_id: g.game_id,
+        history: g.history
+    };
+    selected = [];
+    return true;
 }
 

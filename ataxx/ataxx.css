@@ -90,14 +90,15 @@ header .header-back {
         0 2px 4px rgba(0, 0, 0, 0.25);
 }
 
-/* Translucent jelly fill (classic droplet recipe): an alpha background-color
-   so the cell behind shows through, then stacked radial gradients — white
-   specular highlight toward the light, saturated body, darker rim — plus a
-   faint bottom caustic where light exits the drop. background-color stays
-   as the flat fallback when gradients are stripped (the `background:`
-   shorthand would reset it to transparent, so it stays a separate property). */
+/* Opaque jelly fill (droplet recipe): a solid background-color base, then
+   stacked radial gradients on top — white specular highlight toward the
+   light, saturated body, darker rim. The base is opaque so the disc never
+   blends with the cell behind (and the capture flip's edge plane can't show
+   through it); it also stays as the flat fallback when gradients are
+   stripped (the `background:` shorthand would reset it to transparent, so
+   it stays a separate property). */
 .disc.red {
-    background-color: rgba(192, 57, 43, 0.62);
+    background-color: #c0392b;
     background-image:
         radial-gradient(circle at 32% 26%, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0.3) 20%, rgba(255, 255, 255, 0) 42%),
         radial-gradient(circle at 70% 85%, rgba(255, 176, 160, 0.4) 0%, rgba(255, 176, 160, 0) 45%),
@@ -105,7 +106,7 @@ header .header-back {
 }
 
 .disc.blue {
-    background-color: rgba(46, 109, 164, 0.62);
+    background-color: #2e6da4;
     background-image:
         radial-gradient(circle at 32% 26%, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0.3) 20%, rgba(255, 255, 255, 0) 42%),
         radial-gradient(circle at 70% 85%, rgba(170, 205, 240, 0.4) 0%, rgba(170, 205, 240, 0) 45%),
@@ -383,22 +384,30 @@ body.trace-on .coord {
     transform: rotateY(180deg) translateZ(4px);
 }
 
-/* the coin's edge: a vertical plane on the rotation axis. At rest it is
-   edge-on to the viewer (invisible); mid-flip it faces the viewer and gives
-   the piece its thickness */
+/* the coin's edge: a hollow cylinder around the disc's axis, no caps —
+   make_flip_edge (ataxx-anim.js) fills .flip-edge with N strips placed on a
+   circle of radius R in the disc plane, each strip spanning the coin's
+   thickness along the axis. At rest the wall is edge-on to the viewer
+   (invisible) and the two faces cap the ends; mid-flip only the near strips
+   render (backface-visibility hides the far side), so the piece shows its
+   curved wall and the open ends let the background through — an open tube,
+   not a solid band. */
 .flip-edge {
     position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 50%;
-    width: 8px; /* coin thickness */
-    margin-left: -4px;
-    border-radius: 0;
-    transform: rotateY(90deg);
+    inset: 0;
+    transform-style: preserve-3d;
 }
 
-.flip-edge.red { background-color: #8e2a20; }
-.flip-edge.blue { background-color: #1f4e78; }
+.flip-edge-strip {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+}
+
+.flip-edge.red .flip-edge-strip { background-color: #8e2a20; }
+.flip-edge.blue .flip-edge-strip { background-color: #1f4e78; }
 
 /* ---------- status and controls ---------- */
 

@@ -11,7 +11,7 @@
  * changes and old caches are dropped on activate.
  */
 
-var CACHE = 'rummikub-v2';
+var CACHE = 'rummikub-v6';
 
 var APP_SHELL = [
     './',
@@ -28,6 +28,7 @@ var APP_SHELL = [
     './manifest.webmanifest',
     '../index.css',
     '../components.css',
+    '../storage.js',
     '../images/rummikub.svg',
     './icons/icon-180.png',
     './icons/icon-192.png',

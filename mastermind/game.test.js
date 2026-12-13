@@ -21,7 +21,7 @@ function readSource(name) {
     return byteArray.toString(bytes);
 }
 
-const M = new Function(readSource('mastermind.js') + '\n' + readSource('game.js') + '\n;return {' +
+const M = new Function(readSource('../storage.js') + '\n' + readSource('../fx.js') + '\n' + readSource('mastermind.js') + '\n' + readSource('game.js') + '\n;return {' +
     'CODE_LENGTH, LETTERS, MAX_ROWS, score_fast, code_to_string, feedback_pegs,' +
     'random_code, new_game, can_place, place_color, remove_last_peg, remove_peg_at,' +
     'can_submit, submit_guess, remaining_rows, row_pegs,' +
@@ -285,6 +285,106 @@ test('row_pegs: once the game is over, no row is active and the rows below stay 
     assertDeepEqual(M.row_pegs(0), [0, 1, 2, 3]);
     for (let i = 1; i < M.MAX_ROWS; i++) {
         assertDeepEqual(M.row_pegs(i), [], 'row ' + i + ' empty after game over');
+    }
+});
+
+/* ---------- persistence (localStorage) ---------- */
+
+function make_storage(initial) {
+    const data = new Map(Object.entries(initial || {}));
+    return {
+        getItem: k => (data.has(k) ? data.get(k) : null),
+        setItem: (k, v) => { data.set(k, String(v)); },
+        removeItem: k => { data.delete(k); },
+    };
+}
+
+// Load the game in a fresh module scope with a localStorage stub, like the
+// page would after a reload.
+function load_game_with_storage(storage) {
+    return new Function('localStorage',
+        readSource('../storage.js') + '\n' + readSource('../fx.js') + '\n' + readSource('mastermind.js') + '\n' + readSource('game.js') + '\n;return {' +
+        'CODE_LENGTH, LETTERS, MAX_ROWS, GAME_STORAGE_KEY, new_game, place_color,' +
+        'remove_last_peg, submit_guess, load_saved_game,' +
+        'get secret_code() { return secret_code; },' +
+        'get guess_rows() { return guess_rows; },' +
+        'get current_guess() { return current_guess; },' +
+        'get game_phase() { return game_phase; },' +
+        'set render_game(fn) { render_game = fn; }' +
+        '};')(storage);
+}
+
+test('persistence: validated rows are saved and restored after "reload"; unvalidated pegs are not', () => {
+    const storage = make_storage();
+    const G = load_game_with_storage(storage);
+    G.render_game = function() {};
+    G.new_game([0, 1, 2, 3]);
+    G.place_color(4);
+    G.place_color(5);
+    // "reload" before any submit: the partial row is not kept
+    const G2 = load_game_with_storage(storage);
+    G2.render_game = function() {};
+    assertTrue(G2.load_saved_game(), 'saved game restored');
+    assertDeepEqual(G2.secret_code, [0, 1, 2, 3], 'secret restored');
+    assertDeepEqual(G2.current_guess, [], 'unvalidated pegs are not persisted');
+    assertDeepEqual(G2.guess_rows, [], 'no locked rows yet');
+    // complete and submit the row, "reload" again: the locked row survives
+    for (const i of [4, 5, 0, 1]) { G2.place_color(i); }
+    G2.submit_guess();
+    const G3 = load_game_with_storage(storage);
+    G3.render_game = function() {};
+    assertTrue(G3.load_saved_game(), 'restored after submit');
+    assertEqual(G3.guess_rows.length, 1, 'locked row persisted');
+    assertDeepEqual(G3.guess_rows[0].code, [4, 5, 0, 1], 'submitted code persisted');
+    assertDeepEqual(G3.current_guess, [], 'active row reset after submit');
+});
+
+test('persistence: a won game is kept and restored, a lost game is dropped', () => {
+    // won: the save stays and is resumed with the revealed board
+    const storage = make_storage();
+    const G = load_game_with_storage(storage);
+    G.render_game = function() {};
+    G.new_game([0, 1, 2, 3]);
+    for (const i of [0, 1, 2, 3]) { G.place_color(i); }
+    G.submit_guess(); // winning row
+    assertEqual(G.game_phase, 'won');
+    assertTrue(storage.getItem(G.GAME_STORAGE_KEY) !== null, 'won game stays saved');
+    const G2 = load_game_with_storage(storage);
+    G2.render_game = function() {};
+    assertTrue(G2.load_saved_game(), 'won game restored');
+    assertEqual(G2.game_phase, 'won', 'phase restored as won');
+    assertDeepEqual(G2.secret_code, [0, 1, 2, 3], 'secret restored');
+    assertEqual(G2.guess_rows.length, 1, 'winning row restored');
+    // lost: the save is dropped, nothing to resume
+    const storage2 = make_storage();
+    const L = load_game_with_storage(storage2);
+    L.render_game = function() {};
+    L.new_game([0, 1, 2, 3]);
+    for (let r = 0; r < L.MAX_ROWS; r++) {
+        for (const i of [5, 5, 5, 5]) { L.place_color(i); }
+        L.submit_guess();
+    }
+    assertEqual(L.game_phase, 'lost');
+    assertEqual(storage2.getItem(L.GAME_STORAGE_KEY), null, 'lost game is dropped');
+    const L2 = load_game_with_storage(storage2);
+    L2.render_game = function() {};
+    assertTrue(!L2.load_saved_game(), 'nothing to resume after a lost game');
+});
+
+test('persistence: malformed saved data is rejected', () => {
+    const bads = [
+        'garbage{',
+        '{"secret":[0,1,2,3]}',
+        '{"phase":"playing","secret":[0,1,2,9],"rows":[],"current":[]}',
+        '{"phase":"won","secret":[0,1,2,3],"rows":[],"current":[]}',
+        '{"phase":"playing","secret":[0,1,2,3],"rows":[{"code":[0,1,2,3],"black":9,"white":0}],"current":[]}',
+        '{"phase":"playing","secret":[0,1,2,3],"rows":[],"current":[0,1,2,3,4]}',
+    ];
+    for (const bad of bads) {
+        const storage = make_storage({ 'mastermind-game': bad });
+        const G = load_game_with_storage(storage);
+        G.render_game = function() {};
+        assertTrue(!G.load_saved_game(), 'rejected: ' + bad);
     }
 });
 
