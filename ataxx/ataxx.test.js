@@ -581,6 +581,39 @@ test('scan_board: mob and counts match move_count_on / counts_on (multiplicity i
     assert.equal(t.piece + t.mob + t.hang + t.corner + t.edge + t.pot, A.evaluate_on(s.board, s.turn));
 });
 
+test('scan_board: adj_scratch/reach_scratch are exact within a call, shared buffers across calls', () => {
+    const board = empty_board();
+    board[idx(3, 3)] = RED;
+    board[idx(3, 4)] = BLUE;
+    board[idx(2, 3)] = BLUE;
+    const s = A.scan_board(board);
+    const cheb2 = (i, j) => Math.max(Math.abs(A.row_of(i) - A.row_of(j)),
+        Math.abs(A.col_of(i) - A.col_of(j))) <= 2;
+    for (let j = 0; j < 49; j++) {
+        // within one call the scratch rows are exact: adj_scratch[p-1][j] is the
+        // number of p pieces adjacent to j (= captures_on(board, j, p)), and
+        // reach_scratch[p-1][j] is 1 iff some p piece is within Chebyshev 2 of j
+        assert.equal(s.adj_scratch[RED - 1][j], A.captures_on(board, j, RED), 'adj RED at cell ' + j);
+        assert.equal(s.adj_scratch[BLUE - 1][j], A.captures_on(board, j, BLUE), 'adj BLUE at cell ' + j);
+        let reachR = 0, reachB = 0;
+        for (let i = 0; i < 49; i++) {
+            if (i !== j && cheb2(i, j)) {
+                if (board[i] === RED) reachR = 1;
+                if (board[i] === BLUE) reachB = 1;
+            }
+        }
+        assert.equal(s.reach_scratch[RED - 1][j], reachR, 'reach RED at cell ' + j);
+        assert.equal(s.reach_scratch[BLUE - 1][j], reachB, 'reach BLUE at cell ' + j);
+    }
+    // the rows are THE shared module buffers: the next scan_board call clobbers
+    // them, so no caller may hold a scan result's scratch across a rescan
+    const s2 = A.scan_board(empty_board());
+    assert.ok(s.adj_scratch === s2.adj_scratch && s.reach_scratch === s2.reach_scratch,
+        'adj_scratch/reach_scratch alias the same buffers on every call');
+    assert.equal(s.reach_scratch[RED - 1][idx(3, 4)], 0,
+        'the first result was clobbered by the second scan (RED reach gone on an empty board)');
+});
+
 test('unapply_on exactly reverts apply_on (clone, jump, with and without captures)', () => {
     const board = empty_board();
     board[idx(2, 2)] = RED;
@@ -885,7 +918,7 @@ test('log_moves=true records entries and echoes without throwing (console output
     }
 });
 
-test('apply_track/unapply_track: incremental hash and counts stay exact over random games', () => {
+test('apply_on/unapply_on with st: incremental hash and counts stay exact over random games', () => {
     let seed = 1234;
     const rnd = () => {
         seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -901,16 +934,16 @@ test('apply_track/unapply_track: incremental hash and counts stay exact over ran
             const mv = moves[Math.floor(rnd() * moves.length)];
             const before = s.board.slice();
             const cap = [];
-            A.apply_track(s.board, mv, cap, st);
-            assert.deepEqual(st.counts, A.counts_on(s.board), 'counts after apply_track');
-            assert.equal(st.hash, A.cells_hash(s.board), 'hash after apply_track');
+            A.apply_on(s.board, mv, cap, st);
+            assert.deepEqual(st.counts, A.counts_on(s.board), 'counts after apply_on');
+            assert.equal(st.hash, A.cells_hash(s.board), 'hash after apply_on');
             if (rnd() < 0.5) {
                 // undo and redo the same move, checking exact restoration
-                A.unapply_track(s.board, mv, cap, st);
-                assert.deepEqual(s.board, before, 'board restored by unapply_track');
-                assert.deepEqual(st.counts, A.counts_on(s.board), 'counts after unapply_track');
-                assert.equal(st.hash, A.cells_hash(s.board), 'hash after unapply_track');
-                A.apply_track(s.board, mv, cap, st);
+                A.unapply_on(s.board, mv, cap, st);
+                assert.deepEqual(s.board, before, 'board restored by unapply_on');
+                assert.deepEqual(st.counts, A.counts_on(s.board), 'counts after unapply_on');
+                assert.equal(st.hash, A.cells_hash(s.board), 'hash after unapply_on');
+                A.apply_on(s.board, mv, cap, st);
                 assert.deepEqual(st.counts, A.counts_on(s.board), 'counts after re-apply');
                 assert.equal(st.hash, A.cells_hash(s.board), 'hash after re-apply');
             }

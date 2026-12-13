@@ -2,13 +2,16 @@
    and in ataxx-ai-worker.js); uses the engine's board representation and pure
    helpers (legal_moves_on, apply_on, counts_on, row_of, col_of, idx, other,
    RED/BLUE/EMPTY/BLOCKED, CELL_COUNT, BOARD_SIZE). This file is pure itself:
-   no DOM, no timers, no global state, so it runs headless in the unit tests
-   (via ataxx.js) and inside the Web Worker.
+   no DOM, no timers, no state that survives a call, so it runs headless in
+   the unit tests (via ataxx.js) and inside the Web Worker. The only
+   module-level mutable data are scratch buffers (SCAN_REACH/SCAN_ADJ/
+   REACH_OPP_SCRATCH), rewritten at the start of every use; scan_board hands
+   two of them out as *_scratch fields valid only until the next call.
 
    Design follows the research notes in AI-NOTES.md: iterative-deepening
    negamax with alpha-beta pruning, move ordering (captures, then valuable
    destinations, clones before jumps), quiescence on captures at the horizon,
-   a Zobrist transposition table and dominated-jump pruning on the strong
+   a Zobrist transposition table (engine board_hash keys) and dominated-jump pruning on the strong
    levels (the "JumpCut" of the gataxx engine, worth ~+88 Elo there), and a
    phase-blended evaluation: piece difference (dominant) + mobility +
    hanging pieces (own pieces the opponent can actually flip next move) +
@@ -44,126 +47,22 @@ var JUMP_CUT_MIN_EMPTIES = 12; // dominated jumps are cut only while the board i
 // neighbors to be flipped from.
 var EVAL_WEIGHTS = { piece: 10, mob: 1, hang: 3, corner: 4, edge: 1, pot: 0.8 };
 
-/* ---------- Zobrist hashing (transposition table keys) ----------
-   One random 32-bit key per (cell, value), XORed over the board plus a key
-   for the side to move. The PRNG is seeded: the table is built once per
-   load and stays deterministic across runs, which keeps the tests
-   reproducible. A 32-bit hash only risks rare collisions (they cost search
-   time, never move legality, which the UI re-validates). */
-
-function mulberry32(seed) {
-    return function() {
-        seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
-        var t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-}
-
-var ZOBRIST = [];
-var ZOB_TURN = 0;
-(function init_zobrist() {
-    var rnd = mulberry32(0xA7A7A7); // fixed seed: deterministic hashes
-    for (var i = 0; i < CELL_COUNT * 4 + 1; i++) {
-        ZOBRIST.push((rnd() * 4294967296) >>> 0);
-    }
-    ZOB_TURN = ZOBRIST[CELL_COUNT * 4];
-})();
-
-// Cell-only Zobrist hash (no side-to-move key): EMPTY cells contribute 0
-// (exactly like board_hash, which skips v == 0), so the per-node key is
-// cells_hash(board) ^ (player === BLUE ? ZOB_TURN : 0).
-function cells_hash(board) {
-    var h = 0;
-    for (var i = 0; i < CELL_COUNT; i++) {
-        var v = board[i];
-        if (v) {
-            h ^= ZOBRIST[i * 4 + v];
-        }
-    }
-    return h >>> 0;
-}
-
-function board_hash(board, player) {
-    return (cells_hash(board) ^ (player === BLUE ? ZOB_TURN : 0)) >>> 0;
-}
-
-/* ---------- tracked make/unmake (incremental node state) ----------
-
-   The search plays every move on one shared board (make/unmake). Instead of
-   recomputing counts_on (a 49-cell pass) and the Zobrist hash (another
-   49-cell pass) at every node, apply_track/unapply_track maintain them
-   incrementally in ctx.st = { hash, counts } with exact integer updates, so
-   st.hash always equals cells_hash(board) and st.counts equals
-   counts_on(board) — the tests verify this over random games. Only non-zero
-   cell values are XORed, matching board_hash. */
-
-function apply_track(board, move, out, st) {
-    var p = board[move.from];
-    var opp = other(p);
-    var h = st.hash;
-    var c = st.counts;
-    if (move.jump) {
-        h ^= ZOBRIST[move.from * 4 + p]; // clone keeps the origin piece: no XOR
-        board[move.from] = EMPTY;
-        if (p === RED) { c.red--; } else { c.blue--; }
-        c.empty++;
-    }
-    board[move.to] = p;
-    h ^= ZOBRIST[move.to * 4 + p];
-    if (p === RED) { c.red++; } else { c.blue++; }
-    c.empty--;
-    var captured = 0;
-    var nb = NEIGHBORS[1][move.to];
-    for (var k = 0; k < nb.length; k++) {
-        var j = nb[k];
-        if (board[j] === opp) {
-            board[j] = p;
-            h ^= ZOBRIST[j * 4 + opp];
-            h ^= ZOBRIST[j * 4 + p];
-            captured++;
-            if (opp === RED) { c.red--; } else { c.blue--; }
-            if (p === RED) { c.red++; } else { c.blue++; }
-            if (out) {
-                out.push(j);
-            }
-        }
-    }
-    st.hash = h >>> 0;
-    return captured;
-}
-
-function unapply_track(board, move, captured_cells, st) {
-    var p = board[move.to];
-    var opp = other(p);
-    var h = st.hash;
-    var c = st.counts;
-    h ^= ZOBRIST[move.to * 4 + p];
-    board[move.to] = EMPTY;
-    if (p === RED) { c.red--; } else { c.blue--; }
-    c.empty++;
-    if (move.jump) {
-        board[move.from] = p;
-        h ^= ZOBRIST[move.from * 4 + p];
-        if (p === RED) { c.red++; } else { c.blue++; }
-        c.empty--;
-    }
-    for (var i = 0; i < captured_cells.length; i++) {
-        var j = captured_cells[i];
-        board[j] = opp;
-        h ^= ZOBRIST[j * 4 + p];
-        h ^= ZOBRIST[j * 4 + opp];
-        if (p === RED) { c.red--; } else { c.blue--; }
-        if (opp === RED) { c.red++; } else { c.blue++; }
-    }
-    st.hash = h >>> 0;
-}
+/* ---------- search node state ----------
+   The search plays every move on one shared board via the engine's
+   apply_on/unapply_on, passing ctx.st ({ hash, counts }) as their optional
+   `st` argument: the engine then maintains the Zobrist hash (cells_hash)
+   and the piece counts incrementally in the same pass, so st.hash always
+   equals cells_hash(board) and st.counts equals counts_on(board) — the
+   tests verify this over random games. Callers that pass no `st` (UI,
+   PV previews) get no bookkeeping. */
 
 /* ---------- evaluation ---------- */
 
 // Scratch buffers reused across scan_board calls (the AI is single-threaded
 // and scan_board never re-enters itself), zeroed at the start of each call —
-// avoids allocating four Int8Array(CELL_COUNT) per evaluation.
+// avoids allocating four Int8Array(CELL_COUNT) per evaluation. scan_board
+// returns them as its adj_scratch/reach_scratch fields: shared module buffers,
+// so a result's scratch rows are valid only until the next scan_board call.
 var SCAN_REACH = [new Int8Array(CELL_COUNT), new Int8Array(CELL_COUNT)];
 var SCAN_ADJ = [new Int8Array(CELL_COUNT), new Int8Array(CELL_COUNT)];
 
@@ -229,14 +128,16 @@ function scan_board(board) {
     }
     return { pot: pot, hang: hang, cor: cor, edge: edge, mob: mob,
              counts: { red: red, blue: blue, empty: empty, blocked: blocked },
-             // the scratch tables themselves, valid until the next scan_board
-             // call (consumers must read what they need before any recursive
-             // call rescans):
-             // - adj[p-1][j] = number of p pieces adjacent to j (exactly
-             //   captures_on(board, j, other(p)))
-             // - reach[p-1][j] = 1 when some p piece is within Chebyshev 2 of j
-             //   (exactly the opponent-landing bitmap the jump-cut needs)
-             adj: adj, reach: reach };
+             // the scratch tables themselves — SHARED module buffers, valid
+             // only until the next scan_board call (consumers must read what
+             // they need before any recursive call rescans):
+             // - adj_scratch[p-1][j] = number of p pieces adjacent to j, i.e.
+             //   captures_on(board, j, p): the flips an enemy move landing on
+             //   j would make
+             // - reach_scratch[p-1][j] = 1 when some p piece is within
+             //   Chebyshev 2 of j (the opponent-landing bitmap the jump-cut
+             //   needs)
+             adj_scratch: adj, reach_scratch: reach };
 }
 
 // Static evaluation terms from `player`'s perspective, weighted. Exposed
@@ -252,7 +153,8 @@ function eval_terms(board, player) {
 
 // Same terms, but from an existing scan_board result (the quiescence search
 // scans once per node and reuses the result for the stand-pat, the terminal
-// check via mob, and the capture filter via adj — no second pass).
+// check via mob, and the capture filter via adj_scratch/reach_scratch — no
+// second pass).
 function eval_terms_scan(s, player) {
     var c = s.counts;
     var opp = other(player);
@@ -534,7 +436,7 @@ function new_search_ctx(budget_ms) {
         margin: 0,
         report: null,
         st: null // { hash, counts }: incremental cells_hash/counts_on of the
-        // shared board, maintained by apply_track/unapply_track (lazy init in
+        // shared board, maintained by apply_on/unapply_on (lazy init in
         // negamax/quiescence, fresh at every root call)
     };
 }
@@ -596,9 +498,10 @@ function quiescence(board, player, alpha, beta, ctx, qleft, ply) {
     if (qleft <= 0) {
         return stand;
     }
-    // captures only, counted straight from the scan's adjacency table, with the
-    // scan's reach table as the jump-cut's opponent-landing bitmap
-    var caps = cap_moves_on(board, player, opp, s.adj[opp - 1], s.reach[opp - 1], c.empty, ctx.jump_cut);
+    // captures only, counted straight from the scan's scratch tables (the
+    // reach table is the jump-cut's opponent-landing bitmap); cap_moves_on
+    // consumes both rows into `caps` before any recursion can rescan them
+    var caps = cap_moves_on(board, player, opp, s.adj_scratch[opp - 1], s.reach_scratch[opp - 1], c.empty, ctx.jump_cut);
     if (caps.length === 0) {
         return stand;
     }
@@ -610,9 +513,9 @@ function quiescence(board, player, alpha, beta, ctx, qleft, ply) {
         // per ply so the recursion can't clobber it before the unmake
         var cap = pool[ply] || (pool[ply] = []);
         cap.length = 0;
-        apply_track(board, caps[k].move, cap, ctx.st);
+        apply_on(board, caps[k].move, cap, ctx.st);
         var sc = -quiescence(board, opp, -beta, -alpha, ctx, qleft - 1, ply + 1);
-        unapply_track(board, caps[k].move, cap, ctx.st);
+        unapply_on(board, caps[k].move, cap, ctx.st);
         if (ctx.aborted) {
             return 0;
         }
@@ -694,9 +597,9 @@ function negamax(board, player, depth, alpha, beta, ctx, qleft, ply) {
         // make/unmake on the shared board (no board copy per node)
         var cap = pool[ply] || (pool[ply] = []);
         cap.length = 0;
-        apply_track(board, moves[i], cap, ctx.st);
+        apply_on(board, moves[i], cap, ctx.st);
         var sc = -negamax(board, opp, depth - 1, -beta, -alpha, ctx, qleft, ply + 1);
-        unapply_track(board, moves[i], cap, ctx.st);
+        unapply_on(board, moves[i], cap, ctx.st);
         if (ctx.aborted) {
             return 0;
         }
@@ -751,14 +654,14 @@ function ai_root_moves(board, turn, depth, ctx) {
     for (var i = 0; i < moves.length; i++) {
         // make/unmake on the shared board (no board copy per root move)
         cap.length = 0;
-        apply_track(board, moves[i], cap, ctx.st);
+        apply_on(board, moves[i], cap, ctx.st);
         var score;
         if (depth <= 1) {
             score = evaluate_on(board, turn);
         } else {
             score = -negamax(board, opp, depth - 1, -Infinity, Infinity, ctx, QUIESCENCE_DEPTH, 1);
         }
-        unapply_track(board, moves[i], cap, ctx.st);
+        unapply_on(board, moves[i], cap, ctx.st);
         if (ctx.aborted) {
             return null;
         }

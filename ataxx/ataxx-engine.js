@@ -261,15 +261,75 @@ function move_count_on(board, player) {
     return n;
 }
 
-// applies a valid move on the given board (mutates it); returns the captured
-// count, and when `out` is given, pushes the captured cell indices into it
-function apply_on(board, move, out) {
+/* ---------- Zobrist hashing (transposition-table keys) ----------
+   One random 32-bit key per (cell, value), XORed over the board plus a key
+   for the side to move. The PRNG is seeded: the table is built once per
+   load and stays deterministic across runs, which keeps the tests
+   reproducible. A 32-bit hash only risks rare collisions (they cost search
+   time, never move legality, which the UI re-validates). */
+
+function mulberry32(seed) {
+    return function() {
+        seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+        var t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+var ZOBRIST = [];
+var ZOB_TURN = 0;
+(function init_zobrist() {
+    var rnd = mulberry32(0xA7A7A7); // fixed seed: deterministic hashes
+    for (var i = 0; i < CELL_COUNT * 4 + 1; i++) {
+        ZOBRIST.push((rnd() * 4294967296) >>> 0);
+    }
+    ZOB_TURN = ZOBRIST[CELL_COUNT * 4];
+})();
+
+// Cell-only Zobrist hash (no side-to-move key): EMPTY cells contribute 0
+// (board_hash XORs the side key on top of this).
+function cells_hash(board) {
+    var h = 0;
+    for (var i = 0; i < CELL_COUNT; i++) {
+        var v = board[i];
+        if (v) {
+            h ^= ZOBRIST[i * 4 + v];
+        }
+    }
+    return h >>> 0;
+}
+
+function board_hash(board, player) {
+    return (cells_hash(board) ^ (player === BLUE ? ZOB_TURN : 0)) >>> 0;
+}
+
+// Applies a valid move on the given board (mutates it); returns the captured
+// count, and when `out` is given, pushes the captured cell indices into it.
+// When `st` is given ({ hash, counts }, the AI search's incremental node
+// state), the Zobrist hash and the piece counts are updated in the same pass,
+// so st.hash stays equal to cells_hash(board) and st.counts to counts_on(board)
+// with no extra 49-cell pass per node; without `st` (UI, tests, PV previews)
+// no bookkeeping is done.
+function apply_on(board, move, out, st) {
     var p = board[move.from];
     var opp = other(p);
+    var h = st ? st.hash : 0;
+    var c = st ? st.counts : null;
     if (move.jump) {
         board[move.from] = EMPTY;
+        if (st) {
+            h ^= ZOBRIST[move.from * 4 + p]; // a clone keeps the origin piece: no XOR
+            if (p === RED) { c.red--; } else { c.blue--; }
+            c.empty++;
+        }
     }
     board[move.to] = p;
+    if (st) {
+        h ^= ZOBRIST[move.to * 4 + p];
+        if (p === RED) { c.red++; } else { c.blue++; }
+        c.empty--;
+    }
     var captured = 0;
     var nb = NEIGHBORS[1][move.to];
     for (var k = 0; k < nb.length; k++) {
@@ -277,28 +337,60 @@ function apply_on(board, move, out) {
         if (board[j] === opp) {
             board[j] = p;
             captured++;
+            if (st) {
+                h ^= ZOBRIST[j * 4 + opp];
+                h ^= ZOBRIST[j * 4 + p];
+                if (opp === RED) { c.red--; } else { c.blue--; }
+                if (p === RED) { c.red++; } else { c.blue++; }
+            }
             if (out) {
                 out.push(j);
             }
         }
+    }
+    if (st) {
+        st.hash = h >>> 0;
     }
     return captured;
 }
 
 // Exact inverse of apply_on: empties the destination, restores the origin for
 // a jump, and flips the captured cells back to the opponent. `captured_cells`
-// must be the array apply_on filled through its `out` parameter. The search
-// uses this to play/unplay moves on a shared board instead of copying the
-// board per node.
-function unapply_on(board, move, captured_cells) {
+// must be the array apply_on filled through its `out` parameter; when `st` is
+// given it is the node state apply_on updated, restored in the same pass. The
+// search uses this pair to play/unplay moves on a shared board instead of
+// copying the board per node.
+function unapply_on(board, move, captured_cells, st) {
     var p = board[move.to]; // the mover's piece, still on the destination
+    var opp = other(p);
+    var h = st ? st.hash : 0;
+    var c = st ? st.counts : null;
     board[move.to] = EMPTY;
+    if (st) {
+        h ^= ZOBRIST[move.to * 4 + p];
+        if (p === RED) { c.red--; } else { c.blue--; }
+        c.empty++;
+    }
     if (move.jump) {
         board[move.from] = p;
+        if (st) {
+            h ^= ZOBRIST[move.from * 4 + p];
+            if (p === RED) { c.red++; } else { c.blue++; }
+            c.empty--;
+        }
     }
-    var opp = other(p);
     for (var i = 0; i < captured_cells.length; i++) {
-        board[captured_cells[i]] = opp;
+        var j = captured_cells[i];
+        board[j] = opp;
+        if (st) {
+            h ^= ZOBRIST[j * 4 + p];
+            h ^= ZOBRIST[j * 4 + opp];
+            if (p === RED) { c.red--; } else { c.blue--; }
+            if (opp === RED) { c.red++; } else { c.blue++; }
+        }
+    }
+    if (st) {
+        st.hash = h >>> 0;
     }
 }
 

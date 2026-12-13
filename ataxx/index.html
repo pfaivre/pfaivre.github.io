@@ -19,6 +19,17 @@
   <link rel="stylesheet" href="../index.css">
   <link rel="stylesheet" href="../components.css">
   <link rel="stylesheet" href="ataxx.css">
+  <!-- Deferred: fetched while the HTML parses, executed in document order
+       once the DOM is ready — the same ordering and DOM-readiness guarantees
+       the old end-of-body placement gave, with an earlier download start.
+       Keep `src` as the first attribute: the test loader (ataxx.js) scrapes
+       the script tags with a regex that requires src to come first. -->
+  <script src="ataxx-engine.js" defer></script>
+  <script src="ataxx-ai.js" defer></script>
+  <script src="ataxx-anim.js" defer></script>
+  <script src="ataxx-trace.js" defer></script>
+  <script src="ataxx-ai-turn.js" defer></script>
+  <script src="ataxx-ui.js" defer></script>
 </head>
 
 <body>
@@ -244,12 +255,6 @@
     </div>
   </div>
 
-  <script src="ataxx-engine.js"></script>
-  <script src="ataxx-ai.js"></script>
-  <script src="ataxx-anim.js"></script>
-  <script src="ataxx-trace.js"></script>
-  <script src="ataxx-ai-turn.js"></script>
-  <script src="ataxx-ui.js"></script>
   <script>
     // Service workers require an http(s) origin; on file:// the origin is
     // 'null' and register() rejects with an unhandled promise error, so skip
