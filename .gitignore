@@ -1,0 +1,2 @@
+# Firefox profiler captures must never be committed
+*.ff-profile.json
