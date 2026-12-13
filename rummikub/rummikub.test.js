@@ -615,12 +615,17 @@ test('can_validate_now: pending invalid or under-30 placement is not validatable
     assert.equal(R.can_validate_now().ok, false);
 });
 
-test('can_validate_now: no pending changes means nothing to validate', () => {
+test('can_validate_now: a turn with no rack tile played is not validatable', () => {
     setup({ rack: [T('a', 0, 4)], table: [blueRun567()], initial_done: true });
     assert.equal(R.has_pending_changes(), false);
-    // table is valid and initial done -> ok even with no pending changes
-    assert.equal(R.can_validate_now().ok, true);
-    // but before the initial meld, an untouched table is not validatable
+    // table is valid and initial done, but no rack tile was played: the
+    // turn may not be committed, otherwise the player could skip the
+    // turn without drawing
+    const res = R.can_validate_now();
+    assert.equal(res.ok, false);
+    assert.match(res.reason, /rack/);
+    assert.equal(R.validate_turn().ok, false);
+    // before the initial meld, an untouched table is not validatable either
     setup({ rack: [T('a', 0, 4)], table: [], initial_done: false });
     assert.equal(R.can_validate_now().ok, false);
 });
@@ -651,7 +656,7 @@ test('cannot take validated table tiles back to the rack', () => {
     assert.equal(R.validate_turn().ok, false);
 });
 
-test('rearranging table tiles between melds is allowed', () => {
+test('rearranging table tiles between melds is allowed, but not alone', () => {
     // move the 8 noir from the end of a run into a set of 8s: both stay valid
     setup({
         rack: [T('a', 0, 4)],
@@ -661,8 +666,22 @@ test('rearranging table tiles between melds is allowed', () => {
     const st = R.getState();
     const eight = st.table[0].splice(3, 1)[0];
     st.table[1].push(eight);
-    // the moved tile is still on the table, just in another meld
-    assert.equal(R.can_validate_now().ok, true, 'tile moved between melds, none removed');
+    // the moved tile is still on the table, just in another meld — but no
+    // rack tile was played, so the rearrangement alone cannot end the turn
+    const res = R.can_validate_now();
+    assert.equal(res.ok, false, 'a pure rearrangement must not validate');
+    assert.match(res.reason, /rack/);
+    assert.equal(R.validate_turn().ok, false);
+    assert.equal(st.history.length, 0, 'no history entry for a rejected turn');
+    // combined with a rack tile played onto the run, the turn validates
+    R.move_tiles_to_meld([st.rack[0]], st.table[0], null); // 4 noir extends 5-6-7
+    assert.equal(R.can_validate_now().ok, true, 'rearrangement + rack tile is valid');
+    const v = R.validate_turn();
+    assert.equal(v.ok, true);
+    assert.equal(st.history.length, 1);
+    assert.deepEqual(st.history[0].tiles.map(t => t.id), ['a'], 'the played rack tile is recorded');
+    assert.ok(R.is_valid_run(st.table[0]) && st.table[0].length === 4, 'the run kept its new tile');
+    assert.ok(R.is_valid_set(st.table[1]) && st.table[1].length === 4, 'the 8-set kept the moved tile');
 });
 
 /* ---------- AI mode (vs IA) ---------- */
@@ -1032,7 +1051,7 @@ test('ai levels: three distinct profiles, and hard respects the first-turn rule'
     });
 });
 
-test('auto-play button searches at the hard depth (find_hint(hint_mode, AI_LEVELS.hard))', () => {
+test('hint and auto-play buttons search at the hard depth (find_hint(hint_mode, AI_LEVELS.hard))', () => {
     // full set of 4s on the table, rack blue 2,3,5,6,7,8: only a 7-tile reorg
     // (run 2-3-4-5-6-7-8 with the donor 4 blue) plays all 6 rack tiles in one
     // move; the default caps stop at 4
@@ -1041,13 +1060,13 @@ test('auto-play button searches at the hard depth (find_hint(hint_mode, AI_LEVEL
         table: [[T('a', 1, 4), T('b', 2, 4), T('c', 3, 4), T('d', 0, 4)]]
     });
     mk();
-    let h = R.find_hint(R.hint_mode, R.AI_LEVELS.hard); // what on_auto calls
+    let h = R.find_hint(R.hint_mode, R.AI_LEVELS.hard); // what on_hint and on_auto call
     assert.ok(h);
     assert.equal(h.tiles.length, 6, 'hard depth finds the 7-tile reorg in one move');
     h.plan.forEach(step => R.apply_plan_step(step));
     assert.equal(R.validate_turn().ok, true);
     mk();
-    h = R.find_hint(); // the hint button keeps the default depth
+    h = R.find_hint(); // a bare find_hint() keeps the default (shallower) caps
     assert.equal(h.tiles.length, 4);
 });
 
@@ -1253,4 +1272,393 @@ test('persistence: tile ids continue after the highest restored id', () => {
         assert.ok(!ids[t.id], 'new tile id does not collide with restored tiles');
         R.new_game();
     });
+});
+
+/* ---------- state dumps (rummikub-dump.js) ---------- */
+
+// Same encoding as the dump format, for comparing tiles across a round-trip
+const tok = (t) => t.color === 'joker' ? 'J' :
+    t.number + R.COLORS[t.color].charAt(0).toUpperCase();
+
+test('dump_state: header, rack, table, pool and opponent lines', () => {
+    R.settings.mode = 'ai';
+    R.settings.ai_difficulty = 'hard';
+    const s = setup({
+        rack: [T('r1', 1, 7), T('r2', 0, 3), J('r3'), T('r4', 2, 8)],
+        table: [
+            [T('a', 0, 1), T('b', 1, 1), T('c', 2, 1)],
+            [T('d', 2, 5), T('e', 2, 6), T('f', 2, 7)]
+        ],
+        pool: [T('p1', 3, 13), T('p2', 3, 12)],
+        initial_done: true
+    });
+    s.opponents = [
+        { name: 'IA 1', rack: [T('o1', 1, 5), T('o2', 1, 6), T('o3', 1, 8)], initial_done: false, thinking: false },
+        { name: 'IA 2', rack: [J('o4'), T('o5', 0, 9)], initial_done: true, thinking: false }
+    ];
+    const lines = R.dump_state().split('\n');
+    assert.equal(lines[0], 'rummikub/1 mode=ai diff=hard jokers=1 init=1 turn=0');
+    assert.equal(lines[1], 'rack: 7R 3N J 8B');
+    assert.equal(lines[2], 'table: [1N 1R 1B] [5B 6B 7B]');
+    assert.equal(lines[3], 'pool: 13O 12O');
+    assert.equal(lines[4], 'opp: IA 1 init=0 rack=5R 6R 8R');
+    assert.equal(lines[5], 'opp: IA 2 init=1 rack=J 9N');
+    assert.equal(lines.length, 6, 'no start-* lines without pending changes');
+    R.settings.mode = 'training';
+    R.settings.ai_difficulty = 'normal';
+});
+
+test('dump_state({as: opp}): dumps the opponent view (rack/init swapped)', () => {
+    const s = setup({
+        rack: [T('r1', 1, 5)],
+        table: [],
+        pool: [T('p1', 0, 9)],
+        initial_done: true
+    });
+    s.opponents = [
+        { name: 'IA 1', rack: [T('o1', 2, 4), T('o2', 2, 5), T('o3', 2, 6)], initial_done: false, thinking: false }
+    ];
+    const d = R.dump_state({ as: s.opponents[0] });
+    assert.ok(d.indexOf(' init=0 ') !== -1, 'header carries the opponent initial flag');
+    assert.ok(d.indexOf('rack: 4B 5B 6B') !== -1, 'rack line is the opponent rack');
+    assert.ok(d.indexOf('opp: IA 1 init=0 rack=4B 5B 6B') !== -1, 'opponents still dumped');
+});
+
+test('load_dump: round-trip preserves the position and find_hint behaves identically', () => {
+    const s = setup({
+        rack: [T('r1', 1, 7), T('r2', 2, 8), T('r3', 2, 9)],
+        table: [[T('d', 2, 5), T('e', 2, 6), T('f', 2, 7)]],
+        pool: [T('p1', 0, 1), T('p2', 3, 2)],
+        initial_done: true
+    });
+    s.opponents = [
+        { name: 'IA 1', rack: [T('o1', 1, 1), T('o2', 1, 2), T('o3', 1, 3)], initial_done: true, thinking: false }
+    ];
+    const dump = R.dump_state();
+    const before = R.find_hint('best');
+    assert.ok(before, 'a move exists before the round-trip');
+    assert.ok(R.load_dump(dump), 'load_dump accepts its own dump');
+    const after = R.find_hint('best');
+    assert.ok(after, 'the move still exists after the round-trip');
+    assert.equal(after.kind, before.kind);
+    assert.deepEqual(after.tiles.map(tok), before.tiles.map(tok));
+    // the loaded state dumps to the same text (turn= aside: history is reset)
+    const dump2 = R.dump_state();
+    assert.equal(dump2.replace(/turn=\d+/, 'turn='), dump.replace(/turn=\d+/, 'turn='));
+    const s2 = R.getState();
+    assert.equal(s2.opponents.length, 1);
+    assert.deepEqual(s2.opponents[0].rack.map(tok), ['1R', '2R', '3R']);
+    assert.equal(s2.initial_done, true);
+    assert.equal(s2.over, false);
+    // fresh ids, unique across the whole loaded game
+    const ids = {};
+    let unique = true;
+    const scan = (tiles) => tiles.forEach(t => { if (ids[t.id]) unique = false; ids[t.id] = true; });
+    scan(s2.pool); scan(s2.rack);
+    s2.table.forEach(scan); s2.opponents.forEach(o => scan(o.rack));
+    assert.ok(unique, 'tile ids are unique after load');
+});
+
+test('dump_state/load_dump: start-* lines appear only with pending changes and survive the round-trip', () => {
+    const s = setup({
+        rack: [T('r1', 1, 5), T('r2', 1, 6), T('r3', 1, 7)],
+        table: [[T('a', 0, 1), T('b', 1, 1), T('c', 2, 1)]],
+        pool: [T('p1', 0, 9)],
+        initial_done: true
+    });
+    assert.ok(R.dump_state().indexOf('start-rack:') === -1);
+    R.move_tiles_to_meld([s.rack[0]], s.table[0], null); // pending, unvalidated
+    const dump = R.dump_state();
+    assert.ok(dump.indexOf('rack: 6R 7R') !== -1);
+    assert.ok(dump.indexOf('start-rack: 5R 6R 7R') !== -1);
+    assert.ok(dump.indexOf('start-table: [1N 1R 1B]') !== -1);
+    assert.ok(R.load_dump(dump));
+    assert.ok(R.has_pending_changes(), 'pending changes are restored');
+    // turn_start references the same tile objects as the live state, like a
+    // real committed position: undo restores exactly the dumped start
+    R.undo_turn();
+    assert.ok(!R.has_pending_changes());
+    const dump2 = R.dump_state();
+    assert.ok(dump2.indexOf('start-rack:') === -1);
+    assert.ok(dump2.indexOf('rack: 5R 6R 7R') !== -1);
+});
+
+test('parse_dump: rejects malformed dumps', () => {
+    const head = 'rummikub/1 mode=training diff=normal jokers=1 init=1\n';
+    assert.ok(R.parse_dump(head + 'rack: 7R\ntable: [1N 1R 1B]\npool: 5B'), 'baseline parses');
+    assert.ok(R.parse_dump(head + 'rack:\ntable:\npool:'), 'empty zones parse');
+    assert.equal(R.parse_dump('hello'), null);
+    assert.equal(R.parse_dump(''), null);
+    assert.equal(R.parse_dump('rummikub/2 mode=training diff=normal jokers=1 init=1\nrack:\ntable:\npool:'), null, 'wrong version');
+    assert.equal(R.parse_dump(head + 'rack: 7R\ntable:'), null, 'missing pool line');
+    assert.equal(R.parse_dump(head + 'rack: 7R\nrack: 8R\ntable:\npool:'), null, 'duplicate rack line');
+    assert.equal(R.parse_dump(head.replace('mode=training', 'mode=xx') + 'rack:\ntable:\npool:'), null, 'bad mode');
+    assert.equal(R.parse_dump(head.replace('diff=normal', 'foo=1') + 'rack:\ntable:\npool:'), null, 'unknown header key');
+    assert.equal(R.parse_dump(head + 'rack: 14N\ntable:\npool:'), null, 'number out of range');
+    assert.equal(R.parse_dump(head + 'rack: 0N\ntable:\npool:'), null, 'zero number');
+    assert.equal(R.parse_dump(head + 'rack: 7X\ntable:\npool:'), null, 'unknown color letter');
+    assert.equal(R.parse_dump(head + 'rack: 7n\ntable:\npool:'), null, 'lowercase letter');
+    assert.equal(R.parse_dump(head + 'rack: 7R\ntable: [1N 1R\npool:'), null, 'unclosed meld');
+    assert.equal(R.parse_dump(head + 'rack: 7R\ntable: []\npool:'), null, 'empty meld');
+    assert.equal(R.parse_dump(head + 'rack: J J J\ntable:\npool:'), null, 'three jokers');
+    assert.equal(R.parse_dump(head + 'rack: 7R 7R 7R\ntable:\npool:'), null, 'three copies of a tile');
+    assert.equal(R.parse_dump(head + 'rack: 7R\ntable:\npool: 7R 7R'), null, 'copies counted across zones');
+    assert.equal(R.parse_dump(head + 'rack: 7R\ntable:\npool:\nopp: IA 1 rack=5R'), null, 'malformed opp line');
+    assert.equal(R.parse_dump(head + 'rack: 7R\ntable:\npool:\nstart-rack: 7R'), null, 'start-rack without start-table');
+    assert.equal(R.parse_dump(head + 'rack: 7R\ntable:\npool:\nbogus: x'), null, 'unknown line');
+});
+
+test('load_dump: a rejected dump leaves the live state and the save untouched', () => {
+    with_local_storage((store) => {
+        R.new_game();
+        R.save_game();
+        const good = store.get('rummikub-game');
+        const rack_before = R.getState().rack;
+        assert.equal(R.load_dump('garbage'), false);
+        assert.equal(R.getState().rack, rack_before, 'live state untouched');
+        assert.equal(store.get('rummikub-game'), good, 'save untouched by a rejected dump');
+        // a valid dump loads and still does not overwrite the persisted game
+        assert.ok(R.load_dump(R.dump_state()));
+        assert.equal(store.get('rummikub-game'), good, 'load_dump never saves');
+        R.new_game();
+    });
+});
+
+test('load_dump: accepts a raw localStorage save payload (same validator as load_saved_game)', () => {
+    with_local_storage((store) => {
+        R.new_game();
+        R.save_game();
+        const payload = store.get('rummikub-game');
+        R.new_game(); // disturb the live state (this also re-saves)
+        assert.ok(R.load_dump(payload), 'a save payload is accepted as-is');
+        const s = R.getState();
+        assert.equal(s.rack.length, R.RACK_SIZE);
+        assert.equal(s.pool.length, 106 - R.RACK_SIZE);
+        const rack_before = s.rack;
+        const saved_now = store.get('rummikub-game');
+        assert.equal(R.load_dump('{"game":null}'), false, 'invalid payload rejected');
+        assert.equal(R.load_dump(payload.slice(0, 40)), false, 'truncated JSON rejected');
+        assert.equal(R.getState().rack, rack_before, 'live state untouched by rejections');
+        assert.equal(store.get('rummikub-game'), saved_now, 'load_dump never saves');
+        R.new_game();
+    });
+});
+
+test('dump_state("json") emits exactly what save_game persists, and load_dump reads it back', () => {
+    with_local_storage((store) => {
+        R.new_game();
+        R.save_game();
+        const from_storage = JSON.parse(store.get('rummikub-game'));
+        const raw = R.dump_state('json');
+        assert.deepEqual(JSON.parse(raw), from_storage, 'json dump === localStorage save');
+        assert.ok(R.dump_state().indexOf('rummikub/1') === 0, 'compact text is still the default');
+        R.new_game(); // disturb the live state
+        assert.ok(R.load_dump(raw));
+        assert.equal(R.getState().rack.length, R.RACK_SIZE);
+        R.new_game();
+    });
+});
+
+/* ---------- automatic per-turn dump log (?dumplog) ---------- */
+
+test('dump log: off by default, logs every committed turn when enabled', () => {
+    with_local_storage((store) => {
+        assert.equal(R.dump_log_on(), false, 'off by default');
+        R.new_game();
+        assert.deepEqual(R.read_dump_log(), [], 'nothing logged while off');
+        R.set_dump_log(true);
+        R.new_game();  // turn 0 commit
+        R.draw_tile(); // turn 1 commit
+        const log = R.read_dump_log();
+        assert.equal(log.length, 2, 'one entry per committed turn');
+        assert.ok(log[0].indexOf('rummikub/1') === 0);
+        assert.ok(log[1].indexOf('turn=1') !== -1, 'second entry is turn 1');
+        R.set_dump_log(false);
+        // every logged entry is loadable
+        R.new_game();
+        assert.ok(R.load_dump(log[1]));
+        assert.equal(R.getState().rack.length, R.RACK_SIZE + 1, 'the drawn tile is in the dumped rack');
+        R.new_game();
+        assert.equal(R.read_dump_log().length, 2, 'disabled again: no new entries');
+        R.new_game();
+    });
+});
+
+test('dump log: ring buffer keeps the last 50 entries, oldest dropped first', () => {
+    with_local_storage((store) => {
+        R.new_game();
+        R.set_dump_log(true);
+        const many = [];
+        for (let i = 0; i < 60; i++) many.push('rummikub/1 filler ' + i);
+        store.set('rummikub-dumps', JSON.stringify(many)); // seed past the cap
+        R.log_state_dump();
+        const log = R.read_dump_log();
+        assert.equal(log.length, 50, 'capped at 50');
+        assert.equal(log[0], 'rummikub/1 filler 11', 'oldest entries dropped first');
+        assert.ok(log[log.length - 1].indexOf('rummikub/1 mode=') === 0, 'the new dump is kept');
+        R.set_dump_log(false);
+        R.new_game();
+    });
+});
+
+test('dump log: {as: opp} logs the opponent decision view', () => {
+    with_local_storage((store) => {
+        R.set_dump_log(false); // isolate from earlier tests
+        const s = setup({
+            rack: [T('r1', 1, 5)],
+            table: [],
+            pool: [],
+            initial_done: true
+        });
+        s.opponents = [
+            { name: 'IA 1', rack: [T('o1', 2, 4), T('o2', 2, 5), T('o3', 2, 6)], initial_done: false, thinking: false }
+        ];
+        R.set_dump_log(true);
+        R.log_state_dump({ as: s.opponents[0] });
+        R.set_dump_log(false);
+        const log = R.read_dump_log();
+        assert.equal(log.length, 1);
+        assert.ok(log[0].indexOf('rack: 4B 5B 6B') !== -1, 'opponent rack in the rack line');
+        assert.ok(log[0].indexOf(' init=0 ') !== -1, 'opponent initial flag in the header');
+        assert.ok(log[0].indexOf('opp: IA 1 init=0 rack=4B 5B 6B') !== -1, 'opponents still listed');
+        R.new_game();
+    });
+});
+
+/* ---------- known missed move: a hand-found case shared as dumps ---------- */
+
+// Real position from a game (turn 73): the auto player reported no move,
+// but a hand-played 5-meld reorganization was possible (turn 74 below).
+const TURN73_DUMP = [
+    'rummikub/1 mode=training diff=easy jokers=0 init=1 turn=73',
+    'rack: 8R 1B 8R 3O 9O 11B 7N 3B 1B 6B 8N',
+    'table: [10N 10R 10B] [2N 2O 2R] [5B 6B 7B 8B 9B] [7O 8O 9O] [5O 5N 5B] [2N 3N 4N] [1O 2O 3O] [7N 7R 7B] [12N 12R 12O] [5O 5R 5N] [13B 13R 13O] [11B 11N 11O 11R] [10B 10N 10O] [4B 4N 4R] [13N 13R 13O] [2R 3R 4R 5R 6R]',
+    'pool: 1N 4O 9N 9B 9N 11O 11N 6O 12N 12R 4O 4B 7R 3N 13B 10R 2B 9R 12B 7O 6N 8B 12O 8O 12B 2B 1R 6R 1N 3R 1O 8N 13N 3B 11R 6N 1R 6O 10O 9R'
+].join('\n');
+
+// The position after the hand-played move (turn 74).
+const TURN74_DUMP = [
+    'rummikub/1 mode=training diff=easy jokers=0 init=1 turn=74',
+    'rack: 8R 1B 3O 7N 3B 1B 6B 11B',
+    'table: [10N 10R 10B] [2N 2O 2R] [5B 6B 7B] [7O 8O 9O] [5O 5N 5B] [2N 3N 4N] [1O 2O 3O] [7N 7R 7B] [11R 12R 13R] [5O 5R 5N] [13B 13R 13O] [4B 4N 4R] [2R 3R 4R 5R 6R] [8B 8N 8R] [9B 10B 11B] [10N 11N 12N 13N] [9O 10O 11O 12O 13O]',
+    'pool: 1N 4O 9N 9B 9N 11O 11N 6O 12N 12R 4O 4B 7R 3N 13B 10R 2B 9R 12B 7O 6N 8B 12O 8O 12B 2B 1R 6R 1N 3R 1O 8N 13N 3B 11R 6N 1R 6O 10O 9R'
+].join('\n');
+
+const specTok = (s) => s.color === 'joker' ? 'J' :
+    s.number + R.COLORS[s.color].charAt(0).toUpperCase();
+const colorOf = (letter) => R.COLORS.findIndex(c => c.charAt(0).toUpperCase() === letter);
+const tileWhere = (tiles, num, letter) =>
+    tiles.find(t => t.color === colorOf(letter) && t.number === num);
+
+test('known missed move (turn-73 dump): the rebuild stage finds the multi-meld reorg at hard depth', () => {
+    assert.ok(R.load_dump(TURN73_DUMP), 'the shared dump loads');
+    const s = R.getState();
+    // easy has no rebuild budget: still reports none
+    assert.equal(R.find_hint('any', R.AI_LEVELS.easy), null, 'easy: no move (rebuild disabled)');
+    // hard runs the budgeted multi-meld stage and finds a move — this is
+    // exactly what the hint and auto-play buttons now call
+    const h = R.find_hint(R.hint_mode, R.AI_LEVELS.hard);
+    assert.ok(h, 'hard (the hint/auto button depth) finds a move on the turn-73 position');
+    assert.ok(h.tiles.length >= 1, 'plays at least one rack tile');
+    assert.ok(R.plan_is_safe(h.plan), 'the found plan is safe');
+    // the hand-played move, expressed as a plan (5 new melds, donors from 5 melds):
+    // the hand-played move, expressed as a plan (5 new melds, donors from 5 melds):
+    const blueRun = s.table[2];  // [5B 6B 7B 8B 9B]
+    const set12 = s.table[8];    // [12N 12R 12O]
+    const set11 = s.table[11];   // [11B 11N 11O 11R]
+    const set10b = s.table[12];   // [10B 10N 10O]
+    const set13n = s.table[14];   // [13N 13R 13O]
+    const plan = [
+        { op: 'create', tiles: [tileWhere(blueRun, 8, 'B'), tileWhere(s.rack, 8, 'R'), tileWhere(s.rack, 8, 'N')] }, // 8B 8R 8N
+        { op: 'create', tiles: [tileWhere(blueRun, 9, 'B'), tileWhere(set10b, 10, 'B'), tileWhere(set11, 11, 'B')] }, // 9B 10B 11B
+        { op: 'create', tiles: [tileWhere(set11, 11, 'R'), tileWhere(set12, 12, 'R'), tileWhere(set13n, 13, 'R')] }, // 11R 12R 13R
+        { op: 'create', tiles: [tileWhere(set10b, 10, 'N'), tileWhere(set11, 11, 'N'), tileWhere(set12, 12, 'N'), tileWhere(set13n, 13, 'N')] }, // 10N..13N
+        { op: 'create', tiles: [tileWhere(s.rack, 9, 'O'), tileWhere(set10b, 10, 'O'), tileWhere(set11, 11, 'O'), tileWhere(set12, 12, 'O'), tileWhere(set13n, 13, 'O')] } // 9O..13O
+    ];
+    assert.ok(R.plan_is_safe(plan), 'the hand-found move is a legal, safe plan');
+    plan.forEach(R.apply_plan_step);
+    assert.ok(R.can_validate_now().ok, 'the table validates after the plan');
+    const v = R.validate_turn();
+    assert.ok(v.ok && !v.won, 'the turn commits');
+    // the resulting position is exactly the hand-played turn-74 dump
+    const expected = R.parse_dump(TURN74_DUMP);
+    assert.ok(expected, 'the turn-74 dump parses');
+    const actualTable = s.table.map(m => m.map(tok).sort().join(' ')).sort();
+    const expectTable = expected.table.map(m => m.map(specTok).sort().join(' ')).sort();
+    assert.deepEqual(actualTable, expectTable, 'table matches the turn-74 dump');
+    assert.deepEqual(s.rack.map(tok).sort(), expected.rack.map(specTok).sort(), 'rack matches the turn-74 dump');
+    // restore defaults for the following tests
+    R.settings.ai_difficulty = 'normal';
+    R.settings.include_jokers = true;
+    R.new_game();
+});
+
+/* ---------- known bug: repositioning table tiles alone skipped the turn ---------- */
+
+// Real AI-mode position (turn 64): the human could end the turn by only
+// rearranging tiles on the table — no rack tile played, no draw — and the
+// turn passed to the AI.
+const TURN64_DUMP = [
+    'rummikub/1 mode=ai diff=hard jokers=0 init=1 turn=64',
+    'rack: 2N 8N',
+    'table: [13N 13R 13O] [9N 9R 9B] [3B 3N 3R] [6O 6R 6B] [11N 11R 11B] [13R 13N 13B] [11B 12B 13B] [2B 3B 4B] [4R 4B 4O] [7B 8B 9B] [5N 5O 5B] [5B 6B 7B] [1O 2O 3O 4O 5O] [1B 1O 1N 1R] [11O 12O 13O] [10N 10R 10O] [12N 12R 12B] [12N 12R 12O] [6R 7R 8R] [9R 10R 11R] [6O 7O 8O]',
+    'pool: 3O 11O 8O 3N 7O 1N 4N 6N 9O 2R 9O 4R 2R 3R 10O 7N 5R 10B 11N 1B 5N 6N 4N 7N 5R 10B 8R 10N',
+    'opp: IA 1 init=1 rack=8N 9N 2B 2O 1R',
+    'opp: IA 2 init=1 rack=2N 7R 8B'
+].join('\n');
+
+// The meld whose sorted tile tokens match, e.g. meldWith(s, '2B', '3B', '4B')
+const meldWith = (s, ...toks) => {
+    const want = toks.slice().sort().join(' ');
+    const i = s.table.findIndex(m => m.map(tok).sort().join(' ') === want);
+    assert.ok(i !== -1, 'meld [' + want + '] is on the table');
+    return s.table[i];
+};
+
+test('turn-64 dump: a pure table rearrangement cannot end the turn', () => {
+    assert.ok(R.load_dump(TURN64_DUMP), 'the shared dump loads');
+    let s = R.getState();
+    assert.equal(s.initial_done, true);
+    // pure rearrangement: absorb [5B 6B 7B] into [2B 3B 4B] -> [2B..7B]
+    const run234 = meldWith(s, '2B', '3B', '4B');
+    const run567 = meldWith(s, '5B', '6B', '7B');
+    R.move_tiles_to_meld(run567.slice(), run234, null);
+    assert.equal(R.validate_table(s.table).ok, true, 'the rearranged table is valid');
+    assert.equal(s.rack.length, 2, 'no rack tile was played');
+    assert.equal(R.has_pending_changes(), true);
+    const res = R.can_validate_now();
+    assert.equal(res.ok, false, 'a pure rearrangement must not be validatable');
+    assert.match(res.reason, /rack/);
+    const v = R.validate_turn();
+    assert.equal(v.ok, false, 'the turn must not commit');
+    assert.equal(s.history.length, 0, 'no history entry: the turn cannot be skipped');
+    assert.equal(s.rack.length, 2, 'the rack is untouched');
+    // the player can still undo the rearrangement and draw instead
+    R.undo_turn();
+    assert.equal(R.has_pending_changes(), false);
+
+    // the same rearrangement plus one rack tile played: the turn validates
+    assert.ok(R.load_dump(TURN64_DUMP), 'reload the dump');
+    s = R.getState();
+    const run234b = meldWith(s, '2B', '3B', '4B');
+    const run567b = meldWith(s, '5B', '6B', '7B');
+    const run678R = meldWith(s, '6R', '7R', '8R');
+    const run678O = meldWith(s, '6O', '7O', '8O');
+    R.move_tiles_to_meld([tileWhere(run567b, 5, 'B')], run234b, null); // [2B 3B 4B 5B]
+    R.create_meld([tileWhere(run567b, 6, 'B'), tileWhere(run678R, 6, 'R'), tileWhere(run678O, 6, 'O')]); // 6B 6R 6O
+    R.create_meld([tileWhere(run567b, 7, 'B'), tileWhere(run678R, 7, 'R'), tileWhere(run678O, 7, 'O')]); // 7B 7R 7O
+    R.create_meld([tileWhere(s.rack, 8, 'N'), tileWhere(run678R, 8, 'R'), tileWhere(run678O, 8, 'O')]); // 8N 8R 8O
+    assert.equal(R.validate_table(s.table).ok, true, 'the reorganized table is valid');
+    assert.equal(s.rack.length, 1, 'the 8N left the rack');
+    assert.ok(R.can_validate_now().ok, 'rearrangement + one rack tile validates');
+    const v2 = R.validate_turn();
+    assert.equal(v2.ok, true, 'the turn commits');
+    assert.equal(s.history.length, 1);
+    assert.deepEqual(s.history[0].tiles.map(tok), ['8N'], 'the played rack tile is recorded');
+    assert.deepEqual(s.rack.map(tok), ['2N']);
+    // restore defaults for any later tests
+    R.settings.mode = 'training';
+    R.settings.ai_difficulty = 'normal';
+    R.settings.include_jokers = true;
+    R.new_game();
 });

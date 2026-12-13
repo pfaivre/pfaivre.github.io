@@ -274,15 +274,20 @@ function can_validate_now() {
     if (table_tiles_removed().length > 0) {
         return { ok: false, reason: 'Vous ne pouvez pas remettre des tuiles de la table dans votre rack.' };
     }
+    var played = tiles_played_this_turn();
+    if (played.length === 0) {
+        // a turn must move at least one rack tile onto the table:
+        // rearranging the table alone must not end the turn, otherwise
+        // the player could skip without drawing
+        return { ok: false, reason: state.initial_done ?
+            'Vous devez poser au moins une tuile de votre rack pour valider le tour — sinon annulez et piochez.' :
+            'Vous devez poser au moins un groupe (30 points minimum pour la première pose).' };
+    }
     if (!state.initial_done) {
         // first-turn rule: the initial meld must come entirely from the
         // rack as new group(s) — existing table groups may not be touched
         if (!table_melds_untouched()) {
             return { ok: false, reason: 'Première pose : les groupes déjà sur la table ne peuvent pas être modifiés — posez au moins ' + INITIAL_MIN_POINTS + ' points en nouveaux groupes depuis votre rack.' };
-        }
-        var played = tiles_played_this_turn();
-        if (played.length === 0) {
-            return { ok: false, reason: 'Vous devez poser au moins un groupe (30 points minimum pour la première pose).' };
         }
         var points = 0;
         for (var i = 0; i < played.length; i++) {
@@ -458,16 +463,10 @@ function valid_tile_table(table) {
     return Array.isArray(table) && table.every(valid_tile_list);
 }
 
-function save_game() {
-    if (!state || save_suspended) {
-        return;
-    }
-    if (state.over && !state.won) {
-        // lost or drawn game: drop the save so a reload starts fresh
-        remove_raw(RUMMIKUB_STORAGE_KEY);
-        return;
-    }
-    save_json(RUMMIKUB_STORAGE_KEY, {
+// The exact payload persisted under RUMMIKUB_STORAGE_KEY. dump_state('json')
+// emits the same shape, so a dump and the save are interchangeable.
+function save_payload() {
+    return {
         counter: game_counter,
         settings: {
             mode: settings.mode,
@@ -491,14 +490,35 @@ function save_game() {
             game_id: state.game_id,
             history: state.history
         }
-    });
+    };
+}
+
+function save_game() {
+    if (!state || save_suspended) {
+        return;
+    }
+    log_state_dump(); // no-op unless the dump log is on (?dumplog / set_dump_log)
+    if (state.over && !state.won) {
+        // lost or drawn game: drop the save so a reload starts fresh
+        remove_raw(RUMMIKUB_STORAGE_KEY);
+        return;
+    }
+    save_json(RUMMIKUB_STORAGE_KEY, save_payload());
 }
 
 // Load and strictly validate a saved game; returns true when a valid game
 // was restored (settings included), false otherwise — the caller then
 // starts a fresh game. The raw read + JSON.parse live in ../storage.js.
 function load_saved_game() {
-    var data = load_json(RUMMIKUB_STORAGE_KEY);
+    return restore_saved_payload(load_json(RUMMIKUB_STORAGE_KEY));
+}
+
+// Validates a save payload ({ counter, settings, game }) and installs it as
+// the live state when valid. Shared by load_saved_game (localStorage) and
+// load_dump (a pasted save in the same JSON format). Returns true when a
+// valid game was restored, false otherwise — the live state is left
+// untouched on failure.
+function restore_saved_payload(data) {
     if (!data || !data.game) {
         return false;
     }

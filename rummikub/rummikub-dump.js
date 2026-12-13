@@ -1,0 +1,496 @@
+/* rummikub-dump.js — on-demand game-state dumps, to capture positions where
+   the move search (find_hint / ai_play_turn) may have missed a move. Pure
+   and headless-safe: no DOM at load. In the browser it exposes two console
+   entry points:
+
+     rummikub_dump()           copy + return the current position (the console
+                               shows the returned text once — no extra log)
+     rummikub_dump({as: opp})  dump an AI opponent's point of view (the same
+                               rack swap run_as performs), e.g.
+                               rummikub_dump({as: state.opponents[0]})
+     rummikub_load(text)       install a dumped position into the live game
+                               and re-render; returns false on a bad dump
+
+   In tests the functions are exported like every other top-level
+   declaration (rummikub.js reads the <script src> list from index.html):
+   dump_state() -> string|null, parse_dump(str) -> object|null,
+   load_dump(str) -> bool. load_dump never calls save_game, so loading a
+   dump for inspection does not clobber the persisted real game — a reload
+   restores it.
+
+   Dump format (colors as letters N/R/B/O, J = joker; the pool is listed in
+   array order, so the LAST token is the next tile drawn):
+
+     rummikub/1 mode=ai diff=hard jokers=1 init=1 turn=14
+     rack: 7N 3R 11B J
+     table: [1N 1R 1B] [5B 6B 7B] [9O 10O J]
+     pool: 13O 13B 12R ...
+     opp: IA 1 init=0 rack=5N 6N 7N
+     start-rack: ...      <- only when the turn has pending (unvalidated)
+     start-table: [...]       changes: the committed position to restore
+
+   The compact text is the default because it is readable when shared; the
+   localStorage save JSON is accepted too: rummikub_load() parses any string
+   starting with '{' as a save payload and validates it through the same
+   restore_saved_payload() as a real save (ids and history included), and
+   rummikub_dump('json') emits exactly what save_game() persists.
+
+   Automatic per-turn log: with a ?dumplog URL parameter (or
+   rummikub_dumplog(true) in the console), every committed turn — save_game
+   is the single commit point — and every AI opponent's decision point are
+   appended to a localStorage ring buffer (last 50, key 'rummikub-dumps')
+   and echoed to the console. rummikub_dumps() returns the buffered texts.
+
+   Depends on rummikub-rules.js, rummikub-engine.js and rummikub-hint.js
+   (run_as for the opponent view). */
+
+var DUMP_HEADER = 'rummikub/1';
+
+// color letter -> index into COLORS, built from COLORS (N/R/B/O)
+var DUMP_COLOR_LETTERS = {};
+for (var dump_color_i = 0; dump_color_i < COLORS.length; dump_color_i++) {
+    DUMP_COLOR_LETTERS[COLORS[dump_color_i].charAt(0).toUpperCase()] = dump_color_i;
+}
+
+function dump_tile_token(tile) {
+    return tile.color === 'joker' ? 'J' :
+        tile.number + COLORS[tile.color].charAt(0).toUpperCase();
+}
+
+// 'J' -> { color: 'joker', number: 0 }, '7R' -> { color: 1, number: 7 },
+// anything else -> null
+function parse_tile_token(tok) {
+    if (tok === 'J') {
+        return { color: 'joker', number: 0 };
+    }
+    var m = /^([1-9]|1[0-3])([A-Z])$/.exec(tok);
+    if (!m || DUMP_COLOR_LETTERS[m[2]] === undefined) {
+        return null;
+    }
+    return { color: DUMP_COLOR_LETTERS[m[2]], number: parseInt(m[1], 10) };
+}
+
+function dump_tile_list(tiles) {
+    return tiles.map(dump_tile_token).join(' ');
+}
+
+// Parses a space-separated tile list into specs; null on any bad token.
+// An empty string is a valid empty list.
+function parse_tile_list(text) {
+    text = text.trim();
+    if (text === '') {
+        return [];
+    }
+    var toks = text.split(/\s+/);
+    var specs = [];
+    for (var i = 0; i < toks.length; i++) {
+        var s = parse_tile_token(toks[i]);
+        if (!s) {
+            return null;
+        }
+        specs.push(s);
+    }
+    return specs;
+}
+
+function dump_meld_list(table) {
+    return table.map(function(meld) { return '[' + dump_tile_list(meld) + ']'; }).join(' ');
+}
+
+// Parses '[1N 1R 1B] [5B 6B 7B]' into arrays of specs; null on malformed input
+// (including empty melds — the table never holds one).
+function parse_meld_list(text) {
+    text = text.trim();
+    if (text === '') {
+        return [];
+    }
+    if (text.charAt(0) !== '[' || text.charAt(text.length - 1) !== ']') {
+        return null;
+    }
+    var groups = text.slice(1, -1).split('] [');
+    var melds = [];
+    for (var i = 0; i < groups.length; i++) {
+        var meld = parse_tile_list(groups[i]);
+        if (!meld || meld.length === 0) {
+            return null;
+        }
+        melds.push(meld);
+    }
+    return melds;
+}
+
+// Serializes the current position. opts.as dumps an AI opponent's view
+// instead of the human's (rack/init swapped like run_as does); the opponents
+// lines are dumped either way, so a test can replay an AI decision with
+// run_as(opp, ...). opts.format === 'json' (or opts === 'json') emits the
+// exact save payload instead of the compact text. Returns null when there is
+// no game.
+function dump_state(opts) {
+    if (!state) {
+        return null;
+    }
+    if (opts === 'json') {
+        opts = { format: 'json' };
+    }
+    opts = opts || {};
+    if (opts.format === 'json') {
+        if (opts.as) {
+            return JSON.stringify(run_as(opts.as, function() { return save_payload(); }), null, 1);
+        }
+        return JSON.stringify(save_payload(), null, 1);
+    }
+    var rack = state.rack;
+    var initial = state.initial_done;
+    if (opts && opts.as) {
+        rack = opts.as.rack;
+        initial = opts.as.initial_done;
+    }
+    var lines = [DUMP_HEADER + ' mode=' + settings.mode +
+        ' diff=' + settings.ai_difficulty +
+        ' jokers=' + (settings.include_jokers ? '1' : '0') +
+        ' init=' + (initial ? '1' : '0') +
+        ' turn=' + state.history.length];
+    lines.push('rack: ' + dump_tile_list(rack));
+    lines.push('table: ' + dump_meld_list(state.table));
+    lines.push('pool: ' + dump_tile_list(state.pool));
+    (state.opponents || []).forEach(function(opp) {
+        lines.push('opp: ' + opp.name + ' init=' + (opp.initial_done ? '1' : '0') +
+            ' rack=' + dump_tile_list(opp.rack));
+    });
+    if (has_pending_changes()) {
+        lines.push('start-rack: ' + dump_tile_list(state.turn_start.rack));
+        lines.push('start-table: ' + dump_meld_list(state.turn_start.table));
+    }
+    return lines.join('\n');
+}
+
+// Parses a dump back into plain specs ({ color, number } per tile).
+// Returns null on any malformed line, unknown header key, illegal tile
+// multiset (more than two copies of a color/number, or more than two
+// jokers — start-* lines reference the same tiles as rack/table and are
+// not counted). Meld legality is NOT checked: a dump may capture a pending
+// (not yet validated) position.
+function parse_dump(str) {
+    if (typeof str !== 'string') {
+        return null;
+    }
+    var lines = str.split('\n');
+    while (lines.length > 0 && lines[lines.length - 1].trim() === '') {
+        lines.pop();
+    }
+    if (lines.length === 0 || lines[0].trim().indexOf(DUMP_HEADER) !== 0) {
+        return null;
+    }
+    var fields = {};
+    var pairs = lines[0].trim().slice(DUMP_HEADER.length).trim().split(/\s+/);
+    for (var i = 0; i < pairs.length; i++) {
+        if (pairs[i] === '') {
+            continue;
+        }
+        var eq = pairs[i].indexOf('=');
+        if (eq <= 0) {
+            return null;
+        }
+        fields[pairs[i].slice(0, eq)] = pairs[i].slice(eq + 1);
+    }
+    if (fields.mode !== 'training' && fields.mode !== 'ai') {
+        return null;
+    }
+    if (['easy', 'normal', 'hard'].indexOf(fields.diff) === -1) {
+        return null;
+    }
+    if (fields.jokers !== '0' && fields.jokers !== '1') {
+        return null;
+    }
+    if (fields.init !== '0' && fields.init !== '1') {
+        return null;
+    }
+    if (fields.turn !== undefined && !/^\d+$/.test(fields.turn)) {
+        return null;
+    }
+    var known = { mode: true, diff: true, jokers: true, init: true, turn: true };
+    for (var f in fields) {
+        if (!known[f]) {
+            return null;
+        }
+    }
+    var d = {
+        mode: fields.mode,
+        diff: fields.diff,
+        jokers: fields.jokers === '1',
+        init: fields.init === '1',
+        turn: fields.turn === undefined ? null : parseInt(fields.turn, 10),
+        rack: null,
+        table: null,
+        pool: null,
+        opponents: [],
+        start: null
+    };
+    var have = { rack: false, table: false, pool: false };
+    var start_rack = null;
+    var start_table = null;
+    for (var li = 1; li < lines.length; li++) {
+        var line = lines[li].trim();
+        if (line === '') {
+            return null; // no blank lines inside a dump
+        }
+        var colon = line.indexOf(':');
+        if (colon === -1) {
+            return null;
+        }
+        var key = line.slice(0, colon);
+        var rest = line.slice(colon + 1).trim();
+        if (key === 'rack' || key === 'pool') {
+            if (have[key]) {
+                return null;
+            }
+            have[key] = true;
+            var specs = parse_tile_list(rest);
+            if (!specs) {
+                return null;
+            }
+            d[key] = specs;
+        } else if (key === 'table') {
+            if (have.table) {
+                return null;
+            }
+            have.table = true;
+            var melds = parse_meld_list(rest);
+            if (!melds) {
+                return null;
+            }
+            d.table = melds;
+        } else if (key === 'opp') {
+            var om = /^(.+) init=([01]) rack=(.*)$/.exec(rest);
+            if (!om) {
+                return null;
+            }
+            var orack = parse_tile_list(om[3]);
+            if (!orack) {
+                return null;
+            }
+            d.opponents.push({ name: om[1], init: om[2] === '1', rack: orack });
+        } else if (key === 'start-rack') {
+            start_rack = parse_tile_list(rest);
+            if (!start_rack) {
+                return null;
+            }
+        } else if (key === 'start-table') {
+            start_table = parse_meld_list(rest);
+            if (!start_table) {
+                return null;
+            }
+        } else {
+            return null;
+        }
+    }
+    if (!have.rack || !have.table || !have.pool) {
+        return null;
+    }
+    if ((start_rack === null) !== (start_table === null)) {
+        return null; // the pair is all or nothing
+    }
+    if (start_rack !== null) {
+        d.start = { rack: start_rack, table: start_table };
+    }
+    // tile multiset legality: at most two copies of each color/number and two
+    // jokers, across pool + racks + table
+    var counts = {};
+    function count_all(specs) {
+        for (var i = 0; i < specs.length; i++) {
+            var k = specs[i].color === 'joker' ? 'J' :
+                specs[i].color + ':' + specs[i].number;
+            counts[k] = (counts[k] || 0) + 1;
+            if (counts[k] > 2) {
+                return false;
+            }
+        }
+        return true;
+    }
+    var legal = count_all(d.pool) && count_all(d.rack);
+    for (var mi = 0; legal && mi < d.table.length; mi++) {
+        legal = count_all(d.table[mi]);
+    }
+    for (var oi = 0; legal && oi < d.opponents.length; oi++) {
+        legal = count_all(d.opponents[oi].rack);
+    }
+    if (!legal) {
+        return null;
+    }
+    return d;
+}
+
+function spec_to_tile(spec) {
+    return spec.color === 'joker' ? make_tile('joker', 0) : make_tile(spec.color, spec.number);
+}
+
+function spec_token(spec) {
+    return spec.color === 'joker' ? 'J' :
+        spec.number + COLORS[spec.color].charAt(0).toUpperCase();
+}
+
+// Installs a dumped position into the live state. A string starting with '{'
+// is treated as a localStorage save payload and goes through the same
+// restore_saved_payload() validation as a real save (ids and history kept);
+// anything else is parsed as the compact text format (fresh tile ids,
+// history reset, selection cleared). When a text dump has start-* lines,
+// turn_start references the SAME tile objects as the live rack/table
+// (matched by token), exactly like a real committed position. Returns
+// false — leaving the current state untouched — on a malformed dump.
+// Never saves: the persisted game must survive loading a dump for
+// inspection.
+function load_dump(str) {
+    if (typeof str === 'string' && str.trim().charAt(0) === '{') {
+        var data = null;
+        try {
+            data = JSON.parse(str);
+        } catch (e) {
+            return false;
+        }
+        return restore_saved_payload(data);
+    }
+    var d = parse_dump(str);
+    if (!d) {
+        return false;
+    }
+    settings.mode = d.mode;
+    settings.ai_difficulty = d.diff;
+    settings.include_jokers = d.jokers;
+    state = {
+        pool: d.pool.map(spec_to_tile),
+        rack: d.rack.map(spec_to_tile),
+        table: d.table.map(function(m) { return m.map(spec_to_tile); }),
+        initial_done: d.init,
+        turn_start: null,
+        over: false,
+        won: false,
+        win_by: null,
+        winner: null,
+        opponents: d.opponents.map(function(o) {
+            return {
+                name: o.name,
+                rack: o.rack.map(spec_to_tile),
+                initial_done: o.init,
+                thinking: false
+            };
+        }),
+        game_id: ++game_counter,
+        history: []
+    };
+    if (d.start) {
+        // turn_start tiles are the same physical tiles as the live ones:
+        // match by token so ids (and object identity) line up
+        var live_by_token = {};
+        state.rack.forEach(function(t) {
+            (live_by_token[dump_tile_token(t)] = live_by_token[dump_tile_token(t)] || []).push(t);
+        });
+        state.table.forEach(function(meld) {
+            meld.forEach(function(t) {
+                (live_by_token[dump_tile_token(t)] = live_by_token[dump_tile_token(t)] || []).push(t);
+            });
+        });
+        function take_live(spec) {
+            var arr = live_by_token[spec_token(spec)];
+            if (arr && arr.length > 0) {
+                return arr.pop();
+            }
+            return spec_to_tile(spec); // cannot happen for a real dump
+        }
+        state.turn_start = {
+            rack: d.start.rack.map(take_live),
+            table: d.start.table.map(function(m) { return m.map(take_live); })
+        };
+    } else {
+        state.turn_start = snapshot();
+    }
+    selected = [];
+    return true;
+}
+
+/* ---------- automatic per-turn dump log ---------- */
+
+var RUMMIKUB_DUMPLOG_KEY = 'rummikub-dumps';
+var DUMPLOG_MAX = 50;
+var dump_log_enabled = false;
+
+function set_dump_log(on) {
+    dump_log_enabled = !!on;
+}
+
+function dump_log_on() {
+    return dump_log_enabled;
+}
+
+// Appends the current position to the dump log (localStorage ring buffer +
+// console echo). No-op unless the log is enabled (?dumplog URL parameter
+// or set_dump_log(true)). Called from save_game — the single turn-commit
+// point — and, with {as: opp}, at each AI opponent's decision point.
+function log_state_dump(opts) {
+    if (!dump_log_enabled || !state) {
+        return;
+    }
+    var text = dump_state(opts);
+    if (text === null) {
+        return;
+    }
+    try {
+        console.log('[rummikub dump, turn ' + state.history.length + ']\n' + text);
+    } catch (e) { /* the console may be unavailable; the ring buffer still works */ }
+    var log = load_json(RUMMIKUB_DUMPLOG_KEY);
+    if (!Array.isArray(log)) {
+        log = [];
+    }
+    log.push(text);
+    while (log.length > DUMPLOG_MAX) {
+        log.shift();
+    }
+    save_json(RUMMIKUB_DUMPLOG_KEY, log);
+}
+
+// The buffered dump texts, oldest first.
+function read_dump_log() {
+    var log = load_json(RUMMIKUB_DUMPLOG_KEY);
+    return Array.isArray(log) ? log : [];
+}
+
+/* ---------- browser console entry points ---------- */
+
+if (typeof window !== 'undefined') {
+    // rummikub_dump() returns the current position (compact text, or the
+    // save JSON with rummikub_dump('json')) and copies it to the clipboard
+    // when allowed — the console displays the returned text once, so there
+    // is no console.log here (it would print the dump a second time).
+    // rummikub_load(text) installs a dumped position — either format — into
+    // the live game and re-renders. load_dump leaves the persisted save
+    // untouched, so reloading the page restores the real game.
+    window.rummikub_dump = function(opts) {
+        var text = dump_state(opts);
+        if (text === null) {
+            return null;
+        }
+        if (typeof navigator !== 'undefined' && navigator.clipboard &&
+            typeof navigator.clipboard.writeText === 'function') {
+            navigator.clipboard.writeText(text).catch(function() { /* clipboard is optional */ });
+        }
+        return text;
+    };
+    window.rummikub_load = function(text) {
+        var ok = load_dump(text);
+        if (ok && typeof render === 'function') {
+            render();
+        }
+        return ok;
+    };
+    // ?dumplog enables the automatic per-turn dump log at boot;
+    // rummikub_dumplog(on) toggles it at runtime, rummikub_dumps() reads it.
+    if (typeof location !== 'undefined' && /[?&]dumplog\b/.test(location.search)) {
+        set_dump_log(true);
+    }
+    window.rummikub_dumplog = function(on) {
+        set_dump_log(on);
+        return dump_log_on();
+    };
+    window.rummikub_dumps = function() {
+        return read_dump_log();
+    };
+}

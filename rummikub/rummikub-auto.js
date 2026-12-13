@@ -27,6 +27,7 @@ async function maybe_run_ai_turns() {
         if (state.over || state.game_id !== gid) {
             break; // a new game was started meanwhile: abandon this loop
         }
+        log_state_dump({ as: opp }); // the opponent's exact decision point (?dumplog)
         var summary = ai_play_turn(opp, settings.ai_difficulty);
         opp.thinking = false;
         if (!state.over) {

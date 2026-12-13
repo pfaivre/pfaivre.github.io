@@ -456,7 +456,8 @@ function on_hint() {
     if (state.over || !settings.allow_hint) {
         return;
     }
-    hint = find_hint();
+    // same depth as on_auto, so Indice and Jouer le coup always agree
+    hint = find_hint(hint_mode, AI_LEVELS.hard);
     if (has_pending_changes() && can_validate_now().ok) {
         // The pending placement is valid: keep suggesting the best
         // additional move for this same turn, and remind to validate.
