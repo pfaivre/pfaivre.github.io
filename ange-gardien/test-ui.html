@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="fr-FR">
+<!-- Dev-only end-to-end harness (not linked from the UI): boots the real page
+     scripts, places the recorded solution through the real input path, launches,
+     and drives frames manually. Verify with:
+     chromium-browser --headless --disable-gpu --dump-dom 'file://…/ange-gardien/test-ui.html#debug' -->
+<head>
+  <meta charset="utf-8">
+  <title>test-ui</title>
+  <link rel="stylesheet" href="../index.css">
+  <link rel="stylesheet" href="../components.css">
+  <link rel="stylesheet" href="ange-gardien.css">
+</head>
+<body>
+  <main id="main-content">
+    <div class="section" id="game-section">
+      <div class="section-head">
+        <h2 class="title" id="level-label">Niveau 1</h2>
+        <div class="game-buttons">
+          <button id="btn-new-map" class="control-button subtle" type="button">Nouvelle carte</button>
+          <button id="btn-restart" class="control-button subtle" type="button">Recommencer</button>
+          <button id="btn-launch" class="control-button primary" type="button">Lancer</button>
+        </div>
+      </div>
+      <div id="game-status" aria-live="polite" aria-atomic="true" tabindex="-1"></div>
+      <div id="kbd-help" class="sr-only">Raccourcis clavier.</div>
+      <div class="canvas-wrap"><canvas id="board-canvas" width="960" height="600"></canvas></div>
+      <div id="board-mirror" class="sr-only"></div>
+      <div class="timer-row">
+        <div class="timer-bar"><div id="timer-fill"></div></div>
+        <span id="timer-text">60 s</span>
+      </div>
+      <div class="hud-row">
+        <div id="palette"></div>
+        <span id="score-line">Score : 0</span>
+      </div>
+    </div>
+  </main>
+  <div id="modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-card">
+      <h2 id="modal-title"></h2>
+      <div id="modal-body"></div>
+      <div class="modal-buttons">
+        <button id="modal-secondary" class="control-button subtle" type="button"></button>
+        <button id="modal-primary" class="control-button primary" type="button"></button>
+      </div>
+    </div>
+  </div>
+  <div id="result">pending</div>
+  <script src="../storage.js"></script>
+  <script src="sprites-data.js"></script>
+  <script src="ange-gardien-engine.js"></script>
+  <script src="ange-gardien-render.js"></script>
+  <script src="ange-gardien-ui.js"></script>
+  <script>
+    window.onerror = function(msg, src, line) {
+      document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + (src || '').split('/').pop() + ':' + line;
+    };
+    // dump-dom captures right after the load event, before timers: drive from a
+    // MutationObserver (microtask) as soon as ui.js boot has started a game
+    var obs = new MutationObserver(function() {
+      if (window.__AG && window.__AG.state().run) {
+        obs.disconnect();
+        drive();
+      }
+    });
+    obs.observe(document.getElementById('game-status'), { childList: true, characterData: true, subtree: true });
+    window.addEventListener('load', function() {
+      if (window.__AG && window.__AG.state().run && document.getElementById('result').textContent === 'pending') { drive(); }
+    });
+    function drive() {
+      try {
+        var st = window.__AG.state();
+        var map = st.map;
+        map.solution.arrows.forEach(function(a) { window.__AG.place_at(a.x, a.y, a.dir); });
+        window.__AG.launch();
+        var ts = 0, i;
+        for (i = 0; i < 3000 && window.__AG.state().state === 'running'; i++) { ts += 16.7; window.__AG.frame(ts); }
+        var f = window.__AG.state();
+        document.getElementById('result').textContent =
+          'UIRESULT state=' + f.state + ' reason=' + f.reason + ' steps=' + f.run.steps +
+          ' carrots_left=' + f.run.carrots_left + ' modal=' + f.modal_title +
+          ' hidden=' + f.modal_hidden + ' status=' + f.status;
+      } catch (e) {
+        document.getElementById('result').textContent = 'UIERR ' + e.message;
+      }
+    }
+  </script>
+</body>
+</html>

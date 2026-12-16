@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="fr-FR">
+<!-- Dev-only visual smoke harness (not linked from the UI). Renders a full
+     solved game on the canvas, then writes sprite/atlas stats and a pixel
+     checksum of the canvas into #result so headless verification can read it:
+     chromium-browser --headless --disable-gpu --dump-dom 'file://…/ange-gardien/test-render.html' -->
+<head>
+  <meta charset="utf-8">
+  <title>test-render</title>
+</head>
+<body>
+  <canvas id="c" width="960" height="600"></canvas>
+  <div id="result">pending</div>
+  <script src="sprites-data.js"></script>
+  <script src="ange-gardien-engine.js"></script>
+  <script src="ange-gardien-render.js"></script>
+  <script>
+    window.onerror = function(msg, src, line) {
+      document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + line;
+    };
+    try {
+    var canvas = document.getElementById('c');
+    var R = new Renderer(canvas);
+    document.getElementById('result').textContent = 'boot sprites=' + (typeof SPRITES !== 'undefined' ? Object.keys(SPRITES).length : 'MISSING');
+    R.load(function(frames) {
+      var atlas = R.atlas;
+      try {
+      document.getElementById('result').textContent = 'sprites-done loaded=' + Object.keys(frames).filter(function(k){return !!frames[k];}).length;
+      var map = generate_map(5, 42); // tier 5, fixed seed
+      var run = new_run(map);
+      map.solution.arrows.forEach(function(a) { place_arrow(run, a.x, a.y, a.dir); });
+      R.set_map(map, run);
+      launch(run);
+      var ts = 0, i;
+      for (i = 0; i < 1200 && run.state === 'running'; i++) { ts += 16.7; R.frame(ts); }
+      for (i = 0; i < 40; i++) { ts += 16.7; R.frame(ts); } // let particles settle
+      var ctx = canvas.getContext('2d');
+      var d = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      var sum = 0;
+      for (i = 0; i < d.length; i += 997) { sum = (sum + d[i]) % 1000000007; }
+      var good = Object.keys(frames).filter(function(k) { return !!frames[k]; }).length;
+      document.getElementById('result').textContent =
+        'RESULT sprites=' + Object.keys(frames).length + ' loaded=' + good +
+        ' bootseen=yes' +
+        ' atlas=' + (atlas ? atlas.width + 'x' + atlas.height : 'none') +
+        ' state=' + run.state + ' steps=' + run.steps +
+        ' carrots_left=' + run.carrots_left + ' coins=' + run.coins_collected.length +
+        ' checksum=' + sum;
+      } catch (e2) {
+        document.getElementById('result').textContent = 'CBERROR ' + e2.message + ' | ' + (e2.stack || '').split('\n')[1];
+      }
+    });
+    } catch (e) {
+      document.getElementById('result').textContent = 'JSERROR ' + e.message + ' | ' + (e.stack || '').split('\n')[1];
+    }
+  </script>
+</body>
+</html>

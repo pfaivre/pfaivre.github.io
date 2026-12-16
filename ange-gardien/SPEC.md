@@ -302,10 +302,15 @@ tween system; `../storage.js` is still used.
   **simulate the constructed solution of generated maps → every map solvable**, validate_save
   (valid / corrupt / missing).
 - Visual smoke: `test-render.html` (dev-only harness, not linked) mounts the renderer with a
-  fixed seed, draws N frames, then writes into the DOM: loaded sprite count, atlas frame count,
-  and a pixel checksum of the canvas readback; verified with
+  fixed seed, solves the map, draws frames, then writes into the DOM: loaded sprite count, atlas
+  size, final run state, and a pixel checksum of the canvas readback; verified with
   `chromium-browser --headless --disable-gpu --dump-dom file://…/ange-gardien/test-render.html`.
-- Page smoke: same chromium invocation on `index.html` (title + HUD present).
+- End-to-end smoke: `test-ui.html#debug` boots the real page scripts, places the recorded solution
+  through the real input path (ui.js exposes `window.__AG` only with `#debug` in the URL),
+  launches, drives frames manually, and reports the terminal state + modal; same chromium
+  invocation. Note: `--dump-dom` captures right after load, so harnesses drive themselves from
+  image-onload / MutationObserver callbacks, not from timers.
+- Page smoke: same chromium invocation on `index.html` (title + HUD + status present).
 - Manual checklist: touch play, keyboard-only play, PWA install + offline via sw.js,
   reduced-motion, contrast, small screens, 60 fps feel on a modest laptop.
 
@@ -313,8 +318,15 @@ tween system; `../storage.js` is still used.
 
 - **M1 — done 2026-12-14**: engine + procedural generator + green gjs suite (21 tests,
   incl. solvability proof for 18 tiers × 25 seeds). Assumptions A1–A10 validated (§2).
-- **M2** — art + rendering core: sprite authoring, packer, atlas, canvas loop, tween/particle
-  systems, animated Toudou, one fully playable animated level (place/launch/win/fail).
+- **M2 — done 2026-12-14**: art + rendering core. 24 original SVG sprites in `sprites/`, packed
+  by `tools/pack_sprites.js` into committed `sprites-data.js` (data-URIs keep the canvas
+  untainted under file://); `ange-gardien-render.js` with atlas, layered drawing, fixed-timestep
+  loop + interpolation, tweens/particles/floating texts, animated Toudou (idle/blink/air/eat/
+  dizzy/win + halo); `index.html` + `ange-gardien.css` + `ange-gardien-ui.js` play one animated
+  level (place/launch/win/fail modal, HUD, aria-live status + sr-only board mirror, keyboard
+  cursor, #debug hook `window.__AG` for harnesses). Verified: test-render.html (24/24 sprites,
+  solved map renders to won, pixel checksum) and test-ui.html#debug (full win through the real
+  input path, modal shown) under headless chromium; gjs suite still 21/21.
 - **M3** — 18 tiers, level select, scoring/stars, persistence via storage.js, fail → level 1,
   modals, audio.
 - **M4** — polish: full juice (particles, confetti, floating texts), music box, help/settings,

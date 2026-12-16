@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="fr-FR">
+
+<head>
+  <title>Ange gardien</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#acadae">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1f1f1f">
+  <link rel="icon" href="../images/favicon.png" type="image/png">
+  <link rel="stylesheet" href="../index.css">
+  <link rel="stylesheet" href="../components.css">
+  <link rel="stylesheet" href="ange-gardien.css">
+</head>
+
+<body>
+  <a class="skip-link" href="#main-content">Aller au contenu principal</a>
+  <header>
+    <a class="header-back" href="../index.html" title="Retour à la page d'accueil" aria-label="Retour à la page d'accueil">&#8592;</a>
+    <div class="header-logo">
+      <img class="front" src="sprites/toudou-idle.svg" alt=""/>
+      <img class="backdrop-glow" src="sprites/toudou-idle.svg" alt=""/>
+    </div>
+    <h1>Ange gardien</h1>
+  </header>
+
+  <main id="main-content" tabindex="-1">
+    <div class="section" id="game-section">
+      <div class="section-head">
+        <h2 class="title" id="level-label">Niveau 1</h2>
+        <div class="game-buttons">
+          <button id="btn-new-map" class="control-button subtle" type="button" title="Changer de carte (N)">Nouvelle carte</button>
+          <button id="btn-restart" class="control-button subtle" type="button" title="Recommencer la carte (R)">Recommencer</button>
+          <button id="btn-launch" class="control-button primary" type="button" title="Lancer Toudou (Espace)">Lancer</button>
+        </div>
+      </div>
+
+      <div id="game-status" aria-live="polite" aria-atomic="true" tabindex="-1"></div>
+      <div id="kbd-help" class="sr-only">Raccourcis clavier : 1 à 4 pour choisir une flèche, flèches du clavier pour déplacer le curseur, Entrée pour poser ou retirer une flèche, Espace pour lancer Toudou, R pour recommencer la carte, N pour une nouvelle carte.</div>
+
+      <div class="canvas-wrap">
+        <canvas id="board-canvas" width="960" height="600" role="img"
+                aria-label="Plateau du jeu Ange gardien"></canvas>
+      </div>
+      <div id="board-mirror" class="sr-only" aria-hidden="false"></div>
+
+      <div class="timer-row">
+        <div class="timer-bar" role="timer" aria-label="Temps restant">
+          <div id="timer-fill"></div>
+        </div>
+        <span id="timer-text">60 s</span>
+      </div>
+
+      <div class="hud-row">
+        <div id="palette" aria-label="Palette de flèches"></div>
+        <span id="score-line">Score : 0</span>
+      </div>
+
+      <p class="footnote">Hommage non officiel au jeu Ange gardien de Prizee.</p>
+    </div>
+  </main>
+
+  <div id="modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-card">
+      <h2 id="modal-title"></h2>
+      <div id="modal-body"></div>
+      <div class="modal-buttons">
+        <button id="modal-secondary" class="control-button subtle" type="button"></button>
+        <button id="modal-primary" class="control-button primary" type="button"></button>
+      </div>
+    </div>
+  </div>
+
+  <script src="../storage.js"></script>
+  <script src="sprites-data.js"></script>
+  <script src="ange-gardien-engine.js"></script>
+  <script src="ange-gardien-render.js"></script>
+  <script src="ange-gardien-ui.js"></script>
+</body>
+
+</html>

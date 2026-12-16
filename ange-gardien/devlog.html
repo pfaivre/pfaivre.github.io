@@ -49,9 +49,10 @@
         </p>
         <p>
           Le développement est piloté par une spécification vivante (<a href="./SPEC.md">SPEC.md</a>),
-          validée avec le propriétaire du site avant chaque jalon. Le premier jalon (M1) est terminé&nbsp;:
-          un moteur de règles pur, déterministe, avec un générateur procédural de cartes dont la
-          résolvabilité est garantie par construction et prouvée par les tests.
+          validée avec le propriétaire du site avant chaque jalon. Les deux premiers jalons (M1, M2)
+          sont terminés&nbsp;: un moteur de règles pur, déterministe, avec un générateur procédural
+          de cartes dont la résolvabilité est garantie par construction et prouvée par les tests,
+          puis un premier niveau entièrement jouable et animé sur canvas.
         </p>
         <p>
           Contrairement aux autres jeux du site (grilles DOM + CSS), celui-ci part techniquement sur un
@@ -126,6 +127,11 @@ Notably we can take a departure from existing games, especially technically. I w
       </div>
 
       <h2>3. M1 — moteur headless et génération procédurale (terminé)</h2>
+
+      <pre class="wrap" data-prompt=">"><code>/goal approved, let's start with M1</code></pre>
+      <p>Et après neuf minutes&nbsp;:</p>
+      <pre class="wrap"><code>Goal complete · 204K tokens · 9m · approved, let's start with M1</code></pre>
+
       <div class="ai-generated">
         <p>
           Le moteur (<a href="./ange-gardien-engine.js">ange-gardien-engine.js</a>) est un fichier pur,
@@ -167,10 +173,70 @@ Notably we can take a departure from existing games, especially technically. I w
 chromium-browser --headless --disable-gpu --dump-dom 'file:///…/pfaivre.github.io/ange-gardien/devlog.html'  # rendu de cette page</code></pre>
       </div>
 
-      <h2>4. M2 — art, sprites et moteur de rendu</h2>
-      <p class="placeholder">À rédiger&nbsp;: sprites SVG originaux (Toudou animé, carottes, flèches,
-        buissons, pièces), packer <code>tools/pack_sprites.js</code>, atlas, boucle canvas,
-        tweens/particules, un niveau jouable animé de bout en bout.</p>
+      <h2>4. M2 — art, sprites et moteur de rendu (terminé)</h2>
+
+      <pre class="wrap" data-prompt=">"><code>/goal. Good, now let's continue with M2.</code></pre>
+      <p>Enfin l'écran de jeu. Bon c'est à peine fonctionnel, mais c'est un bon début. Juste un petit détail à corriger&nbsp;:</p>
+      <pre class="wrap" data-prompt=">"><code>Good start but Toudou does not go in the right direction when entering in contact with an arrow.</code></pre>
+
+      <div class="ai-generated">
+        <p>
+          <b>24 sprites SVG originaux</b> ont été dessinés dans <code>sprites/</code>&nbsp;: Toudou en
+          6 poses (repos, clin d'œil, plein saut, mange, étourdi, victoire) avec son halo doré,
+          carotte, 3 paliers de pièces, flèche, buisson, mur, dalle de départ, 2 dalles d'herbe,
+          touffe, 2 fleurs, 2 nuages, soleil, étoile de particule. Le packer
+          <code>tools/pack_sprites.js</code> (gjs) les compile en <code>sprites-data.js</code> sous forme
+          d'URI data — ce qui garde le canvas non pollué (<i>untainted</i>) sous <code>file://</code>,
+          donc la lecture de pixels fonctionne pour les tests de fumée.
+        </p>
+        <p>
+          Le rendu (<code>ange-gardien-render.js</code>) charge les sprites dans un <b>atlas</b>
+          (packing par étagères), dessine en couches — arrière-plan généré (ciel, soleil, collines,
+          nuages qui dérivent, plantes qui se balancent), plateau pré-rendu, couche dynamique — et
+          tourne en boucle <code>requestAnimationFrame</code>&nbsp;: la simulation reste à pas fixe
+          (220 ms/case, pilotée par le moteur) et le rendu <b>interpole entre les cases</b> avec arc de
+          saut, écrasement à l'atterrissage, rotation douce des virages. Tweens, particules, textes
+          flottants (« Miam ! », « +25 ») et secousse d'écran viennent compléter&nbsp;; tout est
+          désactivé sous <code>prefers-reduced-motion</code>.
+        </p>
+        <p>
+          Côté page, <code>index.html</code> + <code>ange-gardien.css</code> + <code>ange-gardien-ui.js</code>
+          rendent <b>un niveau entièrement jouable</b>&nbsp;: palette de 4 flèches avec compteurs, clic /
+          toucher / clic droit pour poser et retirer, clavier (1–4, flèches, Entrée, Espace, R, N),
+          barre de temps, score, modales victoire/défaite, statut <code>aria-live</code> et miroir
+          texte de la grille pour les lecteurs d'écran.
+        </p>
+        <p>
+          <b>Bug trouvé grâce au prompt ci-dessus</b>&nbsp;: le sprite de flèche est dessiné pointant
+          vers le <i>haut</i>, mais le dessin du plateau (et les icônes de la palette) le tournaient
+          avec l'angle de Toudou (dessiné, lui, faisant face à <i>droite</i>) — décalage de 90°, donc
+          chaque flèche semblait indiquer une direction et Toudou partait dans une autre. Corrigé
+          avec <code>arrow_angle_for(dir) = dir × 90</code> pour les flèches, le moteur étant
+          confirmé correct par ses tests.
+        </p>
+        <p>
+          Deux harnais de test ont été ajoutés&nbsp;: <code>test-render.html</code> (résout une carte
+          d'atlas fixe, rend, écrit compte de sprites + somme de contrôle des pixels dans le DOM) et
+          <code>test-ui.html#debug</code> (branche la vraie page, pose la solution enregistrée via le
+          vrai chemin de saisie — hook <code>window.__AG</code> exposé uniquement avec
+          <code>#debug</code> dans l'URL — lance, et pilote les images à la main). Piège rencontré&nbsp;:
+          <code>--dump-dom</code> capture juste après l'événement <code>load</code>, avant les timers —
+          les harnais se pilotent donc depuis les callbacks <code>onload</code> des images et un
+          <code>MutationObserver</code>, pas depuis des <code>setTimeout</code>.
+        </p>
+        <p>Vérification&nbsp;:</p>
+        <pre class="wrap" data-prompt="$"><code>gjs ange-gardien/ange-gardien.test.js
+# 21 passed, 0 failed
+
+chromium-browser --headless --disable-gpu --dump-dom 'file:///…/ange-gardien/test-render.html'
+# RESULT sprites=24 loaded=24 atlas=1024x144 state=won steps=4 carrots_left=0 coins=1 checksum=445128
+
+chromium-browser --headless --disable-gpu --dump-dom 'file:///…/ange-gardien/test-ui.html#debug'
+# UIRESULT state=won steps=2 carrots_left=0 modal=Niveau réussi ! status=Niveau réussi ! 405 points, 2 étoiles.
+
+chromium-browser --headless --disable-gpu --dump-dom 'file:///…/ange-gardien/index.html'
+# &lt;title&gt;Ange gardien — statut « Niveau 1 — placez vos flèches… », 4 boutons de palette rendus</code></pre>
+      </div>
 
       <h2>5. M3 — 18 paliers, progression et sauvegarde</h2>
       <p class="placeholder">À rédiger&nbsp;: écran de sélection des niveaux, étoiles, scores,
