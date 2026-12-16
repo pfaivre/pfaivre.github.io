@@ -85,6 +85,7 @@ function Renderer(canvas) {
     this.plants = [];    // tufts + flowers swaying per frame
     this.coins = [];     // [{x, y, tier, phase}] still on the board
     this.carrots = {};   // "x,y" -> true for carrots not yet collected
+    this.armedMines = {}; // "x,y" -> true for mines armed during the run
     this.tweens = [];
     this.particles = [];
     this.texts = [];
@@ -154,6 +155,7 @@ Renderer.prototype.set_map = function(map, run) {
     this.particles = [];
     this.texts = [];
     this.shakeT = 0;
+    this.armedMines = {};
     this.redraw_board();
 };
 
@@ -262,16 +264,18 @@ Renderer.prototype.redraw_board = function() {
             var t = m.cells[y][x];
             if (t === CELL_WALL) { cell_sprite('wall', x, y); }
             else if (t === CELL_BUSH) { cell_sprite('bush', x, y, 0, 1.08); }
+            else if (t === CELL_MINE) { cell_sprite('mine', x, y, 0, 0.78); }
             else if (t === CELL_START) { cell_sprite('start', x, y); }
             else if (t === CELL_CARROT && this.carrots[x + ',' + y]) { cell_sprite('carrot', x, y, 0, 0.9); }
         }
     }
-    // player arrows on top
+    // player arrows and katanas on top
     if (this.run) {
         for (y = 0; y < m.h; y++) {
             for (x = 0; x < m.w; x++) {
                 var a = this.run.arrows[y][x];
                 if (a >= 0) { cell_sprite('arrow', x, y, arrow_angle_for(a), 0.72); }
+                if (this.run.katanas[y][x]) { cell_sprite('katana', x, y, 0, 0.8); }
             }
         }
     }
@@ -308,6 +312,14 @@ Renderer.prototype.shake = function(ms, mag) {
     if (this.reduced) { return; }
     this.shakeT = ms;
     this.shakeMag = mag;
+};
+
+// katana slash on a bush cell (called by the ui after use_katana succeeded)
+Renderer.prototype.katana_fx = function(x, y) {
+    var p = this.cell_px(x, y);
+    this.burst(p.x, p.y, ['#58b368', '#6cc47a', '#a5e3ae', '#e8f9e8'], 14, 0.24);
+    this.float_text(p.x, p.y - this.cell * 0.6, 'Coupé !', '#3f7d46');
+    this.shake(140, 3);
 };
 
 /* ---------- engine events -> animation ---------- */
@@ -348,6 +360,25 @@ Renderer.prototype.apply_events = function(evs) {
                 this.burst(pp.x, pp.y, colors, 10, 0.18, 'star');
                 this.float_text(pp.x, pp.y - this.cell * 0.6, '+' + ev.coin_value, '#b8860b');
             }
+            if (ev.katana) {
+                this.redraw_board(); // cut bushes disappeared from the map
+                this.katana_fx(ev.x, ev.y);
+                for (var ki = 0; ki < ev.katana.cut.length; ki++) {
+                    var kc = this.cell_px(ev.katana.cut[ki].x, ev.katana.cut[ki].y);
+                    this.burst(kc.x, kc.y, ['#58b368', '#6cc47a', '#a5e3ae'], 8, 0.2);
+                }
+                if (ev.katana.cut.length) {
+                    var kp = this.cell_px(ev.x, ev.y);
+                    this.float_text(kp.x, kp.y - this.cell * 0.7, 'Coupé !', '#3f7d46');
+                }
+            }
+            if (ev.mines_armed) {
+                for (var mi = 0; mi < ev.mines_armed.length; mi++) {
+                    this.armedMines[ev.mines_armed[mi].x + ',' + ev.mines_armed[mi].y] = true;
+                    var ac = this.cell_px(ev.mines_armed[mi].x, ev.mines_armed[mi].y);
+                    this.burst(ac.x, ac.y, ['#ff5a4e', '#ffd166'], 6, 0.12, 'star');
+                }
+            }
         } else if (ev.kind === 'bounce') {
             this.toudou.targetAngle = angle_for_dir(this.run.dir);
             this.toudou.squash = 0.62;
@@ -360,6 +391,14 @@ Renderer.prototype.apply_events = function(evs) {
             var center = this.cell_px(ev.x, ev.y);
             this.burst(center.x, center.y - this.cell, ['#ffd166', '#ff9fb8', '#9cc3f5', '#7ed491', '#c3a6ff'], 46, 0.34);
             this.shake(220, 4);
+        } else if (ev.kind === 'mine' || ev.kind === 'mine_boom') {
+            // explosion on the mine cell
+            var mp = this.cell_px(ev.mine.x, ev.mine.y);
+            this.burst(mp.x, mp.y, ['#ff5a4e', '#ffd166', '#3a3a42', '#8a8a92'], 30, 0.4);
+            this.float_text(mp.x, mp.y - this.cell * 0.5, 'BOUM !', '#d84b3b');
+            this.toudou.anim = 'dizzy';
+            this.toudou.animT = 0;
+            this.shake(450, 10);
         } else if (ev.kind === 'lost' || ev.kind === 'wall' || ev.kind === 'off_grid' || ev.kind === 'loop') {
             if (ev.kind !== 'lost') { this.toudou.anim = 'dizzy'; this.toudou.animT = 0; this.shake(300, 6); }
         }
@@ -452,6 +491,16 @@ Renderer.prototype.draw = function(dt) {
     }
     // board
     if (this.board) { ctx.drawImage(this.board, 0, 0); }
+    // armed mines blink red above the board
+    for (var mk in this.armedMines) {
+        var parts = mk.split(',');
+        var mpx = this.cell_px(+parts[0], +parts[1]);
+        var pulse = this.reduced ? 0.75 : 0.45 + 0.4 * Math.sin(this.elapsed / 90);
+        ctx.fillStyle = 'rgba(255, 70, 50, ' + pulse + ')';
+        ctx.beginPath();
+        ctx.arc(mpx.x, mpx.y, this.cell * 0.3, 0, Math.PI * 2);
+        ctx.fill();
+    }
     // coins (spinning) above the board
     for (i = 0; i < this.coins.length; i++) {
         var cn = this.coins[i];

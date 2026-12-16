@@ -25,10 +25,26 @@
   </header>
 
   <main id="main-content" tabindex="-1">
-    <div class="section" id="game-section">
+
+    <div class="section hidden" id="screen-levels">
+      <div class="section-head">
+        <h2 class="title">Niveaux</h2>
+        <div class="game-buttons">
+          <button id="btn-help" class="control-button subtle" type="button">Règles</button>
+          <button id="btn-settings" class="control-button subtle" type="button">Réglages</button>
+          <button id="btn-reset-save" class="control-button subtle" type="button">Réinitialiser</button>
+        </div>
+      </div>
+      <p id="total-score">Score total : 0</p>
+      <div id="levels-grid" class="levels-grid" role="list" aria-label="Choisir un niveau"></div>
+      <p class="footnote">Hommage non officiel au jeu Ange gardien de Prizee.</p>
+    </div>
+
+    <div class="section hidden" id="screen-game">
       <div class="section-head">
         <h2 class="title" id="level-label">Niveau 1</h2>
         <div class="game-buttons">
+          <button id="btn-levels" class="control-button subtle" type="button" title="Retour aux niveaux (Échap)">Niveaux</button>
           <button id="btn-new-map" class="control-button subtle" type="button" title="Changer de carte (N)">Nouvelle carte</button>
           <button id="btn-restart" class="control-button subtle" type="button" title="Recommencer la carte (R)">Recommencer</button>
           <button id="btn-launch" class="control-button primary" type="button" title="Lancer Toudou (Espace)">Lancer</button>
@@ -36,13 +52,13 @@
       </div>
 
       <div id="game-status" aria-live="polite" aria-atomic="true" tabindex="-1"></div>
-      <div id="kbd-help" class="sr-only">Raccourcis clavier : 1 à 4 pour choisir une flèche, flèches du clavier pour déplacer le curseur, Entrée pour poser ou retirer une flèche, Espace pour lancer Toudou, R pour recommencer la carte, N pour une nouvelle carte.</div>
+      <div id="kbd-help" class="sr-only">Raccourcis clavier : 1 à 4 pour choisir une flèche, 5 pour le katana, flèches du clavier pour déplacer le curseur, Entrée pour poser, retirer ou couper, Espace pour lancer Toudou, R pour recommencer la carte, N pour une nouvelle carte, Échap pour revenir aux niveaux.</div>
 
       <div class="canvas-wrap">
         <canvas id="board-canvas" width="960" height="600" role="img"
                 aria-label="Plateau du jeu Ange gardien"></canvas>
       </div>
-      <div id="board-mirror" class="sr-only" aria-hidden="false"></div>
+      <div id="board-mirror" class="sr-only"></div>
 
       <div class="timer-row">
         <div class="timer-bar" role="timer" aria-label="Temps restant">
@@ -55,9 +71,8 @@
         <div id="palette" aria-label="Palette de flèches"></div>
         <span id="score-line">Score : 0</span>
       </div>
-
-      <p class="footnote">Hommage non officiel au jeu Ange gardien de Prizee.</p>
     </div>
+
   </main>
 
   <div id="modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
@@ -71,10 +86,47 @@
     </div>
   </div>
 
+  <div id="modal-help" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-help-title">
+    <div class="modal-card">
+      <h2 id="modal-help-title">Règles</h2>
+      <div class="modal-text">
+        <p>Guidez <strong>Toudou le lapin</strong> sur toutes les <strong>carottes</strong> du plateau avant la fin du temps.</p>
+        <ul>
+          <li>Cliquez sur une case pour y poser la flèche choisie (1–4), cliquez sur une flèche posée pour la retirer.</li>
+          <li>Espace lance Toudou : il avance case par case dans la direction où il regarde.</li>
+          <li>Une flèche posée change sa direction quand il <em>marche dessus</em>.</li>
+          <li>Un <strong>buisson</strong> le fait rebondir (demi-tour) ; un <strong>mur</strong> ou sortir du plateau fait perdre le niveau.</li>
+          <li>Une <strong>mine</strong> s'active quand Toudou passe à côté ; s'il y repasse à côté, elle explose : perdu.</li>
+          <li>Le <strong>katana</strong> (touche 5) se pose sur le plateau comme une flèche ; quand Toudou marche dessus, il coupe les 3 buissons devant lui (front et diagonales) et le katana disparaît.</li>
+          <li>S'il repasse par une même case dans la même direction, il tourne en rond : perdu.</li>
+          <li>Les pièces (verte, bleue, rouge) rapportent des points bonus.</li>
+          <li>Chaque niveau a un nombre limité de flèches par direction et de katanas. En cas d'échec, on retourne au niveau 1.</li>
+        </ul>
+      </div>
+      <div class="modal-buttons">
+        <button id="modal-help-close" class="control-button primary" type="button">Compris !</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-settings" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-settings-title">
+    <div class="modal-card">
+      <h2 id="modal-settings-title">Réglages</h2>
+      <div class="modal-text settings-rows">
+        <label><input type="checkbox" id="opt-sound"> Son</label>
+        <label><input type="checkbox" id="opt-music"> Musique</label>
+      </div>
+      <div class="modal-buttons">
+        <button id="modal-settings-close" class="control-button primary" type="button">Fermer</button>
+      </div>
+    </div>
+  </div>
+
   <script src="../storage.js"></script>
   <script src="sprites-data.js"></script>
   <script src="ange-gardien-engine.js"></script>
   <script src="ange-gardien-render.js"></script>
+  <script src="ange-gardien-audio.js"></script>
   <script src="ange-gardien-ui.js"></script>
 </body>
 

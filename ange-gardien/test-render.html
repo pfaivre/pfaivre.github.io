@@ -26,9 +26,12 @@
       var atlas = R.atlas;
       try {
       document.getElementById('result').textContent = 'sprites-done loaded=' + Object.keys(frames).filter(function(k){return !!frames[k];}).length;
-      var map = generate_map(5, 42); // tier 5, fixed seed
+      var tm = /[#&]t=(\d+)/.exec(location.hash || '');
+      var tier = tm ? parseInt(tm[1], 10) : 5;
+      var map = generate_map(tier, 42); // fixed seed; tier via #t=NN
       var run = new_run(map);
       map.solution.arrows.forEach(function(a) { place_arrow(run, a.x, a.y, a.dir); });
+      map.solution.katanas.forEach(function(k) { place_katana(run, k.x, k.y); });
       R.set_map(map, run);
       launch(run);
       var ts = 0, i;
@@ -41,7 +44,7 @@
       var good = Object.keys(frames).filter(function(k) { return !!frames[k]; }).length;
       document.getElementById('result').textContent =
         'RESULT sprites=' + Object.keys(frames).length + ' loaded=' + good +
-        ' bootseen=yes' +
+        ' bootseen=yes tier=' + tier +
         ' atlas=' + (atlas ? atlas.width + 'x' + atlas.height : 'none') +
         ' state=' + run.state + ' steps=' + run.steps +
         ' carrots_left=' + run.carrots_left + ' coins=' + run.coins_collected.length +

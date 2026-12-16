@@ -42,21 +42,37 @@ Assumptions from the fan sources, validated during M1 (status after research, 20
 - A8. Arrow stock is limited **per direction**, the count shown under each arrow in the palette. (confirmed)
 - A9. Coins on the path are bonus: green / blue / red tiers of increasing value. (confirmed)
 - A10. 18 levels of increasing difficulty; level 18 grants a completion bonus. (confirmed)
+- A11. **All levels are the same size, 15×10**; difficulty comes from object counts.
+  Level 18: dense bushes (~73), 6 walls, 6 mines. (owner feedback, 2026-12-14)
+- A12. **Katana is a placed object**: the player puts it on a walkable cell (own stock,
+  one per cell, like an arrow); when Toudou lands on it, the katana is consumed and cuts
+  the bushes on the 3 cells in front of him — front, front-left diagonal, front-right
+  diagonal relative to his facing after any arrow turn. Confirmed by fan sources
+  ("Toudou marche dessus… coupe les buissons devant lui sur trois cases", "une fois
+  utilisé, le katana disparaît").
+- A13. **Mine**: walking NEXT TO a mine (4-neighborhood — orthogonal vs diagonal not
+  pinned down by sources, orthogonal chosen) arms it on the first pass; a second
+  adjacent pass makes it explode (level lost). Stepping on the mine cell also loses.
+  Confirmed by fan sources ("passe une première fois à côté… s'active… repasse une
+  deuxième fois… elle explose").
 
 ## 3. Core rules (as specced)
 
 ### 3.1 Board
 
-- Rectangular grid, per-level size (5×5 up to 10×8, see §4).
-- Cell types: empty, wall, bush, carrot, coin (tier 1/2/3), start cell (with facing).
-  Arrows placed by the player occupy empty cells and are a separate layer.
+- Rectangular grid, **15×10 for every level** (A11).
+- Cell types: empty, wall, bush, carrot, coin (tier 1/2/3), mine, start cell (with facing).
+  Arrows and katanas placed by the player occupy walkable cells as two separate layers
+  (an arrow and a katana cannot share a cell).
 - Border of the grid is implicitly "off-grid": stepping out = lost (A4).
 
 ### 3.2 Placement phase
 
-- Palette of 4 arrows (up/down/left/right), each with its remaining count.
-- Click/tap an empty cell → place the selected arrow. Click a placed arrow → remove it
-  (stock refunded). Right-click also removes. Cannot place on occupied cells.
+- Palette of 4 arrows (up/down/left/right), each with its remaining count, plus a
+  **katana** with its own stock: selecting it and clicking a free walkable cell places a
+  katana object there; clicking a placed katana removes it (stock refunded).
+- Click/tap a walkable cell → place the selected arrow. Click a placed arrow → remove it
+  (stock refunded). Right-click also removes. Cannot place on walls/bushes/mines/start.
 - Timer runs during placement (A6).
 
 ### 3.3 Run phase
@@ -67,11 +83,16 @@ Assumptions from the fan sources, validated during M1 (status after research, 20
 - Each step: target = next cell in current direction.
   - Off-grid → **lost** (reason: `sortie`).
   - Bush → **bounce**: direction reverses, no cell entered (A3).
-  - Wall → **lost** (reason: `mur`) (A3).
+  - Wall → **lost** (reason: `mur`); mine cell → **lost** (reason: `mine`, explosion).
   - Otherwise enter the cell:
     - arrow present → direction changes to the arrow's (the arrow stays on the map);
+    - katana present → the katana is consumed and cuts the bushes on the 3 cells in
+      front of Toudou's post-arrow facing (front + both front diagonals) (A12);
     - carrot → collected; if it was the last one → **won** immediately (A5);
     - coin → collected, score added;
+    - each mine in the 4-neighborhood of the entered cell arms on first adjacency and
+      **explodes** (lost, reason `mine`) on the second (A13); mines adjacent to the
+      start arm at launch;
     - if (cell, direction) was already visited → **lost** (reason: `boucle`).
 - Run ends in `won` or `lost`; back to placement is not possible mid-run — "Recommencer"
   resets the run (same map), "Nouvelle carte" rerolls the map of the current level (A7).
@@ -94,34 +115,52 @@ structure** (owner decision):
 - `generate_map(tier, seed)` uses a seeded RNG (mulberry32) so every map is reproducible
   and testable. "Nouvelle carte" = new seed, same tier.
 - **Solvable by construction**: the generator first walks a valid route from an interior
-  start on the empty grid (one-step lookahead against the borders; each turn is recorded as
-  an arrow on the entered cell, and an arrow may only be placed on a cell at its *first*
-  entry so the simulation replays the walk exactly), then lays carrots and coins on route
-  cells, scatters walls/bushes on the cells the route does not use, and sets the arrow
-  budget = required + slack (0–2 per direction). Every accepted candidate is verified by
-  simulating it with the shared `advance_core`, and the test suite proves solvability for
-  all 18 tiers × 25 seeds by playing each map's recorded solution to a win.
+  start (a few bushes/walls are pre-placed so the route can bounce off a bush and run
+  alongside a wall). The walk scores fresh cells and unvisited neighbors (spread) with a
+  mild straight bonus and a turn bonus — the route **zigzags across the 15×10 map** and
+  the **carrots (evenly spaced along the route in walk order) scatter over both axes**
+  instead of aligning on a line. Checklists reject candidates whose carrots are collinear
+  or whose solution has too few turns (≥ max(3, min(carrots, 5)) arrows). Then: a
+  **katana is placed on a route cell**
+  with bushes in front of it to cut; **mines** go on off-route cells adjacent to at most
+  one route entry (at least one mine sits next to the route so the path arms it exactly
+  once — a second adjacency would explode); remaining walls/bushes are placed as **line
+  segments** (length 1–4) on off-route cells — they form corridors around the path — with
+  leftover budget filled as single cells so tier counts are exact. Arrow budget =
+  required + slack (0–2 per direction); katana stock = tier count.
+- **Feature checklist**: when a tier has bushes/walls/mines/katanas, the recorded solution
+  must bounce off or cut a bush, run alongside a wall, arm a mine, and step on a katana —
+  at least one of each object type is taken into account in the expected path — and the
+  path must be complex (turn count + non-collinear carrots, see above).
+- Every accepted candidate is verified by simulating it (including mines and katana cuts)
+  with the shared `advance_core`; the test suite proves solvability for all 18 tiers × 25
+  seeds by playing each map's recorded solution to a win, plus scatter and feature tests.
 
-| Level | Grid | Carrots | Bushes | Walls | Time (s) |
-|------:|------|--------:|-------:|------:|---------:|
-| 1     | 5×5  | 1       | 0      | 0     | 60       |
-| 2     | 5×5  | 2       | 1      | 0     | 60       |
-| 3     | 6×5  | 2       | 1      | 1     | 55       |
-| 4     | 6×5  | 3       | 2      | 1     | 55       |
-| 5     | 6×6  | 3       | 2      | 2     | 50       |
-| 6     | 7×6  | 3       | 3      | 2     | 50       |
-| 7     | 7×6  | 4       | 3      | 3     | 45       |
-| 8     | 7×6  | 4       | 4      | 3     | 45       |
-| 9     | 8×6  | 4       | 4      | 4     | 40       |
-| 10    | 8×6  | 5       | 4      | 4     | 40       |
-| 11    | 8×7  | 5       | 5      | 5     | 40       |
-| 12    | 8×7  | 5       | 5      | 5     | 35       |
-| 13    | 9×7  | 6       | 5      | 6     | 35       |
-| 14    | 9×7  | 6       | 6      | 6     | 30       |
-| 15    | 9×7  | 7       | 6      | 7     | 30       |
-| 16    | 9×8  | 7       | 6      | 7     | 30       |
-| 17    | 9×8  | 8       | 7      | 8     | 25       |
-| 18    | 10×8 | 8       | 7      | 8     | 25       |
+All 18 levels are **15×10** (A11); only the counts change:
+
+| Level | Carrots | Bushes | Walls | Mines | Katanas | Time (s) |
+|------:|--------:|-------:|------:|------:|--------:|---------:|
+| 1     | 2       | 30     | 0     | 0     | 0       | 60       |
+| 2     | 2       | 30     | 0     | 0     | 0       | 60       |
+| 3     | 3       | 31     | 1     | 0     | 0       | 55       |
+| 4     | 3       | 31     | 2     | 0     | 1       | 55       |
+| 5     | 3       | 32     | 2     | 0     | 1       | 50       |
+| 6     | 4       | 34     | 3     | 1     | 1       | 50       |
+| 7     | 4       | 36     | 4     | 1     | 1       | 45       |
+| 8     | 4       | 38     | 4     | 1     | 1       | 45       |
+| 9     | 5       | 40     | 5     | 2     | 1       | 40       |
+| 10    | 5       | 43     | 5     | 2     | 2       | 40       |
+| 11    | 5       | 46     | 6     | 3     | 2       | 40       |
+| 12    | 6       | 49     | 6     | 3     | 2       | 35       |
+| 13    | 6       | 52     | 6     | 4     | 2       | 35       |
+| 14    | 6       | 56     | 6     | 4     | 3       | 30       |
+| 15    | 7       | 60     | 6     | 5     | 3       | 30       |
+| 16    | 7       | 64     | 6     | 5     | 3       | 30       |
+| 17    | 8       | 68     | 6     | 6     | 3       | 25       |
+| 18    | 8       | 73     | 6     | 6     | 3       | 25       |
+
+Bushes are dense from the start — 30–32 on the first levels (owner feedback) — growing to
+73 on level 18, which matches the original (6 walls, 6 mines there too).
 
 ## 5. Controls
 
@@ -240,10 +279,10 @@ counts finalized in M2):
 
 - `toudou-*.svg` — idle ×2, blink, hop ×3, turn, eat ×2, dizzy, celebrate ×2 (white rabbit,
   big ears, tiny halo).
-- `carrot.svg`, `carrot-gone.svg` (stub), `coin-green/blue/red.svg` (spin ×4), `arrow-up/
-  down/left/right.svg`, `bush.svg`, `wall.svg`, `start-pad.svg` (direction marked),
-  `grass.svg`, `flower-*.svg`, `cloud-*.svg`, `sun.svg`, hills (procedural gradient shapes),
-  particle star/sparkle, `halo.svg` (logo/header motif), empty-cell tile pattern.
+- `carrot.svg`, `coin-1/2/3.svg` (spin via scaleX), `arrow.svg` (rotated per direction),
+  `bush.svg`, `wall.svg`, `mine.svg`, `katana.svg`, `start.svg`, `tile-a/b.svg`,
+  `tuft.svg`, `flower-1/2.svg`, `cloud-1/2.svg`, `sun.svg`, `star.svg` (particle),
+  `halo.svg` (logo/header motif).
 - Home-page icon `../images/ange-gardien.svg` (Toudou face with halo).
 
 ## 10. Audio
@@ -251,7 +290,10 @@ counts finalized in M2):
 - WebAudio synth only, no audio files. SFX: place (soft pop), remove (blip), launch (whoosh),
   hop tick, bounce (boing), collect carrot (crunch + sparkle chime), collect coin (coin chime,
   pitch by tier), turn (tick), win (little arpeggio), fail (descending slide), button click.
-- Optional tiny **music-box loop** (few-note generative melody, WebAudio oscillators), toggleable.
+- Optional **music box**: a through-composed ~2-minute piece (420 notes, 462 beats at
+  ~0.26 s/beat = 120 s) built from four hand-written 8-bar motifs played as 16 sections with
+  transpositions (A A B A′ C D B′ …), plus a bass note on every bar; then it loops.
+  WebAudio triangle lead + sine bass, toggleable in settings.
 - Settings (sound, music) persisted in the save (§6); `M` mutes.
 
 ## 11. Technical architecture
@@ -327,8 +369,23 @@ tween system; `../storage.js` is still used.
   cursor, #debug hook `window.__AG` for harnesses). Verified: test-render.html (24/24 sprites,
   solved map renders to won, pixel checksum) and test-ui.html#debug (full win through the real
   input path, modal shown) under headless chromium; gjs suite still 21/21.
-- **M3** — 18 tiers, level select, scoring/stars, persistence via storage.js, fail → level 1,
-  modals, audio.
+- **M3b — done 2026-12-14: complex-path map generation.** The route is built deterministically:
+  farthest-point waypoints sampled over the 15×10 grid, connected in nearest-neighbor order
+  from the start with **BFS paths** over enterable unvisited cells, then padded with a short
+  random zigzag that prefers turning. Arrows are derived from the route's direction changes and
+  the route is replayed with `advance_core`, so the recorded solution is exact. Measured over
+  20 seeds/tier: 16–19 turns per solution, ~47 steps, waypoint coverage ~5/6, carrot bounding
+  box 0.48–0.92 of each axis, zero collinear-carrot maps. Tests assert turn count, waypoint
+  coverage, spans, non-collinearity, and solvability (18×25).
+- **M3 — done 2026-12-14**: full game loop. Two screens (level select with 18 buttons, stars,
+  records, total score / game), save persisted via `../storage.js` under `ange-gardien-save-v1`
+  and normalized by the engine's `validate_save`; win unlocks the next level and records
+  stars/best/total, loss returns to level 1 per the faithful rule; win/fail/help/settings modals;
+  two-step save reset; `ange-gardien-audio.js` synthesizes all SFX (WebAudio oscillators, wired via
+  `renderer.on_event`) plus a music-box loop, with sound/music toggles persisted in settings.
+  Verified: test-ui.html#debug plays a full win through the real input path, clicks "Niveau
+  suivant" into level 2, checks the persisted save (unlocked=2, stars, total), then drives the
+  fail path to the "sortie" modal; index.html smoke shows 18 level buttons; gjs suite 21/21.
 - **M4** — polish: full juice (particles, confetti, floating texts), music box, help/settings,
   manifest/sw/icons, home-page entry + SVG icon, accessibility pass (aria mirror, keyboard
   cursor, reduced motion, contrast), mobile touch.

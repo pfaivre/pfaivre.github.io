@@ -92,6 +92,7 @@
 #palette {
     display: flex;
     gap: 10px;
+    flex-wrap: wrap;
 }
 
 .palette-btn {
@@ -153,6 +154,93 @@
     text-align: center;
     font-size: 13px;
     opacity: 0.65;
+}
+
+/* ---------- level select ---------- */
+
+#total-score {
+    font-weight: 700;
+    font-size: 18px;
+    margin: 4px 0 14px;
+}
+
+.levels-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+    gap: 10px;
+}
+
+.level-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 12px 6px;
+    border-radius: 14px;
+    border: 2px solid rgb(127 127 127 / 0.35);
+    background: rgb(127 127 127 / 0.12);
+    cursor: pointer;
+    font: inherit;
+    transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+.level-btn:not(:disabled):hover {
+    transform: scale(1.05);
+    border-color: #f2c14e;
+}
+
+.level-btn:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+.level-btn .lv-num {
+    font-size: 22px;
+    font-weight: 800;
+}
+
+.level-btn .lv-stars {
+    color: #e8a812;
+    font-size: 14px;
+    letter-spacing: 1px;
+}
+
+.level-btn .lv-best {
+    font-size: 12px;
+    opacity: 0.75;
+    min-height: 1em;
+}
+
+/* ---------- help / settings modals ---------- */
+
+.modal-text {
+    text-align: left;
+    line-height: 1.45;
+}
+
+.modal-text ul {
+    padding-left: 20px;
+}
+
+.big-stars {
+    font-size: 30px;
+    color: #e8a812;
+    letter-spacing: 3px;
+    margin: 4px 0;
+}
+
+.settings-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    font-size: 17px;
+}
+
+.settings-rows input {
+    width: 20px;
+    height: 20px;
+    vertical-align: -4px;
+    margin-right: 6px;
 }
 
 /* ---------- modal ---------- */

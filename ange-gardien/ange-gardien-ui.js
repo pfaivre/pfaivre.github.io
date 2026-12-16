@@ -1,55 +1,135 @@
-/* ange-gardien-ui.js — DOM wiring for Ange gardien (M2: one playable level).
+/* ange-gardien-ui.js — DOM wiring for Ange gardien (M3: full game loop).
    Loaded last, after ../storage.js, sprites-data.js, ange-gardien-engine.js,
-   ange-gardien-render.js, in one shared global scope. Owns the HUD (palette,
-   buttons, timer, status, modal), pointer/keyboard input, the rAF loop that
-   drives the engine timer + renderer, and the sr-only board mirror for screen
-   readers. Boots only in a browser (when `document` exists). */
+   ange-gardien-render.js, ange-gardien-audio.js, in one shared global scope.
+   Owns: the two screens (level select / game), the save (load_json/SAVE_KEY +
+   engine validate_save, persisted with save_json), progression (win unlocks
+   the next level, loss returns to level 1), the HUD, pointer/keyboard input,
+   the rAF loop driving engine timer + renderer, modals (win/fail/help/
+   settings), and the audio wiring. Boots only in a browser. */
 
 (function() {
     if (typeof document === 'undefined') { return; }
 
-    var TIER = 0; // M2: single level (level select arrives in M3)
-
     var els = {};
     var renderer = null;
+    var save = null;
+    var tier = 0;          // current level index, 0-based
     var map = null;
     var run = null;
-    var selected_dir = 1; // right
-    var raf_id = 0;
+    var selected = { type: 'arrow', dir: 1 }; // or { type: 'katana' }
     var last_ts = -1;
     var prev_state = 'placing';
+    var reset_armed = false;
+    var reset_timer = 0;
 
     var DIR_LABEL = ['haut', 'droite', 'bas', 'gauche'];
     var LOST_LABEL = {
         temps: 'Temps écoulé !',
         mur: 'Toudou a heurté un mur !',
+        mine: 'Toudou a fait exploser une mine !',
         sortie: 'Toudou est sorti du plateau !',
         boucle: 'Toudou tourne en rond !'
     };
 
     function $(id) { return document.getElementById(id); }
-
     function coord_label(x, y) { return String.fromCharCode(65 + x) + (y + 1); }
-
+    function rand_seed() { return (Math.random() * 0x7fffffff) >>> 0; }
     function seed_from_hash() {
         var m = /[#&]s=(\d+)/.exec(location.hash || '');
-        if (m) { return parseInt(m[1], 10) >>> 0; }
-        return (Math.random() * 0x7fffffff) >>> 0;
+        return m ? (parseInt(m[1], 10) >>> 0) : rand_seed();
     }
 
-    function announce(msg) {
-        els.status.textContent = msg;
+    /* ---------- save ---------- */
+
+    function fresh_save() {
+        return {
+            version: SAVE_VERSION,
+            unlocked_level: 1,
+            stars: {},
+            best: {},
+            total_score: 0,
+            settings: { sound: true, music: true }
+        };
     }
+
+    function load_save() {
+        save = validate_save(load_json(SAVE_KEY)) || fresh_save();
+        AGAUDIO.set_sound(save.settings.sound);
+        AGAUDIO.set_music(save.settings.music);
+    }
+
+    function persist() {
+        save_json(SAVE_KEY, save);
+    }
+
+    /* ---------- screens ---------- */
+
+    function show_screen(name) {
+        els.screen_levels.classList.toggle('hidden', name !== 'levels');
+        els.screen_game.classList.toggle('hidden', name !== 'game');
+        if (name === 'levels') { render_levels(); }
+    }
+
+    function render_levels() {
+        els.total_score.textContent = 'Score total : ' + save.total_score;
+        var grid = els.levels_grid;
+        grid.textContent = '';
+        for (var n = 1; n <= LEVELS.length; n++) {
+            (function(level) {
+                var b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'level-btn';
+                b.setAttribute('role', 'listitem');
+                var locked = level > save.unlocked_level;
+                b.disabled = locked;
+                var stars = save.stars[level] || 0;
+                var best = save.best[level];
+                b.innerHTML = '<span class="lv-num">' + (locked ? '🔒' : level) + '</span>' +
+                    '<span class="lv-stars">' + '★'.repeat(stars) + '☆'.repeat(3 - stars) + '</span>' +
+                    (best ? '<span class="lv-best">' + best + '</span>' : '<span class="lv-best"></span>');
+                b.setAttribute('aria-label', locked ?
+                    'Niveau ' + level + ' verrouillé' :
+                    'Niveau ' + level + ', ' + stars + ' étoiles' + (best ? ', record ' + best : ''));
+                b.addEventListener('click', function() {
+                    AGAUDIO.click();
+                    start_level(level - 1);
+                });
+                grid.appendChild(b);
+            })(n);
+        }
+    }
+
+    function start_level(t) {
+        tier = t;
+        hide_modal();
+        show_screen('game');
+        new_attempt(seed_from_hash());
+    }
+
+    function new_attempt(seed) {
+        map = generate_map(tier, seed);
+        run = new_run(map);
+        prev_state = 'placing';
+        renderer.set_map(map, run);
+        hide_modal();
+        announce('Niveau ' + (tier + 1) + ' — placez vos flèches, puis lancez Toudou (espace).');
+        update_hud();
+    }
+
+    /* ---------- HUD ---------- */
+
+    function announce(msg) { els.status.textContent = msg; }
 
     function update_mirror() {
         if (!run) { return; }
         var s = run.stock;
         els.mirror.textContent =
-            'Niveau ' + (TIER + 1) + '. Grille ' + map.w + 'x' + map.h + '. ' +
+            'Niveau ' + (tier + 1) + '. Grille ' + map.w + 'x' + map.h + '. ' +
             'Toudou case ' + coord_label(run.x, run.y) + ', face ' + DIR_LABEL[run.dir] + '. ' +
             'Carottes restantes : ' + run.carrots_left + ' sur ' + map.carrots_total + '. ' +
             'Pièces ramassées : ' + run.coins_collected.length + '. ' +
-            'Flèches restantes — haut : ' + s[0] + ', droite : ' + s[1] + ', bas : ' + s[2] + ', gauche : ' + s[3] + '.';
+            'Flèches restantes — haut : ' + s[0] + ', droite : ' + s[1] + ', bas : ' + s[2] + ', gauche : ' + s[3] + '. ' +
+            'Katanas restants : ' + (run ? run.katana_stock : 0) + '.';
     }
 
     function update_palette() {
@@ -57,17 +137,20 @@
         for (var d = 0; d < 4; d++) {
             var b = btns[d];
             b.querySelector('.count').textContent = run ? run.stock[d] : 0;
-            b.classList.toggle('selected', d === selected_dir);
+            b.classList.toggle('selected', selected.type === 'arrow' && selected.dir === d);
             b.disabled = !run || run.state !== 'placing' || run.stock[d] <= 0;
+        }
+        var kb = btns[4];
+        if (kb) {
+            kb.querySelector('.count').textContent = run ? run.katana_stock : 0;
+            kb.classList.toggle('selected', selected.type === 'katana');
+            kb.disabled = !run || run.state !== 'placing' || run.katana_stock <= 0;
         }
     }
 
     function update_hud() {
-        els.level_label.textContent = 'Niveau ' + (TIER + 1);
-        var pct = run ? Math.max(0, run.time_left / map.time * 100) : 100;
-        els.timer_fill.style.width = pct + '%';
-        els.timer_fill.classList.toggle('low', pct < 25);
-        els.timer_text.textContent = Math.ceil(run ? run.time_left : map.time) + ' s';
+        els.level_label.textContent = 'Niveau ' + (tier + 1);
+        update_hud_timer();
         var coins = 0;
         if (run) { for (var i = 0; i < run.coins_collected.length; i++) { coins += run.coins_collected[i].value; } }
         els.score.textContent = 'Score : ' + coins;
@@ -76,30 +159,51 @@
         update_mirror();
     }
 
-    function new_attempt(seed) {
-        map = generate_map(TIER, seed);
-        run = new_run(map);
-        prev_state = 'placing';
-        renderer.set_map(map, run);
-        hide_modal();
-        announce('Niveau ' + (TIER + 1) + ' — placez vos flèches, puis lancez Toudou (espace).');
-        update_hud();
+    function update_hud_timer() {
+        if (!run) { return; }
+        var pct = Math.max(0, run.time_left / map.time * 100);
+        els.timer_fill.style.width = pct + '%';
+        els.timer_fill.classList.toggle('low', pct < 25);
+        els.timer_text.textContent = Math.ceil(run.time_left) + ' s';
     }
+
+    /* ---------- gameplay actions ---------- */
 
     function try_place(x, y) {
         if (!run || run.state !== 'placing') { return; }
+        if (selected.type === 'katana') {
+            if (run.katanas[y][x]) {
+                if (remove_katana(run, x, y)) {
+                    renderer.redraw_board();
+                    AGAUDIO.remove();
+                    announce('Katana retiré en ' + coord_label(x, y) + '.');
+                }
+            } else if (place_katana(run, x, y)) {
+                renderer.redraw_board();
+                AGAUDIO.place();
+                announce('Katana posé en ' + coord_label(x, y) + ' — Toudou coupera les buissons devant lui en marchant dessus.');
+            } else if (run.katana_stock <= 0) {
+                announce('Plus de katana.');
+            } else {
+                announce('On ne peut poser le katana que sur une case libre (pas un mur, un buisson, une mine ou le départ).');
+            }
+            update_hud();
+            return;
+        }
         if (run.arrows[y][x] >= 0) {
             if (remove_arrow(run, x, y)) {
                 renderer.redraw_board();
+                AGAUDIO.remove();
                 announce('Flèche retirée en ' + coord_label(x, y) + '.');
             }
-        } else if (place_arrow(run, x, y, selected_dir)) {
+        } else if (place_arrow(run, x, y, selected.dir)) {
             renderer.redraw_board();
-            announce('Flèche ' + DIR_LABEL[selected_dir] + ' posée en ' + coord_label(x, y) + '.');
+            AGAUDIO.place();
+            announce('Flèche ' + DIR_LABEL[selected.dir] + ' posée en ' + coord_label(x, y) + '.');
         } else if (!can_place(run, x, y)) {
             announce('On ne peut pas poser de flèche ici.');
         } else {
-            announce('Plus de flèches ' + DIR_LABEL[selected_dir] + ' disponibles.');
+            announce('Plus de flèches ' + DIR_LABEL[selected.dir] + ' disponibles.');
         }
         update_hud();
     }
@@ -107,27 +211,13 @@
     function do_launch() {
         if (!run || run.state !== 'placing') { return; }
         if (launch(run)) {
+            AGAUDIO.launch();
             announce('Toudou est parti !');
             update_hud();
         }
     }
 
-    /* ---------- modal ---------- */
-
-    function show_modal(title, body_html, primary_label, on_primary, secondary_label, on_secondary) {
-        els.modal_title.textContent = title;
-        els.modal_body.innerHTML = body_html;
-        els.modal_primary.textContent = primary_label;
-        els.modal_primary.onclick = function() { hide_modal(); on_primary(); };
-        els.modal_secondary.textContent = secondary_label;
-        els.modal_secondary.onclick = function() { hide_modal(); on_secondary(); };
-        els.modal.classList.remove('hidden');
-        els.modal_primary.focus();
-    }
-
-    function hide_modal() {
-        els.modal.classList.add('hidden');
-    }
+    /* ---------- win / lose ---------- */
 
     function on_state_change() {
         if (!run || run.state === prev_state) { return; }
@@ -135,33 +225,69 @@
         if (run.state === 'won') {
             var s = score_run(map, run);
             var stars = stars_for(map, run);
+            var level = tier + 1;
+            save.unlocked_level = Math.min(LEVELS.length, Math.max(save.unlocked_level, level + 1));
+            save.stars[level] = Math.max(save.stars[level] || 0, stars);
+            save.best[level] = Math.max(save.best[level] || 0, s.total);
+            save.total_score += s.total;
+            persist();
+            var last = tier === LEVELS.length - 1;
             var star_txt = '★'.repeat(stars) + '☆'.repeat(3 - stars);
             show_modal(
-                'Niveau réussi !',
-                '<p>' + star_txt + '</p>' +
-                '<p>Pièces : ' + s.coins + ' — Temps restant : +' + s.time_bonus +
+                last ? 'Partie terminée !' : 'Niveau ' + level + ' réussi !',
+                '<p class="big-stars">' + star_txt + '</p>' +
+                '<p>Pièces : +' + s.coins + ' — Temps restant : +' + s.time_bonus +
                 ' — Niveau : +' + s.completion + '</p>' +
                 '<p><strong>Total : ' + s.total + ' points</strong></p>',
-                'Rejouer', function() { new_attempt(map.seed); },
-                'Nouvelle carte', function() { new_attempt((Math.random() * 0x7fffffff) >>> 0); }
+                last ? 'Voir les niveaux' : 'Niveau suivant',
+                function() { last ? show_screen('levels') : start_level(tier + 1); },
+                'Niveaux',
+                function() { show_screen('levels'); }
             );
-            announce('Niveau réussi ! ' + s.total + ' points, ' + stars + ' étoiles.');
+            announce('Niveau ' + level + ' réussi ! ' + s.total + ' points, ' + stars + ' étoiles.');
         } else if (run.state === 'lost') {
             show_modal(
                 LOST_LABEL[run.reason] || 'Perdu !',
-                '<p>En cas d\'échec, on retourne au niveau 1 — ici, réessayez cette carte ou changez-la.</p>',
-                'Réessayer', function() { new_attempt(map.seed); },
-                'Nouvelle carte', function() { new_attempt((Math.random() * 0x7fffffff) >>> 0); }
+                '<p>En cas d\'échec, on retourne au <strong>niveau 1</strong>.</p>',
+                'Niveau 1',
+                function() { start_level(0); },
+                'Niveaux',
+                function() { show_screen('levels'); }
             );
             announce(LOST_LABEL[run.reason] || 'Perdu !');
         }
         update_hud();
     }
 
+    /* ---------- modals ---------- */
+
+    function show_modal(title, body_html, primary_label, on_primary, secondary_label, on_secondary) {
+        els.modal_title.textContent = title;
+        els.modal_body.innerHTML = body_html;
+        els.modal_primary.textContent = primary_label;
+        els.modal_primary.onclick = function() { AGAUDIO.click(); hide_modal(); on_primary(); };
+        els.modal_secondary.textContent = secondary_label;
+        els.modal_secondary.onclick = function() { AGAUDIO.click(); hide_modal(); on_secondary(); };
+        els.modal.classList.remove('hidden');
+        els.modal_primary.focus();
+    }
+
+    function hide_modal() {
+        els.modal.classList.add('hidden');
+        els.modal_help.classList.add('hidden');
+        els.modal_settings.classList.add('hidden');
+    }
+
+    function any_modal_open() {
+        return !els.modal.classList.contains('hidden') ||
+            !els.modal_help.classList.contains('hidden') ||
+            !els.modal_settings.classList.contains('hidden');
+    }
+
     /* ---------- input ---------- */
 
     function on_canvas_pointer(e) {
-        if (e.button === 2) { return; } // handled by contextmenu
+        if (e.button === 2) { return; }
         var cell = renderer.pick(e.clientX, e.clientY);
         if (cell) { try_place(cell.x, cell.y); }
     }
@@ -172,6 +298,7 @@
         if (cell && run && run.state === 'placing' && run.arrows[cell.y][cell.x] >= 0) {
             remove_arrow(run, cell.x, cell.y);
             renderer.redraw_board();
+            AGAUDIO.remove();
             announce('Flèche retirée en ' + coord_label(cell.x, cell.y) + '.');
             update_hud();
         }
@@ -180,38 +307,48 @@
     function move_cursor(dx, dy) {
         if (!map) { return; }
         var c = renderer.cursor || { x: map.start.x, y: map.start.y };
-        var nx = Math.max(0, Math.min(map.w - 1, c.x + dx));
-        var ny = Math.max(0, Math.min(map.h - 1, c.y + dy));
-        renderer.set_cursor(nx, ny);
+        renderer.set_cursor(
+            Math.max(0, Math.min(map.w - 1, c.x + dx)),
+            Math.max(0, Math.min(map.h - 1, c.y + dy)));
     }
 
     function on_key(e) {
-        if (!run) { return; }
-        if (!els.modal.classList.contains('hidden')) {
+        AGAUDIO.unlock();
+        if (any_modal_open()) {
             if (e.key === 'Escape') { hide_modal(); }
             return;
         }
-        var k = e.key;
-        if (k >= '1' && k <= '4') {
-            selected_dir = parseInt(k, 10) - 1;
-            update_palette();
-            e.preventDefault();
-        } else if (k === 'ArrowUp') { move_cursor(0, -1); e.preventDefault(); }
-        else if (k === 'ArrowDown') { move_cursor(0, 1); e.preventDefault(); }
-        else if (k === 'ArrowLeft') { move_cursor(-1, 0); e.preventDefault(); }
-        else if (k === 'ArrowRight') { move_cursor(1, 0); e.preventDefault(); }
-        else if (k === 'Enter') {
-            if (renderer.cursor && run.state === 'placing') { try_place(renderer.cursor.x, renderer.cursor.y); }
-            e.preventDefault();
-        } else if (k === ' ') {
-            do_launch();
-            e.preventDefault();
-        } else if (k === 'r' || k === 'R') {
-            new_attempt(map.seed);
-        } else if (k === 'n' || k === 'N') {
-            new_attempt((Math.random() * 0x7fffffff) >>> 0);
+        if (!els.screen_game.classList.contains('hidden') && run) {
+            var k = e.key;
+            if (k >= '1' && k <= '4') {
+                selected = { type: 'arrow', dir: parseInt(k, 10) - 1 };
+                update_palette();
+                e.preventDefault();
+            } else if (k === '5') {
+                selected = { type: 'katana' };
+                update_palette();
+                e.preventDefault();
+            } else if (k === 'ArrowUp') { move_cursor(0, -1); e.preventDefault(); }
+            else if (k === 'ArrowDown') { move_cursor(0, 1); e.preventDefault(); }
+            else if (k === 'ArrowLeft') { move_cursor(-1, 0); e.preventDefault(); }
+            else if (k === 'ArrowRight') { move_cursor(1, 0); e.preventDefault(); }
+            else if (k === 'Enter') {
+                if (renderer.cursor && run.state === 'placing') { try_place(renderer.cursor.x, renderer.cursor.y); }
+                e.preventDefault();
+            } else if (k === ' ') {
+                do_launch();
+                e.preventDefault();
+            } else if (k === 'r' || k === 'R') {
+                new_attempt(map.seed);
+            } else if (k === 'n' || k === 'N') {
+                new_attempt(rand_seed());
+            } else if (k === 'Escape') {
+                show_screen('levels');
+            }
         }
     }
+
+    function on_gesture() { AGAUDIO.unlock(); }
 
     /* ---------- main loop ---------- */
 
@@ -227,21 +364,18 @@
     }
 
     function loop(ts) {
-        raf_id = requestAnimationFrame(loop);
+        requestAnimationFrame(loop);
         tick_once(ts);
-    }
-
-    function update_hud_timer() {
-        var pct = Math.max(0, run.time_left / map.time * 100);
-        els.timer_fill.style.width = pct + '%';
-        els.timer_fill.classList.toggle('low', pct < 25);
-        els.timer_text.textContent = Math.ceil(run.time_left) + ' s';
     }
 
     /* ---------- boot ---------- */
 
     function boot() {
         els = {
+            screen_levels: $('screen-levels'),
+            screen_game: $('screen-game'),
+            levels_grid: $('levels-grid'),
+            total_score: $('total-score'),
             canvas: $('board-canvas'),
             status: $('game-status'),
             palette: $('palette'),
@@ -252,14 +386,25 @@
             btn_launch: $('btn-launch'),
             btn_restart: $('btn-restart'),
             btn_new_map: $('btn-new-map'),
+            btn_levels: $('btn-levels'),
+            btn_help: $('btn-help'),
+            btn_settings: $('btn-settings'),
+            btn_reset_save: $('btn-reset-save'),
             modal: $('modal'),
             modal_title: $('modal-title'),
             modal_body: $('modal-body'),
             modal_primary: $('modal-primary'),
             modal_secondary: $('modal-secondary'),
+            modal_help: $('modal-help'),
+            modal_settings: $('modal-settings'),
+            opt_sound: $('opt-sound'),
+            opt_music: $('opt-music'),
             mirror: $('board-mirror')
         };
+        load_save();
         renderer = new Renderer(els.canvas);
+        renderer.on_event = function(kind, ev) { AGAUDIO.event(kind, ev); };
+
         // palette: 4 arrow buttons, arrow sprite rotated per direction
         for (var d = 0; d < 4; d++) {
             var b = document.createElement('button');
@@ -276,32 +421,98 @@
             b.appendChild(img);
             b.appendChild(count);
             (function(dir) {
-                b.addEventListener('click', function() { selected_dir = dir; update_palette(); });
+                b.addEventListener('click', function() { AGAUDIO.click(); selected = { type: 'arrow', dir: dir }; update_palette(); });
             })(d);
             els.palette.appendChild(b);
         }
-        els.canvas.addEventListener('pointerdown', on_canvas_pointer);
+        // 5th slot: the katana (cuts bushes)
+        var kb = document.createElement('button');
+        kb.type = 'button';
+        kb.className = 'palette-btn katana';
+        kb.title = 'Katana (5) — posé sur le plateau, coupe les 3 buissons devant Toudou';
+        kb.setAttribute('aria-label', 'Sélectionner le katana pour couper un buisson');
+        var kimg = document.createElement('img');
+        kimg.src = SPRITES['katana'];
+        kimg.alt = '';
+        var kcount = document.createElement('span');
+        kcount.className = 'count';
+        kb.appendChild(kimg);
+        kb.appendChild(kcount);
+        kb.addEventListener('click', function() { AGAUDIO.click(); selected = { type: 'katana' }; update_palette(); });
+        els.palette.appendChild(kb);
+
+        els.canvas.addEventListener('pointerdown', function(e) { AGAUDIO.unlock(); on_canvas_pointer(e); });
         els.canvas.addEventListener('contextmenu', on_canvas_context);
-        els.btn_launch.addEventListener('click', do_launch);
-        els.btn_restart.addEventListener('click', function() { if (map) { new_attempt(map.seed); } });
-        els.btn_new_map.addEventListener('click', function() { new_attempt((Math.random() * 0x7fffffff) >>> 0); });
-        document.addEventListener('keydown', on_key);
-        renderer.load(function() {
-            new_attempt(seed_from_hash());
-            raf_id = requestAnimationFrame(loop);
+        els.btn_launch.addEventListener('click', function() { AGAUDIO.unlock(); do_launch(); });
+        els.btn_restart.addEventListener('click', function() { if (map) { AGAUDIO.click(); new_attempt(map.seed); } });
+        els.btn_new_map.addEventListener('click', function() { AGAUDIO.click(); new_attempt(rand_seed()); });
+        els.btn_levels.addEventListener('click', function() { AGAUDIO.click(); show_screen('levels'); });
+        els.btn_help.addEventListener('click', function() { AGAUDIO.click(); els.modal_help.classList.remove('hidden'); });
+        els.btn_settings.addEventListener('click', function() {
+            AGAUDIO.click();
+            els.opt_sound.checked = save.settings.sound;
+            els.opt_music.checked = save.settings.music;
+            els.modal_settings.classList.remove('hidden');
         });
+        els.btn_reset_save.addEventListener('click', function() {
+            AGAUDIO.click();
+            if (!reset_armed) {
+                reset_armed = true;
+                els.btn_reset_save.textContent = 'Confirmer ?';
+                clearTimeout(reset_timer);
+                reset_timer = setTimeout(function() {
+                    reset_armed = false;
+                    els.btn_reset_save.textContent = 'Réinitialiser';
+                }, 3000);
+                return;
+            }
+            reset_armed = false;
+            els.btn_reset_save.textContent = 'Réinitialiser';
+            remove_raw(SAVE_KEY);
+            save = fresh_save();
+            AGAUDIO.set_sound(true);
+            AGAUDIO.set_music(true);
+            persist();
+            render_levels();
+        });
+        els.opt_sound.addEventListener('change', function() {
+            save.settings.sound = els.opt_sound.checked;
+            AGAUDIO.set_sound(save.settings.sound);
+            persist();
+            if (save.settings.sound) { AGAUDIO.click(); }
+        });
+        els.opt_music.addEventListener('change', function() {
+            save.settings.music = els.opt_music.checked;
+            AGAUDIO.set_music(save.settings.music);
+            persist();
+        });
+        $('modal-help-close').addEventListener('click', function() { AGAUDIO.click(); hide_modal(); });
+        $('modal-settings-close').addEventListener('click', function() { AGAUDIO.click(); hide_modal(); });
+        document.addEventListener('keydown', on_key);
+        document.addEventListener('pointerdown', on_gesture);
+
+        renderer.load(function() {
+            show_screen('levels');
+            requestAnimationFrame(loop);
+        });
+
         // debug hook for the test-ui.html harness (only with #debug in the URL)
         if (/[#&]debug/.test(location.hash || '')) {
             window.__AG = {
-                place_at: function(x, y, dir) { if (dir !== undefined) { selected_dir = dir; } try_place(x, y); },
+                place_at: function(x, y, dir) { selected = { type: 'arrow', dir: dir !== undefined ? dir : 1 }; try_place(x, y); },
+                katana_at: function(x, y) { selected = { type: 'katana' }; try_place(x, y); },
                 launch: do_launch,
                 frame: tick_once,
+                start_level: start_level,
                 state: function() {
                     return {
+                        screen: els.screen_levels.classList.contains('hidden') ? 'game' : 'levels',
                         state: run && run.state,
                         reason: run && run.reason,
                         map: map,
                         run: run,
+                        save: save,
+                        level_label: els.level_label.textContent,
                         status: els.status.textContent,
                         modal_title: els.modal_title.textContent,
                         modal_hidden: els.modal.classList.contains('hidden')

@@ -17,11 +17,11 @@ if (!ok) {
 const src = byteArray.toString(bytes);
 
 const E = new Function(src + '\n;return {' +
-    'DIR_NAMES, DX, DY, OPP, CELL_EMPTY, CELL_WALL, CELL_BUSH, CELL_CARROT, CELL_START,' +
+    'DIR_NAMES, DX, DY, OPP, CELL_EMPTY, CELL_WALL, CELL_BUSH, CELL_CARROT, CELL_START, CELL_MINE,' +
     'COIN_VALUES, SAVE_VERSION, SAVE_KEY, LEVELS,' +
-    'make_rng, fresh_grid, skey, dir_index, generate_map, new_run, can_place,' +
-    'place_arrow, remove_arrow, launch, step_run, tick, advance_core,' +
-    'score_run, stars_for, total_coins, validate_save' +
+    'make_rng, fresh_grid, skey, dir_index, katana_front_cells, generate_map, new_run, can_place,' +
+    'place_arrow, remove_arrow, can_place_katana, place_katana, remove_katana, launch, step_run, tick,' +
+    'advance_core, score_run, stars_for, total_coins, validate_save' +
     '};')();
 
 /* ---------- tiny test harness ---------- */
@@ -86,11 +86,13 @@ function hand_map(w, h, cellAt, opts) {
         tier: opts.tier || 0, seed: 0,
         w, h, cells, coins,
         arrows: E.fresh_grid(w, h, -1),
+        katanas: E.fresh_grid(w, h, false),
         start: opts.start,
         budget: opts.budget || [9, 9, 9, 9],
+        katana_stock: opts.katana_stock || 0,
         time: opts.time || 60,
         carrots_total: opts.carrots_total !== undefined ? opts.carrots_total : carrots,
-        solution: { arrows: [], steps: 0 }
+        solution: { arrows: [], katanas: [], bounces: 0, wall_adj: false, mines: 0, steps: 0 }
     };
 }
 
@@ -100,6 +102,10 @@ function solve_map(map) {
     for (const a of map.solution.arrows) {
         assertTrue(E.place_arrow(run, a.x, a.y, a.dir),
             'solution arrow placeable at ' + a.x + ',' + a.y);
+    }
+    for (const k of map.solution.katanas) {
+        assertTrue(E.place_katana(run, k.x, k.y),
+            'solution katana placeable at ' + k.x + ',' + k.y);
     }
     assertTrue(E.launch(run), 'launch after placing solution');
     let guard = map.w * map.h * 8 + 64;
@@ -128,13 +134,19 @@ test('directions: names, deltas, opposites', () => {
     assertDeepEqual(E.OPP, [2, 3, 0, 1]);
 });
 
-test('LEVELS: 18 tiers with sane values', () => {
+test('LEVELS: 18 tiers, all 15x10 like the original, level 18 has 6 mines/6 walls', () => {
     assertEqual(E.LEVELS.length, 18);
     for (const L of E.LEVELS) {
-        assertTrue(L.w >= 5 && L.h >= 5, 'grid big enough');
+        assertEqual(L.w, 15, 'all levels 15 wide');
+        assertEqual(L.h, 10, 'all levels 10 tall');
         assertTrue(L.carrots >= 1, 'at least one carrot');
         assertTrue(L.time >= 20, 'time limit sane');
+        assertTrue(L.bushes >= 0 && L.walls >= 0 && L.mines >= 0 && L.katanas >= 0, 'counts sane');
     }
+    const last = E.LEVELS[17];
+    assertEqual(last.mines, 6);
+    assertEqual(last.walls, 6);
+    assertTrue(last.bushes >= 70, 'dense bushes on level 18');
 });
 
 /* ---------- map generation ---------- */
@@ -160,13 +172,15 @@ test('generate_map: structure matches the tier, all tiers x seeds', () => {
                 'start in grid');
             assertEqual(map.cells[map.start.y][map.start.x], E.CELL_START, 'start cell marked');
             assertTrue(map.start.dir >= 0 && map.start.dir <= 3, 'start dir valid');
-            let carrots = 0, walls = 0, bushes = 0;
+            let carrots = 0, walls = 0, bushes = 0, mines = 0;
             for (let y = 0; y < map.h; y++) {
                 for (let x = 0; x < map.w; x++) {
                     const c = map.cells[y][x];
                     if (c === E.CELL_CARROT) { carrots++; }
                     if (c === E.CELL_WALL) { walls++; }
                     if (c === E.CELL_BUSH) { bushes++; }
+                    if (c === E.CELL_MINE) { mines++; }
+                    assertTrue(c >= 0 && c <= 5, 'cell code valid');
                     assertTrue(map.coins[y][x] >= 0 && map.coins[y][x] <= 3, 'coin tier valid');
                 }
             }
@@ -174,6 +188,14 @@ test('generate_map: structure matches the tier, all tiers x seeds', () => {
             assertEqual(carrots, L.carrots, 'carrot count matches tier');
             assertEqual(walls, L.walls, 'wall count matches tier');
             assertEqual(bushes, L.bushes, 'bush count matches tier');
+            assertEqual(mines, L.mines, 'mine count matches tier');
+            assertEqual(map.katana_stock, L.katanas, 'katana stock matches tier');
+            assertTrue(map.solution.katanas.length <= L.katanas, 'solution katanas within stock');
+            for (const k of map.solution.katanas) {
+                const c = map.cells[k.y][k.x];
+                assertTrue(c !== E.CELL_WALL && c !== E.CELL_BUSH && c !== E.CELL_MINE && c !== E.CELL_START,
+                    'solution katana on a walkable cell');
+            }
             // budget covers the recorded solution, per direction
             const need = [0, 0, 0, 0];
             for (const a of map.solution.arrows) {
@@ -190,6 +212,32 @@ test('generate_map: structure matches the tier, all tiers x seeds', () => {
     }
 });
 
+test('generate_map: carrots are scattered, not clustered (per-tier averages)', () => {
+    for (let t = 8; t < 18; t++) { // smaller grids have too few carrots to span much
+        let sumX = 0, sumY = 0, worst = 1, n = 0;
+        for (let s = 1; s <= 20; s++) {
+            const map = E.generate_map(t, s);
+            let minX = 99, maxX = -1, minY = 99, maxY = -1;
+            for (let y = 0; y < map.h; y++) {
+                for (let x = 0; x < map.w; x++) {
+                    if (map.cells[y][x] === E.CELL_CARROT) {
+                        minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+                        minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+                    }
+                }
+            }
+            const fx = (maxX - minX + 1) / map.w;
+            const fy = (maxY - minY + 1) / map.h;
+            sumX += fx; sumY += fy;
+            worst = Math.min(worst, Math.max(fx, fy));
+            n++;
+        }
+        assertTrue(sumX / n >= 0.4, 'tier ' + t + ' avg carrot span x too small: ' + (sumX / n).toFixed(2));
+        assertTrue(sumY / n >= 0.55, 'tier ' + t + ' avg carrot span y too small: ' + (sumY / n).toFixed(2));
+        assertTrue(worst >= 0.25, 'tier ' + t + ' has a fully clustered map (worst span ' + worst.toFixed(2) + ')');
+    }
+});
+
 test('generate_map: every generated map is solvable with its recorded solution', () => {
     for (let t = 0; t < 18; t++) {
         for (let s = 1; s <= 25; s++) {
@@ -197,6 +245,55 @@ test('generate_map: every generated map is solvable with its recorded solution',
             const run = solve_map(map);
             assertEqual(run.state, 'won', 'tier ' + t + ' seed ' + s + ' is winnable');
             assertEqual(run.carrots_left, 0, 'all carrots collected');
+        }
+    }
+});
+
+test('generate_map: the expected path is complex (turns, waypoint coverage, carrots not collinear)', () => {
+    for (let t = 0; t < 18; t++) {
+        const L = E.LEVELS[t];
+        for (let s = 1; s <= 10; s++) {
+            const map = E.generate_map(t, s);
+            assertTrue(map.solution.arrows.length >= Math.max(3, Math.min(L.carrots, 5)),
+                'tier ' + t + ' seed ' + s + ' has too few turns: ' + map.solution.arrows.length);
+            assertTrue(map.solution.waypoints >= Math.max(2, Math.ceil(map.solution.waypoint_total / 3)),
+                'tier ' + t + ' seed ' + s + ' covers too few waypoints: ' +
+                map.solution.waypoints + '/' + map.solution.waypoint_total);
+            if (L.carrots >= 3) {
+                const cells = [];
+                for (let y = 0; y < map.h; y++) {
+                    for (let x = 0; x < map.w; x++) {
+                        if (map.cells[y][x] === E.CELL_CARROT) { cells.push([x, y]); }
+                    }
+                }
+                const sameX = cells.every(c => c[0] === cells[0][0]);
+                const sameY = cells.every(c => c[1] === cells[0][1]);
+                assertTrue(!sameX && !sameY,
+                    'tier ' + t + ' seed ' + s + ' carrots are collinear');
+            }
+        }
+    }
+});
+
+test('generate_map: the expected path uses each object type present on the map', () => {
+    for (let t = 0; t < 18; t++) {
+        const L = E.LEVELS[t];
+        for (let s = 1; s <= 8; s++) {
+            const map = E.generate_map(t, s);
+            const sol = map.solution;
+            if (L.bushes > 0) {
+                assertTrue(sol.bounces > 0 || sol.katanas.length > 0 || sol.bush_adj,
+                    'tier ' + t + ' seed ' + s + ': path must bounce off, cut, or run alongside a bush');
+            }
+            if (L.walls > 0) {
+                assertTrue(sol.wall_adj, 'tier ' + t + ' seed ' + s + ': path must run alongside a wall');
+            }
+            if (L.mines > 0) {
+                assertTrue(sol.mines > 0, 'tier ' + t + ' seed ' + s + ': path must pass next to a mine');
+            }
+            if (L.katanas > 0) {
+                assertTrue(sol.katanas.length > 0, 'tier ' + t + ' seed ' + s + ': path must step on a katana');
+            }
         }
     }
 });
@@ -254,6 +351,127 @@ test('wall loses the level (reason mur)', () => {
     assertEqual(run.state, 'lost');
     assertEqual(run.reason, 'mur');
     assertTrue(evs.some(e => e.kind === 'wall'));
+});
+
+test('mine loses the level (reason mine)', () => {
+    const map = hand_map(3, 1, (x, y) => (x === 0 ? E.CELL_START : (x === 1 ? E.CELL_MINE : E.CELL_EMPTY)),
+        { start: { x: 0, y: 0, dir: 1 } });
+    const run = E.new_run(map);
+    E.launch(run);
+    const evs = E.step_run(run);
+    assertEqual(run.state, 'lost');
+    assertEqual(run.reason, 'mine');
+    assertTrue(evs.some(e => e.kind === 'mine'));
+});
+
+test('katana is a placed object: stock, cell rules, refund, lock while running', () => {
+    const map = hand_map(4, 1, (x, y) => {
+        if (x === 0) { return E.CELL_START; }
+        if (x === 2) { return E.CELL_BUSH; }
+        if (x === 3) { return E.CELL_WALL; }
+        return E.CELL_EMPTY;
+    }, { start: { x: 0, y: 0, dir: 1 }, katana_stock: 1 });
+    const run = E.new_run(map);
+    assertEqual(run.katana_stock, 1);
+    assertTrue(E.can_place_katana(run, 1, 0));
+    assertTrue(!E.can_place_katana(run, 2, 0), 'not on a bush');
+    assertTrue(!E.can_place_katana(run, 3, 0), 'not on a wall');
+    assertTrue(!E.can_place_katana(run, 0, 0), 'not on start');
+    assertTrue(E.place_katana(run, 1, 0));
+    assertTrue(run.katanas[0][1]);
+    assertEqual(run.katana_stock, 0);
+    assertTrue(!E.can_place_katana(run, 1, 0), 'occupied');
+    assertTrue(!E.place_katana(run, 1, 0), 'stock exhausted');
+    assertTrue(!E.can_place(run, 1, 0), 'no arrow on a katana cell');
+    assertTrue(E.remove_katana(run, 1, 0));
+    assertEqual(run.katana_stock, 1);
+    assertTrue(E.can_place(run, 1, 0), 'arrow ok once katana removed');
+    // lock while running
+    const run2 = E.new_run(map);
+    E.place_katana(run2, 1, 0);
+    E.launch(run2);
+    assertTrue(!E.place_katana(run2, 1, 0), 'no placement while running');
+    assertTrue(!E.remove_katana(run2, 1, 0), 'no removal while running');
+});
+
+test('landing on a katana consumes it and cuts the 3 bushes in front', () => {
+    // 5x3: start (0,1) facing right, katana placed at (1,1), bushes at the
+    // front (2,1), front-left (2,0) and front-right (2,2) of the katana cell
+    const map = hand_map(5, 3, (x, y) => {
+        if (x === 0 && y === 1) { return E.CELL_START; }
+        if (x === 2) { return E.CELL_BUSH; }
+        return E.CELL_EMPTY;
+    }, { start: { x: 0, y: 1, dir: 1 }, katana_stock: 1, carrots_total: 99 });
+    const run = E.new_run(map);
+    assertTrue(E.place_katana(run, 1, 1));
+    E.launch(run);
+    const evs = E.step_run(run); // -> (1,1), katana triggers
+    assertEqual(run.x, 1); assertEqual(run.y, 1);
+    const move = evs.find(e => e.kind === 'move');
+    assertTrue(move && move.katana, 'katana event on landing');
+    assertEqual(move.katana.cut.length, 3, 'cut front + both diagonals');
+    assertEqual(map.cells[1][2], E.CELL_EMPTY, 'front bush cut');
+    assertEqual(map.cells[0][2], E.CELL_EMPTY, 'front-left bush cut');
+    assertEqual(map.cells[2][2], E.CELL_EMPTY, 'front-right bush cut');
+    assertTrue(!run.katanas[1][1], 'katana consumed');
+    const evs2 = E.step_run(run); // now walks through the cut front cell
+    assertEqual(evs2[0].kind, 'move');
+    assertEqual(run.x, 2);
+});
+
+test('katana_front_cells: front, front-left, front-right relative to facing', () => {
+    // facing right (dir 1) at (3,3): front (4,3), front-left (4,2), front-right (4,4)
+    assertDeepEqual(E.katana_front_cells(3, 3, 1), [[4, 3], [4, 2], [4, 4]]);
+    // facing up (dir 0) at (3,3): front (3,2), front-left (2,2), front-right (4,2)
+    assertDeepEqual(E.katana_front_cells(3, 3, 0), [[3, 2], [2, 2], [4, 2]]);
+});
+
+test('mine arms on first adjacent pass, explodes on the second', () => {
+    // 5x3, start (0,1) facing right, mine at (2,0) (adjacent to (2,1)),
+    // arrow at (3,1) turning left so Toudou comes back through (2,1)
+    const map = hand_map(5, 3, (x, y) => {
+        if (x === 0 && y === 1) { return E.CELL_START; }
+        if (x === 2 && y === 0) { return E.CELL_MINE; }
+        return E.CELL_EMPTY;
+    }, { start: { x: 0, y: 1, dir: 1 }, carrots_total: 99 });
+    const run = E.new_run(map);
+    E.place_arrow(run, 3, 1, 3); // left
+    E.launch(run);
+    let evs = E.step_run(run); // -> (1,1): no mine adjacent
+    assertTrue(!evs.some(e => e.mines_armed), 'nothing armed yet');
+    evs = E.step_run(run); // -> (2,1): adjacent to mine -> arms it, no loss
+    assertEqual(run.state, 'running');
+    assertTrue(evs.some(e => e.mines_armed && e.mines_armed.length === 1), 'mine armed');
+    assertTrue(run.mine_state['2,0'], 'mine marked armed');
+    evs = E.step_run(run); // -> (3,1), arrow turns left
+    assertEqual(run.dir, 3);
+    evs = E.step_run(run); // -> (2,1) again: adjacent to armed mine -> boom
+    assertEqual(run.state, 'lost');
+    assertEqual(run.reason, 'mine');
+    assertTrue(evs.some(e => e.kind === 'mine_boom' && e.mine.x === 2 && e.mine.y === 0));
+});
+
+test('stepping on a mine cell loses the level immediately', () => {
+    const map = hand_map(3, 1, (x, y) => (x === 0 ? E.CELL_START : (x === 1 ? E.CELL_MINE : E.CELL_EMPTY)),
+        { start: { x: 0, y: 0, dir: 1 }, carrots_total: 99 });
+    const run = E.new_run(map);
+    E.launch(run);
+    const evs = E.step_run(run);
+    assertEqual(run.state, 'lost');
+    assertEqual(run.reason, 'mine');
+    assertTrue(evs.some(e => e.kind === 'mine' && e.mine.x === 1 && e.mine.y === 0));
+});
+
+test('launch arms mines adjacent to the start without exploding', () => {
+    const map = hand_map(3, 3, (x, y) => {
+        if (x === 1 && y === 1) { return E.CELL_START; }
+        if (x === 1 && y === 0) { return E.CELL_MINE; }
+        return E.CELL_EMPTY;
+    }, { start: { x: 1, y: 1, dir: 1 }, carrots_total: 99 });
+    const run = E.new_run(map);
+    E.launch(run);
+    assertTrue(run.mine_state['1,0'], 'mine adjacent to start armed at launch');
+    assertEqual(run.state, 'running');
 });
 
 test('stepping off the grid loses the level (reason sortie)', () => {

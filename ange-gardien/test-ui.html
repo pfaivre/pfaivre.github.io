@@ -1,8 +1,10 @@
 <!doctype html>
 <html lang="fr-FR">
 <!-- Dev-only end-to-end harness (not linked from the UI): boots the real page
-     scripts, places the recorded solution through the real input path, launches,
-     and drives frames manually. Verify with:
+     scripts, starts level 1 from the level select, places the recorded solution
+     through the real input path, launches, drives frames manually until the run
+     ends, then clicks the win modal's primary button and checks progression +
+     persistence. Verify with:
      chromium-browser --headless --disable-gpu --dump-dom 'file://…/ange-gardien/test-ui.html#debug' -->
 <head>
   <meta charset="utf-8">
@@ -13,10 +15,24 @@
 </head>
 <body>
   <main id="main-content">
-    <div class="section" id="game-section">
+    <div class="section hidden" id="screen-levels">
+      <div class="section-head">
+        <h2 class="title">Niveaux</h2>
+        <div class="game-buttons">
+          <button id="btn-help" class="control-button subtle" type="button">Règles</button>
+          <button id="btn-settings" class="control-button subtle" type="button">Réglages</button>
+          <button id="btn-reset-save" class="control-button subtle" type="button">Réinitialiser</button>
+        </div>
+      </div>
+      <p id="total-score">Score total : 0</p>
+      <div id="levels-grid" class="levels-grid"></div>
+    </div>
+
+    <div class="section hidden" id="screen-game">
       <div class="section-head">
         <h2 class="title" id="level-label">Niveau 1</h2>
         <div class="game-buttons">
+          <button id="btn-levels" class="control-button subtle" type="button">Niveaux</button>
           <button id="btn-new-map" class="control-button subtle" type="button">Nouvelle carte</button>
           <button id="btn-restart" class="control-button subtle" type="button">Recommencer</button>
           <button id="btn-launch" class="control-button primary" type="button">Lancer</button>
@@ -36,6 +52,7 @@
       </div>
     </div>
   </main>
+
   <div id="modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
     <div class="modal-card">
       <h2 id="modal-title"></h2>
@@ -46,44 +63,75 @@
       </div>
     </div>
   </div>
+  <div id="modal-help" class="modal hidden" role="dialog" aria-modal="true"><div class="modal-card"><h2>Règles</h2><div class="modal-text"></div><div class="modal-buttons"><button id="modal-help-close" type="button">Compris !</button></div></div></div>
+  <div id="modal-settings" class="modal hidden" role="dialog" aria-modal="true"><div class="modal-card"><h2>Réglages</h2><div class="modal-text settings-rows"><label><input type="checkbox" id="opt-sound"> Son</label><label><input type="checkbox" id="opt-music"> Musique</label></div><div class="modal-buttons"><button id="modal-settings-close" type="button">Fermer</button></div></div></div>
+
   <div id="result">pending</div>
   <script src="../storage.js"></script>
   <script src="sprites-data.js"></script>
   <script src="ange-gardien-engine.js"></script>
   <script src="ange-gardien-render.js"></script>
+  <script src="ange-gardien-audio.js"></script>
   <script src="ange-gardien-ui.js"></script>
   <script>
     window.onerror = function(msg, src, line) {
       document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + (src || '').split('/').pop() + ':' + line;
     };
-    // dump-dom captures right after the load event, before timers: drive from a
-    // MutationObserver (microtask) as soon as ui.js boot has started a game
-    var obs = new MutationObserver(function() {
-      if (window.__AG && window.__AG.state().run) {
-        obs.disconnect();
+    // --dump-dom captures right after load, before timers: chain off mutations.
+    var driven = false;
+    var grid_obs = new MutationObserver(function() {
+      var grid = document.getElementById('levels-grid');
+      if (!driven && window.__AG && grid.children.length === 18) {
+        driven = true; // grid ready: start level 1 (driven doubles as "level started" flag here)
+        grid_obs.disconnect();
+        grid.children[0].click();
+      }
+    });
+    var status_obs = new MutationObserver(function() {
+      var st = window.__AG && window.__AG.state();
+      if (driven && st && st.screen === 'game' && st.run && st.state === 'placing' && st.run.steps === 0 && !st.run.arrows.some(function(r){return r.some(function(a){return a>=0;});})) {
+        driven = 'driving';
+        status_obs.disconnect();
         drive();
       }
     });
-    obs.observe(document.getElementById('game-status'), { childList: true, characterData: true, subtree: true });
-    window.addEventListener('load', function() {
-      if (window.__AG && window.__AG.state().run && document.getElementById('result').textContent === 'pending') { drive(); }
-    });
+    grid_obs.observe(document.getElementById('levels-grid'), { childList: true, subtree: true });
+    status_obs.observe(document.getElementById('game-status'),
+      { childList: true, characterData: true, subtree: true });
+
     function drive() {
       try {
         var st = window.__AG.state();
-        var map = st.map;
-        map.solution.arrows.forEach(function(a) { window.__AG.place_at(a.x, a.y, a.dir); });
+        st.map.solution.arrows.forEach(function(a) { window.__AG.place_at(a.x, a.y, a.dir); });
         window.__AG.launch();
         var ts = 0, i;
         for (i = 0; i < 3000 && window.__AG.state().state === 'running'; i++) { ts += 16.7; window.__AG.frame(ts); }
         var f = window.__AG.state();
-        document.getElementById('result').textContent =
-          'UIRESULT state=' + f.state + ' reason=' + f.reason + ' steps=' + f.run.steps +
-          ' carrots_left=' + f.run.carrots_left + ' modal=' + f.modal_title +
-          ' hidden=' + f.modal_hidden + ' status=' + f.status;
+        var line = 'UIRESULT state=' + f.state + ' reason=' + f.reason + ' steps=' + f.run.steps +
+          ' carrots_left=' + f.run.carrots_left + ' modal=' + f.modal_title;
+        if (f.state !== 'won') { finish(line); return; }
+        // click "Niveau suivant" in the win modal
+        document.getElementById('modal-primary').click();
+        var g = window.__AG.state();
+        var raw = null;
+        try { raw = JSON.parse(localStorage.getItem('ange-gardien-save-v1')); } catch (e) {}
+        line += ' next_label=' + g.level_label + ' next_state=' + g.state +
+          ' saved_unlocked=' + (raw ? raw.unlocked_level : 'none') +
+          ' saved_stars1=' + (raw ? raw.stars['1'] : '-') +
+          ' saved_total=' + (raw ? raw.total_score : '-');
+        // fail path: on level 2, launch with no arrows -> expect a loss modal
+        window.__AG.launch();
+        ts = 0;
+        for (i = 0; i < 3000 && window.__AG.state().state === 'running'; i++) { ts += 16.7; window.__AG.frame(ts); }
+        var h = window.__AG.state();
+        finish(line + ' fail_state=' + h.state + ' fail_reason=' + h.reason + ' fail_modal=' + h.modal_title);
+        return;
       } catch (e) {
-        document.getElementById('result').textContent = 'UIERR ' + e.message;
+        finish('UIERR ' + e.message);
       }
+    }
+    function finish(text) {
+      document.getElementById('result').textContent = text;
     }
   </script>
 </body>

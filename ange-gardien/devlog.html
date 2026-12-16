@@ -49,10 +49,11 @@
         </p>
         <p>
           Le développement est piloté par une spécification vivante (<a href="./SPEC.md">SPEC.md</a>),
-          validée avec le propriétaire du site avant chaque jalon. Les deux premiers jalons (M1, M2)
-          sont terminés&nbsp;: un moteur de règles pur, déterministe, avec un générateur procédural
-          de cartes dont la résolvabilité est garantie par construction et prouvée par les tests,
-          puis un premier niveau entièrement jouable et animé sur canvas.
+          validée avec le propriétaire du site avant chaque jalon. Les trois premiers jalons (M1 à M3)
+          sont terminés&nbsp;: un moteur de règles pur et déterministe avec un générateur procédural
+          de cartes résolvables par construction (prouvé par les tests), un rendu canvas animé
+          complet, puis la boucle de jeu entière — 18 niveaux en grilles 15×10, mines et katanas,
+          sélection de niveaux, sauvegarde et musique — sur des cartes à chemin complexe.
         </p>
         <p>
           Contrairement aux autres jeux du site (grilles DOM + CSS), celui-ci part techniquement sur un
@@ -238,15 +239,97 @@ chromium-browser --headless --disable-gpu --dump-dom 'file:///…/ange-gardien/i
 # &lt;title&gt;Ange gardien — statut « Niveau 1 — placez vos flèches… », 4 boutons de palette rendus</code></pre>
       </div>
 
-      <h2>5. M3 — 18 paliers, progression et sauvegarde</h2>
-      <p class="placeholder">À rédiger&nbsp;: écran de sélection des niveaux, étoiles, scores,
-        persistance via <code>../storage.js</code> (clé <code>ange-gardien-save-v1</code>), règle
-        « échec = retour au niveau 1 », modales, audio WebAudio.</p>
+      <h2>5. M3 — boucle de jeu complète, objets et chemins complexes (terminé)</h2>
+
+      <pre class="wrap" data-prompt=">"><code>/goal. Good, now let's continue with M3.</code></pre>
+      <p>La boucle ne convainc pas encore&nbsp;:</p>
+      <pre class="wrap" data-prompt=">"><code>This is alright, although not very fun.
+I see some issues:
+- Toudou and the carrots are all gathered together instead of being scattered
+- the bushes and walls don't form enough of a path to walk through, they are just scattered randomly
+- Level 18 is actually a 15x10 grid with dense bushes, around 73 with 6 walls
+- let's add the mines also (6 for level 18)
+- let's add katanas, to cut the bushes</code></pre>
+      <pre class="wrap" data-prompt=">"><code>Other adjustments:
+- all levels are actually of the same size 15×10
+- The katana is actually an object the player places on the grid and that Toudou uses whan landing on it to cut the 3 bushes in front of him (front, left front diagonal, right front diagonal). Check your sources to ensure this is correct.
+- The mine works differently: it activates when Toudou walks next to it, then explodes if he walks a second time next to it. Again check your sources for confirmation.
+- The placement of the carrots is better but still not quite interesting: they are all aligned on a straight line (with sometimes a turn). This is far too easy. Le't make sure at least one of each available object types on the map is taken into account for contructing the expected path.
+
+Other adjustments:
+- there are more bushes from the beginning. 30 to 32 bushes for the first levels
+-</code></pre>
+      <pre class="wrap" data-prompt=">"><code>The carrots are still on a stright line. The resolution path should be more complex than that</code></pre>
+      <pre class="wrap" data-prompt=">"><code>Still not satisfactory. Let's add a milestone to produce a complex path making for the map generation.</code></pre>
+      <pre class="wrap" data-prompt=">"><code>That's significantly better. We will improve it further later on.
+For now, before closing M3, let's extend the melody to last for a couple of minutes, with more variety in the malody.</code></pre>
+
+      <div class="ai-generated">
+        <p>
+          Toutes les cartes passent en grilles <b>15×10</b>. Le niveau 18 correspond à la capture
+          d'écran de l'original&nbsp;: 8 carottes, 73 buissons, 6 murs, 6 mines, 3 katanas et 25&nbsp;s&nbsp;;
+          dès le niveau 1, 30 à 32 buissons.
+        </p>
+        <p>
+          Deux objets inédits, dont les règles ont été re-vérifiées contre les archives de fans&nbsp;:
+          la <b>katana se pose sur la grille</b> (5ᵉ icône de la palette, touche 5) et est consommée
+          quand Toudou atterrit dessus — elle abat alors les 3 buissons situés devant lui (tout droit
+          plus les deux diagonales avant, relativement à sa direction <i>après</i> la flèche de la
+          case). La <b>mine s'arme</b> quand Toudou passe à côté (voisinage orthogonal) et
+          <b>explose au second passage adjacent</b>&nbsp;; marcher dessus fait perdre le niveau.
+          Côté rendu&nbsp;: la mine armée clignote, l'explosion secoue l'écran, et le katana déclenche
+          un effet de coupe avec particules.
+        </p>
+        <p>
+          Le générateur a été retravaillé en profondeur (sous-jalon <b>M3b</b>) pour casser les
+          itinéraires en ligne droite&nbsp;: des points de passage sont échantillonnés sur la grille
+          (<i>farthest-point sampling</i>), reliés dans l'ordre du plus proche voisin par des
+          <b>chemins BFS</b> sur les cases franchissables non encore visitées, puis complétés d'un
+          court zigzag aléatoire qui favorise les virages. Les flèches sont dérivées des changements
+          de direction de la route, et celle-ci est rejouée avec le même <code>advance_core</code>
+          que la partie réelle — la solution enregistrée est donc exacte. Les buissons et murs sont
+          posés en segments sur les cases hors route, les carottes espacées régulièrement le long de
+          la route, avec une checklist par carte (chaque type d'objet présent, nombre minimal de
+          virages et de points de passage, carottes non alignées) suivie d'une vérification par
+          simulation. Mesures sur 20 graines × 18 paliers&nbsp;: 16 à 19 virages par solution,
+          ~47 pas, carottes couvrant 0,48 à 0,92 des deux axes, zéro carte à carottes alignées.
+        </p>
+        <p>
+          La boucle de jeu est désormais complète&nbsp;: écran de sélection des 18 niveaux (étoiles,
+          record, score total), sauvegarde persistée via <code>../storage.js</code> sous la clé
+          <code>ange-gardien-save-v1</code> et normalisée par <code>validate_save</code>, victoire
+          qui débloque le niveau suivant, défaite qui renvoie au niveau 1 (règle fidèle à
+          l'original), modales victoire/défaite/aide/réglages, remise à zéro de la sauvegarde en deux
+          étapes, saisie pointer + clavier, statut <code>aria-live</code> et miroir texte de la
+          grille.
+        </p>
+        <p>
+          Côté audio (<code>ange-gardien-audio.js</code>), tous les bruitages sont synthétisés en
+          WebAudio (oscillateurs, reliés au moteur via <code>renderer.on_event</code>) et la musique
+          est une pièce « boîte à musique » <b>through-composée de 120&nbsp;s</b>&nbsp;: 420 notes,
+          462 temps (~0,26&nbsp;s le temps), 103 notes de basse, soit 4 motifs écrits à la main
+          joués en 16 sections transposées — puis la pièce boucle. Les bascules son/musique sont
+          persistées dans les réglages.
+        </p>
+        <p>Vérification&nbsp;:</p>
+        <pre class="wrap" data-prompt="$"><code>gjs ange-gardien/ange-gardien.test.js
+# 31 passed, 0 failed (règles mines/katana, génération complexe 18 paliers × 25 graines, sauvegarde…)
+
+chromium-browser --headless --disable-gpu --dump-dom 'file:///…/ange-gardien/test-render.html#t=17'
+# RESULT sprites=26 loaded=26 bootseen=yes tier=17 atlas=1024x144 state=won steps=50 carrots_left=0 coins=4 checksum=425000
+
+chromium-browser --headless --disable-gpu --dump-dom 'file:///…/ange-gardien/test-ui.html#debug'
+# UIRESULT … victoire au niveau 1 (25 pas) → « Niveau suivant » → niveau 2, sauvegarde persistée
+# (unlocked=2, étoiles et total enregistrés), puis chemin d'échec « sortie »OK
+
+chromium-browser --headless --disable-gpu --dump-dom 'file:///…/ange-gardien/index.html'
+# 18 boutons de niveaux + 5 boutons de palette (4 flèches + katana) rendus</code></pre>
+      </div>
 
       <h2>6. M4 — finition</h2>
-      <p class="placeholder">À rédiger&nbsp;: juice complet (confettis, textes flottants), boîte à
-        musique, PWA (manifest, sw.js, icônes), entrée sur la page d'accueil, passe accessibilité
-        (miroir DOM de la grille, curseur clavier, <code>prefers-reduced-motion</code>), tactile.</p>
+      <p class="placeholder">À rédiger&nbsp;: PWA (manifest, sw.js, icônes), entrée sur la page
+        d'accueil avec icône SVG, passe accessibilité (miroir DOM de la grille, curseur clavier,
+        <code>prefers-reduced-motion</code>, contraste), tactile.</p>
 
       <h2>7. M5 — vérification</h2>
       <p class="placeholder">À rédiger&nbsp;: suite gjs, tests de fumée Chromium (page + harnais de
