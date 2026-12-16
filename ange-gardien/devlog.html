@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="fr-FR">
+
+<head>
+  <title>Ange gardien — Devlog</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#acadae">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1f1f1f">
+  <link rel="icon" href="../images/favicon.png" type="image/png">
+  <link rel="stylesheet" href="../index.css">
+  <link rel="stylesheet" href="../components.css">
+  <script src="../components.js" defer></script>
+</head>
+
+<body>
+  <a class="skip-link" href="#main-content">Aller au contenu principal</a>
+  <header>
+    <a class="header-back" href="../index.html" title="Retour à la page d'accueil" aria-label="Retour à la page d'accueil">&#8592;</a>
+    <div class="header-logo">
+      <img class="front" src="../images/favicon.png" alt="" />
+      <img class="backdrop-glow" src="../images/favicon.png" alt="" />
+    </div>
+    <h1>Ange gardien — devlog</h1>
+  </header>
+
+  <main id="main-content" tabindex="-1">
+    <div class="article-layout">
+    <article class="section article">
+      <details class="toc toc-mobile">
+        <summary class="toc-title">Sommaire</summary>
+        <ul></ul>
+      </details>
+      <p class="meta">
+        Journal de développement du jeu Ange gardien.
+        Fichiers de référence&nbsp;:
+        <a href="./SPEC.md">SPEC.md</a> (spécifications),
+        <a href="./ange-gardien-engine.js">ange-gardien-engine.js</a> (moteur pur),
+        <a href="./ange-gardien.test.js">ange-gardien.test.js</a> (tests gjs).
+      </p>
+
+      <h2>TL;DR</h2>
+      <div class="ai-generated">
+        <p>
+          Ange gardien était un jeu Flash du site prizee.com, fermé en 2017&nbsp;: on y posait des flèches
+          sur une grille pour guider un lapin, Toudou, jusqu'à toutes les carottes, avant la fin du temps
+          imparti. Ce projet le réplique en tant qu'hommage web non officiel — sans les gains d'argent
+          ni la boutique, avec des visuels entièrement dessinés par nous.
+        </p>
+        <p>
+          Le développement est piloté par une spécification vivante (<a href="./SPEC.md">SPEC.md</a>),
+          validée avec le propriétaire du site avant chaque jalon. Le premier jalon (M1) est terminé&nbsp;:
+          un moteur de règles pur, déterministe, avec un générateur procédural de cartes dont la
+          résolvabilité est garantie par construction et prouvée par les tests.
+        </p>
+        <p>
+          Contrairement aux autres jeux du site (grilles DOM + CSS), celui-ci part techniquement sur un
+          <b>canvas 2D avec sprites SVG et moteur d'animation maison</b>&nbsp;: mouvements fluides,
+          personnage animé image par image, particules — pour des graphismes « mignons » à la hauteur
+          de l'original.
+        </p>
+      </div>
+
+      <h2>1. Contexte&nbsp;: le jeu original de prizee.com</h2>
+      <div class="ai-generated">
+        <p>
+          prizee.com était un site de jeux en ligne français où les parties rapportaient des gains
+          (Bubz, pièces, lots). Ange gardien faisait partie de ses jeux « à niveaux »&nbsp;: 18 niveaux,
+          une carte générée aléatoirement à chaque tentative, un compte à rebours qui démarre dès le
+          début de la tentative, et en cas d'échec un retour au niveau 1.
+        </p>
+        <p>
+          Le site ayant disparu, les règles ont été reconstituées à partir d'archives de fans
+          (gagnerkdo.free.fr, astuce.prizee.free.fr, forums spécialisés) et de vidéos de parties
+          sur YouTube (dont une partie du niveau 18 par AstuFlash). Les points confirmés&nbsp;:
+        </p>
+        <ul>
+          <li>Toudou part d'une case de départ avec une direction initiale&nbsp;; la barre d'espace lance la course.</li>
+          <li>Il avance d'une case par pas dans sa direction&nbsp;; une flèche posée sur une case le fait
+            changer de direction quand il marche dessus.</li>
+          <li>Le <b>buisson fait rebondir</b> Toudou (demi-tour automatique, ce qui économise des flèches)&nbsp;;
+            le <b>mur fait perdre le niveau</b> quand on le touche.</li>
+          <li>Sortir de la grille ou tourner en rond (revisiter le même état case + direction) fait perdre le niveau.</li>
+          <li>Toutes les carottes doivent être ramassées pour valider le niveau — la dernière carotte
+            valide immédiatement.</li>
+          <li>Les flèches sont limitées <b>par direction</b>, le compte étant affiché sous chaque flèche.</li>
+          <li>Des pièces (verte / bleue / rouge) sur le chemin rapportent des points bonus.</li>
+          <li>Une option payante « remplacement de carte » rejouait la carte du niveau en cours.</li>
+        </ul>
+        <p>
+          Deux contraintes fortes pour la réplique&nbsp;: <b>aucun asset ni marque Prizee</b> (tout le
+          visuel est redessiné en SVG original, avec une mention d'hommage en pied de page), et
+          <b>aucun mécanisme d'argent</b> — le score reste local.
+        </p>
+      </div>
+
+      <h2>2. Spécifications&nbsp;: SPEC.md et décisions actées</h2>
+      <p>Prompt initial&nbsp;:</p>
+      <pre class="wrap" data-prompt=">"><code>I would like to reproduce a classic game from the defunct website prizee.com, Ange gardien. Let's start a plan, don't code, we will start with project specifications.</code></pre>
+      <p>
+        La première version des spécifications prévoyait de tout faire en HTML simple, ce qui serait très limité
+        visuellement. J'ai donc complété avec un deuxième prompt:
+      </p>
+      <pre class="wrap" data-prompt=">"><code>That's a good start, before continuing, I would like to refine the specifications.
+Notably we can take a departure from existing games, especially technically. I would like the graphics to be elaborate and cute. The movements should be fluid. The main character should be animated. The sprites should be elaborate as in the original game.</code></pre>
+      <p>J'ai ainsi obtenu une spécification complète et sourcée</p>
+      <div class="ai-generated">
+        <p>
+          Toute la conception passe par <a href="./SPEC.md">SPEC.md</a> (version 1.1 au 14 décembre 2026),
+          relue et validée avant chaque jalon. Les décisions actées avec le propriétaire&nbsp;:
+        </p>
+        <ul>
+          <li><b>Échec = retour au niveau 1</b>, fidèle à l'original (avec « Nouvelle carte » pour
+            re-générer la carte du niveau en cours avant de lancer).</li>
+          <li><b>18 niveaux procéduraux</b>&nbsp;: l'original ne proposait pas de cartes fixes mais une
+            carte aléatoire par tentative dans chaque palier de difficulté — on reproduit cette
+            structure (18 paliers, graine déterministe, carte re-générable).</li>
+          <li><b>Pas de solveur/indice en v1</b> (le « Toudousolver » de l'époque était un outil de triche).</li>
+          <li><b>Départ technique par rapport aux autres jeux du site</b>&nbsp;: canvas 2D + atlas de
+            sprites SVG + boucle rAF avec pas de temps fixe et interpolation, système de tweens et de
+            particules maison (<code>../fx.js</code> n'est pas repris)&nbsp;; le HUD reste en DOM pour
+            l'accessibilité (miroir texte de la grille pour les lecteurs d'écran, statut
+            <code>aria-live</code>, raccourcis clavier documentés). <code>../storage.js</code> est
+            conservé pour la sauvegarde.</li>
+        </ul>
+      </div>
+
+      <h2>3. M1 — moteur headless et génération procédurale (terminé)</h2>
+      <div class="ai-generated">
+        <p>
+          Le moteur (<a href="./ange-gardien-engine.js">ange-gardien-engine.js</a>) est un fichier pur,
+          sans DOM ni canvas, chargeable sous gjs via <code>new Function(src + exports)</code> comme
+          les autres moteurs du site. La simulation est déterministe et cadencée par pas&nbsp;:
+          <code>step_run()</code> avance Toudou d'une case&nbsp;; le rendu interpolera entre les pas
+          pour des mouvements fluides.
+        </p>
+        <p>
+          La génération de cartes est <b>résolvable par construction</b>&nbsp;: le générateur marche
+          d'abord un itinéraire valide depuis le départ (avec un pas de lookahead contre les bords),
+          en enregistrant chaque changement de direction comme une flèche sur la case franchie&nbsp;;
+          il place ensuite carottes et pièces sur les cases de l'itinéraire, les murs et buissons sur
+          les cases restantes, et fixe le budget de flèches = flèches requises + marge (0–2 par
+          direction). Chaque carte candidate est ensuite <b>vérifiée par simulation</b> avec le même
+          <code>advance_core</code> que la partie réelle — une carte n'est acceptée que si son
+          itinéraire enregistré la fait gagner.
+        </p>
+        <p>
+          Trois bugs ont été trouvés et corrigés pendant M1, chacun épinglé par un test&nbsp;:
+        </p>
+        <ul>
+          <li>une carte sans carotte (cas de test) était gagnée dès le premier pas — la victoire
+            exige désormais l'événement « dernière carotte »&nbsp;;</li>
+          <li>le générateur pouvait poser une flèche sur une case déjà visitée, ce qui changeait le
+            comportement à la <i>première</i> entrée de cette case et faisait diverger la simulation
+            de l'itinéraire — une flèche n'est plus posable que lors de la première entrée&nbsp;;</li>
+          <li>placer les obstacles avant la marche condamnait les itinéraires (impasses fréquentes sur
+            les grandes grilles) — les obstacles sont désormais placés après, sur les cases hors
+            itinéraire.</li>
+        </ul>
+        <p>
+          Vérification&nbsp;: <code>gjs ange-gardien/ange-gardien.test.js</code> depuis la racine du dépôt
+          affiche <b>21 tests passés, 0 échoué</b> en ~0,1&nbsp;s, dont la preuve de résolvabilité des 18
+          paliers × 25 graines (chaque carte est jouée jusqu'au bout avec sa solution enregistrée) et
+          un balayage de 720 cartes sans recours au repli de secours.
+        </p>
+        <pre class="wrap" data-prompt="$"><code>gjs ange-gardien/ange-gardien.test.js        # 21 passed, 0 failed
+chromium-browser --headless --disable-gpu --dump-dom 'file:///…/pfaivre.github.io/ange-gardien/devlog.html'  # rendu de cette page</code></pre>
+      </div>
+
+      <h2>4. M2 — art, sprites et moteur de rendu</h2>
+      <p class="placeholder">À rédiger&nbsp;: sprites SVG originaux (Toudou animé, carottes, flèches,
+        buissons, pièces), packer <code>tools/pack_sprites.js</code>, atlas, boucle canvas,
+        tweens/particules, un niveau jouable animé de bout en bout.</p>
+
+      <h2>5. M3 — 18 paliers, progression et sauvegarde</h2>
+      <p class="placeholder">À rédiger&nbsp;: écran de sélection des niveaux, étoiles, scores,
+        persistance via <code>../storage.js</code> (clé <code>ange-gardien-save-v1</code>), règle
+        « échec = retour au niveau 1 », modales, audio WebAudio.</p>
+
+      <h2>6. M4 — finition</h2>
+      <p class="placeholder">À rédiger&nbsp;: juice complet (confettis, textes flottants), boîte à
+        musique, PWA (manifest, sw.js, icônes), entrée sur la page d'accueil, passe accessibilité
+        (miroir DOM de la grille, curseur clavier, <code>prefers-reduced-motion</code>), tactile.</p>
+
+      <h2>7. M5 — vérification</h2>
+      <p class="placeholder">À rédiger&nbsp;: suite gjs, tests de fumée Chromium (page + harnais de
+        rendu <code>test-render.html</code> avec somme de contrôle des pixels), checklist manuelle
+        (clavier seul, tactile, PWA hors-ligne, petits écrans), finalisation de SPEC.md.</p>
+    </article>
+    <nav class="toc" aria-label="Sommaire">
+      <p class="toc-title">Sommaire</p>
+      <ul></ul>
+    </nav>
+    </div>
+  </main>
+</body>
+
+</html>

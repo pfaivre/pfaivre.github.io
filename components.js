@@ -227,7 +227,10 @@
 
         /* ---------- copy button on code blocks ----------
            Every .article pre gets a copy icon at its top-right corner
-           (revealed on hover/focus); clicking copies the block's text. */
+           (revealed on hover/focus); clicking copies the block's text.
+           The copy reads code.textContent (falling back to pre.textContent),
+           so a data-prompt character rendered via CSS ::before (see
+           components.css) is never included in the copied text. */
         var pres = document.querySelectorAll('.article pre');
         Array.prototype.forEach.call(pres, function(pre) {
             var btn = document.createElement('button');

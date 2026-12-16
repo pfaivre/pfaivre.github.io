@@ -540,6 +540,17 @@ pre.wrap {
     font-size: inherit;
 }
 
+/* Optional prompt character on a code block: <pre data-prompt="$"> renders a
+   leading "$ " through ::before, in orange like a shell prompt. Generated
+   content is not part of the DOM text, so it is never selectable and never
+   copied — the copy button reads code.textContent (see components.js). */
+.article pre[data-prompt]::before {
+    content: attr(data-prompt) " ";
+    user-select: none;
+    -webkit-user-select: none;
+    color: #e07b1f;
+}
+
 /* Copy button on code blocks (components.js appends it to every
    .article pre): top-right corner, revealed on hover / keyboard focus,
    copies the block's text to the clipboard. */
@@ -792,6 +803,11 @@ pre.wrap {
 
     .article pre {
         background: rgb(127 127 127 / 0.2);
+    }
+
+    /* brighter orange on the darker code panel */
+    .article pre[data-prompt]::before {
+        color: #f5a353;
     }
 }
 
