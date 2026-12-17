@@ -13,6 +13,8 @@
   <div id="result">pending</div>
   <script src="sprites-data.js"></script>
   <script src="ange-gardien-engine.js"></script>
+  <script src="ange-gardien-gen.js"></script>
+  <script src="ange-gardien-save.js"></script>
   <script src="ange-gardien-render.js"></script>
   <script>
     window.onerror = function(msg, src, line) {
@@ -33,7 +35,7 @@
       map.solution.arrows.forEach(function(a) { place_arrow(run, a.x, a.y, a.dir); });
       map.solution.katanas.forEach(function(k) { place_katana(run, k.x, k.y); });
       R.set_map(map, run);
-      launch(run);
+      launch_run(run);
       var ts = 0, i;
       for (i = 0; i < 1200 && run.state === 'running'; i++) { ts += 16.7; R.frame(ts); }
       for (i = 0; i < 40; i++) { ts += 16.7; R.frame(ts); } // let particles settle

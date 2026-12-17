@@ -1,6 +1,7 @@
 /* ange-gardien-audio.js — WebAudio sound for Ange gardien. No audio files:
-   every SFX is synthesized (oscillator + gain envelope), and the music is a
-   small generative music-box loop (triangle waves on a lookahead scheduler).
+   every SFX is synthesized (oscillator + gain envelope), and the music is two
+   generative music-box pieces — menu and in-level — on a lookahead scheduler
+   (triangle/sine waves).
    The AudioContext is created lazily on the first user gesture (autoplay
    policy); before that, all calls are silent no-ops. Loaded before
    ange-gardien-ui.js; the ui wires renderer.on_event -> AGAUDIO.event. */
@@ -12,9 +13,15 @@ var AGAUDIO = (function() {
     var music_timer = null;
     var music_step = 0, music_next = 0;
 
-    // Music box: a through-composed piece of about two minutes. Four hand-written
-    // motifs (A: main, B: high, C: minor color, D: rhythmic), played as sections
-    // with transpositions for variety, plus a bass note on each bar.
+    // Two generative music-box pieces, both looping seamlessly (all position
+    // counters wrap together):
+    // - "menu": the elaborated ~3-minute piece for the level-select screen — five
+    //   hand-written motifs (A main, B high, C minor, D rhythmic, E bridge) played
+    //   as 24 sections with transpositions, bass on every bar, harmony a third
+    //   below the lead, a faint tick on each beat.
+    // - "game": a soothing piece for the levels themselves — slow tempo (~72 bpm),
+    //   long legato notes in C major / A minor, bass every two bars, soft harmony
+    //   a fifth below, no tick.
     var SEMI = { C: 0, 'C#': 1, D: 2, 'D#': 3, E: 4, F: 5, 'F#': 6, G: 7, 'G#': 8, A: 9, 'A#': 10, B: 11 };
     function note_freq(name) { // "E5", "A#4", "R" (rest) -> Hz
         if (name === 'R') { return 0; }
@@ -46,55 +53,96 @@ var AGAUDIO = (function() {
         'G4:.5 A4:.5 C5:1 D5:1 E5:1 D5:.5 C5:.5 D5:1 E5:2 ' +
         'G4:.5 A4:.5 C5:1 D5:1 E5:1 D5:1 C5:2 ' +
         'D5:.5 E5:.5 G5:1 A5:1 G5:1 E5:1 D5:1 E5:2 R:2');
-    var MOTIFS = { A: MOTIF_A, B: MOTIF_B, C: MOTIF_C, D: MOTIF_D };
-    var SECTION_BASS = { A: 'C3', B: 'G2', C: 'A2', D: 'G2' };
-    // [motif, semitone transpose] per section
-    var SECTIONS = [
-        ['A', 0], ['A', 0], ['B', 0], ['A', 2], ['C', 0], ['D', 0], ['B', -2], ['A', 0],
-        ['C', 0], ['D', 2], ['B', 0], ['A', -2], ['C', -2], ['D', 0], ['B', 3], ['A', 0]
-    ];
-    var MELODY = [];   // [[freqHz, beats], ...] lead
-    var BASS_AT = [];  // [{beat, freqHz}] bass note per bar
-    var BEAT;          // seconds per beat, set by build_piece so the piece lasts ~2 min
-    (function build_piece() {
-        var beat = 0;
-        SECTIONS.forEach(function(sec) {
-            var motif = MOTIFS[sec[0]];
-            var bassFreq = note_freq(SECTION_BASS[sec[0]]);
+    var MOTIF_E = parse_motif(
+        'E5:1 G5:1 B5:1 E6:2 R:1 D6:1 B5:1 ' +
+        'A5:1 C6:1 E6:1 A6:1 G6:1 E6:1 C6:1 B5:1 ' +
+        'E5:1 G5:1 B5:1 D6:1 E6:2 G6:1 E6:2 R:2');
+    // calm motifs for the in-level piece (32 beats = 8 bars each, long notes)
+    var MOTIF_P = parse_motif(
+        'C5:2 E5:2 G5:2 A5:2 G5:2 E5:2 D5:2 C5:2 ' +
+        'E5:2 G5:2 C6:2 A5:2 G5:2 E5:2 D5:4');
+    var MOTIF_Q = parse_motif(
+        'A4:2 C5:2 E5:2 A5:2 G5:2 E5:2 C5:2 D5:2 ' +
+        'E5:2 D5:2 C5:4 G4:2 A4:2 C5:4');
+    var MOTIF_R = parse_motif(
+        'D5:2 F5:2 A5:2 G5:2 E5:2 C5:2 D5:2 E5:2 ' +
+        'C5:4 R:2 G4:2 A4:2 C5:6');
+
+    // Builds one looping piece from [motif, transpose] sections.
+    function make_piece(opts) {
+        var melody = [], bassAt = [], beat = 0;
+        opts.sections.forEach(function(sec) {
+            var motif = opts.motifs[sec[0]];
+            var bassFreq = note_freq(opts.sectionBass[sec[0]]);
             var t = Math.pow(2, sec[1] / 12);
             motif.forEach(function(n) {
-                if (beat % 4 === 0) { BASS_AT.push({ beat: beat, freq: bassFreq }); }
-                MELODY.push([n[0] ? n[0] * t : 0, n[1]]);
+                if (beat % opts.bassEvery === 0) { bassAt.push({ beat: beat, freq: bassFreq }); }
+                melody.push([n[0] ? n[0] * t : 0, n[1]]);
                 beat += n[1];
             });
         });
-        BEAT = Math.min(0.3, Math.max(0.15, 120 / beat)); // whole piece ≈ 2 minutes
-    })();
-
-    function ac() {
-        if (ctx) { return ctx; }
-        var AC = (typeof AudioContext !== 'undefined') ? AudioContext
-            : (typeof webkitAudioContext !== 'undefined' ? webkitAudioContext : null);
-        if (!AC) { return null; }
-        ctx = new AC();
-        master = ctx.createGain();
-        master.gain.value = 0.5;
-        master.connect(ctx.destination);
-        sfx_gain = ctx.createGain();
-        sfx_gain.connect(master);
-        music_gain = ctx.createGain();
-        music_gain.gain.value = 0.32;
-        music_gain.connect(master);
-        return ctx;
+        return {
+            MELODY: melody, BASS_AT: bassAt, TOTAL_BEATS: beat,
+            BEAT: Math.min(opts.maxBeat, Math.max(opts.minBeat, opts.targetSeconds / beat)),
+            sections: opts.sections.length,
+            bassEvery: opts.bassEvery, tick: opts.tick, legato: opts.legato,
+            leadVol: opts.leadVol, harmonyVol: opts.harmonyVol,
+            harmonyDown: Math.pow(2, opts.harmonySemitones / 12), bassVol: opts.bassVol
+        };
     }
 
-    // must be called from a user gesture (pointerdown / keydown); resumes the
-    // AudioContext only — it does NOT start the music box (the music starts when
-    // entering a level, see ui.js start_level; playing a mere SFX must not
-    // launch the music, owner bug report 2026-12-17)
+    var PIECES = {
+        menu: make_piece({
+            motifs: { A: MOTIF_A, B: MOTIF_B, C: MOTIF_C, D: MOTIF_D, E: MOTIF_E },
+            sectionBass: { A: 'C3', B: 'G2', C: 'A2', D: 'G2', E: 'E2' },
+            // an arc: main theme, minor color, bridge (E), then back to the main
+            // theme so the loop point feels natural
+            sections: [
+                ['A', 0], ['A', 0], ['B', 0], ['A', 2], ['C', 0], ['D', 0], ['B', -2], ['A', 0],
+                ['E', 0], ['E', 2], ['C', -2], ['D', 0], ['B', 3], ['A', 0], ['C', 0], ['D', 2],
+                ['E', -2], ['B', 0], ['A', 2], ['A', 0], ['C', 0], ['D', 0], ['B', -2], ['A', 0]
+            ],
+            targetSeconds: 180, minBeat: 0.15, maxBeat: 0.3, bassEvery: 4,
+            tick: true, legato: 0.92, leadVol: 0.4, harmonyVol: 0.14,
+            harmonySemitones: -4, bassVol: 0.22
+        }),
+        game: make_piece({
+            motifs: { P: MOTIF_P, Q: MOTIF_Q, R: MOTIF_R },
+            sectionBass: { P: 'C3', Q: 'A2', R: 'G2' },
+            sections: [['P', 0], ['Q', 0], ['P', 0], ['R', 0], ['Q', -2], ['P', 0]],
+            targetSeconds: 160, minBeat: 0.5, maxBeat: 0.9, bassEvery: 8,
+            tick: false, legato: 0.98, leadVol: 0.32, harmonyVol: 0.1,
+            harmonySemitones: -7, bassVol: 0.16
+        })
+    };
+    var current_piece = 'menu';
+    var piece = PIECES.menu; // active tables read by schedule()
+
+    // null until the first user gesture — creating an AudioContext before a
+    // gesture only earns an autoplay-policy warning and a suspended context
+    function ac() { return ctx; }
+
+    // must be called from a user gesture (pointerdown / keydown); creates and
+    // resumes the AudioContext, and starts the music box if enabled — the menu
+    // piece plays from the first gesture on (autoplay policy allows nothing
+    // earlier); the in-level piece takes over via set_level when a level starts
     function unlock() {
-        if (!ac()) { return; }
+        if (!ctx) {
+            var AC = (typeof AudioContext !== 'undefined') ? AudioContext
+                : (typeof webkitAudioContext !== 'undefined' ? webkitAudioContext : null);
+            if (!AC) { return; }
+            ctx = new AC();
+            master = ctx.createGain();
+            master.gain.value = 0.5;
+            master.connect(ctx.destination);
+            sfx_gain = ctx.createGain();
+            sfx_gain.connect(master);
+            music_gain = ctx.createGain();
+            music_gain.gain.value = 0.32;
+            music_gain.connect(master);
+        }
         if (ctx.state === 'suspended') { ctx.resume(); }
+        if (music_on) { start_music(); }
     }
 
     // one enveloped oscillator note; t0 in ctx time
@@ -135,6 +183,7 @@ var AGAUDIO = (function() {
                     tone(f, t, 0.12, 'sine', 0.22, sfx_gain);
                     tone(f * 1.5, t + 0.08, 0.14, 'sine', 0.18, sfx_gain);
                 }
+                if (ev && ev.katana && ev.katana.cut.length) { cut(); } // bush slash
                 break;
             case 'bounce':
                 blip(300, 0.16, 'sawtooth', 0.14, 110); // boing
@@ -155,6 +204,7 @@ var AGAUDIO = (function() {
                 }
                 break;
             case 'mine':
+            case 'mine_boom':
                 if (sound_on) {
                     tone(95, t, 0.5, 'sine', 0.5, sfx_gain, 38);       // boom
                     tone(240, t, 0.3, 'sawtooth', 0.2, sfx_gain, 60);  // crack
@@ -164,13 +214,6 @@ var AGAUDIO = (function() {
             case 'off_grid':
             case 'loop':
                 blip(220, 0.25, 'sawtooth', 0.14, 90);
-                break;
-            case 'lost':
-                if (sound_on) {
-                    tone(392, t, 0.18, 'triangle', 0.2, sfx_gain);
-                    tone(330, t + 0.16, 0.18, 'triangle', 0.2, sfx_gain);
-                    tone(262, t + 0.32, 0.3, 'triangle', 0.22, sfx_gain);
-                }
                 break;
             case 'won':
                 if (sound_on) {
@@ -192,21 +235,33 @@ var AGAUDIO = (function() {
     /* ---------- music box ---------- */
 
     var music_beat = 0;   // position in beats (parallel to music_next in seconds)
-    var bass_ptr = 0;     // next entry in BASS_AT
+    var bass_ptr = 0;     // next entry in the active piece's BASS_AT
     function schedule() {
         if (!ctx) { return; }
+        var MEL = piece.MELODY, BA = piece.BASS_AT, BEAT = piece.BEAT;
         while (music_next < ctx.currentTime + 0.7) {
-            var n = MELODY[music_step % MELODY.length];
+            var n = MEL[music_step % MEL.length];
+            var barStart = (music_beat % 4) === 0;
             if (n[0] > 0) {
-                tone(n[0], music_next, n[1] * BEAT * 0.92, 'triangle', 0.4, music_gain);
+                // lead with a slight accent on bar starts
+                tone(n[0], music_next, n[1] * BEAT * piece.legato, 'triangle',
+                    piece.leadVol * (barStart ? 1.15 : 1), music_gain);
+                // soft harmony voice below the lead — music-box duo feel
+                if (piece.harmonyVol > 0) {
+                    tone(n[0] * piece.harmonyDown, music_next, n[1] * BEAT * piece.legato,
+                        'sine', piece.harmonyVol, music_gain);
+                }
+            }
+            // soft governor tick on each beat (menu piece only; keeps time in rests)
+            if (piece.tick && (music_beat % 1) === 0) {
+                tone(2800, music_next, 0.03, 'triangle', barStart ? 0.05 : 0.03, music_gain);
             }
             // bass notes landing inside this note's span
-            while (bass_ptr < BASS_AT.length &&
-                   BASS_AT[bass_ptr].beat < music_beat + n[1]) {
-                var be = BASS_AT[bass_ptr];
+            while (bass_ptr < BA.length && BA[bass_ptr].beat < music_beat + n[1]) {
+                var be = BA[bass_ptr];
                 if (be.beat >= music_beat) {
                     var bt = music_next + (be.beat - music_beat) * BEAT;
-                    tone(be.freq, bt, 3.6 * BEAT, 'sine', 0.22, music_gain);
+                    tone(be.freq, bt, 3.6 * BEAT, 'sine', piece.bassVol, music_gain);
                 }
                 bass_ptr++;
             }
@@ -214,8 +269,14 @@ var AGAUDIO = (function() {
             music_beat += n[1];
             music_step++;
         }
-        // loop: rewind bass pointer when the melody wraps
-        if (music_step >= MELODY.length) { bass_ptr = 0; }
+        // loop: wrap ALL position counters together, or the bass beats (absolute
+        // in [0, TOTAL_BEATS)) desync from the ever-growing music_beat after the
+        // first loop and the bass line goes silent
+        if (music_step >= MEL.length) {
+            music_step %= MEL.length;
+            music_beat -= piece.TOTAL_BEATS;
+            bass_ptr = 0;
+        }
     }
 
     function start_music() {
@@ -235,6 +296,35 @@ var AGAUDIO = (function() {
         sound_on = !!on;
     }
 
+    // piece metadata, used by the dev gallery and the gjs tests
+    function piece_info() {
+        function info(p) {
+            return {
+                sections: p.sections,
+                melodyNotes: p.MELODY.length,
+                totalBeats: p.TOTAL_BEATS,
+                beatSeconds: p.BEAT,
+                durationSeconds: p.TOTAL_BEATS * p.BEAT,
+                bassNotes: p.BASS_AT.length
+            };
+        }
+        return { current: current_piece, menu: info(PIECES.menu), game: info(PIECES.game) };
+    }
+
+    // which piece plays where: the calm "game" piece during a level, the richer
+    // "menu" piece on the level-select screen (SPEC §10). Switching pieces keeps
+    // the music playing; set_music/unlock decide whether it plays at all.
+    var level_active = false;
+    function set_level(active) {
+        level_active = !!active;
+        var name = level_active ? 'game' : 'menu';
+        if (name !== current_piece) {
+            current_piece = name;
+            piece = PIECES[name];
+            if (music_timer) { stop_music(); start_music(); }
+        }
+    }
+
     function set_music(on) {
         music_on = !!on;
         if (music_on) { start_music(); } else { stop_music(); }
@@ -246,11 +336,14 @@ var AGAUDIO = (function() {
         click: click,
         place: place,
         remove: remove,
-        launch: launch_sfx,
+        launch_run: launch_sfx,
         cut: cut,
         set_sound: set_sound,
         set_music: set_music,
+        set_level: set_level,
         start_music: start_music,
-        stop_music: stop_music
+        stop_music: stop_music,
+        piece_info: piece_info,
+        _piece: { note_freq: note_freq, pieces: PIECES }
     };
 })();

@@ -2,11 +2,6 @@
    Site chrome (header, sections, control buttons) comes from ../index.css and
    ../components.css; this file only styles the game-specific parts. */
 
-#game-section {
-    max-width: 1000px;
-    margin: 0 auto;
-}
-
 .section-head {
     display: flex;
     align-items: center;

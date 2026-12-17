@@ -194,8 +194,8 @@ structure** (owner decision):
   `roll_vegetable_levels(saveSeed)` picks the 8 levels carrying a Jackpotager vegetable,
   once per save (A18).
 - **Solvable by construction**: the generator first walks a valid route from an interior
-  start (a few bushes/walls are pre-placed so the route can bounce off a bush and run
-  alongside a wall). The walk scores fresh cells and unvisited neighbors (spread) with a
+  start (a few bushes/walls are pre-placed so the route runs alongside them). The walk
+  scores fresh cells and unvisited neighbors (spread) with a
   mild straight bonus and a turn bonus — the route **zigzags across the 15×10 map** and
   the **carrots (evenly spaced along the route in walk order) scatter over both axes**
   instead of aligning on a line. Checklists reject candidates whose carrots are collinear
@@ -218,7 +218,7 @@ structure** (owner decision):
   direction **+ one single spare arrow** in one random direction; katana stock = solution
   need + at most 1 (capped by the rolled tier count).
 - **Feature checklist**: when a tier has bushes/walls/mines/katanas/toggle/vegetable, the
-  recorded solution must bounce off or cut a bush, run alongside a wall, arm a mine, step
+  recorded solution must cut a bush or run alongside one, run alongside a wall, arm a mine, step
   on a katana, flip the toggle, and (on vegetable levels) collect the vegetable before the
   last carrot — at least one of each object type is taken into account in the expected
   path — and the path must be complex (turn count + non-collinear carrots, see above).
@@ -298,7 +298,7 @@ there). Jackpotager vegetable levels are not in the table: they are rolled once 
 
 ```json
 {
-  "version": 2,
+  "version": 1,
   "unlocked_level": 3,
   "stars": { "1": 3, "2": 2 },
   "best": { "1": 1520 },
@@ -312,10 +312,12 @@ there). Jackpotager vegetable levels are not in the table: they are rolled once 
 }
 ```
 
-- `validate_save()` in the engine checks version/types/ranges (version 2 schema above);
-  anything corrupt or missing → fresh game, never throws (storage.js already guards
-  unavailable storage). A version-1 save is migrated (wallet 0, no vegetables/options) or
-  reset if unreadable.
+- `validate_save()` in ange-gardien-save.js checks version/types/ranges. Current schema
+  is version 1 (above, minus the planned M5+ fields `coin_wallet` / `vegetable_levels` /
+  `vegetables` / `jackpotager` / `options`); anything corrupt or missing → fresh game,
+  never throws (storage.js already guards unavailable storage). Bump `SAVE_VERSION` only
+  together with a migration branch in `validate_save`; a foreign version resets to a
+  fresh save.
 
 ## 7. Screens and UI flow
 
@@ -436,13 +438,21 @@ counts finalized in M2):
   (crunch + sparkle chime), collect coin (coin chime, pitch by tier), collect vegetable
   (brighter chime + jingle, A18), wall toggle (mechanical clunk, A17), turn (tick), win
   (little arpeggio), fail (descending slide), button click, boutique buy (cha-ching).
-- Optional **music box**: a through-composed ~2-minute piece (420 notes, 462 beats at
-  ~0.26 s/beat = 120 s) built from four hand-written 8-bar motifs played as 16 sections with
-  transpositions (A A B A′ C D B′ …), plus a bass note on every bar; then it loops.
-  WebAudio triangle lead + sine bass, toggleable in settings. The music box plays
-  **during a level** (started on entering the game screen when enabled, stopped on the
-  level-select screen) — it must NOT start as a side effect of playing a SFX
-  (`AGAudio.unlock()` only resumes the AudioContext; owner bug report 2026-12-17).
+- Optional **music box**, two generative pieces (both loop seamlessly — all position
+  counters wrap together):
+  - **menu piece** (level-select screen): a through-composed ~3-minute piece (~620 notes,
+    ~687 beats at ~0.26 s/beat ≈ 180 s) built from five hand-written motifs (A main, B high,
+    C minor, D rhythmic, E bridge) played as 24 sections with transpositions (A A B A′ C D
+    B′ E E′ … then a return to A so the loop point is natural), plus a bass note on every
+    bar, a soft harmony voice a major third below the lead, and a faint tick on each beat.
+  - **game piece** (during a level): a soothing, calm piece (~160 s, slow ~0.83 s/beat ≈
+    72 bpm) — three 8-bar motifs in C major / A minor with long legato notes (≥ 1 beat,
+    no short notes), bass every two bars, soft harmony a fifth below, no tick, lower
+    volume than the menu piece.
+  WebAudio triangle lead + sine harmony/bass on a lookahead scheduler, toggleable in
+  settings. The piece follows the screen: `AGAudio.set_level(true/false)` switches
+  game/menu (music keeps playing across the switch); music starts on the first user
+  gesture when enabled (`AGAudio.unlock()` — autoplay policy allows nothing earlier).
 - Settings (sound, music) persisted in the save (§6); `M` mutes.
 
 ## 11. Technical architecture
@@ -458,23 +468,29 @@ ange-gardien/
 ├── index.html                    single page; loads ../storage.js, engine, sprites-data.js,
 │                                 render, audio, ui; SW registration inline
 ├── ange-gardien.css              HUD/screens/modals styling (site components + game chrome)
-├── ange-gardien-engine.js        pure logic, no DOM, no canvas: mulberry32 RNG, LEVELS tiers,
-│                                 generate_map (solvable by construction), run state machine,
-│                                 place/remove arrow with stock, step simulation, scoring, validate_save
+├── ange-gardien-engine.js        pure logic, no DOM, no canvas (loaded first): constants, mulberry32
+│                                 RNG, step simulation, run state machine, place/remove arrow+katana
+│                                 with stock, timer, scoring
+├── ange-gardien-gen.js           map generation, solvable by construction: LEVELS tiers,
+│                                 roll_counts, build_candidate, verify_map, generate_map
+├── ange-gardien-save.js          save schema + validate_save (SAVE_VERSION, SAVE_KEY)
 ├── sprites-data.js               GENERATED by tools/pack_sprites.js from sprites/*.svg (committed)
 ├── ange-gardien-render.js        canvas renderer: atlas loader, layers, rAF loop, fixed-timestep
 │                                 interpolation, tweens, particles, floating texts, Toudou animator
 ├── ange-gardien-audio.js         WebAudio SFX + music box
 ├── ange-gardien-ui.js            DOM screens/HUD/modals, pointer+keyboard input, aria mirror,
 │                                 wiring engine ↔ render ↔ audio, persistence via ../storage.js
-├── ange-gardien.test.js          gjs node:test-style suite (engine + validate_save)
+├── ange-gardien.test.js          gjs test runner: loads the 3 sources above, runs the case files
+├── ange-gardien.test-gen.js      test cases: tiers + map generation + A16/A17
+├── ange-gardien.test-run.js      test cases: movement, placement, timer, scoring
+├── ange-gardien.test-save.js     test cases: validate_save
 ├── sprites/                      source SVG art (edited here, packed into sprites-data.js)
 ├── tools/pack_sprites.js         gjs packer: sprites/*.svg → sprites-data.js
 ├── manifest.webmanifest          French name/description, icons 192/512/maskable
 ├── sw.js                         versioned CACHE, network-first, APP_SHELL incl. ../ shared files
 │                                 and sprites-data.js
 └── icons/                        icon-180/192/512 + maskable-512 PNG
-images/ange-gardien.svg           home-page link-button icon
+ange-gardien/sprites/toudou-idle.svg   home-page link-button icon
 index.html (root)                 new link-button in the "Jeux" section
 ```
 
@@ -515,7 +531,7 @@ tween system; `../storage.js` is still used.
   invocation. Note: `--dump-dom` captures right after load, so harnesses drive themselves from
   image-onload / MutationObserver callbacks, not from timers.
 - Page smoke: same chromium invocation on `index.html` (title + HUD + status present).
-- Sprite/sound gallery: `test-sprites.html` (dev-only, not linked) lists every sprite in
+- Sprite/sound gallery: `test-sprites.html` (dev-only, linked from the settings modal) lists every sprite in
   `sprites-data.js` with its name, plays the Toudou frame strip, and offers one button per
   game sound (each SFX + the music box); verified headless via its `RESULT sprites=…
   imgs_ok=… sounds=…` line.
@@ -554,7 +570,7 @@ tween system; `../storage.js` is still used.
   suivant" into level 2, checks the persisted save (unlocked=2, stars, total), then drives the
   fail path to the "sortie" modal (fail modal later replaced by the poof announce, A20);
   index.html smoke shows 18 level buttons; gjs suite 21/21.
-- **M4 — done 2026-12-17: new mechanics + rule fixes (engine, generator, render, audio, UI,
+- **M4 — done 2026-12-17**: new mechanics + rule fixes (engine, generator, render, audio, UI,
   tests)**. Consumed arrows (A14: `advance_core` removes the arrow, emits `arrow_consumed`;
   the generator replays its route on a copy of the working arrow layer), time-up auto-launch
   at most once per attempt (A15: `tick` at 0 launches instead of losing; `temps` is no longer a

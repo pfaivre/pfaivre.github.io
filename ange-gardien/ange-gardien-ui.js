@@ -1,9 +1,11 @@
 /* ange-gardien-ui.js — DOM wiring for Ange gardien (M3: full game loop).
    Loaded last, after ../storage.js, sprites-data.js, ange-gardien-engine.js,
-   ange-gardien-render.js, ange-gardien-audio.js, in one shared global scope.
+   ange-gardien-gen.js, ange-gardien-save.js, ange-gardien-render.js,
+   ange-gardien-audio.js, in one shared global scope.
    Owns: the two screens (level select / game), the save (load_json/SAVE_KEY +
-   engine validate_save, persisted with save_json), progression (win unlocks
-   the next level, loss returns to level 1), the HUD, pointer/keyboard input,
+   validate_save, persisted with save_json), progression (win unlocks the next
+   level; a loss only poofs Toudou back to the start cell — A20), the HUD,
+   pointer/keyboard input,
    the rAF loop driving engine timer + renderer, modals (win/fail/help/
    settings), and the audio wiring. Boots only in a browser. */
 
@@ -67,7 +69,8 @@
     function show_screen(name) {
         els.screen_levels.classList.toggle('hidden', name !== 'levels');
         els.screen_game.classList.toggle('hidden', name !== 'game');
-        if (name === 'levels') { AGAUDIO.stop_music(); render_levels(); }
+        AGAUDIO.set_level(name === 'game'); // menu piece on levels, calm game piece in a level (SPEC §10)
+        if (name === 'levels') { render_levels(); }
     }
 
     function render_levels() {
@@ -102,11 +105,7 @@
     function start_level(t) {
         tier = t;
         hide_modal();
-        show_screen('game');
-        // the music box plays during a level, not on the level-select screen
-        // (and never as a side effect of playing a SFX — AGAUDIO.unlock no longer
-        // starts it, owner bug report 2026-12-17)
-        if (save.settings.music) { AGAUDIO.start_music(); }
+        show_screen('game'); // starts the music box if enabled (SPEC §10)
         new_attempt(seed_from_hash());
     }
 
@@ -142,7 +141,7 @@
             'Murs levés : ' + wallsUp + ', murs baissés : ' + wallsDown +
             (map.toggle ? ', case herse en ' + coord_label(map.toggle.x, map.toggle.y) : '') + '. ' +
             'Flèches restantes — haut : ' + s[0] + ', droite : ' + s[1] + ', bas : ' + s[2] + ', gauche : ' + s[3] + '. ' +
-            'Katanas restants : ' + (run ? run.katana_stock : 0) + '.';
+            'Katanas restants : ' + run.katana_stock + '.';
     }
 
     function update_palette() {
@@ -186,14 +185,14 @@
     function try_place(x, y) {
         if (!run || run.state !== 'placing') { return; }
         if (selected.type === 'katana') {
-            if (run.katanas[y][x]) {
+            if (occupied_at(run, x, y) === 'katana') {
                 if (remove_katana(run, x, y)) {
-                    renderer.redraw_board();
+                    renderer.sync();
                     AGAUDIO.remove();
                     announce('Katana retiré en ' + coord_label(x, y) + '.');
                 }
             } else if (place_katana(run, x, y)) {
-                renderer.redraw_board();
+                renderer.sync();
                 AGAUDIO.place();
                 announce('Katana posé en ' + coord_label(x, y) + ' — Toudou coupera les buissons devant lui en marchant dessus.');
             } else if (run.katana_stock <= 0) {
@@ -204,14 +203,14 @@
             update_hud();
             return;
         }
-        if (run.arrows[y][x] >= 0) {
+        if (occupied_at(run, x, y) === 'arrow') {
             if (remove_arrow(run, x, y)) {
-                renderer.redraw_board();
+                renderer.sync();
                 AGAUDIO.remove();
                 announce('Flèche retirée en ' + coord_label(x, y) + '.');
             }
         } else if (place_arrow(run, x, y, selected.dir)) {
-            renderer.redraw_board();
+            renderer.sync();
             AGAUDIO.place();
             announce('Flèche ' + DIR_LABEL[selected.dir] + ' posée en ' + coord_label(x, y) + '.');
         } else if (!can_place(run, x, y)) {
@@ -224,8 +223,9 @@
 
     function do_launch() {
         if (!run || run.state !== 'placing') { return; }
-        if (launch(run)) {
-            AGAUDIO.launch();
+        if (launch_run(run)) {
+            renderer.apply_events([{ kind: 'launch' }]); // resync armed-mine markers
+            AGAUDIO.launch_run();
             announce('Toudou est parti !');
             update_hud();
         }
@@ -317,9 +317,9 @@
     function on_canvas_context(e) {
         e.preventDefault();
         var cell = renderer.pick(e.clientX, e.clientY);
-        if (cell && run && run.state === 'placing' && run.arrows[cell.y][cell.x] >= 0) {
+        if (cell && run && run.state === 'placing' && occupied_at(run, cell.x, cell.y) === 'arrow') {
             remove_arrow(run, cell.x, cell.y);
-            renderer.redraw_board();
+            renderer.sync();
             AGAUDIO.remove();
             announce('Flèche retirée en ' + coord_label(cell.x, cell.y) + '.');
             update_hud();
@@ -340,8 +340,18 @@
             if (e.key === 'Escape') { hide_modal(); }
             return;
         }
+        var k = e.key;
+        // M toggles the sound from anywhere (SPEC §5), persisted in the save
+        if (k === 'm' || k === 'M') {
+            save.settings.sound = !save.settings.sound;
+            AGAUDIO.set_sound(save.settings.sound);
+            els.opt_sound.checked = save.settings.sound;
+            persist();
+            announce(save.settings.sound ? 'Son activé.' : 'Son coupé.');
+            e.preventDefault();
+            return;
+        }
         if (!els.screen_game.classList.contains('hidden') && run) {
-            var k = e.key;
             if (k >= '1' && k <= '4') {
                 selected = { type: 'arrow', dir: parseInt(k, 10) - 1 };
                 update_palette();
@@ -381,7 +391,10 @@
         var dt = last_ts < 0 ? 0 : Math.min(ts - last_ts, 100);
         last_ts = ts;
         if (!run) { return; }
-        var tick_evs = tick(run, dt / 1000);
+        // paused while the level-select screen is shown: the run must not keep
+        // simulating (auto-launch at 0 s / win) in the background
+        if (els.screen_game.classList.contains('hidden')) { return; }
+        var tick_evs = tick_timer(run, dt / 1000);
         if (tick_evs.length) {
             renderer.apply_events(tick_evs);
             if (tick_evs.some(function(e) { return e.kind === 'auto_launch'; })) {
@@ -537,7 +550,7 @@
             window.__AG = {
                 place_at: function(x, y, dir) { selected = { type: 'arrow', dir: dir !== undefined ? dir : 1 }; try_place(x, y); },
                 katana_at: function(x, y) { selected = { type: 'katana' }; try_place(x, y); },
-                launch: do_launch,
+                launch_run: do_launch,
                 stop: do_stop,
                 frame: tick_once,
                 start_level: start_level,

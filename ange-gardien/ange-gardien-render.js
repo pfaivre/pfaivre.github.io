@@ -156,6 +156,8 @@ Renderer.prototype.set_map = function(map, run) {
     this.texts = [];
     this.shakeT = 0;
     this.armedMines = {};
+    this.tweens = [];   // no leftover squash tweens from the previous map
+    this.cursor = null; // keyboard cursor resets on a new map
     this.redraw_board();
 };
 
@@ -246,12 +248,16 @@ Renderer.prototype.redraw_board = function() {
     function cell_sprite(name, x, y, rot, scale) {
         var p = self.cell_px(x, y);
         var s = self.cell * (scale || 1);
+        var f = self.frames && self.frames[name];
+        if (!f || !self.atlas) { // missing sprite -> magenta placeholder, never a crash
+            c.fillStyle = '#c0c';
+            c.fillRect(p.x - s / 2, p.y - s / 2, s, s);
+            return;
+        }
         c.save();
         c.translate(p.x, p.y);
         if (rot) { c.rotate(rot * Math.PI / 180); }
-        c.drawImage(self.atlas,
-            self.frames[name].x, self.frames[name].y, self.frames[name].w, self.frames[name].h,
-            -s / 2, -s / 2, s, s);
+        c.drawImage(self.atlas, f.x, f.y, f.w, f.h, -s / 2, -s / 2, s, s);
         c.restore();
     }
     for (var y = 0; y < m.h; y++) {
@@ -283,6 +289,9 @@ Renderer.prototype.redraw_board = function() {
         }
     }
 };
+
+// UI entry point after any placement change: resync the board layer
+Renderer.prototype.sync = function() { this.redraw_board(); };
 
 /* ---------- juice ---------- */
 
@@ -317,7 +326,7 @@ Renderer.prototype.shake = function(ms, mag) {
     this.shakeMag = mag;
 };
 
-// katana slash on a bush cell (called by the ui after use_katana succeeded)
+// katana slash FX, called from apply_events when a katana cut lands
 Renderer.prototype.katana_fx = function(x, y) {
     var p = this.cell_px(x, y);
     this.burst(p.x, p.y, ['#58b368', '#6cc47a', '#a5e3ae', '#e8f9e8'], 14, 0.24);
@@ -370,10 +379,7 @@ Renderer.prototype.apply_events = function(evs) {
                     var kc = this.cell_px(ev.katana.cut[ki].x, ev.katana.cut[ki].y);
                     this.burst(kc.x, kc.y, ['#58b368', '#6cc47a', '#a5e3ae'], 8, 0.2);
                 }
-                if (ev.katana.cut.length) {
-                    var kp = this.cell_px(ev.x, ev.y);
-                    this.float_text(kp.x, kp.y - this.cell * 0.7, 'Coupé !', '#3f7d46');
-                }
+                // (the "Coupé !" float is done by katana_fx above — not twice)
             }
             if (ev.mines_armed) {
                 for (var mi = 0; mi < ev.mines_armed.length; mi++) {
@@ -392,9 +398,16 @@ Renderer.prototype.apply_events = function(evs) {
                 this.float_text(tp.x, tp.y - this.cell * 0.6, 'Murs basculés !', '#8c6f4e');
                 this.shake(160, 3);
             }
-        } else if (ev.kind === 'auto_launch') {
-            var lp = this.cell_px(this.run.x, this.run.y);
-            this.burst(lp.x, lp.y, ['#ffd166', '#9cc3f5', '#fff'], 10, 0.18);
+        } else if (ev.kind === 'launch' || ev.kind === 'auto_launch') {
+            // (re)launch resets the engine's mine arming: resync the blink markers
+            this.armedMines = {};
+            if (this.run) {
+                for (var mk2 in this.run.mine_state) { this.armedMines[mk2] = true; }
+            }
+            if (ev.kind === 'auto_launch') {
+                var lp = this.cell_px(this.run.x, this.run.y);
+                this.burst(lp.x, lp.y, ['#ffd166', '#9cc3f5', '#fff'], 10, 0.18);
+            }
         } else if (ev.kind === 'poof') {
             // A20: fog disappearance at the cell where Toudou was, then he is
             // back at the start cell (the engine already moved run.x/y); the
@@ -430,8 +443,8 @@ Renderer.prototype.apply_events = function(evs) {
             this.toudou.anim = 'dizzy';
             this.toudou.animT = 0;
             this.shake(450, 10);
-        } else if (ev.kind === 'lost' || ev.kind === 'wall' || ev.kind === 'off_grid' || ev.kind === 'loop') {
-            if (ev.kind !== 'lost') { this.toudou.anim = 'dizzy'; this.toudou.animT = 0; this.shake(300, 6); }
+        } else if (ev.kind === 'wall' || ev.kind === 'off_grid' || ev.kind === 'loop') {
+            this.toudou.anim = 'dizzy'; this.toudou.animT = 0; this.shake(300, 6);
         }
     }
 };

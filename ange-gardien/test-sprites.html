@@ -106,7 +106,7 @@
       ['Clic UI', function() { AGAUDIO.click(); }],
       ['Poser une flèche', function() { AGAUDIO.place(); }],
       ['Retirer une flèche', function() { AGAUDIO.remove(); }],
-      ['Lancer Toudou (whoosh)', function() { AGAUDIO.launch(); }],
+      ['Lancer Toudou (whoosh)', function() { AGAUDIO.launch_run(); }],
       ['Katana (coupe)', function() { AGAUDIO.cut(); }],
       ['Pas (hop)', function() { AGAUDIO.event('move', {}); }],
       ['Virage sur flèche', function() { AGAUDIO.event('move', { turn: 1 }); }],
@@ -145,9 +145,14 @@
       var imgsOk = 0;
       var imgs = gallery.querySelectorAll('img');
       for (var i = 0; i < imgs.length; i++) { if (imgs[i].complete && imgs[i].naturalWidth > 0) { imgsOk++; } }
+      var pi = AGAUDIO.piece_info();
       document.getElementById('result').textContent =
         'RESULT sprites=' + names.length + ' imgs_ok=' + imgsOk + '/' + imgs.length +
-        ' toudou_frames=' + tframes.length + ' sounds=' + SOUNDS.length;
+        ' toudou_frames=' + tframes.length + ' sounds=' + SOUNDS.length +
+        ' music_menu_s=' + Math.round(pi.menu.durationSeconds) +
+        ' music_game_s=' + Math.round(pi.game.durationSeconds) +
+        ' music_notes=' + (pi.menu.melodyNotes + pi.game.melodyNotes) +
+        ' music_bass=' + (pi.menu.bassNotes + pi.game.bassNotes);
     });
   </script>
 </body>

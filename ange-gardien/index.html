@@ -14,6 +14,9 @@
 </head>
 
 <body>
+  <!-- KEEP IN SYNC: test-ui.html boots this page's scripts against a copy of this
+       DOM (screens + modals + script tags) — update index.html and test-ui.html
+       together. -->
   <a class="skip-link" href="#main-content">Aller au contenu principal</a>
   <header>
     <a class="header-back" href="../index.html" title="Retour à la page d'accueil" aria-label="Retour à la page d'accueil">&#8592;</a>
@@ -53,7 +56,7 @@
       </div>
 
       <div id="game-status" aria-live="polite" aria-atomic="true" tabindex="-1"></div>
-      <div id="kbd-help" class="sr-only">Raccourcis clavier : 1 à 4 pour choisir une flèche, 5 pour le katana, flèches du clavier pour déplacer le curseur, Entrée pour poser, retirer ou couper, Espace pour lancer Toudou, S pour arrêter Toudou (il revient au départ), R pour recommencer la carte, N pour une nouvelle carte, Échap pour revenir aux niveaux.</div>
+      <div id="kbd-help" class="sr-only">Raccourcis clavier : 1 à 4 pour choisir une flèche, 5 pour le katana, flèches du clavier pour déplacer le curseur, Entrée pour poser, retirer ou couper, Espace pour lancer Toudou, S pour arrêter Toudou (il revient au départ), R pour recommencer la carte, N pour une nouvelle carte, M pour couper ou remettre le son, Échap pour revenir aux niveaux.</div>
 
       <div class="canvas-wrap">
         <canvas id="board-canvas" width="960" height="600" role="img"
@@ -93,15 +96,17 @@
       <div class="modal-text">
         <p>Guidez <strong>Toudou le lapin</strong> sur toutes les <strong>carottes</strong> du plateau avant la fin du temps.</p>
         <ul>
-          <li>Cliquez sur une case pour y poser la flèche choisie (1–4), cliquez sur une flèche posée pour la retirer.</li>
+          <li>Cliquez sur une case pour y poser la flèche choisie (1–4) ou le katana (5) ; cliquez sur un objet posé (ou faites un clic droit) pour le retirer.</li>
           <li>Espace lance Toudou : il avance case par case dans la direction où il regarde.</li>
-          <li>Une flèche posée change sa direction quand il <em>marche dessus</em>.</li>
-          <li>Un <strong>buisson</strong> le fait rebondir (demi-tour) ; un <strong>mur</strong> ou sortir du plateau fait perdre le niveau.</li>
-          <li>Une <strong>mine</strong> s'active quand Toudou passe à côté ; s'il y repasse à côté, elle explose : perdu.</li>
-          <li>Le <strong>katana</strong> (touche 5) se pose sur le plateau comme une flèche ; quand Toudou marche dessus, il coupe les 3 buissons devant lui (front et diagonales) et le katana disparaît.</li>
-          <li>S'il repasse par une même case dans la même direction, il tourne en rond : perdu.</li>
-          <li>Les pièces (verte, bleue, rouge) rapportent des points bonus.</li>
-          <li>Chaque niveau a un nombre limité de flèches par direction et de katanas. En cas d'échec, on retourne au niveau 1.</li>
+          <li>Une flèche posée change sa direction quand il <em>marche dessus</em>, puis elle est consommée.</li>
+          <li>Un <strong>buisson</strong> le fait rebondir (demi-tour). Un <strong>mur levé</strong>, sortir du plateau ou repasser par une même case dans la même direction provoquent un <em>poof</em> : Toudou revient à son départ et vous pouvez retenter sur la même carte — ce n'est <strong>jamais game over</strong>.</li>
+          <li>Une <strong>mine</strong> s'arme quand Toudou passe à côté ; s'il y repasse à côté, elle explose (poof). Marcher dessus fait exploser immédiatement.</li>
+          <li>Le <strong>katana</strong> se pose sur une case libre ; quand Toudou marche dessus, il coupe les 3 buissons devant lui (front et diagonales) et le katana disparaît.</li>
+          <li>La <strong>herse</strong> bascule tous les murs levés ↔ baissés quand Toudou marche dessus ; les murs baissés sont franchissables, les levés non.</li>
+          <li>L'<strong>herbe coupée</strong> est franchissable, mais on ne peut rien y poser.</li>
+          <li>Quand le temps est écoulé, Toudou se lance <strong>tout seul</strong> avec vos flèches posées (le temps ne fait jamais perdre). Le bouton Stop (S) le renvoie au départ.</li>
+          <li>Ramassez toutes les <strong>carottes</strong> pour gagner immédiatement ; les pièces (verte, bleue, rouge) sont des points bonus.</li>
+          <li>Chaque niveau a un nombre limité de flèches par direction et de katanas.</li>
         </ul>
       </div>
       <div class="modal-buttons">
@@ -127,6 +132,8 @@
   <script src="../storage.js"></script>
   <script src="sprites-data.js"></script>
   <script src="ange-gardien-engine.js"></script>
+  <script src="ange-gardien-gen.js"></script>
+  <script src="ange-gardien-save.js"></script>
   <script src="ange-gardien-render.js"></script>
   <script src="ange-gardien-audio.js"></script>
   <script src="ange-gardien-ui.js"></script>
