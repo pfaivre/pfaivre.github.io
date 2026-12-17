@@ -24,11 +24,11 @@
 
     var DIR_LABEL = ['haut', 'droite', 'bas', 'gauche'];
     var LOST_LABEL = {
-        temps: 'Temps écoulé !',
         mur: 'Toudou a heurté un mur !',
         mine: 'Toudou a fait exploser une mine !',
         sortie: 'Toudou est sorti du plateau !',
         boucle: 'Toudou tourne en rond !'
+        // no 'temps' entry: time-up never loses the level (A15), Toudou just starts running
     };
 
     function $(id) { return document.getElementById(id); }
@@ -67,7 +67,7 @@
     function show_screen(name) {
         els.screen_levels.classList.toggle('hidden', name !== 'levels');
         els.screen_game.classList.toggle('hidden', name !== 'game');
-        if (name === 'levels') { render_levels(); }
+        if (name === 'levels') { AGAUDIO.stop_music(); render_levels(); }
     }
 
     function render_levels() {
@@ -103,6 +103,10 @@
         tier = t;
         hide_modal();
         show_screen('game');
+        // the music box plays during a level, not on the level-select screen
+        // (and never as a side effect of playing a SFX — AGAUDIO.unlock no longer
+        // starts it, owner bug report 2026-12-17)
+        if (save.settings.music) { AGAUDIO.start_music(); }
         new_attempt(seed_from_hash());
     }
 
@@ -123,11 +127,20 @@
     function update_mirror() {
         if (!run) { return; }
         var s = run.stock;
+        var wallsUp = 0, wallsDown = 0;
+        for (var wy = 0; wy < map.h; wy++) {
+            for (var wx = 0; wx < map.w; wx++) {
+                if (map.cells[wy][wx] === CELL_WALL) { wallsUp++; }
+                else if (map.cells[wy][wx] === CELL_WALL_DOWN) { wallsDown++; }
+            }
+        }
         els.mirror.textContent =
             'Niveau ' + (tier + 1) + '. Grille ' + map.w + 'x' + map.h + '. ' +
             'Toudou case ' + coord_label(run.x, run.y) + ', face ' + DIR_LABEL[run.dir] + '. ' +
             'Carottes restantes : ' + run.carrots_left + ' sur ' + map.carrots_total + '. ' +
             'Pièces ramassées : ' + run.coins_collected.length + '. ' +
+            'Murs levés : ' + wallsUp + ', murs baissés : ' + wallsDown +
+            (map.toggle ? ', case herse en ' + coord_label(map.toggle.x, map.toggle.y) : '') + '. ' +
             'Flèches restantes — haut : ' + s[0] + ', droite : ' + s[1] + ', bas : ' + s[2] + ', gauche : ' + s[3] + '. ' +
             'Katanas restants : ' + (run ? run.katana_stock : 0) + '.';
     }
@@ -155,6 +168,7 @@
         if (run) { for (var i = 0; i < run.coins_collected.length; i++) { coins += run.coins_collected[i].value; } }
         els.score.textContent = 'Score : ' + coins;
         els.btn_launch.disabled = !run || run.state !== 'placing';
+        if (els.btn_stop) { els.btn_stop.disabled = !run || run.state !== 'running'; }
         update_palette();
         update_mirror();
     }
@@ -217,10 +231,23 @@
         }
     }
 
+    // A20: stop the run — Toudou poofs back to his start cell, the attempt
+    // continues (same map, timer unaffected)
+    function do_stop() {
+        if (!run || run.state !== 'running') { return; }
+        var evs = stop_run(run);
+        if (evs.length) {
+            renderer.apply_events(evs);
+            announce('Toudou revient au départ.');
+            update_hud();
+        }
+    }
+
     /* ---------- win / lose ---------- */
 
     function on_state_change() {
         if (!run || run.state === prev_state) { return; }
+        var from_state = prev_state;
         prev_state = run.state;
         if (run.state === 'won') {
             var s = score_run(map, run);
@@ -245,16 +272,11 @@
                 function() { show_screen('levels'); }
             );
             announce('Niveau ' + level + ' réussi ! ' + s.total + ' points, ' + stars + ' étoiles.');
-        } else if (run.state === 'lost') {
-            show_modal(
-                LOST_LABEL[run.reason] || 'Perdu !',
-                '<p>En cas d\'échec, on retourne au <strong>niveau 1</strong>.</p>',
-                'Niveau 1',
-                function() { start_level(0); },
-                'Niveaux',
-                function() { show_screen('levels'); }
-            );
-            announce(LOST_LABEL[run.reason] || 'Perdu !');
+        } else if (run.state === 'placing' && from_state === 'running') {
+            // A20: loss or manual stop — not game over: Toudou poofed back to start
+            var why = run.reason === 'stop' ? 'Arrêt demandé.'
+                : (LOST_LABEL[run.reason] || 'Perdu !');
+            announce(why + ' Toudou revient au départ — vous pouvez retenter.');
         }
         update_hud();
     }
@@ -338,6 +360,9 @@
             } else if (k === ' ') {
                 do_launch();
                 e.preventDefault();
+            } else if (k === 's' || k === 'S') {
+                do_stop();
+                e.preventDefault();
             } else if (k === 'r' || k === 'R') {
                 new_attempt(map.seed);
             } else if (k === 'n' || k === 'N') {
@@ -357,7 +382,12 @@
         last_ts = ts;
         if (!run) { return; }
         var tick_evs = tick(run, dt / 1000);
-        if (tick_evs.length) { renderer.apply_events(tick_evs); }
+        if (tick_evs.length) {
+            renderer.apply_events(tick_evs);
+            if (tick_evs.some(function(e) { return e.kind === 'auto_launch'; })) {
+                announce('Temps écoulé — Toudou se met à courir !');
+            }
+        }
         renderer.frame(ts);
         update_hud_timer();
         on_state_change();
@@ -384,6 +414,7 @@
             score: $('score-line'),
             level_label: $('level-label'),
             btn_launch: $('btn-launch'),
+            btn_stop: $('btn-stop'),
             btn_restart: $('btn-restart'),
             btn_new_map: $('btn-new-map'),
             btn_levels: $('btn-levels'),
@@ -403,7 +434,11 @@
         };
         load_save();
         renderer = new Renderer(els.canvas);
-        renderer.on_event = function(kind, ev) { AGAUDIO.event(kind, ev); };
+        renderer.on_event = function(kind, ev) {
+            AGAUDIO.event(kind, ev);
+            // keep the sr-only board mirror in sync mid-run (toggle flips, eaten arrows)
+            if (kind === 'toggle' || kind === 'move' || kind === 'auto_launch') { update_mirror(); }
+        };
 
         // palette: 4 arrow buttons, arrow sprite rotated per direction
         for (var d = 0; d < 4; d++) {
@@ -444,6 +479,7 @@
         els.canvas.addEventListener('pointerdown', function(e) { AGAUDIO.unlock(); on_canvas_pointer(e); });
         els.canvas.addEventListener('contextmenu', on_canvas_context);
         els.btn_launch.addEventListener('click', function() { AGAUDIO.unlock(); do_launch(); });
+        els.btn_stop.addEventListener('click', function() { AGAUDIO.unlock(); do_stop(); });
         els.btn_restart.addEventListener('click', function() { if (map) { AGAUDIO.click(); new_attempt(map.seed); } });
         els.btn_new_map.addEventListener('click', function() { AGAUDIO.click(); new_attempt(rand_seed()); });
         els.btn_levels.addEventListener('click', function() { AGAUDIO.click(); show_screen('levels'); });
@@ -502,6 +538,7 @@
                 place_at: function(x, y, dir) { selected = { type: 'arrow', dir: dir !== undefined ? dir : 1 }; try_place(x, y); },
                 katana_at: function(x, y) { selected = { type: 'katana' }; try_place(x, y); },
                 launch: do_launch,
+                stop: do_stop,
                 frame: tick_once,
                 start_level: start_level,
                 state: function() {

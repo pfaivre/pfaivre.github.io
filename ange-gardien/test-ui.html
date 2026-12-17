@@ -35,6 +35,7 @@
           <button id="btn-levels" class="control-button subtle" type="button">Niveaux</button>
           <button id="btn-new-map" class="control-button subtle" type="button">Nouvelle carte</button>
           <button id="btn-restart" class="control-button subtle" type="button">Recommencer</button>
+          <button id="btn-stop" class="control-button" type="button">Stop</button>
           <button id="btn-launch" class="control-button primary" type="button">Lancer</button>
         </div>
       </div>
@@ -64,7 +65,7 @@
     </div>
   </div>
   <div id="modal-help" class="modal hidden" role="dialog" aria-modal="true"><div class="modal-card"><h2>Règles</h2><div class="modal-text"></div><div class="modal-buttons"><button id="modal-help-close" type="button">Compris !</button></div></div></div>
-  <div id="modal-settings" class="modal hidden" role="dialog" aria-modal="true"><div class="modal-card"><h2>Réglages</h2><div class="modal-text settings-rows"><label><input type="checkbox" id="opt-sound"> Son</label><label><input type="checkbox" id="opt-music"> Musique</label></div><div class="modal-buttons"><button id="modal-settings-close" type="button">Fermer</button></div></div></div>
+  <div id="modal-settings" class="modal hidden" role="dialog" aria-modal="true"><div class="modal-card"><h2>Réglages</h2><div class="modal-text settings-rows"><label><input type="checkbox" id="opt-sound"> Son</label><label><input type="checkbox" id="opt-music"> Musique</label></div><p class="footnote"><a href="./test-sprites.html">Galerie sprites &amp; sons (page de debug)</a></p><div class="modal-buttons"><button id="modal-settings-close" type="button">Fermer</button></div></div></div>
 
   <div id="result">pending</div>
   <script src="../storage.js"></script>
@@ -119,12 +120,24 @@
           ' saved_unlocked=' + (raw ? raw.unlocked_level : 'none') +
           ' saved_stars1=' + (raw ? raw.stars['1'] : '-') +
           ' saved_total=' + (raw ? raw.total_score : '-');
-        // fail path: on level 2, launch with no arrows -> expect a loss modal
+        // fail path (A20): on level 2, launch with no arrows -> Toudou runs off ->
+        // poof back to placement, no modal, game not over
         window.__AG.launch();
         ts = 0;
         for (i = 0; i < 3000 && window.__AG.state().state === 'running'; i++) { ts += 16.7; window.__AG.frame(ts); }
         var h = window.__AG.state();
-        finish(line + ' fail_state=' + h.state + ' fail_reason=' + h.reason + ' fail_modal=' + h.modal_title);
+        var modal_hidden = document.getElementById('modal').classList.contains('hidden');
+        line += ' fail_state=' + h.state + ' fail_reason=' + h.reason +
+          ' fail_modal=' + (modal_hidden ? 'hidden' : h.modal_title) +
+          ' fail_xy=' + h.run.x + ',' + h.run.y;
+        // stop path: relaunch, stop mid-run -> poof back to start
+        window.__AG.launch();
+        for (i = 0; i < 5 && window.__AG.state().state === 'running'; i++) { ts += 16.7; window.__AG.frame(ts); }
+        window.__AG.stop();
+        var s2 = window.__AG.state();
+        line += ' stop_state=' + s2.state + ' stop_reason=' + s2.reason +
+          ' stop_xy=' + s2.run.x + ',' + s2.run.y;
+        finish(line);
         return;
       } catch (e) {
         finish('UIERR ' + e.message);

@@ -88,11 +88,13 @@ var AGAUDIO = (function() {
         return ctx;
     }
 
-    // must be called from a user gesture (pointerdown / keydown)
+    // must be called from a user gesture (pointerdown / keydown); resumes the
+    // AudioContext only — it does NOT start the music box (the music starts when
+    // entering a level, see ui.js start_level; playing a mere SFX must not
+    // launch the music, owner bug report 2026-12-17)
     function unlock() {
         if (!ac()) { return; }
         if (ctx.state === 'suspended') { ctx.resume(); }
-        if (music_on) { start_music(); }
     }
 
     // one enveloped oscillator note; t0 in ctx time
@@ -136,6 +138,21 @@ var AGAUDIO = (function() {
                 break;
             case 'bounce':
                 blip(300, 0.16, 'sawtooth', 0.14, 110); // boing
+                break;
+            case 'toggle':
+                if (sound_on) {
+                    blip(140, 0.12, 'square', 0.2, 90);   // mechanical clunk
+                    tone(520, t + 0.1, 0.1, 'triangle', 0.14, sfx_gain);
+                }
+                break;
+            case 'auto_launch':
+                if (sound_on) { blip(240, 0.22, 'sawtooth', 0.12, 620); } // same whoosh as launch
+                break;
+            case 'poof':
+                if (sound_on) {
+                    blip(520, 0.16, 'sine', 0.16, 150); // soft fog poof
+                    tone(280, t + 0.06, 0.14, 'triangle', 0.1, sfx_gain, 110);
+                }
                 break;
             case 'mine':
                 if (sound_on) {

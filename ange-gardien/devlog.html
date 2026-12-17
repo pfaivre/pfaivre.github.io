@@ -49,11 +49,13 @@
         </p>
         <p>
           Le développement est piloté par une spécification vivante (<a href="./SPEC.md">SPEC.md</a>),
-          validée avec le propriétaire du site avant chaque jalon. Les trois premiers jalons (M1 à M3)
+          validée avec le propriétaire du site avant chaque jalon. Les quatre premiers jalons (M1 à M4)
           sont terminés&nbsp;: un moteur de règles pur et déterministe avec un générateur procédural
           de cartes résolvables par construction (prouvé par les tests), un rendu canvas animé
           complet, puis la boucle de jeu entière — 18 niveaux en grilles 15×10, mines et katanas,
-          sélection de niveaux, sauvegarde et musique — sur des cartes à chemin complexe.
+          sélection de niveaux, sauvegarde et musique — sur des cartes à chemin complexe, et
+          enfin les mécaniques fidèles découvertes après M3 (flèches consommées, temps écoulé
+          qui lance la course, herbe tondue, murs basculants).
         </p>
         <p>
           Contrairement aux autres jeux du site (grilles DOM + CSS), celui-ci part techniquement sur un
@@ -326,15 +328,147 @@ chromium-browser --headless --disable-gpu --dump-dom 'file:///…/ange-gardien/i
 # 18 boutons de niveaux + 5 boutons de palette (4 flèches + katana) rendus</code></pre>
       </div>
 
-      <h2>6. M4 — finition</h2>
+      <h2>6. M4 — nouvelles mécaniques fidèles (terminé)</h2>
+
+      <p>J'ai commencé par enrichir les spécifications:</p>
+      <pre class="wrap" data-prompt=">"><code>Let's get back on Ange gardien project.
+I would like to enrich the specifications with the following: (not in order)
+- Adjust the time: level 18 is actually 120 seconds. 60 seconds unitl at least level 4
+- when Toudou walks on an arrow, it is consumed (it disapears from the board)
+- when the time is up, the party is not lost immediately. Toudou just starts running
+- Add cut grass: portion of the grass where no items can be placed on:
+  - 24 on level 3
+  - other on later levels (exact number to determine later)
+- Add wall toggle: some levels have walls that can be either raised or lowered. When lowered, Toudou can walk on it. On the map, there are several walls lowered while other ones are raised. A toggle on the map allows Toudou to switch them by walking on it. Take that into account to create the path when generating the map.
+- Jackpotager: 8 vegetables are randomly scattered through the 18 levels. When placed on a level, a vegetable should always be reachable by a path that goes also to all carrots (although not necessarily including the coins). The vegetables are a yllow pepper, a red pepper, a radish, a coliflower, an eggplant, corn, and a leek. Taking them all is a special achievement for the player
+- A store that allows to buy options (items to bring to a game). Look at the options at http://astuce.prizee.free.fr/angegardien.html and http://gagnerkdo.free.fr/angegardien.htm
+
+Let's edit the specs to add milestones. Ask me if there is anything unclear. As always, the goal is to be faithful to the original game.</code></pre>
+
+      <p>J'ai pu lui demander de travailler sur M4 avec la version 1.2 de SPEC.md</p>
+
+      <pre class="wrap" data-prompt=">"><code>Good. Let's start with the next milestone then.</code></pre>
+      <p>Ça commençait à prendre forme. Mais il y avait pas mal d'ajustements à faire&nbsp;:</p>
+      <pre class="wrap" data-prompt=">"><code>- Adjust the time: level 18 is actually 120 seconds. 60 seconds until at least level 4
+- when Toudou walks on an arrow, it is consumed (it disappears from the board)
+- when the time is up, the party is not lost immediately. Toudou just starts running
+- Add cut grass: portion of the grass where no items can be placed on (24 on level 3, TBD later)
+- Add wall toggle: walls can be raised or lowered; a toggle on the map switches them when
+  Toudou walks on it. Take that into account to create the path when generating the map
+- Jackpotager: 8 vegetables randomly scattered through the 18 levels (M5)
+- A store that allows to buy options (M6)</code></pre>
+      <p>Ainsi que d'autres par la suite.</p>
+
+      <div class="ai-generated">
+        <p>
+          Côté moteur (<code>ange-gardien-engine.js</code>), quatre nouvelles règles&nbsp;:
+          la <b>flèche est consommée</b> quand Toudou marche dessus (A14)&nbsp;; à <b>0&nbsp;s le
+          chronomètre ne fait plus perdre</b> — Toudou est lancé automatiquement avec les flèches
+          posées, et la défaite ne peut plus venir que d'un mur, d'une sortie, d'une boucle ou
+          d'une mine (A15)&nbsp;; l'<b>herbe tondue</b> est franchissable mais ne reçoit aucun objet
+          placé (A16, 24 cases au niveau 3)&nbsp;; les <b>murs sont basculants</b> (A17)&nbsp;:
+          chaque palier définit des murs levés et baissés, une case « herse » placée sur le chemin
+          inverse l'état de tous les murs à chaque passage.
+        </p>
+        <p>
+          Le générateur place la case herse sur une case droite du chemin <b>avant la dernière
+          carotte</b> (la victoire a lieu sur la dernière carotte), avec un mur baissé avant et un
+          mur levé après&nbsp;: la solution enregistrée doit donc appuyer sur la herse pour ouvrir
+          le mur levé — vérifié par simulation. Les murs restants sont posés en grappes de même
+          état, et l'herbe tondue uniquement sur des cases qui ne nécessitent aucun objet placé.
+          La table des 18 paliers passe à un temps en paliers (120&nbsp;s au niveau 18,
+          confirmé&nbsp;; 60&nbsp;s jusqu'au niveau 11 après ajustement, voir plus bas) et les
+          murs sont comptés levés/baissés.
+        </p>
+        <p>
+          Suite aux retours de test visuel, deux corrections&nbsp;: les trois nouveaux types de
+          cases ont maintenant de vrais sprites (<code>grass-cut</code>, <code>wall-down</code>,
+          <code>toggle</code> — 29 sprites packés), la bascule des murs redessine le plateau en
+          direct (plus un clunk audio), les flèches consommées disparaissent du rendu, et le
+          lancement automatique à 0&nbsp;s est annoncé. Et un vrai bug corrigé&nbsp;: une case
+          carotte ré-atteinte avec une autre direction était comptée deux fois, ce qui pouvait
+          valider le niveau avant la dernière carotte — les carottes sont désormais suivies
+          individuellement (<code>carrot_taken</code>), avec test de régression.
+        </p>
+        <p>
+          Autres ajustements du propriétaire (A20)&nbsp;: la course est <b>arrêtable</b> (bouton
+          Stop / touche S) — Toudou disparaît dans un nuage de fumée et revient à sa case de
+          départ, sans que le chronomètre soit affecté&nbsp;; et une défaite (mur, mine, sortie,
+          boucle) ne termine plus la partie&nbsp;: même retour au départ, on peut retenter sur la
+          même carte (les effets de la course — carottes ramassées, buissons coupés, murs
+          basculés — restent acquis dans la tentative&nbsp;; les éléments posés sont restaurés,
+          voir plus bas). La règle « échec → retour au niveau 1 » est abandonnée. Les budgets
+          d'objets sont resserrés au strict nécessaire + 1. Enfin, les murs baissés sont
+          redessinés comme un mur <b>enterré sous l'herbe</b> (motif vert foncé).
+        </p>
+        <p>
+          Deux derniers ajustements&nbsp;: les <b>flèches ne sont plus données en excès</b> —
+          budget = exactement les flèches requises par la solution + une seule flèche de
+          rabais&nbsp;; et les <b>counts de chaque niveau deviennent des plages [min, max]
+          tirées au sort par carte</b>, avec un design volontairement non linéaire&nbsp;:
+          niveau 4 a peu de buissons (2–4) pour mettre en valeur l'herbe tondue (30–40),
+          les mines apparaissent au niveau 7, disparaissent aux niveaux 9–11 et reviennent
+          ensuite, le katana arrive au niveau 11. Le niveau 2 vaut 34–39 buissons et 2–3
+          carottes.
+        </p>
+        <p>
+          Précision sur le retour au départ (A20)&nbsp;: quand Toudou revient à sa case de
+          départ (stop ou défaite), <b>les éléments posés par le joueur — flèches et katanas —
+          retrouvent leur place sur la carte</b> (instantané de pose restauré au lancement) —
+          seuls les effets de la course restent (buissons coupés, murs basculés, carottes et
+          pièces ramassées).
+        </p>
+        <p>
+          Trois autres ajustements&nbsp;: le <b>katana n'apparaît qu'au niveau 11</b> (stock 1) —
+          avant, seul la boutique pourra en fournir&nbsp;; le temps reste à <b>60&nbsp;s
+          jusqu'au niveau 11</b> (puis 75/90/105, 120&nbsp;s au niveau 18)&nbsp;; et l'herbe
+          tondue forme désormais <b>un ou plusieurs grands blocs</b> (recherche du plus grand
+          rectangle libre) au lieu de cases éparses, avec un rendu <b>en retrait et plus
+          sombre</b> que l'herbe normale.
+        </p>
+        <p>Vérification&nbsp;:</p>
+        <pre class="wrap" data-prompt="$"><code>gjs ange-gardien/ange-gardien.test.js
+# 43 passed, 0 failed (flèche consommée, auto-lancement à 0 s (une fois par tentative),
+# herbe tondue en blocs, bascule des murs, carotte ré-atteinte comptée une fois, stop/poof A20
+# + restauration des objets posés, plages de counts par carte, budgets = requis + 1,
+# 18 paliers × 25 graines résolvables, victoires qui exigent la bascule, comptages exacts)
+
+# balayage 18 paliers × 100 graines (script temporaire, supprimé après usage)
+# wins=1800 bad=0 toggleWins=1300 — toutes les cartes résolvables, counts dans les plages
+
+chromium-browser --headless --disable-gpu --dump-dom 'file:///…/ange-gardien/index.html'
+# titre + HUD présents
+chromium-browser --headless --disable-gpu --dump-dom 'file:///…/ange-gardien/test-render.html#t=5'
+# RESULT sprites=29 loaded=29 tier=5 state=won (niveau 6 : murs basculants)
+chromium-browser --headless --disable-gpu --dump-dom 'file:///…/ange-gardien/test-render.html#t=3'
+# RESULT sprites=29 loaded=29 tier=3 state=won (niveau 4 : herbe tondue en blocs)
+chromium-browser --headless --disable-gpu --dump-dom 'file:///…/ange-gardien/test-ui.html#debug'
+# UIRESULT state=won … fail_state=placing fail_reason=sortie fail_modal=hidden …
+#          stop_state=placing stop_reason=stop (poof, pas de modale de défaite)
+chromium-browser --headless --disable-gpu --dump-dom 'file:///…/ange-gardien/test-sprites.html'
+# RESULT sprites=29 imgs_ok=29/29 toudou_frames=6 sounds=23
+# (page dev test-sprites.html : galerie de tous les sprites + bouton par son du jeu,
+#  même mise en page que les autres pages, lien depuis la modale Réglages)</code></pre>
+        <p>
+          Bug audio corrigé&nbsp;: la musique ne démarre plus dès qu'un son est joué —
+          <code>AGAudio.unlock()</code> se contente de reprendre l'AudioContext&nbsp;; la boîte
+          à musique démarre à l'entrée dans un niveau (si l'option est activée) et s'arrête
+          sur l'écran de sélection des niveaux.
+        </p>
+      </div>
+
+      <h2>7. M7 — finition, PWA et accessibilité</h2>
       <p class="placeholder">À rédiger&nbsp;: PWA (manifest, sw.js, icônes), entrée sur la page
         d'accueil avec icône SVG, passe accessibilité (miroir DOM de la grille, curseur clavier,
-        <code>prefers-reduced-motion</code>, contraste), tactile.</p>
+        <code>prefers-reduced-motion</code>, contraste), tactile, contenu de l'aide. Les
+        visuels des nouveaux éléments de M4 sont déjà en place (sprites + animations), ceux
+        des légumes (M5) et de la boutique (M6) arriveront avec leurs jalons.</p>
 
-      <h2>7. M5 — vérification</h2>
+      <h2>8. M8 — vérification</h2>
       <p class="placeholder">À rédiger&nbsp;: suite gjs, tests de fumée Chromium (page + harnais de
-        rendu <code>test-render.html</code> avec somme de contrôle des pixels), checklist manuelle
-        (clavier seul, tactile, PWA hors-ligne, petits écrans), finalisation de SPEC.md.</p>
+        rendu <code>test-render.html</code> avec somme de contrôle des pixels, harnais
+        <code>test-ui.html#debug</code> sur un niveau à herse et un niveau à légume), checklist
+        manuelle (clavier seul, tactile, PWA hors-ligne, petits écrans), finalisation de SPEC.md.</p>
     </article>
     <nav class="toc" aria-label="Sommaire">
       <p class="toc-title">Sommaire</p>

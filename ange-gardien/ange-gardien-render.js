@@ -263,6 +263,9 @@ Renderer.prototype.redraw_board = function() {
         for (x = 0; x < m.w; x++) {
             var t = m.cells[y][x];
             if (t === CELL_WALL) { cell_sprite('wall', x, y); }
+            else if (t === CELL_WALL_DOWN) { cell_sprite('wall-down', x, y); }
+            else if (t === CELL_TOGGLE) { cell_sprite('toggle', x, y, 0, 0.82); }
+            else if (t === CELL_CUT_GRASS) { cell_sprite('grass-cut', x, y, 0, 1.02); }
             else if (t === CELL_BUSH) { cell_sprite('bush', x, y, 0, 1.08); }
             else if (t === CELL_MINE) { cell_sprite('mine', x, y, 0, 0.78); }
             else if (t === CELL_START) { cell_sprite('start', x, y); }
@@ -379,6 +382,34 @@ Renderer.prototype.apply_events = function(evs) {
                     this.burst(ac.x, ac.y, ['#ff5a4e', '#ffd166'], 6, 0.12, 'star');
                 }
             }
+            if (ev.arrow_consumed !== undefined) {
+                this.redraw_board(); // the arrow disappeared from the board (A14)
+            }
+            if (ev.toggle) {
+                this.redraw_board(); // all walls flipped raised <-> lowered (A17)
+                var tp = this.cell_px(ev.x, ev.y);
+                this.burst(tp.x, tp.y, ['#e2dccb', '#f5a09a', '#ffd166'], 12, 0.2, 'star');
+                this.float_text(tp.x, tp.y - this.cell * 0.6, 'Murs basculés !', '#8c6f4e');
+                this.shake(160, 3);
+            }
+        } else if (ev.kind === 'auto_launch') {
+            var lp = this.cell_px(this.run.x, this.run.y);
+            this.burst(lp.x, lp.y, ['#ffd166', '#9cc3f5', '#fff'], 10, 0.18);
+        } else if (ev.kind === 'poof') {
+            // A20: fog disappearance at the cell where Toudou was, then he is
+            // back at the start cell (the engine already moved run.x/y); the
+            // player-placed arrows/katanas are restored on the board
+            this.redraw_board();
+            var pp = this.cell_px(ev.x, ev.y);
+            this.burst(pp.x, pp.y, ['#ffffff', '#eceef5', '#cfd0dd', '#f8f8fc'], 26, 0.15);
+            this.float_text(pp.x, pp.y - this.cell * 0.6, 'Poof !', '#8a8a99');
+            var sp = this.cell_px(this.run.x, this.run.y);
+            this.toudou.fx = this.toudou.tx = sp.x;
+            this.toudou.fy = this.toudou.ty = sp.y;
+            this.toudou.squash = 1;
+            this.toudou.angle = this.toudou.targetAngle = angle_for_dir(this.run.dir);
+            this.toudou.anim = 'idle';
+            this.toudou.animT = 0;
         } else if (ev.kind === 'bounce') {
             this.toudou.targetAngle = angle_for_dir(this.run.dir);
             this.toudou.squash = 0.62;

@@ -47,12 +47,13 @@
           <button id="btn-levels" class="control-button subtle" type="button" title="Retour aux niveaux (Échap)">Niveaux</button>
           <button id="btn-new-map" class="control-button subtle" type="button" title="Changer de carte (N)">Nouvelle carte</button>
           <button id="btn-restart" class="control-button subtle" type="button" title="Recommencer la carte (R)">Recommencer</button>
+          <button id="btn-stop" class="control-button" type="button" title="Arrêter Toudou, il revient au départ (S)">Stop</button>
           <button id="btn-launch" class="control-button primary" type="button" title="Lancer Toudou (Espace)">Lancer</button>
         </div>
       </div>
 
       <div id="game-status" aria-live="polite" aria-atomic="true" tabindex="-1"></div>
-      <div id="kbd-help" class="sr-only">Raccourcis clavier : 1 à 4 pour choisir une flèche, 5 pour le katana, flèches du clavier pour déplacer le curseur, Entrée pour poser, retirer ou couper, Espace pour lancer Toudou, R pour recommencer la carte, N pour une nouvelle carte, Échap pour revenir aux niveaux.</div>
+      <div id="kbd-help" class="sr-only">Raccourcis clavier : 1 à 4 pour choisir une flèche, 5 pour le katana, flèches du clavier pour déplacer le curseur, Entrée pour poser, retirer ou couper, Espace pour lancer Toudou, S pour arrêter Toudou (il revient au départ), R pour recommencer la carte, N pour une nouvelle carte, Échap pour revenir aux niveaux.</div>
 
       <div class="canvas-wrap">
         <canvas id="board-canvas" width="960" height="600" role="img"
@@ -116,6 +117,7 @@
         <label><input type="checkbox" id="opt-sound"> Son</label>
         <label><input type="checkbox" id="opt-music"> Musique</label>
       </div>
+      <p class="footnote"><a href="./test-sprites.html">Galerie sprites &amp; sons (page de debug)</a></p>
       <div class="modal-buttons">
         <button id="modal-settings-close" class="control-button primary" type="button">Fermer</button>
       </div>

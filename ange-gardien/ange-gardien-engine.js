@@ -11,10 +11,13 @@
 
    Rules (validated against Prizee fan archives, see SPEC.md §2):
    - Toudou walks one cell per step in his current direction; a player arrow on
-     the entered cell turns him (the arrow stays on the map).
-   - Bush: bounces him (demi-tour, no cell entered). Wall: touching it loses
-     the level. Stepping off the grid loses the level. Revisiting the same
-     (cell, facing) state loses the level ("boucle").
+     the entered cell turns him AND is consumed (removed from the board, A14).
+   - Bush: bounces him (demi-tour, no cell entered). Raised wall: touching it
+     loses the level. Lowered wall: walkable (A17). Stepping off the grid loses
+     the level. Revisiting the same (cell, facing) state loses the level
+     ("boucle").
+   - Toggle cell (A17): stepping on it flips every wall raised <-> lowered.
+   - Cut grass (A16): walkable, but no arrow/katana may be placed on it.
    - Mine: a mine is triggered by walking NEXT TO it (4-neighborhood): the first
      adjacent pass arms it, a second adjacent pass makes it explode (level
      lost). Stepping on the mine cell itself also loses the level.
@@ -23,7 +26,15 @@
      (front, front-left diagonal, front-right diagonal, relative to his facing
      after any arrow turn on that cell).
    - Collecting the last carrot wins the level immediately. Coins are bonus.
-   - The timer runs from the start of the attempt (placement included). */
+   - The timer runs from the start of the attempt (placement included). At 0 it
+     does NOT lose the level: Toudou auto-launches with the current placement
+     (A15); the loss then only comes from the usual causes above.
+   - A20: a run can be stopped at any time (button / key), and a loss (wall,
+     mine, off-grid, loop) is NOT game over: Toudou poofs back to his start
+     cell (fog animation) and the attempt continues in placement phase — same
+     map, consumed arrows stay consumed, walls stay in their current state, and
+     the timer is not affected. "Recommencer" starts a fresh attempt (same map,
+     timer reset). */
 
 /* ---------- constants ---------- */
 
@@ -33,40 +44,59 @@ var DY = [-1, 0, 1, 0];
 var OPP = [2, 3, 0, 1]; // opposite direction index per direction
 
 var CELL_EMPTY = 0;
-var CELL_WALL = 1;   // touching a wall loses the level
+var CELL_WALL = 1;   // raised wall: touching it loses the level (A17)
 var CELL_BUSH = 2;   // bounces Toudou back; cuttable by a katana
 var CELL_CARROT = 3;
 var CELL_START = 4;  // walkable, but no arrow/katana may be placed on it
 var CELL_MINE = 5;   // arms when Toudou walks next to it, explodes on 2nd pass
+var CELL_CUT_GRASS = 6; // walkable, but no arrow/katana may be placed on it (A16)
+var CELL_WALL_DOWN = 7; // lowered wall: walkable (A17)
+var CELL_TOGGLE = 8;    // stepping on it flips all walls raised <-> lowered (A17)
 
 var COIN_VALUES = [0, 10, 25, 50]; // indexed by coin tier 1..3
 
 var SAVE_VERSION = 1;
 var SAVE_KEY = 'ange-gardien-save-v1';
 
-// 18 difficulty tiers (SPEC.md §4). All levels are 15x10 like the original;
-// difficulty comes from the object counts. time in seconds (the original
-// started at one minute). Level 18: dense bushes, 6 walls, 6 mines.
+// 18 difficulty tiers (SPEC.md §4, v1.2). All levels are 15x10 like the original.
+// Every item count is a [min, max] RANGE rolled randomly per map (owner decision
+// 2026-12-17) — the design is intentionally non-linear: e.g. level 4 has few
+// bushes to highlight the new cut grass, mines first appear at level 7, disappear
+// on levels 9-11 and come back later, the katana appears at level 11. walls are
+// split into raised (walls_up, dangerous) and lowered (walls_down, walkable)
+// toggleable walls (A17); when walls_down > 0 a toggle cell is placed on the map.
+// cut_grass cells are walkable but take no placed item (A16), placed as large
+// blocks. time in seconds: 60 s up to level 11, then 75/90/105, 120 s at level 18.
 var LEVELS = [
-    { w: 15, h: 10, carrots: 2, bushes: 30, walls: 0, mines: 0, katanas: 0, time: 60 },
-    { w: 15, h: 10, carrots: 2, bushes: 30, walls: 0, mines: 0, katanas: 0, time: 60 },
-    { w: 15, h: 10, carrots: 3, bushes: 31, walls: 1, mines: 0, katanas: 0, time: 55 },
-    { w: 15, h: 10, carrots: 3, bushes: 31, walls: 2, mines: 0, katanas: 1, time: 55 },
-    { w: 15, h: 10, carrots: 3, bushes: 32, walls: 2, mines: 0, katanas: 1, time: 50 },
-    { w: 15, h: 10, carrots: 4, bushes: 34, walls: 3, mines: 1, katanas: 1, time: 50 },
-    { w: 15, h: 10, carrots: 4, bushes: 36, walls: 4, mines: 1, katanas: 1, time: 45 },
-    { w: 15, h: 10, carrots: 4, bushes: 38, walls: 4, mines: 1, katanas: 1, time: 45 },
-    { w: 15, h: 10, carrots: 5, bushes: 40, walls: 5, mines: 2, katanas: 1, time: 40 },
-    { w: 15, h: 10, carrots: 5, bushes: 43, walls: 5, mines: 2, katanas: 2, time: 40 },
-    { w: 15, h: 10, carrots: 5, bushes: 46, walls: 6, mines: 3, katanas: 2, time: 40 },
-    { w: 15, h: 10, carrots: 6, bushes: 49, walls: 6, mines: 3, katanas: 2, time: 35 },
-    { w: 15, h: 10, carrots: 6, bushes: 52, walls: 6, mines: 4, katanas: 2, time: 35 },
-    { w: 15, h: 10, carrots: 6, bushes: 56, walls: 6, mines: 4, katanas: 3, time: 30 },
-    { w: 15, h: 10, carrots: 7, bushes: 60, walls: 6, mines: 5, katanas: 3, time: 30 },
-    { w: 15, h: 10, carrots: 7, bushes: 64, walls: 6, mines: 5, katanas: 3, time: 30 },
-    { w: 15, h: 10, carrots: 8, bushes: 68, walls: 6, mines: 6, katanas: 3, time: 25 },
-    { w: 15, h: 10, carrots: 8, bushes: 73, walls: 6, mines: 6, katanas: 3, time: 25 }
+    { w: 15, h: 10, carrots: [2, 2], bushes: [30, 32], walls_up: [0, 0], walls_down: [0, 0], mines: [0, 0], katanas: [0, 0], cut_grass: [0, 0],   time: 60 },
+    { w: 15, h: 10, carrots: [2, 3], bushes: [34, 39], walls_up: [0, 0], walls_down: [0, 0], mines: [0, 0], katanas: [0, 0], cut_grass: [0, 0],   time: 60 },
+    { w: 15, h: 10, carrots: [3, 3], bushes: [29, 33], walls_up: [1, 1], walls_down: [0, 0], mines: [0, 0], katanas: [0, 0], cut_grass: [24, 24], time: 60 },
+    { w: 15, h: 10, carrots: [3, 3], bushes: [2, 4],   walls_up: [0, 0], walls_down: [0, 0], mines: [0, 0], katanas: [0, 0], cut_grass: [30, 40], time: 60 },
+    { w: 15, h: 10, carrots: [3, 4], bushes: [8, 12],  walls_up: [1, 2], walls_down: [0, 0], mines: [0, 0], katanas: [0, 0], cut_grass: [20, 30], time: 60 },
+    { w: 15, h: 10, carrots: [4, 4], bushes: [16, 22], walls_up: [2, 2], walls_down: [1, 1], mines: [0, 0], katanas: [0, 0], cut_grass: [10, 20], time: 60 },
+    { w: 15, h: 10, carrots: [4, 4], bushes: [24, 30], walls_up: [2, 3], walls_down: [1, 1], mines: [1, 2], katanas: [0, 0], cut_grass: [0, 10],  time: 60 },
+    { w: 15, h: 10, carrots: [4, 5], bushes: [30, 36], walls_up: [3, 3], walls_down: [1, 1], mines: [1, 2], katanas: [0, 0], cut_grass: [0, 0],   time: 60 },
+    { w: 15, h: 10, carrots: [5, 5], bushes: [34, 40], walls_up: [3, 3], walls_down: [2, 2], mines: [0, 0], katanas: [0, 0], cut_grass: [0, 0],   time: 60 },
+    { w: 15, h: 10, carrots: [5, 5], bushes: [38, 44], walls_up: [3, 3], walls_down: [2, 2], mines: [0, 0], katanas: [0, 0], cut_grass: [0, 0],   time: 60 },
+    { w: 15, h: 10, carrots: [5, 6], bushes: [42, 48], walls_up: [4, 4], walls_down: [2, 2], mines: [0, 0], katanas: [1, 1], cut_grass: [0, 0],   time: 60 },
+    { w: 15, h: 10, carrots: [6, 6], bushes: [46, 52], walls_up: [4, 4], walls_down: [2, 2], mines: [2, 3], katanas: [1, 2], cut_grass: [0, 0],   time: 75 },
+    { w: 15, h: 10, carrots: [6, 6], bushes: [50, 56], walls_up: [4, 4], walls_down: [2, 2], mines: [3, 4], katanas: [2, 2], cut_grass: [0, 0],   time: 75 },
+    { w: 15, h: 10, carrots: [6, 7], bushes: [54, 60], walls_up: [4, 4], walls_down: [2, 2], mines: [4, 4], katanas: [2, 2], cut_grass: [0, 0],   time: 90 },
+    { w: 15, h: 10, carrots: [7, 7], bushes: [58, 64], walls_up: [4, 4], walls_down: [2, 2], mines: [5, 5], katanas: [3, 3], cut_grass: [0, 0],   time: 90 },
+    { w: 15, h: 10, carrots: [7, 8], bushes: [62, 68], walls_up: [4, 4], walls_down: [2, 2], mines: [5, 5], katanas: [3, 3], cut_grass: [0, 0],   time: 105 },
+    { w: 15, h: 10, carrots: [8, 8], bushes: [66, 72], walls_up: [4, 4], walls_down: [2, 2], mines: [6, 6], katanas: [3, 3], cut_grass: [0, 0],   time: 105 },
+    { w: 15, h: 10, carrots: [8, 8], bushes: [70, 76], walls_up: [4, 4], walls_down: [2, 2], mines: [6, 6], katanas: [3, 3], cut_grass: [0, 0],   time: 120 }
 ];
+
+// roll a tier's [min,max] ranges into concrete per-map counts
+function roll_counts(L, rng) {
+    function r(pair) { return pair[0] + ri(rng, pair[1] - pair[0] + 1); }
+    return {
+        carrots: r(L.carrots), bushes: r(L.bushes),
+        walls_up: r(L.walls_up), walls_down: r(L.walls_down),
+        mines: r(L.mines), katanas: r(L.katanas), cut_grass: r(L.cut_grass)
+    };
+}
 
 /* ---------- small helpers ---------- */
 
@@ -99,6 +129,12 @@ function fresh_grid(w, h, fill) {
         g.push(row);
     }
     return g;
+}
+
+function copy_grid(g) {
+    var c = [];
+    for (var y = 0; y < g.length; y++) { c.push(g[y].slice()); }
+    return c;
 }
 
 function skey(x, y, d) { return x + ',' + y + ',' + d; }
@@ -170,9 +206,47 @@ function advance_core(st, world) {
     };
     st.x = nx; st.y = ny; st.dir = facing;
     st.visited[mk] = 1;
-    if (c === CELL_CARROT) { st.carrots_left--; ev.carrot = true; }
+    if (a >= 0) {
+        // A14: a player arrow is consumed when Toudou walks on it
+        world.arrows[ny][nx] = -1;
+        ev.arrow_consumed = a;
+    }
+    if (c === CELL_TOGGLE) {
+        // A17: stepping on the toggle flips every wall raised <-> lowered
+        var flipped = 0;
+        for (var ty = 0; ty < world.h; ty++) {
+            for (var tx = 0; tx < world.w; tx++) {
+                if (world.cells[ty][tx] === CELL_WALL) {
+                    world.cells[ty][tx] = CELL_WALL_DOWN; flipped++;
+                } else if (world.cells[ty][tx] === CELL_WALL_DOWN) {
+                    world.cells[ty][tx] = CELL_WALL; flipped++;
+                }
+            }
+        }
+        ev.toggle = { x: nx, y: ny, flipped: flipped };
+    }
+    if (c === CELL_CARROT) {
+        // a carrot is eaten once: the cell may legally be re-entered with another
+        // facing (only (cell, facing) repeats are loops), so track taken carrots
+        if (!st.carrot_taken) { st.carrot_taken = {}; }
+        var ctk = nx + ',' + ny;
+        if (!st.carrot_taken[ctk]) {
+            st.carrot_taken[ctk] = 1;
+            st.carrots_left--;
+            ev.carrot = true;
+        }
+    }
     var coin = world.coins[ny][nx];
-    if (coin > 0) { ev.coin = coin; }
+    if (coin > 0) {
+        // like carrots, a coin is collected once per attempt (A20: relaunches
+        // within the same attempt must not collect it again)
+        if (!st.coins_taken) { st.coins_taken = {}; }
+        var ctk2 = nx + ',' + ny;
+        if (!st.coins_taken[ctk2]) {
+            st.coins_taken[ctk2] = 1;
+            ev.coin = coin;
+        }
+    }
     // katana: landing on it consumes it and cuts the bushes on the 3 cells in
     // front of Toudou: front, front-left diagonal, front-right diagonal
     if (world.katanas[ny][nx]) {
@@ -221,12 +295,17 @@ function arm_mines_around(st, world) {
    and coins on the rest, places a katana on the route with bushes in front of
    it, places mines on cells adjacent to exactly one route entry (so the
    solution arms each mine exactly once), and fills the remaining budget with
-   wall/bush segments on off-route cells. A feature checklist requires the
-   solution to use at least one of each object type present on the map. Every
-   candidate is verified by simulating it with advance_core. */
+   wall/bush segments on off-route cells. When the tier has lowered walls
+   (A17), a toggle cell is placed on a straight-through route cell with one
+   lowered wall before it and one raised wall after it, so the solution must
+   flip the toggle. Cut grass (A16) goes on empty cells that never need a
+   placed item. A feature checklist requires the solution to use at least one
+   of each object type present on the map. Every candidate is verified by
+   simulating it with advance_core (toggle flips included). */
 
 function build_candidate(L, tierIndex, subSeed) {
     var rng = make_rng(subSeed);
+    var C = roll_counts(L, rng); // per-map rolled counts (ranges, SPEC §4)
     var w = L.w, h = L.h;
     var cells = fresh_grid(w, h, CELL_EMPTY);
     var coins = fresh_grid(w, h, 0);
@@ -246,8 +325,10 @@ function build_candidate(L, tierIndex, subSeed) {
     }
     shuffle(spots, rng);
     var si = 0, i;
-    var preBushes = Math.min(4, L.bushes);
-    var preWalls = Math.min(2, L.walls);
+    var preBushes = Math.min(4, C.bushes);
+    // when the tier has lowered walls, reserve one raised wall for the route
+    // cell placed after the toggle (the toggle block below consumes it)
+    var preWalls = Math.min(2, Math.max(0, C.walls_up - (C.walls_down > 0 ? 1 : 0)));
     for (i = 0; i < preBushes && si < spots.length; i++, si++) {
         cells[spots[si].y][spots[si].x] = CELL_BUSH;
     }
@@ -322,9 +403,9 @@ function build_candidate(L, tierIndex, subSeed) {
         if (b.y > a.y) { return 2; }
         return 0;
     }
-    var reserve = L.walls + L.bushes + L.mines + 8;
+    var reserve = C.walls_up + C.walls_down + C.bushes + C.mines + C.cut_grass + 8;
     var target = Math.min(w * h - 1 - reserve,
-        L.carrots * 2 + 6 + ri(rng, 6) + Math.floor(w * h * 0.25));
+        C.carrots * 2 + 6 + ri(rng, 6) + Math.floor(w * h * 0.25));
     var visitedCells = {};
     visitedCells[sx + ',' + sy] = 1;
     var routeCells = [{ x: sx, y: sy }];
@@ -385,10 +466,20 @@ function build_candidate(L, tierIndex, subSeed) {
             solArrows.push({ x: routeCells[i].x, y: routeCells[i].y, dir: dOut });
         }
     }
-    // replay the route with advance_core so the recorded state matches exactly
+    // replay the route with advance_core so the recorded state matches exactly.
+    // The replay runs on a COPY of the working arrow layer: since A14 advance_core
+    // consumes arrows, the original wa must stay intact for verify_map and for
+    // the later item placement checks (katana/toggle/cut grass).
+    var waReplay = fresh_grid(w, h, -1);
+    for (var ry = 0; ry < h; ry++) {
+        for (var rx = 0; rx < w; rx++) { waReplay[ry][rx] = wa[ry][rx]; }
+    }
+    world.arrows = waReplay; // replay consumes arrows (A14); keep wa intact
     var st = { x: sx, y: sy, dir: sd, visited: {}, carrots_left: 0, mine_state: {} };
     st.visited[skey(sx, sy, sd)] = 1;
     var route = [{ x: sx, y: sy, dir: sd }];
+    var routeIndexOf = {};
+    routeIndexOf[sx + ',' + sy] = 0;
     var entryCount = {};
     entryCount[sx + ',' + sy] = 1;
     var bounces = 0;
@@ -397,6 +488,7 @@ function build_candidate(L, tierIndex, subSeed) {
         var ev = advance_core(st, world);
         if (ev.kind !== 'move') { break; }
         route.push({ x: ev.x, y: ev.y, dir: st.dir });
+        routeIndexOf[ev.x + ',' + ev.y] = route.length - 1;
         var ec = entryCount[ev.x + ',' + ev.y] || 0;
         entryCount[ev.x + ',' + ev.y] = ec + 1;
         steps++;
@@ -407,19 +499,19 @@ function build_candidate(L, tierIndex, subSeed) {
         var ck = route[i].x + ',' + route[i].y;
         if (!seen[ck]) { seen[ck] = 1; uniq.push(route[i]); }
     }
-    if (uniq.length < L.carrots){ return null; }
+    if (uniq.length < C.carrots){ return null; }
 
     // carrots evenly spaced along the route (walk order) -> scattered, not aligned
     var carrotSet = {};
     var carrotCells = [];
-    for (i = 0; i < L.carrots; i++) {
-        var ci2 = Math.floor(i * uniq.length / L.carrots);
+    for (i = 0; i < C.carrots; i++) {
+        var ci2 = Math.floor(i * uniq.length / C.carrots);
         cells[uniq[ci2].y][uniq[ci2].x] = CELL_CARROT;
         carrotSet[uniq[ci2].x + ',' + uniq[ci2].y] = 1;
         carrotCells.push(uniq[ci2]);
     }
     // carrots must not be collinear (not all on one row or one column)
-    if (L.carrots >= 3) {
+    if (C.carrots >= 3) {
         var allSameX = true, allSameY = true;
         for (i = 1; i < carrotCells.length; i++) {
             if (carrotCells[i].x !== carrotCells[0].x) { allSameX = false; }
@@ -447,8 +539,8 @@ function build_candidate(L, tierIndex, subSeed) {
 
     // katana on a route cell, with bushes in front of it to cut (off-route)
     var solKatanas = [];
-    var bushesLeft = L.bushes - preBushes;
-    if (L.katanas > 0 && route.length > 3) {
+    var bushesLeft = C.bushes - preBushes;
+    if (C.katanas > 0 && route.length > 3) {
         var kBest = null, kBestScore = -1;
         for (i = 1; i < route.length - 1; i++) {
             var rc = route[i];
@@ -496,7 +588,7 @@ function build_candidate(L, tierIndex, subSeed) {
     var minesPlaced = 0, minesArming = 0;
     // targeted: if random candidates lack an arming spot, place one next to a
     // suitable route cell directly
-    if (L.mines > 0 && mineArming.length === 0) {
+    if (C.mines > 0 && mineArming.length === 0) {
         var routeOrder = shuffle(route.slice(1), rng);
         for (i = 0; i < routeOrder.length && mineArming.length === 0; i++) {
             var rc2 = routeOrder[i];
@@ -520,20 +612,65 @@ function build_candidate(L, tierIndex, subSeed) {
     }
     // first the arming mine(s), then decoys on safe cells
     var mineSpots = mineArming.concat(mineSafe);
-    for (i = 0; i < L.mines && i < mineSpots.length; i++) {
+    for (i = 0; i < C.mines && i < mineSpots.length; i++) {
         cells[mineSpots[i].y][mineSpots[i].x] = CELL_MINE;
         minesPlaced++;
         if (mineArming.indexOf(mineSpots[i]) >= 0) { minesArming++; }
     }
 
-    // remaining walls/bushes as segments (lanes/corridors) on off-route cells
-    var wallsLeft = L.walls - preWalls, guard = 0;
-    while ((wallsLeft > 0 || bushesLeft > 0) && guard++ < 800) {
+    // wall toggle (A17): when the tier has lowered walls, place the toggle cell
+    // on a straight-through route cell, one lowered wall on a route cell BEFORE
+    // it and one raised wall on a route cell AFTER it — so the recorded
+    // solution must step on the toggle to open the raised wall's cell
+    // (verify_map replays the flips with advance_core).
+    var toggleCell = null;
+    var wallsUpLeft = C.walls_up - preWalls;
+    var wallsDownLeft = C.walls_down;
+    if (C.walls_down > 0) {
+        // the toggle, and both wall route cells, must lie BEFORE the last carrot
+        // in walk order: the level is won on the last carrot (A5), so the flip
+        // and the crossing of the (ex-)raised wall must happen before the win
+        var lastCarrot = uniq[Math.floor((C.carrots - 1) * uniq.length / C.carrots)];
+        var lastCarrotIdx = routeIndexOf[lastCarrot.x + ',' + lastCarrot.y] || 0;
+        var straight = [];
+        for (i = 1; i < route.length - 1; i++) {
+            if (dir_between(route[i - 1], route[i]) !== dir_between(route[i], route[i + 1])) { continue; }
+            var sc2 = route[i];
+            if (cells[sc2.y][sc2.x] !== CELL_EMPTY) { continue; } // not a carrot
+            if (wa[sc2.y][sc2.x] >= 0 || wk[sc2.y][sc2.x]) { continue; } // no item needed
+            if (coins[sc2.y][sc2.x] > 0) { continue; }
+            straight.push({ i: i, x: sc2.x, y: sc2.y });
+        }
+        var early = straight.filter(function(s) { return s.i < lastCarrotIdx; });
+        if (early.length < 3) { return null; }
+        shuffle(early, rng);
+        var pick = early[Math.floor(early.length / 2)]; // middle of the pre-carrot route
+        toggleCell = { x: pick.x, y: pick.y };
+        cells[pick.y][pick.x] = CELL_TOGGLE;
+        var beforeT = early.filter(function(s) { return s.i < pick.i; });
+        var afterT = early.filter(function(s) { return s.i > pick.i; });
+        if (!beforeT.length || !afterT.length) { return null; }
+        var downCell = beforeT[ri(rng, beforeT.length)];
+        var upCell = afterT[ri(rng, afterT.length)];
+        cells[downCell.y][downCell.x] = CELL_WALL_DOWN;
+        cells[upCell.y][upCell.x] = CELL_WALL;
+        wallsDownLeft--;
+        wallsUpLeft--;
+    }
+
+    // remaining walls/bushes as segments (lanes/corridors) on off-route cells;
+    // same-kind walls are grouped: finish the lowered cluster first, then raised
+    var guard = 0;
+    while ((wallsUpLeft > 0 || wallsDownLeft > 0 || bushesLeft > 0) && guard++ < 800) {
         var ox3 = ri(rng, w), oy3 = ri(rng, h);
         if (!free_cell(ox3, oy3)) { continue; }
         var horiz = rng() < 0.5;
-        var type = (wallsLeft > 0 && (bushesLeft === 0 || rng() < 0.4)) ? CELL_WALL : CELL_BUSH;
-        var len = Math.min(1 + ri(rng, 4), type === CELL_WALL ? wallsLeft : bushesLeft);
+        var type;
+        if (wallsDownLeft > 0 && (wallsUpLeft === 0 || bushesLeft === 0 || rng() < 0.5)) { type = CELL_WALL_DOWN; }
+        else if (wallsUpLeft > 0 && (wallsDownLeft === 0 || bushesLeft === 0 || rng() < 0.4)) { type = CELL_WALL; }
+        else { type = CELL_BUSH; }
+        var left = type === CELL_WALL ? wallsUpLeft : (type === CELL_WALL_DOWN ? wallsDownLeft : bushesLeft);
+        var len = Math.min(1 + ri(rng, 4), left);
         var placed = 0;
         for (i = 0; i < len; i++) {
             var cx = ox3 + (horiz ? i : 0), cy = oy3 + (horiz ? 0 : i);
@@ -541,7 +678,9 @@ function build_candidate(L, tierIndex, subSeed) {
             cells[cy][cx] = type;
             placed++;
         }
-        if (type === CELL_WALL) { wallsLeft -= placed; } else { bushesLeft -= placed; }
+        if (type === CELL_WALL) { wallsUpLeft -= placed; }
+        else if (type === CELL_WALL_DOWN) { wallsDownLeft -= placed; }
+        else { bushesLeft -= placed; }
     }
     // fill any remaining budget with single cells so tier counts are exact
     var freeSpots = [];
@@ -551,11 +690,69 @@ function build_candidate(L, tierIndex, subSeed) {
         }
     }
     shuffle(freeSpots, rng);
-    for (i = 0; i < freeSpots.length && (wallsLeft > 0 || bushesLeft > 0); i++) {
+    for (i = 0; i < freeSpots.length && (wallsUpLeft > 0 || wallsDownLeft > 0 || bushesLeft > 0); i++) {
         var sp = freeSpots[i];
-        var t = wallsLeft > 0 ? CELL_WALL : CELL_BUSH;
+        var t = wallsDownLeft > 0 ? CELL_WALL_DOWN : (wallsUpLeft > 0 ? CELL_WALL : CELL_BUSH);
         cells[sp.y][sp.x] = t;
-        if (t === CELL_WALL) { wallsLeft--; } else { bushesLeft--; }
+        if (t === CELL_WALL) { wallsUpLeft--; }
+        else if (t === CELL_WALL_DOWN) { wallsDownLeft--; }
+        else { bushesLeft--; }
+    }
+
+    // cut grass (A16): walkable, no item placement — placed as ONE OR SEVERAL
+    // LARGE BLOCKS (not scattered). A cell is safe iff it is EMPTY with no arrow
+    // and no katana (turn cells carry arrows; toggle/wall/carrot cells are
+    // already non-empty), on or off the route.
+    function cut_safe(x, y) {
+        return cells[y][x] === CELL_EMPTY && wa[y][x] < 0 && !wk[y][x];
+    }
+    var cutLeft = C.cut_grass;
+    if (cutLeft > 0) {
+        // place up to 3 large rectangular blocks: for each, try all block
+        // sizes (2..6 x 2..4) largest-first over all positions, take the first
+        // fully safe rectangle
+        var place_block = function(target) {
+            var sizes = [];
+            for (var bw = 1; bw <= 6; bw++) {
+                for (var bh = 1; bh <= 4; bh++) {
+                    if (bw * bh <= target) { sizes.push([bw * bh, bw, bh]); }
+                }
+            }
+            sizes.sort(function(a, b2) { return b2[0] - a[0]; });
+            for (var s = 0; s < sizes.length; s++) {
+                var bw2 = sizes[s][1], bh2 = sizes[s][2], xx, yy, ok;
+                for (var by = 0; by <= h - bh2; by++) {
+                    for (var bx = 0; bx <= w - bw2; bx++) {
+                        ok = true;
+                        for (yy = by; yy < by + bh2 && ok; yy++) {
+                            for (xx = bx; xx < bx + bw2; xx++) {
+                                if (!cut_safe(xx, yy)) { ok = false; break; }
+                            }
+                        }
+                        if (!ok) { continue; }
+                        for (yy = by; yy < by + bh2; yy++) {
+                            for (xx = bx; xx < bx + bw2; xx++) { cells[yy][xx] = CELL_CUT_GRASS; }
+                        }
+                        return bw2 * bh2;
+                    }
+                }
+            }
+            return 0;
+        };
+        var attempts = 0;
+        while (cutLeft > 0 && attempts++ < 4) {
+            var placed = place_block(cutLeft);
+            if (!placed) { break; }
+            cutLeft -= placed;
+        }
+    }
+    // fallback: any leftover cells one by one, so the tier count stays exact
+    var guard3 = 0;
+    while (cutLeft > 0 && guard3++ < 800) {
+        var gx = ri(rng, w), gy = ri(rng, h);
+        if (!cut_safe(gx, gy)) { continue; }
+        cells[gy][gx] = CELL_CUT_GRASS;
+        cutLeft--;
     }
 
     // adjacency features: some route cell must run alongside a wall / a bush
@@ -564,7 +761,7 @@ function build_candidate(L, tierIndex, subSeed) {
         for (var dd3 = 0; dd3 < 4; dd3++) {
             var wx = route[i].x + DX[dd3], wy = route[i].y + DY[dd3];
             if (in_grid(w, h, wx, wy)) {
-                if (cells[wy][wx] === CELL_WALL) { wallAdj = true; }
+                if (cells[wy][wx] === CELL_WALL || cells[wy][wx] === CELL_WALL_DOWN) { wallAdj = true; }
                 if (cells[wy][wx] === CELL_BUSH) { bushAdj = true; }
             }
         }
@@ -572,19 +769,21 @@ function build_candidate(L, tierIndex, subSeed) {
     // feature checklist: the expected path must take into account at least one
     // of each object type present on the map
     var katanaCutBush = solKatanas.length > 0 && kBestScore > 0;
-    if (L.bushes > 0 && bounces === 0 && !katanaCutBush && !bushAdj){ return null; }
-    if (L.walls > 0 && !wallAdj){ return null; }
-    if (L.mines > 0 && minesArming === 0){ return null; }
-    if (L.katanas > 0 && solKatanas.length === 0){ return null; }
+    if (C.bushes > 0 && bounces === 0 && !katanaCutBush && !bushAdj){ return null; }
+    if (C.walls_up + C.walls_down > 0 && !wallAdj){ return null; }
+    if (C.mines > 0 && minesArming === 0){ return null; }
+    if (C.katanas > 0 && solKatanas.length === 0){ return null; }
+    if (C.walls_down > 0 && !toggleCell){ return null; } // toggle must be on the route
     // the expected path must be complex: enough turns (arrows) to zigzag, and
     // enough of the waypoints actually visited to cover the map
-    if (solArrows.length < Math.max(3, Math.min(L.carrots, 5))){ return null; }
+    if (solArrows.length < Math.max(3, Math.min(C.carrots, 5))){ return null; }
     if (wpReached < Math.max(2, Math.ceil(waypoints.length / 3))){ return null; }
 
-    // arrow budget = required arrows per direction + slack 0..2
+    // arrow budget = exactly the required arrows + ONE spare arrow in a single
+    // random direction — not more than necessary (owner decision 2026-12-17)
     var budget = [0, 0, 0, 0];
     for (i = 0; i < solArrows.length; i++) { budget[solArrows[i].dir]++; }
-    for (var d = 0; d < 4; d++) { budget[d] += ri(rng, 3); }
+    budget[ri(rng, 4)] += 1;
 
     var map = {
         tier: tierIndex,
@@ -596,9 +795,13 @@ function build_candidate(L, tierIndex, subSeed) {
         katanas: fresh_grid(w, h, false), // player katana layer, empty at start
         start: { x: sx, y: sy, dir: sd },
         budget: budget,
-        katana_stock: L.katanas,
+        // katana stock = what the solution needs + at most 1 (just a bit more
+        // than necessary; capped by the tier count)
+        katana_stock: Math.min(C.katanas, solKatanas.length + ri(rng, 2)),
         time: L.time,
-        carrots_total: L.carrots,
+        carrots_total: C.carrots,
+        counts: C,
+        toggle: toggleCell, // null when the tier has no lowered walls (A17)
         solution: {
             arrows: solArrows,
             katanas: solKatanas,
@@ -606,6 +809,8 @@ function build_candidate(L, tierIndex, subSeed) {
             wall_adj: wallAdj,
             bush_adj: bushAdj,
             mines: minesArming,
+            toggle: toggleCell,
+            toggles: 0, // counted by verify_map during the replay
             waypoints: wpReached,
             waypoint_total: waypoints.length,
             steps: steps
@@ -615,6 +820,7 @@ function build_candidate(L, tierIndex, subSeed) {
 }
 
 // Simulate the candidate with its working layers; accept only if it wins.
+// Counts the toggle flips the solution performs (stored in map.solution).
 function verify_map(map, wa, wk) {
     var cells2 = [];
     for (var y = 0; y < map.h; y++) { cells2.push(map.cells[y].slice()); }
@@ -625,10 +831,15 @@ function verify_map(map, wa, wk) {
     };
     st.visited[skey(st.x, st.y, st.dir)] = 1;
     arm_mines_around(st, world);
+    var toggles = 0;
     var cap = map.w * map.h * 4 + 16;
     for (var i = 0; i < cap; i++) {
         var ev = advance_core(st, world);
-        if (ev.kind === 'move' && ev.carrot && st.carrots_left === 0) { return true; }
+        if (ev.toggle) { toggles++; }
+        if (ev.kind === 'move' && ev.carrot && st.carrots_left === 0) {
+            map.solution.toggles = toggles;
+            return true;
+        }
         if (ev.kind !== 'move' && ev.kind !== 'bounce') { return false; }
     }
     return false;
@@ -638,11 +849,12 @@ function verify_map(map, wa, wk) {
 // but guarantees generate_map always returns a winnable map.
 function build_fallback(tierIndex, seed) {
     var L = LEVELS[tierIndex];
+    var C = roll_counts(L, make_rng(seed ^ 0x9e3779b9));
     var w = L.w, h = L.h;
     var cells = fresh_grid(w, h, CELL_EMPTY);
     var coins = fresh_grid(w, h, 0);
     cells[1][0] = CELL_START;
-    for (var i = 0; i < L.carrots; i++) { cells[1][w - 1 - i] = CELL_CARROT; }
+    for (var i = 0; i < C.carrots; i++) { cells[1][w - 1 - i] = CELL_CARROT; }
     coins[1][Math.max(1, Math.floor(w / 2))] = 2;
     return {
         tier: tierIndex, seed: seed,
@@ -651,11 +863,13 @@ function build_fallback(tierIndex, seed) {
         katanas: fresh_grid(w, h, false),
         start: { x: 0, y: 1, dir: 1 },
         budget: [1, 1, 1, 1],
-        katana_stock: L.katanas,
+        katana_stock: C.katanas,
         time: L.time,
-        carrots_total: L.carrots,
+        carrots_total: C.carrots,
+        counts: C,
+        toggle: null,
         solution: { arrows: [], katanas: [], bounces: 0, wall_adj: false, bush_adj: false, mines: 0,
-                    waypoints: 0, waypoint_total: 0, steps: w - 1 }
+                    toggle: null, toggles: 0, waypoints: 0, waypoint_total: 0, steps: w - 1 }
     };
 }
 
@@ -677,18 +891,23 @@ function generate_map(tierIndex, seed) {
 function new_run(map) {
     return {
         map: map,
-        state: 'placing', // placing | running | won | lost
-        reason: null,     // lost reason: 'temps' | 'mur' | 'mine' | 'sortie' | 'boucle'
+        state: 'placing', // placing | running | won (a loss poofs back to 'placing', A20)
+        reason: null,     // last poof reason: 'stop' | 'mur' | 'mine' | 'sortie' | 'boucle' (never 'temps', A15)
         x: map.start.x, y: map.start.y, dir: map.start.dir,
         arrows: fresh_grid(map.w, map.h, -1),
         stock: map.budget.slice(),
         katanas: fresh_grid(map.w, map.h, false),
         katana_stock: map.katana_stock,
+        placed_arrows: null,  // placement snapshot taken at each launch (A20)
+        placed_katanas: null,
         visited: {},
         mine_state: {},
         carrots_left: map.carrots_total,
+        carrot_taken: {},
+        coins_taken: {},
         coins_collected: [],
         time_left: map.time,
+        auto_launched: false, // A15: the 0 s auto-launch happens once per attempt
         steps: 0
     };
 }
@@ -697,7 +916,8 @@ function can_place(run, x, y) {
     if (run.state !== 'placing') { return false; }
     if (!in_grid(run.map.w, run.map.h, x, y)) { return false; }
     var c = run.map.cells[y][x];
-    if (c === CELL_WALL || c === CELL_BUSH || c === CELL_MINE || c === CELL_START) { return false; }
+    if (c === CELL_WALL || c === CELL_WALL_DOWN || c === CELL_BUSH || c === CELL_MINE ||
+        c === CELL_START || c === CELL_CUT_GRASS || c === CELL_TOGGLE) { return false; }
     if (run.arrows[y][x] >= 0 || run.katanas[y][x]) { return false; }
     return true;
 }
@@ -716,7 +936,8 @@ function can_place_katana(run, x, y) {
     if (run.state !== 'placing') { return false; }
     if (!in_grid(run.map.w, run.map.h, x, y)) { return false; }
     var c = run.map.cells[y][x];
-    if (c === CELL_WALL || c === CELL_BUSH || c === CELL_MINE || c === CELL_START) { return false; }
+    if (c === CELL_WALL || c === CELL_WALL_DOWN || c === CELL_BUSH || c === CELL_MINE ||
+        c === CELL_START || c === CELL_CUT_GRASS || c === CELL_TOGGLE) { return false; }
     if (run.arrows[y][x] >= 0 || run.katanas[y][x]) { return false; }
     return run.katana_stock > 0;
 }
@@ -752,19 +973,49 @@ function remove_arrow(run, x, y) {
 function launch(run) {
     if (run.state !== 'placing') { return false; }
     run.state = 'running';
+    run.reason = null;
     run.x = run.map.start.x;
     run.y = run.map.start.y;
     run.dir = run.map.start.dir;
+    // per-run-phase state resets; per-attempt state (carrots/coins collected,
+    // consumed arrows, cut bushes, flipped walls, timer) persists across relaunches
+    // within the same attempt (A20)
     run.visited = {};
     run.visited[skey(run.x, run.y, run.dir)] = 1;
     run.mine_state = {};
-    run.carrots_left = run.map.carrots_total;
     run.steps = 0;
+    // snapshot the current placement: poof_back restores it (A20)
+    run.placed_arrows = copy_grid(run.arrows);
+    run.placed_katanas = copy_grid(run.katanas);
     arm_mines_around(run, {
         w: run.map.w, h: run.map.h, cells: run.map.cells,
         coins: run.map.coins, arrows: run.arrows, katanas: run.katanas
     });
     return true;
+}
+
+// A20: send Toudou back to his start cell with a poof; the attempt continues
+// in placement phase (same map, timer unaffected). Used by stop_run and by the
+// loss branch of step_run — a loss is never game over. Player-placed items
+// (arrows, katanas) return on the map: the placement snapshot taken at launch
+// is restored (owner decision 2026-12-17). Board effects of the run (cut bushes,
+// flipped walls, collected carrots/coins) stay as they are.
+function poof_back(run, reason, x, y) {
+    run.reason = reason;
+    run.state = 'placing';
+    run.x = run.map.start.x;
+    run.y = run.map.start.y;
+    run.dir = run.map.start.dir;
+    if (run.placed_arrows) { run.arrows = copy_grid(run.placed_arrows); }
+    if (run.placed_katanas) { run.katanas = copy_grid(run.placed_katanas); }
+    return { kind: 'poof', reason: reason, x: x, y: y };
+}
+
+// Stop the run on demand (button / S key). Returns the poof event, or []
+// when not running.
+function stop_run(run) {
+    if (run.state !== 'running') { return []; }
+    return [poof_back(run, 'stop', run.x, run.y)];
 }
 
 // Advance one cell while running. Returns the events that happened (for the
@@ -786,31 +1037,38 @@ function step_run(run) {
         evs.push(ev);
         if (ev.carrot && run.carrots_left === 0) {
             run.state = 'won';
+            run.reason = null;
             evs.push({ kind: 'won', x: ev.x, y: ev.y });
         }
     } else if (ev.kind === 'bounce') {
         evs.push(ev);
     } else {
-        // wall / mine / mine_boom / off_grid / loop all lose the level
-        run.state = 'lost';
-        run.reason = ev.kind === 'wall' ? 'mur'
+        // wall / mine / mine_boom / off_grid / loop: not game over (A20) —
+        // Toudou poofs back to the start cell, the attempt goes on
+        var reason = ev.kind === 'wall' ? 'mur'
             : (ev.kind === 'mine' || ev.kind === 'mine_boom') ? 'mine'
             : ev.kind === 'off_grid' ? 'sortie' : 'boucle';
         evs.push(ev);
-        evs.push({ kind: 'lost', reason: run.reason });
+        evs.push(poof_back(run, reason, ev.x, ev.y));
     }
     return evs;
 }
 
 // Timer tick (seconds). The clock runs during placement and during the run.
+// A15: at 0 the level is NOT lost — while still placing, Toudou auto-launches
+// with the current arrows (as if "Lancer" was pressed); while running, the
+// clock just stops at 0 and the loss can only come from the usual causes.
 function tick(run, dt) {
     if (run.state !== 'placing' && run.state !== 'running') { return []; }
     run.time_left -= dt;
     if (run.time_left <= 0) {
         run.time_left = 0;
-        run.state = 'lost';
-        run.reason = 'temps';
-        return [{ kind: 'lost', reason: 'temps' }];
+        if (run.state === 'placing' && !run.auto_launched) {
+            run.auto_launched = true; // once per attempt: no launch->poof->launch loop at 0 s
+            launch(run);
+            return [{ kind: 'auto_launch' }];
+        }
+        return [];
     }
     return [];
 }
