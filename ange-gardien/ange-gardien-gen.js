@@ -2,8 +2,45 @@
    construction. Pure logic, no DOM: headless-safe. On the page it is loaded
    after ange-gardien-engine.js (uses its constants, RNG and step simulation) and
    before ange-gardien-save.js, in one shared global scope like every page script.
-   Owns: LEVELS, roll_counts, build_candidate, verify_map, build_fallback,
-   generate_map. */
+   Owns: LEVELS, VEGETABLES, roll_vegetable_levels, roll_counts, build_candidate,
+   verify_map, build_fallback, generate_map. */
+
+/* ---------- Jackpotager vegetables (A18) ----------
+   The 8 vegetables of the original, each carried by one of the 8 vegetable
+   levels rolled once per save (roll_vegetable_levels). VEGETABLE_BY_ID indexes
+   them by id; each entry's sprite name is "veg-" + id (single source). */
+var VEGETABLES = [
+    { id: 'tomate',        label: 'Tomate' },
+    { id: 'radis',         label: 'Radis' },
+    { id: 'poireau',       label: 'Poireau' },
+    { id: 'chou-fleur',    label: 'Chou-fleur' },
+    { id: 'mais',          label: 'Maïs' },
+    { id: 'poivron-jaune', label: 'Poivron jaune' },
+    { id: 'poivron-rouge', label: 'Poivron rouge' },
+    { id: 'aubergine',     label: 'Aubergine' }
+];
+var VEGETABLE_BY_ID = {};
+VEGETABLES.forEach(function(v) {
+    v.sprite = 'veg-' + v.id;
+    VEGETABLE_BY_ID[v.id] = v;
+});
+
+// Roll which 8 of the 18 levels carry a vegetable, and which vegetable each
+// carries — once per save, deterministic in saveSeed, persisted in
+// save.vegetable_levels as { "level (1-based)": vegetableId } (A18).
+function roll_vegetable_levels(saveSeed) {
+    var rng = make_rng((saveSeed >>> 0) ^ 0xA18A11CE);
+    var levels = [];
+    for (var i = 1; i <= LEVELS.length; i++) { levels.push(i); }
+    shuffle_arr(levels, rng);
+    var vegs = VEGETABLES.map(function(v) { return v.id; });
+    shuffle_arr(vegs, rng);
+    var out = {};
+    for (var k = 0; k < VEGETABLES.length && k < levels.length; k++) {
+        out[levels[k]] = vegs[k];
+    }
+    return out;
+}
 
 // 18 difficulty tiers (SPEC.md §4, v1.2). All levels are 15x10 like the original.
 // Every item count is a [min, max] RANGE rolled randomly per map (owner decision
@@ -55,11 +92,14 @@ function roll_counts(L, rng) {
    (A17), a toggle cell is placed on a straight-through route cell with one
    lowered wall before it and one raised wall after it, so the solution must
    flip the toggle. Cut grass (A16) goes on empty cells that never need a
-   placed item. A feature checklist requires the solution to use at least one
-   of each object type present on the map. Every candidate is verified by
-   simulating it with advance_core (toggle flips included). */
+   placed item. The Jackpotager vegetable (A18), when this level carries one,
+   is placed on a route cell BEFORE the last carrot in walk order, on a cell
+   that needs no placed item. A feature checklist requires the solution to use
+   at least one of each object type present on the map. Every candidate is
+   verified by simulating it with advance_core (toggle flips, katana cuts and
+   the vegetable pickup included). */
 
-function build_candidate(L, tierIndex, subSeed) {
+function build_candidate(L, tierIndex, subSeed, vegetableId) {
     var rng = make_rng(subSeed);
     var C = roll_counts(L, rng); // per-map rolled counts (ranges, SPEC §4)
     var w = L.w, h = L.h;
@@ -212,7 +252,8 @@ function build_candidate(L, tierIndex, subSeed) {
     sd = dir_between(routeCells[0], routeCells[1]);
 
     // derive the arrows from the direction changes (arrow sits on the entered cell)
-    var world = { w: w, h: h, cells: cells, coins: coins, arrows: wa, katanas: wk };
+    // map under construction (the vegetable cell is placed further below)
+    var world = make_world({ w: w, h: h, cells: cells, coins: coins, vegetable: null }, wa, wk);
     var solArrows = [];
     for (i = 1; i < routeCells.length - 1; i++) {
         var dIn = dir_between(routeCells[i - 1], routeCells[i]);
@@ -402,25 +443,34 @@ function build_candidate(L, tierIndex, subSeed) {
     // it and one raised wall on a route cell AFTER it — so the recorded
     // solution must step on the toggle to open the raised wall's cell
     // (verify_map replays the flips with advance_core).
+    // The toggle, its two wall route cells and the vegetable (below) must all
+    // lie BEFORE the last carrot in walk order: the level is won on the last
+    // carrot (A5), so the flip, the crossing of the (ex-)raised wall and the
+    // vegetable pickup must happen before the win.
+    var lastCarrot = uniq[Math.floor((C.carrots - 1) * uniq.length / C.carrots)];
+    var lastCarrotIdx = routeIndexOf[lastCarrot.x + ',' + lastCarrot.y] || 0;
     var toggleCell = null;
     var wallsUpLeft = C.walls_up - preWalls;
     var wallsDownLeft = C.walls_down;
+    // candidate route cells for the toggle (A17) and the vegetable (A18): a
+    // free route cell before the last carrot that needs no placed item
+    // (plain EMPTY, no arrow/katana, no coin) — { i, x, y } or null
+    function free_route_cell(ri, straightOnly) {
+        if (ri >= lastCarrotIdx) { return null; }
+        if (straightOnly &&
+            dir_between(route[ri - 1], route[ri]) !== dir_between(route[ri], route[ri + 1])) { return null; }
+        var rc = route[ri];
+        if (cells[rc.y][rc.x] !== CELL_EMPTY) { return null; } // carrot/toggle/walls
+        if (wa[rc.y][rc.x] >= 0 || wk[rc.y][rc.x]) { return null; } // needs an item
+        if (coins[rc.y][rc.x] > 0) { return null; }
+        return { i: ri, x: rc.x, y: rc.y };
+    }
     if (C.walls_down > 0) {
-        // the toggle, and both wall route cells, must lie BEFORE the last carrot
-        // in walk order: the level is won on the last carrot (A5), so the flip
-        // and the crossing of the (ex-)raised wall must happen before the win
-        var lastCarrot = uniq[Math.floor((C.carrots - 1) * uniq.length / C.carrots)];
-        var lastCarrotIdx = routeIndexOf[lastCarrot.x + ',' + lastCarrot.y] || 0;
-        var straight = [];
+        var early = [];
         for (i = 1; i < route.length - 1; i++) {
-            if (dir_between(route[i - 1], route[i]) !== dir_between(route[i], route[i + 1])) { continue; }
-            var sc2 = route[i];
-            if (cells[sc2.y][sc2.x] !== CELL_EMPTY) { continue; } // not a carrot
-            if (wa[sc2.y][sc2.x] >= 0 || wk[sc2.y][sc2.x]) { continue; } // no item needed
-            if (coins[sc2.y][sc2.x] > 0) { continue; }
-            straight.push({ i: i, x: sc2.x, y: sc2.y });
+            var fc = free_route_cell(i, true);
+            if (fc) { early.push(fc); }
         }
-        var early = straight.filter(function(s) { return s.i < lastCarrotIdx; });
         if (early.length < 3) { return null; }
         shuffle_arr(early, rng);
         var pick = early[Math.floor(early.length / 2)]; // middle of the pre-carrot route
@@ -436,6 +486,26 @@ function build_candidate(L, tierIndex, subSeed) {
         wallsDownLeft--;
         wallsUpLeft--;
     }
+
+    // Jackpotager vegetable (A18): when this level carries one, place it on a
+    // route cell BEFORE the last carrot in walk order (the level is won on the
+    // last carrot, A5, so the vegetable must be collected earlier to lie "on a
+    // path that also collects all carrots"). The cell must be plain EMPTY with no
+    // arrow/katana/coin: no item may be placed on a vegetable cell, so the
+    // recorded solution must not need one there.
+    var vegetableCell = null;
+    if (vegetableId) {
+        var vegCands = [];
+        for (i = 1; i < route.length; i++) {
+            var fc2 = free_route_cell(i, false);
+            if (fc2) { vegCands.push(fc2); }
+        }
+        if (!vegCands.length) { return null; }
+        shuffle_arr(vegCands, rng);
+        vegetableCell = vegCands[vegCands.length >> 1]; // middle of the pre-carrot route
+        cells[vegetableCell.y][vegetableCell.x] = CELL_VEGETABLE;
+    }
+    var veg = vegetableCell ? { x: vegetableCell.x, y: vegetableCell.y, id: vegetableId } : null; // A18
 
     // remaining walls/bushes as segments (lanes/corridors) on off-route cells;
     // same-kind walls are grouped: finish the lowered cluster first, then raised
@@ -553,6 +623,7 @@ function build_candidate(L, tierIndex, subSeed) {
     if (C.mines > 0 && minesArming === 0){ return null; }
     if (C.katanas > 0 && solKatanas.length === 0){ return null; }
     if (C.walls_down > 0 && !toggleCell){ return null; } // toggle must be on the route
+    if (vegetableId && !vegetableCell){ return null; } // A18: vegetable must be on the route
     // the expected path must be complex: enough turns (arrows) to zigzag, and
     // enough of the waypoints actually visited to cover the map
     if (solArrows.length < Math.max(3, Math.min(C.carrots, 5))){ return null; }
@@ -581,6 +652,7 @@ function build_candidate(L, tierIndex, subSeed) {
         carrots_total: C.carrots,
         counts: C,
         toggle: toggleCell, // null when the tier has no lowered walls (A17)
+        vegetable: veg, // A18
         solution: {
             arrows: solArrows,
             katanas: solKatanas,
@@ -589,6 +661,8 @@ function build_candidate(L, tierIndex, subSeed) {
             mines: minesArming,
             toggle: toggleCell,
             toggles: 0, // counted by verify_map during the replay
+            vegetable: veg,
+            vegetable_collected: false, // set by verify_map when the replay picks it up
             waypoints: wpReached,
             waypoint_total: waypoints.length,
             steps: steps
@@ -598,24 +672,31 @@ function build_candidate(L, tierIndex, subSeed) {
 }
 
 // Simulate the candidate with its working layers; accept only if it wins.
-// Counts the toggle flips the solution performs (stored in map.solution).
+// Counts the toggle flips and records the vegetable pickup the solution
+// performs (stored in map.solution). A vegetable level only verifies if the
+// replay collects the vegetable BEFORE the last carrot (A18).
 function verify_map(map, wa, wk) {
     var cells2 = [];
     for (var y = 0; y < map.h; y++) { cells2.push(map.cells[y].slice()); }
-    var world = { w: map.w, h: map.h, cells: cells2, coins: map.coins, arrows: wa, katanas: wk };
+    var world = make_world(map, wa, wk);
+    world.cells = cells2; // replay mutates a copy: the candidate's map stays intact
     var st = {
         x: map.start.x, y: map.start.y, dir: map.start.dir,
         visited: {}, carrots_left: map.carrots_total, mine_state: {}
     };
     st.visited[skey(st.x, st.y, st.dir)] = 1;
-    arm_mines_around(st, world);
+    arm_mines_around(st, map);
     var toggles = 0;
     var cap = map.w * map.h * 4 + 16;
     for (var i = 0; i < cap; i++) {
         var ev = advance_core(st, world);
         if (ev.toggle) { toggles++; }
+        if (ev.vegetable) { map.solution.vegetable_collected = true; }
         if (ev.kind === 'move' && ev.carrot && st.carrots_left === 0) {
             map.solution.toggles = toggles;
+            // A18: on a vegetable level the vegetable must lie on the winning
+            // path, before the last carrot — at the win it must be collected
+            if (map.vegetable && !map.solution.vegetable_collected) { return false; }
             return true;
         }
         if (ev.kind !== 'move' && ev.kind !== 'bounce') { return false; }
@@ -625,7 +706,7 @@ function verify_map(map, wa, wk) {
 
 // Deterministic fallback (a straight corridor): should never be reached,
 // but guarantees generate_map always returns a winnable map.
-function build_fallback(tierIndex, seed) {
+function build_fallback(tierIndex, seed, vegetableId) {
     var L = LEVELS[tierIndex];
     var rng = make_rng(seed ^ 0x9e3779b9);
     var C = roll_counts(L, rng);
@@ -635,6 +716,17 @@ function build_fallback(tierIndex, seed) {
     cells[1][0] = CELL_START;
     for (var i = 0; i < C.carrots; i++) { cells[1][w - 1 - i] = CELL_CARROT; }
     coins[1][Math.max(1, Math.floor(w / 2))] = 2;
+    // A18: the vegetable goes on a free corridor cell before the last carrot
+    var vegetable = null;
+    if (vegetableId) {
+        for (i = 1; i < w - C.carrots; i++) {
+            if (cells[1][i] === CELL_EMPTY && coins[1][i] === 0) { // no coin on the vegetable cell, like build_candidate
+                cells[1][i] = CELL_VEGETABLE;
+                vegetable = { x: i, y: 1, id: vegetableId };
+                break;
+            }
+        }
+    }
     // place the rolled obstacle counts OFF the corridor row, so map.counts matches
     // the terrain and the straight corridor stays a guaranteed win (each corridor
     // cell is entered once, so off-corridor mines arm at most once, never boom)
@@ -673,20 +765,24 @@ function build_fallback(tierIndex, seed) {
         carrots_total: C.carrots,
         counts: C,
         toggle: null,
+        vegetable: vegetable,
         solution: { arrows: [], katanas: [], wall_adj: false, bush_adj: false, mines: 0,
-                    toggle: null, toggles: 0, waypoints: 0, waypoint_total: 0, steps: w - 1 }
+                    toggle: null, toggles: 0, vegetable: vegetable, vegetable_collected: !!vegetable,
+                    waypoints: 0, waypoint_total: 0, steps: w - 1 }
     };
 }
 
-function generate_map(tierIndex, seed) {
+// vegetableId is optional: the id of the Jackpotager vegetable this map carries
+// (from save.vegetable_levels), or null/undefined for a plain map (A18).
+function generate_map(tierIndex, seed, vegetableId) {
     var L = LEVELS[tierIndex];
     for (var attempt = 0; attempt < 200; attempt++) {
         var sub = (Math.imul(seed >>> 0, 2654435761) + attempt * 97 + 11) >>> 0;
-        var cand = build_candidate(L, tierIndex, sub);
+        var cand = build_candidate(L, tierIndex, sub, vegetableId || null);
         if (cand && verify_map(cand.map, cand.wa, cand.wk)) {
             cand.map.seed = seed;
             return cand.map;
         }
     }
-    return build_fallback(tierIndex, seed);
+    return build_fallback(tierIndex, seed, vegetableId || null);
 }

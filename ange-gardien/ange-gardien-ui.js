@@ -50,14 +50,29 @@
             stars: {},
             best: {},
             total_score: 0,
+            // Jackpotager (A18): which 8 levels carry a vegetable is rolled once
+            // per save and persisted
+            vegetable_levels: roll_vegetable_levels(rand_seed()),
+            vegetables: [],
+            jackpotager: false,
             settings: { sound: true, music: true }
         };
     }
 
     function load_save() {
         save = validate_save(load_json(SAVE_KEY)) || fresh_save();
+        // saves written before M5 have no vegetable_levels: roll them once, persist
+        if (Object.keys(save.vegetable_levels).length !== VEGETABLES.length) {
+            save.vegetable_levels = roll_vegetable_levels(rand_seed());
+            persist();
+        }
         AGAUDIO.set_sound(save.settings.sound);
         AGAUDIO.set_music(save.settings.music);
+    }
+
+    function veg_label(id) {
+        var v = VEGETABLE_BY_ID[id];
+        return v ? v.label : id;
     }
 
     function persist() {
@@ -75,6 +90,20 @@
 
     function render_levels() {
         els.total_score.textContent = 'Score total : ' + save.total_score;
+        // Jackpotager progress (A18): "3/8 légumes" + one icon per vegetable
+        els.jackpot_line.textContent = 'Jackpotager : ' + save.vegetables.length + '/' +
+            VEGETABLES.length + ' légumes' + (save.jackpotager ? ' — ★ accompli !' : '');
+        var icons = els.jackpot_icons;
+        icons.textContent = '';
+        for (var vi = 0; vi < VEGETABLES.length; vi++) {
+            var v = VEGETABLES[vi];
+            var img = document.createElement('img');
+            img.src = SPRITES[v.sprite];
+            img.alt = '';
+            img.title = v.label;
+            img.className = 'jackpot-veg' + (save.vegetables.indexOf(v.id) >= 0 ? ' collected' : '');
+            icons.appendChild(img);
+        }
         var grid = els.levels_grid;
         grid.textContent = '';
         for (var n = 1; n <= LEVELS.length; n++) {
@@ -110,7 +139,8 @@
     }
 
     function new_attempt(seed) {
-        map = generate_map(tier, seed);
+        // A18: this level carries a vegetable iff the save rolled it so
+        map = generate_map(tier, seed, save.vegetable_levels[String(tier + 1)] || null);
         run = new_run(map);
         prev_state = 'placing';
         renderer.set_map(map, run);
@@ -140,6 +170,9 @@
             'Pièces ramassées : ' + run.coins_collected.length + '. ' +
             'Murs levés : ' + wallsUp + ', murs baissés : ' + wallsDown +
             (map.toggle ? ', case herse en ' + coord_label(map.toggle.x, map.toggle.y) : '') + '. ' +
+            (map.vegetable ? 'Légume ' + veg_label(map.vegetable.id) + ' en ' +
+                coord_label(map.vegetable.x, map.vegetable.y) +
+                (run.vegetable_taken ? ' (récolté)' : '') + '. ' : '') +
             'Flèches restantes — haut : ' + s[0] + ', droite : ' + s[1] + ', bas : ' + s[2] + ', gauche : ' + s[3] + '. ' +
             'Katanas restants : ' + run.katana_stock + '.';
     }
@@ -166,6 +199,15 @@
         var coins = 0;
         if (run) { for (var i = 0; i < run.coins_collected.length; i++) { coins += run.coins_collected[i].value; } }
         els.score.textContent = 'Score : ' + coins;
+        // A18: vegetable indicator when this level carries one
+        if (map && map.vegetable) {
+            els.veg_indicator.classList.remove('hidden');
+            els.veg_icon.src = SPRITES[VEGETABLE_BY_ID[map.vegetable.id].sprite];
+            els.veg_name.textContent = veg_label(map.vegetable.id) +
+                (run && run.vegetable_taken ? ' — récolté !' : '');
+        } else {
+            els.veg_indicator.classList.add('hidden');
+        }
         els.btn_launch.disabled = !run || run.state !== 'placing';
         if (els.btn_stop) { els.btn_stop.disabled = !run || run.state !== 'running'; }
         update_palette();
@@ -241,6 +283,21 @@
             announce('Toudou revient au départ.');
             update_hud();
         }
+    }
+
+    // A18: a vegetable was picked up mid-run — record it in the save (once), set
+    // the Jackpotager achievement at 8/8, persist, announce
+    function collect_vegetable(id) {
+        if (save.vegetables.indexOf(id) >= 0) { return; }
+        save.vegetables.push(id);
+        if (save.vegetables.length >= VEGETABLES.length) { save.jackpotager = true; }
+        persist();
+        if (save.jackpotager) {
+            announce('Jackpotager accompli — les 8 légumes sont récoltés ! ★');
+        } else {
+            announce('Légume récolté : ' + veg_label(id) + ' ! (' + save.vegetables.length + '/8)');
+        }
+        update_hud();
     }
 
     /* ---------- win / lose ---------- */
@@ -419,6 +476,11 @@
             screen_game: $('screen-game'),
             levels_grid: $('levels-grid'),
             total_score: $('total-score'),
+            jackpot_line: $('jackpot-line'),
+            jackpot_icons: $('jackpot-icons'),
+            veg_indicator: $('veg-indicator'),
+            veg_icon: $('veg-icon'),
+            veg_name: $('veg-name'),
             canvas: $('board-canvas'),
             status: $('game-status'),
             palette: $('palette'),
@@ -449,7 +511,9 @@
         renderer = new Renderer(els.canvas);
         renderer.on_event = function(kind, ev) {
             AGAUDIO.event(kind, ev);
-            // keep the sr-only board mirror in sync mid-run (toggle flips, eaten arrows)
+            // A18: vegetable pickup -> save + announcement
+            if (kind === 'move' && ev && ev.vegetable) { collect_vegetable(ev.vegetable); }
+            // keep the sr-only board mirror in sync mid-run (toggle flips, eaten arrows, vegetable)
             if (kind === 'toggle' || kind === 'move' || kind === 'auto_launch') { update_mirror(); }
         };
 

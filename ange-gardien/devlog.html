@@ -49,13 +49,14 @@
         </p>
         <p>
           Le développement est piloté par une spécification vivante (<a href="./SPEC.md">SPEC.md</a>),
-          validée avec le propriétaire du site avant chaque jalon. Les quatre premiers jalons (M1 à M4)
+          validée avec le propriétaire du site avant chaque jalon. Les cinq premiers jalons (M1 à M5)
           sont terminés&nbsp;: un moteur de règles pur et déterministe avec un générateur procédural
           de cartes résolvables par construction (prouvé par les tests), un rendu canvas animé
           complet, puis la boucle de jeu entière — 18 niveaux en grilles 15×10, mines et katanas,
-          sélection de niveaux, sauvegarde et musique — sur des cartes à chemin complexe, et
-          enfin les mécaniques fidèles découvertes après M3 (flèches consommées, temps écoulé
-          qui lance la course, herbe tondue, murs basculants).
+          sélection de niveaux, sauvegarde et musique — sur des cartes à chemin complexe, les
+          mécaniques fidèles découvertes après M3 (flèches consommées, temps écoulé
+          qui lance la course, herbe tondue, murs basculants), et le Jackpotager (8 niveaux à
+          légume, succès des 8 légumes récoltés).
         </p>
         <p>
           Contrairement aux autres jeux du site (grilles DOM + CSS), celui-ci part techniquement sur un
@@ -457,14 +458,77 @@ chromium-browser --headless --disable-gpu --dump-dom 'file:///…/ange-gardien/t
         </p>
       </div>
 
-      <h2>7. M7 — finition, PWA et accessibilité</h2>
+      <h2>7. M5 — Jackpotager, les 8 légumes (terminé)</h2>
+
+      <p>On a pu passer au jalon suivant avec la règle A18 de la spec v1.2&nbsp;:</p>
+      <pre class="wrap" data-prompt=">"><code>Good. Let's continue with M5: the Jackpotager (8 vegetables scattered over 8 of the 18 levels).</code></pre>
+
+      <div class="ai-generated">
+        <p>
+          Côté moteur et générateur (<code>ange-gardien-engine.js</code>,
+          <code>ange-gardien-gen.js</code>), le Jackpotager (A18)&nbsp;: une nouvelle case
+          <code>CELL_VEGETABLE</code> (franchissable, récolte à l'entrée, aucun objet posable
+          dessus, <b>pas une condition de victoire</b>) et la liste <code>VEGETABLES</code> des
+          8 légumes (tomate, radis, poireau, chou-fleur, maïs, poivron jaune, poivron rouge,
+          aubergine). <code>roll_vegetable_levels(saveSeed)</code> tire au sort, une fois par
+          sauvegarde et de façon déterministe, quels 8 des 18 niveaux portent un légume et
+          lequel — persisté dans <code>save.vegetable_levels</code>. Le générateur
+          (<code>generate_map(tier, seed, vegetableId)</code>) pose le légume sur une case du
+          chemin <b>avant la dernière carotte</b> (la victoire ayant lieu sur la dernière
+          carotte), sur une case qui ne nécessite aucun objet posé&nbsp;; <code>verify_map</code>
+          n'accepte la carte que si la solution enregistrée récolte le légume avant de gagner.
+          La récolte émet un événement <code>vegetable</code> (avec l'id), une seule fois par
+          tentative (<code>run.vegetable_taken</code>, donc pas de double récolte après un
+          poof + relance, A20).
+        </p>
+        <p>
+          Côté sauvegarde (<code>ange-gardien-save.js</code>), trois champs optionnels dans la
+          v1&nbsp;: <code>vegetable_levels</code>, <code>vegetables</code> (ids récoltés) et
+          <code>jackpotager</code> (succès à 8/8), normalisés par <code>validate_save</code> —
+          les sauvegardes d'avant M5 valident avec des valeurs par défaut et se voient tirer
+          leurs 8 niveaux à légume au chargement. Le bump v1→v2 reste prévu avec M6
+          (boutique).
+        </p>
+        <p>
+          Côté présentation&nbsp;: 8 sprites SVG originaux <code>veg-*.svg</code> (37 sprites
+          packés au total), la récolte fait une <b>gerbe d'étoiles plus grosse</b> qu'une
+          carotte avec animation «&nbsp;miam&nbsp;» et un <b>jingle plus brillant</b>
+          (jingle <code>veg_jingle</code>, via l'événement <code>vegetable</code> de
+          <code>AGAudio.event</code>). L'écran des niveaux affiche la progression
+          Jackpotager («&nbsp;3/8 légumes&nbsp;» + une icône par légume, allumée quand récolté,
+          «&nbsp;★ accompli&nbsp;!&nbsp;» à 8/8), le HUD du niveau montre le légume présent sur la
+          carte, la récolte est annoncée dans la ligne de statut <code>aria-live</code> et
+          persistée immédiatement&nbsp;; le miroir sr-only de la grille mentionne le légume.
+        </p>
+        <p>Vérification&nbsp;:</p>
+        <pre class="wrap" data-prompt="$"><code>gjs ange-gardien/ange-gardien.test.js
+# 60 passed, 0 failed (légume sur le chemin solution avant la dernière carotte sur
+# tous les niveaux à légume × 20 graines × 3 graines de sauvegarde, les 18 paliers
+# acceptent un légume et restent résolvables, récolte une fois par tentative,
+# placement refusé sur la case légume, champs de sauvegarde normalisés)
+
+chromium-browser --headless --disable-gpu --dump-dom 'file:///…/ange-gardien/index.html'
+# titre + ligne Jackpotager présents
+chromium-browser --headless --disable-gpu --dump-dom 'file:///…/ange-gardien/test-render.html#t=17&veg=aubergine'
+# RESULT sprites=37 loaded=37 tier=17 state=won veg=aubergine veg_taken=true
+chromium-browser --headless --disable-gpu --dump-dom 'file:///…/ange-gardien/test-render.html#t=3'
+# RESULT sprites=37 loaded=37 tier=3 state=won veg=none veg_taken=false (niveau 4 : herbe tondue)
+chromium-browser --headless --disable-gpu --dump-dom 'file:///…/ange-gardien/test-ui.html#debug'
+# UIRESULT state=won … map_veg=radis veg_taken=true … saved_veg=["radis"]
+#          saved_veg_levels=8 saved_jackpot=false … (sauvegarde déterministe du harnais,
+#          niveau 1 = radis, récolte persistée) + chemins poof/stop toujours OK
+chromium-browser --headless --disable-gpu --dump-dom 'file:///…/ange-gardien/test-sprites.html'
+# RESULT sprites=37 imgs_ok=37/37 toudou_frames=6 sounds=24</code></pre>
+      </div>
+
+      <h2>8. M7 — finition, PWA et accessibilité</h2>
       <p class="placeholder">À rédiger&nbsp;: PWA (manifest, sw.js, icônes), entrée sur la page
         d'accueil avec icône SVG, passe accessibilité (miroir DOM de la grille, curseur clavier,
         <code>prefers-reduced-motion</code>, contraste), tactile, contenu de l'aide. Les
-        visuels des nouveaux éléments de M4 sont déjà en place (sprites + animations), ceux
-        des légumes (M5) et de la boutique (M6) arriveront avec leurs jalons.</p>
+        visuels des nouveaux éléments de M4 et du Jackpotager (M5) sont déjà en place (sprites
+        + animations), ceux de la boutique (M6) arriveront avec leur jalon.</p>
 
-      <h2>8. M8 — vérification</h2>
+      <h2>9. M8 — vérification</h2>
       <p class="placeholder">À rédiger&nbsp;: suite gjs, tests de fumée Chromium (page + harnais de
         rendu <code>test-render.html</code> avec somme de contrôle des pixels, harnais
         <code>test-ui.html#debug</code> sur un niveau à herse et un niveau à légume), checklist

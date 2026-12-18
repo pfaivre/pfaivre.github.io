@@ -27,6 +27,8 @@
         </div>
       </div>
       <p id="total-score">Score total : 0</p>
+      <p id="jackpot-line">Jackpotager : 0/8 légumes</p>
+      <div id="jackpot-icons" class="jackpot-icons" aria-hidden="true"></div>
       <div id="levels-grid" class="levels-grid" role="list" aria-label="Choisir un niveau"></div>
       <p class="footnote">Hommage non officiel au jeu Ange gardien de Prizee.</p>
     </div>
@@ -61,6 +63,7 @@
 
       <div class="hud-row">
         <div id="palette" aria-label="Palette de flèches"></div>
+        <span id="veg-indicator" class="hidden"><img id="veg-icon" alt=""><span id="veg-name"></span></span>
         <span id="score-line">Score : 0</span>
       </div>
     </div>
@@ -114,6 +117,17 @@
     window.onerror = function(msg, src, line) {
       document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + (src || '').split('/').pop() + ':' + line;
     };
+    // Seed a deterministic save BEFORE the ui boots (DOMContentLoaded): level 1
+    // carries the radis, so the M5 Jackpotager path is exercised end-to-end.
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify({
+        version: 1, unlocked_level: 18, stars: {}, best: {}, total_score: 0,
+        vegetable_levels: { '1': 'radis', '4': 'mais', '7': 'tomate', '10': 'poireau',
+          '12': 'chou-fleur', '14': 'poivron-jaune', '16': 'poivron-rouge', '18': 'aubergine' },
+        vegetables: [], jackpotager: false,
+        settings: { sound: true, music: true }
+      }));
+    } catch (e) {}
     // --dump-dom captures right after load, before timers: chain off mutations.
     var driven = false;
     var grid_obs = new MutationObserver(function() {
@@ -145,17 +159,22 @@
         for (i = 0; i < 3000 && window.__AG.state().state === 'running'; i++) { ts += 16.7; window.__AG.frame(ts); }
         var f = window.__AG.state();
         var line = 'UIRESULT state=' + f.state + ' reason=' + f.reason + ' steps=' + f.run.steps +
-          ' carrots_left=' + f.run.carrots_left + ' modal=' + f.modal_title;
+          ' carrots_left=' + f.run.carrots_left + ' modal=' + f.modal_title +
+          ' map_veg=' + (f.map.vegetable ? f.map.vegetable.id : 'none') +
+          ' veg_taken=' + f.run.vegetable_taken;
         if (f.state !== 'won') { finish(line); return; }
         // click "Niveau suivant" in the win modal
         document.getElementById('modal-primary').click();
         var g = window.__AG.state();
         var raw = null;
-        try { raw = JSON.parse(localStorage.getItem('ange-gardien-save-v1')); } catch (e) {}
+        try { raw = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) {}
         line += ' next_label=' + g.level_label + ' next_state=' + g.state +
           ' saved_unlocked=' + (raw ? raw.unlocked_level : 'none') +
           ' saved_stars1=' + (raw ? raw.stars['1'] : '-') +
-          ' saved_total=' + (raw ? raw.total_score : '-');
+          ' saved_total=' + (raw ? raw.total_score : '-') +
+          ' saved_veg=' + (raw ? JSON.stringify(raw.vegetables) : 'none') +
+          ' saved_veg_levels=' + (raw && raw.vegetable_levels ? Object.keys(raw.vegetable_levels).length : 'none') +
+          ' saved_jackpot=' + (raw ? raw.jackpotager : 'none');
         // fail path (A20): on level 2, launch with no arrows -> Toudou runs off ->
         // poof back to placement, no modal, game not over
         window.__AG.launch_run();

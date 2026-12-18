@@ -183,6 +183,7 @@ var AGAUDIO = (function() {
                     tone(f, t, 0.12, 'sine', 0.22, sfx_gain);
                     tone(f * 1.5, t + 0.08, 0.14, 'sine', 0.18, sfx_gain);
                 }
+                if (ev && ev.vegetable) { veg_jingle(t); } // A18: Jackpotager pickup
                 if (ev && ev.katana && ev.katana.cut.length) { cut(); } // bush slash
                 break;
             case 'bounce':
@@ -231,7 +232,15 @@ var AGAUDIO = (function() {
     function remove() { blip(330, 0.06, 'square', 0.1, 260); }
     function launch_sfx() { blip(240, 0.22, 'sawtooth', 0.12, 620); }
     function cut() { blip(1250, 0.09, 'sawtooth', 0.12, 480); blip(700, 0.07, 'triangle', 0.12, 350); }
-
+    // A18: Jackpotager vegetable pickup — brighter chime + little jingle
+    function veg_jingle(t) {
+        if (!sound_on) { return; }
+        var notes = [1046.5, 1318.5, 1568, 2093];
+        for (var i = 0; i < notes.length; i++) {
+            tone(notes[i], t + i * 0.06, 0.18, 'sine', 0.2, sfx_gain);
+        }
+        tone(2637, t + 0.26, 0.3, 'triangle', 0.14, sfx_gain);
+    }
     /* ---------- music box ---------- */
 
     var music_beat = 0;   // position in beats (parallel to music_next in seconds)

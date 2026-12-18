@@ -1,9 +1,10 @@
 # Ange gardien — project specification
 
-Status: v1.2 (refined 2026-12-17) — **M1–M4 done**. v1.2 added the faithful mechanics researched
+Status: v1.2 (refined 2026-12-17) — **M1–M5 done** (M5 on 2026-12-18). v1.2 added the faithful
+mechanics researched
 after M3 (A14–A20: consumed arrows, time-up auto-launch, cut grass blocks, wall toggle,
-stoppable run with poof) plus per-level item ranges and tight budgets; Jackpotager (M5) and
-boutique (M6) remain, then M7 polish/PWA/a11y and M8 verification (§13).
+stoppable run with poof) plus per-level item ranges and tight budgets; boutique (M6)
+remains, then M7 polish/PWA/a11y and M8 verification (§13).
 Change from v1.0: technical departure from the sibling games — canvas-rendered, sprite-based,
 fully animated (see §8–§9).
 
@@ -313,11 +314,13 @@ there). Jackpotager vegetable levels are not in the table: they are rolled once 
 ```
 
 - `validate_save()` in ange-gardien-save.js checks version/types/ranges. Current schema
-  is version 1 (above, minus the planned M5+ fields `coin_wallet` / `vegetable_levels` /
-  `vegetables` / `jackpotager` / `options`); anything corrupt or missing → fresh game,
-  never throws (storage.js already guards unavailable storage). Bump `SAVE_VERSION` only
-  together with a migration branch in `validate_save`; a foreign version resets to a
-  fresh save.
+  is version 1 (above, minus the planned M6+ fields `coin_wallet` / `options`). The
+  M5 Jackpotager fields (`vegetable_levels` / `vegetables` / `jackpotager`) are
+  optional within v1: saves written before M5 validate with defaults, and the UI
+  rolls the 8 vegetable levels once at load and persists them. Anything corrupt or
+  missing → fresh game, never throws (storage.js already guards unavailable storage).
+  Bump `SAVE_VERSION` only together with a migration branch in `validate_save`
+  (planned v1→v2 with M6); a foreign version resets to a fresh save.
 
 ## 7. Screens and UI flow
 
@@ -597,11 +600,27 @@ tween system; `../storage.js` is still used.
   chromium smokes green (index, test-render on several tiers incl. toggle/cut-grass/mines,
   test-ui#debug win + poof + stop paths, test-sprites `RESULT sprites=29 imgs_ok=29/29
   toudou_frames=6 sounds=23`).
-- **M5 — Jackpotager (A18)**: `roll_vegetable_levels` (8 of 18 levels, once per save,
-  persisted), generator places the vegetable on the route before the last carrot, 8
-  vegetable sprites, pickup event + jingle, save fields (`vegetable_levels`, `vegetables`,
-  `jackpotager` achievement) + level-select progress display; tests: vegetable reachable
-  on every vegetable level × seeds, achievement sets at 8/8.
+- **M5 — done 2026-12-18: Jackpotager (A18)**. `VEGETABLES` (8 ids + French labels) and
+  `roll_vegetable_levels(saveSeed)` in ange-gardien-gen.js — 8 of the 18 levels, all 8
+  vegetables used exactly once, deterministic in the save seed, persisted as
+  `save.vegetable_levels` (`{ "level": vegId }`, rolled once per save; legacy v1 saves get
+  a fresh roll at load). `generate_map(tier, seed, vegetableId)` places `CELL_VEGETABLE`
+  on a route cell **before the last carrot** in walk order, on a cell that needs no
+  placed item; `verify_map` only accepts a vegetable map whose recorded solution
+  collects the vegetable before the win. Engine: `ev.vegetable` (with the id) on entry,
+  collected once per attempt (`run.vegetable_taken`, A20-safe), walkable but no item
+  placement, not a win condition. Save: `vegetable_levels` / `vegetables` /
+  `jackpotager` normalized in `validate_save` (optional within v1; the v1→v2 bump stays
+  with M6). UI: Jackpotager progress line + 8 collected/missing icons on the level
+  select, vegetable indicator in the game HUD, pickup announced + persisted (8/8 sets
+  `jackpotager`), aria mirror reports the vegetable. 8 original `veg-*.svg` sprites
+  (37 packed), bigger sparkle burst + eat animation on pickup, brighter jingle SFX
+  (`AGAudio.vegetable`). Tests: 60/60 — vegetable on the solution path before the last
+  carrot on every rolled vegetable level × 20 seeds × 3 save seeds, all 18 tiers accept
+  a vegetable and stay solvable, pickup once per attempt, placement refused on the
+  vegetable cell, save-field normalization; chromium smokes green (test-render
+  `#t=17&veg=aubergine` → won + `veg_taken`, test-ui#debug → won with `map_veg=radis`,
+  `saved_veg=["radis"]`, `saved_veg_levels=8`, test-sprites 37/37 sprites, 24 sounds).
 - **M6 — boutique (A19)**: `BUYABLES` + `buy_option`, coin wallet fed only by coin pickups,
   option effects in `apply_options` (Flèche+ / Katana+ / Katana infini / Sablier +60 s /
   Aimant), boutique screen (§7.4), shop icons, buy SFX, persistence + v1→v2 migration in

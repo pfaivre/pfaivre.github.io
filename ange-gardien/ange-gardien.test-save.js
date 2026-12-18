@@ -31,3 +31,55 @@ test('validate_save: valid save normalizes, corrupt saves are rejected', () => {
     assertDeepEqual(mixed.settings, { sound: true, music: true }, 'default settings');
 });
 
+test('validate_save: Jackpotager fields (vegetable_levels / vegetables / jackpotager, A18)', () => {
+    // legacy v1 save (pre-M5) without the fields -> defaults, still valid
+    const legacy = E.validate_save({ version: 1, unlocked_level: 2, total_score: 5 });
+    assertTrue(legacy !== null);
+    assertDeepEqual(legacy.vegetable_levels, {}, 'missing vegetable_levels -> {}');
+    assertDeepEqual(legacy.vegetables, [], 'missing vegetables -> []');
+    assertEqual(legacy.jackpotager, false, 'missing jackpotager -> false');
+    // valid fields are kept as-is
+    const full = E.validate_save({
+        version: 1, unlocked_level: 2, total_score: 5,
+        vegetable_levels: { '3': 'radis', '7': 'mais' },
+        vegetables: ['radis'],
+        jackpotager: false
+    });
+    assertTrue(full !== null);
+    assertDeepEqual(full.vegetable_levels, { '3': 'radis', '7': 'mais' });
+    assertDeepEqual(full.vegetables, ['radis']);
+    assertEqual(full.jackpotager, false);
+    // invalid entries are filtered: bad keys, unknown ids, duplicate vegetables
+    const mixed = E.validate_save({
+        version: 1, unlocked_level: 2, total_score: 5,
+        vegetable_levels: { '0': 'radis', '19': 'mais', 'x': 'tomate', '3': 'radis', '4': 'radis', '5': 'zzz' },
+        vegetables: ['radis', 'radis', 'nope', 'mais'],
+        jackpotager: 'yes'
+    });
+    assertTrue(mixed !== null);
+    assertDeepEqual(mixed.vegetable_levels, { '3': 'radis' }, 'only valid, distinct entries kept');
+    assertDeepEqual(mixed.vegetables, ['radis', 'mais'], 'valid ids, deduped');
+    assertEqual(mixed.jackpotager, false, 'non-boolean -> false');
+    // inherited property names are not vegetable ids (null-prototype lookup maps)
+    const proto = E.validate_save({
+        version: 1, unlocked_level: 2, total_score: 5,
+        vegetable_levels: { '5': 'constructor' },
+        vegetables: ['constructor', '__proto__', 'toString']
+    });
+    assertTrue(proto !== null);
+    assertDeepEqual(proto.vegetable_levels, {}, 'inherited names rejected as level vegetables');
+    assertDeepEqual(proto.vegetables, [], 'inherited names rejected as collected vegetables');
+    // a full rolled assignment + all 8 collected + achievement set round-trips
+    const rolled = E.roll_vegetable_levels(42);
+    const ok = E.validate_save({
+        version: 1, unlocked_level: 18, total_score: 999,
+        vegetable_levels: rolled,
+        vegetables: E.VEGETABLES.map(v => v.id),
+        jackpotager: true
+    });
+    assertTrue(ok !== null);
+    assertDeepEqual(ok.vegetable_levels, rolled, '8 rolled levels kept');
+    assertEqual(ok.vegetables.length, 8);
+    assertEqual(ok.jackpotager, true);
+});
+

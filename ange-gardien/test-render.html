@@ -30,7 +30,9 @@
       document.getElementById('result').textContent = 'sprites-done loaded=' + Object.keys(frames).filter(function(k){return !!frames[k];}).length;
       var tm = /[#&]t=(\d+)/.exec(location.hash || '');
       var tier = tm ? parseInt(tm[1], 10) : 5;
-      var map = generate_map(tier, 42); // fixed seed; tier via #t=NN
+      var vm = /[#&]veg=([a-z-]+)/.exec(location.hash || '');
+      var vegId = (vm && VEGETABLE_BY_ID[vm[1]]) ? vm[1] : null; // Jackpotager: force a vegetable on the map (A18); unknown ids ignored
+      var map = generate_map(tier, 42, vegId); // fixed seed; tier via #t=NN, veg via #veg=id
       var run = new_run(map);
       map.solution.arrows.forEach(function(a) { place_arrow(run, a.x, a.y, a.dir); });
       map.solution.katanas.forEach(function(k) { place_katana(run, k.x, k.y); });
@@ -50,6 +52,7 @@
         ' atlas=' + (atlas ? atlas.width + 'x' + atlas.height : 'none') +
         ' state=' + run.state + ' steps=' + run.steps +
         ' carrots_left=' + run.carrots_left + ' coins=' + run.coins_collected.length +
+        ' veg=' + (map.vegetable ? map.vegetable.id : 'none') + ' veg_taken=' + run.vegetable_taken +
         ' checksum=' + sum;
       } catch (e2) {
         document.getElementById('result').textContent = 'CBERROR ' + e2.message + ' | ' + (e2.stack || '').split('\n')[1];

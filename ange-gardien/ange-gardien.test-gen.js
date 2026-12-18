@@ -79,7 +79,7 @@ test('generate_map: structure matches the tier, all tiers x seeds', () => {
                     if (c === E.CELL_MINE) { mines++; }
                     if (c === E.CELL_CUT_GRASS) { cutGrass++; }
                     if (c === E.CELL_TOGGLE) { toggles++; }
-                    assertTrue(c >= 0 && c <= 8, 'cell code valid');
+                    assertTrue(c >= E.CELL_EMPTY && c <= E.CELL_VEGETABLE, 'cell code valid');
                     assertTrue(map.coins[y][x] >= 0 && map.coins[y][x] <= 3, 'coin tier valid');
                 }
             }

@@ -85,6 +85,7 @@ function Renderer(canvas) {
     this.plants = [];    // tufts + flowers swaying per frame
     this.coins = [];     // [{x, y, tier, phase}] still on the board
     this.carrots = {};   // "x,y" -> true for carrots not yet collected
+    this.vegetables = {}; // "x,y" -> true for the Jackpotager vegetable not yet collected (A18)
     this.armedMines = {}; // "x,y" -> true for mines armed during the run
     this.tweens = [];
     this.particles = [];
@@ -136,9 +137,11 @@ Renderer.prototype.set_map = function(map, run) {
     this.build_bg();
     this.carrots = {};
     this.coins = [];
+    this.vegetables = {};
     for (var y = 0; y < map.h; y++) {
         for (var x = 0; x < map.w; x++) {
             if (map.cells[y][x] === CELL_CARROT) { this.carrots[x + ',' + y] = true; }
+            if (map.cells[y][x] === CELL_VEGETABLE) { this.vegetables[x + ',' + y] = true; } // A18
             if (map.coins[y][x] > 0) {
                 this.coins.push({ x: x, y: y, tier: map.coins[y][x], phase: (x * 7 + y * 13) % 6 });
             }
@@ -276,6 +279,10 @@ Renderer.prototype.redraw_board = function() {
             else if (t === CELL_MINE) { cell_sprite('mine', x, y, 0, 0.78); }
             else if (t === CELL_START) { cell_sprite('start', x, y); }
             else if (t === CELL_CARROT && this.carrots[x + ',' + y]) { cell_sprite('carrot', x, y, 0, 0.9); }
+            else if (t === CELL_VEGETABLE && this.vegetables[x + ',' + y]) {
+                // A18: the Jackpotager vegetable (a CELL_VEGETABLE always has map.vegetable)
+                cell_sprite(VEGETABLE_BY_ID[m.vegetable.id].sprite, x, y, 0, 0.92);
+            }
         }
     }
     // player arrows and katanas on top
@@ -371,6 +378,16 @@ Renderer.prototype.apply_events = function(evs) {
                     (ev.coin === 2 ? ['#3b7dd8', '#9cc3f5', '#ffd166'] : ['#2e9e4f', '#7ed491', '#ffd166']);
                 this.burst(pp.x, pp.y, colors, 10, 0.18, 'star');
                 this.float_text(pp.x, pp.y - this.cell * 0.6, '+' + ev.coin_value, '#b8860b');
+            }
+            if (ev.vegetable) {
+                // A18: vegetable pickup — bigger sparkle burst than a carrot/coin
+                delete this.vegetables[ev.x + ',' + ev.y];
+                this.redraw_board();
+                this.toudou.anim = 'eat';
+                this.toudou.animT = 0;
+                var vp = this.cell_px(ev.x, ev.y);
+                this.burst(vp.x, vp.y, ['#ffd166', '#ff9fb8', '#9cc3f5', '#7ed491', '#c3a6ff', '#ffffff'], 26, 0.3, 'star');
+                this.float_text(vp.x, vp.y - this.cell * 0.6, 'Légume !', '#8c6f4e');
             }
             if (ev.katana) {
                 this.redraw_board(); // cut bushes disappeared from the map

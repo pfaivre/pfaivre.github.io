@@ -28,6 +28,9 @@
      (front, front-left diagonal, front-right diagonal, relative to his facing
      after any arrow turn on that cell).
    - Collecting the last carrot wins the level immediately. Coins are bonus.
+   - Vegetable (A18, Jackpotager): at most one per map, on the solution path
+     before the last carrot; stepping on it collects it once per attempt (event
+     `vegetable` with the id) — it is NOT a win condition.
    - The timer runs from the start of the attempt (placement included). At 0 it
      does NOT lose the level: Toudou auto-launches with the current placement
      (A15); the loss then only comes from the usual causes above.
@@ -54,6 +57,7 @@ var CELL_MINE = 5;   // arms when Toudou walks next to it, explodes on 2nd pass
 var CELL_CUT_GRASS = 6; // walkable, but no arrow/katana may be placed on it (A16)
 var CELL_WALL_DOWN = 7; // lowered wall: walkable (A17)
 var CELL_TOGGLE = 8;    // stepping on it flips all walls raised <-> lowered (A17)
+var CELL_VEGETABLE = 9; // Jackpotager vegetable (A18): walkable, collected on entry, blocks item placement
 
 var COIN_VALUES = [0, 10, 25, 50]; // indexed by coin tier 1..3
 
@@ -125,9 +129,21 @@ function katana_front_cells(x, y, dir) {
 
 /* ---------- core step simulation ----------
    Shared by the real run (step_run) and by map verification, so a verified
-   map behaves identically under both. world = {w, h, cells, coins, arrows,
-   katanas} — cells/katanas are mutated by katana cuts. st = {x, y, dir,
+   map behaves identically under both. world = make_world(map, arrows, katanas)
+   = {w, h, cells, coins, arrows, katanas, vegetable} — cells/katanas are
+   mutated by katana cuts. st = {x, y, dir,
    visited, carrots_left, mine_state} is mutated. Returns one event object. */
+
+// Canonical world view handed to advance_core: built from the map plus the
+// current player layers. arrows are consumed (A14); the Jackpotager vegetable
+// id comes from the map (A18).
+function make_world(map, arrows, katanas) {
+    return {
+        w: map.w, h: map.h, cells: map.cells,
+        coins: map.coins, arrows: arrows, katanas: katanas,
+        vegetable: map.vegetable || null
+    };
+}
 
 function advance_core(st, world) {
     var nx = st.x + DX[st.dir];
@@ -206,6 +222,14 @@ function advance_core(st, world) {
             ev.coin = coin;
         }
     }
+    if (c === CELL_VEGETABLE && !st.vegetable_taken) {
+        // A18: Jackpotager vegetable — collected once per attempt (like carrots
+        // and coins, a relaunch within the same attempt must not re-collect);
+        // not a win condition
+        st.vegetable_taken = true;
+        // A18 invariant: a CELL_VEGETABLE always has map.vegetable (pinned by tests)
+        ev.vegetable = world.vegetable.id;
+    }
     // katana: landing on it consumes it and cuts the bushes on the 3 cells in
     // front of Toudou: front, front-left diagonal, front-right diagonal
     if (world.katanas[ny][nx]) {
@@ -243,10 +267,10 @@ function advance_core(st, world) {
 }
 
 // arm mines adjacent to a position (used at launch; cannot explode yet)
-function arm_mines_around(st, world) {
+function arm_mines_around(st, map) {
     for (var dd = 0; dd < 4; dd++) {
         var ax = st.x + DX[dd], ay = st.y + DY[dd];
-        if (in_grid(world.w, world.h, ax, ay) && world.cells[ay][ax] === CELL_MINE) {
+        if (in_grid(map.w, map.h, ax, ay) && map.cells[ay][ax] === CELL_MINE) {
             st.mine_state[ax + ',' + ay] = 1;
         }
     }
@@ -272,6 +296,7 @@ function new_run(map) {
         carrot_taken: {},
         coins_taken: {},
         coins_collected: [],
+        vegetable_taken: false, // A18: once per attempt, persists across relaunches (A20)
         time_left: map.time,
         auto_launched: false, // A15: the 0 s auto-launch happens once per attempt
         steps: 0
@@ -279,7 +304,7 @@ function new_run(map) {
 }
 
 // cells that reject placed items: everything except EMPTY and CARROT (A16: cut
-// grass included; A17: both wall kinds and the toggle included)
+// grass included; A17: both wall kinds and the toggle included; A18: vegetable)
 function cell_blocks_item(c) { return c !== CELL_EMPTY && c !== CELL_CARROT; }
 
 // what already occupies a cell: 'arrow' | 'katana' | null
@@ -361,10 +386,7 @@ function launch_run(run) {
     // snapshot the current placement: poof_back restores it (A20)
     run.placed_arrows = copy_grid(run.arrows);
     run.placed_katanas = copy_grid(run.katanas);
-    arm_mines_around(run, {
-        w: run.map.w, h: run.map.h, cells: run.map.cells,
-        coins: run.map.coins, arrows: run.arrows, katanas: run.katanas
-    });
+    arm_mines_around(run, run.map);
     return true;
 }
 
@@ -396,10 +418,7 @@ function stop_run(run) {
 // renderer/audio); empty when not running or nothing happened.
 function step_run(run) {
     if (run.state !== 'running') { return []; }
-    var world = {
-        w: run.map.w, h: run.map.h, cells: run.map.cells,
-        coins: run.map.coins, arrows: run.arrows, katanas: run.katanas
-    };
+    var world = make_world(run.map, run.arrows, run.katanas);
     var ev = advance_core(run, world);
     run.steps++;
     var evs = [];
