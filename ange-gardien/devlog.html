@@ -49,14 +49,15 @@
         </p>
         <p>
           Le développement est piloté par une spécification vivante (<a href="./SPEC.md">SPEC.md</a>),
-          validée avec le propriétaire du site avant chaque jalon. Les cinq premiers jalons (M1 à M5)
+          validée avec le propriétaire du site avant chaque jalon. Les six premiers jalons (M1 à M6)
           sont terminés&nbsp;: un moteur de règles pur et déterministe avec un générateur procédural
           de cartes résolvables par construction (prouvé par les tests), un rendu canvas animé
           complet, puis la boucle de jeu entière — 18 niveaux en grilles 15×10, mines et katanas,
           sélection de niveaux, sauvegarde et musique — sur des cartes à chemin complexe, les
           mécaniques fidèles découvertes après M3 (flèches consommées, temps écoulé
-          qui lance la course, herbe tondue, murs basculants), et le Jackpotager (8 niveaux à
-          légume, succès des 8 légumes récoltés).
+          qui lance la course, herbe tondue, murs basculants), le Jackpotager (8 niveaux à
+          légume, succès des 8 légumes récoltés) et la boutique en pièces gagnées en jeu
+          (Flèche+, Katana+, Katana ∞, Sablier, Aimant).
         </p>
         <p>
           Contrairement aux autres jeux du site (grilles DOM + CSS), celui-ci part techniquement sur un
@@ -521,14 +522,96 @@ chromium-browser --headless --disable-gpu --dump-dom 'file:///…/ange-gardien/t
 # RESULT sprites=37 imgs_ok=37/37 toudou_frames=6 sounds=24</code></pre>
       </div>
 
-      <h2>8. M7 — finition, PWA et accessibilité</h2>
+      <h2>8. M6 — boutique en pièces (terminé)</h2>
+
+      <p>Dernier jalon de contenu prévu par la spec v1.2&nbsp;:</p>
+      <pre class="wrap" data-prompt=">"><code>Good. Let's continue with M6: the boutique (coin-paid permanent options).</code></pre>
+
+      <div class="ai-generated">
+        <p>
+          Côté moteur (<code>ange-gardien-engine.js</code>), la boutique (A19)&nbsp;:
+          <code>BUYABLES</code> liste les 5 options de l'original — <b>Flèche+</b> (3 niveaux,
+          50/100/200 pièces), <b>Katana+</b> (3 niveaux, 50/100/200), <b>Katana ∞</b> (500),
+          <b>Sablier</b> (+60&nbsp;s, 150) et <b>Aimant</b> (150) — avec icône, prix par palier
+          et description. <code>buy_option(save, id)</code> vérifie les fonds et les paliers,
+          dépense <code>save.coin_wallet</code> et ne modifie rien en cas d'échec.
+          <code>apply_options(options)</code> calcule les bonus d'une tentative et
+          <code>new_run(map, options)</code> les applique&nbsp;: +n flèches par direction,
+          +n katanas (ou ∞), <code>time_total</code>/<code>time_left</code> +60&nbsp;s avec le
+          sablier (la barre de temps et le seuil d'étoile des 30&nbsp;% suivent le total étendu),
+          et le drapeau <code>aimant</code>. L'aimant ramasse automatiquement les pièces à 1 case
+          (8-voisinage) de chaque case atteinte (<code>ev.aimant_coins</code>, une fois par
+          tentative, comptées dans <code>coins_collected</code>). Les pièces ramassées alimentent
+          aussi le <b>portefeuille</b> <code>coin_wallet</code> (<code>credit_coin_wallet</code>)
+          — seule monnaie de la boutique, aucun argent réel.
+        </p>
+        <p>
+          Côté sauvegarde, passage à la <b>v2</b> avec branche de migration
+          (<code>migrate_save_v1</code> dans <code>ange-gardien-save.js</code>)&nbsp;: toute
+          sauvegarde v1 est conservée telle quelle et se voit ajouter <code>coin_wallet</code>
+          et <code>options</code> par défaut — la clé de stockage reste
+          <code>ange-gardien-save-v1</code> pour retrouver les anciennes sauvegardes.
+          <code>validate_save</code> normalise le portefeuille (nombre ≥ 0, sinon sauvegarde
+          rejetée comme <code>total_score</code>) et les options (entiers 0..3 pour les paliers,
+          booléens pour les one-shot).
+        </p>
+        <p>
+          Côté présentation&nbsp;: un troisième écran <b>Boutique</b> (bouton sur l'écran des
+          niveaux) liste chaque option avec son icône <code>shop-*.svg</code> (5 nouveaux sprites,
+          42 packés au total), ses paliers ●●○, son prix en pièces (ou «&nbsp;Possédé&nbsp;») et un
+          bouton d'achat qui persiste immédiatement avec un <b>cha-ching</b>
+          (<code>AGAudio.buy</code>)&nbsp;; le solde de pièces est affiché sur l'écran des
+          niveaux et dans la boutique, et chaque pièce récoltée en jeu crédite le portefeuille
+          en direct. En jeu, l'aimant fait voler les pièces voisines avec une étincelle, le
+          compteur de katanas affiche ∞ avec le Katana ∞. L'aide mentionne la boutique.
+        </p>
+        <p>Vérification&nbsp;:</p>
+        <pre class="wrap" data-prompt="$"><code>gjs ange-gardien/ange-gardien.test.js
+# 69 passed, 0 failed (achat : fonds/paliers/prix croissants/max/inconnu + aucune
+# mutation en cas d'échec, effets des options, new_run avec options dont katana ∞,
+# aimant : pièces à 1 case ramassées une fois par tentative, portefeuille alimenté
+# par les pièces, étoile de temps sur le total sablier, migration v1->v2 et
+# normalisation v2 des champs)
+
+chromium-browser --headless --disable-gpu --dump-dom 'file:///…/ange-gardien/index.html'
+# titre + bouton Boutique + solde de pièces présents
+chromium-browser --headless --disable-gpu --dump-dom 'file:///…/ange-gardien/test-ui.html#debug'
+# UIRESULT state=won … saved_version=2 saved_wallet=560 … (sauvegarde v1 semée avec
+# 500 pièces : migration + pièces récoltées créditées) … shop_items=5 shop_screen=shop
+# shop_buy_fleche_plus=1 wallet_delta=-50 …
+chromium-browser --headless --disable-gpu --dump-dom 'file:///…/ange-gardien/test-render.html#t=11'
+# RESULT sprites=42 loaded=42 tier=11 state=won (niveau 12 : katana)
+chromium-browser --headless --disable-gpu --dump-dom 'file:///…/ange-gardien/test-sprites.html'
+# RESULT sprites=42 imgs_ok=42/42 toudou_frames=6 sounds=26</code></pre>
+      </div>
+
+      <p>
+        Corrections post-revue (2026-12-18)&nbsp;: retour à la règle originale — un échec
+        (mur, mine, sortie du plateau, boucle) fait perdre le niveau et renvoie au
+        <strong>niveau 1</strong> (modale d'échec restaurée, bouton Stop / poof retirés,
+        A20 révisé)&nbsp;; les pièces ne créditent le portefeuille que si la tentative est
+        <strong>gagnée</strong>&nbsp;; la boutique a une source de schéma unique
+        (<code>BUYABLE_BY_ID</code> / <code>option_level</code> / <code>default_options</code>,
+        <code>validate_save</code> piloté par <code>BUYABLES</code>) et <code>buy_option</code>
+        ne modifie jamais la sauvegarde en cas d'échec. Décisions du propriétaire&nbsp;: mur,
+        mine et sortie du plateau sont comme un arrêt (poof retour au départ, simple
+        retentative sur la même carte — seule une boucle fait perdre le niveau et renvoie
+        au niveau 1), et un échec ne réinitialise <strong>jamais</strong> les niveaux
+        débloqués. Autres corrections&nbsp;: la modale d'aide scrolle dans sa carte sur les
+        petits écrans (bouton fermer toujours visible)&nbsp;; un légume Jackpotager déjà
+        récolté n'est plus posé en rejoue&nbsp;; la case légume accepte flèches et katanas
+        comme une case carotte. Suite gjs 70/70, fumées Chromium vertes (test-ui#debug&nbsp;:
+        victoire + poof/échec + achat boutique + rejoue sans légume).
+      </p>
+
+      <h2>9. M7 — finition, PWA et accessibilité</h2>
       <p class="placeholder">À rédiger&nbsp;: PWA (manifest, sw.js, icônes), entrée sur la page
         d'accueil avec icône SVG, passe accessibilité (miroir DOM de la grille, curseur clavier,
         <code>prefers-reduced-motion</code>, contraste), tactile, contenu de l'aide. Les
-        visuels des nouveaux éléments de M4 et du Jackpotager (M5) sont déjà en place (sprites
-        + animations), ceux de la boutique (M6) arriveront avec leur jalon.</p>
+        visuels des nouveaux éléments de M4, du Jackpotager (M5) et de la boutique (M6) sont
+        déjà en place (sprites + animations).</p>
 
-      <h2>9. M8 — vérification</h2>
+      <h2>10. M8 — vérification</h2>
       <p class="placeholder">À rédiger&nbsp;: suite gjs, tests de fumée Chromium (page + harnais de
         rendu <code>test-render.html</code> avec somme de contrôle des pixels, harnais
         <code>test-ui.html#debug</code> sur un niveau à herse et un niveau à légume), checklist

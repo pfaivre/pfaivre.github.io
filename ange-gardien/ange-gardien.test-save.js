@@ -15,7 +15,8 @@ test('validate_save: valid save normalizes, corrupt saves are rejected', () => {
     assertEqual(v.settings.sound, false);
     assertEqual(E.validate_save(null), null);
     assertEqual(E.validate_save('x'), null);
-    assertEqual(E.validate_save({ version: 2, unlocked_level: 1, total_score: 0 }), null, 'wrong version');
+    assertEqual(E.validate_save({ version: 3, unlocked_level: 1, total_score: 0, coin_wallet: 0 }), null, 'foreign version');
+    assertEqual(E.validate_save({ version: 0, unlocked_level: 1, total_score: 0, coin_wallet: 0 }), null, 'version 0 rejected');
     assertEqual(E.validate_save({ version: 1, unlocked_level: 0, total_score: 0 }), null, 'level 0 invalid');
     assertEqual(E.validate_save({ version: 1, unlocked_level: 19, total_score: 0 }), null, 'level 19 invalid');
     assertEqual(E.validate_save({ version: 1, unlocked_level: 1.5, total_score: 0 }), null, 'non-int level');
@@ -81,5 +82,73 @@ test('validate_save: Jackpotager fields (vegetable_levels / vegetables / jackpot
     assertDeepEqual(ok.vegetable_levels, rolled, '8 rolled levels kept');
     assertEqual(ok.vegetables.length, 8);
     assertEqual(ok.jackpotager, true);
+});
+
+test('validate_save: v1 -> v2 migration (M6) keeps everything and defaults wallet/options', () => {
+    const v1 = {
+        version: 1, unlocked_level: 3, total_score: 4000,
+        stars: { '1': 3 }, best: { '1': 1520 },
+        vegetable_levels: { '5': 'radis', '9': 'mais' },
+        vegetables: ['radis'], jackpotager: false,
+        settings: { sound: false, music: true }
+    };
+    const v = E.validate_save(v1);
+    assertTrue(v !== null, 'v1 save migrates instead of resetting');
+    assertEqual(v.version, 2, 'migrated to the current version');
+    assertEqual(v.unlocked_level, 3);
+    assertEqual(v.stars['1'], 3);
+    assertEqual(v.best['1'], 1520);
+    assertEqual(v.total_score, 4000);
+    assertEqual(v.coin_wallet, 0, 'wallet defaulted');
+    assertDeepEqual(v.options,
+        { fleche_plus: 0, katana_plus: 0, katana_infini: false, sablier: false, aimant: false },
+        'options defaulted');
+    assertDeepEqual(v.vegetable_levels, { '5': 'radis', '9': 'mais' }, 'M5 fields kept');
+    assertDeepEqual(v.vegetables, ['radis']);
+    assertEqual(v.settings.sound, false);
+    // a v1 save that already carried a wallet keeps it
+    const v1w = E.validate_save({ version: 1, unlocked_level: 1, total_score: 0, coin_wallet: 250 });
+    assertTrue(v1w !== null && v1w.coin_wallet === 250, 'v1 wallet preserved by the migration');
+    // a corrupt v1 wallet is repaired to 0, not fatal
+    const v1c = E.validate_save({ version: 1, unlocked_level: 1, total_score: 0, coin_wallet: 'lots' });
+    assertTrue(v1c !== null && v1c.coin_wallet === 0);
+});
+
+test('validate_save: v2 schema — coin_wallet + options normalized', () => {
+    const good = {
+        version: 2, unlocked_level: 2, total_score: 10, coin_wallet: 120,
+        options: { fleche_plus: 2, katana_plus: 0, katana_infini: true, sablier: false, aimant: true },
+        settings: { sound: true, music: true }
+    };
+    const v = E.validate_save(good);
+    assertTrue(v !== null);
+    assertEqual(v.version, 2);
+    assertEqual(v.coin_wallet, 120);
+    assertDeepEqual(v.options,
+        { fleche_plus: 2, katana_plus: 0, katana_infini: true, sablier: false, aimant: true });
+    // missing optional fields get defaults
+    const d = E.validate_save({ version: 2, unlocked_level: 1, total_score: 0, coin_wallet: 0 });
+    assertTrue(d !== null);
+    assertDeepEqual(d.options,
+        { fleche_plus: 0, katana_plus: 0, katana_infini: false, sablier: false, aimant: false });
+    assertDeepEqual(d.vegetable_levels, {});
+    assertDeepEqual(d.vegetables, []);
+    assertEqual(d.jackpotager, false);
+    // a corrupt wallet rejects the whole save (like total_score)
+    assertEqual(E.validate_save({ version: 2, unlocked_level: 1, total_score: 0, coin_wallet: -5 }), null,
+        'negative wallet');
+    assertEqual(E.validate_save({ version: 2, unlocked_level: 1, total_score: 0, coin_wallet: 'x' }), null,
+        'non-numeric wallet');
+    // partially garbage options: valid entries kept, the rest defaulted
+    const m = E.validate_save({
+        version: 2, unlocked_level: 1, total_score: 0, coin_wallet: 5,
+        options: { fleche_plus: 9, katana_plus: 1, katana_infini: 'yes', sablier: true, aimant: 1, extra: 3 }
+    });
+    assertTrue(m !== null);
+    assertEqual(m.options.fleche_plus, 0, 'out-of-range level -> default');
+    assertEqual(m.options.katana_plus, 1, 'valid level kept');
+    assertEqual(m.options.katana_infini, false, 'non-bool -> default');
+    assertEqual(m.options.sablier, true);
+    assertEqual(m.options.aimant, false, 'non-bool -> default');
 });
 

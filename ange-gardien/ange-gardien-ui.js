@@ -4,7 +4,7 @@
    ange-gardien-audio.js, in one shared global scope.
    Owns: the two screens (level select / game), the save (load_json/SAVE_KEY +
    validate_save, persisted with save_json), progression (win unlocks the next
-   level; a loss only poofs Toudou back to the start cell — A20), the HUD,
+   level; a loss sends the player back to level 1 — original rule), the HUD,
    pointer/keyboard input,
    the rAF loop driving engine timer + renderer, modals (win/fail/help/
    settings), and the audio wiring. Boots only in a browser. */
@@ -23,6 +23,7 @@
     var prev_state = 'placing';
     var reset_armed = false;
     var reset_timer = 0;
+    var current_screen = 'levels';
 
     var DIR_LABEL = ['haut', 'droite', 'bas', 'gauche'];
     var LOST_LABEL = {
@@ -50,11 +51,13 @@
             stars: {},
             best: {},
             total_score: 0,
+            coin_wallet: 0, // A19: boutique currency, fed by coin pickups only
             // Jackpotager (A18): which 8 levels carry a vegetable is rolled once
             // per save and persisted
             vegetable_levels: roll_vegetable_levels(rand_seed()),
             vegetables: [],
             jackpotager: false,
+            options: default_options(),
             settings: { sound: true, music: true }
         };
     }
@@ -81,15 +84,25 @@
 
     /* ---------- screens ---------- */
 
+    var SCREENS = { levels: 'screen_levels', game: 'screen_game', shop: 'screen_shop' };
+
     function show_screen(name) {
-        els.screen_levels.classList.toggle('hidden', name !== 'levels');
-        els.screen_game.classList.toggle('hidden', name !== 'game');
-        AGAUDIO.set_level(name === 'game'); // menu piece on levels, calm game piece in a level (SPEC §10)
+        current_screen = name;
+        for (var s in SCREENS) { els[SCREENS[s]].classList.toggle('hidden', s !== name); }
+        AGAUDIO.set_level(name === 'game'); // menu piece on levels/shop, calm game piece in a level (SPEC §10)
         if (name === 'levels') { render_levels(); }
+        if (name === 'shop') { render_shop(); }
+    }
+
+    function set_wallet_lines() {
+        var txt = 'Pièces : ' + save.coin_wallet;
+        els.wallet_line.textContent = txt;
+        els.shop_wallet.textContent = txt;
     }
 
     function render_levels() {
         els.total_score.textContent = 'Score total : ' + save.total_score;
+        set_wallet_lines();
         // Jackpotager progress (A18): "3/8 légumes" + one icon per vegetable
         els.jackpot_line.textContent = 'Jackpotager : ' + save.vegetables.length + '/' +
             VEGETABLES.length + ' légumes' + (save.jackpotager ? ' — ★ accompli !' : '');
@@ -131,6 +144,82 @@
         }
     }
 
+    /* ---------- boutique (A19) ---------- */
+
+    function shop_announce(msg) { els.shop_status.textContent = msg; }
+
+    function render_shop() {
+        set_wallet_lines();
+        var list = els.shop_list;
+        list.textContent = '';
+        for (var bi = 0; bi < BUYABLES.length; bi++) {
+            (function(b) {
+                var lvl = option_level(save.options[b.id]);
+                var maxed = lvl >= b.max;
+                var price = maxed ? null : b.prices[lvl];
+                var row = document.createElement('div');
+                row.className = 'shop-item';
+                var img = document.createElement('img');
+                img.className = 'shop-icon';
+                img.src = SPRITES[b.icon];
+                img.alt = '';
+                var info = document.createElement('div');
+                info.className = 'shop-info';
+                var name = document.createElement('strong');
+                name.textContent = b.name;
+                var desc = document.createElement('span');
+                desc.className = 'shop-desc';
+                desc.textContent = b.desc;
+                var pips = document.createElement('span');
+                pips.className = 'shop-pips';
+                pips.textContent = '●'.repeat(lvl) + '○'.repeat(b.max - lvl);
+                pips.setAttribute('aria-label', 'niveau ' + lvl + ' sur ' + b.max);
+                info.appendChild(name);
+                info.appendChild(desc);
+                info.appendChild(pips);
+                row.appendChild(img);
+                row.appendChild(info);
+                if (maxed) {
+                    var owned = document.createElement('span');
+                    owned.className = 'shop-owned';
+                    owned.textContent = 'Possédé';
+                    row.appendChild(owned);
+                } else {
+                    var btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'control-button primary buy-btn';
+                    var coin = document.createElement('img');
+                    coin.className = 'coin-ic';
+                    coin.src = SPRITES['coin-1'];
+                    coin.alt = '';
+                    btn.appendChild(document.createTextNode(price + ' '));
+                    btn.appendChild(coin);
+                    btn.setAttribute('aria-label', 'Acheter ' + b.name + ' pour ' + price + ' pièces');
+                    btn.disabled = save.coin_wallet < price;
+                    btn.addEventListener('click', function() { buy_item(b.id); });
+                    row.appendChild(btn);
+                }
+                list.appendChild(row);
+            })(BUYABLES[bi]);
+        }
+    }
+
+    function buy_item(id) {
+        var r = buy_option(save, id);
+        if (r.ok) {
+            AGAUDIO.buy();
+            persist();
+            shop_announce(r.buyable.name + ' acheté pour ' + r.price + ' pièces — il s\'applique dès la prochaine partie !');
+        } else if (r.reason === 'funds') {
+            AGAUDIO.remove();
+            shop_announce('Pas assez de pièces : il en faut ' + r.price + ', vous en avez ' + save.coin_wallet + '.');
+        } else {
+            AGAUDIO.remove();
+            shop_announce('Option déjà au maximum.');
+        }
+        render_shop();
+    }
+
     function start_level(t) {
         tier = t;
         hide_modal();
@@ -139,9 +228,12 @@
     }
 
     function new_attempt(seed) {
-        // A18: this level carries a vegetable iff the save rolled it so
-        map = generate_map(tier, seed, save.vegetable_levels[String(tier + 1)] || null);
-        run = new_run(map);
+        // A18: this level carries a vegetable iff the save rolled it so — and only
+        // until it has been collected (an eaten vegetable is not placed again)
+        var vegId = save.vegetable_levels[String(tier + 1)] || null;
+        if (vegId && save.vegetables.indexOf(vegId) >= 0) { vegId = null; }
+        map = generate_map(tier, seed, vegId);
+        run = new_run(map, save.options); // A19: owned boutique options apply at attempt start
         prev_state = 'placing';
         renderer.set_map(map, run);
         hide_modal();
@@ -174,7 +266,7 @@
                 coord_label(map.vegetable.x, map.vegetable.y) +
                 (run.vegetable_taken ? ' (récolté)' : '') + '. ' : '') +
             'Flèches restantes — haut : ' + s[0] + ', droite : ' + s[1] + ', bas : ' + s[2] + ', gauche : ' + s[3] + '. ' +
-            'Katanas restants : ' + run.katana_stock + '.';
+            'Katanas restants : ' + (run.katana_stock === Infinity ? '∞' : run.katana_stock) + '.';
     }
 
     function update_palette() {
@@ -187,7 +279,9 @@
         }
         var kb = btns[4];
         if (kb) {
-            kb.querySelector('.count').textContent = run ? run.katana_stock : 0;
+            // A19 katana infini: the count shows ∞
+            kb.querySelector('.count').textContent = run
+                ? (run.katana_stock === Infinity ? '∞' : run.katana_stock) : 0;
             kb.classList.toggle('selected', selected.type === 'katana');
             kb.disabled = !run || run.state !== 'placing' || run.katana_stock <= 0;
         }
@@ -209,14 +303,15 @@
             els.veg_indicator.classList.add('hidden');
         }
         els.btn_launch.disabled = !run || run.state !== 'placing';
-        if (els.btn_stop) { els.btn_stop.disabled = !run || run.state !== 'running'; }
         update_palette();
         update_mirror();
     }
 
     function update_hud_timer() {
         if (!run) { return; }
-        var pct = Math.max(0, run.time_left / map.time * 100);
+        // A19 sablier: the bar is relative to the attempt's total time
+        var total = run.time_total || map.time;
+        var pct = Math.max(0, Math.min(100, run.time_left / total * 100));
         els.timer_fill.style.width = pct + '%';
         els.timer_fill.classList.toggle('low', pct < 25);
         els.timer_text.textContent = Math.ceil(run.time_left) + ' s';
@@ -273,18 +368,6 @@
         }
     }
 
-    // A20: stop the run — Toudou poofs back to his start cell, the attempt
-    // continues (same map, timer unaffected)
-    function do_stop() {
-        if (!run || run.state !== 'running') { return; }
-        var evs = stop_run(run);
-        if (evs.length) {
-            renderer.apply_events(evs);
-            announce('Toudou revient au départ.');
-            update_hud();
-        }
-    }
-
     // A18: a vegetable was picked up mid-run — record it in the save (once), set
     // the Jackpotager achievement at 8/8, persist, announce
     function collect_vegetable(id) {
@@ -314,7 +397,9 @@
             save.stars[level] = Math.max(save.stars[level] || 0, stars);
             save.best[level] = Math.max(save.best[level] || 0, s.total);
             save.total_score += s.total;
+            credit_coin_wallet(save, s.coins); // A19: only a WON attempt feeds the coin wallet
             persist();
+            set_wallet_lines();
             var last = tier === LEVELS.length - 1;
             var star_txt = '★'.repeat(stars) + '☆'.repeat(3 - stars);
             show_modal(
@@ -329,11 +414,21 @@
                 function() { show_screen('levels'); }
             );
             announce('Niveau ' + level + ' réussi ! ' + s.total + ' points, ' + stars + ' étoiles.');
+        } else if (run.state === 'lost') {
+            // original rule: a loss sends the player back to level 1 — but levels
+            // stay unlocked (deliberate departure, owner decision 2026-12-18)
+            show_modal(
+                LOST_LABEL[run.reason] || 'Perdu !',
+                '<p>En cas d\'échec, on retourne au <strong>niveau 1</strong> (les niveaux restent débloqués).</p>',
+                'Niveau 1',
+                function() { start_level(0); },
+                'Niveaux',
+                function() { show_screen('levels'); }
+            );
+            announce(LOST_LABEL[run.reason] || 'Perdu !');
         } else if (run.state === 'placing' && from_state === 'running') {
-            // A20: loss or manual stop — not game over: Toudou poofed back to start
-            var why = run.reason === 'stop' ? 'Arrêt demandé.'
-                : (LOST_LABEL[run.reason] || 'Perdu !');
-            announce(why + ' Toudou revient au départ — vous pouvez retenter.');
+            // off-grid poof: stop-like, the attempt continues on the same map
+            announce((LOST_LABEL[run.reason] || 'Perdu !') + ' Toudou revient au départ — vous pouvez retenter.');
         }
         update_hud();
     }
@@ -427,9 +522,6 @@
             } else if (k === ' ') {
                 do_launch();
                 e.preventDefault();
-            } else if (k === 's' || k === 'S') {
-                do_stop();
-                e.preventDefault();
             } else if (k === 'r' || k === 'R') {
                 new_attempt(map.seed);
             } else if (k === 'n' || k === 'N') {
@@ -474,8 +566,13 @@
         els = {
             screen_levels: $('screen-levels'),
             screen_game: $('screen-game'),
+            screen_shop: $('screen-shop'),
             levels_grid: $('levels-grid'),
             total_score: $('total-score'),
+            wallet_line: $('wallet-line'),
+            shop_wallet: $('shop-wallet'),
+            shop_list: $('shop-list'),
+            shop_status: $('shop-status'),
             jackpot_line: $('jackpot-line'),
             jackpot_icons: $('jackpot-icons'),
             veg_indicator: $('veg-indicator'),
@@ -489,12 +586,13 @@
             score: $('score-line'),
             level_label: $('level-label'),
             btn_launch: $('btn-launch'),
-            btn_stop: $('btn-stop'),
             btn_restart: $('btn-restart'),
             btn_new_map: $('btn-new-map'),
             btn_levels: $('btn-levels'),
             btn_help: $('btn-help'),
             btn_settings: $('btn-settings'),
+            btn_shop: $('btn-shop'),
+            btn_shop_back: $('btn-shop-back'),
             btn_reset_save: $('btn-reset-save'),
             modal: $('modal'),
             modal_title: $('modal-title'),
@@ -511,8 +609,10 @@
         renderer = new Renderer(els.canvas);
         renderer.on_event = function(kind, ev) {
             AGAUDIO.event(kind, ev);
-            // A18: vegetable pickup -> save + announcement
-            if (kind === 'move' && ev && ev.vegetable) { collect_vegetable(ev.vegetable); }
+            if (kind === 'move' && ev && ev.vegetable) {
+                // A18: vegetable pickup -> save + announcement
+                collect_vegetable(ev.vegetable);
+            }
             // keep the sr-only board mirror in sync mid-run (toggle flips, eaten arrows, vegetable)
             if (kind === 'toggle' || kind === 'move' || kind === 'auto_launch') { update_mirror(); }
         };
@@ -556,11 +656,12 @@
         els.canvas.addEventListener('pointerdown', function(e) { AGAUDIO.unlock(); on_canvas_pointer(e); });
         els.canvas.addEventListener('contextmenu', on_canvas_context);
         els.btn_launch.addEventListener('click', function() { AGAUDIO.unlock(); do_launch(); });
-        els.btn_stop.addEventListener('click', function() { AGAUDIO.unlock(); do_stop(); });
         els.btn_restart.addEventListener('click', function() { if (map) { AGAUDIO.click(); new_attempt(map.seed); } });
         els.btn_new_map.addEventListener('click', function() { AGAUDIO.click(); new_attempt(rand_seed()); });
         els.btn_levels.addEventListener('click', function() { AGAUDIO.click(); show_screen('levels'); });
         els.btn_help.addEventListener('click', function() { AGAUDIO.click(); els.modal_help.classList.remove('hidden'); });
+        els.btn_shop.addEventListener('click', function() { AGAUDIO.click(); shop_announce(''); show_screen('shop'); });
+        els.btn_shop_back.addEventListener('click', function() { AGAUDIO.click(); show_screen('levels'); });
         els.btn_settings.addEventListener('click', function() {
             AGAUDIO.click();
             els.opt_sound.checked = save.settings.sound;
@@ -615,12 +716,11 @@
                 place_at: function(x, y, dir) { selected = { type: 'arrow', dir: dir !== undefined ? dir : 1 }; try_place(x, y); },
                 katana_at: function(x, y) { selected = { type: 'katana' }; try_place(x, y); },
                 launch_run: do_launch,
-                stop: do_stop,
                 frame: tick_once,
                 start_level: start_level,
                 state: function() {
                     return {
-                        screen: els.screen_levels.classList.contains('hidden') ? 'game' : 'levels',
+                        screen: current_screen,
                         state: run && run.state,
                         reason: run && run.reason,
                         map: map,

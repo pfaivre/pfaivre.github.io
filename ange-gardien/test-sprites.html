@@ -115,6 +115,8 @@
       ['Pièce bleue (25)', function() { AGAUDIO.event('move', { coin: 2, coin_value: 25 }); }],
       ['Pièce rouge (50)', function() { AGAUDIO.event('move', { coin: 3, coin_value: 50 }); }],
       ['Légume Jackpotager (jingle)', function() { AGAUDIO.event('move', { vegetable: 'radis' }); }],
+      ['Pièces aimantées (aimant)', function() { AGAUDIO.event('move', { aimant_coins: [{ x: 1, y: 0, tier: 1, value: 10 }] }); }],
+      ['Achat boutique (cha-ching)', function() { AGAUDIO.buy(); }],
       ['Rebond buisson (boing)', function() { AGAUDIO.event('bounce', {}); }],
       ['Mine armée', function() { AGAUDIO.event('move', { mines_armed: [{ x: 1, y: 0 }] }); }],
       ['Explosion mine', function() { AGAUDIO.event('mine', { mine: { x: 1, y: 0 } }); }],
@@ -123,8 +125,8 @@
       ['Boucle', function() { AGAUDIO.event('loop', {}); }],
       ['Bascule des murs (clunk)', function() { AGAUDIO.event('toggle', { toggle: { flipped: 6 } }); }],
       ['Auto-lancement à 0 s', function() { AGAUDIO.event('auto_launch', {}); }],
-      ['Poof (retour au départ)', function() { AGAUDIO.event('poof', { reason: 'mur' }); }],
-      ['Défaite (glissade)', function() { AGAUDIO.event('lost', { reason: 'mur' }); }],
+      ['Poof (sortie du plateau)', function() { AGAUDIO.event('poof', { reason: 'sortie' }); }],
+      ['Défaite (glissade descendante)', function() { AGAUDIO.event('lost', { reason: 'mur' }); }],
       ['Victoire (arpège)', function() { AGAUDIO.event('won', {}); }],
       ['Musique boîte à musique (marche/arrêt)', function() {
         if (music_on) { AGAUDIO.stop_music(); } else { AGAUDIO.start_music(); }

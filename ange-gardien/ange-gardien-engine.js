@@ -31,15 +31,20 @@
    - Vegetable (A18, Jackpotager): at most one per map, on the solution path
      before the last carrot; stepping on it collects it once per attempt (event
      `vegetable` with the id) — it is NOT a win condition.
+   - A19 boutique options modify the attempt at start (new_run's options):
+     Flèche+ = +1 arrow per direction per level, Katana+ = +katana stock,
+     Katana infini = ∞, Sablier = +60 s (time_total), Aimant = coins within 1
+     cell (8-neighborhood) are auto-collected (ev.aimant_coins). Coin pickups
+     also feed the save's coin wallet (credit_coin_wallet), the only shop
+     currency; buy_option spends it on the BUYABLES.
    - The timer runs from the start of the attempt (placement included). At 0 it
      does NOT lose the level: Toudou auto-launches with the current placement
      (A15); the loss then only comes from the usual causes above.
-   - A20: a run can be stopped at any time (button / key), and a loss (wall,
-     mine, off-grid, loop) is NOT game over: Toudou poofs back to his start
-     cell (fog animation) and the attempt continues in placement phase — same
-     map, consumed arrows stay consumed, walls stay in their current state, and
-     the timer is not affected. "Recommencer" starts a fresh attempt (same map,
-     timer reset). */
+   - Wall / mine / off-grid poof Toudou back to his start cell (stop-like, the
+     attempt continues on the same map — owner decision 2026-12-18: a simple
+     restart, not game over); only a loop ends the run in state 'lost' — then
+     fail -> back to level 1 (the UI handles the 'lost' event).
+     "Recommencer" starts a fresh attempt (same map, timer reset). */
 
 /* ---------- constants ---------- */
 
@@ -47,6 +52,7 @@ var DIR_NAMES = ['up', 'right', 'down', 'left'];
 var DX = [0, 1, 0, -1];
 var DY = [-1, 0, 1, 0];
 var OPP = [2, 3, 0, 1]; // opposite direction index per direction
+var NEIGH8 = [[-1,-1],[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1],[1,1]]; // 8-neighborhood offsets (A19 aimant)
 
 var CELL_EMPTY = 0;
 var CELL_WALL = 1;   // raised wall: touching it loses the level (A17)
@@ -57,9 +63,88 @@ var CELL_MINE = 5;   // arms when Toudou walks next to it, explodes on 2nd pass
 var CELL_CUT_GRASS = 6; // walkable, but no arrow/katana may be placed on it (A16)
 var CELL_WALL_DOWN = 7; // lowered wall: walkable (A17)
 var CELL_TOGGLE = 8;    // stepping on it flips all walls raised <-> lowered (A17)
-var CELL_VEGETABLE = 9; // Jackpotager vegetable (A18): walkable, collected on entry, blocks item placement
+var CELL_VEGETABLE = 9; // Jackpotager vegetable (A18): walkable, collected on entry, item placement allowed (like carrots)
 
 var COIN_VALUES = [0, 10, 25, 50]; // indexed by coin tier 1..3
+
+/* ---------- boutique (A19) ----------
+   Permanent per-save unlocks bought with the coin wallet (coin_wallet), the
+   only shop currency — fed exclusively by coin pickups (credit_coin_wallet).
+   No real money. Leveled options (max 3) cost an escalating price per level;
+   one-shot options (max 1) are stored as booleans in save.options. */
+var BUYABLES = [
+    { id: 'fleche_plus',    name: 'Flèche +',   icon: 'shop-fleche',        max: 3, prices: [50, 100, 200],
+      desc: '+1 flèche de chaque direction, par niveau acheté' },
+    { id: 'katana_plus',    name: 'Katana +',   icon: 'shop-katana',        max: 3, prices: [50, 100, 200],
+      desc: '+1 katana en stock, par niveau acheté' },
+    { id: 'katana_infini', name: 'Katana ∞',   icon: 'shop-katana-infini', max: 1, prices: [500],
+      desc: 'Katanas illimités' },
+    { id: 'sablier',        name: 'Sablier',    icon: 'shop-sablier',       max: 1, prices: [150],
+      desc: '+60 s sur chaque niveau' },
+    { id: 'aimant',         name: 'Aimant',     icon: 'shop-aimant',        max: 1, prices: [150],
+      desc: 'Les pièces à 1 case autour de Toudou sont ramassées automatiquement' }
+];
+var OPTION_DEFAULTS = { fleche_plus: 0, katana_plus: 0, katana_infini: false, sablier: false, aimant: false };
+
+// BUYABLES is the single source of truth for the boutique schema: id lookup via
+// BUYABLE_BY_ID, defaults via default_options, level normalization via
+// option_level — shared by buy_option, the shop UI and the save validation.
+var BUYABLE_BY_ID = {};
+for (var bi = 0; bi < BUYABLES.length; bi++) { BUYABLE_BY_ID[BUYABLES[bi].id] = BUYABLES[bi]; }
+
+function default_options() {
+    var o = {};
+    for (var k in OPTION_DEFAULTS) { o[k] = OPTION_DEFAULTS[k]; }
+    return o;
+}
+
+// int level of an owned option: leveled options are ints, one-shot (max 1)
+// options are booleans; junk (negative, NaN, non-number) counts as 0
+function option_level(raw) {
+    var lv = (typeof raw === 'boolean') ? (raw ? 1 : 0) : (raw | 0);
+    return lv < 0 ? 0 : lv;
+}
+
+// Buy a boutique option from the save's coin wallet. Mutates the save only on
+// success. Returns { ok, reason?, price?, level?, buyable? } — reason 'unknown' |
+// 'max' | 'funds' on failure (save untouched).
+function buy_option(save, id) {
+    var b = BUYABLE_BY_ID[id];
+    if (!b) { return { ok: false, reason: 'unknown' }; }
+    var cur = option_level(save.options ? save.options[id] : undefined);
+    if (cur >= b.max) { return { ok: false, reason: 'max' }; }
+    var price = b.prices[cur]; // cur < b.max and prices.length === b.max: always a real price
+    var wallet = (typeof save.coin_wallet === 'number' && isFinite(save.coin_wallet)) ? save.coin_wallet : 0;
+    if (wallet < price) { return { ok: false, reason: 'funds', price: price }; }
+    if (!save.options || typeof save.options !== 'object') { save.options = default_options(); }
+    save.coin_wallet = wallet - price;
+    save.options[id] = (b.max === 1) ? true : (cur + 1);
+    return { ok: true, price: price, level: save.options[id], buyable: b };
+}
+
+// A19: bonuses the owned options give on an attempt (SPEC §11) — the options
+// are flat (same bonus on every level).
+// Returns { arrows: [+n per direction], katana: +n or Infinity, time: +s, aimant }.
+function apply_options(options) {
+    var o = options || {};
+    var f = option_level(o.fleche_plus);
+    var kat = o.katana_infini ? Infinity : option_level(o.katana_plus);
+    return {
+        arrows: [f, f, f, f],
+        katana: kat,
+        time: o.sablier ? 60 : 0,
+        aimant: !!o.aimant
+    };
+}
+
+// §6/A19: a coin pickup feeds the coin wallet (boutique currency) as well as
+// the run score. Returns the new balance.
+function credit_coin_wallet(save, value) {
+    if (!(value > 0)) { return save.coin_wallet; }
+    var w = (typeof save.coin_wallet === 'number' && isFinite(save.coin_wallet)) ? save.coin_wallet : 0;
+    save.coin_wallet = w + value;
+    return save.coin_wallet;
+}
 
 /* ---------- small helpers ---------- */
 
@@ -131,7 +216,8 @@ function katana_front_cells(x, y, dir) {
    Shared by the real run (step_run) and by map verification, so a verified
    map behaves identically under both. world = make_world(map, arrows, katanas)
    = {w, h, cells, coins, arrows, katanas, vegetable} — cells/katanas are
-   mutated by katana cuts. st = {x, y, dir,
+   mutated by katana cuts. world.aimant (optional, A19) auto-collects the
+   8-neighborhood coins of the entered cell. st = {x, y, dir,
    visited, carrots_left, mine_state} is mutated. Returns one event object. */
 
 // Canonical world view handed to advance_core: built from the map plus the
@@ -213,8 +299,8 @@ function advance_core(st, world) {
     }
     var coin = world.coins[ny][nx];
     if (coin > 0) {
-        // like carrots, a coin is collected once per attempt (A20: relaunches
-        // within the same attempt must not collect it again)
+        // like carrots, a coin is collected once per run (a cell may legally be
+        // re-entered with another facing, but not its coin twice)
         if (!st.coins_taken) { st.coins_taken = {}; }
         var ctk2 = nx + ',' + ny;
         if (!st.coins_taken[ctk2]) {
@@ -222,9 +308,31 @@ function advance_core(st, world) {
             ev.coin = coin;
         }
     }
+    // A19 Aimant: coins within 1 cell (8-neighborhood) of the entered cell are
+    // gathered too, but only marked taken when the move survives — a mine
+    // explosion discards the step's pickups (still once per run)
+    var magnet = [];
+    if (world.aimant) {
+        for (var ni = 0; ni < NEIGH8.length; ni++) {
+            var gx = nx + NEIGH8[ni][0], gy = ny + NEIGH8[ni][1];
+            if (!in_grid(world.w, world.h, gx, gy)) { continue; }
+            var gc = world.coins[gy][gx];
+            if (gc > 0 && !(st.coins_taken && st.coins_taken[gx + ',' + gy])) {
+                magnet.push({ x: gx, y: gy, tier: gc, value: COIN_VALUES[gc] });
+            }
+        }
+    }
+    function commit_magnet() {
+        if (!magnet.length) { return; }
+        if (!st.coins_taken) { st.coins_taken = {}; }
+        for (var mi = 0; mi < magnet.length; mi++) {
+            st.coins_taken[magnet[mi].x + ',' + magnet[mi].y] = 1;
+        }
+        ev.aimant_coins = magnet;
+    }
     if (c === CELL_VEGETABLE && !st.vegetable_taken) {
         // A18: Jackpotager vegetable — collected once per attempt (like carrots
-        // and coins, a relaunch within the same attempt must not re-collect);
+        // and coins, re-entering the cell must not re-collect);
         // not a win condition
         st.vegetable_taken = true;
         // A18 invariant: a CELL_VEGETABLE always has map.vegetable (pinned by tests)
@@ -248,7 +356,7 @@ function advance_core(st, world) {
     // A5: collecting the last carrot wins immediately — the win takes precedence
     // over a mine explosion on the same step (this step may also pass next to an
     // already-armed mine)
-    if (ev.carrot && st.carrots_left === 0) { return ev; }
+    if (ev.carrot && st.carrots_left === 0) { commit_magnet(); return ev; }
     // mines arm on first adjacent pass, explode on the second
     var armed = [];
     for (var dd = 0; dd < 4; dd++) {
@@ -262,6 +370,7 @@ function advance_core(st, world) {
             armed.push({ x: ax, y: ay });
         }
     }
+    commit_magnet();
     if (armed.length) { ev.mines_armed = armed; }
     return ev;
 }
@@ -278,17 +387,21 @@ function arm_mines_around(st, map) {
 
 /* ---------- run state ---------- */
 
-function new_run(map) {
-    return {
+// new_run(map, options?) — options are the save's owned boutique options (A19):
+// they add arrow stock per direction, katana stock (∞ with katana_infini), +60 s
+// (sablier, via time_total) and the aimant flag at attempt start.
+function new_run(map, options) {
+    var bonus = apply_options(options);
+    var run = {
         map: map,
-        state: 'placing', // placing | running | won (a loss poofs back to 'placing', A20)
-        reason: null,     // last poof reason: 'stop' | 'mur' | 'mine' | 'sortie' | 'boucle' (never 'temps', A15)
+        state: 'placing', // placing | running | won | lost (only a loop is lost; other hits poof back to 'placing')
+        reason: null,     // 'boucle' on lost; 'mur'|'mine'|'sortie' on a poof (never 'temps', A15)
         x: map.start.x, y: map.start.y, dir: map.start.dir,
         arrows: fresh_grid(map.w, map.h, -1),
         stock: map.budget.slice(),
         katanas: fresh_grid(map.w, map.h, false),
-        katana_stock: map.katana_stock,
-        placed_arrows: null,  // placement snapshot taken at each launch (A20)
+        katana_stock: map.katana_stock + bonus.katana,
+        placed_arrows: null,  // placement snapshot taken at each launch (restored on an off-grid poof)
         placed_katanas: null,
         visited: {},
         mine_state: {},
@@ -296,16 +409,21 @@ function new_run(map) {
         carrot_taken: {},
         coins_taken: {},
         coins_collected: [],
-        vegetable_taken: false, // A18: once per attempt, persists across relaunches (A20)
-        time_left: map.time,
+        vegetable_taken: false, // A18: once per run
+        time_total: map.time + bonus.time, // A19 sablier: the level's time + 60 s
+        time_left: map.time + bonus.time,
+        aimant: bonus.aimant,   // A19: auto-collect coins within 1 cell
         auto_launched: false, // A15: the 0 s auto-launch happens once per attempt
         steps: 0
     };
+    for (var d = 0; d < 4; d++) { run.stock[d] += bonus.arrows[d]; } // A19 Flèche+
+    return run;
 }
 
-// cells that reject placed items: everything except EMPTY and CARROT (A16: cut
-// grass included; A17: both wall kinds and the toggle included; A18: vegetable)
-function cell_blocks_item(c) { return c !== CELL_EMPTY && c !== CELL_CARROT; }
+// cells that reject placed items: everything except EMPTY, CARROT and VEGETABLE
+// (A16: cut grass included; A17: both wall kinds and the toggle included;
+// A18: the vegetable cell takes items like a carrot cell)
+function cell_blocks_item(c) { return c !== CELL_EMPTY && c !== CELL_CARROT && c !== CELL_VEGETABLE; }
 
 // what already occupies a cell: 'arrow' | 'katana' | null
 function occupied_at(run, x, y) {
@@ -376,26 +494,22 @@ function launch_run(run) {
     run.x = run.map.start.x;
     run.y = run.map.start.y;
     run.dir = run.map.start.dir;
-    // per-run-phase state resets; per-attempt state (carrots/coins collected,
-    // consumed arrows, cut bushes, flipped walls, timer) persists across relaunches
-    // within the same attempt (A20)
+    // per-run state resets at each launch; the run then plays out to won or lost
     run.visited = {};
     run.visited[skey(run.x, run.y, run.dir)] = 1;
     run.mine_state = {};
     run.steps = 0;
-    // snapshot the current placement: poof_back restores it (A20)
+    // snapshot the current placement: an off-grid poof restores it
     run.placed_arrows = copy_grid(run.arrows);
     run.placed_katanas = copy_grid(run.katanas);
     arm_mines_around(run, run.map);
     return true;
 }
 
-// A20: send Toudou back to his start cell with a poof; the attempt continues
-// in placement phase (same map, timer unaffected). Used by stop_run and by the
-// loss branch of step_run — a loss is never game over. Player-placed items
-// (arrows, katanas) return on the map: the placement snapshot taken at launch
-// is restored (owner decision 2026-12-17). Board effects of the run (cut bushes,
-// flipped walls, collected carrots/coins) stay as they are.
+// Wall / mine / off-grid: Toudou poofs back to his start cell and the attempt
+// continues in placement phase (same map, timer unaffected); player-placed
+// arrows/katanas are restored from the launch snapshot. Stop-like, NOT a loss
+// (owner decision 2026-12-18: these behave like off-screen — a simple restart).
 function poof_back(run, reason, x, y) {
     run.reason = reason;
     run.state = 'placing';
@@ -407,18 +521,12 @@ function poof_back(run, reason, x, y) {
     return { kind: 'poof', reason: reason, x: x, y: y };
 }
 
-// Stop the run on demand (button / S key). Returns the poof event, or []
-// when not running.
-function stop_run(run) {
-    if (run.state !== 'running') { return []; }
-    return [poof_back(run, 'stop', run.x, run.y)];
-}
-
 // Advance one cell while running. Returns the events that happened (for the
 // renderer/audio); empty when not running or nothing happened.
 function step_run(run) {
     if (run.state !== 'running') { return []; }
     var world = make_world(run.map, run.arrows, run.katanas);
+    world.aimant = !!run.aimant; // A19
     var ev = advance_core(run, world);
     run.steps++;
     var evs = [];
@@ -426,6 +534,12 @@ function step_run(run) {
         if (ev.coin) {
             ev.coin_value = COIN_VALUES[ev.coin];
             run.coins_collected.push({ x: ev.x, y: ev.y, tier: ev.coin, value: ev.coin_value });
+        }
+        if (ev.aimant_coins) {
+            // A19: magnet-collected coins count like walked-on coins
+            for (var ai = 0; ai < ev.aimant_coins.length; ai++) {
+                run.coins_collected.push(ev.aimant_coins[ai]);
+            }
         }
         evs.push(ev);
         if (ev.carrot && run.carrots_left === 0) {
@@ -435,12 +549,19 @@ function step_run(run) {
         }
     } else if (ev.kind === 'bounce') {
         evs.push(ev);
+    } else if (ev.kind === 'loop') {
+        // loop: the level is LOST (A4/A20) — the only remaining loss cause
+        run.state = 'lost';
+        run.reason = 'boucle';
+        evs.push(ev);
+        evs.push({ kind: 'lost', reason: 'boucle' });
     } else {
-        // wall / mine / mine_boom / off_grid / loop: not game over (A20) —
-        // Toudou poofs back to the start cell, the attempt goes on
+        // wall / mine / mine_boom / off_grid: stop-like poof back to start (owner
+        // decision 2026-12-18: wall and mine behave like off-grid — simple
+        // restart of the attempt on the same map, not game over)
         var reason = ev.kind === 'wall' ? 'mur'
             : (ev.kind === 'mine' || ev.kind === 'mine_boom') ? 'mine'
-            : ev.kind === 'off_grid' ? 'sortie' : 'boucle';
+            : 'sortie';
         evs.push(ev);
         evs.push(poof_back(run, reason, ev.x, ev.y));
     }
@@ -457,7 +578,7 @@ function tick_timer(run, dt) {
     if (run.time_left <= 0) {
         run.time_left = 0;
         if (run.state === 'placing' && !run.auto_launched) {
-            run.auto_launched = true; // once per attempt: no launch->poof->launch loop at 0 s
+            run.auto_launched = true; // once per attempt: no repeated auto-launch at 0 s
             launch_run(run);
             return [{ kind: 'auto_launch' }];
         }
@@ -488,6 +609,7 @@ function stars_for(map, run) {
     if (run.state !== 'won') { return 0; }
     var s = 1;
     if (run.coins_collected.length === total_coins(map)) { s++; }
-    if (run.time_left >= 0.3 * map.time) { s++; }
+    // the 30% threshold is against the attempt's total time (A19 sablier extends it)
+    if (run.time_left >= 0.3 * (run.time_total || map.time)) { s++; }
     return Math.min(3, s);
 }

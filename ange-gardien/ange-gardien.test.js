@@ -31,9 +31,10 @@ const E = new Function(src + '\n;return {' +
     'DIR_NAMES, DX, DY, OPP, CELL_EMPTY, CELL_WALL, CELL_BUSH, CELL_CARROT, CELL_START, CELL_MINE,' +
     'CELL_CUT_GRASS, CELL_WALL_DOWN, CELL_TOGGLE, CELL_VEGETABLE,' +
     'COIN_VALUES, SAVE_VERSION, SAVE_KEY, LEVELS, VEGETABLES, VEGETABLE_BY_ID, roll_vegetable_levels,' +
+    'BUYABLES, BUYABLE_BY_ID, OPTION_DEFAULTS, default_options, option_level, buy_option, apply_options, credit_coin_wallet,' +
     'make_rng, fresh_grid, skey, dir_index, katana_front_cells, generate_map, new_run, can_place,' +
     'cell_blocks_item, occupied_at,' +
-    'place_arrow, remove_arrow, can_place_katana, place_katana, remove_katana, launch_run, step_run, tick_timer, stop_run,' +
+    'place_arrow, remove_arrow, can_place_katana, place_katana, remove_katana, launch_run, step_run, tick_timer,' +
     'advance_core, score_run, stars_for, total_coins, validate_save, AGAUDIO' +
     '};')();
 
@@ -134,7 +135,8 @@ const CASE_FILES = [
     'ange-gardien.test-gen.js',    // tiers + generation + A16/A17
     'ange-gardien.test-run.js',    // movement, placement, timer, scoring
     'ange-gardien.test-veg.js',    // Jackpotager (A18): vegetable levels, pickup, save fields
-    'ange-gardien.test-save.js',   // validate_save
+    'ange-gardien.test-shop.js',   // boutique (A19): BUYABLES, buy_option, apply_options, aimant, wallet
+    'ange-gardien.test-save.js',   // validate_save + migrations
     'ange-gardien.test-audio.js'   // music-box piece structure + loop wrap
 ];
 for (const name of CASE_FILES) {

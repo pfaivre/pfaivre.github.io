@@ -277,7 +277,7 @@ test('wall toggle: stepping on it flips all walls raised<->lowered (A17)', () =>
     assertEqual(run2.x, 3);
 });
 
-test('raised wall loses (mur), lowered wall is walkable (A17)', () => {
+test('raised wall poofs back (mur, stop-like), lowered wall is walkable (A17)', () => {
     const mk = (wallCode) => hand_map(3, 1, (x, y) => {
         if (x === 0) { return E.CELL_START; }
         if (x === 1) { return wallCode; }
@@ -286,7 +286,7 @@ test('raised wall loses (mur), lowered wall is walkable (A17)', () => {
     const runUp = E.new_run(mk(E.CELL_WALL));
     E.launch_run(runUp);
     const evUp = E.step_run(runUp);
-    assertEqual(runUp.state, 'placing', 'raised wall poofs back (A20)');
+    assertEqual(runUp.state, 'placing', 'raised wall poofs back (mur, stop-like)');
     assertEqual(runUp.reason, 'mur');
     assertTrue(evUp.some(e => e.kind === 'wall'));
     const runDown = E.new_run(mk(E.CELL_WALL_DOWN));

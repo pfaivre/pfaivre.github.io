@@ -85,14 +85,12 @@ test('bush bounces Toudou back (demi-tour), then repeated state is a loop loss',
     assertEqual(run.x, 0); assertEqual(run.y, 1, 'bounce does not move');
     assertEqual(run.dir, 2, 'faced down after bounce');
     const ev2 = E.step_run(run); // bounces on the lower bush back to up = visited state
-    assertEqual(run.state, 'placing', 'a loss is not game over: poof back to placement (A20)');
+    assertEqual(run.state, 'lost', 'a loop loses the level (original rule)');
     assertEqual(run.reason, 'boucle');
-    assertTrue(ev2.some(e => e.kind === 'poof' && e.reason === 'boucle'), 'poof event');
-    assertEqual(run.x, 0); assertEqual(run.y, 1, 'Toudou back at his start cell');
-    assertEqual(run.dir, 0, 'facing reset to the start facing');
+    assertTrue(ev2.some(e => e.kind === 'lost' && e.reason === 'boucle'), 'lost event');
 });
 
-test('wall hit poofs Toudou back to start (reason mur, not game over — A20)', () => {
+test('wall hit poofs Toudou back to start (reason mur — stop-like restart, not a loss)', () => {
     const map = hand_map(3, 1, (x, y) => (x === 0 ? E.CELL_START : (x === 1 ? E.CELL_WALL : E.CELL_EMPTY)),
         { start: { x: 0, y: 0, dir: 1 } });
     const run = E.new_run(map);
@@ -105,16 +103,16 @@ test('wall hit poofs Toudou back to start (reason mur, not game over — A20)', 
     assertTrue(evs.some(e => e.kind === 'poof' && e.reason === 'mur'));
 });
 
-test('mine explosion poofs Toudou back to start (reason mine — A20)', () => {
+test('stepping on a mine cell poofs back immediately (reason mine — stop-like, not a loss)', () => {
     const map = hand_map(3, 1, (x, y) => (x === 0 ? E.CELL_START : (x === 1 ? E.CELL_MINE : E.CELL_EMPTY)),
-        { start: { x: 0, y: 0, dir: 1 } });
+        { start: { x: 0, y: 0, dir: 1 }, carrots_total: 99 });
     const run = E.new_run(map);
     E.launch_run(run);
     const evs = E.step_run(run);
     assertEqual(run.state, 'placing');
     assertEqual(run.reason, 'mine');
-    assertTrue(evs.some(e => e.kind === 'mine'));
-    assertTrue(evs.some(e => e.kind === 'poof'));
+    assertTrue(evs.some(e => e.kind === 'mine' && e.mine.x === 1 && e.mine.y === 0));
+    assertTrue(evs.some(e => e.kind === 'poof' && e.reason === 'mine'));
 });
 
 test('katana is a placed object: stock, cell rules, refund, lock while running', () => {
@@ -199,7 +197,7 @@ test('mine arms on first adjacent pass, explodes on the second', () => {
     evs = E.step_run(run); // -> (3,1), arrow turns left
     assertEqual(run.dir, 3);
     evs = E.step_run(run); // -> (2,1) again: adjacent to armed mine -> boom
-    assertEqual(run.state, 'placing', 'explosion poofs back, not game over (A20)');
+    assertEqual(run.state, 'placing', 'mine explosion poofs back (stop-like, not a loss)');
     assertEqual(run.reason, 'mine');
     assertTrue(evs.some(e => e.kind === 'mine_boom' && e.mine.x === 2 && e.mine.y === 0));
     assertTrue(evs.some(e => e.kind === 'poof' && e.reason === 'mine'));
@@ -209,7 +207,7 @@ test('last carrot next to an armed mine WINS instead of exploding (A5 precedence
     // 3x3: start (0,1) facing down, mine at (1,1) — armed at launch (adjacent to
     // the start) — carrot at (1,2), adjacent to the mine. Arrow right at (0,2).
     // Entering the last-carrot cell passes next to the armed mine: the win must
-    // take precedence over the explosion (A5), not poof with carrots_left = 0.
+    // take precedence over the explosion (A5), not a loss with carrots_left = 0.
     const map = hand_map(3, 3, (x, y) => {
         if (x === 0 && y === 1) { return E.CELL_START; }
         if (x === 1 && y === 1) { return E.CELL_MINE; }
@@ -226,18 +224,7 @@ test('last carrot next to an armed mine WINS instead of exploding (A5 precedence
     assertEqual(run.carrots_left, 0);
     assertTrue(evs.some(e => e.kind === 'won'), 'won event emitted');
     assertTrue(!evs.some(e => e.kind === 'mine_boom'), 'no explosion on the winning step');
-    assertTrue(!evs.some(e => e.kind === 'poof'), 'no poof on the winning step');
-});
-
-test('stepping on a mine cell poofs immediately (reason mine — A20)', () => {
-    const map = hand_map(3, 1, (x, y) => (x === 0 ? E.CELL_START : (x === 1 ? E.CELL_MINE : E.CELL_EMPTY)),
-        { start: { x: 0, y: 0, dir: 1 }, carrots_total: 99 });
-    const run = E.new_run(map);
-    E.launch_run(run);
-    const evs = E.step_run(run);
-    assertEqual(run.state, 'placing');
-    assertEqual(run.reason, 'mine');
-    assertTrue(evs.some(e => e.kind === 'mine' && e.mine.x === 1 && e.mine.y === 0));
+    assertTrue(!evs.some(e => e.kind === 'lost'), 'no loss on the winning step');
 });
 
 test('launch arms mines adjacent to the start without exploding', () => {
@@ -252,16 +239,42 @@ test('launch arms mines adjacent to the start without exploding', () => {
     assertEqual(run.state, 'running');
 });
 
-test('stepping off the grid poofs back (reason sortie — A20)', () => {
+test('stepping off the grid poofs back to start (reason sortie — stop-like, NOT a loss)', () => {
     const map = hand_map(2, 2, (x, y) => (x === 1 && y === 0 ? E.CELL_START : E.CELL_EMPTY),
         { start: { x: 1, y: 0, dir: 1 } });
     const run = E.new_run(map);
     E.launch_run(run);
     const evs = E.step_run(run);
+    assertEqual(run.state, 'placing', 'off-grid poofs back to placement, not game over');
+    assertEqual(run.reason, 'sortie');
+    assertEqual(run.x, 1); assertEqual(run.y, 0, 'back at his start cell');
+    assertTrue(evs.some(e => e.kind === 'off_grid'));
+    assertTrue(evs.some(e => e.kind === 'poof' && e.reason === 'sortie'));
+});
+
+test('an off-grid poof restores player-placed arrows/katanas on the map', () => {
+    // 4x1: start (0,0), arrow down placed at (1,0) [consumed on first pass]
+    const map = hand_map(4, 1, (x, y) => (x === 0 ? E.CELL_START : E.CELL_EMPTY),
+        { start: { x: 0, y: 0, dir: 1 }, carrots_total: 99, katana_stock: 1, budget: [9, 9, 9, 9] });
+    const run = E.new_run(map);
+    assertTrue(E.place_arrow(run, 1, 0, 2)); // down at (1,0)
+    assertTrue(E.place_katana(run, 2, 0));  // katana at (2,0)
+    assertEqual(run.stock[2], 8);
+    E.launch_run(run);
+    E.step_run(run); // (1,0): arrow consumed -> run.arrows[0][1] === -1
+    assertEqual(run.arrows[0][1], -1, 'arrow consumed during the run');
+    E.step_run(run); // down from (1,0) is off-grid -> poof (sortie)
     assertEqual(run.state, 'placing');
     assertEqual(run.reason, 'sortie');
-    assertEqual(run.x, 1); assertEqual(run.y, 0);
-    assertTrue(evs.some(e => e.kind === 'poof' && e.reason === 'sortie'));
+    // placed items are back on the map; stock unchanged (they are placed again)
+    assertEqual(run.arrows[0][1], 2, 'arrow restored on the map after poof');
+    assertTrue(run.katanas[0][2], 'katana restored on the map after poof');
+    assertEqual(run.stock[2], 8, 'stock not refunded (arrow is back on the board)');
+    // relaunch: the restored arrow turns him again (and gets consumed again)
+    E.launch_run(run);
+    E.step_run(run);
+    assertEqual(run.dir, 2, 'restored arrow turns Toudou again');
+    assertEqual(run.arrows[0][1], -1, 'consumed again during the new run');
 });
 
 test('collecting the last carrot wins immediately', () => {
@@ -394,95 +407,40 @@ test('tick: timer runs during placement and the run; at 0 it auto-launches, neve
     // after time-up, a loss comes only from the usual causes: here, the wall
     E.step_run(run); // (1,0)
     assertEqual(run.state, 'running');
-    E.step_run(run); // wall at (2,0) -> poof back to placement (A20)
+    E.step_run(run); // wall at (2,0) -> poof back to placement (mur, stop-like)
     assertEqual(run.state, 'placing');
-    assertEqual(run.reason, 'mur', 'loss only via usual causes after time-up');
-    // at 0 s the auto-launch happened once per attempt: no launch->poof->launch loop
+    assertEqual(run.reason, 'mur', 'after time-up a wall only poofs (stop-like)');
+    // at 0 s the auto-launch happened once per attempt: no re-launch after the poof
     assertDeepEqual(E.tick_timer(run, 1), [], 'no re-auto-launch at 0 s after a poof');
     assertEqual(run.state, 'placing');
 });
 
-test('stop_run: Toudou poofs back to start mid-run, timer unaffected, relaunch works (A20)', () => {
-    const map = hand_map(5, 1, (x, y) => (x === 0 ? E.CELL_START : E.CELL_EMPTY),
-        { start: { x: 0, y: 0, dir: 1 }, time: 30, carrots_total: 99 });
-    const run = E.new_run(map);
-    assertDeepEqual(E.stop_run(run), [], 'stop is a no-op while placing');
-    E.launch_run(run);
-    E.step_run(run); E.step_run(run); // at (2,0)
-    assertEqual(run.x, 2);
-    const t0 = run.time_left;
-    const evs = E.stop_run(run);
-    assertEqual(evs.length, 1);
-    assertEqual(evs[0].kind, 'poof');
-    assertEqual(evs[0].reason, 'stop');
-    assertEqual(evs[0].x, 2); assertEqual(evs[0].y, 0);
-    assertEqual(run.state, 'placing');
-    assertEqual(run.x, 0); assertEqual(run.y, 0); assertEqual(run.dir, 1, 'back at start, start facing');
-    assertEqual(run.reason, 'stop');
-    assertDeepEqual(E.tick_timer(run, 2), [], 'timer keeps running after a stop');
-    assertEqual(run.time_left, t0 - 2, 'timer not affected by the stop');
-    assertTrue(E.launch_run(run), 'can relaunch after a stop');
-    assertEqual(run.state, 'running');
-    assertEqual(run.reason, null, 'reason cleared on launch');
-});
-
-test('poof restores player-placed arrows/katanas on the map (A20 follow-up)', () => {
-    // 4x1: start (0,0), arrow down placed at (1,0) [consumed on first pass],
-    // carrot at (1,0)? no — keep it simple: arrow at (1,0), wall at (3,0)
-    const map = hand_map(4, 1, (x, y) => {
-        if (x === 0) { return E.CELL_START; }
-        if (x === 3) { return E.CELL_WALL; }
+test('re-entering a cell with another facing does not re-collect its carrot/coin', () => {
+    // 4x2: start (0,0) facing right; carrot+coin at (1,0); bush at (3,0)
+    const map = hand_map(4, 2, (x, y) => {
+        if (x === 0 && y === 0) { return E.CELL_START; }
+        if (x === 1 && y === 0) { return E.CELL_CARROT; }
+        if (x === 3 && y === 0) { return E.CELL_BUSH; }
         return E.CELL_EMPTY;
-    }, { start: { x: 0, y: 0, dir: 1 }, carrots_total: 99, katana_stock: 1, budget: [9, 9, 9, 9] });
-    const run = E.new_run(map);
-    assertTrue(E.place_arrow(run, 1, 0, 2)); // down at (1,0)
-    assertTrue(E.place_katana(run, 2, 0));  // katana at (2,0)
-    assertEqual(run.stock[2], 8);
-    E.launch_run(run);
-    E.step_run(run); // (1,0): arrow consumed -> run.arrows[0][1] === -1
-    assertEqual(run.arrows[0][1], -1, 'arrow consumed during the run');
-    E.step_run(run); // (1,1)? no — 4x1 grid, down from (1,0) is off-grid -> poof (sortie)
-    assertEqual(run.state, 'placing');
-    assertEqual(run.reason, 'sortie');
-    // placed items are back on the map; stock unchanged (they are placed again)
-    assertEqual(run.arrows[0][1], 2, 'arrow restored on the map after poof');
-    assertTrue(run.katanas[0][2], 'katana restored on the map after poof');
-    assertEqual(run.stock[2], 8, 'stock not refunded (arrow is back on the board)');
-    // relaunch: the arrow turns him again (and gets consumed again)
-    E.launch_run(run);
-    E.step_run(run);
-    assertEqual(run.dir, 2, 'restored arrow turns Toudou again');
-    assertEqual(run.arrows[0][1], -1, 'consumed again during the new run');
-    E.step_run(run); // off-grid -> poof
-    assertEqual(run.arrows[0][1], 2, 'restored again on the second poof');
-});
-
-test('within one attempt, collected carrots/coins are not counted again after poof+relaunch (A20)', () => {
-    // 4x1: start (0,0), carrot (1,0), coin tier 2 at (2,0), wall at (3,0)
-    const map = hand_map(4, 1, (x, y) => {
-        if (x === 0) { return E.CELL_START; }
-        if (x === 1) { return E.CELL_CARROT; }
-        if (x === 3) { return E.CELL_WALL; }
-        return E.CELL_EMPTY;
-    }, { start: { x: 0, y: 0, dir: 1 }, carrots_total: 2, coins: { '2,0': 2 } });
+    }, { start: { x: 0, y: 0, dir: 1 }, carrots_total: 2, coins: { '1,0': 2 } });
     const run = E.new_run(map);
     E.launch_run(run);
-    E.step_run(run); // (1,0) carrot
+    let evs = E.step_run(run); // (1,0): carrot + coin
+    assertTrue(evs.some(e => e.carrot), 'carrot collected');
+    assertTrue(evs.some(e => e.coin), 'coin collected');
     assertEqual(run.carrots_left, 1);
-    E.step_run(run); // (2,0) coin
     assertEqual(run.coins_collected.length, 1);
-    E.step_run(run); // wall -> poof
-    assertEqual(run.state, 'placing');
-    assertEqual(run.reason, 'mur');
-    // relaunch: same attempt, collected items stay collected
-    E.launch_run(run);
-    let evs = E.step_run(run); // (1,0) again: no carrot event
-    assertTrue(!evs.some(e => e.carrot), 'carrot not re-collected');
+    E.step_run(run); // (2,0)
+    evs = E.step_run(run); // bush at (3,0): bounce, now facing left
+    assertEqual(evs[0].kind, 'bounce');
+    evs = E.step_run(run); // (1,0) again, facing left: a re-entry, not a loop
+    assertEqual(evs[0].kind, 'move');
+    assertEqual(evs[0].x, 1); assertEqual(evs[0].y, 0);
+    assertTrue(!evs.some(e => e.carrot), 'carrot not re-collected on re-entry');
+    assertTrue(!evs.some(e => e.coin), 'coin not re-collected on re-entry');
     assertEqual(run.carrots_left, 1);
-    evs = E.step_run(run); // (2,0) again: no coin event
-    assertTrue(!evs.some(e => e.coin), 'coin not re-collected');
-    assertEqual(run.coins_collected.length, 1, 'coin counted once for the attempt');
-    assertEqual(run.state, 'running', 'no win: carrots_left is 1');
+    assertEqual(run.coins_collected.length, 1, 'each collected once per run');
+    assertEqual(run.state, 'running');
 });
 
 test('tick: time-up with no arrows placed still auto-launches (run starts from start cell)', () => {

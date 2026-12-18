@@ -23,14 +23,29 @@
         <div class="game-buttons">
           <button id="btn-help" class="control-button subtle" type="button">Règles</button>
           <button id="btn-settings" class="control-button subtle" type="button">Réglages</button>
+          <button id="btn-shop" class="control-button subtle" type="button">Boutique</button>
           <button id="btn-reset-save" class="control-button subtle" type="button">Réinitialiser</button>
         </div>
       </div>
       <p id="total-score">Score total : 0</p>
+      <p id="wallet-line">Pièces : 0</p>
       <p id="jackpot-line">Jackpotager : 0/8 légumes</p>
       <div id="jackpot-icons" class="jackpot-icons" aria-hidden="true"></div>
       <div id="levels-grid" class="levels-grid" role="list" aria-label="Choisir un niveau"></div>
       <p class="footnote">Hommage non officiel au jeu Ange gardien de Prizee.</p>
+    </div>
+
+    <div class="section hidden" id="screen-shop">
+      <div class="section-head">
+        <h2 class="title">Boutique</h2>
+        <div class="game-buttons">
+          <button id="btn-shop-back" class="control-button subtle" type="button">Retour</button>
+        </div>
+      </div>
+      <p id="shop-wallet">Pièces : 0</p>
+      <p class="shop-note">Options permanentes payées en pièces récoltées dans les niveaux.</p>
+      <div id="shop-status" aria-live="polite" aria-atomic="true"></div>
+      <div id="shop-list" class="shop-list"></div>
     </div>
 
     <div class="section hidden" id="screen-game">
@@ -40,13 +55,12 @@
           <button id="btn-levels" class="control-button subtle" type="button" title="Retour aux niveaux (Échap)">Niveaux</button>
           <button id="btn-new-map" class="control-button subtle" type="button" title="Changer de carte (N)">Nouvelle carte</button>
           <button id="btn-restart" class="control-button subtle" type="button" title="Recommencer la carte (R)">Recommencer</button>
-          <button id="btn-stop" class="control-button" type="button" title="Arrêter Toudou, il revient au départ (S)">Stop</button>
           <button id="btn-launch" class="control-button primary" type="button" title="Lancer Toudou (Espace)">Lancer</button>
         </div>
       </div>
 
       <div id="game-status" aria-live="polite" aria-atomic="true" tabindex="-1"></div>
-      <div id="kbd-help" class="sr-only">Raccourcis clavier : 1 à 4 pour choisir une flèche, 5 pour le katana, flèches du clavier pour déplacer le curseur, Entrée pour poser, retirer ou couper, Espace pour lancer Toudou, S pour arrêter Toudou (il revient au départ), R pour recommencer la carte, N pour une nouvelle carte, M pour couper ou remettre le son, Échap pour revenir aux niveaux.</div>
+      <div id="kbd-help" class="sr-only">Raccourcis clavier : 1 à 4 pour choisir une flèche, 5 pour le katana, flèches du clavier pour déplacer le curseur, Entrée pour poser, retirer ou couper, Espace pour lancer Toudou, R pour recommencer la carte, N pour une nouvelle carte, M pour couper ou remettre le son, Échap pour revenir aux niveaux.</div>
 
       <div class="canvas-wrap">
         <canvas id="board-canvas" width="960" height="600" role="img"
@@ -118,10 +132,11 @@
       document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + (src || '').split('/').pop() + ':' + line;
     };
     // Seed a deterministic save BEFORE the ui boots (DOMContentLoaded): level 1
-    // carries the radis, so the M5 Jackpotager path is exercised end-to-end.
+    // carries the radis (M5 Jackpotager path) and a v1 save with a coin wallet
+    // (M6: exercises the v1->v2 migration + a real boutique purchase).
     try {
       localStorage.setItem(SAVE_KEY, JSON.stringify({
-        version: 1, unlocked_level: 18, stars: {}, best: {}, total_score: 0,
+        version: 1, unlocked_level: 18, stars: {}, best: {}, total_score: 0, coin_wallet: 500,
         vegetable_levels: { '1': 'radis', '4': 'mais', '7': 'tomate', '10': 'poireau',
           '12': 'chou-fleur', '14': 'poivron-jaune', '16': 'poivron-rouge', '18': 'aubergine' },
         vegetables: [], jackpotager: false,
@@ -172,26 +187,50 @@
           ' saved_unlocked=' + (raw ? raw.unlocked_level : 'none') +
           ' saved_stars1=' + (raw ? raw.stars['1'] : '-') +
           ' saved_total=' + (raw ? raw.total_score : '-') +
+          ' saved_version=' + (raw ? raw.version : 'none') +
+          ' saved_wallet=' + (raw ? raw.coin_wallet : 'none') +
           ' saved_veg=' + (raw ? JSON.stringify(raw.vegetables) : 'none') +
           ' saved_veg_levels=' + (raw && raw.vegetable_levels ? Object.keys(raw.vegetable_levels).length : 'none') +
           ' saved_jackpot=' + (raw ? raw.jackpotager : 'none');
-        // fail path (A20): on level 2, launch with no arrows -> Toudou runs off ->
-        // poof back to placement, no modal, game not over
+        // fail path: on level 2, launch with no arrows -> Toudou hits something:
+        // wall/mine/off-grid -> poof back to start (no modal, attempt continues);
+        // a loop -> lost (fail modal, "Niveau 1", progression kept)
         window.__AG.launch_run();
         ts = 0;
         for (i = 0; i < 3000 && window.__AG.state().state === 'running'; i++) { ts += 16.7; window.__AG.frame(ts); }
         var h = window.__AG.state();
         var modal_hidden = document.getElementById('modal').classList.contains('hidden');
         line += ' fail_state=' + h.state + ' fail_reason=' + h.reason +
-          ' fail_modal=' + (modal_hidden ? 'hidden' : h.modal_title) +
-          ' fail_xy=' + h.run.x + ',' + h.run.y;
-        // stop path: relaunch, stop mid-run -> poof back to start
-        window.__AG.launch_run();
-        for (i = 0; i < 5 && window.__AG.state().state === 'running'; i++) { ts += 16.7; window.__AG.frame(ts); }
-        window.__AG.stop();
-        var s2 = window.__AG.state();
-        line += ' stop_state=' + s2.state + ' stop_reason=' + s2.reason +
-          ' stop_xy=' + s2.run.x + ',' + s2.run.y;
+          ' fail_modal=' + (modal_hidden ? 'hidden' : h.modal_title);
+        if (h.state === 'lost') {
+            // click "Niveau 1" in the fail modal -> level 1 restarts; progression
+            // is NOT reset (deliberate departure: levels stay unlocked)
+            document.getElementById('modal-primary').click();
+            var g2 = window.__AG.state();
+            var rawF = null;
+            try { rawF = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) {}
+            line += ' after_fail_screen=' + g2.screen + ' after_fail_label=' + g2.level_label +
+              ' saved_unlocked_after_fail=' + (rawF ? rawF.unlocked_level : 'none');
+        }
+        // M6 boutique e2e: back to the level select, open the shop, buy the first
+        // option (Flèche+, 50 pièces) through the real buttons, check the save
+        document.getElementById('btn-levels').click();
+        var w0 = window.__AG.state().save.coin_wallet;
+        document.getElementById('btn-shop').click();
+        var buyBtns = document.querySelectorAll('#shop-list .buy-btn');
+        line += ' shop_items=' + buyBtns.length + ' shop_screen=' + window.__AG.state().screen;
+        if (buyBtns.length) { buyBtns[0].click(); }
+        var raw2 = null;
+        try { raw2 = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) {}
+        line += ' shop_buy_fleche_plus=' + (raw2 && raw2.options ? raw2.options.fleche_plus : 'none') +
+          ' wallet_delta=' + (raw2 ? (raw2.coin_wallet - w0) : 'none') +
+          ' shop_status=' + document.getElementById('shop-status').textContent;
+        // A18: replaying a vegetable level after collecting the vegetable -> no
+        // vegetable placed on the new map
+        document.getElementById('btn-shop-back').click();
+        document.querySelector('#levels-grid .level-btn').click();
+        var g3 = window.__AG.state();
+        line += ' replay_veg=' + (g3.map && g3.map.vegetable ? g3.map.vegetable.id : 'none');
         finish(line);
         return;
       } catch (e) {

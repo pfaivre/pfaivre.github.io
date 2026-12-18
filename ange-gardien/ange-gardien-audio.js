@@ -167,6 +167,9 @@ var AGAUDIO = (function() {
         tone(freq, ctx.currentTime, dur, type || 'sine', vol || 0.25, sfx_gain, slide_to);
     }
 
+    // coin pickup pitch per tier (walked-on and A19 aimant coins share it)
+    function coin_freq(tier) { return tier === 3 ? 1568 : (tier === 2 ? 1174.7 : 880); }
+
     function event(kind, ev) {
         if (!ac() || ctx.state !== 'running') { return; }
         var t = ctx.currentTime;
@@ -178,12 +181,18 @@ var AGAUDIO = (function() {
                     blip(180, 0.09, 'square', 0.12, 120);   // crunch
                     tone(880, t + 0.07, 0.16, 'sine', 0.2, sfx_gain); // sparkle chime
                 }
-                if (ev && ev.coin) {
-                    var f = ev.coin === 3 ? 1568 : (ev.coin === 2 ? 1174.7 : 880);
+                if (ev && ev.coin && sound_on) {
+                    var f = coin_freq(ev.coin);
                     tone(f, t, 0.12, 'sine', 0.22, sfx_gain);
                     tone(f * 1.5, t + 0.08, 0.14, 'sine', 0.18, sfx_gain);
                 }
                 if (ev && ev.vegetable) { veg_jingle(t); } // A18: Jackpotager pickup
+                if (ev && ev.aimant_coins && sound_on) {
+                    // A19 Aimant: soft chime per magnet-collected coin
+                    for (var ai = 0; ai < ev.aimant_coins.length; ai++) {
+                        tone(coin_freq(ev.aimant_coins[ai].tier), t + 0.05 * ai, 0.1, 'sine', 0.14, sfx_gain);
+                    }
+                }
                 if (ev && ev.katana && ev.katana.cut.length) { cut(); } // bush slash
                 break;
             case 'bounce':
@@ -200,8 +209,16 @@ var AGAUDIO = (function() {
                 break;
             case 'poof':
                 if (sound_on) {
-                    blip(520, 0.16, 'sine', 0.16, 150); // soft fog poof
+                    blip(520, 0.16, 'sine', 0.16, 150); // soft fog poof (off-grid)
                     tone(280, t + 0.06, 0.14, 'triangle', 0.1, sfx_gain, 110);
+                }
+                break;
+            case 'lost':
+                if (sound_on) {
+                    // descending slide: the level is lost (original fail jingle)
+                    tone(392, t, 0.18, 'triangle', 0.2, sfx_gain);
+                    tone(330, t + 0.16, 0.18, 'triangle', 0.2, sfx_gain);
+                    tone(262, t + 0.32, 0.3, 'triangle', 0.22, sfx_gain);
                 }
                 break;
             case 'mine':
@@ -232,6 +249,14 @@ var AGAUDIO = (function() {
     function remove() { blip(330, 0.06, 'square', 0.1, 260); }
     function launch_sfx() { blip(240, 0.22, 'sawtooth', 0.12, 620); }
     function cut() { blip(1250, 0.09, 'sawtooth', 0.12, 480); blip(700, 0.07, 'triangle', 0.12, 350); }
+    // A19: boutique purchase — cha-ching
+    function buy() {
+        if (!ac() || ctx.state !== 'running' || !sound_on) { return; }
+        var t = ctx.currentTime;
+        tone(1318.5, t, 0.1, 'sine', 0.22, sfx_gain);
+        tone(1760, t + 0.08, 0.16, 'sine', 0.2, sfx_gain);
+        tone(2093, t + 0.2, 0.28, 'triangle', 0.15, sfx_gain);
+    }
     // A18: Jackpotager vegetable pickup — brighter chime + little jingle
     function veg_jingle(t) {
         if (!sound_on) { return; }
@@ -347,6 +372,7 @@ var AGAUDIO = (function() {
         remove: remove,
         launch_run: launch_sfx,
         cut: cut,
+        buy: buy,
         set_sound: set_sound,
         set_music: set_music,
         set_level: set_level,

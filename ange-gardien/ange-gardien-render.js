@@ -343,6 +343,22 @@ Renderer.prototype.katana_fx = function(x, y) {
 
 /* ---------- engine events -> animation ---------- */
 
+Renderer.prototype.remove_coin = function(x, y) {
+    for (var i = 0; i < this.coins.length; i++) {
+        if (this.coins[i].x === x && this.coins[i].y === y) { this.coins.splice(i, 1); return true; }
+    }
+    return false;
+};
+
+// coin pickup FX (walked-on and A19 aimant coins share it)
+Renderer.prototype.coin_fx = function(x, y, tier, value) {
+    var p = this.cell_px(x, y);
+    var colors = tier === 3 ? ['#d84b3b', '#f5a09a', '#ffd166'] :
+        (tier === 2 ? ['#3b7dd8', '#9cc3f5', '#ffd166'] : ['#2e9e4f', '#7ed491', '#ffd166']);
+    this.burst(p.x, p.y, colors, 10, 0.18, 'star');
+    this.float_text(p.x, p.y - this.cell * 0.6, '+' + value, '#b8860b');
+};
+
 Renderer.prototype.apply_events = function(evs) {
     var self = this;
     for (var i = 0; i < evs.length; i++) {
@@ -367,17 +383,8 @@ Renderer.prototype.apply_events = function(evs) {
                 this.float_text(cp.x, cp.y - this.cell * 0.6, 'Miam !', '#e07b1f');
             }
             if (ev.coin) {
-                for (var ci = 0; ci < this.coins.length; ci++) {
-                    if (this.coins[ci].x === ev.x && this.coins[ci].y === ev.y) {
-                        this.coins.splice(ci, 1);
-                        break;
-                    }
-                }
-                var pp = this.cell_px(ev.x, ev.y);
-                var colors = ev.coin === 3 ? ['#d84b3b', '#f5a09a', '#ffd166'] :
-                    (ev.coin === 2 ? ['#3b7dd8', '#9cc3f5', '#ffd166'] : ['#2e9e4f', '#7ed491', '#ffd166']);
-                this.burst(pp.x, pp.y, colors, 10, 0.18, 'star');
-                this.float_text(pp.x, pp.y - this.cell * 0.6, '+' + ev.coin_value, '#b8860b');
+                this.remove_coin(ev.x, ev.y);
+                this.coin_fx(ev.x, ev.y, ev.coin, ev.coin_value);
             }
             if (ev.vegetable) {
                 // A18: vegetable pickup — bigger sparkle burst than a carrot/coin
@@ -388,6 +395,14 @@ Renderer.prototype.apply_events = function(evs) {
                 var vp = this.cell_px(ev.x, ev.y);
                 this.burst(vp.x, vp.y, ['#ffd166', '#ff9fb8', '#9cc3f5', '#7ed491', '#c3a6ff', '#ffffff'], 26, 0.3, 'star');
                 this.float_text(vp.x, vp.y - this.cell * 0.6, 'Légume !', '#8c6f4e');
+            }
+            if (ev.aimant_coins) {
+                // A19 Aimant: magnet-collected coins fly off the board like walked-on ones
+                for (var ac = 0; ac < ev.aimant_coins.length; ac++) {
+                    this.remove_coin(ev.aimant_coins[ac].x, ev.aimant_coins[ac].y);
+                    this.coin_fx(ev.aimant_coins[ac].x, ev.aimant_coins[ac].y,
+                        ev.aimant_coins[ac].tier, ev.aimant_coins[ac].value);
+                }
             }
             if (ev.katana) {
                 this.redraw_board(); // cut bushes disappeared from the map
@@ -426,7 +441,7 @@ Renderer.prototype.apply_events = function(evs) {
                 this.burst(lp.x, lp.y, ['#ffd166', '#9cc3f5', '#fff'], 10, 0.18);
             }
         } else if (ev.kind === 'poof') {
-            // A20: fog disappearance at the cell where Toudou was, then he is
+            // off-grid: fog disappearance at the cell where Toudou was, then he is
             // back at the start cell (the engine already moved run.x/y); the
             // player-placed arrows/katanas are restored on the board
             this.redraw_board();

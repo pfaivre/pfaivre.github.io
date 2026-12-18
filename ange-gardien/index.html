@@ -35,14 +35,29 @@
         <div class="game-buttons">
           <button id="btn-help" class="control-button subtle" type="button">Règles</button>
           <button id="btn-settings" class="control-button subtle" type="button">Réglages</button>
+          <button id="btn-shop" class="control-button subtle" type="button">Boutique</button>
           <button id="btn-reset-save" class="control-button subtle" type="button">Réinitialiser</button>
         </div>
       </div>
       <p id="total-score">Score total : 0</p>
+      <p id="wallet-line">Pièces : 0</p>
       <p id="jackpot-line">Jackpotager : 0/8 légumes</p>
       <div id="jackpot-icons" class="jackpot-icons" aria-hidden="true"></div>
       <div id="levels-grid" class="levels-grid" role="list" aria-label="Choisir un niveau"></div>
       <p class="footnote">Hommage non officiel au jeu Ange gardien de Prizee.</p>
+    </div>
+
+    <div class="section hidden" id="screen-shop">
+      <div class="section-head">
+        <h2 class="title">Boutique</h2>
+        <div class="game-buttons">
+          <button id="btn-shop-back" class="control-button subtle" type="button">Retour</button>
+        </div>
+      </div>
+      <p id="shop-wallet">Pièces : 0</p>
+      <p class="shop-note">Les options achetées ici sont permanentes et se paient avec les pièces récoltées dans les niveaux (verte 10, bleue 25, rouge 50) — uniquement des points locaux, aucun achat réel.</p>
+      <div id="shop-status" aria-live="polite" aria-atomic="true"></div>
+      <div id="shop-list" class="shop-list"></div>
     </div>
 
     <div class="section hidden" id="screen-game">
@@ -52,13 +67,12 @@
           <button id="btn-levels" class="control-button subtle" type="button" title="Retour aux niveaux (Échap)">Niveaux</button>
           <button id="btn-new-map" class="control-button subtle" type="button" title="Changer de carte (N)">Nouvelle carte</button>
           <button id="btn-restart" class="control-button subtle" type="button" title="Recommencer la carte (R)">Recommencer</button>
-          <button id="btn-stop" class="control-button" type="button" title="Arrêter Toudou, il revient au départ (S)">Stop</button>
           <button id="btn-launch" class="control-button primary" type="button" title="Lancer Toudou (Espace)">Lancer</button>
         </div>
       </div>
 
       <div id="game-status" aria-live="polite" aria-atomic="true" tabindex="-1"></div>
-      <div id="kbd-help" class="sr-only">Raccourcis clavier : 1 à 4 pour choisir une flèche, 5 pour le katana, flèches du clavier pour déplacer le curseur, Entrée pour poser, retirer ou couper, Espace pour lancer Toudou, S pour arrêter Toudou (il revient au départ), R pour recommencer la carte, N pour une nouvelle carte, M pour couper ou remettre le son, Échap pour revenir aux niveaux.</div>
+      <div id="kbd-help" class="sr-only">Raccourcis clavier : 1 à 4 pour choisir une flèche, 5 pour le katana, flèches du clavier pour déplacer le curseur, Entrée pour poser, retirer ou couper, Espace pour lancer Toudou, R pour recommencer la carte, N pour une nouvelle carte, M pour couper ou remettre le son, Échap pour revenir aux niveaux.</div>
 
       <div class="canvas-wrap">
         <canvas id="board-canvas" width="960" height="600" role="img"
@@ -102,15 +116,16 @@
           <li>Cliquez sur une case pour y poser la flèche choisie (1–4) ou le katana (5) ; cliquez sur un objet posé (ou faites un clic droit) pour le retirer.</li>
           <li>Espace lance Toudou : il avance case par case dans la direction où il regarde.</li>
           <li>Une flèche posée change sa direction quand il <em>marche dessus</em>, puis elle est consommée.</li>
-          <li>Un <strong>buisson</strong> le fait rebondir (demi-tour). Un <strong>mur levé</strong>, sortir du plateau ou repasser par une même case dans la même direction provoquent un <em>poof</em> : Toudou revient à son départ et vous pouvez retenter sur la même carte — ce n'est <strong>jamais game over</strong>.</li>
-          <li>Une <strong>mine</strong> s'arme quand Toudou passe à côté ; s'il y repasse à côté, elle explose (poof). Marcher dessus fait exploser immédiatement.</li>
+          <li>Un <strong>buisson</strong> le fait rebondir (demi-tour). Un <strong>mur levé</strong>, une <strong>mine</strong> ou sortir du plateau renvoient Toudou à son départ (<em>poof</em>) : vous pouvez retenter sur la même carte. Repasser par une même case dans la même direction (boucle) provoque un <strong>échec</strong> : retour au <strong>niveau 1</strong> (les niveaux restent débloqués).</li>
+          <li>Une <strong>mine</strong> s'arme quand Toudou passe à côté ; s'il y repasse à côté, elle explose (poof). Marcher dessus fait exploser immédiatement (poof).</li>
           <li>Le <strong>katana</strong> se pose sur une case libre ; quand Toudou marche dessus, il coupe les 3 buissons devant lui (front et diagonales) et le katana disparaît.</li>
           <li>La <strong>herse</strong> bascule tous les murs levés ↔ baissés quand Toudou marche dessus ; les murs baissés sont franchissables, les levés non.</li>
           <li>L'<strong>herbe coupée</strong> est franchissable, mais on ne peut rien y poser.</li>
-          <li>Quand le temps est écoulé, Toudou se lance <strong>tout seul</strong> avec vos flèches posées (le temps ne fait jamais perdre). Le bouton Stop (S) le renvoie au départ.</li>
+          <li>Quand le temps est écoulé, Toudou se lance <strong>tout seul</strong> avec vos flèches posées (le temps ne fait jamais perdre).</li>
           <li>Ramassez toutes les <strong>carottes</strong> pour gagner immédiatement ; les pièces (verte, bleue, rouge) sont des points bonus.</li>
           <li>Sur 8 des 18 niveaux, un <strong>légume</strong> (Jackpotager) est posé sur le chemin&nbsp;: passez dessus pour le récolter. Récolter les 8 légumes est un succès spécial, affiché sur l'écran des niveaux.</li>
           <li>Chaque niveau a un nombre limité de flèches par direction et de katanas.</li>
+          <li>À la <strong>boutique</strong>, achetez des options permanentes avec vos pièces&nbsp;: Flèche+ (plus de flèches), Katana+ / Katana ∞, Sablier (+60&nbsp;s), Aimant (les pièces proches sont ramassées automatiquement).</li>
         </ul>
       </div>
       <div class="modal-buttons">
