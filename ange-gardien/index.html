@@ -15,8 +15,10 @@
 
 <body>
   <!-- KEEP IN SYNC: test-ui.html boots this page's scripts against a copy of this
-       DOM (screens + modals + script tags) — update index.html and test-ui.html
-       together. -->
+       DOM — update index.html and test-ui.html together. Since M9 the whole game
+       lives in the canvas (SPEC §7.6); the page keeps only the shared site chrome,
+       the canvas, the sr-only board mirror + aria-live status, and the footer
+       disclaimer. -->
   <a class="skip-link" href="#main-content">Aller au contenu principal</a>
   <header>
     <a class="header-back" href="../index.html" title="Retour à la page d'accueil" aria-label="Retour à la page d'accueil">&#8592;</a>
@@ -29,125 +31,20 @@
 
   <main id="main-content" tabindex="-1">
 
-    <div class="section hidden" id="screen-levels">
-      <div class="section-head">
-        <h2 class="title">Niveaux</h2>
-        <div class="game-buttons">
-          <button id="btn-help" class="control-button subtle" type="button">Règles</button>
-          <button id="btn-settings" class="control-button subtle" type="button">Réglages</button>
-          <button id="btn-shop" class="control-button subtle" type="button">Boutique</button>
-          <button id="btn-reset-save" class="control-button subtle" type="button">Réinitialiser</button>
-        </div>
-      </div>
-      <p id="total-score">Score total : 0</p>
-      <p id="wallet-line">Pièces : 0</p>
-      <p id="jackpot-line">Jackpotager : 0/8 légumes</p>
-      <div id="jackpot-icons" class="jackpot-icons" aria-hidden="true"></div>
-      <div id="levels-grid" class="levels-grid" role="list" aria-label="Choisir un niveau"></div>
-      <p class="footnote">Hommage non officiel au jeu Ange gardien de Prizee.</p>
+    <div class="canvas-wrap">
+      <!-- width/height must match RENDER_W/RENDER_H in ange-gardien-render.js (544x416) -->
+      <canvas id="board-canvas" width="544" height="416" tabindex="0" role="application"
+              aria-label="Jeu Ange gardien : tout le jeu se joue dans ce tableau (flèches du clavier et Entrée pour naviguer, Échap pour revenir en arrière)"></canvas>
     </div>
-
-    <div class="section hidden" id="screen-shop">
-      <div class="section-head">
-        <h2 class="title">Boutique</h2>
-        <div class="game-buttons">
-          <button id="btn-shop-back" class="control-button subtle" type="button">Retour</button>
-        </div>
-      </div>
-      <p id="shop-wallet">Pièces : 0</p>
-      <p class="shop-note">Les options achetées ici sont permanentes et se paient avec les pièces récoltées dans les niveaux (verte 10, bleue 25, rouge 50) — uniquement des points locaux, aucun achat réel.</p>
-      <div id="shop-status" aria-live="polite" aria-atomic="true"></div>
-      <div id="shop-list" class="shop-list"></div>
-    </div>
-
-    <div class="section hidden" id="screen-game">
-      <div class="section-head">
-        <h2 class="title" id="level-label">Niveau 1</h2>
-        <div class="game-buttons">
-          <button id="btn-levels" class="control-button subtle" type="button" title="Retour aux niveaux (Échap)">Niveaux</button>
-          <button id="btn-new-map" class="control-button subtle" type="button" title="Changer de carte (N)">Nouvelle carte</button>
-          <button id="btn-restart" class="control-button subtle" type="button" title="Recommencer la carte (R)">Recommencer</button>
-          <button id="btn-launch" class="control-button primary" type="button" title="Lancer Toudou (Espace)">Lancer</button>
-        </div>
-      </div>
-
-      <div id="game-status" aria-live="polite" aria-atomic="true" tabindex="-1"></div>
-      <div id="kbd-help" class="sr-only">Raccourcis clavier : 1 à 4 pour choisir une flèche, 5 pour le katana, flèches du clavier pour déplacer le curseur, Entrée pour poser, retirer ou couper, Espace pour lancer Toudou, R pour recommencer la carte, N pour une nouvelle carte, M pour couper ou remettre le son, Échap pour revenir aux niveaux.</div>
-
-      <div class="canvas-wrap">
-        <!-- width/height must match RENDER_W/RENDER_H in ange-gardien-render.js (544x416) -->
-        <canvas id="board-canvas" width="544" height="416" role="img"
-                aria-label="Plateau du jeu Ange gardien"></canvas>
-      </div>
-      <div id="board-mirror" class="sr-only"></div>
-
-      <div class="timer-row">
-        <div class="timer-bar" role="timer" aria-label="Temps restant">
-          <div id="timer-fill"></div>
-        </div>
-        <span id="timer-text">60 s</span>
-      </div>
-
-      <div class="hud-row">
-        <div id="palette" aria-label="Palette de flèches"></div>
-        <span id="veg-indicator" class="hidden"><img id="veg-icon" alt=""><span id="veg-name"></span></span>
-        <span id="score-line">Score : 0</span>
-      </div>
-    </div>
+    <div id="board-mirror" class="sr-only" aria-hidden="false"></div>
+    <div id="game-status" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+    <div id="kbd-help" class="sr-only">Raccourcis clavier : 1 à 4 pour choisir une flèche, 5 pour le katana, flèches du clavier pour déplacer le curseur ou le focus, Entrée pour activer, Espace pour lancer Toudou, R pour recommencer la carte, N pour une nouvelle carte, M pour couper ou remettre le son, Échap pour revenir en arrière.</div>
 
   </main>
 
-  <div id="modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-    <div class="modal-card">
-      <h2 id="modal-title"></h2>
-      <div id="modal-body"></div>
-      <div class="modal-buttons">
-        <button id="modal-secondary" class="control-button subtle" type="button"></button>
-        <button id="modal-primary" class="control-button primary" type="button"></button>
-      </div>
-    </div>
-  </div>
-
-  <div id="modal-help" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-help-title">
-    <div class="modal-card">
-      <h2 id="modal-help-title">Règles</h2>
-      <div class="modal-text">
-        <p>Guidez <strong>Toudou le lapin</strong> sur toutes les <strong>carottes</strong> du plateau avant la fin du temps.</p>
-        <ul>
-          <li>Cliquez sur une case pour y poser la flèche choisie (1–4) ou le katana (5) ; cliquez sur un objet posé (ou faites un clic droit) pour le retirer.</li>
-          <li>Espace lance Toudou : il avance case par case dans la direction où il regarde.</li>
-          <li>Une flèche posée change sa direction quand il <em>marche dessus</em>, puis elle est consommée.</li>
-          <li>Un <strong>buisson</strong> le fait rebondir (demi-tour). Un <strong>mur levé</strong>, une <strong>mine</strong>, sortir du plateau ou repasser par une même case dans la même direction (<strong>boucle</strong> — « Toudou tourne en rond ! ») renvoient Toudou à son départ (<em>poof</em>) : vous pouvez retenter sur la même carte, aucun échec n'existe.</li>
-          <li>Une <strong>mine</strong> s'arme quand Toudou passe à côté ; s'il y repasse à côté, elle explose (poof). Marcher dessus fait exploser immédiatement (poof).</li>
-          <li>Le <strong>katana</strong> se pose sur une case libre ; quand Toudou marche dessus, il coupe les 3 buissons devant lui (front et diagonales) et le katana disparaît.</li>
-          <li>La <strong>herse</strong> bascule tous les murs levés ↔ baissés quand Toudou marche dessus ; les murs baissés sont franchissables, les levés non.</li>
-          <li>L'<strong>herbe coupée</strong> est franchissable, mais on ne peut rien y poser.</li>
-          <li>Quand le temps est écoulé, Toudou se lance <strong>tout seul</strong> avec vos flèches posées. Une fois le temps écoulé, toute erreur (mur, mine, boucle, sortie) — même dans une course lancée à la main — est <strong>perdue</strong> (retour au niveau 1, niveaux débloqués conservés). Tant qu'il reste du temps, toute erreur renvoie juste Toudou à son départ.</li>
-          <li>Ramassez toutes les <strong>carottes</strong> pour gagner immédiatement ; les pièces (verte, bleue, rouge) sont des points bonus.</li>
-          <li>Sur 8 des 18 niveaux, un <strong>légume</strong> (Jackpotager) est posé sur le chemin&nbsp;: passez dessus pour le récolter. Récolter les 8 légumes est un succès spécial, affiché sur l'écran des niveaux.</li>
-          <li>Chaque niveau a un nombre limité de flèches par direction et de katanas.</li>
-          <li>À la <strong>boutique</strong>, achetez des options permanentes avec vos pièces&nbsp;: Flèche+ (plus de flèches), Katana+ / Katana ∞, Sablier (+60&nbsp;s), Aimant (les pièces proches sont ramassées automatiquement).</li>
-        </ul>
-      </div>
-      <div class="modal-buttons">
-        <button id="modal-help-close" class="control-button primary" type="button">Compris !</button>
-      </div>
-    </div>
-  </div>
-
-  <div id="modal-settings" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-settings-title">
-    <div class="modal-card">
-      <h2 id="modal-settings-title">Réglages</h2>
-      <div class="modal-text settings-rows">
-        <label><input type="checkbox" id="opt-sound"> Son</label>
-        <label><input type="checkbox" id="opt-music"> Musique</label>
-      </div>
-      <p class="footnote"><a href="./test-sprites.html">Galerie sprites &amp; sons (page de debug)</a></p>
-      <div class="modal-buttons">
-        <button id="modal-settings-close" class="control-button primary" type="button">Fermer</button>
-      </div>
-    </div>
-  </div>
+  <footer class="page-foot">
+    <p class="footnote">Hommage non officiel au jeu Ange gardien de Prizee.</p>
+  </footer>
 
   <script src="../storage.js"></script>
   <script src="sprites-pixel-data.js"></script>

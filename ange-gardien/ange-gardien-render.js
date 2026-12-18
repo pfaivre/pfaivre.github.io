@@ -104,6 +104,14 @@ function Renderer(canvas) {
     this.shakeT = 0;
     this.shakeMag = 0;
     this.on_event = null; // ui hook for audio: fn(kind, ev)
+    // M9: in-canvas screen state — the UI layer sets screen_name + ui_draw; the
+    // renderer then draws only the board scene on 'game' and delegates the rest
+    // (screens, HUD deck, modals, focus ring) to ui_draw.
+    this.screen_name = 'game';
+    this.menu_bg = false;   // true -> water+sky only (no island shore / HUD deck band)
+    this.ui_draw = null;     // fn(renderer, dt) set by ange-gardien-ui.js
+    this.deck_flash = 0;    // elapsed timestamp until which the timer bar flashes (A15 auto-launch)
+    this.shimmer = [];      // M9: 2-frame water shimmer speckle positions
     this.reduced = (typeof matchMedia === 'function') &&
         matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.resize();
@@ -141,7 +149,7 @@ Renderer.prototype.sprite = function(name, dx, dy, dw, dh) {
 
 /* ---------- M7 pixel font (font.px sheet: 5x7 glyphs in 6x8 cells, 16 cols) ----------
    Keep FONT_CHARSET in sync with the charset comment in sprites-pixel/font.px. */
-var FONT_CHARSET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 +!?,.:-\'()/%ÉÈÀÇ';
+var FONT_CHARSET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 +!?,.:-\'()/%ÉÈÀÇ★☆●○∞';
 var FONT_COLS = 16, FONT_CELL_W = 6, FONT_CELL_H = 8, FONT_GW = 5, FONT_GH = 7;
 
 // white font sheet re-tinted to `color` (cached per color, capped; source-in
@@ -184,6 +192,166 @@ Renderer.prototype.draw_text = function(cx, y, text, color, scale) {
         x += FONT_CELL_W * scale;
     }
     return w;
+};
+
+Renderer.prototype.text_width = function(text, scale) {
+    scale = scale || 2;
+    var s = String(text).toUpperCase();
+    return (s.length - 1) * FONT_CELL_W * scale + FONT_GW * scale;
+};
+
+// left-aligned variant of draw_text (same glyph blitting, no centering)
+Renderer.prototype.draw_text_left = function(x, y, text, color, scale) {
+    scale = scale || 2;
+    var s = String(text).toUpperCase();
+    var xx = Math.round(x), yy = Math.round(y);
+    var sheet = this.font_tint(color);
+    if (!sheet) { return this.text_width(s, scale); }
+    for (var i = 0; i < s.length; i++) {
+        var idx = FONT_CHARSET.indexOf(s.charAt(i));
+        if (idx < 0) { idx = FONT_CHARSET.indexOf('?'); }
+        var sx = (idx % FONT_COLS) * FONT_CELL_W;
+        var sy = Math.floor(idx / FONT_COLS) * FONT_CELL_H;
+        this.ctx.drawImage(sheet, sx, sy, FONT_GW, FONT_GH,
+            xx, yy, FONT_GW * scale, FONT_GH * scale);
+        xx += FONT_CELL_W * scale;
+    }
+    return this.text_width(s, scale);
+};
+
+// centered text with a chunky offset shadow (HUD/screen labels)
+Renderer.prototype.draw_text_sh = function(cx, y, text, color, scale, shadow) {
+    var off = Math.max(1, (scale || 2) - 1);
+    this.draw_text(cx + off, y + off, text, shadow || '#5b4636', scale);
+    return this.draw_text(cx, y, text, color, scale);
+};
+
+Renderer.prototype.draw_text_left_sh = function(x, y, text, color, scale, shadow) {
+    var off = Math.max(1, (scale || 2) - 1);
+    this.draw_text_left(x + off, y + off, text, shadow || '#5b4636', scale);
+    return this.draw_text_left(x, y, text, color, scale);
+};
+
+// sprite tiled 1:1 over a w x h rect (w/h multiples of the sprite size) —
+// lets a 16x16 UI sprite render chunky at 32x32 without scaling (M9 stars)
+Renderer.prototype.sprite_tiled = function(name, x, y, w, h) {
+    var f = this.frames && this.frames[name];
+    if (!f || !this.atlas) {
+        this.ctx.fillStyle = '#c0c';
+        this.ctx.fillRect(Math.round(x), Math.round(y), w, h);
+        return;
+    }
+    for (var ty = 0; ty < h; ty += f.h) {
+        for (var tx = 0; tx < w; tx += f.w) {
+            this.ctx.drawImage(this.atlas, f.x, f.y, f.w, f.h,
+                Math.round(x + tx), Math.round(y + ty), f.w, f.h);
+        }
+    }
+};
+
+// rotated sprite (90-degree multiples only, pixel-exact) centered on cx,cy
+Renderer.prototype.sprite_rot = function(name, cx, cy, rot) {
+    var f = this.frames && this.frames[name];
+    cx = Math.round(cx); cy = Math.round(cy);
+    if (f && this.atlas) {
+        this.ctx.save();
+        this.ctx.translate(cx, cy);
+        if (rot) { this.ctx.rotate(rot * Math.PI / 180); }
+        this.ctx.drawImage(this.atlas, f.x, f.y, f.w, f.h, -f.w / 2, -f.h / 2, f.w, f.h);
+        this.ctx.restore();
+    } else {
+        this.ctx.fillStyle = '#c0c';
+        this.ctx.fillRect(cx - 8, cy - 8, 16, 16);
+    }
+};
+
+/* ---------- M9 in-canvas UI kit (pixel buttons / panels / checkboxes) ----------
+   Widgets are plain rects in framebuffer coords, owned by the UI layer:
+   { action, x, y, w, h, label?, icon?, rot?, badge?, disabled?, selected?,
+     accent?, focused?, pressed?, text_scale?, data? } */
+
+Renderer.prototype.draw_button = function(b) {
+    var ctx = this.ctx;
+    var x = Math.round(b.x), y = Math.round(b.y), w = Math.round(b.w), h = Math.round(b.h);
+    var dy = b.pressed ? 1 : 0;
+    var hover = b.hover && !b.disabled;
+    var face = b.accent ? (hover ? '#f7bd63' : '#e8a33d') : (hover ? '#fff6e2' : '#f2ead8');
+    ctx.fillStyle = '#5b4636';
+    ctx.fillRect(x, y + dy, w, h);
+    ctx.fillStyle = face;
+    ctx.fillRect(x + 2, y + dy + 2, w - 4, h - 4);
+    ctx.fillStyle = hover ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.5)'; // top bevel highlight
+    ctx.fillRect(x + 2, y + dy + 2, w - 4, hover ? 3 : 2);
+    if (hover) { // extra sheen line under the bevel
+        ctx.fillStyle = 'rgba(255,255,255,0.35)';
+        ctx.fillRect(x + 2, y + dy + 5, w - 4, 1);
+    }
+    if (b.selected) {
+        ctx.strokeStyle = '#f2c14e';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x + 1, y + dy + 1, w - 2, h - 2);
+    }
+    if (b.disabled) {
+        ctx.fillStyle = 'rgba(16,26,38,0.5)';
+        ctx.fillRect(x, y + dy, w, h);
+    }
+    // content: optional icon + label, centered as a group
+    var scale = b.text_scale || 1;
+    var label = b.label || '';
+    var tw = label ? this.text_width(label, scale) : 0;
+    var f = b.icon && this.frames ? this.frames[b.icon] : null;
+    var iw = f ? f.w : 0, ih = f ? f.h : 0;
+    var total = (f && label) ? iw + 4 + tw : (f ? iw : tw);
+    var cx0 = x + Math.round((w - total) / 2);
+    var cy = y + dy + Math.round((h - (f ? ih : FONT_GH * scale)) / 2);
+    if (f) {
+        this.ctx.save();
+        this.ctx.translate(cx0 + iw / 2, cy + ih / 2);
+        if (b.rot) { this.ctx.rotate(b.rot * Math.PI / 180); }
+        this.ctx.drawImage(this.atlas, f.x, f.y, f.w, f.h, -iw / 2, -ih / 2, iw, ih);
+        this.ctx.restore();
+        cx0 += iw + 4;
+    }
+    if (label) {
+        this.draw_text_left(cx0, cy, label, b.disabled ? '#9a94a0' : (b.label_color || '#3a2f26'), scale);
+    }
+    if (b.focused) { // in-canvas focus ring (drawn on top, never clipped)
+        ctx.strokeStyle = '#ffd166';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x - 3, y - 3, w + 6, h + 6);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x - 5, y - 5, w + 10, h + 10);
+    }
+};
+
+// cream panel with dark pixel border + top highlight (screens' cards, modals)
+Renderer.prototype.draw_panel = function(x, y, w, h) {
+    var ctx = this.ctx;
+    ctx.fillStyle = '#5b4636';
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = '#f2ead8';
+    ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    ctx.fillRect(x + 2, y + 2, w - 4, 2);
+};
+
+// pixel checkbox (14x14) — focus ring drawn by the caller's widget
+Renderer.prototype.draw_checkbox = function(x, y, on) {
+    var ctx = this.ctx;
+    ctx.fillStyle = '#5b4636';
+    ctx.fillRect(x, y, 14, 14);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(x + 2, y + 2, 10, 10);
+    if (on) {
+        ctx.fillStyle = '#2e9e4f';
+        ctx.fillRect(x + 4, y + 4, 6, 6);
+    }
+};
+
+Renderer.prototype.dim = function(alpha) {
+    this.ctx.fillStyle = 'rgba(8,14,26,' + alpha + ')';
+    this.ctx.fillRect(0, 0, RENDER_W, RENDER_H);
 };
 
 Renderer.prototype.set_map = function(map, run) {
@@ -258,7 +426,9 @@ Renderer.prototype.resync_pickups = function() {
 Renderer.prototype.build_bg = function() {
     // M7 island layout: pond everywhere, sky-horizon strip on the top 32 px, board
     // drawn on top by the board layer. All rects, all integer — pixel look.
-    var rng = make_rng((this.map.seed >>> 0) ^ 0x9e3779b9);
+    // M9: menu screens (menu_bg) get plain water+sky — no island shore, no HUD deck.
+    var menu = this.menu_bg || !this.map;
+    var rng = make_rng(this.map ? ((this.map.seed >>> 0) ^ 0x9e3779b9) : 0x51ab1e);
     var bg = document.createElement('canvas');
     bg.width = RENDER_W; bg.height = RENDER_H;
     var c = bg.getContext('2d');
@@ -284,21 +454,34 @@ Renderer.prototype.build_bg = function() {
         c.fillRect(x, SKY_H - h, 1, h);
     }
     c.fillStyle = '#2f6ea8'; c.fillRect(0, SKY_H - 1, RENDER_W, 1); // horizon line
-    // shore: foam line on the water side of the board + darker water line outside it
-    var bx = BOARD_OX, by = BOARD_OY, bw = this.map.w * CELL, bh = this.map.h * CELL;
-    c.fillStyle = '#d8f3ff';
-    c.fillRect(bx - 1, by, 1, bh);          // left shore
-    c.fillRect(bx + bw, by, 1, bh);          // right shore
-    c.fillRect(0, by + bh, RENDER_W, 1);    // bottom shore (full width)
-    c.fillStyle = '#2f6ea8';
-    c.fillRect(bx - 2, by, 1, bh);
-    c.fillRect(bx + bw + 1, by, 1, bh);
-    c.fillRect(0, by + bh + 1, RENDER_W, 1);
-    // HUD deck: dedicated bottom 32 px strip (M9 fills it with palette/timer/buttons)
-    c.fillStyle = '#2f6ea8';
-    c.fillRect(0, RENDER_H - 32, RENDER_W, 32);
-    c.fillStyle = '#1f4e75';
-    c.fillRect(0, RENDER_H - 32, RENDER_W, 1); // deck divider
+    // M9: 2-frame water shimmer — a second speckle set drawn per-frame on
+    // alternate ticks, only on open water (never over sky/board/deck)
+    this.shimmer = [];
+    var bx = BOARD_OX, by = BOARD_OY;
+    var bw = this.map ? this.map.w * CELL : 0, bh = this.map ? this.map.h * CELL : 0;
+    var deckTop = menu ? RENDER_H : RENDER_H - 32;
+    for (y = SKY_H; y < deckTop; y += 8) {
+        for (x = 0; x < RENDER_W; x += 8) {
+            if (!menu && x >= bx - 8 && x < bx + bw + 8 && y >= by - 8 && y < by + bh + 8) { continue; }
+            if (rng() < 0.3) { this.shimmer.push({ x: x + 1 + ((rng() * 5) | 0), y: y + 1 + ((rng() * 5) | 0) }); }
+        }
+    }
+    if (!menu) {
+        // shore: foam line on the water side of the board + darker water line outside it
+        c.fillStyle = '#d8f3ff';
+        c.fillRect(bx - 1, by, 1, bh);          // left shore
+        c.fillRect(bx + bw, by, 1, bh);          // right shore
+        c.fillRect(0, by + bh, RENDER_W, 1);    // bottom shore (full width)
+        c.fillStyle = '#2f6ea8';
+        c.fillRect(bx - 2, by, 1, bh);
+        c.fillRect(bx + bw + 1, by, 1, bh);
+        c.fillRect(0, by + bh + 1, RENDER_W, 1);
+        // HUD deck: dedicated bottom 32 px strip (M9 fills it with palette/timer/buttons)
+        c.fillStyle = '#2f6ea8';
+        c.fillRect(0, RENDER_H - 32, RENDER_W, 32);
+        c.fillStyle = '#1f4e75';
+        c.fillRect(0, RENDER_H - 32, RENDER_W, 1); // deck divider
+    }
     this.bg = bg;
     // sun + clouds live in the sky strip, drawn per frame from the atlas in draw()
     this.clouds = [];
@@ -520,6 +703,7 @@ Renderer.prototype.apply_events = function(evs) {
             if (ev.kind === 'auto_launch') {
                 var lp = this.cell_px(this.run.x, this.run.y);
                 this.burst(lp.x, lp.y, ['#ffd166', '#9cc3f5', '#fff'], 10, 0.18);
+                this.deck_flash = this.elapsed + 900; // M9: timer bar flashes at 0 (A15)
             }
         } else if (ev.kind === 'poof') {
             // stop-like restart: the engine has already restored the map's cells
@@ -626,6 +810,13 @@ Renderer.prototype.draw = function(dt) {
     }
     // background
     if (this.bg) { ctx.drawImage(this.bg, 0, 0); }
+    // M9: 2-frame water shimmer on open water (skipped under reduced motion)
+    if (this.shimmer.length && !this.reduced && (((this.elapsed / 420) | 0) % 2 === 0)) {
+        ctx.fillStyle = '#8ecdf2';
+        for (i = 0; i < this.shimmer.length; i++) {
+            ctx.fillRect(this.shimmer[i].x, this.shimmer[i].y, 3, 1);
+        }
+    }
     // sun in the sky strip (native size)
     var sf = this.frames && this.frames['sun'];
     var sw = sf ? sf.w : 16;
@@ -637,10 +828,12 @@ Renderer.prototype.draw = function(dt) {
         var cf = this.frames && this.frames[cl.sprite];
         this.sprite(cl.sprite, cx, cl.y, cf ? cf.w : 44, cf ? cf.h : 18);
     }
+    // board + entities only on the game screen (M9: menu screens draw water/sky only)
+    var in_game = this.screen_name === 'game';
     // board
-    if (this.board) { ctx.drawImage(this.board, 0, 0); }
+    if (in_game && this.board) { ctx.drawImage(this.board, 0, 0); }
     // armed mines blink red above the board
-    for (var mk in this.armedMines) {
+    for (var mk in (in_game ? this.armedMines : {})) {
         var parts = mk.split(',');
         var mpx = this.cell_px(+parts[0], +parts[1]);
         var pulse = this.reduced ? 0.75 : 0.45 + 0.4 * Math.sin(this.elapsed / 90);
@@ -650,7 +843,7 @@ Renderer.prototype.draw = function(dt) {
         ctx.fill();
     }
     // coins above the board, native size, gentle integer bob (spin frames land in M10)
-    for (i = 0; i < this.coins.length; i++) {
+    for (i = 0; in_game && i < this.coins.length; i++) {
         var cn = this.coins[i];
         cn.phase += dt * 0.004;
         var pp2 = this.cell_px(cn.x, cn.y);
@@ -662,7 +855,7 @@ Renderer.prototype.draw = function(dt) {
         this.sprite(cname, pp2.x - cw / 2, pp2.y - chh / 2 + bob, cw, chh);
     }
     // Toudou
-    if (this.run) {
+    if (in_game && this.run) {
         var t01 = this.reduced ? 1 : Math.min(1, this.acc / SIM_STEP_MS);
         var e = ease_in_out(t01);
         var px = td.fx + (td.tx - td.fx) * e;
@@ -731,7 +924,7 @@ Renderer.prototype.draw = function(dt) {
     }
     ctx.globalAlpha = 1;
     // keyboard cursor ring while placing
-    if (this.cursor && this.run && this.run.state === 'placing') {
+    if (in_game && this.cursor && this.run && this.run.state === 'placing') {
         var cp2 = this.cell_px(this.cursor.x, this.cursor.y);
         var pulse = this.reduced ? 0.9 : 0.75 + 0.25 * Math.sin(this.elapsed / 180);
         ctx.strokeStyle = 'rgba(255, 255, 255, ' + pulse + ')';
@@ -744,4 +937,6 @@ Renderer.prototype.draw = function(dt) {
             this.cell - 6, this.cell - 6);
     }
     ctx.restore();
+    // M9: in-canvas screens / HUD deck / modals / focus ring, drawn unshaken on top
+    if (this.ui_draw) { this.ui_draw(this, dt); }
 };

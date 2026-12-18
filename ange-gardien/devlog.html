@@ -611,7 +611,69 @@ chromium-browser --headless --disable-gpu --dump-dom 'file:///…/ange-gardien/t
         visuels des nouveaux éléments de M4, du Jackpotager (M5) et de la boutique (M6) sont
         déjà en place (sprites + animations).</p>
 
-      <h2>10. M8 — vérification</h2>
+      <h2>10. M9 — tout le jeu dans un seul canvas</h2>
+      <p>
+        Objectif&nbsp;: le jeu entier vit dans le framebuffer 544×416 — intro, sélection des
+        niveaux, partie (plateau + deck HUD + modales), boutique, réglages et règles — sans
+        aucun élément DOM pour jouer. La page ne garde plus que le chrome du site (header),
+        le canvas (<code>role="application"</code> + <code>tabindex</code>), le miroir
+        sr-only + la ligne d'état <code>aria-live</code>, et le disclaimer de pied de page.
+      </p>
+      <p>
+        Côté rendu (<code>ange-gardien-render.js</code>)&nbsp;: primitives de kit UI en pixels —
+        <code>draw_button</code> (bordure, état pressé, cadre doré de focus), panneau
+        <code>draw_panel</code>, case à cocher, textes alignés à gauche, sprites pivotés en
+        multiples de 90° — plus un rendu piloté par l'UI&nbsp;: <code>renderer.ui_draw</code>
+        dessine l'écran courant par-dessus la scène (le plateau n'est dessiné que sur l'écran
+        de jeu), et l'eau du pond a gagné son scintillement à 2 trames. La feuille de fonte
+        <code>font.px</code> a reçu 5 glyphes (★ ☆ ● ○ ∞) pour les étoiles, les pips de la
+        boutique et le katana infini, repackagée via <code>tools/px_svg.js</code>.
+      </p>
+      <p>
+        Côté UI (<code>ange-gardien-ui.js</code>, réécrit)&nbsp;: machine à états d'écrans
+        <code>intro → niveaux → jeu → boutique → réglages/aide</code>, liste de widgets (rects
+        de hit en coordonnées framebuffer, reconstruite à chaque frame), <code>pick()</code> qui
+        route le pointeur vers une case du plateau ou un widget, navigation clavier (flèches/Tab
+        déplacent la bague de focus dessinée dans le canvas, Entrée active, Échap revient en
+        arrière&nbsp;; dans l'écran de jeu ce sont les raccourcis §5&nbsp;: 1–5, espace, R, N).
+        Le deck HUD (bande de 32 px en bas)&nbsp;: palette 5 outils avec badges de compte,
+        barre de temps (rouge sous 10 s, flash doré au lancement auto à 0 s), compteurs
+        carottes/pièces/légume, boutons Lancer / Recommencer / Niveaux. Modales in-canvas&nbsp;:
+        victoire (étoiles + détail du score), échec «&nbsp;Temps écoulé&nbsp;!&nbsp;», confirmation
+        de réinitialisation. Toutes les zones de hit font ≥ 32×32 px framebuffer. Le hook
+        <code>window.__AG</code> garde son API et pilote des hits canvas / clavier
+        (<code>tap</code>, <code>key</code>, <code>tap_action</code>, <code>widgets</code>).
+      </p>
+      <p>
+        Vérifié&nbsp;: suite gjs 73/73&nbsp;; fumées Chromium vertes — <code>test-ui.html#debug</code>
+        de bout en bout via hits canvas (intro au clavier, solution posée en tapant les slots
+        d'outils puis les cases, victoire + modale, poof sans modale, achat boutique
+        Flèche+ −50 pièces persisté, bascule du son persistée, rejoue sans légume, perte au
+        temps écoulé → «&nbsp;Temps écoulé&nbsp;!&nbsp;» → niveau 1), <code>test-render</code>,
+        <code>test-sprites</code> 44/44, <code>test-pixel</code> 44/44, page <code>index.html</code>.
+        M9 est arrivé avant M8 (auto-tiling)&nbsp;: sa seule dépendance était la fonte/les icônes
+        de M7. Reste à faire côté manuel&nbsp;: boucle complète au clavier seul, tactile, contraste.</p>
+      <p>
+        Ajustements post-revue&nbsp;: les étoiles de notation sont désormais des sprites dédiés
+        (<code>ui-star</code> / <code>ui-star-off</code>, 16×16 — 16 px dans les boutons de
+        niveaux, 32 px en mosaïque 1:1 dans la modale de victoire, et pour l'étoile du
+        Jackpotager accompli) au lieu des petits glyphes de la fonte&nbsp;; et tous les éléments
+        interactifs ont un état de survol (face éclaircie + reflet, curseur pointeur) suivi via
+        <code>pointermove</code> sur le canvas et vérifié par <code>__AG.move</code> dans
+        <code>test-ui.html#debug</code>.
+      </p>
+      <p>
+        Ajustements de mise en page&nbsp;: le disclaimer «&nbsp;Hommage non officiel…&nbsp;»
+        quitte le flux flex de <code>main</code> (où il s'affichait à droite du canvas) pour un
+        <code>&lt;footer&gt;</code> pleine largeur en bas de page&nbsp;; et le canvas grandit
+        avec l'écran — <code>width:100%</code> plafonné à <code>min(1632px, hauteur visible)</code>
+        (×3 entier max, jamais plus haut que le viewport), la page élargissant son
+        <code>main</code> à 1712 px sur les grands écrans (mesuré&nbsp;: 747 px à 1366×768,
+        1625 px à 2560×1440, 445 px sur mobile 390 px). Les coordonnées du pointeur restent
+        exactes à toute échelle (<code>pick()</code> passe par <code>getBoundingClientRect</code>).
+      </p>
+
+      <h2>11. M8 — vérification</h2>
       <p class="placeholder">À rédiger&nbsp;: suite gjs, tests de fumée Chromium (page + harnais de
         rendu <code>test-render.html</code> avec somme de contrôle des pixels, harnais
         <code>test-ui.html#debug</code> sur un niveau à herse et un niveau à légume), checklist

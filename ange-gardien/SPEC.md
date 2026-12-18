@@ -7,8 +7,10 @@ fail → back to level 1) plus per-level item ranges and tight budgets; M5 added
 Jackpotager and M6 the coin-paid boutique. **v1.3 specs the definitive-graphics roadmap:
 M7 pixel-art overhaul (§9.1 — 544×416 island framebuffer), M8 auto-tiling (§9.2),
 M9 the entire game in one canvas (§7.6), M10 complete animations (§9.3)**; M7 done
-2026-12-18 (framebuffer, island layout, pack pipeline, all 42 sprites + font), M8–M10
-spec'd and not started; M11 polish/PWA/a11y and M12 verification remain (§13).
+2026-12-18 (framebuffer, island layout, pack pipeline, all 42 sprites + font), M9 done
+2026-12-18 (whole game in the canvas; landed before M8 — its only dependency was M7's
+pixel font/icons), M8 and M10 spec'd and not started; M11 polish/PWA/a11y and M12
+verification remain (§13).
 Change from v1.0: technical departure from the sibling games — canvas-rendered, sprite-based,
 fully animated (see §8–§9).
 
@@ -349,29 +351,29 @@ there). Jackpotager vegetable levels are not in the table: they are rolled once 
 ## 7. Screens and UI flow
 
 Single `index.html`; site chrome stays shared (`../index.css`, `../components.css`, header
-with back link + SVG logo + h1 "Ange gardien"). Until M10 the game is a **hybrid** (canvas
-playfield + DOM HUD); **M9 puts the entire game in the one canvas** (§7.6): intro, level
-select, game, boutique, settings — no DOM element needed to play.
+with back link + SVG logo + h1 "Ange gardien"). Since **M9 the entire game is in the one
+canvas** (§7.6): intro, level select, game, boutique, settings — no DOM element needed to
+play; the page keeps only the header, the canvas, the sr-only mirror + aria-live status and
+the footer disclaimer.
 
 1. **Intro** — title, pixel Toudou + halo, "Jouer" button, homage disclaimer line (the DOM
-   footer disclaimer stays too). (DOM screen until M10, in-canvas at M10.)
+   footer disclaimer stays too). (In-canvas since M9.)
 2. **Level select** — 18 buttons with stars and best score, total score,
    coin wallet, Jackpotager progress (vegetables collected, e.g. "3/8 légumes"), buttons:
-   Règles, Réglages, **Boutique**, Réinitialiser la sauvegarde (two-step confirm). (DOM until
-   M10, in-canvas grid at M10.)
-3. **Game** — canvas playfield + HUD (until M10: DOM HUD around the canvas — aria-live status
-   line, arrow palette with count badges, timer bar, score, level label, vegetable
-   indicator, Lancer / Nouvelle carte / Recommencer buttons; at M10: all of it inside the
-   canvas as the HUD deck, §7.6).
-4. **Modals**: win (score breakdown, stars, "Niveau suivant"), **fail** ("Temps écoulé !"
-   → back to level 1, A20), help/rules, settings (sound + music on/off). (DOM until M10,
-   in-canvas panels at M10.)
+   Règles, Réglages, **Boutique**, Réinitialiser la sauvegarde (two-step confirm modal). (In-canvas
+   grid since M9.)
+3. **Game** — canvas playfield + the HUD deck in the bottom 32 px strip of the framebuffer
+   (§7.6): arrow palette with count badges, timer bar, counters, vegetable indicator, Lancer /
+   Recommencer / Niveaux buttons; the aria-live status + sr-only mirror stay in the DOM. (In-canvas
+   since M9.)
+4. **Modals**: win (score breakdown, stars, "Suivant"), **fail** ("Temps écoulé !"
+   → back to level 1, A20), help/rules screen, settings (sound + music on/off), save-reset
+   confirm. (In-canvas panels since M9.)
 5. **Boutique** — list of the `BUYABLES` (A19) with icon, level pips, price in coin points,
-   buy/owned state; wallet balance shown; purchases persist immediately (§6). (DOM until
-   M10, in-canvas at M10.)
+   buy/owned state; wallet balance shown; purchases persist immediately (§6). (In-canvas since M9.)
 6. Footer disclaimer: unofficial homage to the Prizee game (stays in the DOM page).
 
-### 7.6 The entire game in one canvas screen — M9 (spec'd 2026-12-18, after M8)
+### 7.6 The entire game in one canvas screen — M9 (done 2026-12-18; spec'd after M8, landed before it — its only dependency was M7's pixel font/icons)
 
 Goal: **the whole game lives in the single 544×416 canvas** — intro, level select, game
 (board + HUD deck + modals), boutique, settings/help — so the game rectangle is fully
@@ -414,11 +416,17 @@ aria-live status for screen readers (§8.5 — not visual UI).
   Canvas gets `tabindex` + `role="application"`; the focus ring is drawn in-canvas.
   The `window.__AG` debug hook keeps its API (test-ui#debug drives canvas hits / screen nav
   instead of DOM clicks).
-- **Markup**: `index.html` shrinks to header + canvas-wrap (+ sr-only mirror + status);
-  all DOM screens/HUD removed. PWA (M11) is page-level and unaffected.
-- **Exit criteria**: gjs suite untouched/green; chromium smokes green (index, test-render,
-  test-ui#debug via canvas hits incl. shop buy + settings toggles, test-sprites,
-  test-pixel); manual checklist: keyboard-only full loop (intro→level→win→shop→settings),
+- **Markup**: `index.html` shrinks to header + canvas-wrap (+ sr-only mirror + status) +
+  a full-width `<footer>` with the homage disclaimer at the bottom of the page (inside
+  `main`'s flex row the footnote used to sit on the right of the canvas); all DOM
+  screens/HUD removed. PWA (M11) is page-level and unaffected.
+- **Exit criteria — met 2026-12-18**: gjs suite untouched/green (73/73); chromium smokes green
+  (index, test-render, test-ui#debug via canvas hits incl. shop buy + settings toggles,
+  test-sprites 44/44, test-pixel 44/44); the pixel font gained ★ ☆ ● ○ ∞ glyphs (font.px
+  cells 53–57, repacked) and rating stars became dedicated sprites (`ui-star` / `ui-star-off`,
+  16×16, drawn at 16 px in level buttons and 32 px tiled in the win modal); interactive
+  widgets get a hover highlight (brighter face + sheen, pointer cursor); manual checklist:
+  keyboard-only full loop (intro→level→win→shop→settings),
   focus ring visible, sr-only mirror + aria-live still announce everything, hit areas
   ≥ 32×32 fb px, `prefers-reduced-motion` unaffected.
 
@@ -481,16 +489,16 @@ driven by its own small animation engine.
 
 ### 8.5 Accessibility with a canvas playfield
 
-- The canvas has `role="img"` (M10: `role="application"` + `tabindex`, the in-canvas UI is interactive) plus a DOM **text mirror** of the board (sr-only list, updated on
+- The canvas has `role="application"` + `tabindex` (since M9, the in-canvas UI is interactive) plus a DOM **text mirror** of the board (sr-only, updated on
   every state change: grid contents incl. wall raised/lowered state and toggle, vegetable,
-  Toudou position/facing, arrows left, HUD/palette state in M10) so screen readers
+  Toudou position/facing, arrows left, katana stock) so screen readers
   get the full state; the DOM status line is `aria-live="polite"` and announces events
   ("Flèche posée en C3", "Carotte récoltée, 2/5", "Murs basculés", "Légume récolté",
   "Temps écoulé, Toudou court !", "Niveau réussi !").
-- Keyboard grid cursor is rendered on the canvas (§5); M10: the whole app is in-canvas
+- Keyboard grid cursor is rendered on the canvas (§5); since M9 the whole app is in-canvas
   and the keyboard drives it (arrows/Tab + Enter to activate, Esc back; in the game screen
   §5 shortcuts apply) with the focus ring drawn on the canvas; no DOM controls remain.
-- Contrast and 44 px touch targets for all DOM controls (M10: ≥ 32×32 framebuffer px hit
+- Contrast and 44 px touch targets for all DOM controls (since M9: ≥ 32×32 framebuffer px hit
   areas on the canvas, scaled up by the integer CSS factor).
 
 ## 9. Art direction and sprite list (all original)
@@ -530,13 +538,16 @@ in the spirit of 16-bit console games: colorful, detailed, cartoonish — and *s
   visually falls when he leaves the grid (off-grid poof, A4). The top 32 px strip is the
   **sky horizon** (banded sky, pixel sun, drifting clouds, hills silhouette along the
   strip's bottom edge — the `test-pixel.html` mock). The bottom 32 px strip (rows
-  384–415) is the **HUD deck** (M9: palette, timer, counters, buttons — drawn on a darker
-  water/deck band with a 1 px divider). The DOM HUD around the canvas is unchanged until M9.
-- Canvas `width`/`height` attributes stay at 544×416; CSS scales the element
-  (`width:100%; max-width:1088px; height:auto` → exactly ×2 at full width) with
-  **`image-rendering: pixelated`**; `ctx.imageSmoothingEnabled = false` on the main
-  context, the atlas, and every offscreen layer. The dpr backing-store scaling of §8.1
-  goes away (nearest-neighbour upscale stays sharp on hidpi too).
+  384–415) is the **HUD deck** (since M9: palette, timer, counters, buttons — drawn on a darker
+  water/deck band with a 1 px divider).
+- Canvas `width`/`height` attributes stay at 544×416; CSS scales the element with
+  **`image-rendering: pixelated`**. Since the post-M9 layout pass the wrap is
+  `width:100%; max-width:min(1632px, (100dvh-110px)*544/416)` — the canvas grows with
+  the screen up to an integer ×3 (1632 px) and never taller than the viewport — and the
+  page widens its `main` to 1712 px on ≥1200 px screens so the canvas can actually use
+  the space. `ctx.imageSmoothingEnabled = false` on the main context, the atlas, and every
+  offscreen layer. The dpr backing-store scaling of §8.1 goes away (nearest-neighbour upscale
+  stays sharp on hidpi too).
 - All drawing happens in framebuffer pixels: integer coordinates only; pixel sprites are
   drawn 1:1 from the atlas (integer ×1 scale only). Rotations are restricted to multiples
   of 90° (arrows, Toudou facing; mirror flips via negative scale are pixel-exact and
@@ -564,7 +575,7 @@ in the spirit of 16-bit console games: colorful, detailed, cartoonish — and *s
   checker dither), pixel sun, drifting cloud sprites (16–24 px wide), hills silhouette
   along the strip's bottom edge, 1 px darker edge between sky and water.
 - Water margin (1 tile = 32 px around the board's left/right/bottom): a 32×32 water tile
-  (deep-blue base + lighter wave speckles; 2-frame shimmer lands with M9), with a 1 px
+  (deep-blue base + lighter wave speckles; 2-frame shimmer since M9), with a 1 px
   foam/shore line on water cells adjacent to the board (full shore autotiling is M8) and a
   1 px dark frame around the board edge.
 
@@ -744,7 +755,9 @@ ange-gardien/
 ├── ange-gardien-render.js        canvas renderer: atlas loader, layers, rAF loop, fixed-timestep
 │                                 interpolation, tweens, particles, floating texts, pixel font, Toudou animator
 ├── ange-gardien-audio.js         WebAudio SFX + music box
-├── ange-gardien-ui.js            DOM screens/HUD/modals, pointer+keyboard input, aria mirror,
+├── ange-gardien-ui.js            M9: in-canvas screen state machine (intro/levels/game/shop/
+│                                 settings/help + modals) drawn via renderer.ui_draw, widget hit
+│                                 rects, pointer+keyboard input (pick()), sr-only aria mirror,
 │                                 wiring engine ↔ render ↔ audio, persistence via ../storage.js
 ├── ange-gardien.test.js          gjs test runner: loads the 3 sources above, runs the case files
 ├── ange-gardien.test-gen.js      test cases: tiers + map generation + A16/A17
@@ -791,12 +804,14 @@ tween system; `../storage.js` is still used.
   fixed seed, solves the map, draws frames, then writes into the DOM: loaded sprite count, atlas
   size, final run state, and a pixel checksum of the canvas readback; verified with
   `chromium-browser --headless --disable-gpu --dump-dom file://…/ange-gardien/test-render.html`.
-- End-to-end smoke: `test-ui.html#debug` boots the real page scripts, places the recorded solution
-  through the real input path (ui.js exposes `window.__AG` only with `#debug` in the URL),
-  launches, drives frames manually, and reports the terminal state + modal; same chromium
-  invocation. Note: `--dump-dom` captures right after load, so harnesses drive themselves from
-  image-onload / MutationObserver callbacks, not from timers.
-- Page smoke: same chromium invocation on `index.html` (title + HUD + status present).
+- End-to-end smoke: `test-ui.html#debug` boots the real page scripts, then drives everything through
+  canvas hits / keyboard via `window.__AG` (exposed only with `#debug` in the URL): intro→levels
+  (Tab+Enter), level start by tapping the level button, the recorded solution placed by tapping
+  tool slots + cell centers, launch via the deck button, win modal, fail poof, shop buy,
+  settings toggles, vegetable replay, time-out loss — reporting the terminal states + save;
+  same chromium invocation. Note: `--dump-dom` captures right after load, so harnesses drive
+  themselves from image-onload / MutationObserver callbacks, not from timers/rAF.
+- Page smoke: same chromium invocation on `index.html` (title + canvas + sr-only status/mirror present).
 - Sprite/sound gallery: `test-sprites.html` (dev-only, linked from the settings modal) lists every sprite in
   `sprites-pixel-data.js` with its name, plays the Toudou frame strip, and offers one button per
   game sound (each SFX + the music box); verified headless via its `RESULT sprites=…
@@ -959,17 +974,30 @@ tween system; `../storage.js` is still used.
   defines `SPRITES` itself; `sprites-data.js` + `tools/pack_sprites.js` deleted; all
   pages load only the pixel pack; smokes re-verified (test-render `sprites=42
   loaded=42`, test-sprites 42/42, test-pixel 42/42, test-ui#debug, index). M7 complete.
-  M8/M9 as spec'd.
 - **M8 — auto-tiling, spec'd 2026-12-18, after M7, not started** (§9.2): 8-neighbour blob
   autotiling for grass / cut grass / walls via a shared, gjs-tested `autotile_index(mask)`
   in `ange-gardien-autotile.js`; variant tilesets generated from authored .px primitives;
   renderer picks `tile-<kind>-<blobNN>` per cell and redraws neighbours on change.
-- **M9 — the entire game in one canvas screen, spec'd 2026-12-18, after M8, not
-  started** (§7.6): intro, level select, game (board + HUD deck in the bottom 32 px strip
-  of the 544×416 framebuffer + in-canvas win/fail modals), boutique and settings all
-  rendered in the single canvas with pixel font/buttons; pointer hit rects + keyboard
-  navigation with in-canvas focus ring; the page keeps only site chrome + sr-only mirror +
-  aria-live status. Depends on M7's pixel font/icons.
+- **M9 — done 2026-12-18** (spec'd after M8, landed before it — its only dependency was M7's
+  pixel font/icons) (§7.6): the whole game in the single 544×416 canvas — intro, level
+  select (18 buttons + score/wallet/Jackpotager + Règles/Réglages/Boutique/Réinit.), game
+  (board + HUD deck in the bottom 32 px strip: 5-slot tool palette with count badges, timer
+  bar red under 10 s + gold flash on auto-launch, carrot/coin/vegetable counters, Lancer /
+  Recommencer / Niveaux buttons; level + score in the sky strip), boutique rows, settings
+  pixel checkboxes, condensed rules screen, and in-canvas win/fail/reset modals — all with
+  the pixel font (gained ★ ☆ ● ○ ∞ glyphs) and a pixel button component (hit rect, focus
+  ring, pressed state, ≥ 32×32 fb px hit areas). Screen state machine in
+  `ange-gardien-ui.js` driving `renderer.ui_draw`; `pick()` routes pointer coords to board
+  cells or widget hit rects; keyboard: arrows/Tab move the in-canvas focus ring, Enter
+  activates, Esc back, §5 shortcuts in the game screen. `index.html` shrunk to header +
+  canvas (`role="application"`, `tabindex`) + sr-only mirror + aria-live status + footer
+  disclaimer; all DOM screens/HUD/modals removed. Water got its 2-frame shimmer. Verified:
+  gjs 73/73, test-render green, test-ui#debug green end-to-end via canvas hits (intro
+  keyboard nav, solution placed by tapping tool slots + cells, win modal, fail poof,
+  shop buy fleche_plus −50 pièces, settings sound toggle persisted, vegetable replay
+  without the vegetable, time-out loss → "Temps écoulé !" → Niveau 1), test-sprites 44/44,
+  test-pixel 44/44 (ui-star + ui-star-off sprites added post-review), index smoke; hover
+  highlights on all interactive widgets verified via `__AG.move` in test-ui#debug.
 - **M10 — complete animations, spec'd 2026-12-18, after M9, not started** (§9.3): full
   authored frame sets for all sprites (Toudou run cycle, pickups, wall/toggle slide, mine,
   arrows, ambient sway), `ANIMS`-driven, reduced-motion invariant kept.
