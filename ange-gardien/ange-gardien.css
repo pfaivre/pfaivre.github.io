@@ -23,7 +23,9 @@
 }
 
 .canvas-wrap {
-    max-width: 960px;
+    /* M7: framebuffer is 544x416 (RENDER_W/RENDER_H in ange-gardien-render.js);
+       max-width 1088px = 544x2, an integer x2 upscale at full width */
+    max-width: 1088px;
     margin: 0 auto;
     border-radius: 18px;
     overflow: hidden;
@@ -34,10 +36,17 @@
     display: block;
     width: 100%;
     height: auto;
-    aspect-ratio: 960 / 600;
+    aspect-ratio: 544 / 416; /* must match RENDER_W/RENDER_H in ange-gardien-render.js */
+    image-rendering: pixelated; /* M7: sharp pixels at any CSS scale */
     touch-action: manipulation;
     cursor: pointer;
-    background: #aee3ff;
+    background: #3f8fd2;
+}
+
+/* M7: pixel-art icons outside the canvas stay sharp too (header logo, HUD palette,
+   veg/shop/wallet icons) — the PNG/SVG pixel sprites are upscaled nearest-neighbour */
+header img, main img {
+    image-rendering: pixelated;
 }
 
 .timer-row {

@@ -1,0 +1,44 @@
+# wall-down.px — 32x32. M7 pixel redraw. wall buried under grass, stone band peeking
+palette:
+  . = none
+  g = #5cb544
+  d = #4a9c38
+  G = #74cc58
+  o = #35702c
+  l = #93e06b
+  T = #c0b8a5
+  t = #d8d2c4
+  m = #8f8778
+rows:
+ddddddddggggggggddddddddgggggggg
+ddddddddggggggggddddddddgggggggg
+dGddddddgGggggggdGddddddgGgggggg
+ddddddddggggggdgddddddddggggggdg
+ddddddolggggggggddddddddgggggggg
+dddddGddgggggGggdddddGddgggggGgg
+ddddttttttttttttttttttttttttgggg
+dddGTTTTTTTmTTTTTTTmTTTTTTTTgggg
+ggggTTTTTTTmTTTTTTTmTTTTTTTTdddd
+ggggTTTTTTTmTTTTTTTmTTTTTTTTdddd
+gGggTTTTTTTmTTTTTTTmTTTTTTTTdddd
+ggggTTTTTTTmTTTTTTTmTTTTTTTTdddd
+ggggTTTTTTTmTTTTTTTmTTTTTTTTdddd
+ggggmmmmmmmmmmmmmmmmmmmmmmmmdGdd
+ggggggggddddddddggggggggdddddddd
+gggGggggdddGddddgggGggggdddGdddd
+ddddddddggggggggddddddddolgggggg
+ddddddddggggggggddddddddgggggggg
+dGddddddgGggggggdGddddddgGgggggg
+ddddddddggggggdgddddddddggggggdg
+ddddddddggggggolddddddddgggggggg
+dddddGddgggggGggdddddGddgggggGgg
+ddddddddggggggggddddddddgggggggg
+dddGddddgggGggggdddGddddgggGgggg
+ggggggggddddddddggggggggddddoldd
+ggggggggddddddddggggggggdddddddd
+gGggggggdGddddddgGggggggdGdddddd
+ggggggdgddddddddggggggdgdddddddd
+ggggggggddddddddggggggggdddddddd
+gggggGggdddddGddgggggGggdddddGdd
+ggggggggddddddddggggggggdddddddd
+gggGggggdddGddddgggGggggdddGdddd

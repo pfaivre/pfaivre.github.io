@@ -1,0 +1,12 @@
+# halo.px — 16x6. M7 pixel redraw. gold halo ring
+palette:
+  . = none
+  h = #ffd94d
+  H = #f5b81e
+rows:
+................
+........h.......
+...hhhhhhhhhhh..
+..h..........hh.
+...HHHHHHHHHHh..
+........h.......

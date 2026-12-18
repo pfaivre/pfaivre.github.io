@@ -9,9 +9,10 @@
   <title>test-render</title>
 </head>
 <body>
-  <canvas id="c" width="960" height="600"></canvas>
+  <!-- width/height must match RENDER_W/RENDER_H in ange-gardien-render.js (544x416) -->
+  <canvas id="c" width="544" height="416"></canvas>
   <div id="result">pending</div>
-  <script src="sprites-data.js"></script>
+  <script src="sprites-pixel-data.js"></script>
   <script src="ange-gardien-engine.js"></script>
   <script src="ange-gardien-gen.js"></script>
   <script src="ange-gardien-save.js"></script>
@@ -20,6 +21,31 @@
     window.onerror = function(msg, src, line) {
       document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + line;
     };
+    // M7 pixel font check: every charset glyph except space must ink pixels, and
+    // draw_text must render a sample string (accents -> uppercase glyphs).
+    function fontCheck(R) {
+      var f = R.frames['font'];
+      if (!f) { return 'missing'; }
+      var sheet = R.font_tint('#ffffff');
+      var c = sheet.getContext('2d');
+      var empty = 0;
+      for (var i = 0; i < FONT_CHARSET.length; i++) {
+        var sx = (i % FONT_COLS) * FONT_CELL_W, sy = Math.floor(i / FONT_COLS) * FONT_CELL_H;
+        var d = c.getImageData(sx, sy, FONT_GW, FONT_GH).data;
+        var ink = 0;
+        for (var p = 3; p < d.length; p += 4) { if (d[p] > 0) { ink++; } }
+        if (ink === 0 && FONT_CHARSET[i] !== ' ') { empty++; }
+      }
+      var off = document.createElement('canvas');
+      off.width = 200; off.height = 24;
+      var oc = off.getContext('2d');
+      var saved = R.ctx; R.ctx = oc; // draw_text draws on R.ctx
+      var w = R.draw_text(100, 4, 'Légume ! +10', '#e07b1f', 2);
+      R.ctx = saved;
+      var dd = oc.getImageData(0, 0, 200, 24).data, n = 0;
+      for (var q = 3; q < dd.length; q += 4) { if (dd[q] > 0) { n++; } }
+      return 'glyphs_empty=' + empty + ' sample_w=' + w + ' sample_ink=' + (n > 50 ? 'yes' : 'NO');
+    }
     try {
     var canvas = document.getElementById('c');
     var R = new Renderer(canvas);
@@ -53,7 +79,8 @@
         ' state=' + run.state + ' steps=' + run.steps +
         ' carrots_left=' + run.carrots_left + ' coins=' + run.coins_collected.length +
         ' veg=' + (map.vegetable ? map.vegetable.id : 'none') + ' veg_taken=' + run.vegetable_taken +
-        ' checksum=' + sum;
+        ' checksum=' + sum +
+        ' font=' + fontCheck(R);
       } catch (e2) {
         document.getElementById('result').textContent = 'CBERROR ' + e2.message + ' | ' + (e2.stack || '').split('\n')[1];
       }

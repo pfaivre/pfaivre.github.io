@@ -1,5 +1,5 @@
 /* ange-gardien-ui.js — DOM wiring for Ange gardien (M3: full game loop).
-   Loaded last, after ../storage.js, sprites-data.js, ange-gardien-engine.js,
+   Loaded last, after ../storage.js, sprites-pixel-data.js, ange-gardien-engine.js,
    ange-gardien-gen.js, ange-gardien-save.js, ange-gardien-render.js,
    ange-gardien-audio.js, in one shared global scope.
    Owns: the two screens (level select / game), the save (load_json/SAVE_KEY +
@@ -30,8 +30,8 @@
         mur: 'Toudou a heurté un mur !',
         mine: 'Toudou a fait exploser une mine !',
         sortie: 'Toudou est sorti du plateau !',
-        boucle: 'Toudou tourne en rond !'
-        // no 'temps' entry: time-up never loses the level (A15), Toudou just starts running
+        boucle: 'Toudou tourne en rond !',
+        temps: 'Temps écoulé !' // game over: only reachable when the clock is out (A15)
     };
 
     function $(id) { return document.getElementById(id); }
@@ -415,11 +415,12 @@
             );
             announce('Niveau ' + level + ' réussi ! ' + s.total + ' points, ' + stars + ' étoiles.');
         } else if (run.state === 'lost') {
-            // original rule: a loss sends the player back to level 1 — but levels
-            // stay unlocked (deliberate departure, owner decision 2026-12-18)
+            // game over — only reachable when the clock ran out (reason 'temps'): the
+            // auto-launched time-out run was final and failed. Original rule: back to
+            // level 1, but levels stay unlocked (owner decision 2026-12-18)
             show_modal(
                 LOST_LABEL[run.reason] || 'Perdu !',
-                '<p>En cas d\'échec, on retourne au <strong>niveau 1</strong> (les niveaux restent débloqués).</p>',
+                '<p>Le temps est écoulé et la dernière course a échoué : on retourne au <strong>niveau 1</strong> (les niveaux restent débloqués).</p>',
                 'Niveau 1',
                 function() { start_level(0); },
                 'Niveaux',
@@ -427,7 +428,8 @@
             );
             announce(LOST_LABEL[run.reason] || 'Perdu !');
         } else if (run.state === 'placing' && from_state === 'running') {
-            // off-grid poof: stop-like, the attempt continues on the same map
+            // poof (wall/mine/off-grid/loop — incl. "Toudou tourne en rond !"): stop-like,
+            // the attempt continues on the same map, back at the start cell
             announce((LOST_LABEL[run.reason] || 'Perdu !') + ' Toudou revient au départ — vous pouvez retenter.');
         }
         update_hud();
@@ -710,7 +712,9 @@
             requestAnimationFrame(loop);
         });
 
-        // debug hook for the test-ui.html harness (only with #debug in the URL)
+        // debug hook for the test-ui.html harness (only with #debug in the URL) —
+        // intentional (SPEC §7.6 keeps the API), client-side only: it exposes just
+        // the player's own local game state, nothing secret
         if (/[#&]debug/.test(location.hash || '')) {
             window.__AG = {
                 place_at: function(x, y, dir) { selected = { type: 'arrow', dir: dir !== undefined ? dir : 1 }; try_place(x, y); },

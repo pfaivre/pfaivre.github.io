@@ -1,0 +1,52 @@
+# wall.px — 32x40. M7 pixel art. tall stone block 32x40, top face + dithered brick front, bottom-anchored
+palette:
+  . = none
+  o = #4a4238
+  h = #ece6d8
+  t = #d8d2c4
+  T = #c0b8a5
+  m = #8f8778
+  f = #a89f8e
+  F = #8d8471
+  d = #6e675a
+rows:
+.ooooooooooooooooooooooooooooooo
+ottttttttttmmmmmmmmmmmmmmmmmmmFm
+otTTTTTTTTmTTTTTTTTTTmTTTTTTTTFo
+otTTTtTTTtmTTtTTTtTTTtTTTtTTTtFo
+otTTtTTTtTmTtTTTtTTTtmTTtTTTtTFo
+otTtTTTtTTmtTTTtTTTtTmTtTTTtTTFo
+ottTTTtTTTtTTTtTTTtTTmtTTTtTTTFo
+otTTTtTTTtmTTtTTTtTTTtTTTtTTTtFo
+otTTtTTTtTmTtTTTtTTTtmTTtTTTtTFo
+otTtTTTtTTmtTTTtTTTtTmTtTTTtTTFo
+ottTTTtTTTtTTTtTTTtTTmtTTTtTTTFo
+otTTTtTTTtTTTtTTTtTTTtTTTtTTTtFo
+otTTtmTTtTTTtTTTtTTTtTTTtTTmtTFo
+otTtTmTtTTTtTTTtmTTtTTTtTTTtTTFo
+ottTmmtTTTmTTTtTmTtTTTmTTTtmmTFo
+otTmTtTTTmTTTtTmmtTTTmTTTtTmTtFo
+otmTtmTTmTTTtTmTtTTTmTTTtTmmtTFo
+otTtTmTmTTTtTmTtmTTmTTTtTmTtTTFo
+ottTTmmTTTtTmTtTmTmTTTtTmTtmTTFo
+otTTTmTTTtTmTtTTmmTTTtTmTtTmTmFo
+otTTtmTTtTTTtTTTtTTTtTTTtTTmtTFo
+ommtmmmtmmmtmmmtmmmtmmmtmmmtmmFo
+ottTTTtTTTtTTTtTTTtTTmtTTTtTTTFo
+otTTTtTTTtmTTtTTTtTTTtTTTtTTTtFo
+otTTtTTTtTmTtTTTtTTTtmTTtTTTtTFo
+otTtTTTtTTmtTTTtTTTtTmTtTTTtTTFo
+ottTTTtTTTtTTTtTTTtTTmtTTTtTTTFo
+otTTTtTTTtmTTtTTTtTTTtTTTtTTTtFo
+otTTtTTTtTmTtTTTtTTTtmTTtTTTtTFo
+otTtTTTtTTmtTTTtTTTtTmTtTTTtTTFo
+ottTTTtTTTtTTTtTTTtTTmtTTTtTTTFo
+oFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFo
+offFffffFffffFffffFffffFffffFfFo
+ofFffffFmfffFffffFfmffFffffFmfFo
+offfffFfmffFffffFffmfFffffFfmfFo
+ommmmFmmmmFmmmmFmmmmFmmmmFmmmmFo
+offfFffffFfffmFffffFffffFffffFFo
+offFffffFffffFffffFffffFmfffFfFo
+ofFffffFffffFmfffFffffFfmffFffFo
+oddddddddddddddddddddddddddddddo

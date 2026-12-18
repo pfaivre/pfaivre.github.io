@@ -1,0 +1,41 @@
+# tile-grass.px — 32x32. M7 pixel art. uniform meadow tile, seamless 8px period (board pattern = seeded cell darkening)
+palette:
+  . = none
+  g = #5cb544
+  d = #4a9c38
+  G = #74cc58
+  o = #35702c
+  l = #93e06b
+rows:
+gggggggggggggggggggggggggggggggg
+gggggdgggggggdgggggggdgggggggdgg
+gggggdgggggggdgggggggdgggggggdgg
+ggGgggggggGgggggggGgggggggGggggg
+ggggGgggggggGgggggggGggggggglggg
+gggggggGgggggggGgggggggGggggoggG
+gdgGgggggdgGgggggdgGgggggdgGoggg
+ggggggdgggggggdgggglggdgggggggdg
+gggggggggggggggggggogogggggggggg
+gggggdgggggggdgggggogdgggggggdgg
+gggggdgggggggdgggggggdgggggggdgg
+ggGgggggggGglgggggGgggggggGggggg
+ggggGgggggggogogggggGgggggggGggg
+gggggggGggggoggGgggggggGgggggggG
+gdgGgggggdgGgggggdgGgggggdgGgggg
+ggggggdgggggggdgggggggdgggggggdg
+gggggggggggggggggggggggggggggggg
+gggggdgggggggdgggggggdgggggggdgg
+gggggdlggggggdgggggggdgggggggdgg
+ggGgggogogGgggggggGgggggggGggggg
+ggggGgogggggGgggggggGgggggggGggg
+gggggggGgggggggGgggggggGgggggggG
+gdgGgggggdgGgggggdgGgggggdgGgggg
+ggggggdgggggggdgggggggdggglgggdg
+ggggggggggggggggggggggggggogoggg
+gggggdgggggggdgggggggdggggoggdgg
+ggglgdgggggggdgggggggdgggggggdgg
+ggGogoggggGgggggggGgggggggGggggg
+gggoGgggggggGgggggggGgggggggGggg
+gggggggGgggggggGgggggggGgggggggG
+gdgGgggggdgGgggggdgGgggggdgGgggg
+ggggggdgggggggdgggggggdgggggggdg

@@ -1,0 +1,25 @@
+# coin-3.px — 16x16. M7 pixel redraw. coin tier coin-3
+palette:
+  . = none
+  o = #7a5a18
+  r = #f0b429
+  c = #d84b3b
+  C = #f5a09a
+  w = #ffffff
+rows:
+................
+........o.......
+.....ooorooo....
+....orrrcrrro...
+...orcccccccro..
+..orcccwCccccro.
+..orccwCCCCccro.
+..orccCCCCCccro.
+.orccCCCCCCCccro
+..orccCCCCCccro.
+..orccCCCCCccro.
+..orccccCccccro.
+...orcccccccro..
+....orrrcrrro...
+.....ooorooo....
+........o.......

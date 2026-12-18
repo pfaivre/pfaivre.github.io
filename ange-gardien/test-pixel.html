@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="fr-FR">
+<!-- Dev-only M7 pixel-art gallery + mock page: previews the pixel sprites
+     (sprites-pixel/*.px, packed PNGs) at native and integer-scaled sizes, mocks
+     one 544x416 low-def screen (32px sky strip + 15x10 board of 32px tiles at
+     (32,32) + water margin + 32px HUD deck), and writes sharpness checksums + an
+     ASCII pixel dump into #result / #ascii for headless verification:
+     chromium-browser --headless --disable-gpu --dump-dom 'file://…/ange-gardien/test-pixel.html' -->
+<head>
+  <meta charset="utf-8">
+  <title>Ange gardien — expérience pixel art (dev)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="icon" href="../images/favicon.png" type="image/png">
+  <link rel="stylesheet" href="../index.css">
+  <link rel="stylesheet" href="../components.css">
+  <link rel="stylesheet" href="ange-gardien.css">
+  <style>
+    .px-gallery { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+    .px-cell { background: #31402c; border-radius: 8px; padding: 8px; text-align: center; }
+    .px-cell .name { font: 11px/1.3 monospace; color: #cfe3c0; margin-top: 4px; }
+    .px-cell .scales { display: flex; gap: 8px; align-items: flex-end; justify-content: center; }
+    img.px { image-rendering: pixelated; display: block; background:
+      repeating-conic-gradient(#3a4a36 0 25%, #2c3829 0 50%) 0 0 / 16px 16px; }
+    #scene { image-rendering: pixelated; width: 1088px; max-width: 100%; height: auto;
+      border-radius: 8px; display: block; background: #3f8fd2; }
+    #ascii { font: 12px/1 monospace; color: #cfe3c0; background: #222; padding: 8px;
+      overflow-x: auto; white-space: pre; }
+  </style>
+</head>
+
+<body>
+  <a class="skip-link" href="#main-content">Aller au contenu principal</a>
+  <header>
+    <a class="header-back" href="../index.html" title="Retour à la page d'accueil" aria-label="Retour à la page d'accueil">&#8592;</a>
+    <h1>Ange gardien — expérience pixel art (dev)</h1>
+  </header>
+
+  <main id="main-content" tabindex="-1">
+
+    <div class="section">
+      <div class="section-head"><h2 class="title">Sprites pixel (1×, 4×, 8×)</h2></div>
+      <div class="px-gallery" id="gallery"></div>
+    </div>
+
+    <div class="section">
+      <div class="section-head"><h2 class="title">Maquette écran basse définition 544×416, île sur l'eau (affiché ×2)</h2></div>
+      <p> bandeau ciel 32 px + plateau 15×10 tuiles de 32 px en (32,32) + marge d'eau d'une tuile + bandeau HUD de 32 px en bas (384–415). </p>
+      <!-- width/height must match RENDER_W/RENDER_H in ange-gardien-render.js (544x416) -->
+      <canvas id="scene" width="544" height="416"></canvas>
+    </div>
+
+    <div class="section">
+      <div class="section-head"><h2 class="title">Lecture des pixels (ASCII)</h2></div>
+      <div id="ascii">pending</div>
+    </div>
+
+    <div id="result">pending</div>
+  </main>
+
+  <script src="sprites-pixel-data.js"></script>
+  <script src="sprites-pixel-meta.js"></script>
+  <script>
+    window.onerror = function(msg, src, line) {
+      document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + (src || '').split('/').pop() + ':' + line;
+    };
+
+    // must match the framebuffer constants in ange-gardien-render.js
+    // (RENDER_W/RENDER_H/CELL/BOARD_OX/BOARD_OY/SKY_H)
+    var FB_W = 544, FB_H = 416, SKY = 32, TILE = 32, OX = 32, OY = 32;
+    var names = Object.keys(SPRITES).sort();
+
+    /* ---------- gallery at 1x / 4x / 8x, pixelated ---------- */
+    var gallery = document.getElementById('gallery');
+    names.forEach(function(n) {
+        var meta = SPRITES_META[n];
+        var cell = document.createElement('div');
+        cell.className = 'px-cell';
+        var scales = document.createElement('div');
+        scales.className = 'scales';
+        [1, 4, 8].forEach(function(k) {
+            var img = document.createElement('img');
+            img.className = 'px';
+            img.alt = n + ' x' + k;
+            img.width = meta.w * k;
+            img.height = meta.h * k;
+            img.src = SPRITES[n];
+            scales.appendChild(img);
+        });
+        var lab = document.createElement('div');
+        lab.className = 'name';
+        lab.textContent = n + ' ' + meta.w + 'x' + meta.h;
+        cell.appendChild(scales);
+        cell.appendChild(lab);
+        gallery.appendChild(cell);
+    });
+
+    /* ---------- mock low-def screen ---------- */
+    function px_rect(c, x, y, w, h, color) { c.fillStyle = color; c.fillRect(x, y, w, h); }
+    function px_circle(c, cx, cy, r, color) {
+        for (var y = -r; y <= r; y++) {
+            for (var x = -r; x <= r; x++) {
+                if (x * x + y * y <= r * r) { px_rect(c, cx + x, cy + y, 1, 1, color); }
+            }
+        }
+    }
+
+    var sceneImgs = {};
+    var sceneLoaded = 0;
+    function scene_ready() {
+        var cv = document.getElementById('scene');
+        var c = cv.getContext('2d');
+        c.imageSmoothingEnabled = false;
+        // water (the pond) with wave speckles on an 8 px period
+        px_rect(c, 0, 0, FB_W, FB_H, '#3f8fd2');
+        for (var wy = 0; wy < FB_H; wy += 8) {
+            for (var wx = 0; wx < FB_W; wx += 8) {
+                if ((wx * 7 + wy * 13) % 8 < 4) {
+                    px_rect(c, wx + 1 + ((wx * 3 + wy * 5) % 5), wy + 1 + ((wx + wy * 7) % 5), 3, 1,
+                        (wx + wy) % 16 < 8 ? '#5aa8e0' : '#6cbce8');
+                }
+            }
+        }
+        // sky-horizon strip: 3 bands + sun + clouds + hills + horizon line
+        px_rect(c, 0, 0, FB_W, 11, '#6ec1f0');
+        px_rect(c, 0, 11, FB_W, 10, '#9fdcf9');
+        px_rect(c, 0, 21, FB_W, SKY - 21, '#cfefff');
+        px_circle(c, FB_W - 60, 12, 7, '#ffd94d');
+        px_circle(c, FB_W - 60, 12, 5, '#ffe680');
+        px_rect(c, 40, 6, 26, 6, '#ffffff'); px_rect(c, 48, 3, 12, 3, '#ffffff');
+        px_rect(c, 200, 12, 20, 5, '#ffffff'); px_rect(c, 206, 9, 9, 3, '#ffffff');
+        for (var x = 0; x < FB_W; x++) {           // rolling hills on the strip bottom
+            var h = 3 + Math.round(3 * Math.sin(x / 34)) + Math.round(2 * Math.sin(x / 13 + 2));
+            px_rect(c, x, SKY - h, 1, h, x % 64 < 32 ? '#5aa84f' : '#6cbf5e');
+        }
+        px_rect(c, 0, SKY - 1, FB_W, 1, '#2f6ea8'); // horizon line
+        // shore: foam line on the water side of the board + darker line outside
+        var bw = 15 * TILE, bh = 10 * TILE;
+        px_rect(c, OX - 1, OY, 1, bh, '#d8f3ff');
+        px_rect(c, OX + bw, OY, 1, bh, '#d8f3ff');
+        px_rect(c, 0, OY + bh, FB_W, 1, '#d8f3ff');
+        px_rect(c, OX - 2, OY, 1, bh, '#2f6ea8');
+        px_rect(c, OX + bw + 1, OY, 1, bh, '#2f6ea8');
+        px_rect(c, 0, OY + bh + 1, FB_W, 1, '#2f6ea8');
+        // HUD deck: dedicated bottom 32 px strip (M9 fills it with palette/timer/buttons)
+        px_rect(c, 0, FB_H - 32, FB_W, 32, '#2f6ea8');
+        px_rect(c, 0, FB_H - 32, FB_W, 1, '#1f4e75');
+        // board: 15x10 grass tiles at (32,32), subtle seeded darkening (no checker)
+        var tile = sceneImgs['tile-grass'];
+        for (var ty = 0; ty < 10; ty++) {
+            for (var tx = 0; tx < 15; tx++) {
+                var dx = OX + tx * TILE, dy = OY + ty * TILE;
+                c.drawImage(tile, dx, dy);
+                if ((tx + ty) % 2 === 1) { c.fillStyle = 'rgba(10,40,5,0.08)'; c.fillRect(dx, dy, TILE, TILE); } // strict every-other-tile
+            }
+        }
+        // tall sprites are bottom-anchored in their cell (overflow upward)
+        function blit_bottom(name, tx, ty) {
+            var im = sceneImgs[name];
+            if (im) { c.drawImage(im, OX + tx * TILE + (TILE - im.width) / 2, OY + (ty + 1) * TILE - im.height); }
+        }
+        blit_bottom('wall', 10, 6);
+        blit_bottom('wall', 4, 2);
+        blit_bottom('bush', 12, 7);
+        blit_bottom('mine', 2, 8);
+        blit_bottom('toggle', 13, 3);
+        c.drawImage(sceneImgs['toudou-idle'], OX + 7 * TILE + 4, OY + 4 * TILE + 4);
+    }
+
+    /* ---------- ascii pixel dump + sharpness checks ---------- */
+    function ascii_dump(name, img) {
+        var meta = SPRITES_META[name];
+        var cv = document.createElement('canvas');
+        cv.width = meta.w; cv.height = meta.h;
+        var c = cv.getContext('2d');
+        c.imageSmoothingEnabled = false;
+        c.drawImage(img, 0, 0);
+        var d = c.getImageData(0, 0, meta.w, meta.h).data;
+        var rev = {};
+        Object.keys(meta.palette).forEach(function(ch) {
+            var p = meta.palette[ch];
+            var key = p === null ? '0,0,0,0' : p.join(',');
+            rev[key] = ch;
+        });
+        var lines = [name + ' ' + meta.w + 'x' + meta.h];
+        for (var y = 0; y < meta.h; y++) {
+            var row = '';
+            for (var x = 0; x < meta.w; x++) {
+                var i = (y * meta.w + x) * 4;
+                var k = d[i + 3] === 0 ? '0,0,0,0' : d[i] + ',' + d[i + 1] + ',' + d[i + 2] + ',' + d[i + 3];
+                row += (k in rev) ? rev[k] : '?';
+            }
+            lines.push(row);
+        }
+        return lines.join('\n');
+    }
+
+    // sharpness: scale x4 with smoothing off -> every source pixel must be a uniform 4x4 block
+    function sharp_4x(name, img) {
+        var meta = SPRITES_META[name];
+        var cv = document.createElement('canvas');
+        cv.width = meta.w * 4; cv.height = meta.h * 4;
+        var c = cv.getContext('2d');
+        c.imageSmoothingEnabled = false;
+        c.drawImage(img, 0, 0, meta.w * 4, meta.h * 4);
+        var d = c.getImageData(0, 0, cv.width, cv.height).data;
+        for (var y = 0; y < meta.h; y++) {
+            for (var x = 0; x < meta.w; x++) {
+                var i0 = (y * 4 * cv.width + x * 4) * 4;
+                for (var dy = 0; dy < 4; dy++) {
+                    for (var dx = 0; dx < 4; dx++) {
+                        var i = ((y * 4 + dy) * cv.width + (x * 4 + dx)) * 4;
+                        if (d[i] !== d[i0] || d[i + 1] !== d[i0 + 1] || d[i + 2] !== d[i0 + 2] || d[i + 3] !== d[i0 + 3]) { return false; }
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    window.addEventListener('load', function() {
+        // the gallery <img> elements (data-URIs) are fully loaded at window load:
+        // reuse their 1x image per sprite for the scene + pixel checks, synchronously
+        var cells = document.querySelectorAll('#gallery .px-cell');
+        for (var ci = 0; ci < cells.length; ci++) {
+            var imgs = cells[ci].querySelectorAll('img.px');
+            if (imgs.length > 0) { sceneImgs[imgs[0].alt.split(' ')[0]] = imgs[0]; } // alt = "<name> x<k>"
+        }
+        scene_ready();
+        document.getElementById('ascii').textContent = names.map(function(n) { return ascii_dump(n, sceneImgs[n]); }).join('\n\n');
+        var sharp = {};
+        names.forEach(function(n) { sharp[n] = sharp_4x(n, sceneImgs[n]); });
+        // scene pixel check: board origin pixel must equal tile pixel (0,0) exactly
+        var sc = document.getElementById('scene').getContext('2d');
+        var sp = sc.getImageData(OX, OY, 1, 1).data;
+        var tp = (function() {
+            var cv = document.createElement('canvas'); cv.width = 32; cv.height = 32;
+            var cc = cv.getContext('2d'); cc.imageSmoothingEnabled = false;
+            cc.drawImage(sceneImgs['tile-grass'], 0, 0);
+            return cc.getImageData(0, 0, 1, 1).data;
+        })();
+        var sceneOk = sp[0] === tp[0] && sp[1] === tp[1] && sp[2] === tp[2] && sp[3] === tp[3];
+        var nSharp = names.filter(function(n) { return sharp[n]; }).length;
+        document.getElementById('result').textContent =
+            'RESULT px=' + names.length + ' names=' + names.join(',') +
+            ' sharp_4x=' + nSharp + '/' + names.length +
+            ' scene_tile_pixel=' + (sceneOk ? 'exact' : 'MISMATCH') +
+            ' scene=' + FB_W + 'x' + FB_H;
+    });
+  </script>
+</body>
+</html>

@@ -14,15 +14,15 @@
    Rules (validated against Prizee fan archives, see SPEC.md §2):
    - Toudou walks one cell per step in his current direction; a player arrow on
      the entered cell turns him AND is consumed (removed from the board, A14).
-   - Bush: bounces him (demi-tour, no cell entered). Raised wall: touching it
-     loses the level. Lowered wall: walkable (A17). Stepping off the grid loses
-     the level. Revisiting the same (cell, facing) state loses the level
-     ("boucle").
+   - Bush: bounces him (demi-tour, no cell entered). Raised wall, mine, stepping
+     off the grid and revisiting the same (cell, facing) state ("boucle") all
+     POOF him back to his start cell — stop-like, the attempt continues on the
+     same map (owner decision 2026-12-18). Lowered wall: walkable (A17).
    - Toggle cell (A17): stepping on it flips every wall raised <-> lowered.
    - Cut grass (A16): walkable, but no arrow/katana may be placed on it.
    - Mine: a mine is triggered by walking NEXT TO it (4-neighborhood): the first
-     adjacent pass arms it, a second adjacent pass makes it explode (level
-     lost). Stepping on the mine cell itself also loses the level.
+     adjacent pass arms it, a second adjacent pass makes it explode (poof).
+     Stepping on the mine cell itself also explodes (poof).
    - Katana: a placed object (own stock). When Toudou lands on a katana cell, the
      katana is consumed and cuts the bushes on the 3 cells in front of him
      (front, front-left diagonal, front-right diagonal, relative to his facing
@@ -37,13 +37,14 @@
      cell (8-neighborhood) are auto-collected (ev.aimant_coins). Coin pickups
      also feed the save's coin wallet (credit_coin_wallet), the only shop
      currency; buy_option spends it on the BUYABLES.
-   - The timer runs from the start of the attempt (placement included). At 0 it
-     does NOT lose the level: Toudou auto-launches with the current placement
-     (A15); the loss then only comes from the usual causes above.
-   - Wall / mine / off-grid poof Toudou back to his start cell (stop-like, the
-     attempt continues on the same map — owner decision 2026-12-18: a simple
-     restart, not game over); only a loop ends the run in state 'lost' — then
-     fail -> back to level 1 (the UI handles the 'lost' event).
+   - The timer runs from the start of the attempt (placement included). At 0,
+     while placing, Toudou auto-launches once with the current placement (A15).
+   - Wall / mine / off-grid / loop poof Toudou back to his start cell (stop-like, the
+     attempt continues on the same map — owner decision 2026-12-18: a simple restart,
+     not game over; the loop "Toudou tourne en rond !" is just another failure, back to
+     the base) — but ONLY while time remains. Once the clock is out (time_left <= 0),
+     any failure in the run in progress (auto-launched or manual) ends the run in
+     state 'lost' (reason 'temps' — game over, A15/A20).
      "Recommencer" starts a fresh attempt (same map, timer reset). */
 
 /* ---------- constants ---------- */
@@ -66,6 +67,10 @@ var CELL_TOGGLE = 8;    // stepping on it flips all walls raised <-> lowered (A1
 var CELL_VEGETABLE = 9; // Jackpotager vegetable (A18): walkable, collected on entry, item placement allowed (like carrots)
 
 var COIN_VALUES = [0, 10, 25, 50]; // indexed by coin tier 1..3
+
+// failure event kind -> poof reason (A20: every failure is stop-like while time
+// remains; at 0 s the same failure is the final loss, reason 'temps')
+var POOF_REASON = { loop: 'boucle', wall: 'mur', mine: 'mine', mine_boom: 'mine', off_grid: 'sortie' };
 
 /* ---------- boutique (A19) ----------
    Permanent per-save unlocks bought with the coin wallet (coin_wallet), the
@@ -394,8 +399,8 @@ function new_run(map, options) {
     var bonus = apply_options(options);
     var run = {
         map: map,
-        state: 'placing', // placing | running | won | lost (only a loop is lost; other hits poof back to 'placing')
-        reason: null,     // 'boucle' on lost; 'mur'|'mine'|'sortie' on a poof (never 'temps', A15)
+        state: 'placing', // placing | running | won | lost (lost only when the clock is out, reason 'temps')
+        reason: null,     // 'boucle'|'mur'|'mine'|'sortie' on a poof; 'temps' on a loss at 0 s
         x: map.start.x, y: map.start.y, dir: map.start.dir,
         arrows: fresh_grid(map.w, map.h, -1),
         stock: map.budget.slice(),
@@ -414,7 +419,10 @@ function new_run(map, options) {
         time_left: map.time + bonus.time,
         aimant: bonus.aimant,   // A19: auto-collect coins within 1 cell
         auto_launched: false, // A15: the 0 s auto-launch happens once per attempt
-        steps: 0
+        steps: 0,
+        // pristine snapshot of the map's cells: toggle flips (A17) and katana cuts
+        // are written through to map.cells during a run, and a poof restores them
+        pristine_cells: copy_grid(map.cells)
     };
     for (var d = 0; d < 4; d++) { run.stock[d] += bonus.arrows[d]; } // A19 Flèche+
     return run;
@@ -506,10 +514,11 @@ function launch_run(run) {
     return true;
 }
 
-// Wall / mine / off-grid: Toudou poofs back to his start cell and the attempt
+// Wall / mine / off-grid / loop: Toudou poofs back to his start cell and the attempt
 // continues in placement phase (same map, timer unaffected); player-placed
-// arrows/katanas are restored from the launch snapshot. Stop-like, NOT a loss
-// (owner decision 2026-12-18: these behave like off-screen — a simple restart).
+// arrows/katanas are restored from the launch snapshot and the map is restored to its
+// original state. Stop-like, NOT a loss (owner decision 2026-12-18: these — including
+// the loop "Toudou tourne en rond !" — are simple restarts, back to the base).
 function poof_back(run, reason, x, y) {
     run.reason = reason;
     run.state = 'placing';
@@ -518,6 +527,16 @@ function poof_back(run, reason, x, y) {
     run.dir = run.map.start.dir;
     if (run.placed_arrows) { run.arrows = copy_grid(run.placed_arrows); }
     if (run.placed_katanas) { run.katanas = copy_grid(run.placed_katanas); }
+    // the poof is a full restart of the attempt: the map goes back to its
+    // original state (toggle flips and katana cuts were written through to
+    // map.cells during the run) and collected pickups come back
+    run.map.cells = copy_grid(run.pristine_cells);
+    run.carrot_taken = {};
+    run.carrots_left = run.map.carrots_total;
+    run.coins_taken = {};
+    run.coins_collected = [];
+    run.vegetable_taken = false;
+    run.mine_state = {};
     return { kind: 'poof', reason: reason, x: x, y: y };
 }
 
@@ -549,29 +568,31 @@ function step_run(run) {
         }
     } else if (ev.kind === 'bounce') {
         evs.push(ev);
-    } else if (ev.kind === 'loop') {
-        // loop: the level is LOST (A4/A20) — the only remaining loss cause
-        run.state = 'lost';
-        run.reason = 'boucle';
-        evs.push(ev);
-        evs.push({ kind: 'lost', reason: 'boucle' });
     } else {
-        // wall / mine / mine_boom / off_grid: stop-like poof back to start (owner
-        // decision 2026-12-18: wall and mine behave like off-grid — simple
-        // restart of the attempt on the same map, not game over)
-        var reason = ev.kind === 'wall' ? 'mur'
-            : (ev.kind === 'mine' || ev.kind === 'mine_boom') ? 'mine'
-            : 'sortie';
+        // loop / wall / mine / mine_boom / off_grid
+        var reason = POOF_REASON[ev.kind] || 'sortie';
         evs.push(ev);
-        evs.push(poof_back(run, reason, ev.x, ev.y));
+        if (run.time_left <= 0) {
+            // the clock ran out: the run in progress is FINAL — a failure at 0 s is a
+            // game over, not a retry, whoever launched the run (owner decision 2026-12-18)
+            run.state = 'lost';
+            run.reason = 'temps';
+            evs.push({ kind: 'lost', reason: 'temps' });
+        } else {
+            // stop-like poof back to start (owner decision 2026-12-18: a simple restart
+            // of the attempt on the same map, not game over — incl. the loop "Toudou
+            // tourne en rond !")
+            evs.push(poof_back(run, reason, ev.x, ev.y));
+        }
     }
     return evs;
 }
 
 // Timer tick (seconds). The clock runs during placement and during the run.
-// A15: at 0 the level is NOT lost — while still placing, Toudou auto-launches
-// with the current arrows (as if "Lancer" was pressed); while running, the
-// clock just stops at 0 and the loss can only come from the usual causes.
+// A15: while still placing at 0, Toudou auto-launches once with the current
+// arrows (as if "Lancer" was pressed); while running, the clock just stops at 0.
+// Once the clock is out, any failure in the run in progress is a loss
+// (reason 'temps') — see step_run; the level is NOT lost by the clock itself.
 function tick_timer(run, dt) {
     if (run.state !== 'placing' && run.state !== 'running') { return []; }
     run.time_left -= dt;

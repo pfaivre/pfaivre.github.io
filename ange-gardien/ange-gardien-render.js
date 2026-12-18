@@ -1,22 +1,28 @@
 /* ange-gardien-render.js — canvas renderer for Ange gardien.
-   Loaded after sprites-data.js and ange-gardien-engine.js, in one shared global
+   Loaded after sprites-pixel-data.js and ange-gardien-engine.js, in one shared global
    scope. Owns the <canvas>: sprite atlas loading, layered drawing (background /
    board / dynamic), the rAF-driven fixed-timestep loop (the engine steps at
    SIM_STEP_MS per cell; rendering interpolates between cells for fluid motion),
-   tweens, particles, floating texts, and Toudou's animator.
+   particles, floating texts, and Toudou's animator.
    Pure presentation: all game state lives in the engine's run object; this
    file only reads it and calls step_run(). Not loaded by the gjs tests. */
 
-var RENDER_W = 960;
-var RENDER_H = 600;
+var RENDER_W = 544;      // M7 (SPEC §9.1): low-def pixel framebuffer, island layout
+var RENDER_H = 416;       // 32 px sky-horizon strip on top, board 15x10 at (32,32),
+                         // 1-tile water margin left/right/bottom, 32 px HUD deck at
+                         // the very bottom (rows 384-415, drawn in M9)
 var SIM_STEP_MS = 220;   // one grid cell per simulation step
-var CELL_MAX = 96;
+var CELL = 32;           // fixed tile size in framebuffer pixels
+var SKY_H = 32;          // sky-horizon strip height
+var BOARD_OX = 32;
+var BOARD_OY = 32;
+// M7+: SPRITES (from sprites-pixel-data.js) is pure pixel art (PNG data-URIs) —
+// every sprite is drawn at native size; the old SVG placeholder pack is gone and
+// there is no fallback path.
 
 /* ---------- easings ---------- */
 
 function ease_in_out(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
-function ease_out_cubic(t) { return 1 - Math.pow(1 - t, 3); }
-function ease_out_back(t) { var c = 1.70158; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); }
 
 function angle_for_dir(dir) { return dir * 90 - 90; } // 0 up, 1 right, 2 down, 3 left (Toudou sprite faces right)
 function arrow_angle_for(dir) { return dir * 90; }      // arrow.svg points up: 0 up, 1 right, ...
@@ -52,6 +58,7 @@ function load_sprites(on_done) {
         atlas.width = shelfW;
         atlas.height = Math.max(1, y + rowH);
         var c = atlas.getContext('2d');
+        c.imageSmoothingEnabled = false; // packed 1:1, never scaled
         for (i = 0; i < names.length; i++) {
             img = imgs[names[i]];
             var f = frames[names[i]];
@@ -72,28 +79,27 @@ function load_sprites(on_done) {
 function Renderer(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
+    this.ctx.imageSmoothingEnabled = false; // M7: sharp pixels, always
     this.frames = null;
     this.atlas = null;
     this.map = null;
     this.run = null;
-    this.cell = 48;
-    this.ox = 0;
-    this.oy = 0;
+    this.cell = CELL;
+    this.ox = BOARD_OX;
+    this.oy = BOARD_OY;
     this.bg = null;      // offscreen: sky, sun, hills, grass (static per map)
     this.board = null;   // offscreen: tiles + walls/bushes/carrots/arrows/start
     this.clouds = [];
-    this.plants = [];    // tufts + flowers swaying per frame
     this.coins = [];     // [{x, y, tier, phase}] still on the board
     this.carrots = {};   // "x,y" -> true for carrots not yet collected
     this.vegetables = {}; // "x,y" -> true for the Jackpotager vegetable not yet collected (A18)
     this.armedMines = {}; // "x,y" -> true for mines armed during the run
-    this.tweens = [];
     this.particles = [];
     this.texts = [];
     this.acc = 0;
     this.lastTs = -1;
     this.elapsed = 0;
-    this.toudou = { fx: 0, fy: 0, tx: 0, ty: 0, angle: 0, targetAngle: 0, squash: 1, anim: 'idle', animT: 0, blinkAt: 2000 };
+    this.toudou = { fx: 0, fy: 0, tx: 0, ty: 0, angle: 0, targetAngle: 0, anim: 'idle', animT: 0, blinkAt: 2000 };
     this.cursor = null;  // {x, y} keyboard grid cursor, drawn while placing
     this.shakeT = 0;
     this.shakeMag = 0;
@@ -104,10 +110,11 @@ function Renderer(canvas) {
 }
 
 Renderer.prototype.resize = function() {
-    var dpr = Math.min((typeof devicePixelRatio === 'number' && devicePixelRatio) || 1, 2);
-    this.canvas.width = RENDER_W * dpr;
-    this.canvas.height = RENDER_H * dpr;
-    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // M7: the canvas attributes ARE the low-def framebuffer; CSS (image-rendering:
+    // pixelated) upscales sharply, incl. on hidpi. No dpr backing store anymore.
+    this.canvas.width = RENDER_W;
+    this.canvas.height = RENDER_H;
+    this.ctx.imageSmoothingEnabled = false;
 };
 
 Renderer.prototype.load = function(on_done) {
@@ -119,9 +126,11 @@ Renderer.prototype.load = function(on_done) {
     });
 };
 
-// sprite draw helper; missing sprite -> magenta placeholder (never a crash)
+// sprite draw helper; missing sprite -> magenta placeholder (never a crash).
+// M7: all destination rects are rounded to integer pixels (sharp, no smoothing).
 Renderer.prototype.sprite = function(name, dx, dy, dw, dh) {
     var f = this.frames && this.frames[name];
+    dx = Math.round(dx); dy = Math.round(dy); dw = Math.round(dw); dh = Math.round(dh);
     if (f && this.atlas) {
         this.ctx.drawImage(this.atlas, f.x, f.y, f.w, f.h, dx, dy, dw, dh);
     } else {
@@ -130,46 +139,81 @@ Renderer.prototype.sprite = function(name, dx, dy, dw, dh) {
     }
 };
 
+/* ---------- M7 pixel font (font.px sheet: 5x7 glyphs in 6x8 cells, 16 cols) ----------
+   Keep FONT_CHARSET in sync with the charset comment in sprites-pixel/font.px. */
+var FONT_CHARSET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 +!?,.:-\'()/%ÉÈÀÇ';
+var FONT_COLS = 16, FONT_CELL_W = 6, FONT_CELL_H = 8, FONT_GW = 5, FONT_GH = 7;
+
+// white font sheet re-tinted to `color` (cached per color, capped; source-in
+// composite). Returns null when the font sprite is missing/undecoded.
+Renderer.prototype.font_tint = function(color) {
+    if (!this._fontCache) { this._fontCache = {}; }
+    if (this._fontCache[color]) { return this._fontCache[color]; }
+    var f = this.frames && this.frames['font'];
+    if (!f || !this.atlas) { return null; }
+    if (Object.keys(this._fontCache).length > 32) { this._fontCache = {}; } // few literal colors in practice
+    var cv = document.createElement('canvas');
+    cv.width = f.w; cv.height = f.h;
+    var c = cv.getContext('2d');
+    c.imageSmoothingEnabled = false;
+    c.drawImage(this.atlas, f.x, f.y, f.w, f.h, 0, 0, f.w, f.h);
+    c.globalCompositeOperation = 'source-in';
+    c.fillStyle = color;
+    c.fillRect(0, 0, f.w, f.h);
+    this._fontCache[color] = cv;
+    return cv;
+};
+
+// pixel text centered on cx, top at y; integer scale >= 1. Lowercase maps to
+// uppercase, accents to their uppercase glyph (toUpperCase). Returns width.
+// Missing font sheet -> nothing drawn (never a crash).
+Renderer.prototype.draw_text = function(cx, y, text, color, scale) {
+    scale = scale || 2;
+    var s = String(text).toUpperCase();
+    var w = (s.length - 1) * FONT_CELL_W * scale + FONT_GW * scale;
+    var x = Math.round(cx - w / 2), yy = Math.round(y);
+    var sheet = this.font_tint(color);
+    if (!sheet) { return w; }
+    for (var i = 0; i < s.length; i++) {
+        var idx = FONT_CHARSET.indexOf(s.charAt(i));
+        if (idx < 0) { idx = FONT_CHARSET.indexOf('?'); }
+        var sx = (idx % FONT_COLS) * FONT_CELL_W;
+        var sy = Math.floor(idx / FONT_COLS) * FONT_CELL_H;
+        this.ctx.drawImage(sheet, sx, sy, FONT_GW, FONT_GH,
+            x, yy, FONT_GW * scale, FONT_GH * scale);
+        x += FONT_CELL_W * scale;
+    }
+    return w;
+};
+
 Renderer.prototype.set_map = function(map, run) {
     this.map = map;
     this.run = run;
     this.layout();
     this.build_bg();
-    this.carrots = {};
-    this.coins = [];
-    this.vegetables = {};
-    for (var y = 0; y < map.h; y++) {
-        for (var x = 0; x < map.w; x++) {
-            if (map.cells[y][x] === CELL_CARROT) { this.carrots[x + ',' + y] = true; }
-            if (map.cells[y][x] === CELL_VEGETABLE) { this.vegetables[x + ',' + y] = true; } // A18
-            if (map.coins[y][x] > 0) {
-                this.coins.push({ x: x, y: y, tier: map.coins[y][x], phase: (x * 7 + y * 13) % 6 });
-            }
-        }
-    }
+    this.resync_pickups();
     var p = this.cell_px(map.start.x, map.start.y);
     this.toudou.fx = this.toudou.tx = p.x;
     this.toudou.fy = this.toudou.ty = p.y;
     this.toudou.angle = this.toudou.targetAngle = angle_for_dir(map.start.dir);
     this.toudou.anim = 'idle';
-    this.toudou.squash = 1;
     this.acc = 0;
     this.lastTs = -1;
     this.particles = [];
     this.texts = [];
     this.shakeT = 0;
     this.armedMines = {};
-    this.tweens = [];   // no leftover squash tweens from the previous map
     this.cursor = null; // keyboard cursor resets on a new map
     this.redraw_board();
 };
 
 Renderer.prototype.layout = function() {
-    var m = this.map;
-    var cell = Math.min(Math.floor((RENDER_W - 80) / m.w), Math.floor((RENDER_H - 80) / m.h));
-    this.cell = Math.max(24, Math.min(CELL_MAX, cell));
-    this.ox = Math.floor((RENDER_W - this.cell * m.w) / 2);
-    this.oy = Math.floor((RENDER_H - this.cell * m.h) / 2);
+    // M7: fixed pixel layout — all maps are 15x10 (A11), tile = 32 px, board at (32,32)
+    // inside the 544x416 framebuffer (sky strip on top, water margin around, HUD deck at
+    // the bottom).
+    this.cell = CELL;
+    this.ox = BOARD_OX;
+    this.oy = BOARD_OY;
 };
 
 Renderer.prototype.cell_px = function(x, y) {
@@ -191,49 +235,79 @@ Renderer.prototype.set_cursor = function(x, y) {
     this.cursor = (x === null || x === undefined) ? null : { x: x, y: y };
 };
 
+// (re)build the pickup lists (carrots, vegetable, coins) from the map — called on
+// set_map and again on every poof, because a poof restores the map's original state
+Renderer.prototype.resync_pickups = function() {
+    var map = this.map;
+    this.carrots = {};
+    this.coins = [];
+    this.vegetables = {};
+    for (var y = 0; y < map.h; y++) {
+        for (var x = 0; x < map.w; x++) {
+            if (map.cells[y][x] === CELL_CARROT) { this.carrots[x + ',' + y] = true; }
+            if (map.cells[y][x] === CELL_VEGETABLE) { this.vegetables[x + ',' + y] = true; } // A18
+            if (map.coins[y][x] > 0) {
+                this.coins.push({ x: x, y: y, tier: map.coins[y][x], phase: (x * 7 + y * 13) % 6 });
+            }
+        }
+    }
+};
+
 /* ---------- static layers ---------- */
 
 Renderer.prototype.build_bg = function() {
+    // M7 island layout: pond everywhere, sky-horizon strip on the top 32 px, board
+    // drawn on top by the board layer. All rects, all integer — pixel look.
     var rng = make_rng((this.map.seed >>> 0) ^ 0x9e3779b9);
     var bg = document.createElement('canvas');
     bg.width = RENDER_W; bg.height = RENDER_H;
     var c = bg.getContext('2d');
-    var sky = c.createLinearGradient(0, 0, 0, RENDER_H);
-    sky.addColorStop(0, '#aee3ff');
-    sky.addColorStop(0.55, '#e6f7ff');
-    sky.addColorStop(0.56, '#8fd07a');
-    sky.addColorStop(1, '#6db85e');
-    c.fillStyle = sky;
+    c.imageSmoothingEnabled = false;
+    // water (the pond) with deterministic wave speckles on an 8 px period
+    c.fillStyle = '#3f8fd2';
     c.fillRect(0, 0, RENDER_W, RENDER_H);
-    // hills
-    c.fillStyle = '#7cc46a';
-    c.beginPath(); c.ellipse(140, 620, 280, 130, 0, 0, Math.PI * 2); c.fill();
-    c.fillStyle = '#8fd07a';
-    c.beginPath(); c.ellipse(840, 630, 320, 150, 0, 0, Math.PI * 2); c.fill();
+    for (var y = 0; y < RENDER_H; y += 8) {
+        for (var x = 0; x < RENDER_W; x += 8) {
+            if (rng() < 0.55) {
+                c.fillStyle = rng() < 0.5 ? '#5aa8e0' : '#6cbce8';
+                c.fillRect(x + 1 + ((rng() * 5) | 0), y + 1 + ((rng() * 5) | 0), 3, 1);
+            }
+        }
+    }
+    // sky-horizon strip: 3 flat bands + hills silhouette + dark horizon line
+    c.fillStyle = '#6ec1f0'; c.fillRect(0, 0, RENDER_W, 11);
+    c.fillStyle = '#9fdcf9'; c.fillRect(0, 11, RENDER_W, 10);
+    c.fillStyle = '#cfefff'; c.fillRect(0, 21, RENDER_W, SKY_H - 21);
+    for (x = 0; x < RENDER_W; x++) {
+        var h = 3 + Math.round(3 * Math.sin(x / 34)) + Math.round(2 * Math.sin(x / 13 + 2));
+        c.fillStyle = (x % 64 < 32) ? '#5aa84f' : '#6cbf5e';
+        c.fillRect(x, SKY_H - h, 1, h);
+    }
+    c.fillStyle = '#2f6ea8'; c.fillRect(0, SKY_H - 1, RENDER_W, 1); // horizon line
+    // shore: foam line on the water side of the board + darker water line outside it
+    var bx = BOARD_OX, by = BOARD_OY, bw = this.map.w * CELL, bh = this.map.h * CELL;
+    c.fillStyle = '#d8f3ff';
+    c.fillRect(bx - 1, by, 1, bh);          // left shore
+    c.fillRect(bx + bw, by, 1, bh);          // right shore
+    c.fillRect(0, by + bh, RENDER_W, 1);    // bottom shore (full width)
+    c.fillStyle = '#2f6ea8';
+    c.fillRect(bx - 2, by, 1, bh);
+    c.fillRect(bx + bw + 1, by, 1, bh);
+    c.fillRect(0, by + bh + 1, RENDER_W, 1);
+    // HUD deck: dedicated bottom 32 px strip (M9 fills it with palette/timer/buttons)
+    c.fillStyle = '#2f6ea8';
+    c.fillRect(0, RENDER_H - 32, RENDER_W, 32);
+    c.fillStyle = '#1f4e75';
+    c.fillRect(0, RENDER_H - 32, RENDER_W, 1); // deck divider
     this.bg = bg;
-    // sun drawn per frame via sprite cache in draw() — keep bg purely static,
-    // plants/clouds positions seeded here
+    // sun + clouds live in the sky strip, drawn per frame from the atlas in draw()
     this.clouds = [];
     for (var i = 0; i < 3; i++) {
         this.clouds.push({
             sprite: i % 2 === 0 ? 'cloud-1' : 'cloud-2',
             x: rng() * RENDER_W,
-            y: 30 + rng() * 110,
-            speed: 6 + rng() * 10
-        });
-    }
-    this.plants = [];
-    var boardL = this.ox - 10, boardT = this.oy - 10;
-    var boardR = this.ox + this.cell * this.map.w + 10;
-    var boardB = this.oy + this.cell * this.map.h + 10;
-    for (i = 0; i < 14; i++) {
-        var px = 10 + rng() * (RENDER_W - 20);
-        var py = 20 + rng() * (RENDER_H - 40);
-        if (px > boardL && px < boardR && py > boardT && py < boardB) { continue; }
-        var r = rng();
-        this.plants.push({
-            sprite: r < 0.45 ? 'tuft' : (r < 0.75 ? 'flower-1' : 'flower-2'),
-            x: px, y: py, phase: rng() * 6.28
+            y: 3 + rng() * (SKY_H - 14),
+            speed: 4 + rng() * 7
         });
     }
 };
@@ -246,26 +320,41 @@ Renderer.prototype.redraw_board = function() {
         this.board.height = RENDER_H;
     }
     var c = this.board.getContext('2d');
+    c.imageSmoothingEnabled = false;
     c.clearRect(0, 0, RENDER_W, RENDER_H);
     var self = this;
-    function cell_sprite(name, x, y, rot, scale) {
+    // pixel sprite at native size, centered in the cell; tall sprites (dh > cell)
+    // are bottom-anchored so they overflow into the tile above. Missing sprite ->
+    // magenta placeholder, never a crash.
+    function cell_sprite(name, x, y, rot) {
         var p = self.cell_px(x, y);
-        var s = self.cell * (scale || 1);
         var f = self.frames && self.frames[name];
-        if (!f || !self.atlas) { // missing sprite -> magenta placeholder, never a crash
+        var dw = f ? f.w : self.cell;
+        var dh = f ? f.h : self.cell;
+        if (!f || !self.atlas) {
             c.fillStyle = '#c0c';
-            c.fillRect(p.x - s / 2, p.y - s / 2, s, s);
+            c.fillRect(Math.round(p.x - dw / 2), Math.round(p.y - dh / 2), dw, dh);
             return;
         }
         c.save();
         c.translate(p.x, p.y);
-        if (rot) { c.rotate(rot * Math.PI / 180); }
-        c.drawImage(self.atlas, f.x, f.y, f.w, f.h, -s / 2, -s / 2, s, s);
+        if (rot) { c.rotate(rot * Math.PI / 180); } // only 90-degree multiples (pixel-exact)
+        if (dh > self.cell) {
+            c.drawImage(self.atlas, f.x, f.y, f.w, f.h, -dw / 2, self.cell / 2 - dh, dw, dh);
+        } else {
+            c.drawImage(self.atlas, f.x, f.y, f.w, f.h, -dw / 2, -dh / 2, dw, dh);
+        }
         c.restore();
     }
     for (var y = 0; y < m.h; y++) {
         for (var x = 0; x < m.w; x++) {
-            cell_sprite(((x + y) % 2 === 0) ? 'tile-a' : 'tile-b', x, y, 0, 1.02);
+            cell_sprite('tile-grass', x, y, 0);
+            // M7: strict every-other-tile darkening (x+y odd) — a counting aid for the
+            // player, not random; the tile itself stays uniform
+            if ((x + y) % 2 === 1) {
+                c.fillStyle = 'rgba(10,40,5,0.08)';
+                c.fillRect(this.ox + x * this.cell, this.oy + y * this.cell, this.cell, this.cell);
+            }
         }
     }
     for (y = 0; y < m.h; y++) {
@@ -273,15 +362,15 @@ Renderer.prototype.redraw_board = function() {
             var t = m.cells[y][x];
             if (t === CELL_WALL) { cell_sprite('wall', x, y); }
             else if (t === CELL_WALL_DOWN) { cell_sprite('wall-down', x, y); }
-            else if (t === CELL_TOGGLE) { cell_sprite('toggle', x, y, 0, 0.82); }
-            else if (t === CELL_CUT_GRASS) { cell_sprite('grass-cut', x, y, 0, 1.02); }
-            else if (t === CELL_BUSH) { cell_sprite('bush', x, y, 0, 1.08); }
-            else if (t === CELL_MINE) { cell_sprite('mine', x, y, 0, 0.78); }
+            else if (t === CELL_TOGGLE) { cell_sprite('toggle', x, y); }
+            else if (t === CELL_CUT_GRASS) { cell_sprite('grass-cut', x, y); }
+            else if (t === CELL_BUSH) { cell_sprite('bush', x, y); }
+            else if (t === CELL_MINE) { cell_sprite('mine', x, y); }
             else if (t === CELL_START) { cell_sprite('start', x, y); }
-            else if (t === CELL_CARROT && this.carrots[x + ',' + y]) { cell_sprite('carrot', x, y, 0, 0.9); }
+            else if (t === CELL_CARROT && this.carrots[x + ',' + y]) { cell_sprite('carrot', x, y); }
             else if (t === CELL_VEGETABLE && this.vegetables[x + ',' + y]) {
                 // A18: the Jackpotager vegetable (a CELL_VEGETABLE always has map.vegetable)
-                cell_sprite(VEGETABLE_BY_ID[m.vegetable.id].sprite, x, y, 0, 0.92);
+                cell_sprite(VEGETABLE_BY_ID[m.vegetable.id].sprite, x, y);
             }
         }
     }
@@ -290,8 +379,8 @@ Renderer.prototype.redraw_board = function() {
         for (y = 0; y < m.h; y++) {
             for (x = 0; x < m.w; x++) {
                 var a = this.run.arrows[y][x];
-                if (a >= 0) { cell_sprite('arrow', x, y, arrow_angle_for(a), 0.72); }
-                if (this.run.katanas[y][x]) { cell_sprite('katana', x, y, 0, 0.8); }
+                if (a >= 0) { cell_sprite('arrow', x, y, arrow_angle_for(a)); }
+                if (this.run.katanas[y][x]) { cell_sprite('katana', x, y); }
             }
         }
     }
@@ -301,10 +390,6 @@ Renderer.prototype.redraw_board = function() {
 Renderer.prototype.sync = function() { this.redraw_board(); };
 
 /* ---------- juice ---------- */
-
-Renderer.prototype.tween = function(dur, ease, on_update, on_done) {
-    this.tweens.push({ t: 0, dur: dur, ease: ease, on_update: on_update, on_done: on_done });
-};
 
 Renderer.prototype.burst = function(px, py, colors, n, speed, shape) {
     if (this.reduced) { n = Math.min(n, 4); }
@@ -323,8 +408,8 @@ Renderer.prototype.burst = function(px, py, colors, n, speed, shape) {
     }
 };
 
-Renderer.prototype.float_text = function(px, py, text, color) {
-    this.texts.push({ x: px, y: py, text: text, color: color || '#fff', life: 0, max: 1000 });
+Renderer.prototype.float_text = function(px, py, text, color, scale) {
+    this.texts.push({ x: px, y: py, text: text, color: color || '#fff', scale: scale || 2, life: 0, max: 1000 });
 };
 
 Renderer.prototype.shake = function(ms, mag) {
@@ -360,7 +445,6 @@ Renderer.prototype.coin_fx = function(x, y, tier, value) {
 };
 
 Renderer.prototype.apply_events = function(evs) {
-    var self = this;
     for (var i = 0; i < evs.length; i++) {
         var ev = evs[i];
         if (this.on_event) { this.on_event(ev.kind, ev); }
@@ -370,9 +454,6 @@ Renderer.prototype.apply_events = function(evs) {
             this.toudou.fx = from.x; this.toudou.fy = from.y;
             this.toudou.tx = to.x; this.toudou.ty = to.y;
             this.toudou.targetAngle = angle_for_dir(this.run.dir);
-            // stretch at launch of the hop, squash on landing
-            this.toudou.squash = 1.18;
-            this.tween(SIM_STEP_MS, ease_out_cubic, function(k) { self.toudou.squash = 1.18 - 0.28 * k; });
             if (ev.carrot) {
                 delete this.carrots[ev.x + ',' + ev.y];
                 this.redraw_board();
@@ -380,7 +461,7 @@ Renderer.prototype.apply_events = function(evs) {
                 this.toudou.animT = 0;
                 var cp = this.cell_px(ev.x, ev.y);
                 this.burst(cp.x, cp.y, ['#f7941e', '#6cc47a', '#ffd166'], 14, 0.22);
-                this.float_text(cp.x, cp.y - this.cell * 0.6, 'Miam !', '#e07b1f');
+                this.float_text(cp.x, cp.y - this.cell * 0.6, 'Miam !', '#e07b1f', 3);
             }
             if (ev.coin) {
                 this.remove_coin(ev.x, ev.y);
@@ -441,9 +522,11 @@ Renderer.prototype.apply_events = function(evs) {
                 this.burst(lp.x, lp.y, ['#ffd166', '#9cc3f5', '#fff'], 10, 0.18);
             }
         } else if (ev.kind === 'poof') {
-            // off-grid: fog disappearance at the cell where Toudou was, then he is
-            // back at the start cell (the engine already moved run.x/y); the
-            // player-placed arrows/katanas are restored on the board
+            // stop-like restart: the engine has already restored the map's cells
+            // (walls un-flipped, katana cuts undone) and the pickups — resync the
+            // renderer's pickup lists and mine markers, then redraw the board
+            this.resync_pickups();
+            this.armedMines = {};
             this.redraw_board();
             var pp = this.cell_px(ev.x, ev.y);
             this.burst(pp.x, pp.y, ['#ffffff', '#eceef5', '#cfd0dd', '#f8f8fc'], 26, 0.15);
@@ -451,14 +534,11 @@ Renderer.prototype.apply_events = function(evs) {
             var sp = this.cell_px(this.run.x, this.run.y);
             this.toudou.fx = this.toudou.tx = sp.x;
             this.toudou.fy = this.toudou.ty = sp.y;
-            this.toudou.squash = 1;
             this.toudou.angle = this.toudou.targetAngle = angle_for_dir(this.run.dir);
             this.toudou.anim = 'idle';
             this.toudou.animT = 0;
         } else if (ev.kind === 'bounce') {
             this.toudou.targetAngle = angle_for_dir(this.run.dir);
-            this.toudou.squash = 0.62;
-            this.tween(320, ease_out_back, function(k) { self.toudou.squash = 0.62 + 0.38 * k; });
             var bp = this.cell_px(this.run.x, this.run.y);
             this.burst(bp.x, bp.y, ['#8fd07a', '#6db85e', '#e8e0c8'], 8, 0.15);
         } else if (ev.kind === 'won') {
@@ -471,7 +551,7 @@ Renderer.prototype.apply_events = function(evs) {
             // explosion on the mine cell
             var mp = this.cell_px(ev.mine.x, ev.mine.y);
             this.burst(mp.x, mp.y, ['#ff5a4e', '#ffd166', '#3a3a42', '#8a8a92'], 30, 0.4);
-            this.float_text(mp.x, mp.y - this.cell * 0.5, 'BOUM !', '#d84b3b');
+            this.float_text(mp.x, mp.y - this.cell * 0.5, 'BOUM !', '#d84b3b', 3);
             this.toudou.anim = 'dizzy';
             this.toudou.animT = 0;
             this.shake(450, 10);
@@ -504,18 +584,8 @@ Renderer.prototype.frame = function(ts) {
 
 Renderer.prototype.draw = function(dt) {
     var ctx = this.ctx;
-    // tweens
-    for (var i = this.tweens.length - 1; i >= 0; i--) {
-        var tw = this.tweens[i];
-        tw.t += dt;
-        var k = Math.min(1, tw.t / tw.dur);
-        tw.on_update(tw.ease ? tw.ease(k) : k);
-        if (k >= 1) {
-            this.tweens.splice(i, 1);
-            if (tw.on_done) { tw.on_done(); }
-        }
-    }
     // particles
+    var i;
     for (i = this.particles.length - 1; i >= 0; i--) {
         var p = this.particles[i];
         p.life += dt;
@@ -551,19 +621,21 @@ Renderer.prototype.draw = function(dt) {
     if (this.shakeT > 0) {
         this.shakeT -= dt;
         var m = this.shakeMag * (this.shakeT > 0 ? 1 : 0);
-        ctx.translate((Math.random() - 0.5) * 2 * m, (Math.random() - 0.5) * 2 * m);
+        // M7: shake in whole framebuffer pixels
+        ctx.translate(Math.round((Math.random() - 0.5) * 2 * m), Math.round((Math.random() - 0.5) * 2 * m));
     }
     // background
     if (this.bg) { ctx.drawImage(this.bg, 0, 0); }
-    // sun
-    if (this.frames && this.frames['sun']) {
-        this.sprite('sun', RENDER_W - 120, 26, 84, 84);
-    }
-    // clouds drifting
+    // sun in the sky strip (native size)
+    var sf = this.frames && this.frames['sun'];
+    var sw = sf ? sf.w : 16;
+    this.sprite('sun', RENDER_W - 8 - sw, Math.max(2, SKY_H - 6 - sw), sw, sw);
+    // clouds drifting in the sky strip (native size)
     for (i = 0; i < this.clouds.length; i++) {
         var cl = this.clouds[i];
-        var cx = ((cl.x + cl.speed * this.elapsed / 1000) % (RENDER_W + 160)) - 80;
-        this.sprite(cl.sprite, cx, cl.y, 96, 48);
+        var cx = ((cl.x + cl.speed * this.elapsed / 1000) % (RENDER_W + 80)) - 40;
+        var cf = this.frames && this.frames[cl.sprite];
+        this.sprite(cl.sprite, cx, cl.y, cf ? cf.w : 44, cf ? cf.h : 18);
     }
     // board
     if (this.board) { ctx.drawImage(this.board, 0, 0); }
@@ -577,29 +649,17 @@ Renderer.prototype.draw = function(dt) {
         ctx.arc(mpx.x, mpx.y, this.cell * 0.3, 0, Math.PI * 2);
         ctx.fill();
     }
-    // coins (spinning) above the board
+    // coins above the board, native size, gentle integer bob (spin frames land in M10)
     for (i = 0; i < this.coins.length; i++) {
         var cn = this.coins[i];
         cn.phase += dt * 0.004;
         var pp2 = this.cell_px(cn.x, cn.y);
-        var sx = Math.abs(Math.cos(cn.phase));
-        var s = this.cell * 0.62;
-        ctx.save();
-        ctx.translate(pp2.x, pp2.y + Math.sin(cn.phase * 0.7) * 2);
-        ctx.scale(Math.max(0.18, sx), 1);
-        this.sprite('coin-' + cn.tier, -s / 2, -s / 2, s, s);
-        ctx.restore();
-    }
-    // plants swaying
-    for (i = 0; i < this.plants.length; i++) {
-        var pl = this.plants[i];
-        var sway = this.reduced ? 0 : Math.sin(this.elapsed / 700 + pl.phase) * 0.07;
-        ctx.save();
-        ctx.translate(pl.x, pl.y);
-        ctx.rotate(sway);
-        var ps = pl.sprite === 'tuft' ? 26 : 34;
-        this.sprite(pl.sprite, -ps / 2, -ps * 0.8, ps, ps);
-        ctx.restore();
+        var cname = 'coin-' + cn.tier;
+        var cf2 = this.frames && this.frames[cname];
+        var cw = cf2 ? cf2.w : this.cell * 0.62;
+        var chh = cf2 ? cf2.h : this.cell * 0.62;
+        var bob = this.reduced ? 0 : Math.round(Math.sin(cn.phase * 0.7) * 2);
+        this.sprite(cname, pp2.x - cw / 2, pp2.y - chh / 2 + bob, cw, chh);
     }
     // Toudou
     if (this.run) {
@@ -607,32 +667,37 @@ Renderer.prototype.draw = function(dt) {
         var e = ease_in_out(t01);
         var px = td.fx + (td.tx - td.fx) * e;
         var py = td.fy + (td.ty - td.fy) * e;
+        // M7: hop arc and win pulse quantized to whole framebuffer pixels
         var hop = (this.run.state === 'running' && !this.reduced && t01 < 1)
-            ? Math.sin(Math.PI * t01) * this.cell * 0.38 : 0;
-        var winPulse = (td.anim === 'win' && !this.reduced) ? Math.abs(Math.sin(this.elapsed / 160)) * this.cell * 0.14 : 0;
+            ? Math.round(Math.sin(Math.PI * t01) * this.cell * 0.38) : 0;
+        var winPulse = (td.anim === 'win' && !this.reduced) ? Math.round(Math.abs(Math.sin(this.elapsed / 160)) * this.cell * 0.14) : 0;
         py -= hop + winPulse;
         var frame = 'toudou-idle';
         if (td.anim === 'blink') { frame = 'toudou-blink'; }
         else if (td.anim === 'eat') { frame = 'toudou-eat'; }
         else if (td.anim === 'dizzy') { frame = 'toudou-dizzy'; }
         else if (td.anim === 'win') { frame = 'toudou-win'; }
-        else if (this.run.state === 'running' && hop > 1) { frame = 'toudou-air'; }
-        var ts2 = this.cell * 1.28;
+        else if (this.run.state === 'running' && hop > 0) { frame = 'toudou-air'; }
+        // pixel sprite at native size; facing quantized to 90-degree steps, no
+        // sub-pixel squash (squash/stretch lands as frames in M10)
+        var tf = this.frames && this.frames[frame];
+        var ts2 = tf ? tf.w : this.cell * 1.28;
         ctx.save();
-        ctx.translate(px, py);
-        ctx.rotate(td.angle * Math.PI / 180);
-        var sq = td.squash;
-        ctx.scale(2 - sq, sq); // stretch along travel, squash across (local Y is forward)
+        ctx.translate(Math.round(px), Math.round(py));
+        ctx.rotate(Math.round(td.angle / 90) * 90 * Math.PI / 180);
         this.sprite(frame, -ts2 / 2, -ts2 / 2, ts2, ts2);
         ctx.restore();
-        // halo floats above the head (screen space, no rotation)
-        var haloBob = this.reduced ? 0 : Math.sin(this.elapsed / 320) * 2;
-        var haloScale = td.anim === 'win' ? 1 + 0.12 * Math.sin(this.elapsed / 120) : 1;
-        ctx.save();
-        ctx.translate(px, py - this.cell * 0.62 + haloBob);
-        ctx.scale(haloScale, haloScale);
-        this.sprite('halo', -this.cell * 0.34, -this.cell * 0.13, this.cell * 0.68, this.cell * 0.26);
-        ctx.restore();
+        // halo floats above the head (screen space, no rotation), native size
+        var haloBob = this.reduced ? 0 : Math.round(Math.sin(this.elapsed / 320) * 2);
+        var hf = this.frames && this.frames['halo'];
+        if (hf) {
+            this.sprite('halo', Math.round(px) - hf.w / 2,
+                Math.round(py - ts2 / 2 - hf.h - 1 + haloBob), hf.w, hf.h);
+        } else {
+            this.sprite('halo', Math.round(px) - this.cell * 0.34,
+                Math.round(py - ts2 * 0.62 + haloBob) - this.cell * 0.13,
+                this.cell * 0.68, this.cell * 0.26);
+        }
     }
     // particles
     for (i = 0; i < this.particles.length; i++) {
@@ -653,17 +718,16 @@ Renderer.prototype.draw = function(dt) {
         }
     }
     ctx.globalAlpha = 1;
-    // floating texts
-    ctx.textAlign = 'center';
-    ctx.font = 'bold 22px "Comic Sans MS", "Chalkboard SE", sans-serif';
+    // floating texts — M7 pixel font (5x7 sheet, tinted), chunky offset shadow
     for (i = 0; i < this.texts.length; i++) {
         t = this.texts[i];
         var ta = 1 - t.life / t.max;
+        var ty = Math.round(t.y - t.life / 25);
+        var ts = t.scale || 2;
+        var off = Math.max(1, ts - 1);
         ctx.globalAlpha = ta;
-        ctx.fillStyle = '#5b4636';
-        ctx.fillText(t.text, t.x + 1.5, t.y - t.life / 25 + 1.5);
-        ctx.fillStyle = t.color;
-        ctx.fillText(t.text, t.x, t.y - t.life / 25);
+        this.draw_text(t.x + off, ty + off, t.text, '#5b4636', ts);
+        this.draw_text(t.x, ty, t.text, t.color, ts);
     }
     ctx.globalAlpha = 1;
     // keyboard cursor ring while placing

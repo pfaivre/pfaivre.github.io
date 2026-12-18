@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="fr-FR">
 <!-- Dev-only sprite gallery + sound board (linked from the settings modal):
-     shows every sprite in sprites-data.js in a grid, plays the toudou animation
+     shows every sprite in sprites-pixel-data.js in a grid, plays the toudou animation
      frames, and offers one button per game sound. Verify with:
      chromium-browser --headless --disable-gpu --dump-dom 'file://…/ange-gardien/test-sprites.html' -->
 <head>
@@ -29,8 +29,8 @@
   <header>
     <a class="header-back" href="../index.html" title="Retour à la page d'accueil" aria-label="Retour à la page d'accueil">&#8592;</a>
     <div class="header-logo">
-      <img class="front" src="sprites/toudou-idle.svg" alt=""/>
-      <img class="backdrop-glow" src="sprites/toudou-idle.svg" alt=""/>
+      <img class="front" src="sprites-pixel/toudou-idle.svg" alt=""/>
+      <img class="backdrop-glow" src="sprites-pixel/toudou-idle.svg" alt=""/>
     </div>
     <h1>Ange gardien — galerie (dev)</h1>
   </header>
@@ -62,7 +62,7 @@
     <div id="result">pending</div>
   </main>
 
-  <script src="sprites-data.js"></script>
+  <script src="sprites-pixel-data.js"></script>
   <script src="ange-gardien-audio.js"></script>
   <script>
     window.onerror = function(msg, src, line) {
