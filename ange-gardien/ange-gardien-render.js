@@ -25,7 +25,7 @@ var BOARD_OY = 32;
 function ease_in_out(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
 
 function angle_for_dir(dir) { return dir * 90 - 90; } // 0 up, 1 right, 2 down, 3 left (Toudou sprite faces right)
-function arrow_angle_for(dir) { return dir * 90; }      // arrow.svg points up: 0 up, 1 right, ...
+function arrow_angle_for(dir) { return dir * 90; }      // arrow.px (24x24) points up: 0 up, 1 right, ...
 
 function shortest_angle_delta(from, to) {
     var d = (to - from) % 360;
@@ -508,12 +508,18 @@ Renderer.prototype.redraw_board = function() {
     var self = this;
     // pixel sprite at native size, centered in the cell; tall sprites (dh > cell)
     // are bottom-anchored so they overflow into the tile above. Missing sprite ->
-    // magenta placeholder, never a crash.
-    function cell_sprite(name, x, y, rot) {
+    // magenta placeholder, never a crash. Optional lift raises the sprite by that
+    // many px (bushes: 1/4 cell, so they read as sitting back on the tile,
+    // not on the bottom edge — review 2026-12-19). Optional flip mirrors the
+    // sprite horizontally around the cell center (carrots: per-cell orientation
+    // from carrot_flipped; pixel-exact because the cell center is integer and
+    // the sprite width is even).
+    function cell_sprite(name, x, y, rot, lift, flip) {
         var p = self.cell_px(x, y);
         var f = self.frames && self.frames[name];
         var dw = f ? f.w : self.cell;
         var dh = f ? f.h : self.cell;
+        var dy = lift || 0;
         if (!f || !self.atlas) {
             c.fillStyle = '#c0c';
             c.fillRect(Math.round(p.x - dw / 2), Math.round(p.y - dh / 2), dw, dh);
@@ -522,10 +528,11 @@ Renderer.prototype.redraw_board = function() {
         c.save();
         c.translate(p.x, p.y);
         if (rot) { c.rotate(rot * Math.PI / 180); } // only 90-degree multiples (pixel-exact)
+        if (flip) { c.scale(-1, 1); }
         if (dh > self.cell) {
-            c.drawImage(self.atlas, f.x, f.y, f.w, f.h, -dw / 2, self.cell / 2 - dh, dw, dh);
+            c.drawImage(self.atlas, f.x, f.y, f.w, f.h, -dw / 2, self.cell / 2 - dh - dy, dw, dh);
         } else {
-            c.drawImage(self.atlas, f.x, f.y, f.w, f.h, -dw / 2, -dh / 2, dw, dh);
+            c.drawImage(self.atlas, f.x, f.y, f.w, f.h, -dw / 2, -dh / 2 - dy, dw, dh);
         }
         c.restore();
     }
@@ -564,10 +571,10 @@ Renderer.prototype.redraw_board = function() {
             if (kind === 'grass') { darken_cell(x, y); }
             if (t === CELL_WALL_DOWN) { cell_sprite('wall-down', x, y); }
             else if (t === CELL_TOGGLE) { cell_sprite('toggle', x, y); }
-            else if (t === CELL_BUSH) { cell_sprite('bush', x, y); }
+            else if (t === CELL_BUSH) { cell_sprite(BUSH_SPRITES[bush_sprite_index(m.seed, x, y)], x, y, 0, self.cell / 4); }
             else if (t === CELL_MINE) { cell_sprite('mine', x, y); }
             else if (t === CELL_START) { cell_sprite('start', x, y); }
-            else if (t === CELL_CARROT && this.carrots[x + ',' + y]) { cell_sprite('carrot', x, y); }
+            else if (t === CELL_CARROT && this.carrots[x + ',' + y]) { cell_sprite('carrot', x, y, 0, 0, carrot_flipped(m.seed, x, y)); }
             else if (t === CELL_VEGETABLE && this.vegetables[x + ',' + y]) {
                 // A18: the Jackpotager vegetable (a CELL_VEGETABLE always has map.vegetable)
                 cell_sprite(VEGETABLE_BY_ID[m.vegetable.id].sprite, x, y);
@@ -855,7 +862,7 @@ Renderer.prototype.draw = function(dt) {
         ctx.arc(mpx.x, mpx.y, this.cell * 0.3, 0, Math.PI * 2);
         ctx.fill();
     }
-    // coins above the board, native size, gentle integer bob (spin frames land in M10)
+    // coins above the board, native size, gentle integer bob (spin frames land in M11)
     for (i = 0; in_game && i < this.coins.length; i++) {
         var cn = this.coins[i];
         cn.phase += dt * 0.004;
@@ -887,7 +894,7 @@ Renderer.prototype.draw = function(dt) {
         // pixel sprite at native size. idle/win/dizzy ALWAYS face the camera (base
         // sprite = front view); blink/air get a dedicated sprite per direction
         // (-up = seen from his back, -right/-left = 3/4 views, down = base front view).
-        // No runtime rotation; no sub-pixel squash (M10 lands as frames)
+        // No runtime rotation; no sub-pixel squash (M11 lands as frames)
         var dir = ((Math.round(td.angle / 90) + 1) % 4 + 4) % 4; // 0 up, 1 right, 2 down, 3 left
         var frame;
         if (anim === 'idle' || anim === 'win' || anim === 'dizzy' || dir === 2) {

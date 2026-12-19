@@ -17,7 +17,7 @@
 // artificial border) and as different for cut and wall (they show their edge
 // at the board border).
 //
-// The 47 variant sprites per kind are composed by tools/px_svg.js from the
+// The 47 variant sprites per kind are composed by tools/px_pack.js from the
 // authored primitives in sprites-pixel/autotile/ and written as ordinary
 // sprites-pixel/tile-<kind>-blobNN.px files, so the index used here and the
 // sprite name used by the renderer always agree.

@@ -1,0 +1,46 @@
+# bush-c.px — 24x36 bush variant C « mixte » (A clumps + B leaves detail), circular base.
+# Picked per bush cell by bush_sprite_index(map.seed, x, y) — ange-gardien-engine.js. Drawn with a renderer lift (cell_sprite, 1/4 cell) so the base sits a quarter cell above the bottom edge; M7 palette.
+palette:
+  . = none
+  a = #2e4a26
+  b = #6cc47a
+  c = #58b368
+  d = #a5e3ae
+  e = #3f7d46
+rows:
+........................
+........................
+........................
+........aaa.aaaaa.......
+.......abbcacdbccaa.....
+.....aabdbbccbbcccca....
+....acbcbbccccccccca....
+....acbeccbbbceeecca....
+....acbbebdbbbcbbcca....
+....acbbccbbbcccccca....
+..aaeccccecccceceeeeaa..
+.adbbceecbeeeecceeebbca.
+acbbbccccbbbbbccccbdbbca
+aeccccecccccccccbdcbbcca
+.aeeeebcccbbbcccbbecccea
+.aecccbbcbdbbbccbcceeea.
+..acccbdcbbbbbccbcccca..
+..aeecbbccbbbcccbcceea..
+..aeebbcecbbbccebcceea..
+..aebdbbcbdbbbccdbccea..
+..aecbbcccbbbcccbbccea..
+.aeeeccceecccceccccceea.
+.aaeceeecbeeeeceeeeeea..
+acdbccdbccbbbcccbbcceea.
+acbbccbbeccccccebbcdbbca
+acccccbbbbceeeebbbcbbbcc
+aeeeeecbdbbccdbcccecccce
+.aeeeeccbbcccbbccceeeeea
+.aecbbbecccecccccbbcceea
+.aecbdbceeebeeeeebbccea.
+.aedbbcecbbbbbccebbccea.
+.acbbbccbcccccbcccdbcca.
+.aeecccebbbcbdbbbcbbeea.
+..aaeeebcbdbbbccbcceaa..
+....aeeedbbcdbbbeeea....
+.....aaaeeeeeeeeaaa.....

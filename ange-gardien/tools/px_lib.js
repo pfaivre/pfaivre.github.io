@@ -1,9 +1,11 @@
 // px_lib.js — pure helpers for the .px text pixel-art format. No gjs imports,
 // no side effects, no I/O: load it with
 //   new Function(src + '\n;return PX_LIB;')()
-// from tools/px_svg.js (pack pipeline) AND from the gjs test suite
+// from tools/px_pack.js (pack pipeline) AND from the gjs test suite
 // (ange-gardien.test.js passes read_src down to the case files), so there is
-// exactly ONE parser / serializer / svg-converter for the format.
+// exactly ONE parser / serializer for the format. px_to_svg is kept only for
+// the graphics-lab comparison sheets (scratch tooling); the pack itself goes
+// .px -> PNG directly via tools/png_lib.js.
 //
 // .px format:
 //   # comment lines start with '#' at column 0, but ONLY before the rows: block —

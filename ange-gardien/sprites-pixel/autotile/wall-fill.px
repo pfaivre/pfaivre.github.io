@@ -1,40 +1,43 @@
-# M8 autotile primitive: wall top-face fill (outline stripped, edges add it back)
+# Autotile primitive: wall top-face fill, « mossy » style (graphics-lab gen_wall.gjs) — outline stripped, edges add it back
 palette:
   . = none
   a = #d8d2c4
-  b = #8f8778
-  c = #8d8471
-  d = #c0b8a5
+  b = #6e675a
+  c = #8f8778
+  d = #5cb544
+  e = #4a9c38
+  f = #c0b8a5
+  g = #74cc58
 rows:
-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-aaaaaaaaaaabbbbbbbbbbbbbbbbbbbca
-aaddddddddbddddddddddbddddddddca
-aadddadddabddadddadddadddadddaca
-aaddadddadbdadddadddabddadddadca
-aadadddaddbadddadddadbdadddaddca
-aaadddadddadddadddaddbadddadddca
-aadddadddabddadddadddadddadddaca
-aaddadddadbdadddadddabddadddadca
-aadadddaddbadddadddadbdadddaddca
-aaadddadddadddadddaddbadddadddca
-aadddadddadddadddadddadddadddaca
-aaddabddadddadddadddadddaddbadca
-aadadbdadddadddabddadddadddaddca
-aaadbbadddbdddadbdadddbdddabbdca
-aadbdadddbdddadbbadddbdddadbdaca
-aabdabddbdddadbdadddbdddadbbadca
-aadadbdbdddadbdabddbdddadbdaddca
-aaaddbbdddadbdadbdbdddadbdabddca
-aadddbdddadbdaddbbdddadbdadbdbca
-aaddabddadddadddadddadddaddbadca
-abbabbbabbbabbbabbbabbbabbbabbca
-aaadddadddadddadddaddbadddadddca
-aadddadddabddadddadddadddadddaca
-aaddadddadbdadddadddabddadddadca
-aadadddaddbadddadddadbdadddaddca
-aaadddadddadddadddaddbadddadddca
-aadddadddabddadddadddadddadddaca
-aaddadddadbdadddadddabddadddadca
-aadadddaddbadddadddadbdadddaddca
-aaadddadddadddadddaddbadddadddca
-acccccccccccccccccccccccccccccca
+abaabcccccddeedfaaaaaaaggdaaaaaf
+aaaaffccccgdeeefaaaaaaaddaaaaaaf
+aabaffcccggdeeefaaaaaaaaaaaaaaaf
+aaafffbcgggdeeefaaaaafaaaaaaaaaf
+affffccggggddddedaaaafffffffffff
+ffffggggggggggdddaaaaafffffcffff
+ffffggggggggggggddddaaffffcccccf
+ffffgggcggggccgddddaaffffccccccf
+ffffddcccddggfddddaaafffccccccff
+fffccccccccgggdfaaaaafbcccccccff
+ddfbccccccccggffaaaaaffccccccccf
+ddfcccccccccgdfbaaaaaffccccccccc
+deccbcccccccccffabaafffccccccccc
+ddeccccccccccffffaaaffffcccccccc
+ddcfffffcccffffffffffffbffffffff
+gdcfffffffffffffffffffffffffffff
+dddcfffffffbfffffffffbffffffffff
+eedccccffffffffffeeedfffafffffcc
+eedcccbffffffffffeeedfffaffbffcc
+eddccccffffffbfffeeeeffaaaffffcc
+cccccccffffffbffeeeaaaaaaaaafffb
+cccccccffffffffaaaaaaaaaaaaaafff
+cccccccfffffffaaaaaaaaaaaaaaafff
+ccccccffffffffaaaaaaaabaaaaaaaff
+ccccccffffffffaaaaaaaaaaaaaaaaaf
+ccccccfffffbffaaaaaaaaaaaaaaaaaa
+ccccccfffffffaaaaaaaaaaaaaaaaaaa
+cccccccffffbfaaaaabaaaaaaaaaaaaa
+ccccccffffffffaaaaaaaaabaaaaaaaa
+ccccccffcccfbfaaabaaaaabaaaaaaaa
+dccccfffccccfffaaaaaaaaaaaaaaaaf
+ffccffffccccffffaaaaaaaaaaffffff

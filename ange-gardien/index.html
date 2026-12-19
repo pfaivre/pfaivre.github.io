@@ -23,8 +23,8 @@
   <header>
     <a class="header-back" href="../index.html" title="Retour à la page d'accueil" aria-label="Retour à la page d'accueil">&#8592;</a>
     <div class="header-logo">
-      <img class="front" src="sprites-pixel/toudou-idle.svg" alt=""/>
-      <img class="backdrop-glow" src="sprites-pixel/toudou-idle.svg" alt=""/>
+      <img class="front" alt=""/>
+      <img class="backdrop-glow" alt=""/>
     </div>
     <h1>Ange gardien</h1>
   </header>
@@ -44,6 +44,13 @@
 
   <script src="../storage.js"></script>
   <script src="sprites-pixel-data.js"></script>
+  <script>
+    /* Header logo: the packed PNG data-URI. The per-sprite .svg files are gone —
+       the pack goes .px -> PNG directly (tools/px_pack.js + tools/png_lib.js). */
+    for (const img of document.querySelectorAll('.header-logo img')) {
+      img.src = SPRITES['toudou-idle'];
+    }
+  </script>
   <script src="ange-gardien-engine.js"></script>
   <script src="ange-gardien-autotile.js"></script>
   <script src="ange-gardien-gen.js"></script>

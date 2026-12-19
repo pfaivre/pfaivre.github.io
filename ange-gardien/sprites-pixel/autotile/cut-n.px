@@ -1,15 +1,15 @@
-# M8 autotile primitive: cut N edge — grass stems overhanging the hole rim (grass-fill rows 0..1) + deep shadow rows 2..4; light from the TOP
+# Autotile primitive: cut N rim — jagged grass roots overhanging, soil shadow band (rows 0..4) « lisière »
 palette:
   . = none
   a = #5cb544
   b = #4a9c38
-  c = #35702c
-  d = #3f7d46
+  c = #4a3524
+  d = #5d4630
 rows:
-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-aaaaabaaaaaaabaaaaaaabaaaaaaabaa
-cccccccccccccccccccccccccccccccc
-dddddddddddddddddddddddddddddddd
+aababbabbbaabbbbabaaabbbabbbabaa
+cacacbabbcacbbccabcacbbbcbbbcbac
+cacaccabbcacbcccaccccccbcccccbac
+dcdcddcccdcdcdddcddddddcdddddccd
 dddddddddddddddddddddddddddddddd
 ................................
 ................................

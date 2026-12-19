@@ -19,7 +19,9 @@
      POOF him back to his start cell — stop-like, the attempt continues on the
      same map (owner decision 2026-12-18). Lowered wall: walkable (A17).
    - Toggle cell (A17): stepping on it flips every wall raised <-> lowered.
-   - Cut grass (A16): walkable; arrows/katanas MAY be placed on it (review 2026-12-19).
+   - Cut grass (A16): walkable; NO arrow/katana may be placed on it (owner
+     decision 2026-12-19 — placing an arrow on cut grass was reported as a bug;
+     matches the generator, which keeps solution items off cut grass).
    - Mine: a mine is triggered by walking NEXT TO it (4-neighborhood): the first
      adjacent pass arms it, a second adjacent pass makes it explode (poof).
      Stepping on the mine cell itself also explodes (poof).
@@ -61,7 +63,7 @@ var CELL_BUSH = 2;   // bounces Toudou back; cuttable by a katana
 var CELL_CARROT = 3;
 var CELL_START = 4;  // walkable, but no arrow/katana may be placed on it
 var CELL_MINE = 5;   // arms when Toudou walks next to it, explodes on 2nd pass
-var CELL_CUT_GRASS = 6; // walkable; items MAY be placed on it (A16, review 2026-12-19)
+var CELL_CUT_GRASS = 6; // walkable; no item may be placed on it (A16, owner decision 2026-12-19)
 var CELL_WALL_DOWN = 7; // lowered wall: walkable (A17)
 var CELL_TOGGLE = 8;    // stepping on it flips all walls raised <-> lowered (A17)
 var CELL_VEGETABLE = 9; // Jackpotager vegetable (A18): walkable, collected on entry, item placement allowed (like carrots)
@@ -165,6 +167,34 @@ function make_rng(seed) {
 }
 
 function rand_int(rng, n) { return Math.floor(rng() * n); } // random int in [0, n)
+
+// Bush sprite variants (graphics lab): three 24x36 bushes — bush-a « touffes »
+// (big clumps), bush-b « feuilles » (small leaves), bush-c « mixte » (both).
+// Each bush cell picks one via cell_hash (see below). No save-format change:
+// maps are regenerated from (tier, seed).
+var BUSH_SPRITES = ['bush-a', 'bush-b', 'bush-c'];
+// Shared per-cell hash (map seed + coordinates): deterministic per map, so a
+// given map always renders the same variants (R restart, URL #seed) while a
+// new seed (N) reshuffles them. A missing seed hashes as 0.
+function cell_hash(seed, x, y) {
+    var h = ((seed >>> 0) ^ Math.imul(x + 1, 0x9e3779b1) ^ Math.imul(y + 1, 0x85ebca6b)) >>> 0;
+    h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+    return (h ^ (h >>> 16)) >>> 0;
+}
+function bush_sprite_index(seed, x, y) {
+    return cell_hash(seed, x, y) % BUSH_SPRITES.length;
+}
+
+// Carrot orientation (graphics lab): the 24x24 carrot lies horizontally, so
+// each carrot cell is mirrored or not — picked deterministically from the map
+// seed + coordinates like the bush variants (same map, same orientations).
+// Returns 1 when the sprite must be flipped horizontally, 0 otherwise.
+// Bit 1 of the hash, not bit 0: measured over 100 seed pairs, bit 0 only
+// reshuffles ~44% of cells between adjacent seeds while bit 1 reshuffles
+// ~63% (both are balanced ~50/50 within a map).
+function carrot_flipped(seed, x, y) {
+    return (cell_hash(seed, x, y) >>> 1) % 2;
+}
 
 function shuffle_arr(arr, rng) {
     for (var i = arr.length - 1; i > 0; i--) {
@@ -428,12 +458,14 @@ function new_run(map, options) {
     return run;
 }
 
-// cells that reject placed items: everything except EMPTY, CUT_GRASS (A16,
-// review 2026-12-19: cut grass accepts items like plain grass), CARROT and
-// VEGETABLE; A17: both wall kinds and the toggle still included;
+// cells that reject placed items: everything except EMPTY, CARROT and
+// VEGETABLE. A16: cut grass is walkable but takes NO placed item (owner
+// decision 2026-12-19 — the generator already kept solution arrows/katanas off
+// cut grass, and the devlog documents « l'herbe tondue ne reçoit aucun objet »);
+// A17: both wall kinds and the toggle still included;
 // A18: the vegetable cell takes items like a carrot cell)
 function cell_blocks_item(c) {
-    return c !== CELL_EMPTY && c !== CELL_CUT_GRASS && c !== CELL_CARROT && c !== CELL_VEGETABLE;
+    return c !== CELL_EMPTY && c !== CELL_CARROT && c !== CELL_VEGETABLE;
 }
 
 // what already occupies a cell: 'arrow' | 'katana' | null

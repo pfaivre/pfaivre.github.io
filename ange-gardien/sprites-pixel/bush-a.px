@@ -1,0 +1,46 @@
+# bush-a.px — 24x36 bush variant A « touffes » (big round clumps), circular base.
+# Picked per bush cell by bush_sprite_index(map.seed, x, y) — ange-gardien-engine.js. Drawn with a renderer lift (cell_sprite, 1/4 cell) so the base sits a quarter cell above the bottom edge; M7 palette.
+palette:
+  . = none
+  a = #2e4a26
+  b = #58b368
+  c = #6cc47a
+  d = #a5e3ae
+  e = #3f7d46
+rows:
+........................
+........................
+........................
+...............a........
+........a...aaabaaa.....
+.....aaabaaabccccbba....
+....abccccbbbcdccbba....
+....abcdccbbbccccbba....
+....abcccbbbbbbccbba....
+....abccbcdcccbbbbba....
+...aebbbbcccccbbeeeea...
+...aeeeebcccccbbeeeea...
+..abbbbbbcccccbbbbbbba..
+..acdccbbbbbbbbbcdccba..
+.abccccbbbcccbbbccccbba.
+.aebbbccbcdcccbbcbbbbea.
+..abbbcdbcccccbbcbbbba..
+..aeebccbbcccbbbcbbeea..
+..aeebccebbbbbbecbbeea..
+..aeebbbbeeeeeebbbbeea..
+..abcbbebbcccbbbebbbbba.
+.abdccbbbcdcccbbbcdccba.
+.abcbcccbcccccbbccbbcbba
+.abbbcdcbbcccbbbccbbbbea
+.aebbcccebbbbbbeccbbbba.
+.aeebcccceeeeeecccbbeea.
+.aeebbbbbbbbbbbbbbbbeea.
+.aeeeebbbcdcccbbbbeeeea.
+.aebccccbcccccbbcccbbeea
+.aebcdcbbcccccbbbccbbea.
+.aebcccebcccccbbeccbbea.
+.aebccbbcbbbbbcbbbcbbea.
+.aeebbcdcccbcdcccbbbeea.
+..aaebccbcdcccbbcbbeaa..
+....aeeebcccccbbeeea....
+.....aaaeeeeeeeeaaa.....

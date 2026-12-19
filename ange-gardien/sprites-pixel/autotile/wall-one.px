@@ -1,8 +1,8 @@
-# M8 autotile primitive: wall outer corner one — 2px chamfer (transparent, shows the grass under the wall) + outline/shade
+# Autotile primitive: wall outer corner one — 2px chamfer (transparent, shows the grass under the wall) + outline/shade, « mossy » style
 palette:
   . = none
   a = #4a4238
-  b = #8f8778
+  b = #6e675a
 rows:
 ............................aa..
 ............................bba.

@@ -1,17 +1,19 @@
-# M8 autotile primitive: wall front face strip 32x8 (rows 32..39 of the tile-wall-blobNN variants)
+# Autotile primitive: wall front face MIDDLE texture 32x8, « mossy » style (wrap-periodic in x; end caps frontw/fronte add the rounded ends on open W/E sides)
 palette:
   . = none
-  a = #4a4238
-  b = #a89f8e
-  c = #8d8471
-  d = #8f8778
-  e = #6e675a
+  a = #6e675a
+  b = #8f8778
+  c = #c0b8a5
+  d = #d8d2c4
+  e = #4a9c38
+  f = #5cb544
+  g = #4a4238
 rows:
-abbcbbbbcbbbbcbbbbcbbbbcbbbbcbca
-abcbbbbcdbbbcbbbbcbdbbcbbbbcdbca
-abbbbbcbdbbcbbbbcbbdbcbbbbcbdbca
-addddcddddcddddcddddcddddcddddca
-abbbcbbbbcbbbdcbbbbcbbbbcbbbbcca
-abbcbbbbcbbbbcbbbbcbbbbcdbbbcbca
-abcbbbbcbbbbcdbbbcbbbbcbdbbcbbca
-aeeeeeeeeeeeeeeeeeeeeeeeeeeeeeea
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+abbbbbbbacccccccacccccccaccccccc
+abbbbbbbacccccccacccccccaccccccc
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+ccccabbbbbbbadddddddaddeddddaccc
+ccccabbbbbbbadddddddaddffeddaccc
+gggggggggggggggggggggggggggggggg

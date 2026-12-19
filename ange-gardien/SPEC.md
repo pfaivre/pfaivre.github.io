@@ -1,7 +1,7 @@
 # Ange gardien — project specification
 
-Status: v1.3 (2026-12-18) — implemented: M1–M9; specified, not started: M10;
-planned: M11–M12 (§13). The dated development history lives in `devlog.html`.
+Status: v1.4 (2026-12-20) — implemented: M1–M9; specified, not started: M10–M11;
+planned: M12–M13 (§13). The dated development history lives in `devlog.html`.
 Change from v1.0: technical departure from the sibling games — canvas-rendered, sprite-based,
 fully animated (see §8–§9).
 
@@ -130,7 +130,7 @@ Assumptions from the fan sources, validated against the archives:
 ### 3.1 Board
 
 - Rectangular grid, **15×10 for every level** (A11).
-- Cell types: empty, **cut grass** (walkable, item placement allowed, A16), wall
+- Cell types: empty, **cut grass** (walkable, no item placement, A16), wall
   (**raised** or **lowered** — a map-level toggle state, A17), bush, carrot, coin
   (tier 1/2/3), mine, **vegetable** (Jackpotager, at most one per level, A18), **toggle
   cell** (present iff the level has lowered walls, A17), start cell (with facing).
@@ -145,8 +145,9 @@ Assumptions from the fan sources, validated against the archives:
   katana object there; clicking a placed katana removes it (stock refunded).
 - Click/tap a walkable cell → place the selected arrow. Click a placed arrow → remove it
   (stock refunded). Right-click also removes. Cannot place on walls (raised or lowered),
-  bushes, mines, toggle, start — cut grass, carrot and vegetable cells accept placed items
-  (A16/A18).
+  bushes, mines, toggle, start, cut grass — only plain empty, carrot and vegetable
+  cells accept placed items (A16: cut grass takes no item, owner decision
+  2026-12-19; A18).
 - Timer runs during placement (A6). **At 0 s the run auto-launches** with the current
   placement (A15) — "time up" is never itself a loss reason.
 - Boutique options owned (A19) modify the stocks/time at attempt start: Flèche+ adds
@@ -405,7 +406,7 @@ aria-live status for screen readers (§8.5 — not visual UI).
   instead of DOM clicks).
 - **Markup**: `index.html` is header + canvas-wrap (+ sr-only mirror + status) + a
   full-width `<footer>` with the homage disclaimer; all DOM screens/HUD removed.
-  PWA (M11) is page-level and unaffected.
+  PWA (M12) is page-level and unaffected.
 - **Details**: the pixel font includes the ★ ☆ ● ○ ∞ glyphs (font.px cells 53–57); rating
   stars are dedicated sprites (`ui-star` / `ui-star-off`, 16×16 — drawn at 16 px in level
   buttons and 32 px tiled in the win modal); interactive widgets get a hover highlight
@@ -432,7 +433,7 @@ driven by its own small animation engine.
 
 ### 8.2 Sprite pipeline
 
-- Sprites are authored as `.px` pixel maps and packed by `tools/px_svg.js` into
+- Sprites are authored as `.px` pixel maps and packed by `tools/px_pack.js` into
   `sprites-pixel-data.js`, which defines **`var SPRITES`** directly — the one and only
   sprite map, no fallback (§9.1).
 - At boot, each data-URI is decoded into an `Image` and packed into an offscreen **atlas**
@@ -441,6 +442,27 @@ driven by its own small animation engine.
   no fetch/CORS issue on `file://` or GitHub Pages.
 - Animations are frame lists: `ANIMS = { toudou_hop: { frames: [...], fps, loop } }`.
 - If a sprite fails to decode, a colored placeholder rect is drawn instead (never a crash).
+- **M10 — Sprite pipeline efficiency** (specified 2026-12-20). Two pack-path changes,
+  no authoring-format change (`.px` stays the source of truth, phase-1 autotile
+  composition unchanged):
+  (a) **Indexed-color PNG output** in `tools/png_lib.js` — 8-bit palette (color type 3,
+  PLTE + tRNS) instead of RGBA8 whenever the sprite's palette fits and wins, with
+  automatic RGBA fallback when it doesn't; plus the missing Paeth/Average scanline
+  filters. Measured on an 8-sprite sample: 24–43% smaller on tiles and large sprites,
+  ~31% aggregate, but tiny sprites can regress (toudou-idle −9%, PLTE fixed cost) —
+  hence the per-sprite fallback, decided by encoded size.
+  (b) **Pack-time atlas** — `tools/px_pack.js` shelf-packs all sprites into ONE atlas
+  PNG plus a frames table in `sprites-pixel-data.js`, instead of one data-URI per
+  sprite; `load_sprites` then decodes 1 image instead of 189 and no longer rebuilds
+  the atlas canvas at boot. A single zlib stream across all sprites also exploits
+  cross-sprite redundancy (the 47 tile variants share large identical regions that
+  independent per-sprite streams cannot).
+  Measured baselines (2026-12-20, 189 sprites): `sprites-pixel-data.js` 133KB =
+  92.7KB PNG payload + ~10.8KB per-sprite chunk overhead + base64 4/3 + JS quoting;
+  189 `Image` decodes at boot; full repack 0.69s (no caching needed). Data-URIs stay
+  (canvas untainted under `file://`, needed by the §12 pixel readback smokes).
+  Pixel-exactness remains covered by the §12 suite (`ange-gardien.test-png.js`
+  decodes every packed sprite back to its `.px` source).
 
 ### 8.3 Loop and timing
 
@@ -498,9 +520,18 @@ frame counts; `.px` sources in `sprites-pixel/`, packed per §9.1 — names with
   **blink / air** have `-up` (seen from his back, face erased), `-right` / `-left`
   (3/4 views, left = mirror of right); down = the base front view. **eat has no
   special frames** (it renders as idle).
-- `carrot`, `coin-1/2/3` (spin frames), `arrow` (rotated in 90° steps),
-  `bush`, `wall-up` / `wall-down` (raised wall = autotiled `tile-wall-blobNN` 32×40 /
-  lowered wall = flat 32×32 slab with the SAME pixel pattern as the raised lone-wall
+- `carrot` (24×24, lying horizontally — redrawn in the graphics lab, variant D
+  « couchée », source of truth `graphics-lab/gen_carrot.gjs`; each carrot cell is
+  mirrored horizontally or not, deterministically via `carrot_flipped(map.seed, x, y)`
+  in the engine, like the bush variants), `coin-1/2/3` (spin frames),
+  `arrow` (rotated in 90° steps),
+  `bush-a` / `bush-b` / `bush-c` (three 24×36 bush variants — « touffes » big
+  clumps, « feuilles » small leaves, « mixte » both; each bush cell picks one
+  deterministically via `bush_sprite_index(map.seed, x, y)` in the engine, so a
+  map keeps its bushes across restarts while a new seed reshuffles them),
+  `wall-up` / `wall-down` (raised wall = autotiled `tile-wall-blobNN` 32×40,
+  « mossy stone » style — light stone with moss patches, graphics-lab
+  `gen_wall.gjs`; lowered wall = flat 32×32 slab with the SAME pixel pattern as the raised lone-wall
   variant's top face (`tile-wall-blob00` rows 0..31, chamfer included), every color
   blended 50% toward grass green — flush to the ground, toggleable, A17),
   `toggle` (the case-herse toggle cell), `tile-cut-blobNN` (cut-grass terrain variants —
@@ -528,7 +559,7 @@ console games: colorful, detailed, cartoonish — and *sharp*.
   and bottom — the board is an *island on a pond*, and that water ring is where Toudou
   visually falls when he leaves the grid (off-grid poof, A4). The top 32 px strip is the
   **sky horizon** (banded sky, pixel sun, drifting clouds, hills silhouette along the
-  strip's bottom edge — the `test-pixel.html` mock). The bottom 32 px strip (rows
+  strip's bottom edge). The bottom 32 px strip (rows
   384–415) is the **HUD deck** (palette, timer, counters, buttons — drawn on a darker
   water/deck band with a 1 px divider).
 - Canvas `width`/`height` attributes stay at 544×416; CSS scales the element with
@@ -556,12 +587,28 @@ console games: colorful, detailed, cartoonish — and *sharp*.
   board pattern comes from the renderer, which very slightly darkens **every other tile
   ((x+y) odd)** — a strict alternation, so the player can count tiles — with a pixel-pure
   ~8% dark overlay).
-- Objects inside tiles: small props (coin, arrow, tuft, flower, sparkle, star, katana)
+- Objects inside tiles: small props (coin, tuft, flower, sparkle, star, katana)
   **16×16**; medium objects (carrot, mine, toggle, vegetables) **24×24**; **Toudou 24×24**;
-  HUD/shop icons 16×16.
+  HUD/shop icons 16×16. Review 2026-12-19: the player **arrow** was reworked from
+  16×16 to **24×24** (variant A « refined golden », source of truth
+  `graphics-lab/gen_arrow.gjs`, adopted via `ARROW_EMIT=1`) — golden reads best on
+  grass; a hover-above-ground animation is planned as a later engine/render tweak.
+  Review 2026-12-20: the **carrot** was redrawn from a thin vertical sprite to a bold
+  horizontal one (variant D « couchée », source of truth `graphics-lab/gen_carrot.gjs`,
+  adopted via `CARROT_EMIT=carrot-d`) — chunky tapered body with ridge notches,
+  three-blade tuft, veg-family shading (mid orange `#f7941e` kept so the collect
+  particle burst still matches). Each carrot cell is **mirrored horizontally or not**
+  at render time (`cell_sprite` flip parameter + `carrot_flipped(map.seed, x, y)`,
+  deterministic per map like the bush variants) — variety without extra sprites.
 - **Tall elements overflow into the tile above**: pixel sprites taller than the cell are
   bottom-anchored in their cell (walls **32×40**, bushes **24×36**), so their top sticks out
   over the upper tile; sprites ≤ cell height are centered. (See skew below.)
+  Review 2026-12-19: bushes are drawn with a **1/4-cell lift** (`cell_sprite` lift
+  parameter, 8 px) so their base sits a quarter cell above the bottom edge instead of
+  on it — they read as sitting back on the tile. Their sprite base is cut along a
+  circular arc (gen_bush.gjs `roundBase`) so it reads as a round ball with a dark
+  under-rim. Consequence (accepted): row-0 bushes overlap the sky strip by ~12 px, like
+  row-0 walls already do by 8 px.
 - Sky strip (32 px tall, full 544 width): banded sky (3 flat color bands, optional 2×2
   checker dither), pixel sun, drifting cloud sprites (16–24 px wide), hills silhouette
   along the strip's bottom edge, 1 px darker edge between sky and water.
@@ -587,20 +634,25 @@ line, darker dithered brick front face (composed into the `tile-wall-blobNN` var
 
 - Sprites are authored as **`.px` ASCII pixel maps** in `sprites-pixel/`: a `palette:`
   block (`<char> = #rrggbb | none`) then a `rows:` block of equal-length strings.
-- `tools/px_svg.js` (gjs, run on change, output committed — no build step at deploy;
-  use `dbus-run-session gjs …` when there is no session bus — inkscape needs one, and a
-  failed run never rewrites the pack: it is written atomically at the end and loudly
-  flagged otherwise) converts each `.px` to `sprites-pixel/<name>.svg` (one `<rect>` per horizontal color
-  run, `shape-rendering="crispEdges"`; kept for preview, galleries, HUD icons, human
-  inspection) and packs **PNG data-URIs** into `sprites-pixel-data.js`, which defines
-  **`var SPRITES`** (`data:image/png;base64,…` rasterized from the `.svg` at native size
-  with inkscape at pack time) plus `var SPRITES_META` = sizes/palettes. PNG is lossless
-  and compresses a palette sprite to a few hundred bytes, decodes through the standard
-  `Image` pipeline, and keeps the canvas untainted under `file://` (§8.2). This file is the
-  **only** sprite map — no SVG fallback — so the renderer atlas, the test-sprites gallery
-  and the DOM HUD icons all read `SPRITES` directly.
-- The pure `.px` parse/serialize/SVG helpers live in `tools/px_lib.js`, loaded by both
-  `tools/px_svg.js` and the gjs test suite — one parser, no duplication.
+- `tools/px_pack.js` (gjs, run on change, output committed — no build step at deploy;
+  a failed run never rewrites the pack: it is written atomically at the end and loudly
+  flagged otherwise) encodes each `.px` **directly to PNG** via `tools/png_lib.js`
+  (8-bit RGBA, per-row None/Sub/Up filter chosen by the libpng heuristic, zlib deflate
+  through `Gio.ZlibCompressor`) — no SVG intermediate, no inkscape, no temp files, no
+  session bus needed — and packs **PNG data-URIs** into `sprites-pixel-data.js`, which
+  defines **`var SPRITES`** (`data:image/png;base64,…`) plus `var SPRITES_META` =
+  sizes/palettes. PNG is lossless and compresses a palette sprite to a few hundred
+  bytes, decodes through the standard `Image` pipeline, and keeps the canvas untainted
+  under `file://` (§8.2). This file is the **only** sprite map — no SVG fallback — so
+  the renderer atlas, the test-sprites gallery and the DOM HUD icons all read `SPRITES`
+  directly. Review 2026-12-19: the per-sprite `sprites-pixel/*.svg` intermediates were
+  dropped (disposable); the header logo on `index.html`/`test-sprites.html` now reads
+  `SPRITES['toudou-idle']` at runtime. Verified pixel-identical to the old inkscape
+  pack on all 189 sprites (only fully-transparent pixels' RGB differs, alpha 0 both
+  sides) and ~19% smaller.
+- The pure `.px` parse/serialize helpers live in `tools/px_lib.js`, loaded by both
+  `tools/px_pack.js` and the gjs test suite — one parser, no duplication
+  (`px_to_svg` survives there only for the graphics-lab scratch sheets).
 - Palette discipline: ≤ 16 colors per sprite incl. one dark outline; shared meadow
   palette (sky blues, 4–5 grass greens, warm accents: carrot orange, coin gold, Toudou
   white/pink, halo gold); 1 px dark outline on characters/objects; 2-tone cel shading +
@@ -626,13 +678,14 @@ line, darker dithered brick front face (composed into the `tile-wall-blobNN` var
   motion, pixel font, smoothing off), `ange-gardien.css`, canvas attributes and the test
   pages; engine, generator, save, audio and UI logic unaffected.
 
-**Pipeline check.** `test-pixel.html` (gallery at 1×/4×/8×, 544×416 island mock screen,
-ASCII pixel dump, ×4 nearest-neighbour sharpness check) verifies that the generated SVGs
-round-trip pixel-perfect against their `.px` sources and that the packed PNG data-URIs
-decode back to the exact `.px` pixels.
+**Pipeline check.** `test-pixel.html` (all packed sprites in one pixelated ×2 grid +
+×4 nearest-neighbour sharpness check, headless `#result`) verifies that every packed
+PNG data-URI loads at its exact native size and scales without smoothing; pixel-exactness
+of each packed PNG against its `.px` source is covered by the gjs suite
+(`ange-gardien.test-png.js`).
 
 **Acceptance criteria.** All sprites of §9 + sky strip + the 5×7 pixel font sheet packed
-from `sprites-pixel/*.px` by `tools/px_svg.js` (the only packer — no SVG fallback remains,
+from `sprites-pixel/*.px` by `tools/px_pack.js` (the only packer — no SVG fallback remains,
 §8.2); gjs suite green; chromium smokes green (index, test-render at 544×416 with the font
 check `glyphs_empty=0`, test-ui#debug, test-sprites, test-pixel); pixels sharp at
 ×1/×2/×3 and on hidpi (manual checklist).
@@ -663,8 +716,35 @@ blocks and wall clusters read as pasted squares instead of continuous ground/blo
   on the grass side). Walls get the same 2px chamfered rounded outer corners, and the
   every-other-tile darkening is applied to the grass layer only, so adjacent wall/cut
   cells keep identical brightness.
+  Style review 2026-12-19: the cut art was redone as **« terre » (soil)** — prototypes
+  in graphics-lab/gen_cut.gjs (tonte/terre/fosse, user picked terre): brown pebbly
+  soil floor with root strands, jagged grass roots overhanging the N rim above a soil
+  shadow band, lit soil lip on the S edge, E/W sides still untreated, same 3px chamfer
+  corners. Primitives repainted procedurally via `CUT_EMIT=terre`; the N-edge test
+  assertions were updated for the jagged roots.
+  Style review 2026-12-19 (bis): « terre » was then redone as **« lisière »** (grass
+  edge around bare soil, `CUT_EMIT=lisiere`): the N rim keeps its jagged grass roots,
+  and the S/W/E edges get grass fringes too, so every side of a cut zone reads as a
+  grass edge around bare dirt. Outer corners are rounded over an **8×8 region**
+  instead of the old 3px chamfer; inner junctions stay seamless with a grass tuft at
+  the corner point. Cut corner regions in `tools/px_pack.js compose_variant` are 8×8 at
+  (0,0),(24,0),(24,24),(0,24) — wall corners stay 4×4 at the tile extremes.
+  Style review 2026-12-19 (ter): lisière revised for a **recessed look** (the grass
+  around is a dense floor elevated above the soil; camera from the south): the S rim
+  carries **no shadow strip** (jagged blades at the outer rows meet the dirt
+  directly), the W/E rims carry a **single 1px SOIL.dark shadow line**, and the N rim
+  keeps its deep shadow band. Outer corners use a pure arc model in the 8×8 region
+  (local frame, arc centre (8,8), dirt inside d8≤3.2): the shadow band **hugs the
+  arc** — 1px at the W/E tangency, deepening toward N on far corners, tapering to 0
+  toward S on near corners — grass blades wrap outside the band and the field shows
+  through (null) beyond, so no brown pixel ever floats outside the rounded
+  silhouette. Inner junctions keep a grass tuft poking in from the diagonal grass
+  cell at **all four** corner orientations (2026-12-19 fix: `gen_cut.gjs innerBuild`
+  used to mirror only the test coords, leaving the NE/SE/SW primitives empty and
+  collapsing 27 cut variants into 11 identical-art groups; regression-tested in
+  `ange-gardien.test-autotile.js`).
 - **Variant tilesets are generated, still .px.** The 47 variants per kind are composed by
-  the packer (`tools/px_svg.js` gains an autotile generator) from a small set of authored
+  the packer (`tools/px_pack.js` gains an autotile generator) from a small set of authored
   primitives — fill, N/E/S/W edge, 4 outer corners, 4 inner corners — each primitive a
   32×32 `.px`; the composed variants are written as ordinary `sprites-pixel/*.px` files,
   so any variant can still be hand-tuned and diffed.
@@ -680,20 +760,33 @@ blocks and wall clusters read as pasted squares instead of continuous ground/blo
 - **Generated tilesets and kind mapping:** `wall` = raised wall, `cut` = cut grass,
   `grass` = everything else (lowered walls and all objects sit on the field). Primitives
   live in `sprites-pixel/autotile/<kind>-{fill,n,e,s,w,oXX,iXX}.px` (32×32) plus
-  `wall-front.px` (32×8 front-face strip; wall variants are 32×40 and merge the front face
-  away when the S neighbour is a wall); the packer deterministically writes the composed
-  `sprites-pixel/tile-<kind>-blobNN.px` variants on every run (outer-corner primitives
-  clear their 4×4 square first, so chamfer pixels composite to transparent).
+  `wall-front.px` (32×8 front-face middle strip, wrap-periodic in x) and
+  `wall-frontw.px` / `wall-fronte.px` (32×8 rounded front end caps; wall variants are
+  32×40 and merge the front face away when the S neighbour is a wall); the packer
+  deterministically writes the composed `sprites-pixel/tile-<kind>-blobNN.px` variants on
+  every run (outer-corner primitives clear their 4×4 square first, so chamfer pixels
+  composite to transparent).
   Post-review 2026-12-19: wall outer corners are 2px-chamfered (rounded), cut edges are
   recessed inner-wall shading with 2px-chamfered outer corners, and
   `autotile_cell_mask` counts cut neighbours as same-field for grass.
+  Border review 2026-12-19 (F1): for **walls and cut** an outer corner applies only
+  when **both** adjacent cardinals are open — with exactly one open, the open side's
+  full-length edge runs straight through the junction (seamless clusters/zones, no
+  chamfer notches or pinched waists); grass keeps the M8 rule. The wall front face is
+  the wrap-periodic middle
+  strip plus the rounded end caps on open W/E sides only, so adjacent walls merge without
+  a seam and open ends read as vertical rounded edges continuing the top face (the caps'
+  bottom rim notches stay transparent, showing the grass layer under). The top-face south
+  chamfer notches are filled with the rounded-edge surface (continuous silhouette); the
+  north corners keep their grass notches. The top-face fill texture is not wrap-periodic,
+  so a faint pattern discontinuity remains at junctions (accepted).
 - **Acceptance criteria:** gjs tests green (mask canonicalization, symmetry, sprite
-  presence); chromium smokes green (test-render checksum; `test-pixel.html` wall cluster
-  and borderless cut-grass zone); manual look-check at ×2.
+  presence); chromium smokes green (test-render checksum; `test-pixel.html` sprite grid
+  sharpness); manual look-check at ×2.
 
-### 9.3 Complete animations — M10 (specified; after M9)
+### 9.3 Complete animations — M11 (specified; after M10)
 
-Sprites are static (plus Toudou's basic frame strips); M10 makes every
+Sprites are static (plus Toudou's basic frame strips); M11 makes every
 sprite fully animated, all frames authored as `.px` at native size and driven by the
 existing `ANIMS` / tween system — frame swaps only, no sub-pixel scaling (a scale effect is
 replaced by pre-made frames, keeping pixels sharp; §9.1).
@@ -760,7 +853,7 @@ ange-gardien/
 │                                 roll_counts, build_candidate, verify_map, generate_map
 ├── ange-gardien-save.js          save schema + validate_save (SAVE_VERSION, SAVE_KEY)
 ├── ange-gardien-autotile.js      M8 blob autotiling: masks, canonical variants, sprite names (§9.2); shared page + gjs
-├── sprites-pixel-data.js         GENERATED by tools/px_svg.js from sprites-pixel/*.px — the one
+├── sprites-pixel-data.js         GENERATED by tools/px_pack.js from sprites-pixel/*.px — the one
 │                                 and only sprite map (var SPRITES, PNG data-URIs; committed)
 ├── ange-gardien-render.js        canvas renderer: atlas loader, layers, rAF loop, fixed-timestep
 │                                 quantized motion, tweens, particles, floating texts, pixel font, Toudou animator
@@ -773,8 +866,10 @@ ange-gardien/
 ├── ange-gardien.test-*.js        test cases: generation (tiers, A16/A17), run (movement,
 │                                 placement, timer, scoring, A14/A15/A20), Jackpotager (A18),
 │                                 boutique (A19), save schema + migrations, audio
-├── sprites-pixel/                source .px pixel maps + autotile/ primitives + generated .svg previews
-├── tools/px_svg.js               gjs packer: sprites-pixel/*.px → .svg + sprites-pixel-data.js
+├── sprites-pixel/                source .px pixel maps + autotile/ primitives (no .svg — the pack goes .px → PNG direct)
+├── tools/px_pack.js              gjs packer: sprites-pixel/*.px → PNG data-URIs → sprites-pixel-data.js
+├── tools/png_lib.js              gjs PNG encoder (.px → RGBA PNG bytes, Gio deflate)
+├── tools/px_lib.js               pure .px parse/serialize (+ px_to_svg for lab scratch sheets)
 ├── manifest.webmanifest          French name/description, icons 192/512/maskable
 ├── sw.js                         versioned CACHE, network-first, APP_SHELL incl. ../ shared files
 │                                 and sprites-pixel-data.js
@@ -782,8 +877,8 @@ ange-gardien/
 ├── test-render.html              dev-only visual smoke harness (§12)
 ├── test-ui.html                  dev-only end-to-end smoke via the #debug hook (§12)
 ├── test-sprites.html             dev-only sprite/sound gallery (§12)
-└── test-pixel.html               dev-only pixel-art lab + sharpness checks (§9.1)
-ange-gardien/sprites-pixel/toudou-idle.svg   header/home-page link-button icon
+└── test-pixel.html               dev-only sprite grid gallery + sharpness checks (§8.2)
+ange-gardien/sprites-pixel/toudou-idle.px   header logo source (served as SPRITES['toudou-idle'] PNG data-URI)
 index.html (root)                 link-button in the "Jeux" section
 ```
 
@@ -804,8 +899,8 @@ tween system; `../storage.js` is still used.
   `test`/`assert` shimmed, render stubbed). Coverage: movement, turn on arrow, **arrow
   consumed after use (A14)**, bounce on bush, wall/mine/off-grid/loop poof (stop-like, not a loss — A4/A20), carrot/coin
   collection, last-carrot instant win, arrow stock + refund, **timer expiry auto-launches
-  instead of losing; loss only via usual causes (A15)**, **cut grass: walkable, placement
-  allowed (A16, review 2026-12-19)**, **wall toggle: flip on step, lowered wall walkable, raised wall poofs
+  instead of losing; loss only via usual causes (A15)**, **cut grass: walkable, no item
+  placement (A16, owner decision 2026-12-19)**, **wall toggle: flip on step, lowered wall walkable, raised wall poofs
   (stop-like); generator solutions respect toggle state (A17)**, **Jackpotager: vegetable on the solution
   path before the last carrot on all vegetable levels × seeds (A18)**, vegetable/coin
   wallet accounting, `buy_option` (funds check, level pips, effects via `apply_options`),
@@ -830,6 +925,7 @@ tween system; `../storage.js` is still used.
   game sound (each SFX + the music box); verified headless via its `RESULT sprites=…
   imgs_ok=… sounds=…` line.
 - Manual checklist: touch play, keyboard-only play, PWA install + offline via sw.js,
+  mobile full screen (standalone launch + edge-to-edge small-screen layout, M12),
   reduced-motion, contrast, small screens, 60 fps feel on a modest laptop.
 
 ## 13. Milestones
@@ -857,16 +953,29 @@ iteration notes) lives in `devlog.html`, not in this file.
   authoring + PNG pack pipeline, all sprites and the 5×7 pixel font.
 - **M8 — Auto-tiling** (done, §9.2). 8-neighbour blob autotiling for grass, cut grass
   and walls via a shared gjs-tested `ange-gardien-autotile.js` (`autotile_index`, 47
-  canonical variants); `tools/px_svg.js` composes the `tile-<kind>-blobNN` tilesets from
+  canonical variants); `tools/px_pack.js` composes the `tile-<kind>-blobNN` tilesets from
   authored primitives in `sprites-pixel/autotile/`; the renderer picks each cell's
   variant from the live cells grid (toggle flips and katana cuts included).
 - **M9 — Entire game in one canvas** (done, §7.6). All screens, the HUD deck and the
   modals drawn in the single 544×416 framebuffer (depends only on M7, so it precedes M8).
-- **M10 — Complete animations** (specified, §9.3). Full frame sets for every sprite,
+- **M10 — Sprite pipeline efficiency** (specified, §8.2). Indexed-color PNG output
+  (PLTE + tRNS with per-sprite RGBA fallback) and a pack-time atlas (one atlas PNG +
+  frames table instead of 189 per-sprite data-URIs; 1 `Image` decode at boot instead
+  of 189). Measured baselines and rationale in §8.2; `.px` authoring unchanged.
+- **M11 — Complete animations** (specified, §9.3). Full frame sets for every sprite,
   driven by `ANIMS`.
-- **M11 — Polish + PWA + accessibility** (planned). Manifest/SW/icons, home-page entry,
+- **M12 — Polish + PWA + accessibility** (planned). Manifest/SW/icons, home-page entry,
   accessibility pass, touch support, help/rules content.
-- **M12 — Verification** (planned). Full §12 suite (gjs + chromium smokes + manual
+  - **Mobile full screen (owner decision 2026-12-19)**: true immersive full screen via the
+    PWA — `manifest.webmanifest` with `display: "standalone"` + icons, iOS
+    `apple-mobile-web-app-capable` / `apple-mobile-web-app-status-bar-style:
+    black-translucent` metas, and `env(safe-area-inset-*)` padding for notched phones
+    (`viewport-fit=cover` is already set), so Add-to-Home-Screen launches with no browser
+    chrome. Plus the in-browser edge-to-edge layout on phones: `@media (max-width: 480px)`
+    hides the site header and lets the canvas-wrap take `100dvw`, centered in `100dvh` on a
+    dark background (the 544×416 canvas keeps its aspect ratio — portrait phones letterbox
+    rather than crop the board; landscape phones fill nearly the whole screen).
+- **M13 — Verification** (planned). Full §12 suite (gjs + chromium smokes + manual
   checklist) on the finished build; this spec updated to final.
 
 ## 14. Out of scope for v1

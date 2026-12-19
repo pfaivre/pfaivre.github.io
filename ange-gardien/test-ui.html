@@ -31,6 +31,13 @@
   <div id="result">pending</div>
   <script src="../storage.js"></script>
   <script src="sprites-pixel-data.js"></script>
+  <script>
+    /* KEEP IN SYNC with index.html: header logo from the packed PNG data-URI
+       (no-op here — this page has no .header-logo, but the script sets match). */
+    for (const img of document.querySelectorAll('.header-logo img')) {
+      img.src = SPRITES['toudou-idle'];
+    }
+  </script>
   <script src="ange-gardien-engine.js"></script>
   <script src="ange-gardien-autotile.js"></script>
   <script src="ange-gardien-gen.js"></script>

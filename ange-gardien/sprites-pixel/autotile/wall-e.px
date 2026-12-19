@@ -1,7 +1,7 @@
-# M8 autotile primitive: wall top-face e edge (only vs non-wall)
+# Autotile primitive: wall top-face e edge (only vs non-wall), « mossy » style
 palette:
   . = none
-  a = #8f8778
+  a = #6e675a
   b = #4a4238
 rows:
 ............................aaab

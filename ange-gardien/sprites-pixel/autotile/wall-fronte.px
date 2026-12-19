@@ -1,0 +1,15 @@
+# Autotile primitive: wall front face RIGHT end cap (mirror of frontw), « mossy » style — applied only when the E neighbour is not a wall
+palette:
+  . = none
+  a = #6e675a
+  b = #5d5649
+  c = #4a4238
+rows:
+............................abbc
+............................abbc
+............................abbc
+............................abbc
+............................abbc
+............................abbc
+............................abc.
+............................cc..

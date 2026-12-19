@@ -15,7 +15,7 @@
     function pad2(i) { return i < 10 ? '0' + i : '' + i; }
 
     // the ONE .px parser/serializer lives in tools/px_lib.js (shared with
-    // tools/px_svg.js) — loaded here through read_src, no duplicated parsing
+    // tools/px_pack.js) — loaded here through read_src, no duplicated parsing
     const PX = new Function(read_src('tools/px_lib.js') + '\n;return PX_LIB;')();
     // repo path -> { w, h, colors: '#rrggbb'|null grid }
     function px_of(path) {
@@ -141,70 +141,133 @@
         assertDeepEqual(vCut.colors, baseCut.colors, 'tile-cut-blob46 == autotile/cut-fill');
     });
 
-    test('autotile: review 2026-12-19 — lone cut (blob00) is composed from the authored cut primitives (recessed, chamfered)', function() {
+    test('autotile: lone cut « lisière » — soil floor, grass fringes on all sides, rounded corners', function() {
         const cutFill = px_of('sprites-pixel/autotile/cut-fill.px');
         const cutN = px_of('sprites-pixel/autotile/cut-n.px');
         const cutS = px_of('sprites-pixel/autotile/cut-s.px');
-        const cutE = px_of('sprites-pixel/autotile/cut-e.px');
         const cutW = px_of('sprites-pixel/autotile/cut-w.px');
-        const cutONW = px_of('sprites-pixel/autotile/cut-onw.px');
-        const cutONE = px_of('sprites-pixel/autotile/cut-one.px');
-        const cutOSW = px_of('sprites-pixel/autotile/cut-osw.px');
-        const cutOSE = px_of('sprites-pixel/autotile/cut-ose.px');
+        const cutE = px_of('sprites-pixel/autotile/cut-e.px');
+        const isGrass = function(c) {
+            return c === '#5cb544' || c === '#4a9c38' || c === '#74cc58' || c === '#a5e3ae';
+        };
+        const isSoil = function(c) { return c !== null && !isGrass(c); };
+        const rgbSum = function(c) {
+            return parseInt(c.slice(1, 3), 16) + parseInt(c.slice(3, 5), 16) + parseInt(c.slice(5, 7), 16);
+        };
         // mask 255 (all neighbours cut): no edges, no corners -> plain fill
         assertDeepEqual(px_of('sprites-pixel/tile-cut-blob46.px').colors, cutFill.colors, 'blob46 == cut fill');
-        // lone cut (mask 0): 4 outer corners with a 2px chamfer = 12 transparent px
         const lone = px_of('sprites-pixel/tile-cut-blob00.px');
-        const transparent = lone.colors.reduce(function(n, row) {
-            return n + row.filter(function(c) { return c === null; }).length;
-        }, 0);
-        assertEqual(transparent, 12, 'lone cut chamfer transparent px');
-        // N edge: grass stems overhang the rim (rows 0..1) then a DEEP shadow
-        // (rows 2..4) — light from the TOP, hole lowered; pixels straight from cut-n
+        // N fringe (kept from « terre »): jagged roots, shadow band, pixels from cut-n
         assertEqual(lone.colors[0][10], cutN.colors[0][10], 'cut N rim row 0 = cut-n row 0');
-        assertEqual(lone.colors[2][10], cutN.colors[2][10], 'cut N shadow row 2 = cut-n row 2');
-        assertEqual(lone.colors[3][10], cutN.colors[3][10], 'cut N shadow row 3 = cut-n row 3');
         assertEqual(lone.colors[4][10], cutN.colors[4][10], 'cut N shadow row 4 = cut-n row 4');
-        assertTrue(cutN.colors[0][10] !== null && cutN.colors[2][10] !== cutN.colors[0][10],
-            'cut-n art: opaque stem, shadow darker than stem');
-        // S edge: 1px lit lip from cut-s; E/W edges: no treatment (top light)
-        assertEqual(lone.colors[31][10], cutS.colors[31][10], 'cut S lit lip = cut-s row 31');
-        assertTrue(cutS.colors[31][10] !== null && cutS.colors[31][10] !== cutFill.colors[31][10],
-            'cut-s art: lit lip differs from the fill');
-        assertEqual(lone.colors[10][0], cutFill.colors[10][0], 'cut W = plain fill (no side shadow)');
-        assertEqual(lone.colors[10][31], cutFill.colors[10][31], 'cut E = plain fill (no side lip)');
-        assertTrue(cutE.colors[10][31] === null && cutW.colors[10][0] === null,
-            'cut-e / cut-w primitives are fully transparent (no side treatment)');
-        // chamfer pixels are at the 4 outer corners, straight from the oXX primitives
-        assertTrue(lone.colors[0][0] === null && lone.colors[0][1] === null && lone.colors[1][0] === null, 'NW chamfer');
-        assertTrue(lone.colors[0][31] === null && lone.colors[0][30] === null && lone.colors[1][31] === null, 'NE chamfer');
-        assertTrue(lone.colors[31][0] === null && lone.colors[31][1] === null && lone.colors[30][0] === null, 'SW chamfer');
-        assertTrue(lone.colors[31][31] === null && lone.colors[31][30] === null && lone.colors[30][31] === null, 'SE chamfer');
-        assertEqual(lone.colors[0][0], cutONW.colors[0][0], 'NW chamfer px = cut-onw');
-        assertEqual(lone.colors[0][31], cutONE.colors[0][31], 'NE chamfer px = cut-one');
-        assertEqual(lone.colors[31][0], cutOSW.colors[31][0], 'SW chamfer px = cut-osw');
-        assertEqual(lone.colors[31][31], cutOSE.colors[31][31], 'SE chamfer px = cut-ose');
-        // top corners carry stems next to the chamfer (from the oXX primitives)
-        assertEqual(lone.colors[0][2], cutONW.colors[0][2], 'NW corner stem = cut-onw');
-        assertTrue(cutONW.colors[0][2] !== null, 'cut-onw paints a stem next to the chamfer');
-        assertEqual(lone.colors[0][29], cutONE.colors[0][29], 'NE corner stem = cut-one');
-        assertTrue(cutONE.colors[0][29] !== null, 'cut-one paints a stem next to the chamfer');
+        assertTrue(cutN.colors[0][10] !== null, 'cut-n art: row 0 opaque (roots overhang)');
+        const rimTones = {};
+        for (let x = 0; x < 32; x++) {
+            rimTones[cutN.colors[0][x]] = true;
+            rimTones[cutN.colors[1][x]] = true;
+        }
+        assertTrue(Object.keys(rimTones).length >= 3, 'cut-n art: jagged roots (several tones in rows 0..1)');
+        assertTrue(rgbSum(cutN.colors[4][10]) < rgbSum(cutN.colors[0][10]),
+            'cut-n art: deep shadow darker than roots');
+        // S fringe: grass blades at the bottom rows with a jagged top edge
+        assertEqual(lone.colors[31][10], cutS.colors[31][10], 'cut S fringe row 31 = cut-s row 31');
+        assertTrue(isGrass(lone.colors[31][10]), 'cut S fringe: bottom row is grass');
+        assertTrue(isGrass(cutS.colors[31][10]) && cutS.colors[31][10] !== cutFill.colors[31][10],
+            'cut-s art: grass fringe differs from the soil fill');
+        const sTones = {};
+        for (let x = 8; x < 24; x++) { sTones[lone.colors[28][x]] = true; sTones[lone.colors[29][x]] = true; }
+        assertTrue(Object.keys(sTones).length >= 3, 'cut S fringe: jagged top edge (several tones in rows 28..29)');
+        // recessed look: no darker strip on the near (S) rim — row 27 is plain
+        // soil fill (the S primitive paints null there, the fill shows through)
+        assertDeepEqual(lone.colors[27].slice(8, 24), cutFill.colors[27].slice(8, 24),
+            'cut S rim: no shadow strip (row 27 = plain soil fill)');
+        // W/E fringes: grass bands at the side columns (no longer empty)
+        assertEqual(lone.colors[10][0], cutW.colors[10][0], 'cut W fringe col 0 = cut-w col 0');
+        assertEqual(lone.colors[10][31], cutE.colors[10][31], 'cut E fringe col 31 = cut-e col 31');
+        assertTrue(isGrass(lone.colors[10][0]) && isGrass(lone.colors[10][31]),
+            'cut W/E fringes: side columns are grass');
+        assertTrue(cutW.colors[10][1] !== null, 'cut-w art: fringe has depth (not a single column)');
+        assertTrue(cutE.colors[10][30] !== null, 'cut-e art: fringe has depth (not a single column)');
+        const wTones = {};
+        for (let y = 8; y < 24; y++) { wTones[lone.colors[y][2]] = true; wTones[lone.colors[y][3]] = true; }
+        assertTrue(Object.keys(wTones).length >= 3, 'cut W fringe: jagged reach (several tones in cols 2..3)');
+        // side rims carry a single 1px shadow line — col 4 / col 27 unpainted
+        assertTrue(cutW.colors[10][4] === null && cutE.colors[10][27] === null,
+            'cut W/E art: thin shadow line (fringe ends before col 4 / col 27)');
+        // rounded corners (recessed look, 2026-12-19 review): the shadow band
+        // hugs the dirt arc instead of running straight into the corner square —
+        // (5,5) is shadow on the arc, (3,3) is grass blades wrapping outside
+        // it, (2,2) is null (the field shows through at the outer corner) and
+        // (7,7) is dirt inside the arc. No brown pixel floats outside the
+        // rounded silhouette.
+        const isShadow = function(c) { return c === '#4a3524' || c === '#5d4630' || c === '#3d2c1e'; };
+        assertTrue(isShadow(lone.colors[5][5]), 'cut corner: (5,5) shadow hugging the dirt arc');
+        assertTrue(isGrass(lone.colors[3][3]), 'cut corner: (3,3) grass blades wrap outside the shadow');
+        assertTrue(lone.colors[2][2] === null, 'cut corner: (2,2) null — field shows at the outer corner');
+        assertTrue(isSoil(lone.colors[7][7]), 'cut corner: (7,7) inside the dirt arc');
+        for (let y = 0; y <= 2; y++) {
+            for (let x = 0; x <= 2; x++) {
+                const c = lone.colors[y][x];
+                assertTrue(c === null || isGrass(c), 'cut corner: no brown outside the round at ' + x + ',' + y);
+            }
+        }
+        // the middle of the tile is opaque dirt
+        for (let y = 8; y < 24; y++) {
+            for (let x = 8; x < 24; x++) {
+                assertTrue(lone.colors[y][x] !== null, 'cut middle opaque at ' + x + ',' + y);
+            }
+        }
+        // inner corner: grass tuft from the diagonal cell (mask N|W = 65,
+        // NW diagonal is grass -> inner corner inw paints a tuft at (0,0))
+        const inner = px_of('sprites-pixel/tile-cut-blob' + pad2(A.index(65)) + '.px');
+        assertTrue(isGrass(inner.colors[0][0]), 'cut inner corner: tuft at (0,0) is grass');
+        // 2026-12-19 regression: the NE/SE/SW inner-corner primitives must not
+        // be empty — a coordinate-mirroring bug in gen_cut.gjs innerBuild made
+        // them paint nothing, collapsing 27 cut variants into identical art
+        for (const pn of ['ine', 'ise', 'isw']) {
+            const prim = px_of('sprites-pixel/autotile/cut-' + pn + '.px');
+            let painted = 0;
+            for (let y = 0; y < 32; y++) {
+                for (let x = 0; x < 32; x++) { if (prim.colors[y][x] !== null) { painted++; } }
+            }
+            assertTrue(painted > 0, 'cut-' + pn + ' primitive paints its tuft (' + painted + ' px)');
+        }
+        // and each orientation's tuft lands at its own corner in the composed tile
+        const innerNE = px_of('sprites-pixel/tile-cut-blob' + pad2(A.index(1 | 4)) + '.px');   // N|E
+        assertTrue(isGrass(innerNE.colors[0][31]), 'cut inner corner NE: tuft at (31,0)');
+        const innerSE = px_of('sprites-pixel/tile-cut-blob' + pad2(A.index(4 | 16)) + '.px');  // E|S
+        assertTrue(isGrass(innerSE.colors[31][31]), 'cut inner corner SE: tuft at (31,31)');
+        const innerSW = px_of('sprites-pixel/tile-cut-blob' + pad2(A.index(16 | 64)) + '.px'); // S|W
+        assertTrue(isGrass(innerSW.colors[31][0]), 'cut inner corner SW: tuft at (0,31)');
     });
 
-    test('autotile: wall outer corners chamfered (transparent), junction sides plain fill', function() {
+    test('autotile: wall outer corners only at true convex corners, junctions straight (F1 border)', function() {
         const wallFill = px_of('sprites-pixel/autotile/wall-fill.px');
         const wallW = px_of('sprites-pixel/autotile/wall-w.px');
+        const wallN = px_of('sprites-pixel/autotile/wall-n.px');
         const lone = px_of('sprites-pixel/tile-wall-blob00.px');
-        const transparent = lone.colors.reduce(function(n, row) {
-            return n + row.filter(function(c) { return c === null; }).length;
-        }, 0);
-        assertEqual(transparent, 12, 'lone wall chamfer transparent px (top face only)');
+        const countNull = function(rows) {
+            return rows.reduce(function(n, row) {
+                return n + row.filter(function(c) { return c === null; }).length;
+            }, 0);
+        };
+        // F1: north corners keep their 3px grass chamfer notches; south corners
+        // are filled (the rounded edge continues into the front caps); the caps
+        // add 3px bottom rim notches each.
+        assertEqual(countNull(lone.colors.slice(0, 32)), 6, 'lone top face: 2 north chamfers only');
+        assertEqual(countNull(lone.colors.slice(32)), 6, 'lone front: 2 cap rim notches');
         // E neighbour wall (mask 4): no e edge -> col 31 is plain fill, not outline
         const g = px_of('sprites-pixel/tile-wall-blob' + pad2(A.index(4)) + '.px');
         assertEqual(g.colors[10][31], wallFill.colors[10][31], 'no E outline vs wall neighbour (seamless fill)');
         assertEqual(g.colors[10][0], wallW.colors[10][0], 'W outline vs grass kept (straight from wall-w)');
         assertTrue(wallW.colors[10][0] !== null && wallW.colors[10][0] !== wallFill.colors[10][0],
             'wall-w art: the outline differs from the fill');
+        // junction side (E): exactly one cardinal open -> no corner overlay, so
+        // the N edge runs straight through to col 31 and no chamfer notch
+        // appears anywhere on the E half of the top face.
+        assertEqual(g.colors[0][31], wallN.colors[0][31], 'N edge runs straight through the E junction');
+        const eHalf = g.colors.slice(0, 32).map(function(r) { return r.slice(16); });
+        assertEqual(countNull(eHalf), 0, 'no chamfer notches on the junction (E) side');
     });
 
     test('wall-down: same pixel pattern as the raised lone-wall top, colors blended 50% with the grass fill', function() {
@@ -238,7 +301,7 @@
                 }
             }
         }
-        assertEqual(transparent, 12, 'same 12 chamfer px as the lone-wall variant');
+        assertEqual(transparent, 6, 'same 6 north-chamfer px as the lone-wall top face (F1 fills the south corners)');
     });
 
     test('toudou: camera-locked anims + distinct direction sprites, no baked halo, no eat frames', function() {
@@ -324,6 +387,28 @@
         }
     });
 
+    test('autotile: cut junctions straight (same border rule as walls, 2026-12-19)', function() {
+        const cutN = px_of('sprites-pixel/autotile/cut-n.px');
+        const cutS = px_of('sprites-pixel/autotile/cut-s.px');
+        const countNull = function(rows) {
+            return rows.reduce(function(n, row) {
+                return n + row.filter(function(c) { return c === null; }).length;
+            }, 0);
+        };
+        // E neighbour cut (mask 4): exactly one cardinal open at the NE/SE
+        // corners -> no outer corner -> no chamfer notches on the junction
+        // side; the N rim and S lip run straight through to col 31.
+        const g = px_of('sprites-pixel/tile-cut-blob' + pad2(A.index(4)) + '.px');
+        assertEqual(g.colors[0][31], cutN.colors[0][31], 'cut N rim straight through the E junction');
+        assertEqual(g.colors[31][31], cutS.colors[31][31], 'cut S lip straight through the E junction');
+        const eHalf = g.colors.map(function(r) { return r.slice(16); });
+        assertEqual(countNull(eHalf), 0, 'no chamfer notches on the junction (E) side');
+        // the open W side keeps its rounded corner wrap; away from the corner
+        // tip the side is clean (no notches)
+        const wInner = g.colors.map(function(r) { return r.slice(8, 16); });
+        assertEqual(countNull(wInner), 0, 'no notches away from the corner on the W side');
+    });
+
     test('autotile: asKind override (grass layer under cut/wall cells)', function() {
         const w = E.fresh_grid(3, 3, E.CELL_EMPTY);
         w[0][1] = E.CELL_WALL; w[0][2] = E.CELL_WALL;
@@ -341,13 +426,25 @@
         for (let y = 0; y < 8; y++) {
             assertDeepEqual(full.colors[32 + y], full.colors[24 + y], 'merged front row ' + y);
         }
-        // blob00 = mask 0 (S unset): rows 32..39 are the authored front strip
+        // blob00 = mask 0 (S, W, E all open): front rows = wrap-periodic middle
+        // strip + both rounded end caps (frontw cols 0-3, fronte cols 28-31)
         const lone = px_of('sprites-pixel/tile-wall-blob00.px');
         const front = px_of('sprites-pixel/autotile/wall-front.px');
+        const frontw = px_of('sprites-pixel/autotile/wall-frontw.px');
+        const fronte = px_of('sprites-pixel/autotile/wall-fronte.px');
         assertEqual(front.w, 32, 'front width');
         assertEqual(front.h, 8, 'front height');
         for (let y = 0; y < 8; y++) {
-            assertDeepEqual(lone.colors[32 + y], front.colors[y], 'lone wall front row ' + y);
+            const row = lone.colors[32 + y];
+            assertDeepEqual(row.slice(0, 4), frontw.colors[y].slice(0, 4), 'lone front row ' + y + ' left cap');
+            assertDeepEqual(row.slice(4, 28), front.colors[y].slice(4, 28), 'lone front row ' + y + ' middle');
+            assertDeepEqual(row.slice(28), fronte.colors[y].slice(28), 'lone front row ' + y + ' right cap');
+        }
+        // interior of a horizontal run (mask E|W = 68, S open): no caps ->
+        // front rows are exactly the middle strip (seamless junction)
+        const run = px_of('sprites-pixel/tile-wall-blob' + pad2(A.index(68)) + '.px');
+        for (let y = 0; y < 8; y++) {
+            assertDeepEqual(run.colors[32 + y], front.colors[y], 'run interior front row ' + y + ' = middle');
         }
     });
 

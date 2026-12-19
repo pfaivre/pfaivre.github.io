@@ -34,6 +34,7 @@ const E = new Function(src + '\n;return {' +
     'COIN_VALUES, SAVE_VERSION, SAVE_KEY, LEVELS, VEGETABLES, VEGETABLE_BY_ID, roll_vegetable_levels,' +
     'BUYABLES, BUYABLE_BY_ID, OPTION_DEFAULTS, default_options, option_level, buy_option, apply_options, credit_coin_wallet,' +
     'make_rng, fresh_grid, skey, dir_index, katana_front_cells, generate_map, new_run, can_place,' +
+    'BUSH_SPRITES, bush_sprite_index, cell_hash, carrot_flipped,' +
     'cell_blocks_item, occupied_at,' +
     'place_arrow, remove_arrow, can_place_katana, place_katana, remove_katana, launch_run, step_run, tick_timer,' +
     'advance_core, score_run, stars_for, total_coins, validate_save, AGAUDIO,' +
@@ -141,7 +142,10 @@ const CASE_FILES = [
     'ange-gardien.test-shop.js',   // boutique (A19): BUYABLES, buy_option, apply_options, aimant, wallet
     'ange-gardien.test-save.js',   // validate_save + migrations
     'ange-gardien.test-audio.js',  // music-box piece structure + loop wrap
-    'ange-gardien.test-autotile.js' // M8: blob autotiling (mask canonicalization, symmetry, sprite presence)
+    'ange-gardien.test-autotile.js', // M8: blob autotiling (mask canonicalization, symmetry, sprite presence)
+    'ange-gardien.test-bush.js',    // bush sprite variants (per-cell pick from map seed)
+    'ange-gardien.test-carrot.js',  // carrot orientation (per-cell horizontal flip from map seed)
+    'ange-gardien.test-png.js'      // direct .px -> PNG encoder + pack pixel-exactness
 ];
 for (const name of CASE_FILES) {
     const run_cases = new Function(

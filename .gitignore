@@ -1,2 +1,8 @@
 # Firefox profiler captures must never be committed
 *.ff-profile.json
+
+# graphics-lab: keep the generator sources (*.gjs, *.js), ignore regenerated
+# outputs (draft .px/.svg, .sheet/ comparison sheets, preview.html)
+ange-gardien/graphics-lab/*
+!ange-gardien/graphics-lab/*.gjs
+!ange-gardien/graphics-lab/*.js

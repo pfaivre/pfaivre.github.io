@@ -537,7 +537,7 @@
             } else if (run.katana_stock <= 0) {
                 announce('Plus de katana.');
             } else {
-                announce('On ne peut poser le katana que sur une case libre (pas un mur, un buisson, une mine ou le départ).');
+                announce('On ne peut poser le katana que sur une case libre (pas un mur, un buisson, une mine, une herbe tondue ou le départ).');
             }
             return;
         }
