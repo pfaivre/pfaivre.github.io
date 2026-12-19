@@ -673,7 +673,169 @@ chromium-browser --headless --disable-gpu --dump-dom 'file:///…/ange-gardien/t
         exactes à toute échelle (<code>pick()</code> passe par <code>getBoundingClientRect</code>).
       </p>
 
-      <h2>11. M8 — vérification</h2>
+      <h2>11. M8 — auto-tiling (tuiles auto)</h2>
+      <p>
+        Objectif (§9.2)&nbsp;: plus de carreaux collés — l'herbe coupée et les amas de murs
+        doivent se lire comme un sol / un bloc continus. Blob autotiling à 8 voisins&nbsp;:
+        masque N NE E SE S SW W NW (bit = voisin de même espèce), canonicalisé en 47 variantes
+        (un bit de coin ne compte que si ses deux cardinaux sont posés), sprite
+        <code>tile-&lt;kind&gt;-blobNN</code> avec kind = <code>grass</code> / <code>cut</code> /
+        <code>wall</code>.
+      </p>
+      <p>
+        Côté logique partagée, nouveau <code>ange-gardien-autotile.js</code> (pur, chargé par les
+        pages et par la suite gjs)&nbsp;: <code>autotile_mask</code> (canonicalisation),
+        <code>AUTOTILE_VARIANTS</code> (les 47 masques triés), <code>autotile_index(mask)</code>,
+        <code>autotile_sprite_name</code>, miroirs <code>autotile_flip_v/h</code>,
+        <code>autotile_kind</code> (mur levé = wall, herbe coupée = cut, tout le reste — dont les
+        murs baissés et tous les objets — = grass) et <code>autotile_cell_mask(w,h,cells,x,y)</code>
+        (hors plateau&nbsp;: même espèce pour l'herbe, espèce différente pour cut/wall).
+      </p>
+      <p>
+        Côté pack (<code>tools/px_svg.js</code>)&nbsp;: un générateur d'autotiling compose les 47
+        variantes par espèce à partir de primitives auctoriales dans
+        <code>sprites-pixel/autotile/</code> (13 primitives 32×32 par espèce — fill, 4 bords,
+        4 coins externes, 4 coins internes — plus <code>wall-front.px</code> 32×8 pour la face
+        avant des murs) et les écrit en <code>sprites-pixel/tile-&lt;kind&gt;-blobNN.px</code>
+        ordinaires, de façon déterministe (deux exécutions = contenu identique)&nbsp;; 141
+        variantes générées, pack de 187 sprites au total. Les variantes de murs font 32×40&nbsp;:
+        la face avant (lignes 32–39) n'est dessinée que si le voisin S n'est pas un mur, sinon
+        le bloc se prolonge — les amas de murs se lisent comme un seul bloc avec le biais ¼.
+      </p>
+      <p>
+        Côté rendu (<code>ange-gardien-render.js</code>)&nbsp;: la boucle terrain de
+        <code>redraw_board</code> dessine désormais la variante <code>tile-&lt;kind&gt;-blobNN</code>
+        de chaque case, masque calculé sur la grille <code>map.cells</code> vivante — les bascules
+        de herse (A17) et les coupes de katana sont donc prises en compte par les
+        <code>redraw_board()</code> existants&nbsp;; la surimpression alternée (x+y impair, ~8 %)
+        reste. Les murs restent des sprites hauts 32×40 ancrés en bas.
+      </p>
+      <p>
+        Vérifié&nbsp;: suite gjs 88/88 dont 10 cas autotile (canonicalisation des 256 masques,
+        symétrie N↔S / E↔W, déterminisme, les 47×3 variantes packées + .px + tailles méta,
+        blob46 identique pixel à pixel à la primitive de remplissage, face avant des murs selon
+        le bit S, masques sur grilles à la main, et cartes générées réelles n'utilisant que des
+        variantes packées)&nbsp;; fumées Chromium — <code>test-render</code> 187/187
+        <code>state=won</code> checksum=141331, <code>test-pixel</code> 187/187
+        <code>sharp_4x=187/187</code> <code>autotile_variants=141/141</code>
+        <code>scene_tile_pixel=exact</code> (la maquette montre un amas de murs et un bloc
+        d'herbe coupée avec les bonnes arêtes),
+        <code>test-sprites</code> 187/187, <code>test-autotile</code>
+        <code>underlay_px=ok</code>, <code>test-ui.html#debug</code> vert de bout en bout,
+        <code>index.html</code> ok. M8 est arrivé après M9, comme prévu (§9.2 était speccé après M7,
+        livré après M9 dont il ne dépend pas).
+      </p>
+      <p>
+        Ajustements post-revue&nbsp;: (1) ordre de dessin — terrain, objets et objets posés
+        sont désormais dessinés en une seule passe par lignes (row-major), car les sprites
+        hauts débordent sur la case au-dessus et les lignes basses sont plus proches du
+        spectateur&nbsp;: un mur une case sous une touffe la recouvre donc correctement
+        (les touffes au-dessus d'un mur passent derrière — vérifié au pixel près&nbsp;: zone
+        de recouvrement = 192/192 px mur, la touffe reste visible au-dessus, et une touffe
+        sous un mur recouvre bien sa face avant). (2) plus de bordure
+        autour des zones d'herbe coupée&nbsp;: les 12 primitives de bord/coin de
+        <code>cut-*</code> sont rendues transparentes (les 47 variantes cut = remplissage
+        uni, testé pixel à pixel) et pour l'herbe un voisin coupé compte comme le même
+        champ dans <code>autotile_cell_mask</code> — les zones coupées se lisent comme des
+        aires aplaties plus sombres, avec une arête de couleur directe. Suite gjs 84/84,
+        fumées toujours vertes (185 sprites, <code>autotile_variants=141/141</code>).
+      </p>
+      <p>
+        Ajustements post-revue (2)&nbsp;: (1) murs — bords extérieurs arrondis (chanfrein de
+        2 px transparent dans les primitives de coins, la couche d'herbe dessinée sous chaque
+        case mur/coupe ressort par le chanfrein) et jonctions entre murs adjacents sans couture&nbsp;:
+        la surimpression alternée (x+y impair) n'est plus appliquée qu'à la couche d'herbe,
+        donc deux murs voisins ont exactement la même luminosité (vérifié au pixel&nbsp;: même
+        décalage dans le sprite = même couleur des deux côtés de la jonction, horizontale et
+        verticale). (2) herbe coupée — aspect en creux&nbsp;: ombre interne sur les bords N/W
+        (2 px) et lèvre éclairée S/E (1 px), coins extérieurs chanfreinés comme les murs,
+        jonctions internes sans couture (pas de surimpression alternée dans la zone). Suite
+        gjs 86/86 (nouveaux cas&nbsp;: chanfreins transparents, ombre N, lèvre S, asKind),
+        fumées vertes, pack déterministe (185 sprites).
+      </p>
+      <p>
+        Ajustements post-revue (3)&nbsp;: le mur baissé (<code>wall-down.px</code>) ressemble
+        désormais à la face supérieure d'un mur régulier, mais à ras du sol&nbsp;: une dalle
+        32×32 (pas de face avant, aucun débordement sur la case au-dessus — vérifié au
+        pixel), générée à partir de la variante «&nbsp;mur seul&nbsp;» composée
+        <code>tile-wall-blob00</code> (lignes 0–31) pour avoir exactement le même motif de
+        pixels que les murs levés, avec chaque couleur mélangée à 50&nbsp;% avec le vert de
+        l'herbe <code>#5cb544</code> (ex. <code>#d8d2c4</code> → <code>#9ac484</code>)&nbsp;; les
+        12 px de chanfrein restent transparents et laissent voir l'herbe dessous. Test gjs
+        pixel à pixel contre <code>tile-wall-blob00</code>, sonde Chromium&nbsp;: 1012/1024 px
+        identiques au motif levé à la demi-teinte (les 12 autres = chanfreins, herbe dessous).
+        Un mur levé voisin d'un mur baissé garde bien son arête/ombre de ce côté (le baissé
+        n'est pas un mur pour le masque). Suite gjs 87/87, fumées vertes.
+      </p>
+      <p>
+        Ajustements post-revue (4)&nbsp;: (1) herbe coupée — la lumière vient du haut (la
+        caméra est penchée devant les objets)&nbsp;: plus d'ombre à gauche, le bord N
+        (lointain) montre des tiges d'herbe qui débordent au-dessus du trou (lignes 0–1 de
+        la primitive <code>grass-fill</code>) au-dessus d'une ombre profonde de 3 px, le bord S
+        (proche) a une lèvre éclairée de 1 px, les bords E/O n'ont aucun traitement. (2) les
+        cases d'herbe coupée acceptent désormais les objets posés (flèches, katanas)&nbsp;:
+        <code>cell_blocks_item</code> ne bloque plus <code>CELL_CUT_GRASS</code> — test
+        inversé, et une flèche posée sur une zone coupée se dessine bien par-dessus (sonde
+        pixel). Note&nbsp;: les objets posés par le générateur (buissons, carottes…) gardent
+        leur propre case, donc le générateur ne les met toujours pas sur une case coupée.
+        Suite gjs 87/87, fumées vertes (185 sprites).
+      </p>
+      <p>
+        Ajustements post-revue (5) — Toudou&nbsp;: (1) plus de rotation à l'exécution&nbsp;;
+        chaque animation existe maintenant par direction — <code>toudou-&lt;anim&gt;</code>
+        regarde à droite, <code>toudou-&lt;anim&gt;-up/-down/-left</code> sont des rotations
+        exactes de 90° du sprite de base (18 variantes générées, test gjs pixel à pixel),
+        et le rendu choisit le sprite selon la direction arrondie à 90°. (2) l'aréole dorée
+        dessinée dans le sprite lui-même (lignes 1–3) est supprimée des 6 animations&nbsp;:
+        seul le <code>halo.px</code> animé flotte au-dessus de sa tête (sonde&nbsp;: 0 px
+        d'or dans le sprite, 27 px d'or du halo flottant, yeux à des positions distinctes
+        selon les 4 directions). Pack 203 sprites, gjs 88/88, fumées vertes
+        (<code>toudou_frames=24</code> dans test-sprites).
+      </p>
+      <p>
+        Ajustements post-revue (6) — Toudou simplifié&nbsp;: (1) <code>idle</code>,
+        <code>win</code> et <code>dizzy</code> font toujours face à la caméra (sprite de
+        base, vue de face, quelle que soit la direction)&nbsp;; (2) <code>eat</code> n'a plus
+        de frames dédiées (sprites supprimés, l'anim retombe sur idle)&nbsp;; (3) les
+        directions ne sont plus de simples rotations&nbsp;: seules <code>blink</code> et
+        <code>air</code> ont des variantes — <code>-up</code> vu de dos (face effacée),
+        <code>-right</code>/<code>-left</code> en 3/4 (gauche = miroir de droite), et
+        «&nbsp;down&nbsp;» = le sprite de base (face caméra). Le rendu choisit le sprite
+        par direction arrondie à 90°, sans rotation canvas (sonde&nbsp;: up →
+        <code>toudou-blink-up</code>, right → <code>-right</code>, down → base,
+        left → <code>-left</code>&nbsp;; idle/win/dizzy = base dans les 4 directions).
+        Pack 190 sprites (11 toudou), gjs 88/88, fumées vertes.
+      </p>
+      <p>
+        Ajustements post-thermos (revue thermos de la branche, 2026-12-19)&nbsp;: (1) sprites
+        morts supprimés — <code>wall</code>, <code>grass-cut</code> et <code>tile-grass</code>
+        n'étaient plus dessinés depuis M8 (seules les variantes <code>tile-&lt;kind&gt;-blobNN</code>
+        le sont) mais restaient packés&nbsp;: pack 190 → 187 sprites, SPEC §9.1 repointé sur les
+        primitives <code>sprites-pixel/autotile/</code>. (2) deux phrases de SPEC (§3.2, §12)
+        et l'en-tête d'<code>ange-gardien-engine.js</code> contredisaient encore la règle A16
+        révisée (objets posés autorisés sur l'herbe coupée) — corrigées. (3) nouveau
+        <code>tools/px_lib.js</code>&nbsp;: parseur/sérialiseur .px unique, partagé entre
+        <code>tools/px_svg.js</code> et la suite gjs (fin du parse_px dupliqué dans les tests)&nbsp;;
+        <code>px_svg.js</code> gagne deux phases explicites, une écriture atomique du pack
+        (tmp + rename) et un avertissement explicite si inkscape échoue — le pack n'est jamais
+        laissé périmé derrière les .px. (4) <code>test-pixel.html</code>&nbsp;: la maquette suit
+        désormais exactement <code>redraw_board</code> (sous-couche d'herbe sous murs/coupe,
+        assombrissement alterné sur la couche d'herbe seulement). (5) tests autotile&nbsp;: les
+        assertions pixel ne figent plus de couleurs en dur, elles dérivent des primitives
+        auctoriales (<code>cut-n</code>, <code>wall-w</code>, <code>grass-fill</code>,
+        <code>halo.px</code>, bandeau du visage de <code>toudou-*</code>). (6)
+        <code>test-autotile.html</code>&nbsp;: sonde de rendu au pixel près du chanfrein d'un mur
+        (<code>underlay_px=ok</code>). Les 141 <code>tile-*-blobNN.px</code> générés restent
+        committés&nbsp;: la suite gjs les lit directement et il n'y a pas d'étape de build au
+        déploiement (régénération prouvée byte-identique, md5). Vérifié après revue&nbsp;:
+        gjs 88/88, <code>test-render</code> 187/187 <code>state=won</code> checksum=141331,
+        <code>test-pixel</code> 187/187 <code>sharp_4x=187/187</code>
+        <code>autotile_variants=141/141</code> <code>scene_tile_pixel=exact</code>,
+        <code>test-sprites</code> 187/187 <code>toudou_frames=11</code>,
+        <code>test-autotile</code> <code>underlay_px=ok</code>, <code>index.html</code> sans erreur JS.
+      </p>
+
+      <h2>12. M12 — vérification</h2>
       <p class="placeholder">À rédiger&nbsp;: suite gjs, tests de fumée Chromium (page + harnais de
         rendu <code>test-render.html</code> avec somme de contrôle des pixels, harnais
         <code>test-ui.html#debug</code> sur un niveau à herse et un niveau à légume), checklist

@@ -19,7 +19,7 @@
      POOF him back to his start cell — stop-like, the attempt continues on the
      same map (owner decision 2026-12-18). Lowered wall: walkable (A17).
    - Toggle cell (A17): stepping on it flips every wall raised <-> lowered.
-   - Cut grass (A16): walkable, but no arrow/katana may be placed on it.
+   - Cut grass (A16): walkable; arrows/katanas MAY be placed on it (review 2026-12-19).
    - Mine: a mine is triggered by walking NEXT TO it (4-neighborhood): the first
      adjacent pass arms it, a second adjacent pass makes it explode (poof).
      Stepping on the mine cell itself also explodes (poof).
@@ -61,7 +61,7 @@ var CELL_BUSH = 2;   // bounces Toudou back; cuttable by a katana
 var CELL_CARROT = 3;
 var CELL_START = 4;  // walkable, but no arrow/katana may be placed on it
 var CELL_MINE = 5;   // arms when Toudou walks next to it, explodes on 2nd pass
-var CELL_CUT_GRASS = 6; // walkable, but no arrow/katana may be placed on it (A16)
+var CELL_CUT_GRASS = 6; // walkable; items MAY be placed on it (A16, review 2026-12-19)
 var CELL_WALL_DOWN = 7; // lowered wall: walkable (A17)
 var CELL_TOGGLE = 8;    // stepping on it flips all walls raised <-> lowered (A17)
 var CELL_VEGETABLE = 9; // Jackpotager vegetable (A18): walkable, collected on entry, item placement allowed (like carrots)
@@ -428,10 +428,13 @@ function new_run(map, options) {
     return run;
 }
 
-// cells that reject placed items: everything except EMPTY, CARROT and VEGETABLE
-// (A16: cut grass included; A17: both wall kinds and the toggle included;
+// cells that reject placed items: everything except EMPTY, CUT_GRASS (A16,
+// review 2026-12-19: cut grass accepts items like plain grass), CARROT and
+// VEGETABLE; A17: both wall kinds and the toggle still included;
 // A18: the vegetable cell takes items like a carrot cell)
-function cell_blocks_item(c) { return c !== CELL_EMPTY && c !== CELL_CARROT && c !== CELL_VEGETABLE; }
+function cell_blocks_item(c) {
+    return c !== CELL_EMPTY && c !== CELL_CUT_GRASS && c !== CELL_CARROT && c !== CELL_VEGETABLE;
+}
 
 // what already occupies a cell: 'arrow' | 'katana' | null
 function occupied_at(run, x, y) {

@@ -227,7 +227,7 @@ test('generate_map: the expected path uses each object type present on the map',
 
 /* ---------- cut grass (A16) and wall toggle (A17) on hand-built maps ---------- */
 
-test('cut grass: walkable, but no arrow/katana may be placed on it (A16)', () => {
+test('cut grass: walkable, and arrows/katanas MAY be placed on it (A16, review 2026-12-19)', () => {
     const map = hand_map(4, 1, (x, y) => {
         if (x === 0) { return E.CELL_START; }
         if (x === 1) { return E.CELL_CUT_GRASS; }
@@ -235,10 +235,12 @@ test('cut grass: walkable, but no arrow/katana may be placed on it (A16)', () =>
         return E.CELL_EMPTY;
     }, { start: { x: 0, y: 0, dir: 1 }, katana_stock: 1 });
     const run = E.new_run(map);
-    assertTrue(!E.can_place(run, 1, 0), 'no arrow on cut grass');
-    assertTrue(!E.place_arrow(run, 1, 0, 2), 'place_arrow refused on cut grass');
-    assertTrue(!E.can_place_katana(run, 1, 0), 'no katana on cut grass');
-    assertTrue(!E.place_katana(run, 1, 0), 'place_katana refused on cut grass');
+    assertTrue(E.can_place(run, 1, 0), 'arrow allowed on cut grass');
+    assertTrue(E.place_arrow(run, 1, 0, 2), 'place_arrow accepted on cut grass');
+    assertTrue(E.remove_arrow(run, 1, 0), 'arrow removable from cut grass');
+    assertTrue(E.can_place_katana(run, 1, 0), 'katana allowed on cut grass');
+    assertTrue(E.place_katana(run, 1, 0), 'place_katana accepted on cut grass');
+    E.remove_katana(run, 1, 0);
     assertTrue(E.can_place(run, 2, 0), 'plain empty cell still placeable');
     E.launch_run(run);
     const evs = E.step_run(run); // enters the cut grass cell
@@ -343,7 +345,8 @@ test('generate_map: cut grass count matches the rolled count and never blocks th
             assertEqual(n, map.counts.cut_grass, 'tier ' + t + ' seed ' + s + ' cut grass count');
             assertTrue(n >= L.cut_grass[0] && n <= L.cut_grass[1], 'within tier range');
             if (map.counts.cut_grass > 0) {
-                // no solution arrow/katana sits on cut grass (placement would be refused)
+                // the recorded solution still avoids cut grass (gen places it on route
+                // cells only), even though placement on cut is now allowed (A16 rev.)
                 for (const a of map.solution.arrows) {
                     assertTrue(map.cells[a.y][a.x] !== E.CELL_CUT_GRASS, 'no solution arrow on cut grass');
                 }

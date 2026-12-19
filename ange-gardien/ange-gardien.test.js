@@ -23,7 +23,8 @@ function read_src(name) {
     return byteArray.toString(bytes);
 }
 
-const src = ['ange-gardien-engine.js', 'ange-gardien-gen.js', 'ange-gardien-save.js',
+const src = ['ange-gardien-engine.js', 'ange-gardien-autotile.js', 'ange-gardien-gen.js',
+    'ange-gardien-save.js',
     'ange-gardien-audio.js'] // audio is pure JS at load (no AudioContext until a gesture)
     .map(read_src).join('\n');
 
@@ -35,7 +36,9 @@ const E = new Function(src + '\n;return {' +
     'make_rng, fresh_grid, skey, dir_index, katana_front_cells, generate_map, new_run, can_place,' +
     'cell_blocks_item, occupied_at,' +
     'place_arrow, remove_arrow, can_place_katana, place_katana, remove_katana, launch_run, step_run, tick_timer,' +
-    'advance_core, score_run, stars_for, total_coins, validate_save, AGAUDIO' +
+    'advance_core, score_run, stars_for, total_coins, validate_save, AGAUDIO,' +
+    'AUTOTILE_VARIANTS, autotile_mask, autotile_index, autotile_sprite_name,' +
+    'autotile_flip_v, autotile_flip_h, autotile_kind, autotile_cell_mask' +
     '};')();
 
 /* ---------- tiny test harness ---------- */
@@ -137,13 +140,16 @@ const CASE_FILES = [
     'ange-gardien.test-veg.js',    // Jackpotager (A18): vegetable levels, pickup, save fields
     'ange-gardien.test-shop.js',   // boutique (A19): BUYABLES, buy_option, apply_options, aimant, wallet
     'ange-gardien.test-save.js',   // validate_save + migrations
-    'ange-gardien.test-audio.js'   // music-box piece structure + loop wrap
+    'ange-gardien.test-audio.js',  // music-box piece structure + loop wrap
+    'ange-gardien.test-autotile.js' // M8: blob autotiling (mask canonicalization, symmetry, sprite presence)
 ];
 for (const name of CASE_FILES) {
     const run_cases = new Function(
         'E', 'test', 'assertEqual', 'assertTrue', 'assertDeepEqual', 'hand_map', 'solve_map',
+        'SPRITES_SRC', 'META_SRC', 'read_src',
         read_src(name));
-    run_cases(E, test, assertEqual, assertTrue, assertDeepEqual, hand_map, solve_map);
+    run_cases(E, test, assertEqual, assertTrue, assertDeepEqual, hand_map, solve_map,
+        read_src('sprites-pixel-data.js'), read_src('sprites-pixel-meta.js'), read_src);
 }
 
 /* ---------- summary ---------- */

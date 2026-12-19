@@ -1,0 +1,17 @@
+# M8 autotile primitive: wall front face strip 32x8 (rows 32..39 of the tile-wall-blobNN variants)
+palette:
+  . = none
+  a = #4a4238
+  b = #a89f8e
+  c = #8d8471
+  d = #8f8778
+  e = #6e675a
+rows:
+abbcbbbbcbbbbcbbbbcbbbbcbbbbcbca
+abcbbbbcdbbbcbbbbcbdbbcbbbbcdbca
+abbbbbcbdbbcbbbbcbbdbcbbbbcbdbca
+addddcddddcddddcddddcddddcddddca
+abbbcbbbbcbbbdcbbbbcbbbbcbbbbcca
+abbcbbbbcbbbbcbbbbcbbbbcdbbbcbca
+abcbbbbcbbbbcdbbbcbbbbcbdbbcbbca
+aeeeeeeeeeeeeeeeeeeeeeeeeeeeeeea

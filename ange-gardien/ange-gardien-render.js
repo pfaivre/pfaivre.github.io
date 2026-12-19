@@ -529,24 +529,41 @@ Renderer.prototype.redraw_board = function() {
         }
         c.restore();
     }
-    for (var y = 0; y < m.h; y++) {
-        for (var x = 0; x < m.w; x++) {
-            cell_sprite('tile-grass', x, y, 0);
-            // M7: strict every-other-tile darkening (x+y odd) — a counting aid for the
-            // player, not random; the tile itself stays uniform
-            if ((x + y) % 2 === 1) {
-                c.fillStyle = 'rgba(10,40,5,0.08)';
-                c.fillRect(this.ox + x * this.cell, this.oy + y * this.cell, this.cell, this.cell);
-            }
+    // M8: terrain autotiling — every cell draws its tile-<kind>-blobNN variant
+    // (kind from the cell value, 8-neighbour mask from the current cells grid,
+    // so wall toggles and katana cuts are picked up by the redraw_board calls
+    // the event handlers already make). Wall variants are 32x40 tall sprites,
+    // bottom-anchored like before; clusters merge because a wall only shows
+    // its front/side shading where the neighbour is not a wall.
+    // One single row-major pass for terrain + objects + items: tall sprites
+    // overflow into the cell ABOVE, and lower rows are nearer the viewer, so a
+    // wall one tile below a bush correctly draws OVER the bush (review
+    // 2026-12-19: bushes above a wall must read behind it).
+    // M7: strict every-other-tile darkening (x+y odd) — a counting aid for the
+    // player on the plain field; applied to the grass layer only, so adjacent
+    // wall / cut cells keep identical brightness (seamless junctions)
+    function darken_cell(x, y) {
+        if ((x + y) % 2 === 1) {
+            c.fillStyle = 'rgba(10,40,5,0.08)';
+            c.fillRect(self.ox + x * self.cell, self.oy + y * self.cell, self.cell, self.cell);
         }
     }
-    for (y = 0; y < m.h; y++) {
-        for (x = 0; x < m.w; x++) {
+    for (var y = 0; y < m.h; y++) {
+        for (var x = 0; x < m.w; x++) {
             var t = m.cells[y][x];
-            if (t === CELL_WALL) { cell_sprite('wall', x, y); }
-            else if (t === CELL_WALL_DOWN) { cell_sprite('wall-down', x, y); }
+            var kind = autotile_kind(t);
+            if (kind !== 'grass') {
+                // cut/wall cells draw the grass layer UNDER their variant first, so
+                // the 2px chamfered outer corners show grass (rounded bounds)
+                cell_sprite(autotile_sprite_name('grass',
+                    autotile_cell_mask(m.w, m.h, m.cells, x, y, 'grass')), x, y, 0);
+                darken_cell(x, y);
+            }
+            cell_sprite(autotile_sprite_name(kind,
+                autotile_cell_mask(m.w, m.h, m.cells, x, y)), x, y, 0);
+            if (kind === 'grass') { darken_cell(x, y); }
+            if (t === CELL_WALL_DOWN) { cell_sprite('wall-down', x, y); }
             else if (t === CELL_TOGGLE) { cell_sprite('toggle', x, y); }
-            else if (t === CELL_CUT_GRASS) { cell_sprite('grass-cut', x, y); }
             else if (t === CELL_BUSH) { cell_sprite('bush', x, y); }
             else if (t === CELL_MINE) { cell_sprite('mine', x, y); }
             else if (t === CELL_START) { cell_sprite('start', x, y); }
@@ -555,12 +572,8 @@ Renderer.prototype.redraw_board = function() {
                 // A18: the Jackpotager vegetable (a CELL_VEGETABLE always has map.vegetable)
                 cell_sprite(VEGETABLE_BY_ID[m.vegetable.id].sprite, x, y);
             }
-        }
-    }
-    // player arrows and katanas on top
-    if (this.run) {
-        for (y = 0; y < m.h; y++) {
-            for (x = 0; x < m.w; x++) {
+            // player arrows and katanas on top of the cell
+            if (this.run) {
                 var a = this.run.arrows[y][x];
                 if (a >= 0) { cell_sprite('arrow', x, y, arrow_angle_for(a)); }
                 if (this.run.katanas[y][x]) { cell_sprite('katana', x, y); }
@@ -865,19 +878,27 @@ Renderer.prototype.draw = function(dt) {
             ? Math.round(Math.sin(Math.PI * t01) * this.cell * 0.38) : 0;
         var winPulse = (td.anim === 'win' && !this.reduced) ? Math.round(Math.abs(Math.sin(this.elapsed / 160)) * this.cell * 0.14) : 0;
         py -= hop + winPulse;
-        var frame = 'toudou-idle';
-        if (td.anim === 'blink') { frame = 'toudou-blink'; }
-        else if (td.anim === 'eat') { frame = 'toudou-eat'; }
-        else if (td.anim === 'dizzy') { frame = 'toudou-dizzy'; }
-        else if (td.anim === 'win') { frame = 'toudou-win'; }
-        else if (this.run.state === 'running' && hop > 0) { frame = 'toudou-air'; }
-        // pixel sprite at native size; facing quantized to 90-degree steps, no
-        // sub-pixel squash (squash/stretch lands as frames in M10)
+        var anim = 'idle';
+        if (td.anim === 'blink') { anim = 'blink'; }
+        else if (td.anim === 'dizzy') { anim = 'dizzy'; }
+        else if (td.anim === 'win') { anim = 'win'; }
+        else if (this.run.state === 'running' && hop > 0) { anim = 'air'; }
+        // (eat has no special frames — review 2026-12-19 — it falls through to idle)
+        // pixel sprite at native size. idle/win/dizzy ALWAYS face the camera (base
+        // sprite = front view); blink/air get a dedicated sprite per direction
+        // (-up = seen from his back, -right/-left = 3/4 views, down = base front view).
+        // No runtime rotation; no sub-pixel squash (M10 lands as frames)
+        var dir = ((Math.round(td.angle / 90) + 1) % 4 + 4) % 4; // 0 up, 1 right, 2 down, 3 left
+        var frame;
+        if (anim === 'idle' || anim === 'win' || anim === 'dizzy' || dir === 2) {
+            frame = 'toudou-' + anim;
+        } else {
+            frame = 'toudou-' + anim + '-' + DIR_NAMES[dir];
+        }
         var tf = this.frames && this.frames[frame];
         var ts2 = tf ? tf.w : this.cell * 1.28;
         ctx.save();
         ctx.translate(Math.round(px), Math.round(py));
-        ctx.rotate(Math.round(td.angle / 90) * 90 * Math.PI / 180);
         this.sprite(frame, -ts2 / 2, -ts2 / 2, ts2, ts2);
         ctx.restore();
         // halo floats above the head (screen space, no rotation), native size

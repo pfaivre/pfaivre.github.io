@@ -59,6 +59,8 @@
 
   <script src="sprites-pixel-data.js"></script>
   <script src="sprites-pixel-meta.js"></script>
+  <script src="ange-gardien-engine.js"></script>
+  <script src="ange-gardien-autotile.js"></script>
   <script>
     window.onerror = function(msg, src, line) {
       document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + (src || '').split('/').pop() + ':' + line;
@@ -144,22 +146,39 @@
         // HUD deck: dedicated bottom 32 px strip (M9 fills it with palette/timer/buttons)
         px_rect(c, 0, FB_H - 32, FB_W, 32, '#2f6ea8');
         px_rect(c, 0, FB_H - 32, FB_W, 1, '#1f4e75');
-        // board: 15x10 grass tiles at (32,32), subtle seeded darkening (no checker)
-        var tile = sceneImgs['tile-grass'];
-        for (var ty = 0; ty < 10; ty++) {
-            for (var tx = 0; tx < 15; tx++) {
-                var dx = OX + tx * TILE, dy = OY + ty * TILE;
-                c.drawImage(tile, dx, dy);
-                if ((tx + ty) % 2 === 1) { c.fillStyle = 'rgba(10,40,5,0.08)'; c.fillRect(dx, dy, TILE, TILE); } // strict every-other-tile
-            }
-        }
-        // tall sprites are bottom-anchored in their cell (overflow upward)
+        // board: 15x10 terrain at (32,32) with M8 autotiling — mirrors
+        // redraw_board exactly: each cell draws its tile-<kind>-blobNN variant
+        // from a mock cells grid (wall cluster + lone wall + cut block), cut/wall
+        // cells get the grass variant as underlayer first, and the strict
+        // every-other-tile darkening lands on the grass layer only (so adjacent
+        // wall/cut cells keep identical brightness). Tall sprites are
+        // bottom-anchored in their cell (overflow upward).
         function blit_bottom(name, tx, ty) {
             var im = sceneImgs[name];
             if (im) { c.drawImage(im, OX + tx * TILE + (TILE - im.width) / 2, OY + (ty + 1) * TILE - im.height); }
         }
-        blit_bottom('wall', 10, 6);
-        blit_bottom('wall', 4, 2);
+        function darken(tx, ty) {
+            if ((tx + ty) % 2 === 1) { c.fillStyle = 'rgba(10,40,5,0.08)'; c.fillRect(OX + tx * TILE, OY + ty * TILE, TILE, TILE); }
+        }
+        var cells = [];
+        for (var my = 0; my < 10; my++) {
+            cells.push([]);
+            for (var mx = 0; mx < 15; mx++) { cells[my].push(CELL_EMPTY); }
+        }
+        [[10, 6], [11, 6], [12, 6], [10, 7], [11, 7]].forEach(function(p) { cells[p[1]][p[0]] = CELL_WALL; }); // cluster
+        cells[2][4] = CELL_WALL; // lone wall
+        for (var cy = 3; cy <= 4; cy++) { for (var cx = 3; cx <= 5; cx++) { cells[cy][cx] = CELL_CUT_GRASS; } } // cut block
+        for (var ty = 0; ty < 10; ty++) {
+            for (var tx = 0; tx < 15; tx++) {
+                var kind = autotile_kind(cells[ty][tx]);
+                if (kind !== 'grass') {
+                    blit_bottom(autotile_sprite_name('grass', autotile_cell_mask(15, 10, cells, tx, ty, 'grass')), tx, ty);
+                    darken(tx, ty);
+                }
+                blit_bottom(autotile_sprite_name(kind, autotile_cell_mask(15, 10, cells, tx, ty)), tx, ty);
+                if (kind === 'grass') { darken(tx, ty); }
+            }
+        }
         blit_bottom('bush', 12, 7);
         blit_bottom('mine', 2, 8);
         blit_bottom('toggle', 13, 3);
@@ -229,21 +248,24 @@
         document.getElementById('ascii').textContent = names.map(function(n) { return ascii_dump(n, sceneImgs[n]); }).join('\n\n');
         var sharp = {};
         names.forEach(function(n) { sharp[n] = sharp_4x(n, sceneImgs[n]); });
-        // scene pixel check: board origin pixel must equal tile pixel (0,0) exactly
+        // scene pixel check: board origin pixel must equal the grass fill variant
+        // (tile-grass-blob46 = the plain field fill) pixel (0,0) exactly
         var sc = document.getElementById('scene').getContext('2d');
         var sp = sc.getImageData(OX, OY, 1, 1).data;
         var tp = (function() {
             var cv = document.createElement('canvas'); cv.width = 32; cv.height = 32;
             var cc = cv.getContext('2d'); cc.imageSmoothingEnabled = false;
-            cc.drawImage(sceneImgs['tile-grass'], 0, 0);
+            cc.drawImage(sceneImgs['tile-grass-blob46'], 0, 0);
             return cc.getImageData(0, 0, 1, 1).data;
         })();
         var sceneOk = sp[0] === tp[0] && sp[1] === tp[1] && sp[2] === tp[2] && sp[3] === tp[3];
         var nSharp = names.filter(function(n) { return sharp[n]; }).length;
+        var atNames = names.filter(function(n) { return /^tile-(grass|cut|wall)-blob\d\d$/.test(n); });
         document.getElementById('result').textContent =
             'RESULT px=' + names.length + ' names=' + names.join(',') +
             ' sharp_4x=' + nSharp + '/' + names.length +
             ' scene_tile_pixel=' + (sceneOk ? 'exact' : 'MISMATCH') +
+            ' autotile_variants=' + atNames.length + '/141' +
             ' scene=' + FB_W + 'x' + FB_H;
     });
   </script>

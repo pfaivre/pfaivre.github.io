@@ -1,0 +1,40 @@
+# M8 autotile primitive: cut fill (the recessed pit floor; composes tile-cut-blob46)
+palette:
+  . = none
+  a = #4a9c38
+  b = #35702c
+  c = #5cb544
+  d = #74cc58
+rows:
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaabaaaaaaabaaaaaaabaaaaaaaba
+aacaaaaaaacaaaaaaacaaaaaaacaaaaa
+aaacaaaaaaacaaaaaaacaaaaaaacaaaa
+aaaaaacaaaaaaacaaaaaaacaaaaaaaca
+aaaaabaaaaaaabaaaaaaabaaaaaaabaa
+adaaaaadadaaaaadadaaaaadadaaaaad
+aaaabaaaaaaabaaaaaaabaaaaaaabaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaabaaaaaaabaaaabbabaaaaaaaba
+aacaaaaaaacaaaaaaacaaaaaaacaaaaa
+aaacaaaaaaacaaaaaaacaaaaaaacaaaa
+aaaaaacaaaaaaacaaaaaaacaaaaaaaca
+aaaaabaaaaaaabaaaaaaabaaaaaaabaa
+adaaaaadadaaaaadadaaaaadadaaaaad
+aaaabaaaaaaabaaaaaaabaaaaaaabaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaabaaaaaaabaaaaaaabaaaaaaaba
+aacaaaaaaacaaaaaaacaaaaaaacaaaaa
+aaacaaaaaaacaaaaaaacaaaaaaacaaaa
+aaaaabbaaaaaaacaaaaaaacaaaaaaaca
+aaaaabaaaaaaabaaaaaaabaaaaaaabaa
+adaaaaadadaaaaadadaaaaadadaaaaad
+aaaabaaaaaaabaaaaaaabaaaaaaabaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaabaaaaaaabaaaaaaabaaabbaaba
+aacaaaaaaacaaaaaaacaaaaaaacaaaaa
+aaacaaaaaaacaaaaaaacaaaaaaacaaaa
+aaaaaacaaaaabbcaaaaaaacaaaaaaaca
+aaaaabaaaaaaabaaaaaaabaaaaaaabaa
+adaaaaadadaaaaadadaaaaadadaaaaad
+aaaabaaaaaaabaaaaaaabaaaaaaabaaa

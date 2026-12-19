@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="fr-FR">
+<!-- Dev-only M8 autotile showcase (not linked from the UI):
+     renders a curated 15x10 board through the real renderer (wall clusters,
+     border walls, lowered walls, bush/wall depth, cut zones incl. diagonal
+     inner corners) at x2, then draws the 47 blob variants per kind with the
+     variants actually used by the board highlighted, and writes stats into
+     #result for headless verification:
+     chromium-browser --headless --disable-gpu --dump-dom 'file://…/ange-gardien/test-autotile.html' -->
+<head>
+  <meta charset="utf-8">
+  <title>Ange gardien — showcase auto-tiling (dev)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="icon" href="../images/favicon.png" type="image/png">
+  <link rel="stylesheet" href="../index.css">
+  <link rel="stylesheet" href="../components.css">
+  <link rel="stylesheet" href="ange-gardien.css">
+  <style>
+    canvas.board { image-rendering: pixelated; width: 1088px; max-width: 100%; height: auto;
+      border-radius: 8px; display: block; background: #3f8fd2; }
+    canvas.matrix { image-rendering: pixelated; display: block; background: #2c3829;
+      border-radius: 8px; margin-bottom: 10px; }
+    .kind-label { font: 13px/1.4 monospace; color: #cfe3c0; margin: 14px 0 4px; }
+    #result { font: 12px/1.5 monospace; color: #cfe3c0; background: #222; padding: 8px; white-space: pre; }
+  </style>
+</head>
+
+<body>
+  <a class="skip-link" href="#main-content">Aller au contenu principal</a>
+  <header>
+    <a class="header-back" href="../index.html" title="Retour à la page d'accueil" aria-label="Retour à la page d'accueil">&#8592;</a>
+    <h1>Ange gardien — showcase auto-tiling (dev)</h1>
+  </header>
+
+  <main id="main-content" tabindex="-1">
+    <div class="section">
+      <div class="section-head"><h2 class="title">Plateau de démonstration (affiché ×2)</h2></div>
+      <p>
+        Mêmes masques 8 voisins que le jeu (N=1 NE=2 E=4 SE=8 S=16 SW=32 W=64 NW=128),
+        calculés sur la grille réelle par <code>autotile_cell_mask</code>&nbsp;:
+        murs seuls / en paire / bloc 2×2 / L / ligne / bord du plateau, murs baissés
+        à côté d'un mur levé, touffe au-dessus et en dessous d'un mur (profondeur),
+        herbe coupée seule / en bloc / en diagonale (coins internes), bord de zone.
+      </p>
+      <!-- width/height must match RENDER_W/RENDER_H in ange-gardien-render.js (544x416) -->
+      <canvas id="scene" class="board" width="544" height="416"></canvas>
+    </div>
+
+    <div class="section">
+      <div class="section-head"><h2 class="title">Les 47 variantes blob par espèce (utilisées = cadre doré)</h2></div>
+      <p>Chaque case = <code>tile-&lt;kind&gt;-blobNN</code> avec son masque canonique en binaire dessous.</p>
+      <div class="kind-label">grass</div><canvas id="m-grass" class="matrix"></canvas>
+      <div class="kind-label">cut</div><canvas id="m-cut" class="matrix"></canvas>
+      <div class="kind-label">wall (32×40, raccourci ici à 32 px de haut pour la matrice)</div><canvas id="m-wall" class="matrix"></canvas>
+    </div>
+
+    <div id="result">pending</div>
+  </main>
+
+  <script src="sprites-pixel-data.js"></script>
+  <script src="ange-gardien-engine.js"></script>
+  <script src="ange-gardien-autotile.js"></script>
+  <script src="ange-gardien-render.js"></script>
+  <script>
+    window.onerror = function(msg, src, line) {
+      document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + (src || '').split('/').pop() + ':' + line;
+    };
+
+    // curated showcase board: many mask positions per kind
+    function showcase_cells() {
+      var w = 15, h = 10, cells = [];
+      for (var y = 0; y < h; y++) { cells.push([]); for (var x = 0; x < w; x++) cells[y].push(CELL_EMPTY); }
+      var W = [[1, 1],                       // lone wall
+               [4, 1], [5, 1], [4, 2], [5, 2], // 2x2 block
+               [8, 1], [9, 1], [8, 2],         // L
+               [12, 1], [12, 2], [12, 3],      // vertical line
+               [0, 5], [14, 5], [0, 6], [0, 7], // board corner + left edge
+               [7, 5]];                        // wall with bush above and below
+      W.forEach(function(p) { cells[p[1]][p[0]] = CELL_WALL; });
+      cells[4][3] = CELL_WALL_DOWN; cells[4][4] = CELL_WALL_DOWN; // lowered pair
+      cells[5][8] = CELL_WALL_DOWN; // lowered right next to the raised wall (7,5)
+      cells[4][7] = CELL_BUSH;  // bush directly above wall (7,5) -> behind it
+      cells[6][7] = CELL_BUSH;  // bush directly below wall (7,5) -> in front
+      var C = [[10, 4],                       // lone cut
+               [2, 7], [3, 7], [2, 8], [3, 8], // cut block
+               [11, 7], [12, 8],               // diagonal cut pair (inner corners)
+               [14, 8]];                       // cut at right board edge
+      C.forEach(function(p) { cells[p[1]][p[0]] = CELL_CUT_GRASS; });
+      cells[7][6] = CELL_TOGGLE;
+      cells[6][9] = CELL_MINE;
+      cells[0][0] = CELL_START;
+      cells[3][13] = CELL_CARROT;
+      return { w: w, h: h, cells: cells };
+    }
+
+    var R = new Renderer(document.getElementById('scene'));
+    R.load(function(frames) {
+      try {
+        var sc = showcase_cells();
+        var map = {
+          tier: 5, seed: 42, w: sc.w, h: sc.h, cells: sc.cells,
+          coins: [], arrows: [], katanas: [],
+          start: { x: 0, y: 0, dir: 0 }, budget: [9, 9, 9, 9], katana_stock: 0,
+          time: 60, carrots_total: 1, toggle: null, vegetable: null,
+          solution: { arrows: [], katanas: [], wall_adj: false, mines: 0, steps: 0 }
+        };
+        for (var y = 0; y < sc.h; y++) { map.coins.push([]); for (var x = 0; x < sc.w; x++) map.coins[y].push(0); }
+        R.set_map(map, null);
+        R.frame(0); R.frame(16); R.frame(33);
+
+        // which variants does the showcase board actually use?
+        var used = { grass: {}, cut: {}, wall: {} };
+        for (y = 0; y < sc.h; y++) {
+          for (var x = 0; x < sc.w; x++) {
+            var kind = autotile_kind(sc.cells[y][x]);
+            used[kind][autotile_sprite_name(kind, autotile_cell_mask(sc.w, sc.h, sc.cells, x, y))] = true;
+          }
+        }
+
+        // variant matrices from the atlas (no extra image loading)
+        var COLS = 16;
+        ['grass', 'cut', 'wall'].forEach(function(kind) {
+          var cv = document.getElementById('m-' + kind);
+          cv.width = COLS * 32; cv.height = 3 * 32 + 3 * 12;
+          var c = cv.getContext('2d');
+          c.imageSmoothingEnabled = false;
+          c.fillStyle = '#2c3829'; c.fillRect(0, 0, cv.width, cv.height);
+          for (var i = 0; i < 47; i++) {
+            var nn = (i < 10 ? '0' + i : '' + i);
+            var name = 'tile-' + kind + '-blob' + nn;
+            var f = R.frames[name];
+            if (!f) { c.fillStyle = '#c0c'; c.fillRect((i % COLS) * 32, ((i / COLS) | 0) * 32, 32, 32); continue; }
+            var rows = ((i / COLS) | 0);
+            c.drawImage(R.atlas, f.x, f.y, f.w, Math.min(f.h, 32), (i % COLS) * 32, rows * 32, 32, Math.min(f.h, 32));
+            if (used[kind][name]) { c.strokeStyle = '#ffd94d'; c.lineWidth = 2; c.strokeRect((i % COLS) * 32 + 1, rows * 32 + 1, 30, 30); }
+            c.fillStyle = '#cfe3c0'; c.font = '9px monospace';
+            var mask = AUTOTILE_VARIANTS[i];
+            c.fillText(nn + ' ' + mask.toString(2).padStart(8, '0'), (i % COLS) * 32 + 1, rows * 32 + 32 + 9);
+          }
+        });
+
+        var nUsed = function(k) { return Object.keys(used[k]).length; };
+        // render-level probe: the chamfers of the lone wall at cell (1,1) must let
+        // the grass show through (never magenta / transparent):
+        //  - NW chamfer (sprite 0,0) overflows into the cell ABOVE -> shows that
+        //    grass cell's own tile pixel (0,0), darkened ((0+1) odd)
+        //  - SE chamfer (sprite 31,31) is inside the wall cell -> shows the grass
+        //    underlayer drawn by redraw_board (asKind), i.e. tile-grass-blob46
+        //    pixel (31,23) in the atlas, NOT darkened ((1+1) even)
+        var f46 = R.frames['tile-grass-blob46'];
+        var tcv = document.createElement('canvas'); tcv.width = f46.w; tcv.height = f46.h;
+        var tc = tcv.getContext('2d'); tc.imageSmoothingEnabled = false;
+        tc.drawImage(R.atlas, f46.x, f46.y, f46.w, f46.h, 0, 0, f46.w, f46.h);
+        var bctx = R.board.getContext('2d');
+        var bp = R.cell_px(1, 1); // lone wall
+        var wx = Math.round(bp.x - 16), wy = Math.round(bp.y - 24); // wall 32x40 bottom-anchored: sprite top-left
+        var wa = bctx.getImageData(wx, wy, 1, 1).data;               // wall sprite (0,0) chamfer
+        var wb = bctx.getImageData(wx + 31, wy + 31, 1, 1).data;     // wall sprite (31,31) chamfer
+        var gp = R.cell_px(0, 1);                                    // grass cell above the wall
+        var ga = bctx.getImageData(Math.round(gp.x - 16), Math.round(gp.y - 16), 1, 1).data; // its (0,0)
+        var ta = tc.getImageData(31, 23, 1, 1).data;                 // underlayer blob46 (31,23) at (wx+31, wy+31)
+        var underlayOk = wa[3] === 255 && wa[0] === ga[0] && wa[1] === ga[1] && wa[2] === ga[2] &&
+            wb[3] === 255 && wb[0] === ta[0] && wb[1] === ta[1] && wb[2] === ta[2];
+        document.getElementById('result').textContent =
+          'RESULT showcase=ok sprites=' + Object.keys(frames).length +
+          ' used_grass=' + nUsed('grass') + '/47 used_cut=' + nUsed('cut') + '/47 used_wall=' + nUsed('wall') + '/47' +
+          ' used_total=' + (nUsed('grass') + nUsed('cut') + nUsed('wall')) + '/141' +
+          ' underlay_px=' + (underlayOk ? 'ok' : 'BAD') +
+          ' matrices=141 variants=47x3 board=544x416';
+      } catch (e) {
+        document.getElementById('result').textContent = 'CBERROR ' + e.message + ' | ' + (e.stack || '').split('\n')[1];
+      }
+    });
+  </script>
+</body>
+</html>
