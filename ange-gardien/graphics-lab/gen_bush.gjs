@@ -1,7 +1,7 @@
 // gen_bush.gjs — bush sprites source of truth (graphics lab).
 // 24x36, drawn with a renderer lift (cell_sprite, 1/4 cell) so rows overflow
 // into the cell above; M7 bush palette kept for cohesion with the grass.
-// The game picks one of the three kept variants per bush cell
+// The game picks one of the four kept variants per bush cell
 // (bush_sprite_index(map.seed, x, y) — ange-gardien-engine.js):
 //   bush-a — « touffes »: mound of big round clumps, each with under-shadow
 //            and highlight, dark base mound filling the gaps.
@@ -9,7 +9,10 @@
 //            under-shadow and highlight.
 //   bush-c — « mixte »: A's big clumps for structure + B's small leaves as
 //            detail on top and on the silhouette edges.
-// All three share the circular base (roundBase) added in review.
+//   bush-d — « dôme »: tall single-peak dome of A-style clumps + a few
+//            B-style leaves on the edges (owner request 2026-12-21; first
+//            draft was a smooth topiary ball, rejected — did not blend).
+// All four share the circular base (roundBase) added in review.
 //
 // Run:  gjs ange-gardien/graphics-lab/gen_bush.gjs
 //         (prints ascii previews + runs the seal check on each variant)
@@ -166,10 +169,47 @@ function bushC() {
     return g;
 }
 
+/* ---------------- bush-d — « dôme » : tall clump dome + leaf details ------
+   Owner request 2026-12-21 (revision): the first draft (smooth topiary ball)
+   did NOT blend with the family — rebuilt from the SAME building blocks as
+   a/b/c (dark base mound, clump(), leaf(), roundBase, outline) with its own
+   arrangement: a TALL single-peak dome of A-style clumps (vs A's wide
+   two-peak mound) + a few B-style leaves as detail on the crown and edges
+   (sparser than C). Same palette, same circular base, same shading language. */
+function bushD() {
+    const g = PD.newGrid(W, H);
+    // dark base mound (fills gaps between clumps) — same as A/B/C
+    PD.blob(g, 11.5, 21, 9.5, 14.5, 3, C.dark);
+    PD.blob(g, 6, 28, 4.5, 7, 3, C.dark);
+    PD.blob(g, 17.5, 28, 4.5, 7, 3, C.dark);
+    // body: A's exact clump layout (proven readable bands) — the variation is
+    // the CROWN: one wide central peak instead of A's two side peaks, plus
+    // B-style leaves fringing the side edges (A has bare clump edges)
+    clump(g, 11.5, 7.5, 4.5, 3.2);
+    // shoulder clumps flanking the crown, lower than it (single-peak
+    // silhouette kept): without them the dark base mound shows through as
+    // dark wedges in the upper-left/right corners (owner report 2026-12-21)
+    clump(g, 6.5, 10.5, 3, 2.6); clump(g, 16.5, 10.5, 3, 2.6);
+    clump(g, 11.5, 11, 4, 3.5);
+    clump(g, 5, 14, 3, 2.5); clump(g, 18, 14, 3, 2.5);
+    clump(g, 8, 17, 3.5, 3); clump(g, 15, 17, 3.5, 3); clump(g, 11.5, 16, 4, 3);
+    clump(g, 4, 22.5, 3, 2.5); clump(g, 19.5, 22.5, 3, 2.5);
+    clump(g, 6.5, 24.5, 3.5, 3); clump(g, 16.5, 24.5, 3.5, 3); clump(g, 11.5, 22, 4, 3);
+    clump(g, 5.5, 30, 3.5, 3); clump(g, 17.5, 30, 3.5, 3); clump(g, 11.5, 29, 4.5, 3.5);
+    clump(g, 8.5, 33, 3.5, 2.5); clump(g, 14.5, 33, 3.5, 2.5); clump(g, 11.5, 34, 4, 2);
+    // leaves (detail) — B-style leaves fringing the side edges
+    leaf(g, 3, 18, 2.2, 1.6); leaf(g, 20.5, 18.5, 2.2, 1.6);
+    leaf(g, 4, 25.5, 2.2, 1.6); leaf(g, 19.5, 26, 2.2, 1.6);
+    roundBase(g);
+    PD.outline(g, C.outline);
+    return g;
+}
+
 const BUSHES = [
     ['bush-a', 'bush A — touffes (big round clumps, under-shadow + highlight)', bushA],
     ['bush-b', 'bush B — feuilles (distinct leaves, back-to-front)', bushB],
     ['bush-c', 'bush C — mixte (A clumps + B leaves detail)', bushC],
+    ['bush-d', 'bush D — dôme (tall single-peak clump dome + edge leaves)', bushD],
 ];
 
 let failures = 0;
@@ -182,6 +222,8 @@ const GAME_HEADERS = {
     'bush-b': 'bush-b.px — 24x36 bush variant B « feuilles » (distinct small leaves), circular base.\n' +
         '# Picked per bush cell by bush_sprite_index(map.seed, x, y) — ange-gardien-engine.js. Drawn with a renderer lift (cell_sprite, 1/4 cell) so the base sits a quarter cell above the bottom edge; M7 palette.',
     'bush-c': 'bush-c.px — 24x36 bush variant C « mixte » (A clumps + B leaves detail), circular base.\n' +
+        '# Picked per bush cell by bush_sprite_index(map.seed, x, y) — ange-gardien-engine.js. Drawn with a renderer lift (cell_sprite, 1/4 cell) so the base sits a quarter cell above the bottom edge; M7 palette.',
+    'bush-d': 'bush-d.px — 24x36 bush variant D « dôme » (tall single-peak clump dome + edge leaves), circular base.\n' +
         '# Picked per bush cell by bush_sprite_index(map.seed, x, y) — ange-gardien-engine.js. Drawn with a renderer lift (cell_sprite, 1/4 cell) so the base sits a quarter cell above the bottom edge; M7 palette.',
 };
 for (const b of BUSHES) {

@@ -28,7 +28,13 @@
    - Entity-clock one-shots (M11b fx_arrow_pop / fx_arrow_shrink): like the
      coin spins, drawn directly in draw() with their own per-cell clock (the
      renderer's arrowFx list) so they can REPLACE the placed arrow's draw
-     instead of compositing over it (thermos review 2026-12-21). */
+     instead of compositing over it (thermos review 2026-12-21).
+   - Ambient loops (M12 ambient_*): entity-clocked like the coin spins —
+     drawn directly in draw() with per-decoration phase offsets (grass-cell
+     tufts/flowers, the sun); owner decisions 2026-12-21, frames derived in
+     gen_ambient.gjs. The clouds are NOT anims (each cloud keeps one fixed
+     sprite while drifting — CLOUD_SPRITES in render-bg.js, owner decision
+     2026-12-21 clarified same day). */
 
 var ANIMS = {
     toudou_idle: {
@@ -131,6 +137,31 @@ var ANIMS = {
     // the kept particle burst.
     fx_confetti: {
         frames: ['confetti', 'confetti-f2'], fps: 5, loop: false
+    },
+    // M12: ambient loops (gen_ambient.gjs; owner decisions 2026-12-21 —
+    // tufts/flowers sway on the grass cells ONLY (owner revision 2026-12-21:
+    // no island-fringe placement), the sun's rays shimmer; the tuft sway was
+    // extended to 4 frames on owner request). The CLOUDS left ANIMS on owner
+    // decision 2026-12-21 (static clouds, one sprite each — see CLOUD_SPRITES
+    // in render-bg.js; the correspondence test covers their frames through
+    // that list). Like the coin spins, these are ENTITY-clocked: drawn
+    // directly in draw() with a per-decoration phase offset (this.elapsed +
+    // ph) — they never go through play_fx (one-shots only). The derived
+    // frames come from the committed M7 f1 sprites; reduced motion collapses
+    // every loop to its first frame. The tuft cycle [f1, f4, f2, f3] is a
+    // gust: neutral -> tips lean right -> full right lean -> full left lean
+    // -> loop.
+    ambient_tuft: {
+        frames: ['tuft', 'tuft-f4', 'tuft-f2', 'tuft-f3'], fps: 0.7, loop: true
+    },
+    ambient_flower_1: {
+        frames: ['flower-1', 'flower-1-f2'], fps: 0.5, loop: true
+    },
+    ambient_flower_2: {
+        frames: ['flower-2', 'flower-2-f2'], fps: 0.5, loop: true
+    },
+    ambient_sun: {
+        frames: ['sun', 'sun-f2'], fps: 0.8, loop: true
     }
 };
 

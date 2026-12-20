@@ -1,0 +1,46 @@
+# bush-d.px — 24x36 bush variant D « dôme » (tall single-peak clump dome + edge leaves), circular base.
+# Picked per bush cell by bush_sprite_index(map.seed, x, y) — ange-gardien-engine.js. Drawn with a renderer lift (cell_sprite, 1/4 cell) so the base sits a quarter cell above the bottom edge; M7 palette.
+palette:
+  . = none
+  a = #2e4a26
+  b = #58b368
+  c = #6cc47a
+  d = #a5e3ae
+  e = #3f7d46
+rows:
+........................
+........................
+........................
+........................
+........aaaaaaaa........
+.......abbbbbbbba.......
+.......abcdcccbba.......
+......aabcccccbbaa......
+....aabbbbbbbbbbbbaa....
+...abdccbcdcccbbccbba...
+...abcccbcccccbbccbba...
+...abcccbcccccbbccbba...
+..abbbbbbcccccbbbbbbba..
+..acdccbbbbbbbbbcdccba..
+.abccccbbbcccbbbccccbba.
+.aebbbccbcdcccbbcbbbbea.
+..abbbcdbcccccbbcbbbba..
+.adcbbccbbcccbbbcbbebba.
+abccbbccebbbbbbecbbdccba
+aebbbebbbeeeeeebbbbbbbba
+.aeeeeeebbcccbbbeeeebbea
+.acdccbebcdcccbbebdceeba
+.accbbbbbcccccbbbbbbcbba
+.accbdccbbcccbbbccbbcbba
+.abbbbccebbbbbbecccbbbba
+.abdcbbcbeeeeeecccdccbea
+.abbbbbbbbbbbbbbbbcccba.
+.aebbbebbcdcccbbbbbbbba.
+.aeeeecbbcccccbbcceeeeea
+.aecdccbbcccccbbbcccbea.
+.abccccebcccccbbecccbba.
+.aebccbbcbbbbbcbbbcbbea.
+.aeebbcdcccbcdcccbbbeea.
+..aaebccbcdcccbbcbbeaa..
+....aeeebcccccbbeeea....
+.....aaaeeeeeeeeaaa.....

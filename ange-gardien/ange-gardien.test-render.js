@@ -1,15 +1,24 @@
 // Test cases: renderer board-rebuild coalescing (thermos review fix) + the
 // M11 Toudou animator state machine (thermos review 2026-12-20). Loads
-// the anims data + render core + fx modules into a private Function scope and
-// drives them with a fake canvas — no DOM needed. Run by ange-gardien.test.js
-// (gjs) — do not run standalone.
+// the REAL engine + anims data + render core + particles + fx modules into a
+// private Function scope and drives them with a fake canvas — no DOM needed.
+// (Thermos review 2026-12-21: the scope used to shim DIR_NAMES / CELL_* /
+// make_rng / BUSH_SPRITES / bush_sprite_index with parallel copies that could
+// drift from the engine; the real engine source is loaded instead.)
+// Run by ange-gardien.test.js (gjs) — do not run standalone.
 
-const renderSrc = ['ange-gardien-anims.js', 'ange-gardien-render.js', 'ange-gardien-render-fx.js']
-    .map(read_src).join('\n')
-    // engine global the renderer reads (toudou_dir_name); the test scope does
-    // not load the engine, so shim it (same value as ange-gardien-engine.js)
-    + '\nvar DIR_NAMES = ["up", "right", "down", "left"];\n';
-const R = new Function(renderSrc + '\n;return { Renderer: Renderer, anim_duration: anim_duration, ANIMS: ANIMS };')();
+const renderSrc = ['ange-gardien-engine.js', 'ange-gardien-anims.js', 'ange-gardien-render.js', 'ange-gardien-render-particles.js', 'ange-gardien-render-fx.js', 'ange-gardien-render-bg.js']
+    .map(read_src).join('\n');
+const R = new Function(renderSrc + '\n;return { Renderer: Renderer, anim_duration: anim_duration, ANIMS: ANIMS,'
+    + ' make_rng: make_rng, bake_pond_water: bake_pond_water,'
+    + ' gen_glitter_column: gen_glitter_column, gen_ambient_glints: gen_ambient_glints,'
+    + ' water_glint_level: water_glint_level, W_GLINT_STEPS: W_GLINT_STEPS,'
+    + ' bush_shake_dx: bush_shake_dx, BUSH_SHAKE_MS: BUSH_SHAKE_MS,'
+    + ' plunge_pos: plunge_pos, PLUNGE_HOP_MS: PLUNGE_HOP_MS,'
+    + ' PLUNGE_SINK_MS: PLUNGE_SINK_MS, PLUNGE_BEAT_MS: PLUNGE_BEAT_MS,'
+    + ' W_BASE: W_BASE, RENDER_W: RENDER_W, RENDER_H: RENDER_H,'
+    + ' BUSH_SPRITES: BUSH_SPRITES, bush_sprite_index: bush_sprite_index,'
+    + ' DIR_NAMES: DIR_NAMES, CELL_WALL: CELL_WALL, CELL_WALL_DOWN: CELL_WALL_DOWN };')();
 
 // minimal fake canvas: the Renderer constructor only needs getContext and
 // width/height (resize); every 2d-context method is a no-op property set
@@ -309,6 +318,7 @@ test('render: M11 event wiring — move anim priority, final-carrot eat chains i
     // the engine target cell (thermos review 2026-12-21)
     const calls = { burst: [], text: [] };
     r.burst = function(x, y) { calls.burst.push([x, y]); };
+    r.smoke_burst = function(x, y) { calls.burst.push([x, y]); }; // M12 slice 4: poof smoke
     r.float_text = function(x, y) { calls.text.push([x, y]); };
     r.toudou.lastX = 80; r.toudou.lastY = 36;
     r.run.state = 'placing'; r.run.x = 0; r.run.y = 0; r.run.dir = 1;
@@ -378,6 +388,45 @@ test('render: M11b toggle throw suppresses the baked toggle until expiry (thermo
     assertTrue(r.boardDirty === true, 'expiry re-marks the board dirty');
 });
 
+test('render: M12 wall dust puffs at the flipping wall cells only (owner decision 2026-12-21)', () => {
+    function dust_renderer(cells, reduced) {
+        const r = new R.Renderer(fake_canvas());
+        r.reduced = !!reduced;
+        r.run = { dir: 1, state: 'running', x: 1, y: 0, mine_state: {} };
+        r.cell_px = function(x, y) { return { x: x * 32, y: y * 32 }; };
+        // post-step map: the engine has already written the flip through to
+        // map.cells, so the wall cells NOW are exactly the flipped set
+        r.map = { w: 3, h: 1, cells: [cells] };
+        r.apply_events([{ kind: 'move', x: 1, y: 0, dir: 1,
+            toggle: { x: 1, y: 0, flipped: 2 } }]);
+        return r;
+    }
+    // two wall cells (raised + lowered) around a plain grass cell
+    assertEqual(dust_renderer([1, 0, 7]).particles.length, 20,
+        'one 10-mote puff per flipping wall cell (2 walls)');
+    assertEqual(dust_renderer([0, 0, 0]).particles.length, 0,
+        'no wall cells -> no dust');
+    assertEqual(dust_renderer([1, 0, 7], true).particles.length, 6,
+        'reduced motion caps the puff at 3 motes per wall cell');
+    // no map loaded (the gjs multi-event batch test shape) -> no crash, no dust
+    const r = new R.Renderer(fake_canvas());
+    r.run = { dir: 1, state: 'running', x: 1, y: 0, mine_state: {} };
+    r.apply_events([{ kind: 'move', x: 1, y: 0, dir: 1, toggle: { x: 1, y: 0, flipped: 2 } }]);
+    assertEqual(r.particles.length, 0, 'no map -> guarded, no dust');
+    // geometry (owner revisions 2026-12-21, final correction: the base IS the
+    // square tile the wall sits on): motes spawn uniformly on the tile's
+    // square perimeter (all four edges) and move away from the tile center.
+    // Single wall at cell (0,0); the cell_px stub maps it to center (0,0),
+    // half-cell = 16 -> every mote has max(|x|,|y|) === 16 (on the perimeter).
+    const g = dust_renderer([1, 0, 0]);
+    assertEqual(g.particles.length, 10, 'one wall -> one 10-mote puff');
+    for (const p of g.particles) {
+        assertTrue(Math.max(Math.abs(p.x), Math.abs(p.y)) === 16,
+            'mote spawns on the tile perimeter (got ' + p.x + ',' + p.y + ')');
+        assertTrue(p.vx * p.x + p.vy * p.y > 0, 'mote velocity points away from the tile center');
+    }
+});
+
 test('render: M11b poof/launch drop pre-batch world FX but keep same-batch FX (thermos review 2026-12-21)', () => {
     const r = new R.Renderer(fake_canvas());
     r.run = { dir: 1, state: 'running', x: 0, y: 0, mine_state: {} };
@@ -428,4 +477,13 @@ test('render: M11b arrow pop replaces the placed arrow draw; one FX per cell (th
     assertEqual(r.arrowFx.length, 0, 'looping anim rejected');
     r.arrow_fx(2, 1, 'nope', 1);
     assertEqual(r.arrowFx.length, 0, 'unknown anim rejected');
+});
+
+
+test('render: float texts default to 1x (owner request 2026-12-21)', () => {
+    const r = new R.Renderer(fake_canvas());
+    r.float_text(10, 20, 'Poof !', '#8a8a99');
+    assertEqual(r.texts[0].scale, 1, 'default scale is 1x (was 2x)');
+    r.float_text(10, 20, 'Big !', '#fff', 3);
+    assertEqual(r.texts[1].scale, 3, 'an explicit scale is still honored');
 });

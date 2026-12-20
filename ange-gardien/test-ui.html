@@ -38,6 +38,7 @@
   <script src="ange-gardien-gen.js"></script>
   <script src="ange-gardien-save.js"></script>
   <script src="ange-gardien-render.js"></script>
+  <script src="ange-gardien-render-particles.js"></script>
   <script src="ange-gardien-render-text.js"></script>
   <script src="ange-gardien-render-ui.js"></script>
   <script src="ange-gardien-render-bg.js"></script>
@@ -184,7 +185,11 @@
         // — the poof event lands on the last running frame, so pump a few
         // frames AFTER capturing h (the timer drain must not alter the sample)
         var poofSeen = false;
-        for (i = 0; i < 20; i++) { ts += 16.7; A.frame(ts); if (A.state().toudou_poof) { poofSeen = true; } }
+        // M12 slice 4 (thermos review 2026-12-21): an off-grid failure DEFERS
+        // the poof visual until the plunge ends (~490 ms) — the old fixed
+        // 20-frame (~334 ms) window sampled too early and reported false.
+        // Pump up to 1.5 s, stopping as soon as the cloud is seen.
+        for (i = 0; i < 90 && !poofSeen; i++) { ts += 16.7; A.frame(ts); if (A.state().toudou_poof) { poofSeen = true; } }
         line += ' poof_visual=' + poofSeen;
         line += ' fail_state=' + h.state + ' fail_reason=' + h.reason +
           ' fail_modal=' + (h.modal_hidden ? 'hidden' : h.modal_title);

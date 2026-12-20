@@ -48,16 +48,19 @@ Renderer.prototype.redraw_board = function() {
     // not on the bottom edge — review 2026-12-19). Optional flip mirrors the
     // sprite horizontally around the cell center (carrots: per-cell orientation
     // from carrot_flipped; pixel-exact because the cell center is integer and
-    // the sprite width is even).
-    function cell_sprite(name, x, y, rot, lift, flip) {
+    // the sprite width is even). Optional dxOff shifts the sprite horizontally
+    // (the M12 bush shake — thermos review 2026-12-21: the shake is baked here,
+    // row-major, so the canonical occlusion order is preserved).
+    function cell_sprite(name, x, y, rot, lift, flip, dxOff) {
         var p = self.cell_px(x, y);
         var f = self.frames && self.frames[name];
         var dw = f ? f.w : self.cell;
         var dh = f ? f.h : self.cell;
         var dy = lift || 0;
+        dxOff = dxOff || 0;
         if (!f || !self.atlas) {
             c.fillStyle = '#c0c';
-            c.fillRect(Math.round(p.x - dw / 2), Math.round(p.y - dh / 2), dw, dh);
+            c.fillRect(Math.round(p.x - dw / 2) + dxOff, Math.round(p.y - dh / 2), dw, dh);
             return;
         }
         // record the top overflow strip (px rising above this cell's top edge)
@@ -71,12 +74,12 @@ Renderer.prototype.redraw_board = function() {
             if (over > 0) {
                 self.overflowTops.push({
                     sx: f.x, sy: f.y, sw: f.w, sh: over,
-                    dx: Math.round(p.x - dw / 2), dy: Math.round(p.y + topDy)
+                    dx: Math.round(p.x - dw / 2) + dxOff, dy: Math.round(p.y + topDy)
                 });
             }
         }
         c.save();
-        c.translate(p.x, p.y);
+        c.translate(p.x + dxOff, p.y);
         if (rot) { c.rotate(rot * Math.PI / 180); } // only 90-degree multiples (pixel-exact)
         if (flip) { c.scale(-1, 1); }
         if (dh > self.cell) {
@@ -132,7 +135,22 @@ Renderer.prototype.redraw_board = function() {
                     cell_sprite('toggle', x, y, 0, 0, self.toggleFlipped);
                 }
             }
-            else if (t === CELL_BUSH) { cell_sprite(BUSH_SPRITES[bush_sprite_index(m.seed, x, y)], x, y, 0, self.cell / 4); }
+            else if (t === CELL_BUSH) {
+                // M12 slice 3 (thermos review 2026-12-21): a shaking bush is
+                // drawn HERE, in the row-major bake, at its current integer
+                // shake offset — the old code suppressed the bake and re-drew
+                // the full sprite per-frame in draw() AFTER Toudou and every
+                // overflow strip, which broke the row-major occlusion
+                // invariant (a bush above Toudou covered him; vertically
+                // adjacent bushes reversed their order). The bake keeps the
+                // canonical z-order and records the overflow strip with the
+                // same offset, re-blitted after the entities like every other
+                // tall sprite. update_fx_anims re-marks the board dirty
+                // whenever the offset changes, so the bake stays current.
+                var bfx = self.bush_fx_at(x, y);
+                cell_sprite(bfx ? bfx.sprite : BUSH_SPRITES[bush_sprite_index(m.seed, x, y)],
+                    x, y, 0, self.cell / 4, false, bfx ? bfx.dx : 0);
+            }
             else if (t === CELL_MINE) { cell_sprite(self.armedMines[x + ',' + y] ? 'mine-armed' : 'mine', x, y); }
             else if (t === CELL_START) { cell_sprite('start', x, y); }
             else if (is_carrot_cell(t) && this.carrots[x + ',' + y]) { cell_sprite('carrot', x, y, 0, 0, carrot_flipped(m.seed, x, y)); }
@@ -161,11 +179,13 @@ Renderer.prototype.redraw_board = function() {
                     ground_shadow(ksp.x, ksp.y + 10, 8, 4);
                 }
             }
-            // coin ground shadows, same treatment (smaller — coins are 16 px);
-            // the coins themselves are drawn per-frame in draw() with the clip
+            // coin ground shadows, same treatment (smaller — coins are 16 px),
+            // at the same COIN_LIFT as the per-frame coin draw (render.js) so
+            // the coin+shadow pair stays centered in the tile; the coins
+            // themselves are drawn per-frame in draw() with the clip
             if (coinAt[x + ',' + y]) {
                 var cpp = self.cell_px(x, y);
-                ground_shadow(cpp.x, cpp.y + 10, 6, 3);
+                ground_shadow(cpp.x, cpp.y + 10 - COIN_LIFT, 6, 3);
             }
         }
     }

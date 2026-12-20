@@ -186,11 +186,13 @@ function make_rng(seed) {
 
 function rand_int(rng, n) { return Math.floor(rng() * n); } // random int in [0, n)
 
-// Bush sprite variants (graphics lab): three 24x36 bushes — bush-a « touffes »
-// (big clumps), bush-b « feuilles » (small leaves), bush-c « mixte » (both).
+// Bush sprite variants (graphics lab): four 24x36 bushes — bush-a « touffes »
+// (big clumps), bush-b « feuilles » (small leaves), bush-c « mixte » (both),
+// bush-d « dôme » (single central peak + leaf-fringed edges, owner request
+// 2026-12-21).
 // Each bush cell picks one via cell_hash (see below). No save-format change:
 // maps are regenerated from (tier, seed).
-var BUSH_SPRITES = ['bush-a', 'bush-b', 'bush-c'];
+var BUSH_SPRITES = ['bush-a', 'bush-b', 'bush-c', 'bush-d'];
 // Shared per-cell hash (map seed + coordinates): deterministic per map, so a
 // given map always renders the same variants (poof/STOP retry, URL #seed) while a
 // new seed (N) reshuffles them. A missing seed hashes as 0.
@@ -305,7 +307,9 @@ function advance_core(st, world) {
         }
         st.dir = bd;
         st.visited[bk] = 1;
-        return { kind: 'bounce', x: st.x, y: st.y, dir: bd };
+        // M12 slice 3: carry the hit bush's cell so the renderer can shake
+        // it and eject leaves from it (owner request 2026-12-21)
+        return { kind: 'bounce', x: st.x, y: st.y, dir: bd, bush: { x: nx, y: ny } };
     }
     // enterable cell: a player arrow on it sets the facing after entry
     var a = world.arrows[ny][nx];

@@ -937,6 +937,366 @@ chromium-browser --headless --disable-gpu --dump-dom 'file:///…/ange-gardien/t
         sémantique du joker est correcte et testée)&nbsp;; vérifié par capture
         headless (badges 5/3/5/2 + indicateur «&nbsp;+1&nbsp;»).</p>
     </article>
+    <article>
+      <h2>17. M12 tranche 1 — frames ambiantes + poussière des murs (2026-12-21)</h2>
+      <p>Le lot «&nbsp;ambiant&nbsp;» différé de M11 est livré (décisions
+        propriétaire du 2026-12-21, révisées le jour même)&nbsp;: balancement
+        des touffes et fleurs SUR les cases d'herbe UNIQUEMENT (la pose sur la
+        frange de l'île, penchée au-dessus de l'eau, a été retirée sur
+        demande propriétaire)&nbsp;; le balancement de la touffe passe à
+        4 frames (rafale&nbsp;: neutre → pointes à droite → penché à droite →
+        penché à gauche → boucle), billow 2 frames des nuages qui dérivent
+        (écrans menu), scintillement 2 frames des rayons
+        du soleil (pointes orthogonales éteintes, pointes diagonales allumées).
+        Chaque frame f2 est DÉRIVÉE du sprite M7 f1 commité dans
+        <code>graphics-lab/gen_ambient.gjs</code> (cisaillement / ops pixel —
+        la géométrie ne peut pas dériver)&nbsp;; loops <code>ambient_*</code>
+        cadencés par entité dans draw() comme les pièces, repli sur la
+        première frame en <code>prefers-reduced-motion</code>. Poussière des
+        murs&nbsp;: au basculement du toggle, une petite bouffée de poussière
+        (cercles crème/taupe, lente, courte) sur CHAQUE case de mur qui
+        bascule — murs SEULEMENT, rien sur la plaque (qui garde son anim de
+        lancer). Vérifié&nbsp;: suite gjs 138/138 (correspondance
+        générateur ↔ ANIMS ↔ .px pixel-exact, test dédié à la poussière),
+        pack 250 sprites, smokes Chromium (debug-sprites 250/250, anims=29,
+        test-render partie gagnée, test-ui#debug flux complet), captures
+        headless (décor herbe uniquement, poussière visible sur les 3 murs
+        basculés, alternance des 4 frames de la touffe confirmée dans le
+        temps).</p>
+      <p>Révisions propriétaire du jour&nbsp;: densité de touffes doublée
+        (~23&nbsp;% des cases d'herbe vides)&nbsp;; poussière des murs&nbsp;:
+        les motes spawnent TOUT AUTOUR DE LA BASE de la tuile de mur (bord
+        inférieur + côtés bas) avec une vélocité radiale qui S'ÉCARTE de la
+        tuile&nbsp;; nuages RÉGÉNÉRÉS PROCÉDURALEMENT dans
+        <code>gen_ambient.gjs</code> après recherche web (technique
+        consensus&nbsp;: union de cercles coupée à plat en bas, bandes de
+        ombre + dither ordonné&nbsp;; le générateur devient la source de
+        vérité des 4 frames, avec deux contrôles de silhouette qui échouent
+        bruyamment — pixel supporté par dessous, aucun pixel isolé).</p>
+      <p>Révisions suivantes (toujours le 2026-12-21)&nbsp;: nuages STATIC —
+        plus d'anim ni de dérive, les 4 sprites sont conservés et chacun
+        pilote un nuage fixe (<code>CLOUD_SPRITES</code>)&nbsp;; ombres des
+        nuages retravaillées après une seconde recherche web (lumière en haut
+        à gauche, ombre sous chaque bosse et en bas à droite, transition
+        ditherée, base plus sombre)&nbsp;; palette de la touffe ÉCLAIRCIE
+        (elle se confondait avec l'herbe)&nbsp;; poussière des murs&nbsp;:
+        motes plus petites et plus nombreuses (10 par mur).</p>
+      <p>Précision propriétaire sur «&nbsp;statique&nbsp;»&nbsp;: les nuages
+        gardent chacun LEUR sprite (plus d'anim de frames) mais DÉRIVENT
+        comme avant — la dérive est restaurée.</p>
+      <p>Dernier réglage&nbsp;: palette de la touffe un cran moins claire
+        (trop lumineuse du premier coup), puis lames raccourcies de 2 rangées
+        (base inchangée&nbsp;; les plages de cisaillement du générateur sont
+        désormais dérivées du haut du contenu).</p>
+      <p>Poussière des murs, forme finale (choix propriétaire, corrigé) :
+        la base EST la tuile carrée sur laquelle le mur repose — les motes
+        spawnent uniformément sur le périmètre carré de la tuile (les QUATRE
+        bords, l'arc du haut lisant sur la face du mur) et s'écartent
+        radialement du centre de la tuile.</p>
+      <h2>18. M12 tranche 2 — eau de bassin calme (2026-12-21)</h2>
+      <p>Demande propriétaire&nbsp;: une eau de bassin CALME, avec de
+        denses petites vaguelettes qui reflètent le soleil. Recherche web
+        préalable (consensus technique&nbsp;: Slynyrd Pixelblog #10
+        «&nbsp;Water in Motion&nbsp;», Wolthera «&nbsp;Animating Water
+        Tiles&nbsp;», pixel-editor «&nbsp;Rendering 8-Bit Pixel
+        Water&nbsp;»)&nbsp;: l'eau ne se dessine qu'en tirets HORIZONTAUX
+        courts&nbsp;; une eau calme = un champ dense de tirets peu
+        contrastés en tons proches&nbsp;; le reflet du soleil = un chemin
+        de lumière («&nbsp;glitter path&nbsp;») de tirets blanc cassé dans
+        une colonne sous le soleil, qui s'élargit avec la distance à
+        l'horizon&nbsp;; l'animation = dérive lente + alternance des
+        reflets sur une boucle multi-phases.</p>
+      <p>Implémentation&nbsp;: <code>bake_pond_water</code> (render-bg.js)
+        cuit des rangées de rides horizontales peu contrastées (crêtes de
+        2–5&nbsp;px, trous de 1–4&nbsp;px, rangs tous les 3–5&nbsp;px, 25&nbsp;%
+        de creux plus sombre 1&nbsp;px en dessous) dans le fond cuit, sur
+        les écrans menu ET en niveau&nbsp;; l'animation par frame est
+        <code>waterGlints</code> — générateurs purs
+        <code>gen_glitter_column</code> (menu&nbsp;: colonne sous le soleil,
+        demi-largeur 4&nbsp;px à l'horizon → 34&nbsp;px en bas) et
+        <code>gen_ambient_glints</code> (reflets clairsemés sur l'eau libre,
+        enveloppe d'exclusion pour ne jamais peindre par-dessus le plateau,
+        la frange, la falaise ou le deck&nbsp;; en niveau PAS de colonne,
+        aucun soleil n'y étant visible — choix propriétaire visible,
+        réversible) — dessinés dans draw() en 3 sets de phase qui tournent
+        toutes les ~380&nbsp;ms (un set brille, le suivant luit faiblement,
+        le dernier se repose) avec une dérive sinusoïdale de ±1&nbsp;px&nbsp;;
+        mouvement réduit&nbsp;: première frame tenue (invariant standing).
+        Les anciens <code>shimmer</code> (M9) et <code>waterDashes</code>
+        (vaguelettes qui oscillaient) sont supprimés. Vérifié&nbsp;: suite
+        gjs 142/142 (géométrie du bake + déterminisme, enveloppe/élargissement
+        de la colonne, densité/exclusion des reflets ambient, rotation des
+        phases au draw + mouvement réduit), test-render.html partie complète
+        gagnée, test-ui.html#debug vert, captures headless relues à
+        résolution native (première version trop «&nbsp;statique TV&nbsp;» →
+        rangées de rides alignées plutôt que grille bruitée).</p>
+      <p>Révisions propriétaire du jour&nbsp;: (1) l'animation est TROP
+        BRUTALE — les reflets ne basculent plus par sets de 3 en lockstep&nbsp;:
+        chaque reflet suit SA propre horloge (~3,1&nbsp;s, phase par reflet)
+        et monte/descend d'UN seul cran de palette par frame au maximum
+        (garantie testée&nbsp;: dt plafonné à 100&nbsp;ms, |ds/dt| ≤ 1/500),
+        à travers 5 tons sur-palette (caché → #6cbce8 → #a5d8f2 → #d8f0ff →
+        #ffffff) — un vrai fondu qui ne quitte jamais la palette&nbsp;;
+        (2) les rangées de rides sont TROP RÉGULIÈRES (alignées sur les
+        mêmes lignes) — jitter vertical de ±1&nbsp;px par tiret, rangs tous
+        les 2–5&nbsp;px et interruptions de séries (2–4 tirets) par des
+        trous plus larges&nbsp;: plus aucune ligne réglée continue.</p>
+      <h2>19. M12 tranche 3 — choc contre un buisson (2026-12-21)</h2>
+      <p>Demande propriétaire&nbsp;: quand Toudou heurte un buisson, le
+        buisson TREMBLE et des feuilles sont éjectées, puis tombent
+        lentement au sol avant de disparaître. L'événement
+        <code>bounce</code> du moteur porte désormais la case du buisson
+        heurté (<code>bush: {x, y}</code>). Le tremblement est cadencé par
+        entité (liste <code>bushFx</code>, comme les one-shots de
+        flèches)&nbsp;: oscillation de ±3&nbsp;px qui s'amortit
+        linéairement sur 350&nbsp;ms (<code>bush_shake_dx</code>, pur et
+        testé)&nbsp;; pendant le tremblement, le buisson cuit ET sa bande
+        de débord sont supprimés (<code>bush_fx_at</code> dans
+        redraw_board) et draw() re-dessine le sprite avec la même
+        mathématique d'ancrage que <code>cell_sprite</code>, avec les
+        bandes de débord pour garder le z-order&nbsp;; à l'expiration, le
+        plateau est re-marqué sale pour re-cuire le buisson (même
+        restituion que le lancer de toggle). Les feuilles sont une
+        nouvelle forme de particule <code>leaf</code>
+        (<code>leaf_burst</code>, 10 feuilles&nbsp;; 3 en mouvement
+        réduit)&nbsp;: éjection vers le haut, chute lente
+        (gravité 0.0004 plafonnée à la vitesse terminale 0.045&nbsp;px/ms
+        + balancement horizontal), atterrissage exact sur le bord bas de
+        la case, repos de 400–700&nbsp;ms, puis fondu de 200&nbsp;ms.
+        Dessin&nbsp;: petite ellipse en rotation avec un liseré sombre
+        (<code>LEAF_RIM</code>) pour rester lisible sur le buisson et
+        l'herbe — la première palette (verts du buisson) était invisible
+        au contrôle visuel et a été remplacée par des verts-jaunes/
+        crèmes qui accrochent la lumière. Remplace l'ancienne bourrasque
+        générique de 4 particules sur la case de Toudou. Mouvement
+        réduit&nbsp;: pas de tremblement, moins de feuilles, pas de
+        balancement. Vérifié&nbsp;: suite gjs 147/147 (cycle de vie du
+        tremblement + re-cuisson, courbe du tremblement, câblage de
+        l'événement bounce y compris mouvement réduit, physique complète
+        des feuilles pilotée via draw()), test-render.html partie
+        complète gagnée, test-ui.html#debug vert, captures headless de
+        toute la séquence (éjection → chute → posé → disparition +
+        re-cuisson du buisson).</p>
+      <p>Révisions propriétaire du jour&nbsp;: (1) les feuilles reprennent
+        la palette du buisson elle-même (commune aux trois variantes&nbsp;:
+        #58b368, #6cc47a, #a5e3ae, #3f7d46), le liseré prenant la couleur
+        de contour du buisson (#2e4a26)&nbsp;; (2) le buisson cuit reste
+        visible derrière pendant le tremblement — corrigé&nbsp;:
+        <code>bush_fx</code> marque le plateau sale DÈS le début (la
+        suppression ne s'appliquait qu'au rebuild suivant, qui ne venait
+        jamais)&nbsp;; (3) disparition&nbsp;: fondu alpha simple — le clamp
+        est portant&nbsp;: pendant le repos <code>1 - fade</code> dépasse 1
+        et le canvas IGNORE les affectations de
+        <code>globalAlpha</code> hors [0,1], laissant les feuilles à l'alpha
+        d'une particule précédente&nbsp;; (4) atterrissage&nbsp;: chaque
+        feuille a son propre groundY (jusqu'à 12&nbsp;px au-dessus du bord
+        bas de la case) et une dérive horizontale resserrée — les feuilles
+        posées forment un amas lâche AUTOUR de la base du buisson au lieu
+        d'une seule rangée qui s'étire loin. Vérifié&nbsp;: suite gjs
+        147/147 (dont un assert globalAlpha ∈ [0,1] pendant toute la
+        physique), captures headless au zoom 800&nbsp;% aux offsets de
+        crête du tremblement (silhouette unique, herbe nue à la position de
+        repos) et de l'amas au sol.</p>
+      <p>Révision propriétaire du jour&nbsp;: la même bourrasque de
+        feuilles s'échappe aussi quand un buisson est COUPÉ au katana — la
+        branche katana du gestionnaire d'effets lance <code>leaf_burst</code>
+        par case coupée (<code>ev.katana.cut</code> ne contient que des
+        cases de buisson, invariant du moteur, donc aucun changement moteur
+        n'était nécessaire)&nbsp;; pas de tremblement sur une coupe (le
+        buisson a disparu). Vérifié&nbsp;: suite gjs 155/155 (test des
+        feuilles sur coupe), captures headless d'une coupe verticale de
+        3 buissons (arcs de lame + «&nbsp;COUPÉ&nbsp;!&nbsp;» + feuilles
+        éjectées, dérivant, s'étalant).</p>
+      <h2>20. M12 tranche 4 — plongée dans l'eau (2026-12-21)</h2>
+      <p>Demande propriétaire&nbsp;: quand Toudou saute par-dessus le bord,
+        on doit le voir PLONGER dans l'eau, avec un splash à l'impact.
+        Sur un bord d'EAU (haut/gauche/droite — le bord bas est la falaise
+        + le deck HUD et garde l'ancien étourdi + secousse)&nbsp;:
+        <code>start_plunge</code> lance une séquence cadencée par entité
+        depuis sa DERNIÈRE position dessinée (règle mid-glide) jusqu'à un
+        point d'impact à 3/4 de case au-delà du centre de la case de bord
+        (~8&nbsp;px dans la marge d'eau, au-delà de la frange d'herbe du
+        bord haut). <code>plunge_pos(t)</code> (pur, testé)&nbsp;: glide en
+        EASE-IN (lent au bord, accélère dans l'eau — une plongée, pas un
+        saut) + arche de saut de 10&nbsp;px sur 260&nbsp;ms, puis
+        enfoncement de 14&nbsp;px avec fondu alpha sur 180&nbsp;ms, puis
+        disparu. À l'impact, <code>splash</code> tire une fois&nbsp;: 14
+        gouttelettes en éventail vers le haut (palette de l'eau, gravité) +
+        un anneau de surface qui s'agrandit (nouvelle forme de particule
+        <code>ring</code>, ellipse aplatie)&nbsp;; mouvement réduit&nbsp;:
+        5 gouttelettes, pas d'anneau, pas d'arche. L'événement
+        <code>poof</code> du même batch moteur DIFFÈRE ses visuels de
+        réapparition (<code>pendingPoof</code>&nbsp;; les parties
+        resync/dirty s'appliquent immédiatement) jusqu'à la fin de la
+        séquence (beat de 260&nbsp;ms), puis il réapparaît en poof sur la
+        case de départ comme avant — les visuels de poof sont factorisés
+        dans <code>poof_visual(px, py)</code>. draw() surcharge la position
+        et l'alpha de Toudou depuis l'horloge de plongée (pose de saut en
+        l'air) et ne le dessine plus une fois coulé. Vérifié&nbsp;: suite
+        gjs 152/152 (cinématique pure, bords d'eau seulement, câblage
+        off_grid+poof avec splash unique et réapparition différée, splash
+        et variante mouvement réduit, override du draw y compris l'état
+        coulé), test-render.html partie complète gagnée, test-ui.html#debug
+        vert, captures headless de toute la séquence (saut → impact +
+        splash → enfoncement + anneau → disparu → réapparition).</p>
+      <p>Révisions propriétaire du jour&nbsp;: (1) il fond TROP TÔT — le
+        fondu de l'enfoncement est désormais RETARDÉ (alpha plein pour les
+        35&nbsp;% premiers de l'enfoncement, le splash couvre l'impact,
+        puis fondu)&nbsp;; (2) le saut semblait RALENTIR — le glide
+        ease-in avait une vitesse initiale nulle (décollage mou)&nbsp;:
+        glide désormais LINÉAIRE (vitesse constante, comme un vrai saut) +
+        arche&nbsp;; (3) il doit sauter PLUS LOIN — impact à 28&nbsp;px au-delà
+        du centre de la case de bord (au lieu de 24), au milieu de la marge
+        d'eau sans rogner le sprite au bord de l'écran&nbsp;; (4) au bord
+        SUD on ne le voyait pas sauter — désormais TOUS les bords sautent&nbsp;:
+        au sud il saute par-dessus la falaise et disparaît DERRIÈRE le deck
+        HUD (draw() le clippe à <code>DECK_TOP_Y</code> = RENDER_H - 16,
+        haut du bandeau de deck&nbsp;; pas d'eau là-dedans, donc pas de
+        splash, disparu juste après le saut). Vérifié&nbsp;: suite gjs
+        152/152, captures headless des deux bords (nord&nbsp;: décollage
+        linéaire, impact plus loin, alpha plein à l'impact puis fondu&nbsp;;
+        sud&nbsp;: zoom 600&nbsp;% sur la ligne de deck — corps coupé
+        nettement au haut du deck puis seule l'auréole dépasse, puis
+        réapparition en poof).</p>
+      <p>Deuxième révision&nbsp;: (1) ENCORE plus loin — impact à 36&nbsp;px
+        au-delà du centre de la case de bord, le maximum géométrique sans
+        rognage à l'écran (sprites de Toudou 24×24&nbsp;: à l'impact le
+        sprite touche exactement le bord de l'écran)&nbsp;; (2) toujours
+        trop lent — saut raccourci (260→200&nbsp;ms), enfoncement
+        (180→150&nbsp;ms) et beat mort (260→140&nbsp;ms)&nbsp;: la séquence
+        complète passe de 700 à 490&nbsp;ms&nbsp;; au passage l'auréole
+        n'est plus dessinée quand elle dépasserait le haut de l'écran
+        (le point d'impact est exactement au bord). Vérifié&nbsp;: suite
+        gjs 152/152, captures headless zoom 600&nbsp;% des frames
+        d'impact (oreilles touchant le bord sans être coupées, auréole
+        omise, corps entier dans la bande d'eau).</p>
+      <p>Révision splash&nbsp;: gouttelettes plus PETITES (taille
+        0.8–1.8 avec plancher de rayon 0.35 via le champ optionnel
+        <code>radd</code>, sous le plancher partagé de 1px) et colorées
+        directement depuis la palette du bassin — <code>SPLASH_COLORS</code>
+        référence <code>W_BASE</code> + <code>W_GLINT_STEPS</code> (plus de
+        hex dupliqué, la palette ne peut plus dériver)&nbsp;; anneau en
+        <code>W_GLINT_STEPS[3]</code>. Vérifié&nbsp;: suite gjs 152/152
+        (assert palette + taille dans le test splash), captures zoom
+        600&nbsp;% des frames d'impact.</p>
+      <p>Révision poof&nbsp;: les particules du poof deviennent de la
+        FUMÉE — nouvelle forme <code>smoke</code> via
+        <code>smoke_burst</code> (utilisé par <code>poof_visual</code> et le
+        chemin forfeit&nbsp;; le <code>burst</code> radial est intact pour
+        confettis/pièces/atterrissage)&nbsp;: vélocité initiale très faible
+        (vx ±0.01, vy −0.02..−0.05), légère flottabilité (grav −0.00001)
+        avec montée plafonnée à 0.06&nbsp;px/ms, balancement horizontal,
+        et bouffées qui GRANDISSENT (0.7→1.2×) en montant tout en
+        s'estompant sur 700–1200&nbsp;ms. Mouvement réduit&nbsp;: 6 bouffées,
+        pas de balancement. L'anim du nuage de poof
+        (<code>toudou_poof</code>) est inchangée. Vérifié&nbsp;: suite gjs
+        153/153 (vélocité initiale basse, montée plafonnée, sway local,
+        croissance des bouffées pilotée via draw(), expiration), captures
+        headless de la colonne de fumée qui monte et s'estompe.</p>
+      <p>Révision fumée&nbsp;: moins attirées vers le haut — les bouffées ne
+        montent plus que de QUELQUES pixels (≈2–8&nbsp;px) : vélocité
+        initiale vers le haut réduite (vy −0.008..−0.018), la montée
+        décélère jusqu'à l'arrêt exact (grav +0.00002, vy clampé à 0 pour
+        ne jamais redescendre)&nbsp;; la première version (flottabilité,
+        montée plafonnée à 0.06&nbsp;px/ms) s'envolait de 30–50&nbsp;px.
+        Vérifié&nbsp;: suite gjs 153/153 (assert «&nbsp;few pixels of
+        rise&nbsp;» + vy jamais positif), contrôle numérique headless
+        (ys stables, vy → 0.0000).</p>
+      <p>Révision textes flottants&nbsp;: taille 1× par défaut (au lieu de
+        2×) dans <code>float_text</code>, et suppression du 3× explicite
+        sur «&nbsp;Miam&nbsp;!&nbsp;» et «&nbsp;BOUM&nbsp;!&nbsp;» — tous les
+        textes flottants («&nbsp;Miam&nbsp;!&nbsp;», «&nbsp;Poof&nbsp;!&nbsp;»,
+        «&nbsp;BOUM&nbsp;!&nbsp;», «&nbsp;Coupé&nbsp;!&nbsp;», valeurs de
+        pièces…) s'affichent en 1×&nbsp;; un scale explicite reste honoré.
+        Vérifié&nbsp;: suite gjs 154/154 (test du défaut 1×), capture
+        headless zoom 600&nbsp;% du «&nbsp;POOF&nbsp;!&nbsp;» en 1×.</p>
+      <h2>21. Pièces — remontée dans la case (2026-12-21)</h2>
+      <p>Demande propriétaire&nbsp;: les pièces (sprite ET ombre) remontent
+        un peu pour paraître plus proches du centre de la case. Le corps de
+        la pièce était centré mais son ombre portée cuite collait à son bord
+        bas — le duo pièce+ombre se lisait comme posé BAS dans la case. Les
+        deux remontent du même <code>COIN_LIFT</code> (3&nbsp;px)&nbsp;:
+        dessin dans <code>draw()</code>
+        (<code>pp2.y - chh/2 + bob - COIN_LIFT</code>) et ombre cuite dans
+        <code>redraw_board</code> (<code>cpp.y + 10 - COIN_LIFT</code>), la
+        constante étant partagée depuis render.js. Positionnement statique,
+        pas une animation&nbsp;: s'applique aussi en mouvement réduit (seul
+        le bob est sauté). Vérifié&nbsp;: suite gjs 155/155,
+        <code>test-render.html</code> run complet gagnant,
+        <code>test-ui.html#debug</code> vert, captures headless
+        avant/après (or du sprite mesuré dans la case&nbsp;: lignes 8–20
+        puis 5–17, soit exactement 3&nbsp;px de remontée).</p>
+      <h2>22. Quatrième variante de buisson — « dôme » (2026-12-21)</h2>
+      <p>Demande propriétaire&nbsp;: une 4<sup>e</sup> variante de buisson.
+        Première proposition&nbsp;: une boule de topiaire lisse (« boule »,
+        tons en retrait + lignes de couche en escalier) — REJETÉE par le
+        propriétaire&nbsp;: ne se fondait pas avec les trois autres.
+        Reconstruite depuis les MÊMES briques que a/b/c
+        (<code>graphics-lab/gen_bush.gjs</code>&nbsp;: monticule de base
+        sombre, <code>clump()</code>, <code>leaf()</code>, <code>roundBase</code>,
+        contour automatique)&nbsp;: <b>bush-d « dôme »</b> — le corps reprend
+        la disposition éprouvée de bush-a (bandes de touffes lisibles), la
+        variation est le SOMMET&nbsp;: un seul pic central large au lieu des
+        deux pics latéraux de a, plus des feuilles de type b en frange sur
+        les bords latéraux et une base légèrement élargie. Palette et base
+        circulaire communes. Câblage&nbsp;: <code>BUSH_SPRITES</code> passe à
+        4 entrées (moteur), <code>bush_sprite_index</code> inchangé
+        (<code>cell_hash % 4</code>) — pas de changement de format de
+        sauvegarde, les maps sont régénérées depuis (tier, seed). Pipeline&nbsp;:
+        <code>BUSH_EMIT=1 gjs …/gen_bush.gjs</code> puis
+        <code>gjs ange-gardien/tools/px_pack.js</code> (253 sprites dans
+        l'atlas). Tests mis à jour&nbsp;: <code>ange-gardien.test-bush.js</code>
+        (4 variantes, compteurs dynamiques). Vérifié&nbsp;: suite gjs 155/155,
+        <code>test-render.html</code> 253/253 sprites run gagnant,
+        <code>test-ui.html#debug</code> vert, planche de contact headless des
+        4 variantes à 6× relue, capture in-game d'une map montrant le mélange
+        des 4 variantes.</p>
+      <p>Révision propriétaire du jour&nbsp;: deux taches sombres dans les
+        coins supérieurs gauche/droit — la couronne centrale étroite ne
+        couvrait pas ces zones, laissant voir le monticule de base sombre.
+        Corrigé par deux touffes d'épaulement plus basses que le pic
+        (silhouette à pic unique conservée)&nbsp;; les coins affichent
+        désormais la texture de touffes comme le reste. Vérifié&nbsp;: suite
+        gjs 155/155, captures headless zoom 500&nbsp;% avant/après.</p>
+    </article>
+    <article>
+      <h2>23. Revue thermos du lot M12 — correctifs (2026-12-21)</h2>
+      <p>Double revue thermos (bug/security + qualité de code) sur le lot
+        M12 stagé&nbsp;: 2 constats majeurs reproduits par les deux relecteurs,
+        tous corrigés. <b>Plongée</b>&nbsp;: la séquence et son poof différé
+        sont désormais limités À LA TENTATIVE — un relancement pendant le
+        saut (le moteur est déjà en <code>placing</code>) annule l'ancienne
+        séquence au lieu d'injecter un poof périmé dans la nouvelle&nbsp;;
+        un lot <code>[off_grid, lost]</code> à 0&nbsp;s (SANS événement poof)
+        marque la plongée finale&nbsp;: Toudou reste englouti
+        (<code>toudouHidden</code>) au lieu de réapparaître à l'intérieur des
+        terres&nbsp;; en mouvement réduit le splash tire AVEC l'impact
+        (t=0) au lieu de 200&nbsp;ms plus tard. <b>Buissons qui tremblent</b>&nbsp;:
+        le tremblement est désormais DESSINÉ PAR LE BAKE
+        (<code>redraw_board</code>, position row-major + offset entier
+        courant, bande de débord recording avec le même offset) au lieu
+        d'être re-dessiné en plein sprite APRÈS Toudou et toutes les bandes —
+        l'ordre d'occlusion canonique est préservé&nbsp;; une coupe de katana
+        annule le tremblement de la case coupée, launch/poof suppriment
+        tous les tremblements. <b>Divers</b>&nbsp;: feuilles posées à plat au
+        repos et sans rotation en mouvement réduit&nbsp;; glints ambient
+        bornés à leur région ET au framebuffer (dérive ±1&nbsp;px bornée
+        aussi)&nbsp;; re-check de case des décors mort supprimé&nbsp;;
+        <code>gen_ambient.gjs</code> échoue AVANT d'écrire le moindre asset
+        (validation de silhouette d'abord) et le test de correspondance
+        appelle <code>cloudProblems</code>&nbsp;; les tests de rendu chargent
+        le VRAI moteur au lieu de stubs parallèles. <b>Structure</b>&nbsp;:
+        système de particules extrait dans
+        <code>ange-gardien-render-particles.js</code> (render.js 1047→948
+        lignes, render-fx.js 713→567) et tests de rendu scindés en
+        <code>test-render.js</code> (cœur) +
+        <code>test-render-fx.js</code> (suites M12 + régressions thermos,
+        7 nouveaux tests). Vérifié&nbsp;: suite gjs 162/162,
+        <code>test-render.html</code> 253/253 sprites run gagnant,
+        <code>test-ui.html#debug</code> vert (sonde poof corrigée&nbsp;:
+        elle échantillonnait 334&nbsp;ms alors que le poof différé arrive
+        vers 490&nbsp;ms).</p>
+    </article>
     <nav class="toc" aria-label="Sommaire">
       <p class="toc-title">Sommaire</p>
       <ul></ul>

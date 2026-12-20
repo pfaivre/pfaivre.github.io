@@ -1,8 +1,9 @@
 # Ange gardien — project specification
 
-Status: v1.7 (2026-12-21) — implemented: M1–M10 + M11 + M11b pickups/FX (§9.3);
-ambient frames still deferred (owner decision 2026-12-20);
-planned: M12–M13 (§13). The dated development history lives in `devlog.html`.
+Status: v1.11 (2026-12-21) — implemented: M1–M10 + M11 + M11b pickups/FX + M12 slice 1
+ambient frames & wall dust + slice 2 calm pond water + slice 3 bush hit + slice 4
+plunge into the water (§9.3); planned: rest of M12–M13 (§13). The dated
+development history lives in `devlog.html`.
 Change from v1.0: technical departure from the sibling games — canvas-rendered, sprite-based,
 fully animated (see §8–§9).
 
@@ -621,10 +622,14 @@ frame counts; `.px` sources in `sprites-pixel/`, packed per §9.1 — names with
   mirrored horizontally or not, deterministically via `carrot_flipped(map.seed, x, y)`
   in the engine, like the bush variants), `coin-1/2/3` (spin frames),
   `arrow` (rotated in 90° steps),
-  `bush-a` / `bush-b` / `bush-c` (three 24×36 bush variants — « touffes » big
-  clumps, « feuilles » small leaves, « mixte » both; each bush cell picks one
-  deterministically via `bush_sprite_index(map.seed, x, y)` in the engine, so a
-  map keeps its bushes across restarts while a new seed reshuffles them),
+  `bush-a` / `bush-b` / `bush-c` / `bush-d` (four 24×36 bush variants —
+  « touffes » big clumps, « feuilles » small leaves, « mixte » both, « dôme »
+  single central peak + leaf-fringed edges, added 2026-12-21 on owner request;
+  the first draft was a smooth topiary ball, rejected by the owner as not
+  blending — rebuilt from the same clump/leaf building blocks; each bush cell
+  picks one deterministically via `bush_sprite_index(map.seed, x, y)` in the
+  engine, so a map keeps its bushes across restarts while a new seed
+  reshuffles them),
   `wall-up` / `wall-down` (raised wall = autotiled `tile-wall-blobNN` 32×40,
   « mossy stone » style — light stone with moss patches, graphics-lab
   `gen_wall.gjs`; lowered wall = flat 32×32 slab with the SAME pixel pattern as the raised lone-wall
@@ -764,7 +769,11 @@ console games: colorful, detailed, cartoonish — and *sharp*.
   the same overflow-strip re-blit. Review 2026-12-20: **coins get
   the same treatment** — smaller baked ground shadow (rx 6 vs 8), per-frame bob;
   coin pickup events (walked-on and Aimant) redraw the board so the baked shadow
-  disappears with the coin.
+  disappears with the coin. Revision 2026-12-21 (owner): coin sprite AND shadow
+  lifted `COIN_LIFT` (3 px) above the tile center — the coin body was centered
+  but the shadow hugged its bottom edge, so the pair read as sitting low in the
+  tile; lifting both by the same amount re-centers the pair (static positioning,
+  applies under reduced motion too — only the bob is skipped there).
   Review 2026-12-20: **Toudou is occluded by the same overflow-strip re-blit**
   (owner request) — the re-blit moved after his draw in `draw()`, so a bush or
   wall in the tile below him covers his feet pixel-precisely, like the arrows.
@@ -784,8 +793,9 @@ console games: colorful, detailed, cartoonish — and *sharp*.
   deterministic per map like the bush variants) — variety without extra sprites.
   Review 2026-12-20: the eight **Jackpotager vegetables** were redrawn the same
   way (feature-first designs, `graphics-lab/gen_veg2.gjs` round 2 — see the §9
-  inventory note); the two tilted ones (mais, aubergine) are asymmetric, so the
-  per-cell flip mechanism could be extended to them later if wanted.
+  inventory note); the two tilted ones (mais, aubergine) are asymmetric, but the
+  per-cell flip mechanism will NOT be extended to them (owner decision
+  2026-12-21: no vegetable flipping).
 - **Tall elements overflow into the tile above**: pixel sprites taller than the cell are
   bottom-anchored in their cell (walls **32×40**, bushes **24×36**), so their top sticks out
   over the upper tile; sprites ≤ cell height are centered. (See skew below.)
@@ -976,7 +986,7 @@ blocks and wall clusters read as pasted squares instead of continuous ground/blo
   presence); chromium smokes green (test-render checksum; `debug-sprites.html` sprite grid
   sharpness); manual look-check at ×2.
 
-### 9.3 Complete animations — M11 + M11b (Toudou 2026-12-20, pickups/FX 2026-12-21; ambient deferred)
+### 9.3 Complete animations — M11 + M11b + M12 slice 1 (Toudou 2026-12-20, pickups/FX 2026-12-21, ambient + wall dust 2026-12-21)
 
 Sprites were static (plus Toudou's basic frame strips); M11 makes every
 sprite fully animated, all frames authored as `.px` at native size and driven by
@@ -1021,14 +1031,66 @@ landing frame `toudou-air-f4`):
   arrow pop-in/shrink ×2 (share `arrow-small`, entity-clocked — they replace
   the placed arrow's draw at its hovered position — rotate per direction via
   `sprite_rot`), win confetti ×2 (particle burst kept); floating texts rise in
-  discrete 2px steps every 60 ms. Wall dust removed (owner decision: replaced
-  by particles later). Authoring: `graphics-lab/gen_fx.gjs` +
+  discrete 2px steps every 60 ms. Wall dust removed in M11b (owner decision),
+  replaced by particles in M12 slice 1 (below). Authoring: `graphics-lab/gen_fx.gjs` +
   `gen_coin_spin.gjs` (`FX_EMIT=1` / `COIN_SPIN_EMIT=1`), contact-sheet review
   per slice; the generator ↔ ANIMS ↔ `.px` correspondence test covers every
   family pixel-exact.
-- **Still deferred (owner decision 2026-12-20):** ambient frames
-  (tufts/flowers 2-frame sway, drifting clouds, sun 2-frame ray shimmer) —
-  candidates for M12 polish.
+- **Done (2026-12-21, M12 slice 1, owner decisions): ambient frames + wall
+  dust.** The previously deferred ambient set landed, authored in
+  `graphics-lab/gen_ambient.gjs` (`AMBIENT_EMIT=1`) — every derived frame is
+  DERIVED from the committed M7 f1 sprite (shear/pixel ops, so the geometry
+  cannot drift):
+  - **Tufts/flowers sway on the plain grass cells ONLY** (owner revision
+    2026-12-21: an earlier same-day decision had also placed them on the
+    island fringe leaning over the water — removed). Deterministic per map
+    seed, ~23% of empty coin-free cells (tuft share doubled on owner request
+    2026-12-21), integer in-cell offsets, per-decoration clock offset.
+    (Thermos review 2026-12-21: the per-frame cell re-check was dead logic —
+    no mid-run mutation can make a decorated cell non-EMPTY — removed.) The **tuft sway is 4 frames** (owner request
+    2026-12-21): `tuft-f4` tips-only right lean, `tuft-f2` full right lean,
+    `tuft-f3` full left lean, played as [f1, f4, f2, f3] — a gust that leans
+    in progressively and whips back through center. The tuft **palette was
+    lightened then toned down a notch** (owner requests 2026-12-21: the M7
+    greens blended into the grass, the first lightening overshot; final body
+    #94e183, tips #c6eea9, base #4a9c38) and the **blades shortened by 2
+    rows** (owner request 2026-12-21, base row unchanged; the generator's
+    shear ranges derive from the content top so the sway follows the new
+    geometry) — the derived sway frames re-derive from the re-drawn
+    tuft.px. Flowers keep their
+    2-frame sway. ANIMS `ambient_tuft` / `ambient_flower_1` /
+    `ambient_flower_2`, entity-clocked loops drawn directly in draw() like
+    the coin spins.
+  - **Clouds — four sprites, one fixed sprite per drifting cloud** (menu
+    screens; owner decision 2026-12-21, clarified same day: "static" meant
+    each cloud KEEPS its sprite — no frame anim — while the clouds DRIFT as
+    before; an intermediate same-day version had removed the drift too).
+    All four procedural sprites are kept and each drives one cloud
+    (`CLOUD_SPRITES` in render-bg.js; the correspondence test covers their
+    frames through that list since they left ANIMS). REGENERATED PROCEDURALLY
+    in `gen_ambient.gjs` after web research: union of overlapping circles cut
+    flat at a baseline; shading revisited after a second research pass —
+    light from the UPPER LEFT, shadow under each bump and on the lower-right
+    (smooth global gradient + under-bump boost), one checkerboard-dithered
+    transition band, deepest tone on the base row. Two mechanical silhouette
+    checks fail loudly while tuning: every opaque pixel must be SUPPORTED
+    from below (no ledges/floating drips) and no horizontally ISOLATED
+    pixels (no 1px antennas/notches).
+  - **Sun 2-frame ray shimmer** (menu screens): the detached orthogonal ray
+    tips blink out while diagonal tips light up (`ambient_sun`).
+  - **Wall dust particles**: when the toggle is thrown, small soft dust motes
+    (cream/tan circles, low speed, short life) spawn at every FLIPPING WALL
+    CELL — walls only, nothing at the toggle plate, which keeps its throw
+    anim (owner decision 2026-12-21, with same-day revisions: around the base
+    radially away, smaller + more motes, ring around the base, then final
+    correction — the base IS the square tile the wall sits on: motes spawn
+    uniformly on the tile's square perimeter, ALL FOUR edges, so the puff
+    surrounds the tile completely — top-edge motes read on the wall's face
+    since the sprite rises above the tile — and drift radially away from the
+    tile center with a slight rise; 10 motes per wall). Reduced motion caps
+    the puff like `burst` does.
+  - All ambient loops collapse to their first frame under
+    `prefers-reduced-motion` (the standing invariant).
 - **Data:** `debug-sprites.html` plays every ANIMS entry in a loop.
 - **Invariants:** `prefers-reduced-motion` collapses every animation to its first frame
   (existing mechanism, unchanged); all positions integer; smoothing off.
@@ -1081,6 +1143,161 @@ landing frame `toudou-air-f4`):
   generator ↔ ANIMS ↔ `.px` correspondence pixel-exact (Toudou family tests
   moved there from `test-autotile.js`, derived from ANIMS instead of
   hardcoded family tables).
+- **M12 slice 2 — calm pond water (owner request 2026-12-21):** the water is
+  redone as a calm pond with dense small wavelets reflecting the sun, after
+  web research (technique consensus: Slynyrd Pixelblog #10 « Water in
+  Motion », Wolthera « Animating Water Tiles », pixel-editor « Rendering
+  8-Bit Pixel Water » — short HORIZONTAL dashes only; calm water = dense
+  low-contrast dashes in close tones; sun reflection = a glitter path of
+  broken near-white dashes in a column under the sun, widening with
+  distance from the horizon; animation = slow drift + highlights alternating
+  over a multi-phase loop). Implementation: `bake_pond_water` (render-bg.js)
+  bakes loose horizontal ripple rows (2–5 px crest dashes, 1–4 px gaps, rows
+  every 3–5 px, 25 % darker trough 1 px below; palette `W_BASE #3f8fd2`,
+  `W_DEEP #3584c8`, `W_CREST #4f9cda`, `W_CREST_HI #5aa8e0`) into the baked
+  bg on both menu and in-level screens; the per-frame animation is
+  `waterGlints` — pure generators `gen_glitter_column` (menu: column under
+  the sun, half-width 4 px at the horizon → 34 px at the bottom) and
+  `gen_ambient_glints` (sparse glints on the open water, exclusion envelope
+  so they never paint over the board/fringe/cliff/deck; in-level has NO
+  column since no sun is visible there — owner-visible choice, reversible)
+  — drawn in `draw()` as 3 phase sets turning every ~380 ms (one set shines
+  `W_GLINT #d8f0ff` / rare `W_GLINT_HI #ffffff`, the next glows dim
+  `W_GLINT_DIM #6cbce8`, the last rests) with a gentle ±1 px sinusoidal
+  drift; reduced motion holds the first frame (standing invariant). The old
+  M9 2-frame `shimmer` speckles and the in-level swaying `waterDashes` are
+  removed. gjs coverage in `ange-gardien.test-render-fx.js` (bake geometry +
+  determinism, column envelope/widening, ambient density/exclusion, draw
+  phase turning + reduced motion); `render-bg.js` is load-time DOM-free so
+  the gjs scope loads it for these tests.
+  **Thermos review 2026-12-21:** the jittered ambient dashes are clamped
+  inside their region AND the framebuffer (`gen_ambient_glints` — the raw
+  jitter could emit out-of-frame glints, e.g. y=384 on a 384 px canvas),
+  and the ±1 px draw-time drift is clamped so an edge glint never leaves
+  the framebuffer (tested).
+  **Revision 2026-12-21 (owner: « the animation is too sudden » + « ripple
+  rows too regular, aligned on the same lines »):** the glints no longer
+  switch in lockstep 3-set ticks — each glint runs its OWN ~3.1 s
+  brighten/dim cycle (`water_glint_level(t, ph)`, pure, render.js),
+  quantized to 5 on-palette steps `W_GLINT_STEPS` (hidden → `#6cbce8` →
+  `#a5d8f2` → `#d8f0ff` → `#ffffff`); since frame dt is capped at 100 ms
+  and |ds/dt| ≤ 1/500 per ms, a glint changes AT MOST ONE palette step per
+  drawn frame (tested) — a true fade that never leaves the palette. The
+  baked ripple rows gained ±1 px per-dash vertical jitter, 2–5 px row
+  spacing and run-breaking gaps (runs of 2–4 dashes) so no continuous ruled
+  lines form (tested via distinct-y spread). Reduced motion holds the t=0
+  frame (standing invariant).
+- **M12 slice 3 — bush hit: shake + ejected leaves (owner request
+  2026-12-21):** when Toudou bounces on a bush, the HIT bush shakes and
+  ejects leaves that flutter slowly down to the tile ground, rest, then fade
+  out. The engine's `bounce` event now carries the hit bush cell
+  (`bush: {x, y}`). The shake is entity-clocked (`bushFx` list, like the
+  arrow one-shots): `bush_shake_dx(t)` (pure, tested) is a ±3 px oscillation
+  damping linearly to 0 over `BUSH_SHAKE_MS` (350 ms); while it plays,
+  `redraw_board` draws the bush ITSELF at its row-major position with the
+  entry's current integer offset (`bushFx[].dx`, overflow strip recorded
+  with the same offset) and `update_fx_anims` re-marks the board dirty
+  whenever that offset changes, so the bake stays current; expiry re-marks
+  the board dirty so the bush is baked back at rest (same hand-back as the
+  toggle throw).
+  **Thermos review 2026-12-21 (occlusion fix):** the first implementation
+  suppressed the bake and re-drew the full sprite per-frame in `draw()`
+  AFTER Toudou and every overflow strip — a bush above Toudou covered him
+  and vertically adjacent bushes reversed their row-major order for the
+  350 ms shake. Baking the shake keeps the canonical z-order. The same
+  review made the shakes attempt-scoped: a katana cut cancels the shake on
+  the cut cell (the bush is gone — no ghost on the now-empty cell), and
+  launch/poof drop every shake (the engine restored the map). The leaves
+  are a new `leaf` particle shape (`leaf_burst`, 10 leaves, reduced motion
+  3): ejected up/out, slow flutter fall (gravity 0.0004 capped at terminal
+  velocity 0.045 px/ms + horizontal sway), land exactly on the cell bottom
+  edge, rest 400–700 ms, then a 200 ms fade-out; drawn as a small rotating
+  ellipse with a dark rim (`LEAF_RIM`) so it reads against bush and grass —
+  in flight only: landed leaves rest FLAT and reduced motion never rotates
+  (thermos review 2026-12-21) — the first bush-green palette was invisible
+  in the visual check and was
+  replaced by light-catching yellow-greens/creams. Replaces the old generic
+  4-particle burst at Toudou's cell. Reduced motion: no shake, fewer
+  leaves, no sway. gjs coverage in `ange-gardien.test-render-fx.js` (shake
+  lifecycle + expiry re-bake, shake curve, bounce wiring incl. reduced
+  motion, full leaf physics driven through `draw()`) and
+  `ange-gardien.test-run.js` (bounce carries the bush cell).
+  **Revision 2026-12-21 (owner tweaks):** leaf colors are the BUSH palette
+  itself (shared by all four bush .px variants: `#58b368`, `#6cc47a`,
+  `#a5e3ae`, `#3f7d46`) with the rim in the bush's own outline color
+  (`#2e4a26`); `bush_fx` marks the board dirty at shake START (previously
+  the baked bush stayed visible behind the shaking sprite — the suppression
+  only applied on the next rebuild, which never came); the leaf fade alpha
+  is clamped to [0,1] (during the rest `1 - fade` exceeds 1 and canvas
+  IGNORES out-of-range globalAlpha assignments, leaving leaves at a
+  previous particle's alpha); each leaf gets its own groundY (up to 12 px
+  above the cell bottom) and a tighter horizontal drift (vx ±0.015, spawn
+  ±8 px, sway 0.02), so landed leaves form a loose cluster around the bush
+  base instead of a single far-stretching row. **Revision 2026-12-21
+  (owner): the same leaf burst now fires when a bush is CUT** — the katana
+  branch of the fx handler spawns `leaf_burst` per cut cell (`ev.katana.cut`
+  contains only bush cells, an engine invariant, so no engine change was
+  needed); no shake on a cut (the bush is gone). Verified by gjs
+  (cut-bush leaves test) and headless captures of a 3-bush vertical cut
+  (slash arcs + "COUPÉ !" + leaves ejecting, drifting, spreading).
+- **M12 slice 4 — jump over the edge (owner request 2026-12-21, revised same
+  day):** when Toudou walks over ANY edge he visibly jumps. Over a WATER
+  edge (top/left/right) he plunges: `start_plunge` begins an entity-clocked
+  sequence from his LAST DRAWN position (mid-glide rule) to an impact point
+  28 px beyond the edge cell center (~12 px into the open-water margin,
+  past the top edge's grass fringe; revised again same day: 36 px — the
+  geometric maximum without screen-border clipping, Toudou sprites are
+  24x24 so the sprite exactly touches the border at impact). `plunge_pos(t)` (pure, tested) is a
+  LINEAR glide (constant speed — the ease-in "slowed down" at takeoff) +
+  a 10 px hop arc over `PLUNGE_HOP_MS` (200 ms, revised from 260 — "feels
+  too slow"), then a 14 px sink over `PLUNGE_SINK_MS` (150 ms, from 180) whose fade is DELAYED (full alpha for the
+  first 35% — the splash covers the impact; "fades too early"), then gone.
+  At impact `splash` fires once:
+  14 droplets fanning upward + one expanding surface ring (new `ring`
+  particle shape, flattened ellipse); reduced motion: 5 droplets, no ring,
+  no arc. Revision 2026-12-21 (owner): droplets smaller (size 0.8–1.8 with
+  a 0.35 radius floor via the optional `radd` field, below the shared 1px
+  default) and colored straight from the pond palette — `SPLASH_COLORS`
+  references `W_BASE` + `W_GLINT_STEPS` (no duplicated hex), ring color
+  `W_GLINT_STEPS[3]`. Over
+  the SOUTH edge (cliff + deep-water strip + HUD deck) he jumps down and
+  disappears BEHIND the deck: draw() clips him at `DECK_TOP_Y`
+  (RENDER_H - 16, the deck band top), no splash, gone right after the hop.
+  The poof event of the same engine batch DEFERS its reappear visuals
+  (`pendingPoof`; the resync/dirty parts still apply immediately) until
+  the sequence ends (`PLUNGE_BEAT_MS` 140 ms later, from 260 — dead time
+  staring at empty water), then he poofs back at
+  the start cell as usual — the poof visuals are factored into
+  `poof_visual(px, py)`. draw() overrides Toudou's position/alpha from the
+  plunge clock (mid-air hop pose) and skips him entirely once sunk/gone.
+  The halo is skipped whenever it would clip at the screen top (the impact
+  point sits exactly at the border).
+  **Thermos review 2026-12-21 (lifecycle fixes):** the plunge and its
+  deferred poof are ATTEMPT-scoped — a relaunch during the jump (the engine
+  is already back in `placing`) cancels the old sequence instead of letting
+  it inject a stale poof into the new run; a zero-clock `[off_grid, lost]`
+  batch (NO poof event) marks the plunge final, so Toudou stays sunk
+  (`toudouHidden`, draw() skips him) instead of reappearing inland from the
+  stale interpolation pair; and under reduced motion the splash fires WITH
+  the impact at t=0 (plunge_pos jumps straight to the impact point — the
+  old code fired it 200 ms later, visibly desynchronized). All three paths
+  are covered by regression tests in `ange-gardien.test-render-fx.js`.
+  **Poof smoke revision 2026-12-21 (owner):** the poof particles are a new
+  `smoke` shape via `smoke_burst` (used by `poof_visual` and the forfeit
+  path; the radial `burst` is untouched for confetti/coins/landing): very
+  low initial velocity (vx ±0.01, vy −0.008..−0.018), the upward drift
+  DECELERATES to exactly 0 (grav +0.00002, vy clamped at 0 so puffs never
+  sink back) — just a few pixels of rise (≈2–8px) — plus horizontal sway,
+  and puffs that GROW (0.7→1.2× size) as they drift while fading out over
+  700–1200 ms. Revised same day (owner: "just a few pixels upwards"): the
+  first version had buoyancy (grav −0.00001, rise capped at 0.06 px/ms)
+  and floated 30–50px away. Reduced motion: 6 puffs, no sway. The poof
+  cloud sprite anim (`toudou_poof`) is unchanged.
+  **Float texts 1x (owner request 2026-12-21):** `float_text` defaults to
+  scale 1 (was 2) and the explicit 3x on « Miam ! » / « BOUM ! » is
+  removed — all floating texts (« Miam ! », « Poof ! », « BOUM ! »,
+  « Coupé ! », coin values…) render at 1x; an explicit scale argument is
+  still honored.
 
 ## 10. Audio
 
@@ -1133,7 +1350,10 @@ ange-gardien/
 │                                 to the SPRITES_ATLAS payload — inspection/external tooling only,
 │                                 the game never loads it (file:// would taint the canvas, §8.2)
 ├── ange-gardien-render.js        canvas renderer: atlas loader, layers, rAF loop, fixed-timestep
-│                                 quantized motion, tweens, particles, floating texts, pixel font, Toudou animator
+│                                 quantized motion, tweens, floating texts, pixel font, Toudou animator
+├── ange-gardien-render-particles.js  the particle system (constructors + per-shape update/draw
+│                                 lifecycles) — extracted from render.js / render-fx.js (thermos
+│                                 review 2026-12-21)
 ├── ange-gardien-audio.js         WebAudio SFX + music box
 ├── ange-gardien-ui.js            M9: in-canvas screen state machine (intro/levels/game/shop/
 │                                 settings/help + modals) drawn via renderer.ui_draw, widget hit
@@ -1142,7 +1362,8 @@ ange-gardien/
 ├── ange-gardien.test.js          gjs test runner: loads the pure sources above, runs the case files
 ├── ange-gardien.test-*.js        test cases: generation (tiers, A16/A17), run (movement,
 │                                 placement, timer, scoring, A14/A15/A20), Jackpotager (A18),
-│                                 boutique (A19), save schema + migrations, audio
+│                                 boutique (A19), save schema + migrations, audio, renderer core
+│                                 (test-render.js) + M12 FX suites (test-render-fx.js)
 ├── sprites-pixel/                source .px pixel maps + autotile/ primitives (no .svg — the pack goes .px → PNG direct)
 ├── tools/px_pack.js              gjs packer: sprites-pixel/*.px → ONE atlas PNG + frames table → sprites-pixel-data.js
 ├── tools/png_lib.js              gjs PNG encoder (.px/atlas → PNG bytes: indexed PLTE+tRNS or RGBA, Gio deflate)
@@ -1250,8 +1471,26 @@ iteration notes) lives in `devlog.html`, not in this file.
   ambient frames deferred (owner decision).
 - **M11b — pickups/FX animations** (done 2026-12-21, §9.3). World-FX animator
   backbone (`play_fx`, two-pass z-order) + the pickup/FX frame set listed in
-  §9.3; ambient frames still deferred (owner decision).
-- **M12 — Polish + PWA + accessibility** (planned). Manifest/SW/icons, home-page entry,
+  §9.3; ambient frames deferred at the time (owner decision), landed in M12
+  slice 1.
+- **M12 slice 1 — ambient frames + wall dust** (done 2026-12-21, §9.3). The
+  deferred ambient set (tufts/flowers sway on the grass cells only, cloud
+  billow, sun ray shimmer; 4-frame tuft gust) and the wall-dust particles at
+  the flipping wall cells.
+- **M12 slice 2 — calm pond water** (done 2026-12-21, §9.3). Dense small
+  wavelets reflecting the sun: baked ripple-row texture + animated sun
+  glints (glitter path under the menu sun, sparse glints in-level).
+- **M12 slice 3 — bush hit** (done 2026-12-21, §9.3). The hit bush shakes
+  (±3 px decaying oscillation, baked sprite suppressed while it plays) and
+  ejects leaves that flutter slowly to the ground, rest, then fade out.
+- **M12 slice 4 — jump over the edge** (done 2026-12-21, §9.3). Every edge
+  jumps: water edges plunge with a splash at impact (droplets + surface
+  ring) and a delayed-fade sink; the south edge jumps down behind the HUD
+  deck (clipped at the deck top). The poof reappear is deferred until the
+  sequence ends.
+- **M12 — Polish + PWA + accessibility** (in progress: slice 1 ambient frames +
+  wall dust + slice 2 calm pond water + slice 3 bush hit + slice 4 plunge
+  done 2026-12-21, §9.3; rest planned). Manifest/SW/icons, home-page entry,
   accessibility pass, touch support, help/rules content.
   - **Mobile full screen (owner decision 2026-12-19)**: true immersive full screen via the
     PWA — `manifest.webmanifest` with `display: "standalone"` + icons, iOS
@@ -1284,5 +1523,5 @@ achievement, A18), original Prizee art/assets, non-French locales.
   the boutique, A12/A19) and the 120 s on level 18 (§4).
 - The sprite inventory of §9 is complete: base set, Jackpotager vegetables (A18) and
   boutique icons (A19); palette is final. The Toudou frame set is final (M11);
-  the pickups/FX frames landed in M11b; the deferred ambient frames (§9.3)
-  will extend it.
+  the pickups/FX frames landed in M11b; the ambient frames landed in M12
+  slice 1 (§9.3) — the frame set is now complete.

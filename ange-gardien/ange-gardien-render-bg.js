@@ -1,15 +1,118 @@
 /* ange-gardien-render-bg.js — renderer module: the static background layers
    (build_bg: menu water + sky-horizon strip; build_island_bg: in-level island
    water, grass fringe, south cliff, HUD deck band). Baked once per map into an
-   offscreen canvas; the per-frame animation (shimmer, wave dashes, clouds)
-   lives in draw() (ange-gardien-render.js).
+   offscreen canvas; the per-frame animation (sun glints, clouds) lives in
+   draw() (ange-gardien-render.js).
    Loaded after ange-gardien-render.js, in the same shared global scope.
-   Not loaded by the gjs tests. */
+   Load-time side-effect free (no DOM access at load): the gjs tests load this
+   file to unit-test the pure water generators below. */
+
+// M12: the four cloud sprites, each used by ONE cloud on menu screens
+// (owner decision 2026-12-21, clarified same day: "static" = each cloud keeps
+// its sprite — no frame anim — but the clouds DRIFT as before). Referenced by
+// the gjs correspondence test (ange-gardien.test-anims.js) so the procedural
+// cloud frames stay covered even though they left ANIMS.
+var CLOUD_SPRITES = ['cloud-1', 'cloud-2', 'cloud-1-f2', 'cloud-2-f2'];
+
+/* ---------- M12 slice 2 calm pond water (owner request 2026-12-21) ----------
+   Technique references (recorded in SPEC §9.3): Slynyrd Pixelblog #10
+   « Water in Motion » (short horizontal dashes, alternating highlights over
+   a multi-frame loop), Wolthera « Animating Water Tiles », pixel-editor
+   « Rendering 8-Bit Pixel Water » (sparkles pop against darker water).
+   Calm pond = dense small horizontal wavelet dashes in close tones (light
+   crest, optional darker trough 1px below) baked into the bg, plus animated
+   near-white sun glints drawn per frame in draw() (revision 2026-12-21:
+   smooth per-glint fade through on-palette steps, water_glint_level in
+   render.js + ±1 px drift; reduced motion holds the first frame). */
+
+// Bakes the calm pond texture into the rect (x0,y0,w,h): flat base + loose
+// horizontal ripple rows — dashes of 2-5px with 1-4px gaps, 25% with a darker
+// trough dash 1px below. Revision 2026-12-21 (owner: « rows too regular,
+// aligned on the same lines »): rows every 2-5px, each dash jittered ±1px
+// VERTICALLY, and runs broken after 2-4 dashes by a wider gap — no continuous
+// ruled lines. Deterministic per rng. Pure apart from the 2d-context calls.
+function bake_pond_water(c, rng, x0, y0, w, h) {
+    c.fillStyle = W_BASE;
+    c.fillRect(x0, y0, w, h);
+    for (var y = y0 + 2; y < y0 + h - 2; y += 2 + ((rng() * 4) | 0)) {
+        var x = x0 + ((rng() * 10) | 0);
+        var run = 0, runMax = 2 + ((rng() * 3) | 0);
+        while (x < x0 + w - 2) {
+            var wlen = 2 + ((rng() * 4) | 0);           // 2..5 px
+            if (x + wlen > x0 + w) { break; }
+            if (rng() < 0.8) {
+                var yy = y + ((rng() * 3) | 0) - 1;      // ±1 px vertical jitter
+                c.fillStyle = rng() < 0.75 ? W_CREST : W_CREST_HI;
+                c.fillRect(x, yy, wlen, 1);
+                if (rng() < 0.25 && yy + 1 < y0 + h) {   // darker trough below
+                    c.fillStyle = W_DEEP;
+                    c.fillRect(x + 1, yy + 1, wlen - 1, 1);
+                }
+            }
+            x += wlen + 1 + ((rng() * 4) | 0);           // gap 1..4 px
+            if (++run >= runMax) {                       // break the run
+                x += 3 + ((rng() * 8) | 0);
+                run = 0; runMax = 2 + ((rng() * 3) | 0);
+            }
+        }
+    }
+}
+
+// Sun glitter path: a vertical column of broken near-white dashes under the
+// sun, half-width growing linearly from halfwTop at yTop to halfwBot at yBot
+// (perspective). 1-2 dashes per 2px row, lengths 2-4px. Appends to out.
+function gen_glitter_column(rng, cx, yTop, yBot, halfwTop, halfwBot, out) {
+    out = out || [];
+    for (var y = yTop; y < yBot; y += 2) {
+        var halfw = halfwTop + (halfwBot - halfwTop) * (y - yTop) / (yBot - yTop);
+        var n = 1 + (rng() < 0.5 ? 1 : 0);
+        for (var k = 0; k < n; k++) {
+            var gx = cx + Math.round((rng() * 2 - 1) * halfw);
+            var glen = 2 + ((rng() * 3) | 0);
+            out.push({
+                x: Math.max(0, Math.min(RENDER_W - glen, gx)), y: y, len: glen,
+                ph: rng() * 6.28
+            });
+        }
+    }
+    return out;
+}
+
+// Ambient glints: sparse broken dashes on a jittered `step` px grid over
+// [x0,x1) x [y0,y1), each kept with probability `density`. Cells whose dash
+// would come within 1px of the excl rect ({x0,y0,x1,y1}) are skipped (open
+// water only: never over the board, fringe, cliff/liseré or deck — glints
+// are drawn per-frame AFTER the baked bg). Appends to out.
+// Thermos review 2026-12-21: the jittered dash is CLAMPED inside its region
+// AND the framebuffer — the raw jitter could emit dashes past x1/y1 (out-of-
+// frame glints, e.g. y=384 on a 384 px canvas, or x+len past RENDER_W).
+function gen_ambient_glints(rng, x0, y0, x1, y1, step, density, excl, out) {
+    out = out || [];
+    for (var y = y0; y < y1; y += step) {
+        for (var x = x0; x < x1; x += step) {
+            if (rng() >= density) { continue; }
+            var gx = x + ((rng() * (step - 1)) | 0);
+            var gy = y + ((rng() * (step - 1)) | 0);
+            var glen = 2 + ((rng() * 3) | 0);
+            gx = Math.max(x0, Math.min(x1 - glen, gx));
+            gy = Math.max(y0, Math.min(y1 - 1, gy));
+            gx = Math.max(0, Math.min(RENDER_W - glen, gx));
+            gy = Math.max(0, Math.min(RENDER_H - 1, gy));
+            if (excl && gx + glen + 1 > excl.x0 && gx - 1 < excl.x1 &&
+                gy + 1 > excl.y0 && gy - 1 < excl.y1) { continue; }
+            out.push({
+                x: gx, y: gy, len: glen,
+                ph: rng() * 6.28
+            });
+        }
+    }
+    return out;
+}
 
 /* ---------- static layers ---------- */
 
 Renderer.prototype.build_bg = function() {
-    // M9: menu screens keep the sky-horizon + open water (sun, clouds, shimmer).
+    // M9: menu screens keep the sky-horizon + open water (sun, clouds, glints).
     // In-level screens get the island background instead (build_island_bg):
     // water on all sides, granular grass fringe, south dirt cliff + liseré.
     var menu = this.menu_bg || !this.map;
@@ -19,17 +122,10 @@ Renderer.prototype.build_bg = function() {
     bg.width = RENDER_W; bg.height = RENDER_H;
     var c = bg.getContext('2d');
     c.imageSmoothingEnabled = false;
-    // water (the pond) with deterministic wave speckles on an 8 px period
-    c.fillStyle = '#3f8fd2';
-    c.fillRect(0, 0, RENDER_W, RENDER_H);
-    for (var y = 0; y < RENDER_H; y += 8) {
-        for (var x = 0; x < RENDER_W; x += 8) {
-            if (rng() < 0.55) {
-                c.fillStyle = rng() < 0.5 ? '#5aa8e0' : '#6cbce8';
-                c.fillRect(x + 1 + ((rng() * 5) | 0), y + 1 + ((rng() * 5) | 0), 3, 1);
-            }
-        }
-    }
+    var x, y;
+    // M12 slice 2: calm pond water — dense small wavelets baked here (bake_pond_water);
+    // the sun glints are generated below and animated per frame in draw().
+    bake_pond_water(c, rng, 0, 0, RENDER_W, RENDER_H);
     // sky-horizon strip: 3 flat bands + hills silhouette + dark horizon line
     c.fillStyle = '#6ec1f0'; c.fillRect(0, 0, RENDER_W, 11);
     c.fillStyle = '#9fdcf9'; c.fillRect(0, 11, RENDER_W, 10);
@@ -40,26 +136,28 @@ Renderer.prototype.build_bg = function() {
         c.fillRect(x, SKY_H - h, 1, h);
     }
     c.fillStyle = '#2f6ea8'; c.fillRect(0, SKY_H - 1, RENDER_W, 1); // horizon line
-    // M9: 2-frame water shimmer — a second speckle set drawn per-frame on
-    // alternate ticks (menu screens: open water everywhere below the sky)
-    this.shimmer = [];
-    for (y = SKY_H; y < RENDER_H; y += 8) {
-        for (x = 0; x < RENDER_W; x += 8) {
-            if (rng() < 0.3) { this.shimmer.push({ x: x + 1 + ((rng() * 5) | 0), y: y + 1 + ((rng() * 5) | 0) }); }
-        }
-    }
+    // M12 slice 2: sun glints — a glitter path column under the sun (drawn in draw()
+    // at RENDER_W-8-16..RENDER_W-8, center RENDER_W-16), half-width 4px at
+    // the horizon growing to 34px at the bottom (perspective), plus sparse
+    // ambient glints on the rest of the open water below the sky strip.
+    this.waterGlints = [];
+    var rngG = make_rng((this.map ? ((this.map.seed >>> 0) ^ 0x9e3779b9) : 0x51ab1e) ^ 0x6a17);
+    gen_glitter_column(rngG, RENDER_W - 16, SKY_H + 2, RENDER_H - 1, 4, 34, this.waterGlints);
+    gen_ambient_glints(rngG, 0, SKY_H, RENDER_W, RENDER_H, 6, 0.04, null, this.waterGlints);
     this.bg = bg;
-    // sun + clouds live in the sky strip, drawn per frame from the atlas in draw()
+    // Sun + clouds live in the sky strip, drawn per frame from the atlas in
+    // draw(). M12 (owner decision 2026-12-21, clarified): four clouds, one
+    // per sprite, each KEEPING its sprite (no frame anim) while DRIFTING as
+    // before — deterministic start positions spread across the sky strip.
     this.clouds = [];
-    for (var i = 0; i < 3; i++) {
+    for (var i = 0; i < CLOUD_SPRITES.length; i++) {
         this.clouds.push({
-            sprite: i % 2 === 0 ? 'cloud-1' : 'cloud-2',
-            x: rng() * RENDER_W,
-            y: 3 + rng() * (SKY_H - 14),
+            sprite: CLOUD_SPRITES[i],
+            x: Math.round((i + 0.5) * RENDER_W / CLOUD_SPRITES.length + (rng() - 0.5) * 60),
+            y: 3 + Math.round(rng() * (SKY_H - 16)),
             speed: 4 + rng() * 7
         });
     }
-    this.waterDashes = [];
 };
 
 // In-level island background (review 2026-12-21, owner-approved proposal):
@@ -68,14 +166,14 @@ Renderer.prototype.build_bg = function() {
 // blades — rapid per-pixel depth variation, speckled tones), and on the south
 // the island's earth sticking into the water: grass lip, dirt strata, dark
 // bottom edge, thin light liseré marking the water frontier, grass hanging
-// over the dirt. Water = variant A « ondulations lentes »: calm base with
-// sparse swell dashes + a deeper band near the deck; the swaying dashes are
-// generated here and animated per-frame in draw() (smooth sinusoidal sway).
-// Everything deterministic per map seed; all rects integer — pixel look.
+// over the dirt. Water = M12 slice 2 calm pond (owner request 2026-12-21): dense
+// small wavelets baked here (bake_pond_water) + a deeper band near the deck;
+// the sun glints are generated at the end of this function and animated per
+// frame in draw() (slow turning shimmer). Everything deterministic per map
+// seed; all rects integer — pixel look.
 Renderer.prototype.build_island_bg = function() {
     var map = this.map;
     var seed = (map.seed >>> 0) ^ 0x51ab1e;
-    var W_BASE = '#3f8fd2', W_MID = '#5aa8e0', W_HI = '#6cbce8';
     var G_DARK = '#356e2c', G_MID = '#4a9c38', G_LIT = '#74cc58';
     var D_DARK = '#4a3524', D_MID = '#7a5a3a', D_LIT = '#8f6b45', D_HI = '#9a7b58';
     var bg = document.createElement('canvas');
@@ -87,19 +185,10 @@ Renderer.prototype.build_island_bg = function() {
     var deckTop = RENDER_H - 32;
     var x, y, i;
 
-    // water base + static pattern (sparse long swell dashes + deeper band)
+    // M12 slice 2: calm pond texture (dense small wavelets) + deeper band near the deck
     var rng = make_rng(seed);
-    c.fillStyle = W_BASE;
-    c.fillRect(0, 0, RENDER_W, RENDER_H);
-    for (y = 8; y < deckTop; y += 16) {
-        for (x = (y % 32); x < RENDER_W; x += 24) {
-            if (rng() < 0.5) {
-                c.fillStyle = W_MID;
-                c.fillRect(x + ((rng() * 8) | 0), y + ((rng() * 3) | 0), 5, 1);
-            }
-        }
-    }
-    c.fillStyle = '#3584c8';
+    bake_pond_water(c, rng, 0, 0, RENDER_W, RENDER_H);
+    c.fillStyle = W_DEEP;
     c.fillRect(0, deckTop, RENDER_W, 16);   // deeper water in the HUD row's upper
                                             // half, behind the south reef
 
@@ -230,27 +319,19 @@ Renderer.prototype.build_island_bg = function() {
     wfill(0, 0, RENDER_W, 1, D_DARK);
     wfill(0, 15, RENDER_W, 1, D_DARK);
 
-    // swaying wave dashes for the per-frame smooth animation. Generated over
-    // the full frame like the approved prototype, keeping only those whose
-    // sway envelope (±2 px x, ±1 px y) stays in open water — never over the
-    // board, the fringe, the cliff/liseré or the deck (they are drawn per-frame
-    // AFTER the baked bg, so they must not paint over the borders).
-    this.waterDashes = [];
-    var rngW = make_rng(seed ^ 0x777);
-    var ex0 = bx - 4, ey0 = by - 4, ex1 = bx + bw + 4, ey1 = by + bh + 13;
-    for (i = 0; i < 70; i++) {
-        var wx = (rngW() * RENDER_W) | 0;
-        var wy = 2 + ((rngW() * (deckTop - 6)) | 0);
-        var wlen = 4 + ((rngW() * 3) | 0);
-        var wph = rngW() * 6.28;
-        var wcol = rngW() < 0.5 ? W_HI : W_MID;
-        if (wx - 2 < 0 || wx + wlen + 2 > RENDER_W || wy - 1 < 0 || wy + 1 > deckTop) { continue; }
-        if (wx + wlen + 2 > ex0 && wx - 2 < ex1 && wy + 1 > ey0 && wy - 1 < ey1) { continue; }
-        this.waterDashes.push({ x: wx, y: wy, len: wlen, ph: wph, col: wcol });
-    }
+    // M12 slice 2: sun glints on the open water — no sun is visible in-level, so a
+    // uniform sparse set (no glitter column): small broken near-white dashes
+    // shimmering per frame in draw(). Same exclusion envelope as the old sway
+    // dashes: never over the board, the fringe, the cliff/liseré or the deck
+    // (drawn per-frame AFTER the baked bg, so they must not paint over the
+    // borders).
+    this.waterGlints = [];
+    var rngG = make_rng(seed ^ 0x6a17);
+    gen_ambient_glints(rngG, 0, 2, RENDER_W, deckTop - 2, 5, 0.06,
+        { x0: bx - 4, y0: by - 4, x1: bx + bw + 4, y1: by + bh + 13 },
+        this.waterGlints);
 
     this.bg = bg;
-    this.clouds = [];   // no sky strip in-level: no sun, no clouds, no shimmer
-    this.shimmer = [];
+    this.clouds = [];   // no sky strip in-level: no sun, no clouds
 };
 

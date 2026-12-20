@@ -8,8 +8,9 @@
 // generation), ange-gardien.test-run.js (movement/run/placement/timer/scoring),
 // ange-gardien.test-save.js (save validation), ange-gardien.test-audio.js
 // (music-box piece structure), ange-gardien.test-placement.js (canonical
-// placement decision, snapshot, win rewards) and ange-gardien.test-render.js
-// (renderer board-rebuild coalescing), each run in this scope below.
+// placement decision, snapshot, win rewards), ange-gardien.test-render.js
+// (renderer core) and ange-gardien.test-render-fx.js (M12 FX suites), each run
+// in this scope below.
 
 const GLib = imports.gi.GLib;
 const byteArray = imports.byteArray;
@@ -150,7 +151,8 @@ const CASE_FILES = [
     'ange-gardien.test-bush.js',    // bush sprite variants (per-cell pick from map seed)
     'ange-gardien.test-carrot.js',  // carrot orientation (per-cell horizontal flip from map seed)
     'ange-gardien.test-placement.js', // canonical placement decision + snapshot + win rewards (thermos review)
-    'ange-gardien.test-render.js',    // renderer board-rebuild coalescing (thermos review)
+    'ange-gardien.test-render.js',    // renderer core: board-rebuild coalescing, animator, event wiring
+    'ange-gardien.test-render-fx.js', // M12 FX suites + thermos review regressions (plunge, bush shake, glints)
     'ange-gardien.test-anims.js',     // M11: ANIMS data + player (frame existence, sizes, semantics)
     'ange-gardien.test-png.js'      // direct .px -> PNG encoder + pack pixel-exactness
 ];

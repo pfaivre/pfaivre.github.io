@@ -82,6 +82,8 @@ test('bush bounces Toudou back (demi-tour), then repeated state is a loop loss',
     E.launch_run(run);
     const ev1 = E.step_run(run);
     assertEqual(ev1[0].kind, 'bounce');
+    assertEqual(ev1[0].bush.x, 0); assertEqual(ev1[0].bush.y, 0,
+        'M12 slice 3: the bounce carries the hit bush cell (0,0)');
     assertEqual(run.x, 0); assertEqual(run.y, 1, 'bounce does not move');
     assertEqual(run.dir, 2, 'faced down after bounce');
     const ev2 = E.step_run(run); // bounces on the lower bush back to up = visited state

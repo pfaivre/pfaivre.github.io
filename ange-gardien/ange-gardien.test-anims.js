@@ -132,7 +132,7 @@
         // below); declared[f] = authored elsewhere, referenced by ANIMS
         // (alias/original). Thermos review 2026-12-21: the old prefix
         // whitelist let any unchecked slot (e.g. a boom-typo) pass.
-        const generated = {}, declared = {};
+        const generated = {}, declared = {}, staticFrames = {};
         /* ---- Toudou family: gen_toudou.gjs ---- */
         const GEN = new Function(read_src('graphics-lab/gen_toudou.gjs') +
             '\n;return { GAME_FRAMES: GAME_FRAMES, checkSeal: checkSeal };')();
@@ -193,10 +193,57 @@
                 assertDeepEqual(FX.checkSeal(e.grid, e.name, e.seal), [], e.name + ' seal');
             }
         }
+        /* ---- Ambient families (M12): gen_ambient.gjs — tuft/flower/sun
+           frames are derived from the committed M7 f1 originals (passed in);
+           the CLOUD family is fully procedural (circle union rasterized here,
+           owner request 2026-12-21) and STATIC in-game since the same day
+           (owner decision: no anim, no drift, one sprite per cloud) — those
+           frames are referenced by the renderer's CLOUD_SPRITES list, not by
+           ANIMS. All families are outline-less -> no seal check. ---- */
+        // render-bg.js only defines prototype methods at load time, so a
+        // Renderer shim is enough to read its CLOUD_SPRITES list
+        const BGSRC = new Function('var Renderer = function() {};'
+            + read_src('ange-gardien-render-bg.js')
+            + '\n;return { CLOUD_SPRITES: CLOUD_SPRITES };')();
+        const staticSprites = {};
+        for (const s of BGSRC.CLOUD_SPRITES) { staticSprites[s] = true; }
+        const AMB = new Function(read_src('graphics-lab/gen_shared.js') +
+            read_src('graphics-lab/gen_ambient.gjs') +
+            '\n;return { ambientManifest: ambientManifest, cloudProblems: cloudProblems };')();
+        const ambManifest = AMB.ambientManifest(
+            px_of('sprites-pixel/tuft.px').colors,
+            px_of('sprites-pixel/flower-1.px').colors,
+            px_of('sprites-pixel/flower-2.px').colors,
+            px_of('sprites-pixel/sun.px').colors);
+        for (const e of ambManifest) {
+            if (e.emit === false) {
+                declared[e.name] = true;
+                assertTrue(!!slots[e.name], e.name + ' (declared original) is referenced by ANIMS');
+                continue;
+            }
+            generated[e.name] = true;
+            if (e.static) {
+                // static in-game sprite (the four clouds): referenced by the
+                // renderer's CLOUD_SPRITES list, not by ANIMS
+                staticFrames[e.name] = true;
+                assertTrue(!!staticSprites[e.name], e.name + ' is in the renderer CLOUD_SPRITES list');
+            } else {
+                assertTrue(!!slots[e.name], e.name + ' is referenced by ANIMS');
+            }
+            const committed = px_of('sprites-pixel/' + e.name + '.px');
+            assertDeepEqual(committed.colors, e.grid, e.name + ': generated grid == committed .px');
+            // Thermos review 2026-12-21: run the generator's own silhouette
+            // hygiene checks here too — the pixel correspondence alone cannot
+            // catch a silhouette regression when generator and committed data
+            // agree (both wrong together)
+            if (e.baseline !== undefined) {
+                assertDeepEqual(AMB.cloudProblems(e.grid, e.baseline, e.name), [],
+                    e.name + ' cloud silhouette hygiene (support + no isolated pixels)');
+            }
+        }
         /* ---- mine blink aliases (M11b): mine/mine-armed are declared
            originals (gen_mine2.gjs, not loaded here); the blink overlay
-           relies on IDENTICAL alpha geometry — assert that invariant ---- */
-        for (const name of ['mine', 'mine-armed']) {
+           relies on IDENTICAL alpha geometry — assert that invariant ---- */        for (const name of ['mine', 'mine-armed']) {
             declared[name] = true;
             assertTrue(!!slots[name], name + ' (mine_blink alias) is referenced by ANIMS');
         }
@@ -220,7 +267,8 @@
                 'ANIMS frame ' + f + ' is generator-checked or a declared alias/original');
         }
         for (const f of Object.keys(generated)) {
-            assertTrue(!!slots[f], 'generated frame ' + f + ' is referenced by ANIMS');
+            assertTrue(!!slots[f] || !!staticFrames[f],
+                'generated frame ' + f + ' is referenced by ANIMS or the static sprite list');
         }
     });
 

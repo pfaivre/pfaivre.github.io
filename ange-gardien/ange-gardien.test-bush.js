@@ -1,4 +1,4 @@
-// Bush sprite variants (graphics lab): three 24x36 bushes chosen per bush cell
+// Bush sprite variants (graphics lab): four 24x36 bushes chosen per bush cell
 // by bush_sprite_index(map.seed, x, y) — deterministic per map, reshuffled by a
 // new seed. Runs inside ange-gardien.test.js's scope (E, test, assert*,
 // SPRITES_SRC, read_src).
@@ -16,8 +16,8 @@ test('bush variants: index in range and deterministic for every cell', function(
     }
 });
 
-test('bush variants: all three appear on a map, roughly uniformly', function() {
-    const seen = [0, 0, 0];
+test('bush variants: all four appear on a map, roughly uniformly', function() {
+    const seen = new Array(E.BUSH_SPRITES.length).fill(0);
     for (let y = 0; y < 10; y++) {
         for (let x = 0; x < 15; x++) { seen[E.bush_sprite_index(42, x, y)]++; }
     }
@@ -49,9 +49,9 @@ test('bush variants: missing seed hashes as 0 (hand-made maps stay safe)', funct
     assertEqual(i, E.bush_sprite_index(0, 3, 4), 'undefined seed behaves like seed 0');
 });
 
-test('bush variants: the three sprites are packed at 24x36, old single bush gone', function() {
+test('bush variants: the four sprites are packed at 24x36, old single bush gone', function() {
     const SPRITES = new Function(SPRITES_SRC + '\n;return SPRITES;')();
-    assertEqual(E.BUSH_SPRITES.length, 3, 'three bush variants');
+    assertEqual(E.BUSH_SPRITES.length, 4, 'four bush variants');
     for (const n of E.BUSH_SPRITES) {
         assertTrue(!!SPRITES[n], 'SPRITES has ' + n);
         assertTrue(SPRITES[n] && typeof SPRITES[n].x === 'number' && typeof SPRITES[n].w === 'number',
