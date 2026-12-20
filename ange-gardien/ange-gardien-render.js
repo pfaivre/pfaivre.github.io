@@ -5,7 +5,7 @@
    Loaded after sprites-pixel-data.js and ange-gardien-engine.js, in one shared
    global scope, together with its sibling modules (this file first, then any
    order):
-   - ange-gardien-render-text.js  (pixel font + text drawing + sprite_tiled/rot)
+   - ange-gardien-render-text.js  (pixel font + text drawing + sprite_rot)
    - ange-gardien-render-ui.js    (in-canvas UI kit: buttons / panels / checkbox)
    - ange-gardien-render-bg.js    (static backgrounds: menu water+sky, island)
    - ange-gardien-render-board.js (redraw_board: the baked board layer)
@@ -301,7 +301,7 @@ Renderer.prototype.resync_pickups = function() {
     this.vegetables = {};
     for (var y = 0; y < map.h; y++) {
         for (var x = 0; x < map.w; x++) {
-            if (map.cells[y][x] === CELL_CARROT) { this.carrots[x + ',' + y] = true; }
+            if (is_carrot_cell(map.cells[y][x])) { this.carrots[x + ',' + y] = true; }
             if (map.cells[y][x] === CELL_VEGETABLE) { this.vegetables[x + ',' + y] = true; } // A18
             if (map.coins[y][x] > 0) {
                 this.coins.push({ x: x, y: y, tier: map.coins[y][x], phase: (x * 7 + y * 13) % 6 });

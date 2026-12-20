@@ -125,7 +125,7 @@ Renderer.prototype.redraw_board = function() {
             else if (t === CELL_BUSH) { cell_sprite(BUSH_SPRITES[bush_sprite_index(m.seed, x, y)], x, y, 0, self.cell / 4); }
             else if (t === CELL_MINE) { cell_sprite(self.armedMines[x + ',' + y] ? 'mine-armed' : 'mine', x, y); }
             else if (t === CELL_START) { cell_sprite('start', x, y); }
-            else if (t === CELL_CARROT && this.carrots[x + ',' + y]) { cell_sprite('carrot', x, y, 0, 0, carrot_flipped(m.seed, x, y)); }
+            else if (is_carrot_cell(t) && this.carrots[x + ',' + y]) { cell_sprite('carrot', x, y, 0, 0, carrot_flipped(m.seed, x, y)); }
             else if (t === CELL_VEGETABLE && this.vegetables[x + ',' + y]) {
                 // A18: the Jackpotager vegetable — only its ground shadow is
                 // baked here (row-major, so tall sprites one row below stay in

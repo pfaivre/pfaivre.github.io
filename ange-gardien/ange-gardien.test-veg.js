@@ -197,7 +197,7 @@ test('a fresh attempt (new_run) may pick the vegetable up again', () => {
     E.launch_run(run);
     E.step_run(run);
     assertTrue(run.vegetable_taken);
-    const run2 = E.new_run(map); // "Recommencer": fresh attempt
+    const run2 = E.new_run(map); // fresh attempt (new run on the same map)
     assertTrue(!run2.vegetable_taken, 'fresh attempt resets the pickup flag');
     E.launch_run(run2);
     const evs = E.step_run(run2);

@@ -50,7 +50,9 @@ function roll_vegetable_levels(saveSeed) {
 // split into raised (walls_up, dangerous) and lowered (walls_down, walkable)
 // toggleable walls (A17); when walls_down > 0 a toggle cell is placed on the map.
 // cut_grass cells are walkable but take no placed item (A16), placed as large
-// blocks. time in seconds: 60 s up to level 11, then 75/90/105, 120 s at level 18.
+// blocks. Carrots CAN grow on cut grass (CELL_CARROT_CUT, owner request
+// 2026-12-20): a block may cover carrot cells, converting them.
+// time in seconds: 60 s up to level 11, then 75/90/105, 120 s at level 18.
 var LEVELS = [
     { w: 15, h: 10, carrots: [2, 2], bushes: [30, 32], walls_up: [0, 0], walls_down: [0, 0], mines: [0, 0], katanas: [0, 0], cut_grass: [0, 0],   time: 60 },
     { w: 15, h: 10, carrots: [2, 3], bushes: [34, 39], walls_up: [0, 0], walls_down: [0, 0], mines: [0, 0], katanas: [0, 0], cut_grass: [0, 0],   time: 60 },
@@ -549,11 +551,17 @@ function build_candidate(L, tierIndex, subSeed, vegetableId) {
     }
 
     // cut grass (A16): walkable, no item placement — placed as ONE OR SEVERAL
-    // LARGE BLOCKS (not scattered). A cell is safe iff it is EMPTY with no arrow
-    // and no katana (turn cells carry arrows; toggle/wall/carrot cells are
-    // already non-empty), on or off the route.
+    // LARGE BLOCKS (not scattered). A cell is safe iff it is EMPTY or holds a
+    // CARROT (covered carrots become CELL_CARROT_CUT — carrots can grow on cut
+    // grass, owner request 2026-12-20) with no arrow and no katana (turn cells
+    // carry arrows; toggle/wall cells are already non-empty), on or off the route.
+    // NB: cut_safe accepts a plain CARROT but NOT a CELL_CARROT_CUT — an
+    // already-cut cell must refuse a new block, or place_block would count it
+    // twice against cutLeft (it returns the whole rectangle's area). This is
+    // deliberately NOT is_carrot_cell(): that predicate includes CARROT_CUT.
     function cut_safe(x, y) {
-        return cells[y][x] === CELL_EMPTY && wa[y][x] < 0 && !wk[y][x];
+        return (cells[y][x] === CELL_EMPTY || cells[y][x] === CELL_CARROT) &&
+            wa[y][x] < 0 && !wk[y][x];
     }
     var cutLeft = C.cut_grass;
     if (cutLeft > 0) {
@@ -580,7 +588,9 @@ function build_candidate(L, tierIndex, subSeed, vegetableId) {
                         }
                         if (!ok) { continue; }
                         for (yy = by; yy < by + bh2; yy++) {
-                            for (xx = bx; xx < bx + bw2; xx++) { cells[yy][xx] = CELL_CUT_GRASS; }
+                            for (xx = bx; xx < bx + bw2; xx++) {
+                                cells[yy][xx] = cells[yy][xx] === CELL_CARROT ? CELL_CARROT_CUT : CELL_CUT_GRASS;
+                            }
                         }
                         return bw2 * bh2;
                     }
@@ -600,7 +610,7 @@ function build_candidate(L, tierIndex, subSeed, vegetableId) {
     while (cutLeft > 0 && guard3++ < 800) {
         var gx = rand_int(rng, w), gy = rand_int(rng, h);
         if (!cut_safe(gx, gy)) { continue; }
-        cells[gy][gx] = CELL_CUT_GRASS;
+        cells[gy][gx] = cells[gy][gx] === CELL_CARROT ? CELL_CARROT_CUT : CELL_CUT_GRASS;
         cutLeft--;
     }
 

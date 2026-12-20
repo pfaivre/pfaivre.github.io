@@ -138,10 +138,14 @@ test('katana is a placed object: stock, cell rules, refund, lock while running',
     assertEqual(run.katana_stock, 0);
     assertTrue(!E.can_place_katana(run, 1, 0), 'occupied');
     assertTrue(!E.place_katana(run, 1, 0), 'stock exhausted');
-    assertTrue(!E.can_place(run, 1, 0), 'no arrow on a katana cell');
-    assertTrue(E.remove_katana(run, 1, 0));
-    assertEqual(run.katana_stock, 1);
-    assertTrue(E.can_place(run, 1, 0), 'arrow ok once katana removed');
+    // swap (owner request 2026-12-20): an arrow placed on the katana cell
+    // refunds the katana and takes the cell
+    assertTrue(E.can_place(run, 1, 0), 'katana cell is an arrow swap target');
+    assertTrue(E.place_arrow(run, 1, 0, 0), 'arrow swaps onto the katana cell');
+    assertTrue(run.arrows[0][1] === 0 && !run.katanas[0][1], 'the katana is replaced by the arrow');
+    assertEqual(run.katana_stock, 1, 'the swap refunds the katana');
+    assertTrue(E.remove_arrow(run, 1, 0));
+    assertTrue(E.can_place(run, 1, 0), 'arrow ok once the cell is free again');
     // lock while running
     const run2 = E.new_run(map);
     E.place_katana(run2, 1, 0);
@@ -500,6 +504,58 @@ test('with time left, a failure is a stop-like poof (no loss) and the attempt ca
     assertTrue(!evs.some(e => e.kind === 'lost'), 'no loss while time remains');
     assertEqual(run.state, 'placing');
     assertEqual(run.reason, 'mur');
+});
+
+test('stop_run: voluntary STOP poofs while time remains, FORFEITS (lost/temps) at 0 s (owner decision 2026-12-20)', () => {
+    // 4x1 corridor: start (0,0) facing right, plain cells ahead
+    const map = hand_map(4, 1, (x, y) => (x === 0 ? E.CELL_START : E.CELL_EMPTY),
+        { start: { x: 0, y: 0, dir: 1 }, time: 60, carrots_total: 99 });
+    // --- time remains: poof back to placing, timer NOT reset, reason 'stop'
+    const run = E.new_run(map);
+    E.launch_run(run);
+    E.step_run(run); // Toudou leaves the start cell
+    run.time_left = 30;
+    const ev = E.stop_run(run);
+    assertEqual(ev.kind, 'poof');
+    assertEqual(ev.reason, 'stop');
+    assertEqual(run.state, 'placing');
+    assertEqual(run.reason, 'stop');
+    assertEqual(run.time_left, 30, 'the timer is NOT reset by a stop');
+    assertEqual(run.x, 0, 'back at the start cell');
+    assertTrue(!run.stop_forfeit, 'a poof stop is not a forfeit');
+    // --- clock out, manual launch: forfeit -> lost/temps, NEVER back to placing
+    const run2 = E.new_run(map);
+    E.launch_run(run2);
+    run2.time_left = 0;
+    const ev2 = E.stop_run(run2);
+    assertEqual(ev2.kind, 'lost');
+    assertEqual(ev2.reason, 'temps');
+    assertTrue(ev2.forfeit, 'the event flags the voluntary forfeit (renderer FX)');
+    assertEqual(run2.state, 'lost', 'a zero-clock stop can never return to placing');
+    assertEqual(run2.reason, 'temps');
+    assertTrue(run2.stop_forfeit, 'the UI words the fail modal for a forfeit');
+    // --- clock out, auto-launched (A15): same forfeit — the thermos hole
+    // (STOP returning an auto-launched 0 s run to an editable placing) is closed
+    const run3 = E.new_run(map);
+    run3.time_left = 0.5;
+    const tickEvs = E.tick_timer(run3, 1); // clock hits 0 while placing -> auto-launch
+    assertTrue(tickEvs.some(e => e.kind === 'auto_launch'), 'auto-launched at 0');
+    assertEqual(run3.state, 'running');
+    assertTrue(run3.auto_launched);
+    const ev3 = E.stop_run(run3);
+    assertEqual(ev3.kind, 'lost');
+    assertEqual(run3.state, 'lost', 'STOP on the auto-launched final run forfeits it');
+    assertEqual(run3.reason, 'temps');
+    // and no tick can ever bring that run back to placing either
+    assertDeepEqual(E.tick_timer(run3, 1), []);
+    assertEqual(run3.state, 'lost');
+    // --- no run in progress: null (the UI's button/space paths are no-ops)
+    const run4 = E.new_run(map);
+    assertEqual(E.stop_run(run4), null, 'stop while placing is a no-op');
+    E.launch_run(run4);
+    run4.state = 'won';
+    assertEqual(E.stop_run(run4), null, 'stop on a finished run is a no-op');
+    assertEqual(E.stop_run(null), null, 'stop with no run is a no-op');
 });
 
 test('re-entering a cell with another facing does not re-collect its carrot/coin', () => {

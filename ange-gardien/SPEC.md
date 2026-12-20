@@ -84,8 +84,11 @@ Assumptions from the fan sources, validated against the archives:
   2026-12-17 (normal speed, once per attempt) and 2026-12-18 (a failed time-out run is a
   game over — the player may not continue the level afterwards).
 - A16. **Cut grass** ("herbe tondue"): a portion of the grass which Toudou can walk on
-  normally and on which **items can be placed** like on plain grass (review
-  2026-12-19 — it used to refuse arrows/katanas). It forms **one or several large
+  normally but on which **no item may be placed** (owner decision 2026-12-19 —
+  placing an arrow on cut grass was reported as a bug; the M8 review had briefly
+  allowed items). **Carrots can grow on cut grass** (CELL_CARROT_CUT, owner
+  request 2026-12-20): the cell stays walkable, the carrot is eaten like on
+  plain grass, and the no-item rule still applies there. It forms **one or several large
   blocks** (not scattered cells), drawn recessed and darker than normal grass, lit from
   the top with grass stems on the far rim. 24 cells on level 3; levels 1–2 have none;
   the §4 table fixes the other levels (owner decision 2026-12-17).
@@ -126,9 +129,15 @@ Assumptions from the fan sources, validated against the archives:
   run in progress is final (auto-launched per A15, or a manual launch still running at
   0 s): if it fails, the run ends `lost` (reason `temps`) and the fail modal offers
   "Niveau 1" (back to level 1) or the level-select screen. Level
-  progression is never reset (`unlocked_level` kept). There is **no stop button**.
-  "Recommencer" = fresh attempt (same map, timer reset);
-  "Nouvelle carte" rerolls.
+  progression is never reset (`unlocked_level` kept). The deck's **Lancer**
+  button becomes **Stop** while Toudou runs: a voluntary poof back to the
+  start cell (same path as a wall poof — timer NOT reset; owner decision
+  2026-12-20, replaces the old "Recommencer" button whose instant same-map
+  retry with a fresh timer made the game too easy). Once the clock is out,
+  **Stop forfeits the final run** — the same `lost`/`temps` game over as any
+  failure at 0 s (owner decision 2026-12-20, thermos review: an escapable
+  final run allowed endless zero-clock planning/retries).
+  "Nouvelle carte" (N) rerolls.
 
 ## 3. Core rules (as specced)
 
@@ -138,9 +147,14 @@ Assumptions from the fan sources, validated against the archives:
 - Cell types: empty, **cut grass** (walkable, no item placement, A16), wall
   (**raised** or **lowered** — a map-level toggle state, A17), bush, carrot, coin
   (tier 1/2/3), mine, **vegetable** (Jackpotager, at most one per level, A18), **toggle
-  cell** (present iff the level has lowered walls, A17), start cell (with facing).
+  cell** (present iff the level has lowered walls, A17), start cell (with facing),
+  **carrot on cut grass** (CELL_CARROT_CUT — a carrot growing on a cut-grass cell,
+  walkable and eaten like a carrot; the cut rule still refuses items there, A16).
   Arrows and katanas placed by the player occupy walkable cells as two separate layers
-  (an arrow and a katana cannot share a cell).
+  (an arrow and a katana cannot share a cell). Selecting one tool and clicking a cell
+  that holds the **other** object **swaps** them: the previous object is removed and
+  refunded to its own stock pool, the selected one is placed (owner request
+  2026-12-20; a swap refused for lack of stock leaves the cell untouched).
 - Border of the grid is implicitly "off-grid": stepping out = poof back to start, not a loss (A4).
 
 ### 3.2 Placement phase
@@ -149,10 +163,13 @@ Assumptions from the fan sources, validated against the archives:
   **katana** with its own stock: selecting it and clicking a free walkable cell places a
   katana object there; clicking a placed katana removes it (stock refunded).
 - Click/tap a walkable cell → place the selected arrow. Click a placed arrow → remove it
-  (stock refunded). Right-click also removes. Cannot place on walls (raised or lowered),
+  (stock refunded). Right-click also removes. Clicking a cell that holds the other
+  object type (katana with an arrow selected, or vice versa) **swaps** them — the old
+  object is refunded, the new one placed (owner request 2026-12-20). Cannot place on
+  walls (raised or lowered),
   bushes, mines, toggle, start, cut grass — only plain empty, carrot and vegetable
   cells accept placed items (A16: cut grass takes no item, owner decision
-  2026-12-19; A18).
+  2026-12-19; a carrot on cut grass refuses items too — the cut rule wins; A18).
 - Timer runs during placement (A6). **At 0 s the run auto-launches** with the current
   placement (A15) — "time up" is never itself a loss reason.
 - Boutique options owned (A19) modify the stocks/time at attempt start: Flèche+ adds
@@ -191,9 +208,10 @@ Assumptions from the fan sources, validated against the archives:
   returns to placement on the same map: placed items restored, map restored to its original
   state, timer unaffected.
 - Run ends in `won` (terminal), or poofs back to placement (any failure while time
-  remains), or — only when the clock is out — in `lost` (reason `temps`, game over, fail
-  modal). "Recommencer" resets the
-  attempt (same map, timer reset), "Nouvelle carte" rerolls the map of the current level (A7).
+  remains, or the voluntary **Stop** button — reason `stop`, while time remains;
+  at 0 s Stop forfeits, see A15), or — only when the
+  clock is out — in `lost` (reason `temps`, game over, fail modal).
+  "Nouvelle carte" (N) rerolls the map of the current level (A7).
 
 ### 3.4 Progression
 
@@ -290,16 +308,19 @@ there). Jackpotager vegetable levels are not in the table: they are rolled once 
 ## 5. Controls
 
 - Pointer: palette click selects arrow type; click/tap a cell to place; click a placed arrow
-  (or right-click) to remove. Coordinates mapped from client space to grid cells.
+  (or right-click) to remove. Clicking a cell that holds the **other** object type
+  **swaps** them — the old object is refunded to its own stock pool, the selected one
+  is placed (owner request 2026-12-20; a swap refused for lack of stock leaves the cell
+  untouched). Coordinates mapped from client space to grid cells.
   Hovering a cell where the selected object can be placed — or an existing one removed —
   draws a steady, partly transparent cream frame + soft wash on that cell (`renderer.hover_cell`, set by
   `on_pointer_move` through `placeable_at()`, which mirrors `try_place`'s accept
   conditions incl. remaining stock; re-evaluated on tool switch even if the pointer
   rests, cleared on pointer leave / new map / non-placing states).
 - Keyboard: `1–4` select arrow, `5` katana, arrow keys move a **grid cursor** (drawn as a
-  pulsing ring on the canvas), `Enter` place/remove, `Space` launch, `R` restart attempt (same map, timer
-  reset), `N` new map, `Esc` back/close modal, `M` mute. (No stop key: a run plays out to
-  won or lost — A20.)
+  pulsing ring on the canvas), `Enter` place/remove, `Space` launch/stop (stop = voluntary
+  poof while time remains, forfeit at 0 s — A15), `N` new map, `Esc` back/close modal,
+  `M` mute. Space auto-repeat is ignored (holding the key must not toggle launch/stop).
 - Leaving a level (any exit: `Esc`, deck button, modal) resets the status message so a
   run's last announcement cannot leak into other screens (the boutique draws it), and
   freezes any run still in progress: the simulation only advances on the game screen
@@ -408,13 +429,26 @@ aria-live status for screen readers (§8.5 — not visual UI).
 - **Game screen layout** (framebuffer 544×384): the bottom tile (rows 352–383) is the
   **HUD row** (review 2026-12-21: UI elements moved one tile up from rows 384–415;
   the deck band covers only the LOWER half of the row, rows 368–383, so the south
-  reef of the island shows behind the upper half): left = tool palette (4 arrow icons + katana, 16 px
+  reef of the island shows behind the upper half — one continuous wooden plank
+  since 2026-12-20, owner decision ("fine straight grain" walnut): dithered
+  lengthwise tone modulation, long drifting grain lines, sap streaks, fine
+  speckle, one small knot, cliff-dirt palette): left = tool palette (4 arrow icons + katana, 16 px
   pixel icons, count badges in the pixel font, selected slot framed — outlines/rings are
-  drawn in a second pass on top of neighbours, slots being 28 px wide on a 27 px pitch); center = timer bar
+  drawn in a second pass on top of neighbours, slots being 28 px wide on a 27 px pitch);
+  the item buttons are wooden since 2026-12-20 (owner decision, "smooth polished"
+  maple so they stay distinct from the deck's walnut): the
+  `ui-slot-wood` sprite (dark wood frame + dithered top-lit maple face with grain
+  streaks, speckle and one subtle knot — authored source `sprites-pixel/ui-slot-wood.px`,
+  repack the atlas with `tools/px_pack.js` after any edit);
+  hover lightens the wood under the icon, disabled slots keep the dark overlay; center = timer bar
   (pixel bar with border, shrinking, red under 10 s; auto-launch flash at 0, A15); right =
   vegetable icon when the level has one (centered in the free space; the carrot/coin
   counters were removed — owner decision, the coin total stays as SCORE in the top
-  strip) + action buttons **Lancer / Recommencer / Niveaux**. Left/right margins stay water;
+  strip) + action buttons **Lancer / Niveaux** — Lancer becomes **Stop** while
+  Toudou runs (voluntary poof back to start while time remains, forfeit at 0 s,
+  owner decision 2026-12-20; ONE stable widget action so keyboard focus survives
+  the toggle).
+  Left/right margins stay water;
   in-level the top strip is water too (island, §9.1), menus keep the sky
   horizon; board at (32,32). Sky/water/board per §9.1.
 - **Rendering**: every screen drawn in the framebuffer each frame (544×384 is tiny);
@@ -426,7 +460,7 @@ aria-live status for screen readers (§8.5 — not visual UI).
 - **Input**: `pick()` maps pointer coords to board cells *or* hit rects of the current
   screen (`{type:'cell',x,y}` / `{type:'ui',action:…}`); the UI routes them to the game
   handlers. Keyboard: arrows/Tab move the in-canvas focus ring, Enter activates,
-  Esc goes back; in the game screen §5 shortcuts apply (1–5 tool, space launch, R restart).
+  Esc goes back; in the game screen §5 shortcuts apply (1–5 tool, space launch/stop).
   Canvas gets `tabindex` + `role="application"`; the focus ring is drawn in-canvas.
   The `window.__AG` debug hook keeps its API (test-ui#debug drives canvas hits / screen nav
   instead of DOM clicks).
@@ -435,7 +469,8 @@ aria-live status for screen readers (§8.5 — not visual UI).
   PWA (M12) is page-level and unaffected.
 - **Details**: the pixel font includes the ★ ☆ ● ○ ∞ glyphs (font.px cells 53–57); rating
   stars are dedicated sprites (`ui-star` / `ui-star-off`, 16×16 — drawn at 16 px in level
-  buttons and 32 px tiled in the win modal; review 2026-12-20: round-2 redraw, regular
+  buttons and nearest-neighbour-upscaled to 32 px in the win modal — review 2026-12-20:
+  tiling repeated the star 2×2; round-2 redraw, regular
   5-point polygon with rounded tips, source of truth `graphics-lab/gen_star.gjs`,
   adopted via `UISTAR_EMIT=1`); interactive widgets get a hover highlight
   (brighter face + sheen, pointer cursor). Hit areas are specified in §8.5.
@@ -654,8 +689,10 @@ console games: colorful, detailed, cartoonish — and *sharp*.
   sky horizon** (banded sky, pixel sun, drifting clouds, hills silhouette along the
   strip's bottom edge) with the 2-frame water shimmer. The bottom tile (rows
   352–383) is the **HUD row** (palette, timer, vegetable icon, buttons — UI elements
-  span the full row; the darker deck band + 1 px divider cover only its lower half,
-  rows 368–383, leaving the south reef visible behind the upper half).
+  span the full row; the wooden deck band (ONE continuous plank: dithered tone
+  modulation, drifting grain lines, sap streaks, speckle, one knot — owner
+  decision 2026-12-20, "fine straight grain" walnut) + its dark top/bottom edges cover only its
+  lower half, rows 368–383, leaving the south reef visible behind the upper half).
 - Canvas `width`/`height` attributes stay at 544×384; CSS scales the element with
   **`image-rendering: pixelated`**. The wrap is
   `width:100%; max-width:min(1632px, (100dvh-110px)*544/384)` — the canvas grows with
@@ -903,8 +940,9 @@ blocks and wall clusters read as pasted squares instead of continuous ground/blo
   bush draws over it (review 2026-12-19: bushes above a wall read behind it). Cut/wall
   cells draw the grass variant underneath (`autotile_cell_mask(..., 'grass')`) so the
   chamfered corners show grass; the darkening overlay lands on the grass layer only.
-- **Generated tilesets and kind mapping:** `wall` = raised wall, `cut` = cut grass,
-  `grass` = everything else (lowered walls and all objects sit on the field). Primitives
+- **Generated tilesets and kind mapping:** `wall` = raised wall, `cut` = cut grass
+  (including a carrot growing on cut grass, CELL_CARROT_CUT — the engine's canonical
+  `is_cut_cell` predicate), `grass` = everything else (lowered walls and all objects sit on the field). Primitives
   live in `sprites-pixel/autotile/<kind>-{fill,n,e,s,w,oXX,iXX}.px` (32×32) plus
   `wall-front.px` (32×8 front-face middle strip, wrap-periodic in x) and
   `wall-frontw.px` / `wall-fronte.px` (32×8 rounded front end caps; wall variants are

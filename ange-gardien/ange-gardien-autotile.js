@@ -122,12 +122,12 @@ function flip_h_bit(bit) {
 }
 
 // terrain kind of a cell value: 'wall' for a raised wall, 'cut' for cut
-// grass, 'grass' for everything else (lowered walls and all objects sit on
-// the plain field). Reads CELL_WALL / CELL_CUT_GRASS from the engine at
-// call time.
+// grass (including a carrot growing on cut grass), 'grass' for everything
+// else (lowered walls and all objects sit on the plain field). Uses the
+// engine's canonical predicates, read at call time (shared global scope).
 function autotile_kind(cell) {
     if (cell === CELL_WALL) { return 'wall'; }
-    if (cell === CELL_CUT_GRASS) { return 'cut'; }
+    if (is_cut_cell(cell)) { return 'cut'; }
     return 'grass';
 }
 

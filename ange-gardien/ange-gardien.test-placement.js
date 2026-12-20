@@ -57,16 +57,31 @@ test('placement_decision: katana selection — place/remove/stock/cell agree wit
     d = E.placement_decision(run, 2, 0, ksel);
     assertDeepEqual(d, { action: 'none', reason: 'stock' });
     assertTrue(!E.place_katana(run, 2, 0), 'mutation agrees: no stock refuses');
-    // arrow selected on the katana cell -> none/cell (the other object type)
+    // arrow selected on the katana cell -> swap target, but no arrow stock
+    // left (budget 0, no joker) -> none/stock; with stock it would swap
     d = E.placement_decision(run, 1, 0, { type: 'arrow', dir: 0 });
-    assertDeepEqual(d, { action: 'none', reason: 'cell' });
-    // katana selected on an arrow cell -> never 'place'
+    assertDeepEqual(d, { action: 'none', reason: 'stock' });
+    assertTrue(!E.place_arrow(run, 1, 0, 0), 'mutation agrees: no stock refuses');
+    assertTrue(run.katanas[0][1], 'the refused swap leaves the katana in place');
+    // katana selected on an arrow cell -> SWAP (owner request 2026-12-20):
+    // the arrow is refunded to its pool and the katana takes the cell
     const run2 = E.new_run(map, { fleche_plus: 1 });
     assertTrue(E.place_arrow(run2, 1, 1, 0)); // joker arrow
     d = E.placement_decision(run2, 1, 1, ksel);
-    assertEqual(d.action, 'none');
-    assertTrue(d.reason === 'cell' || d.reason === 'stock');
-    assertTrue(!E.place_katana(run2, 1, 1), 'mutation agrees: occupied cell refuses');
+    assertDeepEqual(d, { action: 'place', reason: 'ok' });
+    assertTrue(E.place_katana(run2, 1, 1), 'mutation agrees: swap succeeds');
+    assertTrue(run2.katanas[1][1] && run2.arrows[1][1] < 0, 'the arrow is replaced by the katana');
+    assertEqual(run2.stock_wild, 1, 'the swap refunds the joker arrow');
+    assertEqual(run2.katana_stock, 0, 'the katana stock is spent');
+    // a refused swap (no katana stock) leaves the arrow untouched
+    const run3 = E.new_run(map, { fleche_plus: 1 });
+    run3.katana_stock = 0;
+    assertTrue(E.place_arrow(run3, 1, 1, 0)); // joker arrow
+    d = E.placement_decision(run3, 1, 1, ksel);
+    assertDeepEqual(d, { action: 'none', reason: 'stock' });
+    assertTrue(!E.place_katana(run3, 1, 1), 'mutation agrees: no stock refuses');
+    assertTrue(run3.arrows[1][1] === 0, 'the refused swap leaves the arrow in place');
+    assertEqual(run3.stock_wild, 0, 'and refunds nothing');
 });
 
 test('placement_decision: agrees with the engine primitives on every cell of a generated map', () => {

@@ -72,14 +72,14 @@ test('generate_map: structure matches the tier, all tiers x seeds', () => {
             for (let y = 0; y < map.h; y++) {
                 for (let x = 0; x < map.w; x++) {
                     const c = map.cells[y][x];
-                    if (c === E.CELL_CARROT) { carrots++; }
+                    if (E.is_carrot_cell(c)) { carrots++; }
                     if (c === E.CELL_WALL) { wallsUp++; }
                     if (c === E.CELL_WALL_DOWN) { wallsDown++; }
                     if (c === E.CELL_BUSH) { bushes++; }
                     if (c === E.CELL_MINE) { mines++; }
-                    if (c === E.CELL_CUT_GRASS) { cutGrass++; }
+                    if (E.is_cut_cell(c)) { cutGrass++; }
                     if (c === E.CELL_TOGGLE) { toggles++; }
-                    assertTrue(c >= E.CELL_EMPTY && c <= E.CELL_VEGETABLE, 'cell code valid');
+                    assertTrue(c >= E.CELL_EMPTY && c <= E.CELL_CARROT_CUT, 'cell code valid');
                     assertTrue(map.coins[y][x] >= 0 && map.coins[y][x] <= 3, 'coin tier valid');
                 }
             }
@@ -115,7 +115,7 @@ test('generate_map: structure matches the tier, all tiers x seeds', () => {
             for (const k of map.solution.katanas) {
                 const c = map.cells[k.y][k.x];
                 assertTrue(c !== E.CELL_WALL && c !== E.CELL_WALL_DOWN && c !== E.CELL_BUSH &&
-                    c !== E.CELL_MINE && c !== E.CELL_START && c !== E.CELL_TOGGLE && c !== E.CELL_CUT_GRASS,
+                    c !== E.CELL_MINE && c !== E.CELL_START && c !== E.CELL_TOGGLE && !E.is_cut_cell(c),
                     'solution katana on a walkable, placeable cell');
             }
             // budget covers the recorded solution, per direction
@@ -125,7 +125,7 @@ test('generate_map: structure matches the tier, all tiers x seeds', () => {
                 assertTrue(a.x >= 0 && a.x < map.w && a.y >= 0 && a.y < map.h, 'solution arrow in grid');
                 const c = map.cells[a.y][a.x];
                 assertTrue(c !== E.CELL_WALL && c !== E.CELL_WALL_DOWN && c !== E.CELL_BUSH &&
-                    c !== E.CELL_START && c !== E.CELL_TOGGLE && c !== E.CELL_CUT_GRASS,
+                    c !== E.CELL_START && c !== E.CELL_TOGGLE && !E.is_cut_cell(c),
                     'no solution arrow on obstacle/start/toggle/cut grass (nothing placeable there)');
             }
             for (let d = 0; d < 4; d++) {
@@ -143,7 +143,7 @@ test('generate_map: carrots are scattered, not clustered (per-tier averages)', (
             let minX = 99, maxX = -1, minY = 99, maxY = -1;
             for (let y = 0; y < map.h; y++) {
                 for (let x = 0; x < map.w; x++) {
-                    if (map.cells[y][x] === E.CELL_CARROT) {
+                    if (E.is_carrot_cell(map.cells[y][x])) {
                         minX = Math.min(minX, x); maxX = Math.max(maxX, x);
                         minY = Math.min(minY, y); maxY = Math.max(maxY, y);
                     }
@@ -185,7 +185,7 @@ test('generate_map: the expected path is complex (turns, waypoint coverage, carr
                 const cells = [];
                 for (let y = 0; y < map.h; y++) {
                     for (let x = 0; x < map.w; x++) {
-                        if (map.cells[y][x] === E.CELL_CARROT) { cells.push([x, y]); }
+                        if (E.is_carrot_cell(map.cells[y][x])) { cells.push([x, y]); }
                     }
                 }
                 const sameX = cells.every(c => c[0] === cells[0][0]);
@@ -251,6 +251,52 @@ test('cut grass: walkable, but NO arrow/katana may be placed on it (A16, owner d
     assertEqual(run.state, 'running', 'cut grass is walkable');
     E.step_run(run); E.step_run(run); // reaches the carrot
     assertEqual(run.state, 'won');
+});
+
+test('carrot on cut grass (CELL_CARROT_CUT): walkable, eaten like a carrot, no item placement (owner request 2026-12-20)', () => {
+    const map = hand_map(4, 1, (x, y) => {
+        if (x === 0) { return E.CELL_START; }
+        if (x === 1) { return E.CELL_CARROT_CUT; }
+        if (x === 3) { return E.CELL_CARROT; }
+        return E.CELL_EMPTY;
+    }, { start: { x: 0, y: 0, dir: 1 }, katana_stock: 1 });
+    const run = E.new_run(map);
+    assertEqual(run.carrots_left, 2, 'both carrots counted (plain + on cut grass)');
+    assertTrue(!E.can_place(run, 1, 0), 'no arrow on a carrot-on-cut-grass cell (the A16 cut rule wins)');
+    assertTrue(!E.can_place_katana(run, 1, 0), 'no katana either');
+    assertTrue(E.can_place(run, 2, 0), 'plain empty cell still placeable');
+    E.launch_run(run);
+    const evs = E.step_run(run); // enters the carrot-on-cut-grass cell
+    assertEqual(evs[0].kind, 'move');
+    assertTrue(evs[0].carrot, 'carrot eaten on cut grass');
+    assertEqual(run.carrots_left, 1);
+    assertEqual(run.state, 'running', 'carrot-on-cut-grass cell is walkable');
+    E.step_run(run); E.step_run(run); // reaches the plain carrot -> win
+    assertEqual(run.state, 'won');
+});
+
+test('generate_map: carrots can grow on cut grass and maps stay solvable (owner request 2026-12-20)', () => {
+    // tiers 3-7 (indices 2-6) are the cut-grass tiers
+    let cutCarrots = 0, maps = 0;
+    for (let t = 2; t <= 6; t++) {
+        for (let s = 1; s <= 25; s++) {
+            const map = E.generate_map(t, s);
+            maps++;
+            let carrots = 0;
+            for (let y = 0; y < map.h; y++) {
+                for (let x = 0; x < map.w; x++) {
+                    const c = map.cells[y][x];
+                    if (E.is_carrot_cell(c)) { carrots++; }
+                    if (c === E.CELL_CARROT_CUT) { cutCarrots++; }
+                }
+            }
+            assertEqual(carrots, map.carrots_total, 'tier ' + t + ' seed ' + s + ': every carrot counted');
+            const run = solve_map(map);
+            assertEqual(run.state, 'won', 'tier ' + t + ' seed ' + s + ' still solvable');
+            assertEqual(run.carrots_left, 0, 'tier ' + t + ' seed ' + s + ': all carrots collected');
+        }
+    }
+    assertTrue(cutCarrots > 0, 'carrots actually grow on cut grass across ' + maps + ' generated maps');
 });
 
 test('wall toggle: stepping on it flips all walls raised<->lowered (A17)', () => {
@@ -341,7 +387,7 @@ test('generate_map: cut grass count matches the rolled count and never blocks th
             let n = 0;
             for (let y = 0; y < map.h; y++) {
                 for (let x = 0; x < map.w; x++) {
-                    if (map.cells[y][x] === E.CELL_CUT_GRASS) { n++; }
+                    if (E.is_cut_cell(map.cells[y][x])) { n++; }
                 }
             }
             assertEqual(n, map.counts.cut_grass, 'tier ' + t + ' seed ' + s + ' cut grass count');
@@ -351,10 +397,12 @@ test('generate_map: cut grass count matches the rolled count and never blocks th
                 // cells only) — and placement on cut grass is refused since the
                 // owner decision of 2026-12-19 (A16)
                 for (const a of map.solution.arrows) {
-                    assertTrue(map.cells[a.y][a.x] !== E.CELL_CUT_GRASS, 'no solution arrow on cut grass');
+                    assertTrue(!E.is_cut_cell(map.cells[a.y][a.x]),
+                        'no solution arrow on cut grass');
                 }
                 for (const k of map.solution.katanas) {
-                    assertTrue(map.cells[k.y][k.x] !== E.CELL_CUT_GRASS, 'no solution katana on cut grass');
+                    assertTrue(!E.is_cut_cell(map.cells[k.y][k.x]),
+                        'no solution katana on cut grass');
                 }
             }
         }
@@ -364,7 +412,7 @@ test('generate_map: cut grass count matches the rolled count and never blocks th
     let n = 0;
     for (let y = 0; y < map.h; y++) {
         for (let x = 0; x < map.w; x++) {
-            if (map.cells[y][x] === E.CELL_CUT_GRASS) { n++; }
+            if (E.is_cut_cell(map.cells[y][x])) { n++; }
         }
     }
     assertEqual(n, 24, 'level 3 has exactly 24 cut-grass cells');
@@ -373,13 +421,15 @@ test('generate_map: cut grass count matches the rolled count and never blocks th
 test('generate_map: cut grass forms one or several large blocks, not scattered cells (A16)', () => {
     for (let s = 1; s <= 12; s++) {
         const map = E.generate_map(2, s); // level 3: 24 cut-grass cells
-        // connected components (4-neighborhood) of cut-grass cells
+        // connected components (4-neighborhood) of cut-grass cells (a carrot
+        // growing on cut grass, CELL_CARROT_CUT, is still cut-grass terrain)
+        const isCut = (v) => E.is_cut_cell(v);
         const seen = {};
         let components = 0, biggest = 0;
         for (let y = 0; y < map.h; y++) {
             for (let x = 0; x < map.w; x++) {
                 const k = x + ',' + y;
-                if (map.cells[y][x] !== E.CELL_CUT_GRASS || seen[k]) { continue; }
+                if (!isCut(map.cells[y][x]) || seen[k]) { continue; }
                 components++;
                 let size = 0;
                 const stack = [[x, y]];
@@ -391,7 +441,7 @@ test('generate_map: cut grass forms one or several large blocks, not scattered c
                         const nx = c[0] + d[0], ny = c[1] + d[1];
                         const nk = nx + ',' + ny;
                         if (nx >= 0 && ny >= 0 && nx < map.w && ny < map.h &&
-                            map.cells[ny][nx] === E.CELL_CUT_GRASS && !seen[nk]) {
+                            isCut(map.cells[ny][nx]) && !seen[nk]) {
                             seen[nk] = 1;
                             stack.push([nx, ny]);
                         }

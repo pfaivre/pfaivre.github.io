@@ -1,0 +1,39 @@
+# ui-slot-wood.px — 28x28 wooden item-button sprite (dark frame + "smooth polished" maple face, owner decision 2026-12-20). Authored source: edit by hand, then repack the atlas with tools/px_pack.js
+palette:
+  . = none
+  a = #2e2118
+  b = #5f4326
+  c = #a8875f
+  d = #9a7b58
+  e = #8f6b45
+  f = #8a6848
+  g = #7a5c3e
+rows:
+aaaaaaaaaaaaaaaaaaaaaaaaaaaa
+abbbbbbbbbbbbbbbbbbbbbbbbbba
+abccccccccccccccccccccccccba
+abdedcdcdcccdcdeececdcdcdcba
+abecccccccccccccccccccccecba
+abdcdcdedcecdcdcdcdcdcdcdeba
+abceedceeeeceeceeecefeeeedba
+abdcdcdcdcdedcdcdcfgggfcdcba
+abccceeeeeeeeeeeeeeefeeeeeba
+abdddedddddddddcdddddcddddba
+abedcccdceccedcdcdcdcecdcdba
+abddddddddeeeeededdddcddddba
+abddeeeceedddcceeeeeeeeeeeba
+abddddddddcdddddddddddddddba
+abdcddddedddddeeeeeeeeeeedba
+abddddeeeeeeeecddddddddddeba
+abdcdddddddddddcdddddcddccba
+abedededcdededededeeededeeba
+abeddddddddcdddddddddcddddba
+abededcdedededcdeccdedeeeeba
+abdedeceeeecceeeeeeeeecedeba
+abededededededeeedededededba
+abdeeecedededededededededeba
+abeecceeeeeceeeeeeeeeeeeeeba
+abdededededededcdedededeeeba
+abeeeeeeeeeeeeeeeeeeeeeeeeba
+abbbbbbbbbbbbbbbbbbbbbbbbbba
+aaaaaaaaaaaaaaaaaaaaaaaaaaaa

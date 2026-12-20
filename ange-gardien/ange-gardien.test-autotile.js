@@ -76,6 +76,7 @@
     test('autotile: kind mapping (wall / cut / grass)', function() {
         assertEqual(A.kind(E.CELL_WALL), 'wall');
         assertEqual(A.kind(E.CELL_CUT_GRASS), 'cut');
+        assertEqual(A.kind(E.CELL_CARROT_CUT), 'cut', 'a carrot on cut grass is cut terrain');
         const grassCells = [E.CELL_EMPTY, E.CELL_WALL_DOWN, E.CELL_BUSH, E.CELL_CARROT,
             E.CELL_START, E.CELL_MINE, E.CELL_TOGGLE, E.CELL_VEGETABLE];
         for (const c of grassCells) { assertEqual(A.kind(c), 'grass', 'cell ' + c); }

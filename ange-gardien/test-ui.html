@@ -5,7 +5,8 @@
      canvas hits / keyboard via window.__AG (only with #debug in the URL) — intro
      -> levels -> level 1 -> recorded solution placed by tapping tool slots and
      cell centers -> launch -> win modal -> next level -> fail poof -> shop buy
-     -> settings toggle -> vegetable replay -> time-out loss. Verify with:
+     -> settings toggle -> vegetable replay -> STOP poof / focus / space-repeat /
+     0 s forfeit -> time-out loss. Verify with:
      chromium-browser --headless --disable-gpu --dump-dom 'file://…/ange-gardien/test-ui.html#debug'
      KEEP IN SYNC: the DOM below is a copy of index.html (canvas + sr-only nodes +
      script tags) — update index.html and this file together. -->
@@ -104,9 +105,10 @@
         // start level 1 via a canvas hit on its level button
         line += ' tap_level1=' + A.tap_action('level_1') + ' screen=' + A.state().screen +
           ' state=' + A.state().state;
-        // hover over the deck LANCER button (HUD row moved one tile up: y 352-383)
-        A.move(386, 368);
-        line += ' hover_launch=' + A.state().hover;
+        // hover over the deck LANCER button (HUD row y 352-383; buttons
+        // right-aligned since 2026-12-20: LANCER/STOP x440-484, NIVEAUX x488-536)
+        A.move(462, 368);
+        line += ' hover_launch_stop=' + A.state().hover;
         // place the recorded solution through the real pointer path: tap the tool
         // slot, then the board cell center (fb coords -> client coords in tap)
         var st = A.state();
@@ -121,7 +123,7 @@
           A.tap(c.x, c.y);
         });
         // also exercise a keyboard placement: key '2' + cursor + Enter on a free cell
-        A.tap_action('launch');
+        A.tap_action('launch_stop');
         var ts = 0, i;
         for (i = 0; i < 3000 && A.state().state === 'running'; i++) { ts += 16.7; A.frame(ts); }
         // the win modal opens WIN_MODAL_DELAY_MS after the win (frame-driven):
@@ -151,7 +153,7 @@
           ' saved_jackpot=' + (raw ? raw.jackpotager : 'none');
         // fail path: on level 2, launch with no arrows -> poof (boucle etc.) ->
         // back to placing on the same map, NO modal
-        A.tap_action('launch');
+        A.tap_action('launch_stop');
         ts = 0;
         for (i = 0; i < 3000 && A.state().state === 'running'; i++) { ts += 16.7; A.frame(ts); }
         var h = A.state();
@@ -184,6 +186,44 @@
         A.tap_action('level_1');
         var g3 = A.state();
         line += ' replay_veg=' + (g3.map && g3.map.vegetable ? g3.map.vegetable.id : 'none');
+        // STOP (owner decision 2026-12-20, thermos review fixes): one stable
+        // 'launch_stop' action — focus/Enter must survive the launch<->stop toggle
+        for (i = 0; i < 10 && A.state().focus !== 'launch_stop'; i++) { A.key('Tab'); }
+        line += ' stop_focus0=' + A.state().focus;
+        var tBefore = A.state().run.time_left;
+        A.key('Enter'); // activate the focused button -> LANCER
+        var s1 = A.state();
+        line += ' stop_enter_launch=' + (s1.state === 'running') + ' focus_kept=' + (s1.focus === 'launch_stop');
+        A.key('Enter'); // same focused button, now STOP -> poof (time remains)
+        var s2 = A.state();
+        line += ' stop_enter_stop=' + (s2.state === 'placing') + ' reason=' + s2.reason +
+          ' focus_kept2=' + (s2.focus === 'launch_stop') +
+          ' modal=' + (s2.modal_hidden ? 'hidden' : s2.modal_title) +
+          ' timer_kept=' + (s2.run.time_left === tBefore);
+        // Space auto-repeat must NOT toggle launch/stop rapidly (thermos review)
+        A.key(' '); // real press -> launch
+        var r1 = A.state().state;
+        A.key(' ', { repeat: true }); // auto-repeat -> ignored
+        var r2 = A.state().state;
+        A.key(' ', { repeat: true }); // auto-repeat -> ignored
+        var r3 = A.state().state;
+        A.key(' '); // real press -> STOP -> poof back to placing
+        var r4 = A.state();
+        line += ' space_repeat=' + r1 + ',' + r2 + ',' + r3 + ' space_stop=' + r4.state + ',' + r4.reason;
+        // STOP at 0 s FORFEITS the final run (owner decision): lost/temps + fail
+        // modal, never back to an editable placing at a frozen clock
+        A.tap_action('launch_stop'); // launch
+        A.state().run.time_left = 0;  // clock out mid-run
+        A.tap_action('launch_stop'); // STOP at 0 -> forfeit
+        var g5 = A.state();
+        line += ' forfeit_state=' + g5.state + ' forfeit_reason=' + g5.reason +
+          ' forfeit_flag=' + !!g5.run.stop_forfeit +
+          ' forfeit_modal=' + (g5.modal_hidden ? 'hidden' : g5.modal_title);
+        if (g5.state === 'lost') {
+            // tap "NIVEAU 1" in the forfeit modal -> fresh level 1, placing
+            A.tap_action('modal_0');
+            line += ' after_forfeit_state=' + A.state().state + ' screen=' + A.state().screen;
+        }
         // time-out game over: still on level 1 in placing — force the clock to 1 s
         // and put a wall right in front of Toudou, so the auto-launched run (A15)
         // fails deterministically -> lost (temps) with the fail modal, NOT placing

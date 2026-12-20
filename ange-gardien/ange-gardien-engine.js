@@ -21,7 +21,10 @@
    - Toggle cell (A17): stepping on it flips every wall raised <-> lowered.
    - Cut grass (A16): walkable; NO arrow/katana may be placed on it (owner
      decision 2026-12-19 — placing an arrow on cut grass was reported as a bug;
-     matches the generator, which keeps solution items off cut grass).
+     matches the generator, which keeps solution items off cut grass). Carrots
+     CAN grow on cut grass (CELL_CARROT_CUT, owner request 2026-12-20): the
+     cell is walkable, the carrot is eaten like on plain grass, and the cut
+     rule still refuses player items there.
    - Mine: a mine is triggered by walking NEXT TO it (4-neighborhood): the first
      adjacent pass arms it, a second adjacent pass makes it explode (poof).
      Stepping on the mine cell itself also explodes (poof).
@@ -48,7 +51,12 @@
      the base) — but ONLY while time remains. Once the clock is out (time_left <= 0),
      any failure in the run in progress (auto-launched or manual) ends the run in
      state 'lost' (reason 'temps' — game over, A15/A20).
-     "Recommencer" starts a fresh attempt (same map, timer reset). */
+     The UI's STOP button goes through stop_run (below): a voluntary poof back
+     through this same path (reason 'stop') while time remains, and a FORFEIT —
+     the same 'lost'/'temps' game over as any failure at 0 s — once the clock is
+     out (owner decision 2026-12-20, thermos review: an escapable final run
+     allowed endless zero-clock planning/retries).
+     "Nouvelle carte" (N) rerolls the map. */
 
 /* ---------- constants ---------- */
 
@@ -68,6 +76,15 @@ var CELL_CUT_GRASS = 6; // walkable; no item may be placed on it (A16, owner dec
 var CELL_WALL_DOWN = 7; // lowered wall: walkable (A17)
 var CELL_TOGGLE = 8;    // stepping on it flips all walls raised <-> lowered (A17)
 var CELL_VEGETABLE = 9; // Jackpotager vegetable (A18): walkable, collected on entry, item placement allowed (like carrots)
+var CELL_CARROT_CUT = 10; // carrot growing on cut grass (owner request 2026-12-20): walkable, eaten like a carrot; the A16 cut rule still refuses player items on the cell
+
+// Canonical cell-class predicates (owner request 2026-12-20, thermos review):
+// a carrot growing on cut grass (CELL_CARROT_CUT) is BOTH a carrot (eaten,
+// counted, drawn) and cut terrain (autotiled as cut, refuses placed items).
+// Every consumer uses these instead of hand-rolled CELL_X || CELL_CARROT_CUT
+// pairs, which already drifted once (a test matched only CELL_CARROT).
+function is_carrot_cell(c) { return c === CELL_CARROT || c === CELL_CARROT_CUT; }
+function is_cut_cell(c) { return c === CELL_CUT_GRASS || c === CELL_CARROT_CUT; }
 
 var COIN_VALUES = [0, 10, 25, 50]; // indexed by coin tier 1..3
 
@@ -175,7 +192,7 @@ function rand_int(rng, n) { return Math.floor(rng() * n); } // random int in [0,
 // maps are regenerated from (tier, seed).
 var BUSH_SPRITES = ['bush-a', 'bush-b', 'bush-c'];
 // Shared per-cell hash (map seed + coordinates): deterministic per map, so a
-// given map always renders the same variants (R restart, URL #seed) while a
+// given map always renders the same variants (poof/STOP retry, URL #seed) while a
 // new seed (N) reshuffles them. A missing seed hashes as 0.
 function cell_hash(seed, x, y) {
     var h = ((seed >>> 0) ^ Math.imul(x + 1, 0x9e3779b1) ^ Math.imul(y + 1, 0x85ebca6b)) >>> 0;
@@ -322,7 +339,7 @@ function advance_core(st, world) {
         }
         ev.toggle = { x: nx, y: ny, flipped: flipped };
     }
-    if (c === CELL_CARROT) {
+    if (is_carrot_cell(c)) {
         // a carrot is eaten once: the cell may legally be re-entered with another
         // facing (only (cell, facing) repeats are loops), so track taken carrots
         if (!st.carrot_taken) { st.carrot_taken = {}; }
@@ -434,6 +451,7 @@ function new_run(map, options) {
         map: map,
         state: 'placing', // placing | running | won | lost (lost only when the clock is out, reason 'temps')
         reason: null,     // 'boucle'|'mur'|'mine'|'sortie' on a poof; 'temps' on a loss at 0 s
+        stop_forfeit: false, // true when a 0 s loss came from the voluntary STOP button
         x: map.start.x, y: map.start.y, dir: map.start.dir,
         arrows: fresh_grid(map.w, map.h, -1),
         stock: map.budget.slice(),
@@ -468,7 +486,8 @@ function new_run(map, options) {
 // decision 2026-12-19 — the generator already kept solution arrows/katanas off
 // cut grass, and the devlog documents « l'herbe tondue ne reçoit aucun objet »);
 // A17: both wall kinds and the toggle still included;
-// A18: the vegetable cell takes items like a carrot cell)
+// A18: the vegetable cell takes items like a carrot cell;
+// a carrot on cut grass (CELL_CARROT_CUT) also refuses items — the cut rule wins)
 function cell_blocks_item(c) {
     return c !== CELL_EMPTY && c !== CELL_CARROT && c !== CELL_VEGETABLE;
 }
@@ -485,7 +504,10 @@ function can_place(run, x, y) {
     if (run.state !== 'placing') { return false; }
     if (!in_grid(run.map.w, run.map.h, x, y)) { return false; }
     if (cell_blocks_item(run.map.cells[y][x])) { return false; }
-    if (occupied_at(run, x, y)) { return false; }
+    // an arrow-occupied cell is a remove-click, not a placement; a katana cell
+    // is a SWAP target: place_arrow refunds the katana and takes the cell
+    // (owner request 2026-12-20 — placing the other tool replaces the object)
+    if (run.arrows[y][x] >= 0) { return false; }
     return true;
 }
 
@@ -505,6 +527,9 @@ function place_arrow(run, x, y, dir) {
     } else {
         return false;
     }
+    // swap: a katana on the cell is refunded before the arrow takes it (all
+    // failure checks — cell, stock — happened above, so nothing is lost)
+    if (run.katanas[y][x]) { remove_katana(run, x, y); }
     run.arrows[y][x] = dir;
     return true;
 }
@@ -513,13 +538,16 @@ function can_place_katana(run, x, y) {
     if (run.state !== 'placing') { return false; }
     if (!in_grid(run.map.w, run.map.h, x, y)) { return false; }
     if (cell_blocks_item(run.map.cells[y][x])) { return false; }
-    if (occupied_at(run, x, y)) { return false; }
+    // a katana-occupied cell is a remove-click; an arrow cell is a SWAP target
+    if (run.katanas[y][x]) { return false; }
     return run.katana_stock > 0;
 }
 
 // Place a katana object on a walkable cell (own stock, one cell per object).
+// Swap: an arrow on the cell is refunded to its own pool first.
 function place_katana(run, x, y) {
     if (!can_place_katana(run, x, y)) { return false; }
+    if (run.arrows[y][x] >= 0) { remove_arrow(run, x, y); }
     run.katanas[y][x] = true;
     run.katana_stock--;
     return true;
@@ -551,10 +579,12 @@ function remove_arrow(run, x, y) {
 // selection sel ({ type: 'arrow', dir: 0..3 } or { type: 'katana' }). Returns
 // { action: 'place' | 'remove' | 'none', reason: 'ok' | 'stock' | 'cell' | 'state' }:
 // - 'remove' : an object of the selected type sits on the cell (click removes it)
-// - 'place'  : the selected object can be placed there (cell free, stock left)
+// - 'place'  : the selected object can be placed there — including a SWAP onto a
+//              cell holding the OTHER object type (place_arrow/place_katana
+//              refund the previous object and take the cell, owner request
+//              2026-12-20); stock must be left for the selected object
 // - 'none'   : nothing happens — reason 'stock' (out of stock), 'cell' (the cell
-//              rejects items or holds the other object type) or 'state' (not in
-//              the placement phase / off-grid)
+//              rejects items) or 'state' (not in the placement phase / off-grid)
 // ONE decision function consumed by both the UI's hover highlight and its
 // mutation path, so the two can never disagree. Never mutates run. The placed
 // arrow's payment provenance (direction stock vs A19 joker) stays encapsulated
@@ -581,6 +611,7 @@ function launch_run(run) {
     if (run.state !== 'placing') { return false; }
     run.state = 'running';
     run.reason = null;
+    run.stop_forfeit = false;
     run.x = run.map.start.x;
     run.y = run.map.start.y;
     run.dir = run.map.start.dir;
@@ -627,6 +658,26 @@ function poof_back(run, reason, x, y) {
     run.vegetable_taken = false;
     run.mine_state = {};
     return { kind: 'poof', reason: reason, x: x, y: y };
+}
+
+// Voluntary STOP (owner decision 2026-12-20) — the ONE canonical stop operation
+// consumed by the UI's deck button and Space bar (thermos review: routing both
+// through here keeps them from ever disagreeing with the engine's rules).
+// While time remains: a stop-like poof back to the start cell (reason 'stop',
+// timer NOT reset — same path as a wall poof). Once the clock is out the run in
+// progress is final (A15/A20): STOP FORFEITS it — the same 'lost'/'temps' game
+// over as any other failure at 0 s (owner decision 2026-12-20) — so a
+// zero-clock run can never return to an editable placement phase. Returns the
+// event for the renderer, or null when no run is in progress.
+function stop_run(run) {
+    if (!run || run.state !== 'running') { return null; }
+    if (run.time_left > 0) {
+        return poof_back(run, 'stop', run.x, run.y);
+    }
+    run.state = 'lost';
+    run.reason = 'temps';
+    run.stop_forfeit = true; // the UI words the fail modal for a voluntary stop
+    return { kind: 'lost', reason: 'temps', x: run.x, y: run.y, forfeit: true };
 }
 
 // Advance one cell while running. Returns the events that happened (for the

@@ -1,7 +1,7 @@
 /* ange-gardien-render-text.js — renderer module: the M7 pixel font and text
    drawing (font_tint via the shared tinted_frame helper in
    ange-gardien-render.js, draw_text / draw_text_left / shadowed variants),
-   plus sprite_tiled and sprite_rot.
+   plus sprite_rot.
    Loaded after ange-gardien-render.js, in the same shared global scope.
    Not loaded by the gjs tests. */
 
@@ -98,23 +98,6 @@ Renderer.prototype.draw_text_left_sh = function(x, y, text, color, scale, shadow
         self.draw_text_left(x + off, y + off, text, shadow || '#5b4636', scale);
     });
     return this.draw_text_left(x, y, text, color, scale);
-};
-
-// sprite tiled 1:1 over a w x h rect (w/h multiples of the sprite size) —
-// lets a 16x16 UI sprite render chunky at 32x32 without scaling (M9 stars)
-Renderer.prototype.sprite_tiled = function(name, x, y, w, h) {
-    var f = this.frames && this.frames[name];
-    if (!f || !this.atlas) {
-        this.ctx.fillStyle = '#c0c';
-        this.ctx.fillRect(Math.round(x), Math.round(y), w, h);
-        return;
-    }
-    for (var ty = 0; ty < h; ty += f.h) {
-        for (var tx = 0; tx < w; tx += f.w) {
-            this.ctx.drawImage(this.atlas, f.x, f.y, f.w, f.h,
-                Math.round(x + tx), Math.round(y + ty), f.w, f.h);
-        }
-    }
 };
 
 // rotated sprite (90-degree multiples only, pixel-exact) centered on cx,cy

@@ -166,7 +166,14 @@ Renderer.prototype.apply_events = function(evs) {
         } else if (ev.kind === 'bounce') {
             this.toudou.targetAngle = angle_for_dir(this.run.dir);
             var bp = this.cell_px(this.run.x, this.run.y);
-            this.burst(bp.x, bp.y, ['#8fd07a', '#6db85e', '#e8e0c8'], 8, 0.15);
+            // The bounce step is NOT a move: collapse the interpolation pair
+            // to the current cell. Otherwise draw() replays the PREVIOUS
+            // move's fx->tx glide from its start on the fresh acc sweep —
+            // Toudou teleports one cell back and re-slides forward instead of
+            // bouncing in place (owner report 2026-12-20).
+            this.toudou.fx = this.toudou.tx = bp.x;
+            this.toudou.fy = this.toudou.ty = bp.y;
+            this.burst(bp.x, bp.y, ['#8fd07a', '#6db85e', '#e8e0c8'], 4, 0.15);
         } else if (ev.kind === 'won') {
             this.toudou.anim = 'win';
             this.toudou.animT = 0;
@@ -183,6 +190,18 @@ Renderer.prototype.apply_events = function(evs) {
             this.shake(450, 10);
         } else if (ev.kind === 'wall' || ev.kind === 'off_grid' || ev.kind === 'loop') {
             this.toudou.anim = 'dizzy'; this.toudou.animT = 0; this.shake(300, 6);
+        } else if (ev.kind === 'lost') {
+            // Game over at 0 s. The normal path pairs this event with the failure
+            // event (wall/mine/...) that already played its FX; a voluntary STOP
+            // forfeit (engine stop_run at 0 s) emits it ALONE, with the cell
+            // Toudou was on — give it the dizzy + poof burst then.
+            if (ev.forfeit) {
+                var fp = this.cell_px(ev.x, ev.y);
+                this.burst(fp.x, fp.y, ['#ffffff', '#eceef5', '#cfd0dd', '#f8f8fc'], 26, 0.15);
+                this.toudou.anim = 'dizzy';
+                this.toudou.animT = 0;
+                this.shake(300, 6);
+            }
         }
     }
 };

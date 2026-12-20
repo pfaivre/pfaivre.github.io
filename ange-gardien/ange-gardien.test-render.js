@@ -43,6 +43,24 @@ test('render: a multi-event batch marks the board dirty — ONE rebuild per flus
     assertTrue(r.boardDirty === false);
 });
 
+test('render: a bounce collapses the interpolation pair — no stale-glide replay (bush teleport fix)', () => {
+    const r = new R.Renderer(fake_canvas());
+    r.run = { dir: 3, state: 'running', x: 2, y: 3, mine_state: {} };
+    // stale pair left behind by the PREVIOUS move (cell 1 -> cell 2): the
+    // move handler set fx=old cell, tx=new cell, and the bounce step arrives
+    // without touching them
+    const from = r.cell_px(1, 3), to = r.cell_px(2, 3);
+    r.toudou.fx = from.x; r.toudou.fy = from.y;
+    r.toudou.tx = to.x;   r.toudou.ty = to.y;
+    r.apply_events([{ kind: 'bounce', x: 2, y: 3, dir: 3 }]);
+    const cur = r.cell_px(2, 3);
+    assertEqual(r.toudou.fx, cur.x, 'fx collapsed to the current cell');
+    assertEqual(r.toudou.tx, cur.x, 'tx collapsed to the current cell');
+    assertEqual(r.toudou.fy, cur.y, 'fy collapsed to the current cell');
+    assertEqual(r.toudou.ty, cur.y, 'ty collapsed to the current cell');
+    assertEqual(r.toudou.targetAngle, 180, 'targetAngle follows the reversed dir (3 -> 180 deg)');
+});
+
 test('render: filters_supported detects canvas filter support once and caches it', () => {
     const r = new R.Renderer(fake_canvas());
     // the fake ctx is a plain object: no 'filter' property -> unsupported

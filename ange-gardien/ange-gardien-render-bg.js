@@ -166,12 +166,69 @@ Renderer.prototype.build_island_bg = function() {
         }
     }
 
-    // HUD deck: lower half of the bottom row only — the upper half shows the
-    // south reef (cliff + liseré) behind the UI elements
-    c.fillStyle = '#2f6ea8';
-    c.fillRect(0, deckTop + 16, RENDER_W, 16);
-    c.fillStyle = '#1f4e75';
-    c.fillRect(0, deckTop + 16, RENDER_W, 1);
+    // HUD deck: lower half of the bottom row only (rows 368-383) — the upper
+    // half shows the south reef (cliff + liseré) behind the UI elements.
+    // ONE continuous wooden plank (owner decision 2026-12-20, "fine straight
+    // grain" walnut — the design samples were throwaway prototypes, now
+    // deleted; this baked implementation is the single source of truth):
+    // smooth lengthwise tone modulation (dithered sine — no hard bands that
+    // would read as separate
+    // plank segments), long drifting grain lines with natural gaps, sap
+    // streaks, fine speckle, one small knot. Seeded like the rest of the
+    // baked background so a map always looks the same. Base/edge palette
+    // reused from the south cliff dirt (D_*) so the dock reads as part of
+    // the island; band-local y coords (0..15) are offset by dy0.
+    var dy0 = deckTop + 16;
+    var rngD = make_rng(seed ^ 0xd3c4);
+    function wset(wpx, wpy, col) { c.fillStyle = col; c.fillRect(wpx, dy0 + wpy, 1, 1); }
+    function wfill(wpx, wpy, ww, wh, col) { c.fillStyle = col; c.fillRect(wpx, dy0 + wpy, ww, wh); }
+    wfill(0, 0, RENDER_W, 16, D_MID);
+    // smooth lengthwise tone modulation (dithered sine)
+    for (var wpy = 1; wpy < 15; wpy++) {
+        for (var wpx = 0; wpx < RENDER_W; wpx++) {
+            var tv = Math.sin(wpx / 70 + wpy * 0.15) + 0.5 * Math.sin(wpx / 23 + 1.7);
+            if (tv > 0.9 && rngD() < 0.35) { wset(wpx, wpy, '#7d5c3c'); }
+            else if (tv < -0.9 && rngD() < 0.35) { wset(wpx, wpy, '#775638'); }
+        }
+    }
+    // long lighter sap streaks following the grain direction
+    for (i = 0; i < 4; i++) {
+        var stY = 2 + ((rngD() * 12) | 0), stX = (rngD() * 200) | 0;
+        var stLen = 100 + ((rngD() * 200) | 0), stH = 1 + ((rngD() * 2) | 0);
+        wfill(stX, stY, Math.min(stLen, RENDER_W - stX), stH, '#846240');
+    }
+    // long grain lines: slight drift, occasional gaps
+    for (i = 0; i < 11; i++) {
+        var grY = 1 + ((rngD() * 14) | 0);
+        var grCol = rngD() < 0.5 ? '#6b4c30' : D_LIT;
+        var grX = (rngD() * 30) | 0;
+        while (grX < RENDER_W) {
+            var segLen = 20 + ((rngD() * 60) | 0);
+            var gapLen = rngD() < 0.25 ? 4 + ((rngD() * 20) | 0) : 0;
+            for (var k2 = 0; k2 < segLen && grX + k2 < RENDER_W; k2++) {
+                if (rngD() < 0.08) { grY = Math.max(1, Math.min(14, grY + (rngD() < 0.5 ? -1 : 1))); }
+                wset(grX + k2, grY, grCol);
+            }
+            grX += segLen + gapLen;
+        }
+    }
+    // fine speckle (same rng call order as the sample: x, y, color, maybe 2nd)
+    for (i = 0; i < 260; i++) {
+        var spX = (rngD() * RENDER_W) | 0, spY = 1 + ((rngD() * 14) | 0);
+        var spC = rngD() < 0.5 ? '#6b4c30' : (rngD() < 0.5 ? D_LIT : D_HI);
+        wset(spX, spY, spC);
+    }
+    // one small knot (elliptical core + ring)
+    var knX = 130 + ((rngD() * 280) | 0), knY = 4 + ((rngD() * 8) | 0);
+    for (var knDy = -1; knDy <= 1; knDy++) {
+        for (var knDx = -2; knDx <= 2; knDx++) {
+            var knD = (knDx * knDx) / 4 + knDy * knDy;
+            if (knD <= 1) { wset(knX + knDx, knY + knDy, knD < 0.45 ? '#3a281a' : '#5f4228'); }
+        }
+    }
+    // plank edges (top vs the reef above, bottom of the screen)
+    wfill(0, 0, RENDER_W, 1, D_DARK);
+    wfill(0, 15, RENDER_W, 1, D_DARK);
 
     // swaying wave dashes for the per-frame smooth animation. Generated over
     // the full frame like the approved prototype, keeping only those whose

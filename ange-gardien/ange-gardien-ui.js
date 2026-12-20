@@ -44,6 +44,7 @@
         mine: 'Toudou a fait exploser une mine !',
         sortie: 'Toudou est sorti du plateau !',
         boucle: 'Toudou tourne en rond !',
+        stop: 'Course arrêtée !', // voluntary STOP button (owner decision 2026-12-20)
         temps: 'Temps écoulé !' // game over: only reachable when the clock is out (A15)
     };
 
@@ -52,7 +53,8 @@
         'GUIDEZ TOUDOU LE LAPIN SUR TOUTES LES CAROTTES AVANT LA FIN DU TEMPS.',
         '',
         'CLIC SUR UNE CASE : POSE LA FLECHE CHOISIE (1-4) OU LE KATANA (5).',
-        'CLIC SUR UN OBJET POSE (OU CLIC DROIT) : LE RETIRE.',
+        'CLIC SUR UN OBJET POSE (OU CLIC DROIT) : LE RETIRE ;',
+        'AVEC L\'AUTRE OUTIL SELECTIONNE : ECHANGE (ANCIEN RENDU).',
         'ESPACE LANCE TOUDOU ; IL AVANCE CASE PAR CASE DANS SA DIRECTION.',
         'FLECHE POSEE : CHANGE LA DIRECTION DE TOUDOU QUI MARCHE DESSUS,',
         'PUIS ELLE EST CONSOMMEE.',
@@ -62,12 +64,13 @@
         'KATANA : COUPE LES 3 BUISSONS DEVANT TOUDOU.',
         'HERSE : BASCULE LES MURS LEVES/BAISSES (BAISSES = FRANCHISSABLES).',
         'HERBE COUPEE : FRANCHISSABLE, RIEN NE S\'Y POSE.',
-        'TEMPS ECOULE : TOUDOU SE LANCE TOUT SEUL ; SI CETTE COURSE ECHOUE,',
-        'C\'EST PERDU : RETOUR AU NIVEAU 1 (NIVEAUX DEBLOQUES CONSERVES).',
+        'TEMPS ECOULE : TOUDOU SE LANCE TOUT SEUL ; SI CETTE COURSE ECHOUE',
+        'OU SI VOUS L\'ARRATEZ (STOP) : PERDU, RETOUR AU NIVEAU 1 (NIVEAUX',
+        'DEBLOQUES CONSERVES).',
         'TOUTES LES CAROTTES = NIVEAU REUSSI. PIECES V/B/R = POINTS.',
         '8 NIVEAUX PORTENT UN LEGUME (JACKPOTAGER) : LES 8 = SUCCES SPECIAL.',
         'BOUTIQUE : OPTIONS PERMANENTES ACHETEES EN PIECES.',
-        'R : RECOMMENCER. N : NOUVELLE CARTE. M : SON. ESC : RETOUR.'
+        'ESPACE : LANCER / ARRETER. N : NOUVELLE CARTE. M : SON. ESC : RETOUR.'
     ];
 
     function $(id) { return document.getElementById(id); }
@@ -263,8 +266,19 @@
                     disabled: dis, data: { slot: i }
                 }));
             }
-            widgets.push(base_widget({ action: 'launch',  x: 364, y: 352, w: 44, h: 32, label: 'LANCER', accent: true, disabled: run.state !== 'placing' }));
-            widgets.push(base_widget({ action: 'restart', x: 412, y: 352, w: 72, h: 32, label: 'RECOMMENCER', disabled: !map }));
+            // LANCER becomes STOP while Toudou runs (owner decision 2026-12-20).
+            // ONE stable action ('launch_stop') for the button's whole life — only
+            // the label changes — so the focus ring, Enter activation and hover
+            // survive the launch<->stop toggle (thermos review: a per-state action
+            // ID left focus_action pointing at a widget that no longer exists).
+            // STOP poofs back to the start cell while time remains and forfeits
+            // the run (lost/temps) once the clock is out (engine stop_run). The
+            // old RECOMMENCER button is removed — an instant same-map retry with
+            // a fresh timer made the game too easy; N (nouvelle carte) still rerolls.
+            var running = run.state === 'running';
+            widgets.push(base_widget({ action: 'launch_stop', x: 440, y: 352, w: 44, h: 32,
+                label: running ? 'STOP' : 'LANCER', accent: true,
+                disabled: !running && run.state !== 'placing' }));
             widgets.push(base_widget({ action: 'levels',  x: 488, y: 352, w: 48, h: 32, label: 'NIVEAUX' }));
         } else if (screen === 'shop') {
             widgets.push(base_widget({ action: 'back', x: 432, y: 36, w: 88, h: 28, label: 'RETOUR' }));
@@ -445,8 +459,16 @@
                 else if (renderer.cursor && run.state === 'placing') { try_place(renderer.cursor.x, renderer.cursor.y); }
                 e.preventDefault();
             }
-            else if (k === ' ') { do_launch(); e.preventDefault(); }
-            else if (k === 'r' || k === 'R') { new_attempt(map.seed); }
+            else if (k === ' ') {
+                // space mirrors the deck button: LANCER while placing, STOP while
+                // running. Ignore auto-repeat (thermos review): holding space must
+                // not toggle launch/stop rapidly — preventDefault still applies so
+                // the page never scrolls.
+                if (!e.repeat) {
+                    if (run && run.state === 'running') { do_stop(); } else { do_launch(); }
+                }
+                e.preventDefault();
+            }
             else if (k === 'n' || k === 'N') { new_attempt(rand_seed()); }
             else if (k === 'Escape') { show_screen('levels'); }
         } else {
@@ -481,8 +503,11 @@
             });
             return;
         }
-        if (action === 'launch') { do_launch(); return; }
-        if (action === 'restart') { if (map) { AGAUDIO.click(); new_attempt(map.seed); } return; }
+        if (action === 'launch_stop') {
+            // one stable action for the LANCER/STOP button: the run state decides
+            if (run && run.state === 'running') { do_stop(); } else { do_launch(); }
+            return;
+        }
         if (action === 'levels') { AGAUDIO.click(); show_screen('levels'); return; }
         if (action === 'toggle_sound') { toggle_sound(); return; }
         if (action === 'toggle_music') {
@@ -559,6 +584,7 @@
         // one canonical decision (engine placement_decision) drives both this
         // mutation and the hover highlight (placeable_at)
         var d = placement_decision(run, x, y, selected);
+        var had = occupied_at(run, x, y); // swap detection for the announce
         if (d.action === 'none') {
             if (d.reason === 'stock') {
                 announce(selected.type === 'katana' ? 'Plus de katana.'
@@ -576,6 +602,9 @@
                 if (d.action === 'remove') {
                     AGAUDIO.remove();
                     announce('Katana retiré en ' + coord_label(x, y) + '.');
+                } else if (had === 'arrow') {
+                    AGAUDIO.place();
+                    announce('Katana posé en ' + coord_label(x, y) + ' — la flèche est retirée (remboursée).');
                 } else {
                     AGAUDIO.place();
                     announce('Katana posé en ' + coord_label(x, y) + ' — Toudou coupera les buissons devant lui en marchant dessus.');
@@ -588,6 +617,9 @@
             if (d.action === 'remove') {
                 AGAUDIO.remove();
                 announce('Flèche retirée en ' + coord_label(x, y) + '.');
+            } else if (had === 'katana') {
+                AGAUDIO.place();
+                announce('Flèche ' + DIR_LABEL[selected.dir] + ' posée en ' + coord_label(x, y) + ' — le katana est retiré (remboursé).');
             } else {
                 AGAUDIO.place();
                 announce('Flèche ' + DIR_LABEL[selected.dir] + ' posée en ' + coord_label(x, y) + '.');
@@ -602,6 +634,21 @@
             AGAUDIO.launch_run();
             announce('Toudou est parti !');
         }
+    }
+
+    // STOP (owner decision 2026-12-20): ONE canonical engine operation
+    // (stop_run). While time remains: a voluntary poof back to the start cell,
+    // exactly like a wall poof (timer NOT reset — unlike the removed Recommencer
+    // button). Once the clock is out: a FORFEIT — the run in progress is final
+    // (A15/A20) and ends lost/temps like any failure at 0 s, so a zero-clock run
+    // can never come back to an editable placement (thermos review).
+    // on_state_change runs synchronously here so the announcement/modal can
+    // never leak onto another screen if the player leaves before the next tick.
+    function do_stop() {
+        var ev = stop_run(run);
+        if (!ev) { return; }
+        renderer.apply_events([ev]);
+        on_state_change();
     }
 
     /* ---------- win / lose ---------- */
@@ -632,18 +679,24 @@
             announce('Niveau ' + level + ' réussi ! ' + s.total + ' points, ' + stars + ' étoiles.' +
                 (vegMsg ? ' ' + vegMsg : ''));
         } else if (run.state === 'lost') {
-            // game over — only reachable when the clock ran out (reason 'temps'): the
-            // auto-launched time-out run was final and failed. Original rule: back to
-            // level 1, but levels stay unlocked (owner decision 2026-12-18)
+            // game over — only reachable when the clock ran out (reason 'temps'):
+            // the auto-launched time-out run was final and failed, OR the player
+            // pressed STOP at 0 s (voluntary forfeit, engine stop_run — owner
+            // decision 2026-12-20). Original rule: back to level 1, but levels
+            // stay unlocked (owner decision 2026-12-18)
+            var forfeit = !!run.stop_forfeit;
             open_modal({
-                title: LOST_LABEL[run.reason] || 'PERDU !',
-                text: 'Le temps est écoulé et la dernière course a échoué : on retourne au niveau 1 (les niveaux restent débloqués).',
+                title: forfeit ? LOST_LABEL.stop : (LOST_LABEL[run.reason] || 'PERDU !'),
+                text: forfeit
+                    ? 'Le temps est écoulé et vous avez arrêté la course : on retourne au niveau 1 (les niveaux restent débloqués).'
+                    : 'Le temps est écoulé et la dernière course a échoué : on retourne au niveau 1 (les niveaux restent débloqués).',
                 buttons: [
                     { label: 'NIVEAU 1', accent: true, fn: function() { start_level(0); } },
                     { label: 'NIVEAUX', fn: function() { show_screen('levels'); } }
                 ]
             });
-            announce(LOST_LABEL[run.reason] || 'Perdu !');
+            announce(forfeit ? 'Course arrêtée — temps écoulé, retour au niveau 1.'
+                : (LOST_LABEL[run.reason] || 'Perdu !'));
         } else if (run.state === 'placing' && from_state === 'running') {
             // poof (wall/mine/off-grid/loop — incl. "Toudou tourne en rond !"): stop-like,
             // the attempt continues on the same map, back at the start cell
@@ -672,15 +725,16 @@
     /* ---------- drawing: the in-canvas screens (called by renderer.ui_draw) ---------- */
 
     // rating stars as sprites (ui-star / ui-star-off), `size` px each (16 native,
-    // multiples of 16 via 1:1 tiling) — centered on cx, top at y
+    // larger sizes are nearest-neighbour upscales — chunky pixels, NOT tiling:
+    // tiling a 16px star into a 32px box repeats it 2x2 = 12 stars on screen,
+    // owner report 2026-12-20) — centered on cx, top at y
     function draw_stars(r, cx, y, n, size) {
         var total = 3 * size + 2 * 2;
         var x0 = Math.round(cx - total / 2);
         for (var i = 0; i < 3; i++) {
             var name = i < n ? 'ui-star' : 'ui-star-off';
             var x = x0 + i * (size + 2);
-            if (size === 16) { r.sprite(name, x, y, 16, 16); }
-            else { r.sprite_tiled(name, x, y, size, size); }
+            r.sprite(name, x, y, size, size); // smoothing off: chunky upscale
         }
     }
 
@@ -777,23 +831,28 @@
     function draw_deck(r) {
         var ctx = r.ctx, i;
         // tool palette: 5 slots (4 arrows + katana), 24x24 drawn, 32x32 hit rects.
+        // Wooden item buttons (ui-slot-wood sprite: dark frame + sample-3
+        // "smooth polished" maple face, owner decision 2026-12-20), distinct
+        // from the deck band's sample-1 walnut.
         // Two passes: slots are 28 px wide on a 27 px pitch, so each slot's
         // background would cover the previous slot's selection outline / focus
         // ring — backgrounds and icons first, outlines and rings on top.
         for (i = 0; i < 5; i++) {
             var sx = 8 + i * 27, sy = 356;
             var w = widget_by_action('tool_' + i);
-            ctx.fillStyle = '#123c5e';
-            ctx.fillRect(sx - 2, sy - 2, 28, 28);
-            ctx.fillStyle = (w && w.hover && !w.disabled) ? '#3a6d9e' : '#26597f';
-            ctx.fillRect(sx - 1, sy - 1, 26, 26);
+            r.sprite('ui-slot-wood', sx - 2, sy - 2, 28, 28);
+            if (w && w.hover && !w.disabled) {
+                // hover: lighten the wood (under the icon, so the icon stays crisp)
+                ctx.fillStyle = 'rgba(255,255,255,0.10)';
+                ctx.fillRect(sx - 2, sy - 2, 28, 28);
+            }
             if (i === 4) { r.sprite('katana', sx, sy, 24, 24); }
             else { r.sprite_rot('arrow', sx + 12, sy + 12, arrow_angle_for(i)); }
             // count badge in the pixel font: per-direction stock + the shared
             // A19 joker pool (a joker can be placed in any direction)
             var badge = i === 4 ? (run.katana_stock === Infinity ? '∞' : String(run.katana_stock))
                                : String(run.stock[i] + run.stock_wild);
-            r.draw_text_left_sh(sx + 11, sy + 16, badge, '#ffffff', 1, '#123c5e');
+            r.draw_text_left_sh(sx + 11, sy + 16, badge, '#ffffff', 1, '#2e2118');
             if (w && w.disabled) {
                 ctx.fillStyle = 'rgba(8,14,26,0.55)';
                 ctx.fillRect(sx - 2, sy - 2, 28, 28);
@@ -831,8 +890,9 @@
             ctx.lineWidth = 2;
             ctx.strokeRect(bx - 2, by - 2, bw + 4, bh + 4);
         }
-        // action buttons
-        ['launch', 'restart', 'levels'].forEach(function(a) {
+        // action buttons (ONE stable 'launch_stop' action — LANCER while placing,
+        // STOP while running; only the label follows the run state)
+        ['launch_stop', 'levels'].forEach(function(a) {
             var w = widget_by_action(a);
             if (w) { r.draw_button(w); }
         });
@@ -1026,7 +1086,7 @@
                     window.__AG.tap(w.x + w.w / 2, w.y + w.h / 2);
                     return true;
                 },
-                key: function(k) { on_key({ key: k, preventDefault: function() {} }); },
+                key: function(k, opts) { on_key({ key: k, repeat: !!(opts && opts.repeat), preventDefault: function() {} }); },
                 move: function(fx, fy) { // framebuffer coords -> the real pointermove path (hover)
                     var r = els.canvas.getBoundingClientRect();
                     on_pointer_move({
