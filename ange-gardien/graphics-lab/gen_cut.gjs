@@ -1,28 +1,27 @@
-// gen_cut.gjs — cut-grass style proposals (graphics lab), same workflow as
-// gen_wall.gjs for the walls. Each style paints the autotile primitives
-// (fill, n/s/e/w edges, oXX outer corners, iXX inner corners — 32x32 grids,
-// null outside their region) so a chosen style drops into the existing
-// composition in tools/px_pack.js unchanged. Formations are composed with the
-// NEW corner rule (2026-12-19: outer corner only when both cardinals open).
+// gen_cut.gjs — cut-grass autotile primitives source of truth (graphics lab),
+// same workflow as gen_wall.gjs for the walls. The kept style paints the
+// autotile primitives (fill, n/s/e/w edges, oXX outer corners, iXX inner
+// corners — 32x32 grids, null outside their region) so it drops into the
+// existing composition in tools/px_pack.js unchanged.
+//
+// Kept design — « lisière » (owner reviews 2026-12-19/20): soil floor with
+// pebbles/roots, jagged grass roots overhanging the N rim, grass fringes on
+// ALL open sides (W/E/S too) for the recessed look (S rim: blades only, NO
+// darker strip; W/E rims: blades + a single 1px shadow line), and rounded dirt
+// corners built as a pure arc model in the 8x8 corner regions (shadow hugs the
+// arc, blades wrap outside, field beyond — no brown pixel ever floats outside
+// the rounded silhouette). The unkept style proposals (actuel baseline, tonte
+// stubble, terre plain soil, fosse deep pit) have been removed.
 //
 // Cut corner regions are 8x8 at (0,0)/(24,0)/(24,24)/(0,24) — larger than the
 // walls' 4x4 — so the rounded dirt corner and its wrapped shadow/blade bands
 // fit inside the corner primitive. tools/px_pack.js uses the same regions for
 // kind 'cut'.
 //
-// Styles:
-//   A « actuel »   — the M8 art, loaded from sprites-pixel/autotile (baseline)
-//   B « tonte »    — mown stubble: striped floor, jagged overhanging stems
-//   C « terre »    — cut down to soil: brown floor, grass roots on the N rim
-//                    (ADOPTED 2026-12-19)
-//   D « fosse »    — deep pit: side walls treated (W shadow, E lit)
-//   E « lisière »  — terre floor + N roots kept, grass fringes on ALL open
-//                    sides (W/E/S too) and rounded dirt corners (2026-12-19
-//                    review: "left/right/bottom too clean, round the corners")
-//
 // Run:  gjs ange-gardien/graphics-lab/gen_cut.gjs
-// Adopt: CUT_EMIT=<style> gjs ange-gardien/graphics-lab/gen_cut.gjs
-// Out:  .sheet/cutstyle-<style>-<formation>.svg (x4) + lab draft .px files
+// Emit: CUT_EMIT=lisiere gjs ange-gardien/graphics-lab/gen_cut.gjs
+//       (writes the cut-* primitives into sprites-pixel/autotile/, then
+//       re-run tools/px_pack.js to recompose the 47 tile-cut-blob*.px)
 
 const GLib = imports.gi.GLib;
 const byteArray = imports.byteArray;
@@ -54,17 +53,6 @@ function hash2(x, y, salt) {
     h = Math.imul(h ^ (h >>> 13), 0x27d4eb2f);
     return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
 }
-function pick(arr, r) { return arr[Math.min(arr.length - 1, Math.floor(r * arr.length))]; }
-function hexRgb(c) { return [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)]; }
-function lerp(a, b, t) {
-    const A = hexRgb(a), B = hexRgb(b);
-    const h = (v) => ('0' + Math.max(0, Math.min(255, Math.round(v))).toString(16)).slice(-2);
-    return '#' + h(A[0] + (B[0] - A[0]) * t) + h(A[1] + (B[1] - A[1]) * t) + h(A[2] + (B[2] - A[2]) * t);
-}
-
-// grass field color (for the formation background) — authored grass fill
-const [okG, bG] = GLib.file_get_contents(GLib.build_filenamev([autoDir, 'grass-fill.px']));
-const grassFill = PX.px_colors(PX.parse_px('grass-fill', byteArray.toString(bG)));
 
 /* ---------- primitive construction helpers --------------------------------- */
 // Style painters paint inside their span; null = leave transparent (fill or
@@ -94,108 +82,33 @@ function buildPrims(style) {
         for (let y = 0; y < H; y++) { for (let x = eCols[0]; x <= eCols[1]; x++) { PD.set(e, x, y, style.e(x, y)); } }
     }
     P.e = e.px;
-    // outer corners: procedural builder (lisière) or static 4x4 char art
+    // outer corners: procedural arc builder (lisière)
     for (const c of ['nw', 'ne', 'se', 'sw']) {
         const g = PD.newGrid(W, H);
-        if (style.cornerBuild) {
-            style.cornerBuild(g, c);
-        } else {
-            const art = (c === 'nw' || c === 'ne') ? style.onw : style.osw;
-            const x0 = (c === 'nw' || c === 'sw') ? 0 : 28;
-            const y0 = (c === 'nw' || c === 'ne') ? 0 : 28;
-            const mirrorX = (c === 'ne' || c === 'se');
-            for (let y = 0; y < 4; y++) {
-                for (let x = 0; x < 4; x++) {
-                    const ch = art[y][mirrorX ? 3 - x : x];
-                    if (ch !== '.') { PD.set(g, x0 + x, y0 + y, style.cmap[ch]); }
-                }
-            }
-        }
+        style.cornerBuild(g, c);
         P['o' + c] = g.px;
     }
-    // inner corners: procedural tuft (lisière) or empty
+    // inner corners: procedural tuft (lisière)
     for (const c of ['nw', 'ne', 'se', 'sw']) {
         const g = PD.newGrid(W, H);
-        if (style.innerBuild) { style.innerBuild(g, c); }
+        style.innerBuild(g, c);
         P['i' + c] = g.px;
     }
     return P;
 }
 
-// current art, loaded from the authored primitives (baseline style A)
-function loadCurrent() {
-    const P = {};
-    for (const pn of ['fill', 'n', 'e', 's', 'w', 'onw', 'one', 'ose', 'osw', 'inw', 'ine', 'ise', 'isw']) {
-        const [ok, b] = GLib.file_get_contents(GLib.build_filenamev([autoDir, 'cut-' + pn + '.px']));
-        if (!ok) { throw new Error('missing cut-' + pn); }
-        P[pn] = PX.px_colors(PX.parse_px('cut-' + pn, byteArray.toString(b)));
-    }
-    return P;
-}
-
-/* ---------- composition (new corner rule, cut branch of px_pack.js) ---------- */
-function compose(P, mask) {
-    const out = P.fill.map((r) => r.slice());
-    function overlay(name) {
-        const p = P[name];
-        const oc = name[0] === 'o' ? CUT_CORNER_XY[name.slice(1)] : null;
-        for (let y = 0; y < H; y++) {
-            for (let x = 0; x < W; x++) {
-                if (oc && x >= oc[0] && x < oc[0] + CUT_CORNER_SIZE && y >= oc[1] && y < oc[1] + CUT_CORNER_SIZE) {
-                    out[y][x] = p[y][x];
-                } else if (!oc && p[y][x] !== null) {
-                    out[y][x] = p[y][x];
-                }
-            }
-        }
-    }
-    const edgeBit = { n: 1, e: 4, s: 16, w: 64 };
-    for (const d of ['n', 'e', 's', 'w']) { if (!(mask & edgeBit[d])) { overlay(d); } }
-    const corners = [
-        { bit: 128, a: 64, b: 1, n: 'nw' }, { bit: 2, a: 1, b: 4, n: 'ne' },
-        { bit: 8, a: 4, b: 16, n: 'se' }, { bit: 32, a: 16, b: 64, n: 'sw' }
-    ];
-    for (const c of corners) {
-        if (mask & c.bit) { continue; }
-        const aSet = !!(mask & c.a), bSet = !!(mask & c.b);
-        if (aSet && bSet) { overlay('i' + c.n); }
-        else if (!aSet && !bSet) { overlay('o' + c.n); }
-        // exactly one open: nothing — edge runs straight through
-    }
-    return out;
-}
-
-// canonicalize (copy of autotile_mask)
-const CCORNERS = [
-    { bit: 2, a: 1, b: 4 }, { bit: 8, a: 4, b: 16 },
-    { bit: 32, a: 16, b: 64 }, { bit: 128, a: 64, b: 1 }
-];
-function canonical(mask) {
-    let m = 0;
-    for (const b of [1, 4, 16, 64]) { if (mask & b) { m |= b; } }
-    for (const c of CCORNERS) {
-        if ((mask & c.bit) && (mask & c.a) && (mask & c.b)) { m |= c.bit; }
-    }
-    return m;
-}
-const DIRS8 = [
-    { dx: 0, dy: -1, bit: 1 }, { dx: 1, dy: -1, bit: 2 }, { dx: 1, dy: 0, bit: 4 },
-    { dx: 1, dy: 1, bit: 8 }, { dx: 0, dy: 1, bit: 16 }, { dx: -1, dy: 1, bit: 32 },
-    { dx: -1, dy: 0, bit: 64 }, { dx: -1, dy: -1, bit: 128 }
-];
-
-/* ---------- styles ---------------------------------------------------------- */
-// palette family (M7 grass/bush tones + soil browns)
+/* ---------- the kept style -------------------------------------------------- */
+// palette family (M7 grass/bush tones + soil browns) — only the tones the
+// lisière style uses
 const G = {
-  outline: '#2e4a26', dark: '#35702c', deep: '#3f7d46', mid: '#4a9c38',
-  grass: '#5cb544', light: '#74cc58', hi: '#a5e3ae',
+  mid: '#4a9c38', grass: '#5cb544',
 };
 const SOIL = {
-  dark: '#4a3524', deep: '#3d2c1e', base: '#7a5a3a', mid: '#6b4f33',
-  light: '#8f6b45', lip: '#a5834f', pebble: '#9a7b58', pebbleDark: '#5d4630',
+  dark: '#4a3524', base: '#7a5a3a', mid: '#6b4f33',
+  light: '#8f6b45', pebble: '#9a7b58', pebbleDark: '#5d4630',
 };
 
-// shared soil floor painter (terre + lisière)
+// shared soil floor painter
 function soilFloor(x, y) {
     if (hash2(Math.floor(x / 3), Math.floor(y / 3), 21) < 0.05) {
         return (y % 3 === 2) ? SOIL.pebbleDark : SOIL.pebble; // pebbles
@@ -206,7 +119,7 @@ function soilFloor(x, y) {
     return SOIL.base;
 }
 
-// shared jagged N roots painter (terre + lisière — user approved the top)
+// shared jagged N roots painter (owner approved the top)
 function nRoots(x, y) {
     const len = 1 + Math.floor(hash2(x, 0, 31) * 3);
     if (y < len) { return hash2(x, 0, 32) < 0.5 ? G.grass : G.mid; } // grass roots
@@ -214,63 +127,7 @@ function nRoots(x, y) {
     return '#5d4630';                                                // softened deep shadow
 }
 
-// B « tonte » — mown stubble: striped floor, jagged stems, lit lip
-const STYLE_TONTE = {
-    cmap: { a: G.grass, b: G.mid, c: G.dark, d: G.deep, l: G.light },
-    fill: (x, y) => {
-        const stripe = Math.floor(y / 8) % 2 === 0 ? G.grass : '#55ad40';
-        if (hash2(x, y, 7) < 0.06) { return G.mid; }
-        if (hash2(x, y, 8) < 0.03) { return G.light; }
-        if (hash2(x, Math.floor(y / 3), 9) < 0.08 && y % 3 !== 0) { return G.mid; }
-        return stripe;
-    },
-    n: (x, y) => {
-        const len = 1 + Math.floor(hash2(x, 0, 11) * 3);
-        if (y < len) { return hash2(x, 0, 12) < 0.5 ? G.grass : G.mid; }
-        if (y === 2 || y < len + 1) { return G.dark; }
-        return G.deep;
-    },
-    s: (x, y) => G.light,
-    onw: ['..ab', '.aba', 'cddd', 'cddd'],
-    osw: ['abbb', 'abbb', '.abb', '..ab'],
-};
-
-// C « terre » — cut down to soil (ADOPTED)
-const STYLE_TERRE = {
-    cmap: { a: G.grass, b: G.mid, c: SOIL.dark, d: '#5d4630' },
-    fill: soilFloor,
-    n: nRoots,
-    s: (x, y) => '#b08d5f',
-    onw: ['..ab', '.aba', 'cddd', 'cddd'],
-    osw: ['abbb', 'abbb', '.abb', '..ab'],
-};
-
-// D « fosse » — deep pit with treated side walls
-const STYLE_FOSSE = {
-    cmap: { a: G.grass, b: G.mid, c: G.dark, d: G.deep, e: G.light },
-    fill: (x, y) => {
-        let base = G.mid;
-        if (hash2(x, y, 41) < 0.06) { base = G.deep; }
-        if (hash2(x, y, 42) < 0.05) { base = G.grass; }
-        if (hash2(Math.floor(x / 4), Math.floor(y / 4), 43) < 0.08) { base = lerp(base, G.dark, 0.35); }
-        return base;
-    },
-    n: (x, y) => {
-        const len = 1 + Math.floor(hash2(x, 0, 51) * 2);
-        if (y < len) { return hash2(x, 0, 52) < 0.5 ? G.grass : G.mid; }
-        if (y <= 3) { return G.dark; }
-        return G.deep;
-    },
-    s: (x, y) => G.light,
-    w: (x, y) => (x === 0 ? G.dark : G.deep),
-    e: (x, y) => (x === 31 ? G.grass : G.mid),
-    onw: ['..ab', '.aba', 'cddd', 'cddd'],
-    osw: ['abbb', 'abbb', '.abb', '..ab'],
-};
-
-// E « lisière » — terre floor + N roots kept; grass fringes on ALL open sides
-// (W/E/S too), recessed look (2026-12-19 review: "make it look recessed, S no
-// darker strip, W/E thinner; corners: no brown pixels on the outside").
+// STYLE_LISSIERE — the kept style (full design notes in the header comment).
 // Lighting model (camera from the south, grass floor elevated above the soil):
 //   N rim (far):   approved roots + deep shadow band (rows 0..4, untouched)
 //   S rim (near):  grass blades at the outer rows only, NO shadow strip —
@@ -372,30 +229,14 @@ const STYLE_LISSIERE = {
 
 
 const STYLES = [
-    ['actuel', 'A — actuel (M8 art, baseline)', null],       // null -> loadCurrent()
-    ['tonte', 'B — tonte (mown stubble)', STYLE_TONTE],
-    ['terre', 'C — terre (soil, adopted)', STYLE_TERRE],
-    ['fosse', 'D — fosse (deep pit, side walls)', STYLE_FOSSE],
-    ['lisiere', 'E — lisière (fringes all sides, round corners)', STYLE_LISSIERE],
+    ['lisiere', 'lisière (fringes all sides, round corners) — the kept style', STYLE_LISSIERE],
 ];
 
-/* ---------- formations + output --------------------------------------------- */
-const FORMATIONS = {
-    lone: [[0, 0]],
-    hpair: [[0, 0], [1, 0]],
-    vpair: [[0, 0], [0, 1]],
-    L: [[0, 0], [1, 0], [0, 1]],
-    block2x2: [[0, 0], [1, 0], [0, 1], [1, 1]],
-    row3: [[0, 0], [1, 0], [2, 0]],
-    col3: [[0, 0], [0, 1], [0, 2]],
-    ring: [[0, 0], [1, 0], [2, 0], [0, 1], [2, 1], [0, 2], [1, 2], [2, 2]],
-};
+/* ---------- output ---------------------------------------------------------- */
 
-const outDir = GLib.build_filenamev([dir, '.sheet']);
-GLib.mkdir_with_parents(outDir, 0o755);
-
-// CUT_EMIT=<style> adopts that style's primitives into sprites-pixel/autotile/
-// with game headers (same pattern as WALL_EMIT / BUSH_EMIT).
+// CUT_EMIT=lisiere adopts the kept style's primitives into
+// sprites-pixel/autotile/ with game headers (same pattern as WALL_EMIT /
+// BUSH_EMIT). Headers kept byte-identical to the adopted draft.
 const emitStyle = GLib.getenv('CUT_EMIT');
 const EMIT_HEADERS = {
     fill: 'Autotile primitive: cut fill — soil floor with pebbles/roots (graphics-lab gen_cut.gjs STYLE_LISSIERE); composes tile-cut-blob46',
@@ -415,7 +256,7 @@ const EMIT_HEADERS = {
 
 for (const s of STYLES) {
     const name = s[0], label = s[1];
-    const P = s[2] ? buildPrims(s[2]) : loadCurrent();
+    const P = buildPrims(s[2]);
     if (emitStyle === name) {
         for (const pn of Object.keys(EMIT_HEADERS)) {
             GLib.file_set_contents(GLib.build_filenamev([autoDir, 'cut-' + pn + '.px']),
@@ -423,40 +264,6 @@ for (const s of STYLES) {
         }
         print('emitted « ' + name + ' » cut primitives to ' + autoDir);
     }
-    print('=== style ' + name + ' — ' + label);
-    for (const fname of Object.keys(FORMATIONS)) {
-        const cells = FORMATIONS[fname];
-        const has = (x, y) => cells.some((c) => c[0] === x && c[1] === y);
-        let maxX = 0, maxY = 0;
-        for (const c of cells) { maxX = Math.max(maxX, c[0]); maxY = Math.max(maxY, c[1]); }
-        const Wc = (maxX + 3) * 32, Hc = (maxY + 3) * 32;
-        const canvas = [];
-        for (let y = 0; y < Hc; y++) {
-            canvas.push([]);
-            for (let x = 0; x < Wc; x++) { canvas[y].push(grassFill[y % 32][x % 32]); }
-        }
-        for (const c of cells) {
-            let mask = 0;
-            for (const d of DIRS8) { if (has(c[0] + d.dx, c[1] + d.dy)) { mask |= d.bit; } }
-            const tile = compose(P, canonical(mask));
-            const ox = (c[0] + 1) * 32, oy = (c[1] + 1) * 32;
-            for (let y = 0; y < 32; y++) {
-                for (let x = 0; x < 32; x++) {
-                    const col = tile[y][x];
-                    if (col !== null) { canvas[oy + y][ox + x] = col; }
-                }
-            }
-        }
-        const px = PX.parse_px(fname, PX.serialize_px('cut style ' + name + ' ' + fname, canvas));
-        let svg = PX.px_to_svg(px);
-        svg = svg.replace('width="' + px.w + '" height="' + px.h + '"',
-            'width="' + (px.w * 4) + '" height="' + (px.h * 4) + '"');
-        GLib.file_set_contents(GLib.build_filenamev([outDir, 'cutstyle-' + name + '-' + fname + '.svg']), svg);
-    }
-    // lab draft of the lone cell for preview.html
-    const lone = compose(P, 0);
-    GLib.file_set_contents(GLib.build_filenamev([dir, 'cut_' + name + '_lone.px']),
-        PX.serialize_px('cut_' + name + '_lone.px — GRAPHICS LAB DRAFT (style ' + name + ').', lone));
-    print('  formations + lone draft written');
+    print('=== style ' + name + ' — ' + label + ' (primitives built)');
 }
-print('done — rasterize .sheet/cutstyle-*.svg and montage per style');
+print('done');

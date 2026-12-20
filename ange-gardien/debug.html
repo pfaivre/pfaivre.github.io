@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="fr-FR">
+<!-- Dev-only debug index (linked from the game page's top bar, right side):
+     lists the debug pages, one per subject. Verify with:
+     chromium-browser --headless --disable-gpu --dump-dom 'file://…/ange-gardien/debug.html' -->
+<head>
+  <meta charset="utf-8">
+  <title>Ange gardien — debug (dev)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#acadae">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1f1f1f">
+  <link rel="icon" href="../images/favicon.png" type="image/png">
+  <link rel="stylesheet" href="../index.css">
+  <link rel="stylesheet" href="../components.css">
+  <link rel="stylesheet" href="ange-gardien.css">
+  <style>
+    .debug-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+    .debug-card { display: block; padding: 14px 16px; border-radius: 10px; text-decoration: none;
+      color: rgb(var(--ink-color)); background: rgb(var(--button-background-color));
+      box-shadow: 0 4px 0 rgba(var(--ink-color), 0.20); }
+    .debug-card:hover { background: rgb(var(--button-hover-background-color)); }
+    .debug-card .name { font-weight: 700; font-size: 15px; }
+    .debug-card .desc { margin-top: 6px; font-size: 12px; opacity: 0.75; line-height: 1.5; }
+    .legacy-list { margin: 0; padding-left: 20px; font-size: 13px; line-height: 1.9; }
+    .legacy-list a { color: rgb(var(--ink-color)); }
+  </style>
+</head>
+
+<body>
+  <a class="skip-link" href="#main-content">Aller au contenu principal</a>
+  <header>
+    <a class="header-back" href="index.html" title="Retour au jeu" aria-label="Retour au jeu">&#8592;</a>
+    <h1>Ange gardien — debug (dev)</h1>
+  </header>
+
+  <main id="main-content" tabindex="-1">
+
+    <div class="section" style="flex-basis: 100%;">
+      <div class="section-head">
+        <h2 class="title">Pages de debug</h2>
+      </div>
+      <p class="info-label">Une page par sujet, pour inspecter les ressources du jeu hors du canvas.</p>
+      <div class="debug-list">
+        <a class="debug-card" href="debug-sprites.html">
+          <div class="name">Sprites et tiles</div>
+          <div class="desc">Tous les sprites packés (PNG data-URI de sprites-pixel-data.js) en grille
+            pixelated, groupés par catégorie — les 141 tiles d'autotiling comprises — avec leurs
+            dimensions, plus la bande d'animation de Toudou.</div>
+        </a>
+        <a class="debug-card" href="debug-autotile.html">
+          <div class="name">Autotiling</div>
+          <div class="desc">Le plateau de démonstration rendu par le vrai renderer, puis les 47 variantes
+            blob de chaque espèce (herbe, herbe coupée, mur) montrées chacune dans sa situation réelle
+            3×3 — masques 8 voisins calculés par autotile_cell_mask.</div>
+        </a>
+        <a class="debug-card" href="debug-audio.html">
+          <div class="name">Sons et musique</div>
+          <div class="desc">Un bouton par effet sonore du jeu, un lecteur par pièce de musique (menu /
+            niveau) et un lecteur par motif mélodique (A–E pour le menu, P–R pour le niveau), joué en
+            boucle sur la voix boîte à musique.</div>
+        </a>
+      </div>
+    </div>
+
+    <div class="section" style="flex-basis: 100%;">
+      <div class="section-head">
+        <h2 class="title">Harnais de vérification</h2>
+      </div>
+      <p class="info-label">Pilotés en headless par l'agent pour vérifier le jeu — à conserver.</p>
+      <ul class="legacy-list">
+        <li><a href="test-render.html">test-render.html</a> — résout une carte via le renderer (images pilotées à la main)</li>
+        <li><a href="test-ui.html#debug">test-ui.html#debug</a> — fumée de bout en bout via le hook window.__AG</li>
+      </ul>
+    </div>
+
+  </main>
+</body>
+</html>

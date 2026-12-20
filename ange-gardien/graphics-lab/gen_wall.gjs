@@ -1,19 +1,22 @@
-// gen_wall.gjs — wall style proposals (graphics lab).
+// gen_wall.gjs — wall autotile primitives source of truth (graphics lab).
 //
 // Walls are AUTOTILED (SPEC §9.2): 47 mask variants composed by tools/px_pack.js
 // from authored primitives in sprites-pixel/autotile/wall-*.px (fill, front
 // 32x8 middle strip + frontw/fronte end caps, n/e/s/w edges, oXX outer corners,
 // iXX inner corners showing grass through the crack), plus wall-down.px
-// (lowered slab = lone-wall top face blended 50% with grass).
+// (lowered slab, re-derived automatically by tools/px_pack.js on each pack).
 //
-// Border design (2026-12-19 review): outer corners (rounded chamfer) apply ONLY
-// when both adjacent cardinals are open — at a junction where the wall continues
-// in one direction the open side's edge runs straight through (seamless). The
-// front face is a wrap-periodic middle texture plus rounded end caps (frontw /
-// fronte) applied only on open W/E sides, so adjacent walls merge without a
-// seam and lone ends read as vertical rounded edges continuing the top face.
-// VARIANT=F1 fills the top-face south chamfer notches with the rounded edge
-// surface (continuous silhouette); VARIANT=F4 keeps them (grass notches).
+// Kept design (owner reviews 2026-12-19/20): the « mossy » stone style —
+// smooth stone tonal fields + organic moss patches (value noise, biased to the
+// top-left, fuzzy edges; less prominent after review) — with the F1 border
+// treatment: outer corners (rounded chamfer) apply ONLY when both adjacent
+// cardinals are open — at a junction where the wall continues in one direction
+// the open side's edge runs straight through (seamless). The front face is a
+// wrap-periodic middle texture plus rounded end caps (frontw / fronte) applied
+// only on open W/E sides, so adjacent walls merge without a seam and lone ends
+// read as vertical rounded edges continuing the top face down the front face
+// (F1 fills the top-face south chamfer notches with the rounded edge surface;
+// the unkept F4 grass-notch variant and the brick/wood styles are removed).
 //
 // This generator reuses the EXISTING primitive footprints (null vs painted)
 // so the autotile composition and its tests stay structurally identical, and
@@ -21,13 +24,11 @@
 // style textures; edges/corners are recolored by role (outline line vs shade).
 // Inner corners (grass crack) are copied unchanged — they show the ground.
 //
-// Styles: brick, wood, mossy stone. For each style it composes sample mask
-// variants (lone, N/E/S/W edges, inner corner, block corner, full interior)
-// and derives the lowered slab, written as lab .px drafts:
-//   wall-<style>-blob<NN>.px, walldown-<style>.px
-//
 // Run:  gjs ange-gardien/graphics-lab/gen_wall.gjs
-// Then: gjs ange-gardien/graphics-lab/build_preview.gjs
+//         (prints a lone-wall ascii preview + runs the seal check)
+// Emit: WALL_EMIT=mossy gjs ange-gardien/graphics-lab/gen_wall.gjs
+//       (writes the wall-* primitives into sprites-pixel/autotile/, then
+//       re-run tools/px_pack.js to recompose the 47 blobs + wall-down.px)
 
 const GLib = imports.gi.GLib;
 const byteArray = imports.byteArray;
@@ -43,10 +44,7 @@ function loadLib(path, name) {
 }
 const PX = loadLib(GLib.build_filenamev([rootDir, 'tools', 'px_lib.js']), 'PX_LIB');
 const PD = loadLib(GLib.build_filenamev([dir, 'pxdraw.js']), 'PXDRAW');
-const AT = loadLib(GLib.build_filenamev([rootDir, 'ange-gardien-autotile.js']),
-    '{ AUTOTILE_VARIANTS: AUTOTILE_VARIANTS, autotile_mask: autotile_mask }');
 
-const GRASS = '#5cb544';
 const autoDir = GLib.build_filenamev([rootDir, 'sprites-pixel', 'autotile']);
 
 // deterministic hash -> [0,1)
@@ -78,15 +76,6 @@ function vnoiseP(x, y, sx, sy, salt) {
     const h00 = hash2(wx(xi), yi, salt), h10 = hash2(wx(xi + 1), yi, salt);
     const h01 = hash2(wx(xi), yi + 1, salt), h11 = hash2(wx(xi + 1), yi + 1, salt);
     return (h00 * (1 - u) + h10 * u) * (1 - v) + (h01 * (1 - u) + h11 * u) * v;
-}
-function hexRgb(c) { return [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)]; }
-function rgbHex(r, g, b) {
-    const h = (v) => ('0' + Math.max(0, Math.min(255, Math.round(v))).toString(16)).slice(-2);
-    return '#' + h(r) + h(g) + h(b);
-}
-function blend50(a, b) {
-    const A = hexRgb(a), B = hexRgb(b);
-    return rgbHex((A[0] + B[0]) / 2, (A[1] + B[1]) / 2, (A[2] + B[2]) / 2);
 }
 
 /* ---------- load existing primitives: footprints + inner-corner colors ------ */
@@ -143,12 +132,11 @@ function edgePrimitive(name, style) {
 
 // Outer corner: outline on the tile's outer edges and along the chamfer
 // (painted pixels 4-adjacent to a transparent cell inside the 4x4 region),
-// shade elsewhere. Corner regions and their tile edges:
+// shade elsewhere. Corner regions and their tile edges (north corners only —
+// the south corners use the F1 art below):
 const CORNERS = {
     onw: { x0: 0, y0: 0, edge: (x, y) => (y === 0 || x === 0) },
     one: { x0: 28, y0: 0, edge: (x, y) => (y === 0 || x === 31) },
-    ose: { x0: 28, y0: 28, edge: (x, y) => (y === 31 || x === 31) },
-    osw: { x0: 0, y0: 28, edge: (x, y) => (y === 31 || x === 0) },
 };
 function outerCorner(name, style) {
     const g = PD.newGrid(32, 32);
@@ -166,10 +154,9 @@ function outerCorner(name, style) {
     return g.px;
 }
 
-// Border variant: F1 fills the top-face south chamfer notches with the rounded
-// edge surface (continuous silhouette down the front face); F4 keeps them as
-// grass notches. Caps are identical in both.
-const VARIANT = GLib.getenv('VARIANT') || 'F1';
+// Border treatment: F1 (kept) fills the top-face south chamfer notches with
+// the rounded edge surface (continuous silhouette down the front face).
+// The unkept F4 variant (grass notches) has been removed.
 
 function buildPrimitives(style) {
     const prims = {};
@@ -213,15 +200,9 @@ function buildPrimitives(style) {
     prims.onw = outerCorner('onw', style);
     prims.one = outerCorner('one', style);
     // south corners: F1 fills the chamfer notches with silhouette outline +
-    // arc surface so the rounded edge continues into the front cap; F4 keeps
-    // the footprint art (transparent grass notches).
-    if (VARIANT === 'F1') {
-        prims.osw = southCorner('osw', style, arc);
-        prims.ose = southCorner('ose', style, arc);
-    } else {
-        prims.osw = outerCorner('osw', style);
-        prims.ose = outerCorner('ose', style);
-    }
+    // arc surface so the rounded edge continues into the front cap
+    prims.osw = southCorner('osw', style, arc);
+    prims.ose = southCorner('ose', style, arc);
     for (const c of ['inw', 'ine', 'ise', 'isw']) { prims[c] = innerCols[c]; } // grass crack, unchanged
     return prims;
 }
@@ -291,54 +272,11 @@ function composeVariant(prims, mask) {
     return full;
 }
 
-/* ---------- styles ---------------------------------------------------------- */
-// brick: running-bond terracotta courses with mortar joints
-const brickTones = ['#b5603c', '#a85434', '#c06a44', '#9c4c30'];
-const brickFrontTones = ['#9c4c30', '#8a4028', '#a85434', '#93482c'];
-const STYLE_BRICK = {
-    outline: '#5a3428', shade: '#8a4028', mortar: '#d9c9a8', hi: '#d08a5e', arc: '#6e3420',
-    top: (x, y) => {
-        const course = Math.floor(y / 8), within = y % 8;
-        if (within === 7) { return STYLE_BRICK.mortar; }             // bed joint
-        const off = (course % 2) * 8;
-        if (within >= 1 && within <= 6 && (x + off) % 16 === 0) { return STYLE_BRICK.mortar; } // head joint
-        if (within === 0) { return STYLE_BRICK.hi; }                  // lit top edge of the brick
-        return pick(brickTones, hash2(Math.floor((x + off) / 16), course, 7));
-    },
-    frontMid: (x, y) => {
-        // wrap-periodic in x (period 32): joints at x%16==0 / offset 8 per course
-        const course = Math.floor(y / 4), within = y % 4;
-        if (within === 0) { return STYLE_BRICK.shade; }               // shadow under the top face
-        if (within === 3) { return STYLE_BRICK.shade; }               // recessed bed joint
-        const off = (course % 2) * 8;
-        if ((x + off) % 16 === 0) { return STYLE_BRICK.mortar; }
-        return pick(brickFrontTones, hash2(Math.floor(((x + off) % 32) / 16), course, 9));
-    },
-};
-
-// wood: horizontal planks with grain, dark separations
-const woodTones = ['#8a5a34', '#96643a', '#7e5230', '#a06a3c'];
-const STYLE_WOOD = {
-    outline: '#4a3524', shade: '#5e3d22', grain: '#6e4526', hi: '#c08a52', arc: '#3d2c1e',
-    top: (x, y) => {
-        const plank = Math.floor(y / 8), within = y % 8;
-        if (within === 7) { return STYLE_WOOD.shade; }               // plank separation
-        if (within === 0) { return STYLE_WOOD.hi; }                   // lit top edge
-        if (hash2(x, y, 11) < 0.05) { return STYLE_WOOD.grain; }      // grain speckle
-        if ((within === 3 || within === 5) && hash2(Math.floor(x / 5), y, 13) < 0.25) { return STYLE_WOOD.grain; }
-        return pick(woodTones, hash2(plank, 0, 3));
-    },
-    frontMid: (x, y) => {
-        const within = y % 4;
-        if (within === 0) { return STYLE_WOOD.shade; }
-        if (within === 3) { return STYLE_WOOD.shade; }                // recessed plank joint
-        if (hash2(x, y, 19) < 0.06) { return STYLE_WOOD.grain; }
-        return pick(woodTones, hash2(0, Math.floor(y / 4), 5));
-    },
-};
-
+/* ---------- the kept style ------------------------------------------------- */
 // mossy stone: smooth stone tonal fields + organic moss blobs (value noise,
-// biased to the top-left, fuzzy edges) instead of blocky cell grids.
+// biased to the top-left, fuzzy edges) instead of blocky cell grids. Moss
+// patches made less prominent per owner review. (The unkept brick and wood
+// style proposals have been removed.)
 const stoneTones = ['#8f8778', '#c0b8a5', '#d8d2c4'];
 const mossTones = ['#4a9c38', '#5cb544', '#74cc58'];
 const STYLE_MOSSY = {
@@ -373,62 +311,10 @@ const STYLE_MOSSY = {
 };
 
 const STYLES = [
-    ['brick', STYLE_BRICK],
-    ['wood', STYLE_WOOD],
     ['mossy', STYLE_MOSSY],
 ];
 
 /* ---------- output ---------------------------------------------------------- */
-// sample masks -> real variant indices (AUTOTILE_VARIANTS order)
-const SAMPLE_MASKS = [0, 1, 4, 16, 20, 28, 64, 255];
-
-// Multi-tile formations for visual review (env FORM=1 writes x4 SVGs to
-// .sheet/form-<tag>-<name>.svg). Cells are [x,y] wall positions.
-const FORMATIONS = {
-    lone: [[0, 0]],
-    hpair: [[0, 0], [1, 0]],
-    vpair: [[0, 0], [0, 1]],
-    L: [[0, 0], [1, 0], [0, 1]],
-    block2x2: [[0, 0], [1, 0], [0, 1], [1, 1]],
-    row3: [[0, 0], [1, 0], [2, 0]],
-    col3: [[0, 0], [0, 1], [0, 2]],
-    T: [[0, 0], [1, 0], [2, 0], [1, 1]],
-};
-const DIRS8 = [
-    { dx: 0, dy: -1, bit: 1 }, { dx: 1, dy: -1, bit: 2 }, { dx: 1, dy: 0, bit: 4 },
-    { dx: 1, dy: 1, bit: 8 }, { dx: 0, dy: 1, bit: 16 }, { dx: -1, dy: 1, bit: 32 },
-    { dx: -1, dy: 0, bit: 64 }, { dx: -1, dy: -1, bit: 128 }
-];
-function renderFormations(prims, tag) {
-    const outDir = GLib.build_filenamev([dir, '.sheet']);
-    GLib.mkdir_with_parents(outDir, 0o755);
-    for (const name of Object.keys(FORMATIONS)) {
-        const cells = FORMATIONS[name];
-        const has = (x, y) => cells.some((c) => c[0] === x && c[1] === y);
-        let maxX = 0, maxY = 0;
-        for (const c of cells) { maxX = Math.max(maxX, c[0]); maxY = Math.max(maxY, c[1]); }
-        const W = (maxX + 1) * 32, H = (maxY + 1) * 40;
-        const canvas = [];
-        for (let y = 0; y < H; y++) { canvas.push(new Array(W).fill(GRASS)); }
-        for (const c of cells) {
-            let mask = 0;
-            for (const d of DIRS8) { if (has(c[0] + d.dx, c[1] + d.dy)) { mask |= d.bit; } }
-            const tile = composeVariant(prims, AT.autotile_mask(mask));
-            for (let y = 0; y < 40; y++) {
-                for (let x = 0; x < 32; x++) {
-                    const col = tile[y][x];
-                    if (col !== null) { canvas[c[1] * 40 + y][c[0] * 32 + x] = col; }
-                }
-            }
-        }
-        const px = PX.parse_px(name, PX.serialize_px('formation ' + name, canvas));
-        let svg = PX.px_to_svg(px);
-        svg = svg.replace('width="' + px.w + '" height="' + px.h + '"',
-            'width="' + (px.w * 4) + '" height="' + (px.h * 4) + '"');
-        GLib.file_set_contents(GLib.build_filenamev([outDir, 'form-' + tag + '-' + name + '.svg']), svg);
-    }
-    print('formations written to .sheet (tag ' + tag + ')');
-}
 const CHARS = {}; // filled per style below
 
 let failures = 0;
@@ -480,25 +366,7 @@ for (const s of STYLES) {
         failures += problems.length;
         for (const p of problems.slice(0, 5)) { print('SEAL BREACH: ' + p); }
     } else { print('seal: OK'); }
-    // write sample variants + derived lowered slab
-    for (const m of SAMPLE_MASKS) {
-        const idx = AT.AUTOTILE_VARIANTS.indexOf(m);
-        const nn = (idx < 10 ? '0' + idx : '' + idx);
-        const colors = composeVariant(prims, m);
-        const header = 'wall-' + styleName + '-blob' + nn + '.px — GRAPHICS LAB DRAFT (wall style « ' +
-            styleName + ' »), composed from procedural primitives; mask=0x' + m.toString(16) + '.';
-        GLib.file_set_contents(GLib.build_filenamev([dir, 'wall-' + styleName + '-blob' + nn + '.px']),
-            PX.serialize_px(header, colors));
-    }
-    // lowered slab: lone top face blended 50% with grass
-    const down = [];
-    for (let y = 0; y < 32; y++) {
-        down.push(lone[y].map((c) => (c === null ? null : blend50(c, GRASS))));
-    }
-    GLib.file_set_contents(GLib.build_filenamev([dir, 'walldown-' + styleName + '.px']),
-        PX.serialize_px('walldown-' + styleName + '.px — GRAPHICS LAB DRAFT: lone-wall top face blended 50% with grass ' + GRASS + '.', down));
-    if (GLib.getenv('FORM')) { renderFormations(prims, styleName + '-' + VARIANT); }
     print('');
 }
 if (failures > 0) { throw new Error(failures + ' seal breach(es)'); }
-print('wrote wall style drafts to ' + dir);
+print('done');

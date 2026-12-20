@@ -2,15 +2,15 @@
    Since M9 (SPEC §7.6) the whole game lives in the canvas: this file only styles
    the canvas frame and the footer disclaimer; site chrome comes from ../index.css
    and ../components.css. All in-canvas UI (screens, HUD deck, modals) is drawn in
-   the 544x416 framebuffer by ange-gardien-render.js + ange-gardien-ui.js. */
+   the 544x384 framebuffer by ange-gardien-render.js + ange-gardien-ui.js. */
 
 .canvas-wrap {
-    /* M7/M9: framebuffer is 544x416 (RENDER_W/RENDER_H in ange-gardien-render.js).
+    /* M7/M9: framebuffer is 544x384 (RENDER_W/RENDER_H in ange-gardien-render.js).
        The wrap takes the row's full width; the canvas grows with the screen up to
        an integer x3 (1632px) and never taller than the viewport (height-aware cap),
        so there is no scrolling just to see the game on wide/short screens. */
     width: 100%;
-    max-width: min(1632px, calc((100dvh - 110px) * 544 / 416));
+    max-width: min(1632px, calc((100dvh - 110px) * 544 / 384));
     margin: 0 auto;
     border-radius: 4px;
     overflow: hidden;
@@ -28,7 +28,7 @@
     display: block;
     width: 100%;
     height: auto;
-    aspect-ratio: 544 / 416; /* must match RENDER_W/RENDER_H in ange-gardien-render.js */
+    aspect-ratio: 544 / 384; /* must match RENDER_W/RENDER_H in ange-gardien-render.js */
     image-rendering: pixelated; /* M7: sharp pixels at any CSS scale */
     touch-action: manipulation;
     /* cursor is set by the UI: pointer over interactive widgets, default elsewhere */
@@ -44,6 +44,22 @@
    PNG/SVG pixel sprites are upscaled nearest-neighbour */
 header img {
     image-rendering: pixelated;
+}
+
+/* dev-only link to the debug pages, pushed to the right end of the top bar
+   (the header is a flex row: margin-left auto does the pushing) */
+.header-debug {
+    margin-left: auto;
+    margin-right: 8px;
+    line-height: var(--header-size);
+    color: white;
+    font-size: 13px;
+    text-decoration: none;
+    opacity: 0.75;
+}
+
+.header-debug:hover {
+    opacity: 1;
 }
 
 /* the homage disclaimer lives in a full-width footer at the bottom of the page,

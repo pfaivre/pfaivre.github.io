@@ -1,18 +1,20 @@
-// gen_bush.gjs — bush redesign proposals (graphics lab).
-// 24x36 like sprites-pixel/bush.px, drawn with a half-cell lift in the renderer
-// rows overflow into the cell above), M7 bush palette kept for cohesion with
-// the grass. Proposals:
+// gen_bush.gjs — bush sprites source of truth (graphics lab).
+// 24x36, drawn with a renderer lift (cell_sprite, 1/4 cell) so rows overflow
+// into the cell above; M7 bush palette kept for cohesion with the grass.
+// The game picks one of the three kept variants per bush cell
+// (bush_sprite_index(map.seed, x, y) — ange-gardien-engine.js):
 //   bush-a — « touffes »: mound of big round clumps, each with under-shadow
 //            and highlight, dark base mound filling the gaps.
 //   bush-b — « feuilles »: bush built from distinct leaves, each with its own
 //            under-shadow and highlight.
 //   bush-c — « mixte »: A's big clumps for structure + B's small leaves as
-//            detail on top and on the silhouette edges (the game's 3rd variant).
-//   bush-orig — « original+ » (lab only): the EXACT M7 silhouette with clean
-//            diagonal band shading instead of the noise dither.
+//            detail on top and on the silhouette edges.
+// All three share the circular base (roundBase) added in review.
 //
 // Run:  gjs ange-gardien/graphics-lab/gen_bush.gjs
-// Then: gjs ange-gardien/graphics-lab/build_preview.gjs   (preview.html gallery)
+//         (prints ascii previews + runs the seal check on each variant)
+// Emit: BUSH_EMIT=1 gjs ange-gardien/graphics-lab/gen_bush.gjs
+//       (writes sprites-pixel/bush-a/b/c.px, then re-run tools/px_pack.js)
 
 const GLib = imports.gi.GLib;
 const byteArray = imports.byteArray;
@@ -41,8 +43,6 @@ const C = {
     hi:      '#a5e3ae',
 };
 const CHARS = { [C.outline]: 'o', [C.dark]: 'D', [C.mid]: 'b', [C.light]: 'B', [C.hi]: 'l' };
-
-// One shaded lobe helper was replaced by clump()/leaf() — see bush-a/bush-b.
 
 // One round clump: dark under-shadow, mid body, light top-left, 1px highlight.
 function clump(g, cx, cy, rx, ry) {
@@ -166,61 +166,15 @@ function bushC() {
     return g;
 }
 
-/* ---------------- bush-orig — « original+ » (lab only) : M7 shape, clean shading
-   The fill mask of sprites-pixel/bush.px (everything except its outline) is
-   the silhouette — pixel-identical shape. Shading by diagonal distance from
-   the bottom-right edge (light from the top-left): d(x,y) = how many diagonal
-   steps down-right stay inside the mask. Bands: dark rim, mid body, light,
-   highlight — concentric bands that follow the silhouette, so every protrusion
-   is lit on its top-left and shadowed on its bottom-right.
-   The auto-outline then reproduces the M7 outline position exactly. */
-function bushOrig() {
-    const g = PD.newGrid(W, H);
-    let bytes = null;
-    try {
-        bytes = GLib.file_get_contents(GLib.build_filenamev([rootDir, 'sprites-pixel', 'bush.px']))[1];
-    } catch (e) { return null; } // M7 bush.px was deleted when the variants were adopted
-    const orig = PX.parse_px('bush.px', byteArray.toString(bytes));
-    if (orig.w !== W || orig.h !== H) { throw new Error('bush.px is ' + orig.w + 'x' + orig.h + ', expected ' + W + 'x' + H); }
-    const mask = [];
-    for (let y = 0; y < H; y++) {
-        mask.push([]);
-        for (let x = 0; x < W; x++) {
-            const c = orig.palette[orig.rows[y][x]];
-            mask[y].push(c !== null && c !== C.outline);
-        }
-    }
-    const inside = (x, y) => (x >= 0 && x < W && y >= 0 && y < H && mask[y][x]);
-    // d(x,y): diagonal distance to the bottom-right edge (DP from bottom-right)
-    const d = [];
-    for (let y = 0; y < H; y++) { d.push(new Array(W).fill(0)); }
-    for (let y = H - 1; y >= 0; y--) {
-        for (let x = W - 1; x >= 0; x--) {
-            if (!inside(x, y)) { continue; }
-            d[y][x] = 1 + (inside(x + 1, y + 1) ? d[y + 1][x + 1] : 0);
-        }
-    }
-    for (let y = 0; y < H; y++) {
-        for (let x = 0; x < W; x++) {
-            if (!inside(x, y)) { continue; }
-            const v = d[y][x];
-            g.px[y][x] = v <= 2 ? C.dark : v <= 7 ? C.mid : v <= 17 ? C.light : C.hi;
-        }
-    }
-    PD.outline(g, C.outline);
-    return g;
-}
-
 const BUSHES = [
     ['bush-a', 'bush A — touffes (big round clumps, under-shadow + highlight)', bushA],
     ['bush-b', 'bush B — feuilles (distinct leaves, back-to-front)', bushB],
     ['bush-c', 'bush C — mixte (A clumps + B leaves detail)', bushC],
-    ['bush-orig', 'bush orig — original+ (M7 silhouette, band shading; lab only)', bushOrig],
 ];
 
 let failures = 0;
-// BUSH_EMIT=1 adopts bush-a/b/c into sprites-pixel/ with game headers (the
-// lab drafts keep their own headers; bush-orig is lab-only and never emitted).
+// BUSH_EMIT=1 adopts bush-a/b/c into sprites-pixel/ with the game headers
+// (kept byte-identical to the adopted drafts).
 const emit = !!GLib.getenv('BUSH_EMIT');
 const GAME_HEADERS = {
     'bush-a': 'bush-a.px — 24x36 bush variant A « touffes » (big round clumps), circular base.\n' +
@@ -233,7 +187,6 @@ const GAME_HEADERS = {
 for (const b of BUSHES) {
     const name = b[0], label = b[1], fn = b[2];
     const g = fn();
-    if (g === null) { print('=== ' + name + ' — skipped (source bush.px gone)'); continue; }
     print('=== ' + name + ' — ' + label);
     print(PD.ascii(g, CHARS));
     const problems = PD.checkSeal(g, name, C.outline);
@@ -243,9 +196,6 @@ for (const b of BUSHES) {
     } else {
         print('seal: OK');
     }
-    const header = name + '.px — GRAPHICS LAB DRAFT (not packed into the game). 24x36, circular base, drawn lifted in the renderer.\n' +
-        '# ' + label + '. M7 bush palette kept; regenerate with gen_bush.gjs.';
-    GLib.file_set_contents(GLib.build_filenamev([dir, name + '.px']), PX.serialize_px(header, g.px));
     if (emit && GAME_HEADERS[name]) {
         GLib.file_set_contents(GLib.build_filenamev([rootDir, 'sprites-pixel', name + '.px']),
             PX.serialize_px(GAME_HEADERS[name], g.px));
@@ -256,4 +206,4 @@ for (const b of BUSHES) {
 if (failures > 0) {
     throw new Error(failures + ' seal breach(es) — fix before showing');
 }
-print('wrote ' + BUSHES.length + ' bush draft .px files to ' + dir);
+print('done');

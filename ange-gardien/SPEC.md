@@ -104,14 +104,19 @@ Assumptions from the fan sources, validated against the archives:
   (coins not required); since the level is won on the last carrot, the vegetable sits
   on the route **before the last carrot** in walk order. The vegetable cell takes placed
   items like a carrot cell (the original allows arrows on carrot/vegetable cells — owner
-  confirmation 2026-12-18). Once a vegetable has been collected it is **no longer placed** on
+  confirmation 2026-12-18). A vegetable is **earned only on a won run** (owner decision
+  2026-12-20): eating it mid-run gives feedback only; the save is credited when the run
+  ends won with the vegetable taken — a poof or a time-out loss earns nothing (the engine
+  restores the vegetable on a poof, so it can be eaten again on the next attempt). Once a
+  vegetable has been collected it is **no longer placed** on
   its level when replayed (owner decision 2026-12-18; the original's replay behavior is not
   pinned down by the fan sources). Collecting all 8 vegetables across the 18 levels is a
   special achievement, persisted in the save.
 - A19. **Boutique options** (from astuce.prizee.free.fr/angegardien.html and
   gagnerkdo.free.fr/angegardien.htm, originally 2 Bubz each): **Flèche+** (3 levels, +1
-  arrow per direction per level), **Katana** (extra katana stock), **Katana infini**,
-  **Sablier** (+60 s on every level), **Aimant** (coins within 1 cell are auto-collected).
+  joker arrow per level, spendable in any direction), **Katana** (extra katana stock),
+  **Katana infini**, **Sablier** (4 levels, +15 s per level on every level), **Aimant**
+  (coins within 1 cell are auto-collected).
   Here they are permanent per-save unlocks bought with the **coin wallet** (§6) — the
   only shop currency, fed exclusively by coin pickups (owner decision 2026-12-17).
 - A20. **The only loss is the time-out** (owner decision 2026-12-18): while time remains,
@@ -151,8 +156,8 @@ Assumptions from the fan sources, validated against the archives:
 - Timer runs during placement (A6). **At 0 s the run auto-launches** with the current
   placement (A15) — "time up" is never itself a loss reason.
 - Boutique options owned (A19) modify the stocks/time at attempt start: Flèche+ adds
-  arrows per direction, Katana/Katana infini add/∞ the katana stock, Sablier adds
-  +60 s to the level's time.
+  joker arrows (any direction), Katana/Katana infini add/∞ the katana stock, Sablier adds
+  +15 s per level to the level's time.
 
 ### 3.3 Run phase
 
@@ -286,10 +291,21 @@ there). Jackpotager vegetable levels are not in the table: they are rolled once 
 
 - Pointer: palette click selects arrow type; click/tap a cell to place; click a placed arrow
   (or right-click) to remove. Coordinates mapped from client space to grid cells.
+  Hovering a cell where the selected object can be placed — or an existing one removed —
+  draws a steady, partly transparent cream frame + soft wash on that cell (`renderer.hover_cell`, set by
+  `on_pointer_move` through `placeable_at()`, which mirrors `try_place`'s accept
+  conditions incl. remaining stock; re-evaluated on tool switch even if the pointer
+  rests, cleared on pointer leave / new map / non-placing states).
 - Keyboard: `1–4` select arrow, `5` katana, arrow keys move a **grid cursor** (drawn as a
   pulsing ring on the canvas), `Enter` place/remove, `Space` launch, `R` restart attempt (same map, timer
   reset), `N` new map, `Esc` back/close modal, `M` mute. (No stop key: a run plays out to
   won or lost — A20.)
+- Leaving a level (any exit: `Esc`, deck button, modal) resets the status message so a
+  run's last announcement cannot leak into other screens (the boutique draws it), and
+  freezes any run still in progress: the simulation only advances on the game screen
+  (`Renderer.frame` steps only when `screen_name === 'game'`, like the UI's timer
+  tick). Coming back always goes through `start_level` → `new_attempt`, so a frozen
+  run is discarded, never resumed.
 - All shortcuts documented in an sr-only `#kbd-help` block (mastermind pattern).
 
 ## 6. Scoring, stars, boutique wallet, persistence
@@ -308,16 +324,16 @@ there). Jackpotager vegetable levels are not in the table: they are rolled once 
   vegetables have been collected (`vegetables`: list of ids). Collecting all 8 sets the
   `jackpotager` achievement flag, shown on the level-select screen.
 - **Boutique (A19)**: `options` in the save records owned upgrades —
-  `fleche_plus` (0–3), `katana_plus` (0–3), `katana_infini` (bool), `sablier` (bool),
+  `fleche_plus` (0–3), `katana_plus` (0–3), `katana_infini` (bool), `sablier` (0–4),
   `aimant` (bool). Buying spends from `coin_wallet`; effects apply at attempt start
   (§3.2). Prices in coin points are defined in `BUYABLES` in the engine (starting point:
-  flèche+ level 50/100/200, katana+ 50/100/200, katana infini 500, sablier 150,
-  aimant 150 — tuned in playtests).
+  flèche+ level 50/100/200, katana+ 50/100/200, katana infini 1000, sablier
+  150/300/600/1200, aimant 150 — tuned in playtests).
 - Persistence via shared `../storage.js` under key `ange-gardien-save-v1`:
 
 ```json
 {
-  "version": 2,
+  "version": 3,
   "unlocked_level": 3,
   "stars": { "1": 3, "2": 2 },
   "best": { "1": 1520 },
@@ -326,17 +342,19 @@ there). Jackpotager vegetable levels are not in the table: they are rolled once 
   "vegetable_levels": { "5": "radis", "9": "mais", "...": "..." },
   "vegetables": ["radis"],
   "jackpotager": false,
-  "options": { "fleche_plus": 1, "katana_plus": 0, "katana_infini": false, "sablier": false, "aimant": false },
+  "options": { "fleche_plus": 1, "katana_plus": 0, "katana_infini": false, "sablier": 0, "aimant": false },
   "settings": { "sound": true }
 }
 ```
 
 - `validate_save()` in ange-gardien-save.js checks version/types/ranges. Current schema
-  is **version 2** (above, all fields). The Jackpotager fields (`vegetable_levels` /
+  is **version 3** (above, all fields). The Jackpotager fields (`vegetable_levels` /
   `vegetables` / `jackpotager`) are optional in v1 saves: they validate with defaults and
   the UI rolls the 8 vegetable levels once at load. v2 adds `coin_wallet` / `options`
   together with the `migrate_save_v1` branch, which keeps every v1 field and defaults
-  the new ones. Anything corrupt or missing → fresh game,
+  the new ones. v3 makes the sablier a leveled option (0–4, +15 s per level) via
+  `migrate_save_v2` (a v2 boolean `sablier: true` becomes level 1 at the new rate).
+  Anything corrupt or missing → fresh game,
   never throws (storage.js already guards unavailable storage). Bump `SAVE_VERSION`
   only together with a migration branch in `validate_save`; a foreign version resets
   to a fresh save. The storage key stays `ange-gardien-save-v1` so old saves are found.
@@ -363,7 +381,8 @@ Each in-canvas screen's content, layout and input are specified in §7.6.
 
 ### 7.6 The entire game in one canvas screen — M9 (done; its only dependency is M7's pixel font/icons)
 
-Goal: **the whole game lives in the single 544×416 canvas** — intro, level select, game
+Goal: **the whole game lives in the single 544×384 canvas** (review 2026-12-21: reduced
+by one tile from 544×416) — intro, level select, game
 (board + HUD deck + modals), boutique, settings/help — so the game rectangle is fully
 self-contained and no DOM element is needed to play. The page keeps only the shared site
 chrome (header/back link/h1), the footer disclaimer, and the sr-only board mirror +
@@ -376,22 +395,29 @@ aria-live status for screen readers (§8.5 — not visual UI).
   - **intro**: title "Ange gardien", pixel Toudou + halo, "Jouer" button, homage
     disclaimer line; music starts on first gesture (existing `AGAudio.unlock`).
   - **levels**: 18 level buttons in a grid (number + stars + best), total score, coin
-    wallet, Jackpotager progress (8 veg icons), buttons Règles / Réglages / Boutique /
-    Réinitialiser (two-step confirm modal).
+    wallet, Jackpotager progress (8 veg icons — owner request 2026-12-20: pending ones
+    are translucent black silhouettes (`rgba(0,0,0,0.35)` via `sprite_flat`), earned ones
+    full color with the same shape-fitting `sprite_glow` halo as in the level), buttons
+    Règles / Réglages / Boutique / Réinitialiser (two-step confirm modal).
   - **game**: as below (board + HUD deck + in-canvas win/fail modals).
   - **shop**: one row per `BUYABLES` (icon, name, pips, price/owned, buy hit rect), wallet
     line, back button; purchases persist immediately (§6).
   - **settings**: sound on/off, music on/off (pixel checkboxes), back button. The dev
-    sprite/sound gallery stays a separate DOM page (`test-sprites.html`, dev-only).
-- **Game screen layout** (framebuffer 544×416): the bottom 32 px strip (rows 384–415) is a
-  dedicated **HUD deck** (darker deck band + 1 px divider at y=384; above it the 1-tile
-  water margin around the board): left = tool palette (4 arrow icons + katana, 16 px
-  pixel icons, count badges in the pixel font, selected slot framed); center = timer bar
+    sprite/sound galleries stay separate DOM pages (`debug-sprites.html`, `debug-audio.html`,
+    dev-only, reached from the game's top bar via `debug.html`).
+- **Game screen layout** (framebuffer 544×384): the bottom tile (rows 352–383) is the
+  **HUD row** (review 2026-12-21: UI elements moved one tile up from rows 384–415;
+  the deck band covers only the LOWER half of the row, rows 368–383, so the south
+  reef of the island shows behind the upper half): left = tool palette (4 arrow icons + katana, 16 px
+  pixel icons, count badges in the pixel font, selected slot framed — outlines/rings are
+  drawn in a second pass on top of neighbours, slots being 28 px wide on a 27 px pitch); center = timer bar
   (pixel bar with border, shrinking, red under 10 s; auto-launch flash at 0, A15); right =
-  counters (carrots left, coins, vegetable icon when the level has one) + action buttons
-  **Lancer / Recommencer / Niveaux**. Left/right margins stay water; top strip stays sky
+  vegetable icon when the level has one (centered in the free space; the carrot/coin
+  counters were removed — owner decision, the coin total stays as SCORE in the top
+  strip) + action buttons **Lancer / Recommencer / Niveaux**. Left/right margins stay water;
+  in-level the top strip is water too (island, §9.1), menus keep the sky
   horizon; board at (32,32). Sky/water/board per §9.1.
-- **Rendering**: every screen drawn in the framebuffer each frame (544×416 is tiny);
+- **Rendering**: every screen drawn in the framebuffer each frame (544×384 is tiny);
   all integer coords, pixel font for all text, smoothing off (§9.1). Depends on M7's
   pixel bitmap font + pixel icons (§9.1).
 - **In-canvas modals**: dim overlay rect + panel + pixel-font text + pixel buttons with
@@ -409,11 +435,13 @@ aria-live status for screen readers (§8.5 — not visual UI).
   PWA (M12) is page-level and unaffected.
 - **Details**: the pixel font includes the ★ ☆ ● ○ ∞ glyphs (font.px cells 53–57); rating
   stars are dedicated sprites (`ui-star` / `ui-star-off`, 16×16 — drawn at 16 px in level
-  buttons and 32 px tiled in the win modal); interactive widgets get a hover highlight
+  buttons and 32 px tiled in the win modal; review 2026-12-20: round-2 redraw, regular
+  5-point polygon with rounded tips, source of truth `graphics-lab/gen_star.gjs`,
+  adopted via `UISTAR_EMIT=1`); interactive widgets get a hover highlight
   (brighter face + sheen, pointer cursor). Hit areas are specified in §8.5.
 - **Acceptance criteria**: gjs suite green; chromium smokes green (index, test-render,
-  test-ui#debug via canvas hits incl. shop buy + settings toggles, test-sprites,
-  test-pixel); manual checklist: keyboard-only full loop (intro→level→win→shop→settings),
+  test-ui#debug via canvas hits incl. shop buy + settings toggles, debug-sprites,
+  debug-autotile, debug-audio); manual checklist: keyboard-only full loop (intro→level→win→shop→settings),
   focus ring visible, sr-only mirror + aria-live still announce everything,
   `prefers-reduced-motion` unaffected.
 
@@ -426,7 +454,7 @@ driven by its own small animation engine.
 ### 8.1 Canvas setup
 
 - One `<canvas>` for the whole game; its logical resolution, CSS scaling and backing store
-  are the pixel framebuffer of §9.1 (544×416, `image-rendering: pixelated`, integer-only
+  are the pixel framebuffer of §9.1 (544×384, `image-rendering: pixelated`, integer-only
   drawing).
 - The game canvas uses a fixed cheerful pastel palette (the original's look); the surrounding
   site chrome keeps following `prefers-color-scheme` light/dark as today.
@@ -520,6 +548,12 @@ frame counts; `.px` sources in `sprites-pixel/`, packed per §9.1 — names with
   **blink / air** have `-up` (seen from his back, face erased), `-right` / `-left`
   (3/4 views, left = mirror of right); down = the base front view. **eat has no
   special frames** (it renders as idle).
+  Review 2026-12-20: variant D « original+ » adopted for all 11 frames
+  (source of truth `graphics-lab/gen_toudou.gjs`, adopted via `TOUDOU_EMIT=1`) —
+  keeps the M7 quirks (rounded-rectangle head, tiny straight ears shifted left,
+  pink on the right column of both ears) with a sealed silhouette (the M7 1px
+  breaches at the head's bottom corners are gone), a small round body with leg
+  shading, back views with a fluffy tail, X-eyes dizzy and ^^ win frames.
 - `carrot` (24×24, lying horizontally — redrawn in the graphics lab, variant D
   « couchée », source of truth `graphics-lab/gen_carrot.gjs`; each carrot cell is
   mirrored horizontally or not, deterministically via `carrot_flipped(map.seed, x, y)`
@@ -534,14 +568,41 @@ frame counts; `.px` sources in `sprites-pixel/`, packed per §9.1 — names with
   `gen_wall.gjs`; lowered wall = flat 32×32 slab with the SAME pixel pattern as the raised lone-wall
   variant's top face (`tile-wall-blob00` rows 0..31, chamfer included), every color
   blended 50% toward grass green — flush to the ground, toggleable, A17),
-  `toggle` (the case-herse toggle cell), `tile-cut-blobNN` (cut-grass terrain variants —
+  `toggle` (the case-herse toggle cell — review 2026-12-20: round-2 redraw,
+  source of truth `graphics-lab/gen_toggle2.gjs`, adopted via
+  `TOGGLE2_EMIT=1`: flat plate with a vertical fold, device palette
+  grey with a beige/brown tint — west half flush to the ground, east half
+  raised as a continuous staircase (sticking outward, grass gap growing
+  underneath toward the raised end), sharp corners; the renderer mirrors the
+  sprite horizontally once the switch has been thrown (`toggleFlipped`,
+  alternated on each toggle step, reset on launch/poof) so the raised end
+  swaps side with the wall state), `tile-cut-blobNN` (cut-grass terrain variants —
   recessed pits, darker than normal grass, A16/§9.2),
-  `mine`, `katana`, `start`, `tile-a/b`,
-  `tuft`, `flower-1/2`, `cloud-1/2`, `sun`, `star` (particle),
+  `mine` / `mine-armed` (review 2026-12-20: round-2 redraw, source of truth
+  `graphics-lab/gen_mine2.gjs`, adopted via `MINE2_EMIT=1` — thick disc
+  in the game's oblique view like the walls (true-shape circular top face +
+  the cylinder's side wall as a skirt below its bottom arc), grey with a
+  beige/brown tint, red light indicator in the center of the top face: dark
+  red idle (`mine`), bright red armed (`mine-armed` — the renderer picks it
+  for armed cells and keeps a pulsing red halo around the indicator; two
+  frames replace the old single sprite + full-cell pulse circle),
+  `katana`, `start`, `tile-a/b`,
+  `tuft`, `flower-1/2`, `cloud-1/2`, `sun`, `star` (burst particle — review
+  2026-12-20: round-2 redraw « sparkle », symmetric 4-point with white core and
+  orange tips, `graphics-lab/gen_star.gjs` via `STAR_EMIT=1`),
   `halo` (logo/header motif).
 - Jackpotager vegetables (A18): `veg-tomate`, `veg-radis`, `veg-poireau`,
   `veg-chou-fleur`, `veg-mais`, `veg-poivron-jaune`, `veg-poivron-rouge`,
-  `veg-aubergine`.
+  `veg-aubergine`. Review 2026-12-20: all eight redrawn feature-first in the
+  graphics lab (round 2, source of truth `graphics-lab/gen_veg2.gjs`, adopted
+  via `VEG2_EMIT=1` — sprite names unchanged, no engine change):
+  glossy round tomate with curved (spherical) shadow bands + star calyx;
+  pink round radis with curved shadow bands + white tip; extra-long thin 45°
+  diagonal poireau with spread fan and root hairs; chou-fleur with leaves
+  wrapping the whole base; peeled ovoid mais tilted 45° (kernels + silk, husk
+  folded down); blocky poivrons with curved shadow bands, 3 carved bottom
+  lobes + vertical highlight lines; aubergine with oversized calyx hat on an
+  exact 45° tilt.
 - Boutique icons (A19): `shop-fleche`, `shop-katana`, `shop-katana-infini`,
   `shop-sablier`, `shop-aimant` (reuse `coin-1` for the wallet).
 - Home-page icon `../images/ange-gardien.svg` (Toudou face with halo; DOM-side, not packed).
@@ -553,18 +614,30 @@ console games: colorful, detailed, cartoonish — and *sharp*.
 
 **Screen and sharpness.**
 
-- The playfield canvas becomes a fixed **low-definition framebuffer of 544×416** (one tile
-  more in height than the pure island, to fit the UI): the 15×10 board at **32 px tiles**
-  (480×320) sits at (32,32), surrounded by a **1-tile water margin** on the left, right
-  and bottom — the board is an *island on a pond*, and that water ring is where Toudou
-  visually falls when he leaves the grid (off-grid poof, A4). The top 32 px strip is the
-  **sky horizon** (banded sky, pixel sun, drifting clouds, hills silhouette along the
-  strip's bottom edge). The bottom 32 px strip (rows
-  384–415) is the **HUD deck** (palette, timer, counters, buttons — drawn on a darker
-  water/deck band with a 1 px divider).
-- Canvas `width`/`height` attributes stay at 544×416; CSS scales the element with
+- The playfield canvas becomes a fixed **low-definition framebuffer of 544×384** (12
+  tiles tall; review 2026-12-21 reduced it by one tile from 544×416): the 15×10 board
+  at **32 px tiles** (480×320) sits at (32,32), surrounded by a **1-tile water margin**
+  on the left, right and top — the board is an *island on a pond*, and that water ring
+  is where Toudou visually falls when he leaves the grid (off-grid poof, A4; southward
+  he now falls behind the HUD row). **In a level the top
+  32 px strip is water too** (review 2026-12-21, owner-approved island rework —
+  `build_island_bg`): the board is an island with water on all four sides, a
+  granular grass fringe sticking out on the north/west/east edges (cut-grass-tile
+  style — rapid per-pixel depth variation, speckled tones, deterministic per map
+  seed), and on the south the island's earth sticking into the water (grass lip,
+  dirt strata, dark bottom edge, thin light liseré at the water frontier, grass
+  hanging over the dirt). The water is variant A « ondulations lentes »: calm base
+  with sparse swell dashes + a deeper band near the deck, plus wave dashes that
+  sway smoothly (sinusoidal ±1.5 px x / ±1 px y, per-dash phase, drawn per-frame
+  under the board, skipped under reduced motion). **Menu screens keep the
+  sky horizon** (banded sky, pixel sun, drifting clouds, hills silhouette along the
+  strip's bottom edge) with the 2-frame water shimmer. The bottom tile (rows
+  352–383) is the **HUD row** (palette, timer, vegetable icon, buttons — UI elements
+  span the full row; the darker deck band + 1 px divider cover only its lower half,
+  rows 368–383, leaving the south reef visible behind the upper half).
+- Canvas `width`/`height` attributes stay at 544×384; CSS scales the element with
   **`image-rendering: pixelated`**. The wrap is
-  `width:100%; max-width:min(1632px, (100dvh-110px)*544/416)` — the canvas grows with
+  `width:100%; max-width:min(1632px, (100dvh-110px)*544/384)` — the canvas grows with
   the screen up to an integer ×3 (1632 px) and never taller than the viewport — and the
   page widens its `main` to 1712 px on ≥1200 px screens so the canvas can actually use
   the space. `ctx.imageSmoothingEnabled = false` on the main context, the atlas, and every
@@ -587,19 +660,65 @@ console games: colorful, detailed, cartoonish — and *sharp*.
   board pattern comes from the renderer, which very slightly darkens **every other tile
   ((x+y) odd)** — a strict alternation, so the player can count tiles — with a pixel-pure
   ~8% dark overlay).
-- Objects inside tiles: small props (coin, tuft, flower, sparkle, star, katana)
-  **16×16**; medium objects (carrot, mine, toggle, vegetables) **24×24**; **Toudou 24×24**;
-  HUD/shop icons 16×16. Review 2026-12-19: the player **arrow** was reworked from
+- Objects inside tiles: small props (coin, tuft, flower, sparkle, star)
+  **16×16**; medium objects (carrot, mine, toggle, vegetables, katana) **24×24**; **Toudou 24×24**;
+  HUD icons 16×16. Review 2026-12-20: the five **boutique icons** were reworked
+  from 16×16 to **24×24** (source of truth `graphics-lab/gen_shop.gjs`, adopted
+  via `SHOP_EMIT=1`) — they reuse
+  the emitted arrow/katana grids with symmetric bare white plus / gold infinity
+  badges, plus from-scratch hourglass (wood caps, gold sand, bare plus badge)
+  and fully rounded U-magnet (pole tips clipped to the body); `draw_shop` draws
+  them at (36, row+11) 24×24.
+  Review 2026-12-19: the player **arrow** was reworked from
   16×16 to **24×24** (variant A « refined golden », source of truth
   `graphics-lab/gen_arrow.gjs`, adopted via `ARROW_EMIT=1`) — golden reads best on
-  grass; a hover-above-ground animation is planned as a later engine/render tweak.
+  grass. Review 2026-12-20: the **katana** was redrawn from 16×16 to **24×24**
+  (variant B, procedural source of truth `graphics-lab/gen_katana.gjs`, adopted
+  via `KATANA_EMIT=1`) — curved blade with the polished white edge on the convex
+  side, elliptical gold tsuba, red wrapped handle; diagonal orientation kept,
+  single un-rotated sprite. Review 2026-12-20: placed arrows **hover above the ground** — the arrow is
+  drawn per-frame in `draw()` (raised a few px, gentle whole-pixel bob ±2 px with
+  per-cell phase, skipped under reduced motion) while its **ground shadow is baked
+  into the board layer** in `redraw_board` (soft blurred ellipse, radial gradient
+  squashed vertically). Baking the shadow row-major keeps tall sprites one row below
+  in front of it (bushes overflow 12 px, walls 8 px into the cell's bottom band).
+  The per-frame entities (arrows, coins) are occluded **pixel-precisely** by
+  re-blitting the tall sprites' top overflow strips — recorded during
+  `redraw_board` (`this.overflowTops`, filled by `cell_sprite`) and re-drawn in
+  `draw()` after arrows/coins — so only actual sprite pixels occlude (rounded bush
+  tops don't over-cut; a rectangular bottom clip was tried and rejected for cutting
+  too much). Arrows are drawn after coins in `draw()`, so an arrow placed on a coin
+  cell stays in front of it (owner decision). Review 2026-12-20: **katanas get
+  the same hover treatment as the arrows** (owner decision) — baked ground
+  shadow (rx 8, ry 4, same as the arrow), per-frame whole-pixel bob with its own
+  phase, top-row lift reflected at the board's top edge (`hover_lift`, owner
+  report 2026-12-20: a flat clamp froze top-tile items), drawn after the
+  arrows in `draw()` (an arrow and a katana never share a cell) and occluded by
+  the same overflow-strip re-blit. Review 2026-12-20: **coins get
+  the same treatment** — smaller baked ground shadow (rx 6 vs 8), per-frame bob;
+  coin pickup events (walked-on and Aimant) redraw the board so the baked shadow
+  disappears with the coin.
+  Review 2026-12-20: **Toudou is occluded by the same overflow-strip re-blit**
+  (owner request) — the re-blit moved after his draw in `draw()`, so a bush or
+  wall in the tile below him covers his feet pixel-precisely, like the arrows.
+  Review 2026-12-20: the **Jackpotager vegetable floats** (owner request) — baked
+  ground shadow (rx 9, ry 4) in `redraw_board`, per-frame whole-pixel bob with
+  top-row lift reflected at the board's top edge (`hover_lift`), and a luminous glow behind it that fits its shape: the
+  sprite silhouette itself, `ctx.filter` blur(2px) + brightness + saturate,
+  drawn slightly larger (not a blurred circle). The vegetable icon was removed
+  from the bottom deck bar (owner request); the level's vegetable stays
+  announced in the sr-only mirror.
   Review 2026-12-20: the **carrot** was redrawn from a thin vertical sprite to a bold
   horizontal one (variant D « couchée », source of truth `graphics-lab/gen_carrot.gjs`,
-  adopted via `CARROT_EMIT=carrot-d`) — chunky tapered body with ridge notches,
+  adopted via `CARROT_EMIT=1`) — chunky tapered body with ridge notches,
   three-blade tuft, veg-family shading (mid orange `#f7941e` kept so the collect
   particle burst still matches). Each carrot cell is **mirrored horizontally or not**
   at render time (`cell_sprite` flip parameter + `carrot_flipped(map.seed, x, y)`,
   deterministic per map like the bush variants) — variety without extra sprites.
+  Review 2026-12-20: the eight **Jackpotager vegetables** were redrawn the same
+  way (feature-first designs, `graphics-lab/gen_veg2.gjs` round 2 — see the §9
+  inventory note); the two tilted ones (mais, aubergine) are asymmetric, so the
+  per-cell flip mechanism could be extended to them later if wanted.
 - **Tall elements overflow into the tile above**: pixel sprites taller than the cell are
   bottom-anchored in their cell (walls **32×40**, bushes **24×36**), so their top sticks out
   over the upper tile; sprites ≤ cell height are centered. (See skew below.)
@@ -644,9 +763,9 @@ line, darker dithered brick front face (composed into the `tile-wall-blobNN` var
   sizes/palettes. PNG is lossless and compresses a palette sprite to a few hundred
   bytes, decodes through the standard `Image` pipeline, and keeps the canvas untainted
   under `file://` (§8.2). This file is the **only** sprite map — no SVG fallback — so
-  the renderer atlas, the test-sprites gallery and the DOM HUD icons all read `SPRITES`
+  the renderer atlas, the debug-sprites gallery and the DOM HUD icons all read `SPRITES`
   directly. Review 2026-12-19: the per-sprite `sprites-pixel/*.svg` intermediates were
-  dropped (disposable); the header logo on `index.html`/`test-sprites.html` now reads
+  dropped (disposable); the header logo on `index.html`/`debug-sprites.html` now reads
   `SPRITES['toudou-idle']` at runtime. Verified pixel-identical to the old inkscape
   pack on all 189 sprites (only fully-transparent pixels' RGB differs, alpha 0 both
   sides) and ~19% smaller.
@@ -678,16 +797,15 @@ line, darker dithered brick front face (composed into the `tile-wall-blobNN` var
   motion, pixel font, smoothing off), `ange-gardien.css`, canvas attributes and the test
   pages; engine, generator, save, audio and UI logic unaffected.
 
-**Pipeline check.** `test-pixel.html` (all packed sprites in one pixelated ×2 grid +
-×4 nearest-neighbour sharpness check, headless `#result`) verifies that every packed
-PNG data-URI loads at its exact native size and scales without smoothing; pixel-exactness
-of each packed PNG against its `.px` source is covered by the gjs suite
+**Pipeline check.** `debug-sprites.html` (all packed sprites in pixelated grids,
+headless `#result`) verifies that every packed PNG data-URI loads at its native size;
+pixel-exactness of each packed PNG against its `.px` source is covered by the gjs suite
 (`ange-gardien.test-png.js`).
 
 **Acceptance criteria.** All sprites of §9 + sky strip + the 5×7 pixel font sheet packed
 from `sprites-pixel/*.px` by `tools/px_pack.js` (the only packer — no SVG fallback remains,
 §8.2); gjs suite green; chromium smokes green (index, test-render at 544×416 with the font
-check `glyphs_empty=0`, test-ui#debug, test-sprites, test-pixel); pixels sharp at
+check `glyphs_empty=0`, test-ui#debug, debug-sprites); pixels sharp at
 ×1/×2/×3 and on hidpi (manual checklist).
 
 ### 9.2 Auto-tiling — M8 (done)
@@ -781,7 +899,7 @@ blocks and wall clusters read as pasted squares instead of continuous ground/blo
   north corners keep their grass notches. The top-face fill texture is not wrap-periodic,
   so a faint pattern discontinuity remains at junctions (accepted).
 - **Acceptance criteria:** gjs tests green (mask canonicalization, symmetry, sprite
-  presence); chromium smokes green (test-render checksum; `test-pixel.html` sprite grid
+  presence); chromium smokes green (test-render checksum; `debug-sprites.html` sprite grid
   sharpness); manual look-check at ×2.
 
 ### 9.3 Complete animations — M11 (specified; after M10)
@@ -802,11 +920,11 @@ replaced by pre-made frames, keeping pixels sharp; §9.1).
 - **Ambient:** tufts/flowers 2-frame sway, drifting clouds, sun 2-frame ray
   shimmer; sky strip otherwise static.
 - **Data:** `ANIMS = { name: { frames: [...], fps, loop } }`; frame files named
-  `<sprite>-f<N>.px`; `test-sprites.html` plays every ANIMS entry in a loop.
+  `<sprite>-f<N>.px`; `debug-sprites.html` plays every ANIMS entry in a loop.
 - **Invariants:** `prefers-reduced-motion` collapses every animation to its first frame
   (existing mechanism, unchanged); all positions integer; smoothing off.
 - **Exit criteria:** gjs suite asserts every ANIMS frame exists in the packed data with
-  matching sizes; chromium smokes green (test-sprites plays all anims, RESULT counts,
+  matching sizes; chromium smokes green (debug-sprites plays all anims, RESULT counts,
   test-ui#debug win path); manual playtest feel-check.
 
 ## 10. Audio
@@ -876,8 +994,10 @@ ange-gardien/
 ├── icons/                        icon-180/192/512 + maskable-512 PNG
 ├── test-render.html              dev-only visual smoke harness (§12)
 ├── test-ui.html                  dev-only end-to-end smoke via the #debug hook (§12)
-├── test-sprites.html             dev-only sprite/sound gallery (§12)
-└── test-pixel.html               dev-only sprite grid gallery + sharpness checks (§8.2)
+├── debug.html                    dev-only debug index (linked from the game's top bar)
+├── debug-sprites.html            dev-only sprite + tile gallery (§12)
+├── debug-autotile.html           dev-only autotiling showcase + 47-variant situations (§12)
+└── debug-audio.html              dev-only SFX board + music/motif players (§12)
 ange-gardien/sprites-pixel/toudou-idle.px   header logo source (served as SPRITES['toudou-idle'] PNG data-URI)
 index.html (root)                 link-button in the "Jeux" section
 ```
@@ -920,10 +1040,11 @@ tween system; `../storage.js` is still used.
   same chromium invocation. Note: `--dump-dom` captures right after load, so harnesses drive
   themselves from image-onload / MutationObserver callbacks, not from timers/rAF.
 - Page smoke: same chromium invocation on `index.html` (title + canvas + sr-only status/mirror present).
-- Sprite/sound gallery: `test-sprites.html` (dev-only page, not linked from the game) lists every sprite in
-  `sprites-pixel-data.js` with its name, plays the Toudou frame strip, and offers one button per
-  game sound (each SFX + the music box); verified headless via its `RESULT sprites=…
-  imgs_ok=… sounds=…` line.
+- Debug pages: `debug.html` (dev-only index, linked from the game's top bar) lists the dev
+  pages — `debug-sprites.html` (every sprite + tile in pixelated grids, Toudou frame strip),
+  `debug-autotile.html` (showcase board + the 47 blob variants × 3 kinds, each rendered in
+  its real 3×3 situation) and `debug-audio.html` (one button per SFX, one player per music
+  piece and per melody motif); each verified headless via its `RESULT …` line.
 - Manual checklist: touch play, keyboard-only play, PWA install + offline via sw.js,
   mobile full screen (standalone launch + edge-to-edge small-screen layout, M12),
   reduced-motion, contrast, small screens, 60 fps feel on a modest laptop.

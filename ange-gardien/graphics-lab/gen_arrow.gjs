@@ -1,18 +1,17 @@
-// gen_arrow.gjs — arrow rework drafts (graphics lab, 2026-12-19).
-// 4 style variants at 24x24, up-pointing (the renderer rotates the sprite per
-// direction: arrow_angle_for(dir) = dir * 90). Each variant is rendered to its
-// own PNG sheet on a grass background (with the board's every-other-cell
-// darkening): row 1 = up at 8x, row 2 = the 4 rotations at 4x, row 3 = true
+// gen_arrow.gjs — arrow sprite source of truth (graphics lab, 2026-12-19).
+// 24x24 up-pointing (the renderer rotates the sprite per direction:
+// arrow_angle_for(dir) = dir * 90). Variant A « refined golden » was picked
+// from the original 4 drafts (B wooden signpost / C carved / D flat bold,
+// since removed); this script regenerates the emitted sprites-pixel/arrow.px
+// pixel-exact and renders a preview sheet on a grass background (with the
+// board's every-other-cell darkening): up at 8x, the 4 rotations at 4x, true
 // size 1x and 2x. Encoded directly with tools/png_lib.js (no SVG/inkscape).
 //
 // Run:  gjs ange-gardien/graphics-lab/gen_arrow.gjs
-// Out:  graphics-lab/.sheet/arrow-var-<A|B|C|D>.png
+// Out:  graphics-lab/.sheet/arrow-var-A.png
 //
-// Variants (all share variant A's silhouette for a fair comparison):
-//   A — refined golden (current palette family, cleaner shading)
-//   B — wooden signpost (plank tones, grain dashes, two nails)
-//   C — carved into the ground (shadowed top/left walls, lit bottom/right)
-//   D — flat bold (no outline, offset drop shadow)
+// Emit: ARROW_EMIT=1 gjs ange-gardien/graphics-lab/gen_arrow.gjs
+//       (writes sprites-pixel/arrow.px, then re-run tools/px_pack.js)
 
 const GLib = imports.gi.GLib;
 const byteArray = imports.byteArray;
@@ -28,7 +27,7 @@ function loadLib(path, name) {
 }
 const PNG = loadLib(GLib.build_filenamev([rootDir, 'tools', 'png_lib.js']), 'PX_PNG_LIB');
 
-/* ---------- variant A: refined golden, 24x24 up arrow ---------- */
+/* ---------- the kept arrow art: 24x24 up arrow, « refined golden » ---------- */
 const A_PAL = { o: '#5b4636', h: '#fff3c4', a: '#ffd166', A: '#f0b429', d: '#d99a1f' };
 const A_ROWS = [
     '........................',
@@ -105,72 +104,8 @@ function grassBg(w, h) {
     return g;
 }
 
-/* ---------- variant transforms (all from A's grid) ---------- */
+/* ---------- the kept art as a color grid ---------- */
 const A = toGrid(A_ROWS, A_PAL);
-
-// B — wooden signpost: plank tones + grain dashes + two nails
-function variantB() {
-    const map = { '#5b4636': '#3d2c1e', '#fff3c4': '#a5834f', '#ffd166': '#8f6b45', '#f0b429': '#8f6b45', '#d99a1f': '#6b4f33' };
-    const g = A.map((row) => row.map((c) => (c === null ? null : map[c])));
-    const grain = '#6b4f33', nail = '#e8d8b0', wood = '#8f6b45';
-    const dashes = [[5, 9, 11], [8, 13, 16], [10, 6, 8], [15, 10, 12], [18, 11, 13], [20, 9, 10]];
-    for (const [y, x0, x1] of dashes) {
-        for (let x = x0; x <= x1; x++) { if (g[y][x] === wood) { g[y][x] = grain; } }
-    }
-    for (const [x, y] of [[6, 10], [17, 10]]) { if (g[y][x] !== null) { g[y][x] = nail; } }
-    return g;
-}
-
-// C — carved into the ground: top/left silhouette walls in shadow, bottom/right
-// lit, soil floor darkened next to the shadowed wall, deterministic speckles
-function variantC() {
-    const h = A.length, w = A[0].length;
-    const at = (x, y) => (x < 0 || y < 0 || x >= w || y >= h) ? null : A[y][x];
-    const g = newGrid(w, h, null);
-    for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-            const c = A[y][x];
-            if (c === null) { continue; }
-            if (c === '#5b4636') { // outline -> groove wall
-                const topLeft = at(x, y - 1) === null || at(x - 1, y) === null;
-                g[y][x] = topLeft ? '#3d2c1e' : '#a5834f';
-            } else if (c === '#fff3c4') { g[y][x] = '#a5834f'; }
-            else if (c === '#d99a1f') { g[y][x] = '#6b4f33'; }
-            else { g[y][x] = '#7a5a3a'; }
-        }
-    }
-    // ambient occlusion: floor pixels touching a shadow wall darken; speckles
-    const out = g.map((row) => row.slice());
-    for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-            if (g[y][x] !== '#7a5a3a') { continue; }
-            const nearShadow = at(x, y - 1) === '#3d2c1e' || at(x - 1, y) === '#3d2c1e' ||
-                g[y - 1] && g[y - 1][x] === '#3d2c1e' || g[y][x - 1] === '#3d2c1e';
-            if (nearShadow || (x * 7 + y * 13) % 11 === 0) { out[y][x] = '#6b4f33'; }
-        }
-    }
-    return out;
-}
-
-// D — flat bold: no outline, offset drop shadow in dark green
-function variantD() {
-    const h = A.length, w = A[0].length;
-    const g = newGrid(w, h, null);
-    for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-            const c = A[y][x];
-            if (c === null || c === '#5b4636') { continue; }
-            if (y + 2 < h && x + 2 < w && g[y + 2][x + 2] === null) { g[y + 2][x + 2] = '#3f7d46'; }
-        }
-    }
-    for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-            const c = A[y][x];
-            if (c !== null && c !== '#5b4636') { g[y][x] = c; }
-        }
-    }
-    return g;
-}
 
 /* ---------- sheet rendering ---------- */
 const M = 16, GAP = 12;
@@ -218,9 +153,6 @@ function renderVariant(name, grid) {
 }
 
 renderVariant('A', A);
-renderVariant('B', variantB());
-renderVariant('C', variantC());
-renderVariant('D', variantD());
 
 // ARROW_EMIT=1 adopts variant A as the game arrow sprite (sprites-pixel/arrow.px),
 // keeping this script the source of truth for the art (same pattern as
@@ -241,4 +173,4 @@ if (GLib.getenv('ARROW_EMIT')) {
     GLib.file_set_contents(path, out.join('\n') + '\n');
     print('emitted variant A arrow to ' + path);
 }
-print('done — 4 arrow drafts in graphics-lab/.sheet/arrow-var-*.png');
+print('done — preview sheet in graphics-lab/.sheet/arrow-var-A.png');

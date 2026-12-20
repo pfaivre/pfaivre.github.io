@@ -1,16 +1,28 @@
-/* ange-gardien-render.js — canvas renderer for Ange gardien.
-   Loaded after sprites-pixel-data.js and ange-gardien-engine.js, in one shared global
-   scope. Owns the <canvas>: sprite atlas loading, layered drawing (background /
-   board / dynamic), the rAF-driven fixed-timestep loop (the engine steps at
-   SIM_STEP_MS per cell; rendering interpolates between cells for fluid motion),
-   particles, floating texts, and Toudou's animator.
-   Pure presentation: all game state lives in the engine's run object; this
-   file only reads it and calls step_run(). Not loaded by the gjs tests. */
+/* ange-gardien-render.js — canvas renderer for Ange gardien, CORE module:
+   framebuffer constants, easings, the sprite atlas, the Renderer constructor,
+   sprite primitives (sprite / tinted_frame / sprite_flat / sprite_glow), the
+   map/pick plumbing, and the main loop (frame + draw).
+   Loaded after sprites-pixel-data.js and ange-gardien-engine.js, in one shared
+   global scope, together with its sibling modules (this file first, then any
+   order):
+   - ange-gardien-render-text.js  (pixel font + text drawing + sprite_tiled/rot)
+   - ange-gardien-render-ui.js    (in-canvas UI kit: buttons / panels / checkbox)
+   - ange-gardien-render-bg.js    (static backgrounds: menu water+sky, island)
+   - ange-gardien-render-board.js (redraw_board: the baked board layer)
+   - ange-gardien-render-fx.js    (juice + engine events -> animation)
+   Owns the <canvas>: layered drawing (background / board / dynamic), the
+   rAF-driven fixed-timestep loop (the engine steps at SIM_STEP_MS per cell;
+   rendering interpolates between cells for fluid motion), particles, floating
+   texts, and Toudou's animator.
+   Pure presentation: all game state lives in the engine's run object; these
+   files only read it and call step_run(). Not loaded by the gjs tests. */
 
 var RENDER_W = 544;      // M7 (SPEC §9.1): low-def pixel framebuffer, island layout
-var RENDER_H = 416;       // 32 px sky-horizon strip on top, board 15x10 at (32,32),
-                         // 1-tile water margin left/right/bottom, 32 px HUD deck at
-                         // the very bottom (rows 384-415, drawn in M9)
+var RENDER_H = 384;       // 12 tiles tall (review 2026-12-21: reduced by one tile —
+                         // was 416). Top water margin (menus: sky-horizon strip),
+                         // board 15x10 at (32,32), bottom tile = HUD row (rows
+                         // 352-383): UI elements one tile up, deck band on the
+                         // lower half only, south reef showing behind the upper half
 var SIM_STEP_MS = 220;   // one grid cell per simulation step
 var CELL = 32;           // fixed tile size in framebuffer pixels
 var SKY_H = 32;          // sky-horizon strip height
@@ -23,6 +35,18 @@ var BOARD_OY = 32;
 /* ---------- easings ---------- */
 
 function ease_in_out(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
+
+// hover lift for a per-frame entity (arrows, katanas, vegetables): base + bob,
+// but REFLECTED at the board's top edge (maxLift) instead of clamped flat — a
+// top-row item keeps its full bob instead of freezing against the clamp
+// (owner report: top-tile items looked fixed). Never pokes above the board,
+// never negative.
+function hover_lift(base, bob, maxLift) {
+    if (maxLift <= 0) { return 0; }
+    var v = base + bob;
+    if (v > maxLift) { v = 2 * maxLift - v; } // bounce off the ceiling
+    return v < 0 ? 0 : v;
+}
 
 function angle_for_dir(dir) { return dir * 90 - 90; } // 0 up, 1 right, 2 down, 3 left (Toudou sprite faces right)
 function arrow_angle_for(dir) { return dir * 90; }      // arrow.px (24x24) points up: 0 up, 1 right, ...
@@ -89,11 +113,14 @@ function Renderer(canvas) {
     this.oy = BOARD_OY;
     this.bg = null;      // offscreen: sky, sun, hills, grass (static per map)
     this.board = null;   // offscreen: tiles + walls/bushes/carrots/arrows/start
+    this.boardDirty = false; // set by mark_board_dirty; flushed once per frame in draw
     this.clouds = [];
     this.coins = [];     // [{x, y, tier, phase}] still on the board
+    this.overflowTops = []; // top overflow strips of tall sprites (re-blit in draw)
     this.carrots = {};   // "x,y" -> true for carrots not yet collected
     this.vegetables = {}; // "x,y" -> true for the Jackpotager vegetable not yet collected (A18)
     this.armedMines = {}; // "x,y" -> true for mines armed during the run
+    this.toggleFlipped = false; // A17: toggle switch thrown — sprite mirrored (raised end swaps side)
     this.particles = [];
     this.texts = [];
     this.acc = 0;
@@ -101,6 +128,7 @@ function Renderer(canvas) {
     this.elapsed = 0;
     this.toudou = { fx: 0, fy: 0, tx: 0, ty: 0, angle: 0, targetAngle: 0, anim: 'idle', animT: 0, blinkAt: 2000 };
     this.cursor = null;  // {x, y} keyboard grid cursor, drawn while placing
+    this.hover_cell = null; // {x, y} mouse-hovered cell where the selected object can be placed/removed
     this.shakeT = 0;
     this.shakeMag = 0;
     this.on_event = null; // ui hook for audio: fn(kind, ev)
@@ -111,7 +139,8 @@ function Renderer(canvas) {
     this.menu_bg = false;   // true -> water+sky only (no island shore / HUD deck band)
     this.ui_draw = null;     // fn(renderer, dt) set by ange-gardien-ui.js
     this.deck_flash = 0;    // elapsed timestamp until which the timer bar flashes (A15 auto-launch)
-    this.shimmer = [];      // M9: 2-frame water shimmer speckle positions
+    this.shimmer = [];      // M9: 2-frame water shimmer speckle positions (menu screens)
+    this.waterDashes = [];  // in-level island water: swaying wave dashes (build_island_bg)
     this.reduced = (typeof matchMedia === 'function') &&
         matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.resize();
@@ -147,19 +176,19 @@ Renderer.prototype.sprite = function(name, dx, dy, dw, dh) {
     }
 };
 
-/* ---------- M7 pixel font (font.px sheet: 5x7 glyphs in 6x8 cells, 16 cols) ----------
-   Keep FONT_CHARSET in sync with the charset comment in sprites-pixel/font.px. */
-var FONT_CHARSET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 +!?,.:-\'()/%ÉÈÀÇ★☆●○∞';
-var FONT_COLS = 16, FONT_CELL_W = 6, FONT_CELL_H = 8, FONT_GW = 5, FONT_GH = 7;
-
-// white font sheet re-tinted to `color` (cached per color, capped; source-in
-// composite). Returns null when the font sprite is missing/undecoded.
-Renderer.prototype.font_tint = function(color) {
-    if (!this._fontCache) { this._fontCache = {}; }
-    if (this._fontCache[color]) { return this._fontCache[color]; }
-    var f = this.frames && this.frames['font'];
+// tinted copy of an atlas frame: the frame's alpha shape filled with `color`
+// (source-in composite), cached per frame+color in `cache` (cleared when it
+// grows past 32 entries) — shared by font_tint (the white font sheet re-tinted
+// per text color, ange-gardien-render-text.js) and sprite_tint (flat
+// silhouettes). Returns null when the frame is missing/undecoded.
+Renderer.prototype.tinted_frame = function(name, color, cache) {
+    var f = this.frames && this.frames[name];
     if (!f || !this.atlas) { return null; }
-    if (Object.keys(this._fontCache).length > 32) { this._fontCache = {}; } // few literal colors in practice
+    var key = name + '|' + color;
+    if (cache[key]) { return cache[key]; }
+    if (Object.keys(cache).length > 32) {
+        for (var k in cache) { delete cache[k]; }
+    }
     var cv = document.createElement('canvas');
     cv.width = f.w; cv.height = f.h;
     var c = cv.getContext('2d');
@@ -168,190 +197,65 @@ Renderer.prototype.font_tint = function(color) {
     c.globalCompositeOperation = 'source-in';
     c.fillStyle = color;
     c.fillRect(0, 0, f.w, f.h);
-    this._fontCache[color] = cv;
+    cache[key] = cv;
     return cv;
 };
 
-// pixel text centered on cx, top at y; integer scale >= 1. Lowercase maps to
-// uppercase, accents to their uppercase glyph (toUpperCase). Returns width.
-// Missing font sheet -> nothing drawn (never a crash).
-Renderer.prototype.draw_text = function(cx, y, text, color, scale) {
-    scale = scale || 2;
-    var s = String(text).toUpperCase();
-    var w = (s.length - 1) * FONT_CELL_W * scale + FONT_GW * scale;
-    var x = Math.round(cx - w / 2), yy = Math.round(y);
-    var sheet = this.font_tint(color);
-    if (!sheet) { return w; }
-    for (var i = 0; i < s.length; i++) {
-        var idx = FONT_CHARSET.indexOf(s.charAt(i));
-        if (idx < 0) { idx = FONT_CHARSET.indexOf('?'); }
-        var sx = (idx % FONT_COLS) * FONT_CELL_W;
-        var sy = Math.floor(idx / FONT_COLS) * FONT_CELL_H;
-        this.ctx.drawImage(sheet, sx, sy, FONT_GW, FONT_GH,
-            x, yy, FONT_GW * scale, FONT_GH * scale);
-        x += FONT_CELL_W * scale;
-    }
-    return w;
+// flat single-color silhouette of a sprite (its alpha shape filled with
+// `color`), cached per sprite+color like font_tint — used for the pending
+// Jackpotager vegetables on the level-select screen (owner request)
+Renderer.prototype.sprite_tint = function(name, color) {
+    if (!this._tintCache) { this._tintCache = {}; }
+    return this.tinted_frame(name, color, this._tintCache);
 };
 
-Renderer.prototype.text_width = function(text, scale) {
-    scale = scale || 2;
-    var s = String(text).toUpperCase();
-    return (s.length - 1) * FONT_CELL_W * scale + FONT_GW * scale;
-};
-
-// left-aligned variant of draw_text (same glyph blitting, no centering)
-Renderer.prototype.draw_text_left = function(x, y, text, color, scale) {
-    scale = scale || 2;
-    var s = String(text).toUpperCase();
-    var xx = Math.round(x), yy = Math.round(y);
-    var sheet = this.font_tint(color);
-    if (!sheet) { return this.text_width(s, scale); }
-    for (var i = 0; i < s.length; i++) {
-        var idx = FONT_CHARSET.indexOf(s.charAt(i));
-        if (idx < 0) { idx = FONT_CHARSET.indexOf('?'); }
-        var sx = (idx % FONT_COLS) * FONT_CELL_W;
-        var sy = Math.floor(idx / FONT_COLS) * FONT_CELL_H;
-        this.ctx.drawImage(sheet, sx, sy, FONT_GW, FONT_GH,
-            xx, yy, FONT_GW * scale, FONT_GH * scale);
-        xx += FONT_CELL_W * scale;
-    }
-    return this.text_width(s, scale);
-};
-
-// centered text with a chunky offset shadow (HUD/screen labels)
-Renderer.prototype.draw_text_sh = function(cx, y, text, color, scale, shadow) {
-    var off = Math.max(1, (scale || 2) - 1);
-    this.draw_text(cx + off, y + off, text, shadow || '#5b4636', scale);
-    return this.draw_text(cx, y, text, color, scale);
-};
-
-Renderer.prototype.draw_text_left_sh = function(x, y, text, color, scale, shadow) {
-    var off = Math.max(1, (scale || 2) - 1);
-    this.draw_text_left(x + off, y + off, text, shadow || '#5b4636', scale);
-    return this.draw_text_left(x, y, text, color, scale);
-};
-
-// sprite tiled 1:1 over a w x h rect (w/h multiples of the sprite size) —
-// lets a 16x16 UI sprite render chunky at 32x32 without scaling (M9 stars)
-Renderer.prototype.sprite_tiled = function(name, x, y, w, h) {
-    var f = this.frames && this.frames[name];
-    if (!f || !this.atlas) {
-        this.ctx.fillStyle = '#c0c';
-        this.ctx.fillRect(Math.round(x), Math.round(y), w, h);
-        return;
-    }
-    for (var ty = 0; ty < h; ty += f.h) {
-        for (var tx = 0; tx < w; tx += f.w) {
-            this.ctx.drawImage(this.atlas, f.x, f.y, f.w, f.h,
-                Math.round(x + tx), Math.round(y + ty), f.w, f.h);
-        }
-    }
-};
-
-// rotated sprite (90-degree multiples only, pixel-exact) centered on cx,cy
-Renderer.prototype.sprite_rot = function(name, cx, cy, rot) {
-    var f = this.frames && this.frames[name];
-    cx = Math.round(cx); cy = Math.round(cy);
-    if (f && this.atlas) {
-        this.ctx.save();
-        this.ctx.translate(cx, cy);
-        if (rot) { this.ctx.rotate(rot * Math.PI / 180); }
-        this.ctx.drawImage(this.atlas, f.x, f.y, f.w, f.h, -f.w / 2, -f.h / 2, f.w, f.h);
-        this.ctx.restore();
+// draw a sprite as a flat silhouette in `color` (falls back to the normal
+// sprite when the frame is missing)
+Renderer.prototype.sprite_flat = function(name, color, dx, dy, dw, dh) {
+    var cv = this.sprite_tint(name, color);
+    if (cv) {
+        this.ctx.drawImage(cv, 0, 0, cv.width, cv.height,
+            Math.round(dx), Math.round(dy), Math.round(dw), Math.round(dh));
     } else {
-        this.ctx.fillStyle = '#c0c';
-        this.ctx.fillRect(cx - 8, cy - 8, 16, 16);
+        this.sprite(name, dx, dy, dw, dh);
     }
 };
 
-/* ---------- M9 in-canvas UI kit (pixel buttons / panels / checkboxes) ----------
-   Widgets are plain rects in framebuffer coords, owned by the UI layer:
-   { action, x, y, w, h, label?, icon?, rot?, badge?, disabled?, selected?,
-     accent?, focused?, pressed?, text_scale?, data? } */
+// canvas filter support, detected once per renderer: browsers without support
+// silently ignore the ctx.filter assignment, and drawing the glow anyway would
+// leave an enlarged translucent duplicate behind the sprite (ghosting on the
+// pixel art) instead of no glow at all
+Renderer.prototype.filters_supported = function() {
+    if (this._filtersOk === undefined) {
+        var ctx = this.ctx;
+        var ok = ('filter' in ctx);
+        if (ok) {
+            var prev = ctx.filter;
+            ctx.filter = 'blur(1px)';
+            ok = ctx.filter === 'blur(1px)';
+            ctx.filter = prev;
+        }
+        this._filtersOk = ok;
+    }
+    return this._filtersOk;
+};
 
-Renderer.prototype.draw_button = function(b) {
+// luminous glow BEHIND a sprite that fits its shape: the sprite silhouette
+// itself, blurred + brightened via ctx.filter and drawn slightly larger — the
+// same halo the in-level Jackpotager vegetable gets (owner request). Call
+// before drawing the sprite itself. Skipped entirely on browsers without
+// canvas filter support (filters_supported).
+Renderer.prototype.sprite_glow = function(name, dx, dy, dw, dh) {
+    var f = this.frames && this.frames[name];
+    if (!f || !this.atlas || !this.filters_supported()) { return; }
     var ctx = this.ctx;
-    var x = Math.round(b.x), y = Math.round(b.y), w = Math.round(b.w), h = Math.round(b.h);
-    var dy = b.pressed ? 1 : 0;
-    var hover = b.hover && !b.disabled;
-    var face = b.accent ? (hover ? '#f7bd63' : '#e8a33d') : (hover ? '#fff6e2' : '#f2ead8');
-    ctx.fillStyle = '#5b4636';
-    ctx.fillRect(x, y + dy, w, h);
-    ctx.fillStyle = face;
-    ctx.fillRect(x + 2, y + dy + 2, w - 4, h - 4);
-    ctx.fillStyle = hover ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.5)'; // top bevel highlight
-    ctx.fillRect(x + 2, y + dy + 2, w - 4, hover ? 3 : 2);
-    if (hover) { // extra sheen line under the bevel
-        ctx.fillStyle = 'rgba(255,255,255,0.35)';
-        ctx.fillRect(x + 2, y + dy + 5, w - 4, 1);
-    }
-    if (b.selected) {
-        ctx.strokeStyle = '#f2c14e';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(x + 1, y + dy + 1, w - 2, h - 2);
-    }
-    if (b.disabled) {
-        ctx.fillStyle = 'rgba(16,26,38,0.5)';
-        ctx.fillRect(x, y + dy, w, h);
-    }
-    // content: optional icon + label, centered as a group
-    var scale = b.text_scale || 1;
-    var label = b.label || '';
-    var tw = label ? this.text_width(label, scale) : 0;
-    var f = b.icon && this.frames ? this.frames[b.icon] : null;
-    var iw = f ? f.w : 0, ih = f ? f.h : 0;
-    var total = (f && label) ? iw + 4 + tw : (f ? iw : tw);
-    var cx0 = x + Math.round((w - total) / 2);
-    var cy = y + dy + Math.round((h - (f ? ih : FONT_GH * scale)) / 2);
-    if (f) {
-        this.ctx.save();
-        this.ctx.translate(cx0 + iw / 2, cy + ih / 2);
-        if (b.rot) { this.ctx.rotate(b.rot * Math.PI / 180); }
-        this.ctx.drawImage(this.atlas, f.x, f.y, f.w, f.h, -iw / 2, -ih / 2, iw, ih);
-        this.ctx.restore();
-        cx0 += iw + 4;
-    }
-    if (label) {
-        this.draw_text_left(cx0, cy, label, b.disabled ? '#9a94a0' : (b.label_color || '#3a2f26'), scale);
-    }
-    if (b.focused) { // in-canvas focus ring (drawn on top, never clipped)
-        ctx.strokeStyle = '#ffd166';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(x - 3, y - 3, w + 6, h + 6);
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(x - 5, y - 5, w + 10, h + 10);
-    }
-};
-
-// cream panel with dark pixel border + top highlight (screens' cards, modals)
-Renderer.prototype.draw_panel = function(x, y, w, h) {
-    var ctx = this.ctx;
-    ctx.fillStyle = '#5b4636';
-    ctx.fillRect(x, y, w, h);
-    ctx.fillStyle = '#f2ead8';
-    ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
-    ctx.fillStyle = 'rgba(255,255,255,0.55)';
-    ctx.fillRect(x + 2, y + 2, w - 4, 2);
-};
-
-// pixel checkbox (14x14) — focus ring drawn by the caller's widget
-Renderer.prototype.draw_checkbox = function(x, y, on) {
-    var ctx = this.ctx;
-    ctx.fillStyle = '#5b4636';
-    ctx.fillRect(x, y, 14, 14);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(x + 2, y + 2, 10, 10);
-    if (on) {
-        ctx.fillStyle = '#2e9e4f';
-        ctx.fillRect(x + 4, y + 4, 6, 6);
-    }
-};
-
-Renderer.prototype.dim = function(alpha) {
-    this.ctx.fillStyle = 'rgba(8,14,26,' + alpha + ')';
-    this.ctx.fillRect(0, 0, RENDER_W, RENDER_H);
+    ctx.save();
+    ctx.filter = 'blur(2px) brightness(1.8) saturate(1.3)';
+    ctx.globalAlpha = 0.85;
+    ctx.imageSmoothingEnabled = true; // soft glow, not chunky pixels
+    ctx.drawImage(this.atlas, f.x, f.y, f.w, f.h,
+        Math.round(dx), Math.round(dy), Math.round(dw), Math.round(dh));
+    ctx.restore();
 };
 
 Renderer.prototype.set_map = function(map, run) {
@@ -371,14 +275,16 @@ Renderer.prototype.set_map = function(map, run) {
     this.texts = [];
     this.shakeT = 0;
     this.armedMines = {};
+    this.toggleFlipped = false;
     this.cursor = null; // keyboard cursor resets on a new map
+    this.hover_cell = null; // mouse hover resets too
     this.redraw_board();
+    this.boardDirty = false;
 };
 
 Renderer.prototype.layout = function() {
     // M7: fixed pixel layout — all maps are 15x10 (A11), tile = 32 px, board at (32,32)
-    // inside the 544x416 framebuffer (sky strip on top, water margin around, HUD deck at
-    // the bottom).
+    // inside the 544x384 framebuffer (water margin around, HUD row at the bottom).
     this.cell = CELL;
     this.ox = BOARD_OX;
     this.oy = BOARD_OY;
@@ -387,7 +293,6 @@ Renderer.prototype.layout = function() {
 Renderer.prototype.cell_px = function(x, y) {
     return { x: this.ox + (x + 0.5) * this.cell, y: this.oy + (y + 0.5) * this.cell };
 };
-
 // client (mouse/touch) coordinates -> grid cell or null
 Renderer.prototype.pick = function(clientX, clientY) {
     var r = this.canvas.getBoundingClientRect();
@@ -421,348 +326,22 @@ Renderer.prototype.resync_pickups = function() {
     }
 };
 
-/* ---------- static layers ---------- */
-
-Renderer.prototype.build_bg = function() {
-    // M7 island layout: pond everywhere, sky-horizon strip on the top 32 px, board
-    // drawn on top by the board layer. All rects, all integer — pixel look.
-    // M9: menu screens (menu_bg) get plain water+sky — no island shore, no HUD deck.
-    var menu = this.menu_bg || !this.map;
-    var rng = make_rng(this.map ? ((this.map.seed >>> 0) ^ 0x9e3779b9) : 0x51ab1e);
-    var bg = document.createElement('canvas');
-    bg.width = RENDER_W; bg.height = RENDER_H;
-    var c = bg.getContext('2d');
-    c.imageSmoothingEnabled = false;
-    // water (the pond) with deterministic wave speckles on an 8 px period
-    c.fillStyle = '#3f8fd2';
-    c.fillRect(0, 0, RENDER_W, RENDER_H);
-    for (var y = 0; y < RENDER_H; y += 8) {
-        for (var x = 0; x < RENDER_W; x += 8) {
-            if (rng() < 0.55) {
-                c.fillStyle = rng() < 0.5 ? '#5aa8e0' : '#6cbce8';
-                c.fillRect(x + 1 + ((rng() * 5) | 0), y + 1 + ((rng() * 5) | 0), 3, 1);
-            }
-        }
-    }
-    // sky-horizon strip: 3 flat bands + hills silhouette + dark horizon line
-    c.fillStyle = '#6ec1f0'; c.fillRect(0, 0, RENDER_W, 11);
-    c.fillStyle = '#9fdcf9'; c.fillRect(0, 11, RENDER_W, 10);
-    c.fillStyle = '#cfefff'; c.fillRect(0, 21, RENDER_W, SKY_H - 21);
-    for (x = 0; x < RENDER_W; x++) {
-        var h = 3 + Math.round(3 * Math.sin(x / 34)) + Math.round(2 * Math.sin(x / 13 + 2));
-        c.fillStyle = (x % 64 < 32) ? '#5aa84f' : '#6cbf5e';
-        c.fillRect(x, SKY_H - h, 1, h);
-    }
-    c.fillStyle = '#2f6ea8'; c.fillRect(0, SKY_H - 1, RENDER_W, 1); // horizon line
-    // M9: 2-frame water shimmer — a second speckle set drawn per-frame on
-    // alternate ticks, only on open water (never over sky/board/deck)
-    this.shimmer = [];
-    var bx = BOARD_OX, by = BOARD_OY;
-    var bw = this.map ? this.map.w * CELL : 0, bh = this.map ? this.map.h * CELL : 0;
-    var deckTop = menu ? RENDER_H : RENDER_H - 32;
-    for (y = SKY_H; y < deckTop; y += 8) {
-        for (x = 0; x < RENDER_W; x += 8) {
-            if (!menu && x >= bx - 8 && x < bx + bw + 8 && y >= by - 8 && y < by + bh + 8) { continue; }
-            if (rng() < 0.3) { this.shimmer.push({ x: x + 1 + ((rng() * 5) | 0), y: y + 1 + ((rng() * 5) | 0) }); }
-        }
-    }
-    if (!menu) {
-        // shore: foam line on the water side of the board + darker water line outside it
-        c.fillStyle = '#d8f3ff';
-        c.fillRect(bx - 1, by, 1, bh);          // left shore
-        c.fillRect(bx + bw, by, 1, bh);          // right shore
-        c.fillRect(0, by + bh, RENDER_W, 1);    // bottom shore (full width)
-        c.fillStyle = '#2f6ea8';
-        c.fillRect(bx - 2, by, 1, bh);
-        c.fillRect(bx + bw + 1, by, 1, bh);
-        c.fillRect(0, by + bh + 1, RENDER_W, 1);
-        // HUD deck: dedicated bottom 32 px strip (M9 fills it with palette/timer/buttons)
-        c.fillStyle = '#2f6ea8';
-        c.fillRect(0, RENDER_H - 32, RENDER_W, 32);
-        c.fillStyle = '#1f4e75';
-        c.fillRect(0, RENDER_H - 32, RENDER_W, 1); // deck divider
-    }
-    this.bg = bg;
-    // sun + clouds live in the sky strip, drawn per frame from the atlas in draw()
-    this.clouds = [];
-    for (var i = 0; i < 3; i++) {
-        this.clouds.push({
-            sprite: i % 2 === 0 ? 'cloud-1' : 'cloud-2',
-            x: rng() * RENDER_W,
-            y: 3 + rng() * (SKY_H - 14),
-            speed: 4 + rng() * 7
-        });
-    }
+// UI entry point after any placement change: resync the board layer now
+// (a single rebuild, not a batch — see mark_board_dirty for the coalesced path)
+Renderer.prototype.sync = function() {
+    this.redraw_board();
+    this.boardDirty = false;
 };
 
-Renderer.prototype.redraw_board = function() {
-    var m = this.map;
-    if (!this.board) {
-        this.board = document.createElement('canvas');
-        this.board.width = RENDER_W;
-        this.board.height = RENDER_H;
-    }
-    var c = this.board.getContext('2d');
-    c.imageSmoothingEnabled = false;
-    c.clearRect(0, 0, RENDER_W, RENDER_H);
-    var self = this;
-    // pixel sprite at native size, centered in the cell; tall sprites (dh > cell)
-    // are bottom-anchored so they overflow into the tile above. Missing sprite ->
-    // magenta placeholder, never a crash. Optional lift raises the sprite by that
-    // many px (bushes: 1/4 cell, so they read as sitting back on the tile,
-    // not on the bottom edge — review 2026-12-19). Optional flip mirrors the
-    // sprite horizontally around the cell center (carrots: per-cell orientation
-    // from carrot_flipped; pixel-exact because the cell center is integer and
-    // the sprite width is even).
-    function cell_sprite(name, x, y, rot, lift, flip) {
-        var p = self.cell_px(x, y);
-        var f = self.frames && self.frames[name];
-        var dw = f ? f.w : self.cell;
-        var dh = f ? f.h : self.cell;
-        var dy = lift || 0;
-        if (!f || !self.atlas) {
-            c.fillStyle = '#c0c';
-            c.fillRect(Math.round(p.x - dw / 2), Math.round(p.y - dh / 2), dw, dh);
-            return;
-        }
-        c.save();
-        c.translate(p.x, p.y);
-        if (rot) { c.rotate(rot * Math.PI / 180); } // only 90-degree multiples (pixel-exact)
-        if (flip) { c.scale(-1, 1); }
-        if (dh > self.cell) {
-            c.drawImage(self.atlas, f.x, f.y, f.w, f.h, -dw / 2, self.cell / 2 - dh - dy, dw, dh);
-        } else {
-            c.drawImage(self.atlas, f.x, f.y, f.w, f.h, -dw / 2, -dh / 2 - dy, dw, dh);
-        }
-        c.restore();
-    }
-    // M8: terrain autotiling — every cell draws its tile-<kind>-blobNN variant
-    // (kind from the cell value, 8-neighbour mask from the current cells grid,
-    // so wall toggles and katana cuts are picked up by the redraw_board calls
-    // the event handlers already make). Wall variants are 32x40 tall sprites,
-    // bottom-anchored like before; clusters merge because a wall only shows
-    // its front/side shading where the neighbour is not a wall.
-    // One single row-major pass for terrain + objects + items: tall sprites
-    // overflow into the cell ABOVE, and lower rows are nearer the viewer, so a
-    // wall one tile below a bush correctly draws OVER the bush (review
-    // 2026-12-19: bushes above a wall must read behind it).
-    // M7: strict every-other-tile darkening (x+y odd) — a counting aid for the
-    // player on the plain field; applied to the grass layer only, so adjacent
-    // wall / cut cells keep identical brightness (seamless junctions)
-    function darken_cell(x, y) {
-        if ((x + y) % 2 === 1) {
-            c.fillStyle = 'rgba(10,40,5,0.08)';
-            c.fillRect(self.ox + x * self.cell, self.oy + y * self.cell, self.cell, self.cell);
-        }
-    }
-    for (var y = 0; y < m.h; y++) {
-        for (var x = 0; x < m.w; x++) {
-            var t = m.cells[y][x];
-            var kind = autotile_kind(t);
-            if (kind !== 'grass') {
-                // cut/wall cells draw the grass layer UNDER their variant first, so
-                // the 2px chamfered outer corners show grass (rounded bounds)
-                cell_sprite(autotile_sprite_name('grass',
-                    autotile_cell_mask(m.w, m.h, m.cells, x, y, 'grass')), x, y, 0);
-                darken_cell(x, y);
-            }
-            cell_sprite(autotile_sprite_name(kind,
-                autotile_cell_mask(m.w, m.h, m.cells, x, y)), x, y, 0);
-            if (kind === 'grass') { darken_cell(x, y); }
-            if (t === CELL_WALL_DOWN) { cell_sprite('wall-down', x, y); }
-            else if (t === CELL_TOGGLE) { cell_sprite('toggle', x, y); }
-            else if (t === CELL_BUSH) { cell_sprite(BUSH_SPRITES[bush_sprite_index(m.seed, x, y)], x, y, 0, self.cell / 4); }
-            else if (t === CELL_MINE) { cell_sprite('mine', x, y); }
-            else if (t === CELL_START) { cell_sprite('start', x, y); }
-            else if (t === CELL_CARROT && this.carrots[x + ',' + y]) { cell_sprite('carrot', x, y, 0, 0, carrot_flipped(m.seed, x, y)); }
-            else if (t === CELL_VEGETABLE && this.vegetables[x + ',' + y]) {
-                // A18: the Jackpotager vegetable (a CELL_VEGETABLE always has map.vegetable)
-                cell_sprite(VEGETABLE_BY_ID[m.vegetable.id].sprite, x, y);
-            }
-            // player arrows and katanas on top of the cell
-            if (this.run) {
-                var a = this.run.arrows[y][x];
-                if (a >= 0) { cell_sprite('arrow', x, y, arrow_angle_for(a)); }
-                if (this.run.katanas[y][x]) { cell_sprite('katana', x, y); }
-            }
-        }
-    }
-};
+// batch path: engine events mark the board dirty instead of rebuilding it per
+// event — draw() flushes at most ONE redraw_board per frame, so a multi-event
+// step (carrot + coin + aimant + mines + toggle...) costs a single rebuild
+Renderer.prototype.mark_board_dirty = function() { this.boardDirty = true; };
 
-// UI entry point after any placement change: resync the board layer
-Renderer.prototype.sync = function() { this.redraw_board(); };
-
-/* ---------- juice ---------- */
-
-Renderer.prototype.burst = function(px, py, colors, n, speed, shape) {
-    if (this.reduced) { n = Math.min(n, 4); }
-    for (var i = 0; i < n; i++) {
-        var a = Math.random() * Math.PI * 2;
-        var v = (0.4 + Math.random() * 0.6) * speed;
-        this.particles.push({
-            x: px, y: py,
-            vx: Math.cos(a) * v, vy: Math.sin(a) * v - speed * 0.35,
-            life: 0, max: 500 + Math.random() * 450,
-            size: 4 + Math.random() * 7,
-            color: colors[(Math.random() * colors.length) | 0],
-            shape: shape || (Math.random() < 0.3 ? 'star' : 'circle'),
-            grav: 0.00045
-        });
-    }
-};
-
-Renderer.prototype.float_text = function(px, py, text, color, scale) {
-    this.texts.push({ x: px, y: py, text: text, color: color || '#fff', scale: scale || 2, life: 0, max: 1000 });
-};
-
-Renderer.prototype.shake = function(ms, mag) {
-    if (this.reduced) { return; }
-    this.shakeT = ms;
-    this.shakeMag = mag;
-};
-
-// katana slash FX, called from apply_events when a katana cut lands
-Renderer.prototype.katana_fx = function(x, y) {
-    var p = this.cell_px(x, y);
-    this.burst(p.x, p.y, ['#58b368', '#6cc47a', '#a5e3ae', '#e8f9e8'], 14, 0.24);
-    this.float_text(p.x, p.y - this.cell * 0.6, 'Coupé !', '#3f7d46');
-    this.shake(140, 3);
-};
-
-/* ---------- engine events -> animation ---------- */
-
-Renderer.prototype.remove_coin = function(x, y) {
-    for (var i = 0; i < this.coins.length; i++) {
-        if (this.coins[i].x === x && this.coins[i].y === y) { this.coins.splice(i, 1); return true; }
-    }
-    return false;
-};
-
-// coin pickup FX (walked-on and A19 aimant coins share it)
-Renderer.prototype.coin_fx = function(x, y, tier, value) {
-    var p = this.cell_px(x, y);
-    var colors = tier === 3 ? ['#d84b3b', '#f5a09a', '#ffd166'] :
-        (tier === 2 ? ['#3b7dd8', '#9cc3f5', '#ffd166'] : ['#2e9e4f', '#7ed491', '#ffd166']);
-    this.burst(p.x, p.y, colors, 10, 0.18, 'star');
-    this.float_text(p.x, p.y - this.cell * 0.6, '+' + value, '#b8860b');
-};
-
-Renderer.prototype.apply_events = function(evs) {
-    for (var i = 0; i < evs.length; i++) {
-        var ev = evs[i];
-        if (this.on_event) { this.on_event(ev.kind, ev); }
-        if (ev.kind === 'move') {
-            var from = { x: this.toudou.tx, y: this.toudou.ty };
-            var to = this.cell_px(ev.x, ev.y);
-            this.toudou.fx = from.x; this.toudou.fy = from.y;
-            this.toudou.tx = to.x; this.toudou.ty = to.y;
-            this.toudou.targetAngle = angle_for_dir(this.run.dir);
-            if (ev.carrot) {
-                delete this.carrots[ev.x + ',' + ev.y];
-                this.redraw_board();
-                this.toudou.anim = 'eat';
-                this.toudou.animT = 0;
-                var cp = this.cell_px(ev.x, ev.y);
-                this.burst(cp.x, cp.y, ['#f7941e', '#6cc47a', '#ffd166'], 14, 0.22);
-                this.float_text(cp.x, cp.y - this.cell * 0.6, 'Miam !', '#e07b1f', 3);
-            }
-            if (ev.coin) {
-                this.remove_coin(ev.x, ev.y);
-                this.coin_fx(ev.x, ev.y, ev.coin, ev.coin_value);
-            }
-            if (ev.vegetable) {
-                // A18: vegetable pickup — bigger sparkle burst than a carrot/coin
-                delete this.vegetables[ev.x + ',' + ev.y];
-                this.redraw_board();
-                this.toudou.anim = 'eat';
-                this.toudou.animT = 0;
-                var vp = this.cell_px(ev.x, ev.y);
-                this.burst(vp.x, vp.y, ['#ffd166', '#ff9fb8', '#9cc3f5', '#7ed491', '#c3a6ff', '#ffffff'], 26, 0.3, 'star');
-                this.float_text(vp.x, vp.y - this.cell * 0.6, 'Légume !', '#8c6f4e');
-            }
-            if (ev.aimant_coins) {
-                // A19 Aimant: magnet-collected coins fly off the board like walked-on ones
-                for (var ac = 0; ac < ev.aimant_coins.length; ac++) {
-                    this.remove_coin(ev.aimant_coins[ac].x, ev.aimant_coins[ac].y);
-                    this.coin_fx(ev.aimant_coins[ac].x, ev.aimant_coins[ac].y,
-                        ev.aimant_coins[ac].tier, ev.aimant_coins[ac].value);
-                }
-            }
-            if (ev.katana) {
-                this.redraw_board(); // cut bushes disappeared from the map
-                this.katana_fx(ev.x, ev.y);
-                for (var ki = 0; ki < ev.katana.cut.length; ki++) {
-                    var kc = this.cell_px(ev.katana.cut[ki].x, ev.katana.cut[ki].y);
-                    this.burst(kc.x, kc.y, ['#58b368', '#6cc47a', '#a5e3ae'], 8, 0.2);
-                }
-                // (the "Coupé !" float is done by katana_fx above — not twice)
-            }
-            if (ev.mines_armed) {
-                for (var mi = 0; mi < ev.mines_armed.length; mi++) {
-                    this.armedMines[ev.mines_armed[mi].x + ',' + ev.mines_armed[mi].y] = true;
-                    var ac = this.cell_px(ev.mines_armed[mi].x, ev.mines_armed[mi].y);
-                    this.burst(ac.x, ac.y, ['#ff5a4e', '#ffd166'], 6, 0.12, 'star');
-                }
-            }
-            if (ev.arrow_consumed !== undefined) {
-                this.redraw_board(); // the arrow disappeared from the board (A14)
-            }
-            if (ev.toggle) {
-                this.redraw_board(); // all walls flipped raised <-> lowered (A17)
-                var tp = this.cell_px(ev.x, ev.y);
-                this.burst(tp.x, tp.y, ['#e2dccb', '#f5a09a', '#ffd166'], 12, 0.2, 'star');
-                this.float_text(tp.x, tp.y - this.cell * 0.6, 'Murs basculés !', '#8c6f4e');
-                this.shake(160, 3);
-            }
-        } else if (ev.kind === 'launch' || ev.kind === 'auto_launch') {
-            // (re)launch resets the engine's mine arming: resync the blink markers
-            this.armedMines = {};
-            if (this.run) {
-                for (var mk2 in this.run.mine_state) { this.armedMines[mk2] = true; }
-            }
-            if (ev.kind === 'auto_launch') {
-                var lp = this.cell_px(this.run.x, this.run.y);
-                this.burst(lp.x, lp.y, ['#ffd166', '#9cc3f5', '#fff'], 10, 0.18);
-                this.deck_flash = this.elapsed + 900; // M9: timer bar flashes at 0 (A15)
-            }
-        } else if (ev.kind === 'poof') {
-            // stop-like restart: the engine has already restored the map's cells
-            // (walls un-flipped, katana cuts undone) and the pickups — resync the
-            // renderer's pickup lists and mine markers, then redraw the board
-            this.resync_pickups();
-            this.armedMines = {};
-            this.redraw_board();
-            var pp = this.cell_px(ev.x, ev.y);
-            this.burst(pp.x, pp.y, ['#ffffff', '#eceef5', '#cfd0dd', '#f8f8fc'], 26, 0.15);
-            this.float_text(pp.x, pp.y - this.cell * 0.6, 'Poof !', '#8a8a99');
-            var sp = this.cell_px(this.run.x, this.run.y);
-            this.toudou.fx = this.toudou.tx = sp.x;
-            this.toudou.fy = this.toudou.ty = sp.y;
-            this.toudou.angle = this.toudou.targetAngle = angle_for_dir(this.run.dir);
-            this.toudou.anim = 'idle';
-            this.toudou.animT = 0;
-        } else if (ev.kind === 'bounce') {
-            this.toudou.targetAngle = angle_for_dir(this.run.dir);
-            var bp = this.cell_px(this.run.x, this.run.y);
-            this.burst(bp.x, bp.y, ['#8fd07a', '#6db85e', '#e8e0c8'], 8, 0.15);
-        } else if (ev.kind === 'won') {
-            this.toudou.anim = 'win';
-            this.toudou.animT = 0;
-            var center = this.cell_px(ev.x, ev.y);
-            this.burst(center.x, center.y - this.cell, ['#ffd166', '#ff9fb8', '#9cc3f5', '#7ed491', '#c3a6ff'], 46, 0.34);
-            this.shake(220, 4);
-        } else if (ev.kind === 'mine' || ev.kind === 'mine_boom') {
-            // explosion on the mine cell
-            var mp = this.cell_px(ev.mine.x, ev.mine.y);
-            this.burst(mp.x, mp.y, ['#ff5a4e', '#ffd166', '#3a3a42', '#8a8a92'], 30, 0.4);
-            this.float_text(mp.x, mp.y - this.cell * 0.5, 'BOUM !', '#d84b3b', 3);
-            this.toudou.anim = 'dizzy';
-            this.toudou.animT = 0;
-            this.shake(450, 10);
-        } else if (ev.kind === 'wall' || ev.kind === 'off_grid' || ev.kind === 'loop') {
-            this.toudou.anim = 'dizzy'; this.toudou.animT = 0; this.shake(300, 6);
-        }
-    }
+// flush a pending dirty mark: at most ONE redraw_board per call. draw() calls
+// this once per frame; exposed separately so the coalescing is testable
+Renderer.prototype.flush_board = function() {
+    if (this.boardDirty) { this.redraw_board(); this.boardDirty = false; }
 };
 
 /* ---------- main loop ---------- */
@@ -772,14 +351,29 @@ Renderer.prototype.frame = function(ts) {
     var dt = Math.min(ts - this.lastTs, 100);
     this.lastTs = ts;
     this.elapsed += dt;
-    if (this.run && this.run.state === 'running') {
-        this.acc += dt;
-        var guard = 0;
-        while (this.acc >= SIM_STEP_MS && this.run.state === 'running' && guard++ < 8) {
-            this.acc -= SIM_STEP_MS;
-            this.apply_events(step_run(this.run));
+    // the run only advances on the game screen — leaving a level mid-run freezes
+    // the simulation (the UI's timer tick is guarded the same way); coming back
+    // always goes through start_level -> new_attempt, so a frozen run is discarded
+    if (this.run && this.screen_name === 'game') {
+        var was_running = this.run.state === 'running';
+        if (was_running) {
+            this.acc += dt;
+            var guard = 0;
+            while (this.acc >= SIM_STEP_MS && this.run.state === 'running' && guard++ < 8) {
+                this.acc -= SIM_STEP_MS;
+                this.apply_events(step_run(this.run));
+            }
         }
-        if (this.run.state !== 'running') { this.acc = 0; }
+        if (this.run.state === 'won') {
+            // the winning step's move must still play out: keep the interpolation
+            // running up to t01 = 1 so Toudou LANDS on the last carrot's cell
+            // (draw clamps t01 at 1, so he then holds there). On the transition
+            // frame dt was ALREADY added above — adding it again would start the
+            // winning glide one frame early (double-counted dt)
+            if (!was_running) { this.acc = Math.min(this.acc + dt, SIM_STEP_MS); }
+        } else if (this.run.state !== 'running') {
+            this.acc = 0;
+        }
     } else {
         this.acc = 0;
     }
@@ -830,6 +424,16 @@ Renderer.prototype.draw = function(dt) {
     }
     // background
     if (this.bg) { ctx.drawImage(this.bg, 0, 0); }
+    // island water (in-level): swaying wave dashes, smooth sinusoidal drift
+    // around their base positions (static water + borders are baked in the bg;
+    // dashes were generated to stay in open water). Drawn under the board.
+    for (i = 0; i < this.waterDashes.length; i++) {
+        var wd = this.waterDashes[i];
+        var wdx = this.reduced ? 0 : Math.round(1.5 * Math.sin(this.elapsed / 1100 + wd.ph));
+        var wdy = this.reduced ? 0 : Math.round(1.0 * Math.sin(this.elapsed / 800 + wd.ph * 1.3));
+        ctx.fillStyle = wd.col;
+        ctx.fillRect(wd.x + wdx, wd.y + wdy, wd.len, 1);
+    }
     // M9: 2-frame water shimmer on open water (skipped under reduced motion)
     if (this.shimmer.length && !this.reduced && (((this.elapsed / 420) | 0) % 2 === 0)) {
         ctx.fillStyle = '#8ecdf2';
@@ -837,10 +441,12 @@ Renderer.prototype.draw = function(dt) {
             ctx.fillRect(this.shimmer[i].x, this.shimmer[i].y, 3, 1);
         }
     }
-    // sun in the sky strip (native size)
-    var sf = this.frames && this.frames['sun'];
-    var sw = sf ? sf.w : 16;
-    this.sprite('sun', RENDER_W - 8 - sw, Math.max(2, SKY_H - 6 - sw), sw, sw);
+    // sun in the sky strip (menu screens only — in-level is all water)
+    if (this.menu_bg || !this.map) {
+        var sf = this.frames && this.frames['sun'];
+        var sw = sf ? sf.w : 16;
+        this.sprite('sun', RENDER_W - 8 - sw, Math.max(2, SKY_H - 6 - sw), sw, sw);
+    }
     // clouds drifting in the sky strip (native size)
     for (i = 0; i < this.clouds.length; i++) {
         var cl = this.clouds[i];
@@ -850,19 +456,40 @@ Renderer.prototype.draw = function(dt) {
     }
     // board + entities only on the game screen (M9: menu screens draw water/sky only)
     var in_game = this.screen_name === 'game';
-    // board
+    // board — flush a pending dirty mark first (flush_board): apply_events
+    // coalesces its rebuilds into this single redraw per frame
+    if (in_game) { this.flush_board(); }
     if (in_game && this.board) { ctx.drawImage(this.board, 0, 0); }
-    // armed mines blink red above the board
+    // mouse hover on a cell where the selected object can be placed (or an
+    // existing one removed) — soft cream wash + two-tone frame, same visual
+    // language as the keyboard cursor ring but steady (no pulse), lighter and
+    // partly transparent so it stays a hint, not a spotlight
+    if (in_game && this.hover_cell && this.run && this.run.state === 'placing') {
+        var hcx = this.ox + this.hover_cell.x * this.cell;
+        var hcy = this.oy + this.hover_cell.y * this.cell;
+        ctx.fillStyle = 'rgba(255, 246, 226, 0.10)';
+        ctx.fillRect(hcx + 2, hcy + 2, this.cell - 4, this.cell - 4);
+        ctx.strokeStyle = 'rgba(91, 70, 54, 0.35)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(hcx + 1, hcy + 1, this.cell - 2, this.cell - 2);
+        ctx.strokeStyle = 'rgba(255, 246, 226, 0.55)';
+        ctx.strokeRect(hcx + 3, hcy + 3, this.cell - 6, this.cell - 6);
+    }
+    // armed mines pulse red above the board — a halo around the indicator
+    // light (sprite pixel (11.5, 9.5) -> board offset (-0.5, -2.5) from the
+    // cell center, since the 24x24 sprite is centered on the cell)
     for (var mk in (in_game ? this.armedMines : {})) {
         var parts = mk.split(',');
         var mpx = this.cell_px(+parts[0], +parts[1]);
         var pulse = this.reduced ? 0.75 : 0.45 + 0.4 * Math.sin(this.elapsed / 90);
         ctx.fillStyle = 'rgba(255, 70, 50, ' + pulse + ')';
         ctx.beginPath();
-        ctx.arc(mpx.x, mpx.y, this.cell * 0.3, 0, Math.PI * 2);
+        ctx.arc(mpx.x - 0.5, mpx.y - 2.5, 5.5, 0, Math.PI * 2);
         ctx.fill();
     }
-    // coins above the board, native size, gentle integer bob (spin frames land in M11)
+    // coins above the board, native size, gentle integer bob (spin frames land in M11).
+    // Ground shadow is baked in redraw_board; occlusion by tall sprites one row
+    // below comes from the overflow-strip re-blit below (no rectangular clip).
     for (i = 0; in_game && i < this.coins.length; i++) {
         var cn = this.coins[i];
         cn.phase += dt * 0.004;
@@ -874,14 +501,86 @@ Renderer.prototype.draw = function(dt) {
         var bob = this.reduced ? 0 : Math.round(Math.sin(cn.phase * 0.7) * 2);
         this.sprite(cname, pp2.x - cw / 2, pp2.y - chh / 2 + bob, cw, chh);
     }
+    // placed arrows hover above the ground (review 2026-12-20): raised a few px
+    // with a gentle whole-pixel bob (skipped under reduced motion). Drawn AFTER
+    // the coins so an arrow on a coin cell stays in front (owner decision). The
+    // ground shadow is baked into the board layer (redraw_board, row-major) so
+    // sprites one row below stay in front of it; the arrow itself is occluded by
+    // the overflow-strip re-blit below (pixel-precise, no rectangular clip).
+    if (in_game && this.run) {
+        for (var ay = 0; ay < this.run.arrows.length; ay++) {
+            for (var ax = 0; ax < this.run.arrows[ay].length; ax++) {
+                var adir = this.run.arrows[ay][ax];
+                if (adir < 0) { continue; }
+                var ap = this.cell_px(ax, ay);
+                var abob = this.reduced ? 0
+                    : Math.round(Math.sin(this.elapsed / 300 + ax * 3 + ay * 5) * 1.5);
+                // reflect the lift at the board's top edge (hover_lift) so a
+                // top-row arrow keeps its full bob without poking into the
+                // water margin
+                var lift = hover_lift(5, abob, ap.y - 12 - this.oy);
+                // the arrow itself, raised + bobbing (sprite_rot rounds to whole
+                // pixels and rotates pixel-exact)
+                this.sprite_rot('arrow', ap.x, ap.y - lift, arrow_angle_for(adir));
+            }
+        }
+    }
+    // placed katanas hover like the arrows (owner decision): same baked ground
+    // shadow (redraw_board) and gentle whole-pixel bob (skipped under reduced
+    // motion), drawn after the arrows — an arrow and a katana never share a
+    // cell — and before the overflow-strip re-blit below, which occludes them
+    // pixel-precisely. The lift limit derives from the sprite height and is
+    // reflected (hover_lift) so a top-row katana keeps its bob without poking
+    // above the board's top edge.
+    if (in_game && this.run) {
+        var kfr = this.frames && this.frames['katana'];
+        var kw = kfr ? kfr.w : 16, kh = kfr ? kfr.h : 16;
+        for (var ky = 0; ky < this.run.katanas.length; ky++) {
+            for (var kx = 0; kx < this.run.katanas[ky].length; kx++) {
+                if (!this.run.katanas[ky][kx]) { continue; }
+                var kp = this.cell_px(kx, ky);
+                var kbob = this.reduced ? 0
+                    : Math.round(Math.sin(this.elapsed / 340 + kx * 5 + ky * 3) * 1.5);
+                var klift = hover_lift(5, kbob, kp.y - kh / 2 - this.oy);
+                this.sprite('katana', kp.x - kw / 2, kp.y - kh / 2 - klift, kw, kh);
+            }
+        }
+    }
+    // A18: the Jackpotager vegetable floats above its cell: gentle whole-pixel
+    // bob (skipped under reduced motion), ground shadow baked in redraw_board,
+    // and a luminous glow BEHIND it that fits the sprite's shape — the sprite
+    // silhouette itself, blurred + brightened, not a blurred circle. Drawn with
+    // the other hovering entities, before the overflow-strip re-blit below so
+    // tall sprites one row below occlude it pixel-precisely.
+    if (in_game && this.map && this.map.vegetable) {
+        for (var vk in this.vegetables) {
+            var vxy = vk.split(',');
+            var vgx = +vxy[0], vgy = +vxy[1];
+            var vp = this.cell_px(vgx, vgy);
+            var vname = VEGETABLE_BY_ID[this.map.vegetable.id].sprite;
+            var vf = this.frames && this.frames[vname];
+            var vw = vf ? vf.w : 24, vh = vf ? vf.h : 24;
+            var vbob = this.reduced ? 0
+                : Math.round(Math.sin(this.elapsed / 380 + vgx * 4 + vgy * 6) * 2);
+            // reflect the lift at the board's top edge (hover_lift) so a
+            // top-row vegetable keeps its full bob
+            var vlift = hover_lift(6, vbob, vp.y - vh / 2 - this.oy);
+            var vx0 = Math.round(vp.x - vw / 2), vy0 = Math.round(vp.y - vh / 2 - vlift);
+            // shape-fitting glow behind the vegetable (sprite_glow — the same
+            // halo as the earned icons on the level-select screen), then the
+            // vegetable itself
+            this.sprite_glow(vname, vx0 - 2, vy0 - 2, vw + 4, vh + 4);
+            this.sprite(vname, vx0, vy0, vw, vh);
+        }
+    }
     // Toudou
     if (in_game && this.run) {
-        var t01 = this.reduced ? 1 : Math.min(1, this.acc / SIM_STEP_MS);
+        var t01 = this.reduced ? 1 : Math.max(0, Math.min(1, this.acc / SIM_STEP_MS));
         var e = ease_in_out(t01);
         var px = td.fx + (td.tx - td.fx) * e;
         var py = td.fy + (td.ty - td.fy) * e;
         // M7: hop arc and win pulse quantized to whole framebuffer pixels
-        var hop = (this.run.state === 'running' && !this.reduced && t01 < 1)
+        var hop = ((this.run.state === 'running' || this.run.state === 'won') && !this.reduced && t01 < 1)
             ? Math.round(Math.sin(Math.PI * t01) * this.cell * 0.38) : 0;
         var winPulse = (td.anim === 'win' && !this.reduced) ? Math.round(Math.abs(Math.sin(this.elapsed / 160)) * this.cell * 0.14) : 0;
         py -= hop + winPulse;
@@ -918,6 +617,18 @@ Renderer.prototype.draw = function(dt) {
             this.sprite('halo', Math.round(px) - this.cell * 0.34,
                 Math.round(py - ts2 * 0.62 + haloBob) - this.cell * 0.13,
                 this.cell * 0.68, this.cell * 0.26);
+        }
+    }
+    // re-blit the top overflow strips of tall sprites (bushes, walls) recorded
+    // during redraw_board: they rise into the row above and must stay in front
+    // of the per-frame hovering entities (coins, arrows, katanas, vegetables)
+    // AND of Toudou — a bush or wall in the tile below him covers him.
+    // Pixel-precise: only actual sprite pixels occlude, so rounded bush tops
+    // don't over-cut.
+    if (in_game && this.atlas) {
+        for (i = 0; i < this.overflowTops.length; i++) {
+            var ot = this.overflowTops[i];
+            ctx.drawImage(this.atlas, ot.sx, ot.sy, ot.sw, ot.sh, ot.dx, ot.dy, ot.sw, ot.sh);
         }
     }
     // particles

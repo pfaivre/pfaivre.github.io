@@ -21,11 +21,11 @@ test('BUYABLES: the 5 boutique options with shop icons, level pips and escalatin
     // starting-point prices from SPEC §6
     assertDeepEqual(E.BUYABLES[0].prices, [50, 100, 200], 'flèche+ 50/100/200');
     assertDeepEqual(E.BUYABLES[1].prices, [50, 100, 200], 'katana+ 50/100/200');
-    assertDeepEqual(E.BUYABLES[2].prices, [500], 'katana infini 500');
-    assertDeepEqual(E.BUYABLES[3].prices, [150], 'sablier 150');
+    assertDeepEqual(E.BUYABLES[2].prices, [1000], 'katana infini 1000');
+    assertDeepEqual(E.BUYABLES[3].prices, [150, 300, 600, 1200], 'sablier 150/300/600/1200');
     assertDeepEqual(E.BUYABLES[4].prices, [150], 'aimant 150');
     assertDeepEqual(E.OPTION_DEFAULTS,
-        { fleche_plus: 0, katana_plus: 0, katana_infini: false, sablier: false, aimant: false });
+        { fleche_plus: 0, katana_plus: 0, katana_infini: false, sablier: 0, aimant: false });
 });
 
 test('buy_option: funds check, level pips, escalating prices, max, unknown id; no mutation on failure (A19)', () => {
@@ -33,9 +33,9 @@ test('buy_option: funds check, level pips, escalating prices, max, unknown id; n
     let r = E.buy_option(save, 'nope');
     assertTrue(!r.ok && r.reason === 'unknown', 'unknown id rejected');
     assertEqual(save.coin_wallet, 100);
-    // insufficient funds: katana_infini costs 500
+    // insufficient funds: katana_infini costs 1000
     r = E.buy_option(save, 'katana_infini');
-    assertTrue(!r.ok && r.reason === 'funds' && r.price === 500, 'funds check carries the price');
+    assertTrue(!r.ok && r.reason === 'funds' && r.price === 1000, 'funds check carries the price');
     assertEqual(save.coin_wallet, 100, 'wallet untouched on failure');
     assertEqual(save.options.katana_infini, false, 'option untouched on failure');
     // buy flèche+ level 1 for 50
@@ -56,10 +56,19 @@ test('buy_option: funds check, level pips, escalating prices, max, unknown id; n
     r = E.buy_option(save, 'fleche_plus');
     assertTrue(!r.ok && r.reason === 'max', 'maxed out');
     assertEqual(save.coin_wallet, 700, 'no charge at max');
-    // one-shot option is stored as a boolean
+    // sablier is now a leveled option (max 4, +15 s per level, escalating prices)
     r = E.buy_option(save, 'sablier');
-    assertTrue(r.ok && r.price === 150 && save.options.sablier === true && save.coin_wallet === 550);
+    assertTrue(r.ok && r.price === 150 && save.options.sablier === 1 && save.coin_wallet === 550);
     r = E.buy_option(save, 'sablier');
+    assertTrue(r.ok && r.price === 300 && save.options.sablier === 2 && save.coin_wallet === 250);
+    r = E.buy_option(save, 'sablier');
+    assertTrue(!r.ok && r.reason === 'funds' && r.price === 600, 'level 3 costs 600');
+    assertEqual(save.options.sablier, 2, 'level unchanged on failure');
+    // one-shot options are still stored as booleans (katana infini, now 1000)
+    save.coin_wallet = 1000;
+    r = E.buy_option(save, 'katana_infini');
+    assertTrue(r.ok && r.price === 1000 && save.options.katana_infini === true && save.coin_wallet === 0);
+    r = E.buy_option(save, 'katana_infini');
     assertTrue(!r.ok && r.reason === 'max', 'boolean option maxed at 1');
     // missing options object is created with defaults (on success only)
     const save2 = { coin_wallet: 60 };
@@ -99,32 +108,36 @@ test('BUYABLE_BY_ID / option_level / default_options: the boutique schema lives 
 });
 
 test('apply_options: flat bonuses per owned option (A19)', () => {
-    assertDeepEqual(E.apply_options(null), { arrows: [0, 0, 0, 0], katana: 0, time: 0, aimant: false });
-    assertDeepEqual(E.apply_options({}), { arrows: [0, 0, 0, 0], katana: 0, time: 0, aimant: false });
+    assertDeepEqual(E.apply_options(null), { arrows_wild: 0, katana: 0, time: 0, aimant: false });
+    assertDeepEqual(E.apply_options({}), { arrows_wild: 0, katana: 0, time: 0, aimant: false });
     assertDeepEqual(E.apply_options({ fleche_plus: 2 }),
-        { arrows: [2, 2, 2, 2], katana: 0, time: 0, aimant: false });
-    const b = E.apply_options({ fleche_plus: 3, katana_plus: 2, sablier: true, aimant: true });
-    assertDeepEqual(b.arrows, [3, 3, 3, 3]);
+        { arrows_wild: 2, katana: 0, time: 0, aimant: false });
+    const b = E.apply_options({ fleche_plus: 3, katana_plus: 2, sablier: 2, aimant: true });
+    assertEqual(b.arrows_wild, 3, 'flèche+ : +1 joker arrow per level (any direction)');
     assertEqual(b.katana, 2);
-    assertEqual(b.time, 60);
+    assertEqual(b.time, 30, 'sablier : +15 s per level');
     assertTrue(b.aimant);
+    assertEqual(E.apply_options({ sablier: 4 }).time, 60, '4 sabliers = +60 s max');
+    assertEqual(E.apply_options({ sablier: true }).time, 15, 'legacy boolean sablier reads as 1 level');
     assertEqual(E.apply_options({ katana_plus: 3, katana_infini: true }).katana, Infinity,
         'katana infini wins over katana+');
     const j = E.apply_options({ fleche_plus: 'x', katana_plus: -2, sablier: 0, aimant: 0 });
-    assertDeepEqual(j, { arrows: [0, 0, 0, 0], katana: 0, time: 0, aimant: false }, 'junk -> defaults');
+    assertDeepEqual(j, { arrows_wild: 0, katana: 0, time: 0, aimant: false }, 'junk -> defaults');
 });
 
-test('new_run with options: arrow stock +, katana stock +/infini, sablier time_total, aimant flag (A19)', () => {
+test('new_run with options: joker arrow pool, katana stock +/infini, sablier time_total, aimant flag (A19)', () => {
     const map = E.generate_map(0, 3);
     const base = E.new_run(map);
     assertEqual(base.time_total, map.time, 'no sablier: time_total = map.time');
     assertEqual(base.time_left, map.time);
+    assertEqual(base.stock_wild, 0);
     assertTrue(!base.aimant);
-    const run = E.new_run(map, { fleche_plus: 2, katana_plus: 1, sablier: true, aimant: true });
-    assertDeepEqual(run.stock, base.stock.map(s => s + 2), 'flèche+ adds +2 per direction');
+    const run = E.new_run(map, { fleche_plus: 2, katana_plus: 1, sablier: 2, aimant: true });
+    assertDeepEqual(run.stock, base.stock, 'flèche+ no longer touches the per-direction stock');
+    assertEqual(run.stock_wild, 2, 'flèche+ adds +2 joker arrows');
     assertEqual(run.katana_stock, map.katana_stock + 1, 'katana+ adds stock');
-    assertEqual(run.time_total, map.time + 60, 'sablier extends the total');
-    assertEqual(run.time_left, map.time + 60);
+    assertEqual(run.time_total, map.time + 30, 'sablier extends the total (+15 s per level)');
+    assertEqual(run.time_left, map.time + 30);
     assertTrue(run.aimant);
     // katana infini: placement never runs out
     const inf = E.new_run(map, { katana_infini: true });
@@ -137,6 +150,42 @@ test('new_run with options: arrow stock +, katana stock +/infini, sablier time_t
     }
     assertEqual(placed, 5, 'placed 5 katanas');
     assertEqual(inf.katana_stock, Infinity, 'infini stock never decreases');
+});
+
+test('flèche+ joker arrows: any direction, direction stock first, refund to the right pool (A19)', () => {
+    // 5x1 corridor, start (0,0) facing right; budget: one UP arrow only
+    const map = hand_map(5, 1, (x, y) => (x === 0 ? E.CELL_START : E.CELL_EMPTY),
+        { start: { x: 0, y: 0, dir: 1 }, budget: [1, 0, 0, 0], carrots_total: 99 });
+    const run = E.new_run(map, { fleche_plus: 2 });
+    assertEqual(run.stock_wild, 2);
+    // the direction's own stock is spent first
+    assertTrue(E.place_arrow(run, 1, 0, 0));
+    assertEqual(run.stock[0], 0);
+    assertEqual(run.stock_wild, 2, 'direction stock spent before jokers');
+    // empty direction -> a joker is spent, in ANY direction
+    assertTrue(E.place_arrow(run, 2, 0, 1));
+    assertEqual(run.stock_wild, 1);
+    assertTrue(E.place_arrow(run, 3, 0, 2));
+    assertEqual(run.stock_wild, 0);
+    assertTrue(!E.place_arrow(run, 4, 0, 3), 'no stock left anywhere');
+    // removing refunds the pool that paid
+    assertTrue(E.remove_arrow(run, 2, 0));
+    assertEqual(run.stock_wild, 1, 'joker refunded to the joker pool');
+    assertEqual(run.stock[1], 0, 'direction stock untouched');
+    assertTrue(E.remove_arrow(run, 1, 0));
+    assertEqual(run.stock[0], 1, 'direction arrow refunded to its direction');
+    assertEqual(run.stock_wild, 1);
+    // a poof restores the placement AND the joker flags: the restored joker
+    // arrow still refunds to the joker pool when removed afterwards
+    assertTrue(E.place_arrow(run, 1, 0, 1)); // joker again (stock[1] = 0)
+    assertEqual(run.stock_wild, 0);
+    E.launch_run(run);
+    for (let i = 0; i < 6 && run.state === 'running'; i++) { E.step_run(run); } // walks off the grid
+    assertEqual(run.state, 'placing', 'off-grid poof back to placing');
+    assertEqual(run.arrows[0][1], 1, 'the placed arrow is back on the board');
+    assertTrue(E.remove_arrow(run, 1, 0));
+    assertEqual(run.stock_wild, 1, 'restored joker still refunds to the joker pool');
+    assertEqual(run.stock[1], 0);
 });
 
 test('aimant: coins within 1 cell are auto-collected on a move, once per run (A19)', () => {
@@ -225,8 +274,9 @@ test('stars_for: the 30% time star uses the sablier-extended total (A19)', () =>
         if (x === 2 && y === 0) { return E.CELL_CARROT; }
         return E.CELL_EMPTY;
     }, { start: { x: 0, y: 0, dir: 1 }, time: 60, coins: { '0,1': 1 } }); // coin off-path: not all coins
-    const run = E.new_run(mk(), { sablier: true });
-    assertEqual(run.time_total, 120);
+    const run = E.new_run(mk(), { sablier: 4 });
+    assertEqual(run.time_total, 120, '4 sabliers = +60 s on a 60 s level');
+    assertEqual(E.new_run(mk(), { sablier: 1 }).time_total, 75, '1 sablier = +15 s');
     E.launch_run(run);
     E.step_run(run); E.step_run(run); // (1,0) then (2,0) = last carrot
     assertEqual(run.state, 'won');

@@ -1,16 +1,25 @@
-// gen_toudou.gjs — draft generator for Toudou redesign proposals (graphics lab).
-// Draws 24x24 front-view candidates with simple primitives (superellipse blobs,
-// row-stack ears with tilt, auto-outline), checks the silhouette for holes,
-// prints an ASCII preview and writes .px files (same format as sprites-pixel/)
-// next to this script.
+// gen_toudou.gjs — Toudou frame-set source of truth (graphics lab).
+// The kept design is variant D « original+ » (11 frames): it keeps the M7
+// quirks the owner asked to preserve (rounded-rectangle head, tiny straight
+// ears — the same 2px stamp pasted twice and shifted left, pink on the right
+// column of BOTH ears). The unkept draft variants (A « raffiné », B « gros
+// yeux », C « lop ») and their ear helpers have been removed.
+// Draws 24x24 frames with simple primitives (superellipse blobs, row-stack
+// ears, auto-outline), checks each silhouette for holes, prints an ASCII
+// preview.
 //
 // Run:  gjs ange-gardien/graphics-lab/gen_toudou.gjs
-// Then: gjs ange-gardien/graphics-lab/build_preview.gjs   (preview.html gallery)
+// Emit: TOUDOU_EMIT=1 gjs ange-gardien/graphics-lab/gen_toudou.gjs
+//       (writes the eleven sprites-pixel/toudou-*.px, then re-run
+//       tools/px_pack.js)
 //
 // Convention (SPEC §9): toudou-<anim> base sprite = FRONT view (facing camera),
 // 24x24, white rabbit, pink inner ears; the halo is a separate floating sprite.
-// Drafts fill rows 1..22 (current M7 sprite uses rows 1..19) — if a draft is
-// adopted, check the vertical anchoring in ange-gardien-render.js.
+// Frame set: base frame = FRONT view, idle/win/dizzy always use it; blink/air
+// also need -up (back view, face erased), -right (3/4 view, face shifted +2px)
+// and -left (exact mirror of -right); eat renders as idle. Like M7, the ear
+// pair keeps the same position in every view (only the face and the ear pose
+// change), so the sprites don't jump when Toudou turns.
 
 const GLib = imports.gi.GLib;
 const byteArray = imports.byteArray;
@@ -47,26 +56,6 @@ function blob(g, cx, cy, rx, ry, n, c) {
         for (let x = 0; x < W; x++) {
             const dx = Math.abs(x - cx) / rx, dy = Math.abs(y - cy) / ry;
             if (Math.pow(dx, n) + Math.pow(dy, n) <= 1.0) { set(g, x, y, c); }
-        }
-    }
-}
-// Vertical ear drawn as a stack of w-wide rows shifting by round((y-originY)*tilt)
-// — a staircase lean. originY lets an inner (pink) stack share the outer shift.
-function earStack(g, x0, y0, w, h, tilt, originY, c) {
-    for (let i = 0; i < h; i++) {
-        const y = y0 + i;
-        const s = Math.round((y - originY) * tilt);
-        rect(g, x0 + s, y, x0 + s + w - 1, y, c);
-    }
-}
-// Blit tmp onto g, and its horizontal mirror (for the right ear).
-function blitMirrored(g, tmp) {
-    for (let y = 0; y < H; y++) {
-        for (let x = 0; x < W; x++) {
-            if (tmp[y][x] !== null) {
-                set(g, x, y, tmp[y][x]);
-                set(g, W - 1 - x, y, tmp[y][x]);
-            }
         }
     }
 }
@@ -108,108 +97,6 @@ function checkSeal(g, name) {
 function ascii(g) {
     const chars = { [C.outline]: 'o', [C.white]: 'w', [C.shade]: 's', [C.pink]: 'p', [C.blush]: 'c', [C.dark]: 'k' };
     return g.map(row => row.map(c => (c === null ? '.' : (chars[c] || '?'))).join('')).join('\n');
-}
-
-// Draws one upright ear (white + pink inner) into a temp grid; caller blits it
-// mirrored for the right ear. tilt > 0 leans the top outward (left ear).
-// First row is narrower (w-2) for a rounded tip.
-function uprightEar(x0, y0, w, h, tilt) {
-    const t = newGrid();
-    earStack(t, x0 + 1, y0, w - 2, 1, tilt, y0, C.white);       // rounded tip
-    earStack(t, x0, y0 + 1, w, h - 1, tilt, y0, C.white);        // body of the ear
-    earStack(t, x0 + 1, y0 + 1, w - 2, h - 2, tilt, y0, C.pink); // inner ear
-    return t;
-}
-
-// Lop ear: same construction but tilt < 0, so the ear hangs down-and-outward
-// from the upper side of the head (union with the body, no seam ring).
-function lopEar(x0, y0, w, h, tilt) {
-    const t = newGrid();
-    earStack(t, x0 + 1, y0, w - 2, 1, tilt, y0, C.white);       // rounded tip
-    earStack(t, x0, y0 + 1, w, h - 1, tilt, y0, C.white);
-    earStack(t, x0 + 1, y0 + 2, w - 2, h - 3, tilt, y0, C.pink);
-    return t;
-}
-
-/* ---------------- Variant A — « raffiné » : current style, refined ----------
-   Tilted upright ears with pink inner, wide head + small body, shiny eyes,
-   blush, pink nose, small smile, leg shading. */
-function variantA() {
-    const g = newGrid();
-    blitMirrored(g, uprightEar(5, 1, 4, 7, 0.25));
-    // head + body (cx=11.5: the 24-wide grid's mirror axis is 11.5, not 12)
-    blob(g, 11.5, 12.5, 8.5, 5.4, 3.2, C.white);
-    blob(g, 11.5, 19.0, 5.2, 2.8, 3.0, C.white);
-    // leg shading
-    rect(g, 9, 19, 9, 21, C.shade);
-    rect(g, 14, 19, 14, 21, C.shade);
-    outline(g, C.outline);
-    // face
-    rect(g, 6, 11, 7, 13, C.dark);    // left eye 2x3
-    rect(g, 16, 11, 17, 13, C.dark);  // right eye 2x3
-    set(g, 6, 11, C.white);           // shines (light from the left)
-    set(g, 16, 11, C.white);
-    rect(g, 5, 14, 6, 14, C.blush);   // cheeks
-    rect(g, 17, 14, 18, 14, C.blush);
-    rect(g, 11, 15, 12, 15, C.blush); // nose
-    set(g, 10, 16, C.dark);           // smile
-    set(g, 13, 16, C.dark);
-    set(g, 11, 17, C.dark);
-    set(g, 12, 17, C.dark);
-    return g;
-}
-
-/* ---------------- Variant B — « gros yeux » : one round blob, huge eyes ------
-   The head IS the body (mochi style), tall ears, 3x4 sparkly eyes, tiny smile. */
-function variantB() {
-    const g = newGrid();
-    blitMirrored(g, uprightEar(5, 1, 4, 7, 0.25));
-    // blob (head + body in one)
-    blob(g, 11.5, 14.8, 8.2, 7.0, 3.5, C.white);
-    // leg shading
-    rect(g, 9, 20, 9, 21, C.shade);
-    rect(g, 14, 20, 14, 21, C.shade);
-    outline(g, C.outline);
-    // big eyes 3x4 with two-pixel shines
-    rect(g, 7, 12, 9, 15, C.dark);
-    rect(g, 14, 12, 16, 15, C.dark);
-    set(g, 7, 12, C.white); set(g, 8, 12, C.white);
-    set(g, 14, 12, C.white); set(g, 15, 12, C.white);
-    // cheeks, nose, smile
-    rect(g, 5, 16, 6, 16, C.blush);
-    rect(g, 17, 16, 18, 16, C.blush);
-    rect(g, 11, 17, 12, 17, C.blush);
-    set(g, 10, 18, C.dark);
-    set(g, 13, 18, C.dark);
-    set(g, 11, 19, C.dark);
-    set(g, 12, 19, C.dark);
-    return g;
-}
-
-/* ---------------- Variant C — « lop » : floppy ears on the sides -------------
-   Round body, long ears hanging down alongside the head, front feet, low face. */
-function variantC() {
-    const g = newGrid();
-    // lop ears hanging down-and-outward from the upper sides (union, no seam)
-    blitMirrored(g, lopEar(5, 6, 4, 8, -0.5));
-    // body + feet, outlined as one silhouette
-    blob(g, 11.5, 12.2, 6.5, 7.6, 3.2, C.white);
-    blob(g, 9.0, 18.7, 2.2, 1.6, 3.0, C.white);
-    blob(g, 14.0, 18.7, 2.2, 1.6, 3.0, C.white);
-    outline(g, C.outline);
-    // face
-    rect(g, 9, 10, 10, 12, C.dark);
-    rect(g, 13, 10, 14, 12, C.dark);
-    set(g, 9, 10, C.white);
-    set(g, 13, 10, C.white);
-    rect(g, 8, 13, 9, 13, C.blush);
-    rect(g, 14, 13, 15, 13, C.blush);
-    rect(g, 11, 15, 12, 15, C.blush);
-    set(g, 10, 16, C.dark);
-    set(g, 13, 16, C.dark);
-    set(g, 11, 17, C.dark);
-    set(g, 12, 17, C.dark);
-    return g;
 }
 
 /* ===================== Variant D — full frame set (11 frames) ================
@@ -349,13 +236,18 @@ const D_FRAMES = [
     ['toudou-d-win',         'D win (^^ eyes, open mouth)',           dWin],
 ];
 
-const VARIANTS = [
-    ['toudou-a-idle', 'A — raffiné (oreilles dressées inclinées, tête+corps, joues roses)', variantA],
-    ['toudou-b-idle', 'B — gros yeux (blob unique, grands yeux brillants)', variantB],
-    ['toudou-c-idle', 'C — lop (oreilles tombantes, corps rond, pieds devant)', variantC],
-];
+const ALL_FRAMES = D_FRAMES; // (draft variants A/B/C removed — D is the kept design)
 
-const ALL_FRAMES = VARIANTS.concat(D_FRAMES);
+// TOUDOU_EMIT=1 adopts the variant D frame set into sprites-pixel/ (the game
+// sprite names are toudou-<anim>[-<dir>]; drafts keep their toudou-d-* names).
+// Then re-run tools/px_pack.js.
+const emit = !!GLib.getenv('TOUDOU_EMIT');
+const D_GAME_HEADER = function(frame) {
+    return frame + '.px — 24x24 Toudou, variant D « original+ » (graphics lab, gen_toudou.gjs, TOUDOU_EMIT=1).\n' +
+        '# Base frame = FRONT view (facing camera); idle/win/dizzy always use it, blink/air have\n' +
+        '# -up (back view) / -right / -left (3/4 views, left = mirror of right) variants (SPEC §9).\n' +
+        '# Keeps the M7 quirks: rounded-rectangle head, tiny straight ears shifted left. Halo is a separate sprite.';
+};
 
 let failures = 0;
 for (const v of ALL_FRAMES) {
@@ -370,12 +262,15 @@ for (const v of ALL_FRAMES) {
     } else {
         print('seal: OK');
     }
-    const header = name + '.px — GRAPHICS LAB DRAFT (not packed into the game). 24x24 front view.\n' +
-        '# ' + label + '. Palette aligned with M7 sprites; halo is a separate sprite.';
-    GLib.file_set_contents(GLib.build_filenamev([dir, name + '.px']), PX.serialize_px(header, g));
+    if (emit && name.indexOf('toudou-d-') === 0) {
+        const gameName = name.replace('toudou-d-', 'toudou-');
+        GLib.file_set_contents(GLib.build_filenamev([rootDir, 'sprites-pixel', gameName + '.px']),
+            PX.serialize_px(D_GAME_HEADER(gameName), g));
+        print('emitted ' + gameName + '.px to sprites-pixel/ — re-run tools/px_pack.js');
+    }
     print('');
 }
 if (failures > 0) {
     throw new Error(failures + ' seal breach(es) — fix before showing');
 }
-print("wrote " + ALL_FRAMES.length + " draft .px files to " + dir);
+print('done');

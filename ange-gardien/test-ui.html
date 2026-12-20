@@ -19,8 +19,8 @@
 <body>
   <main id="main-content">
     <div class="canvas-wrap">
-      <!-- width/height must match RENDER_W/RENDER_H in ange-gardien-render.js (544x416) -->
-      <canvas id="board-canvas" width="544" height="416" tabindex="0" role="application"
+      <!-- width/height must match RENDER_W/RENDER_H in ange-gardien-render.js (544x384) -->
+      <canvas id="board-canvas" width="544" height="384" tabindex="0" role="application"
               aria-label="Jeu Ange gardien"></canvas>
     </div>
     <div id="board-mirror" class="sr-only"></div>
@@ -43,6 +43,11 @@
   <script src="ange-gardien-gen.js"></script>
   <script src="ange-gardien-save.js"></script>
   <script src="ange-gardien-render.js"></script>
+  <script src="ange-gardien-render-text.js"></script>
+  <script src="ange-gardien-render-ui.js"></script>
+  <script src="ange-gardien-render-bg.js"></script>
+  <script src="ange-gardien-render-board.js"></script>
+  <script src="ange-gardien-render-fx.js"></script>
   <script src="ange-gardien-audio.js"></script>
   <script src="ange-gardien-ui.js"></script>
   <script>
@@ -106,8 +111,8 @@
         // start level 1 via a canvas hit on its level button
         line += ' tap_level1=' + A.tap_action('level_1') + ' screen=' + A.state().screen +
           ' state=' + A.state().state;
-        // hover over the deck LANCER button
-        A.move(386, 400);
+        // hover over the deck LANCER button (HUD row moved one tile up: y 352-383)
+        A.move(386, 368);
         line += ' hover_launch=' + A.state().hover;
         // place the recorded solution through the real pointer path: tap the tool
         // slot, then the board cell center (fb coords -> client coords in tap)
@@ -126,6 +131,9 @@
         A.tap_action('launch');
         var ts = 0, i;
         for (i = 0; i < 3000 && A.state().state === 'running'; i++) { ts += 16.7; A.frame(ts); }
+        // the win modal opens WIN_MODAL_DELAY_MS after the win (frame-driven):
+        // pump past the delay so it is open before tapping SUIVANT
+        for (i = 0; i < 400 && A.state().modal_hidden; i++) { ts += 16.7; A.frame(ts); }
         var f = A.state();
         line += ' state=' + f.state + ' reason=' + f.reason + ' steps=' + f.run.steps +
           ' carrots_left=' + f.run.carrots_left + ' modal=' + f.modal_title +

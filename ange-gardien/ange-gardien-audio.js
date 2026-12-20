@@ -125,12 +125,15 @@ var AGAUDIO = (function() {
     // must be called from a user gesture (pointerdown / keydown); creates and
     // resumes the AudioContext, and starts the music box if enabled — the menu
     // piece plays from the first gesture on (autoplay policy allows nothing
-    // earlier); the in-level piece takes over via set_level when a level starts
+    // earlier); the in-level piece takes over via set_level when a level starts.
+    // Returns a promise that resolves once the context is running (already
+    // resolved when it is) — resume() settles asynchronously, so callers that
+    // must not drop the gesture's first sound chain on it
     function unlock() {
         if (!ctx) {
             var AC = (typeof AudioContext !== 'undefined') ? AudioContext
                 : (typeof webkitAudioContext !== 'undefined' ? webkitAudioContext : null);
-            if (!AC) { return; }
+            if (!AC) { return Promise.resolve(); }
             ctx = new AC();
             master = ctx.createGain();
             master.gain.value = 0.5;
@@ -141,8 +144,14 @@ var AGAUDIO = (function() {
             music_gain.gain.value = 0.32;
             music_gain.connect(master);
         }
-        if (ctx.state === 'suspended') { ctx.resume(); }
+        var ready;
+        if (ctx.state === 'suspended') {
+            ready = ctx.resume().catch(function() { /* still suspended */ });
+        } else {
+            ready = Promise.resolve();
+        }
         if (music_on) { start_music(); }
+        return ready;
     }
 
     // one enveloped oscillator note; t0 in ctx time
@@ -345,6 +354,13 @@ var AGAUDIO = (function() {
         return { current: current_piece, menu: info(PIECES.menu), game: info(PIECES.game) };
     }
 
+    /* ---------- dev harness primitives ---------- */
+    // Generic audio access for DEV harnesses only (debug-audio.html's motif
+    // player, which lives in ange-gardien-audio-debug.js and is never loaded by
+    // the game): the raw motif note lists, plus running/now/note on the music
+    // bus. No gallery-specific logic (players, timers, registries) lives in
+    // this shipped module — only these small generic primitives.
+
     // which piece plays where: the calm "game" piece during a level, the richer
     // "menu" piece on the level-select screen (SPEC §10). Switching pieces keeps
     // the music playing; set_music/unlock decide whether it plays at all.
@@ -379,6 +395,24 @@ var AGAUDIO = (function() {
         start_music: start_music,
         stop_music: stop_music,
         piece_info: piece_info,
-        _piece: { note_freq: note_freq, pieces: PIECES }
+        // raw motif note lists + generic music-bus primitives for dev harnesses
+        // (see the "dev harness primitives" comment above)
+        _piece: {
+            note_freq: note_freq,
+            pieces: PIECES,
+            motifs: { A: MOTIF_A, B: MOTIF_B, C: MOTIF_C, D: MOTIF_D, E: MOTIF_E,
+                P: MOTIF_P, Q: MOTIF_Q, R: MOTIF_R }
+        },
+        _dev: {
+            running: function() { return !!ctx && ctx.state === 'running'; },
+            now: function() { return ctx ? ctx.currentTime : 0; },
+            // one enveloped note on the music bus at ctx time t0; returns false
+            // when the context is not running yet
+            note: function(freq, t0, dur, type, vol) {
+                if (!ctx || ctx.state !== 'running') { return false; }
+                tone(freq, t0, dur, type, vol, music_gain);
+                return true;
+            }
+        }
     };
 })();

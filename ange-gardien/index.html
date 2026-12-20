@@ -27,13 +27,14 @@
       <img class="backdrop-glow" alt=""/>
     </div>
     <h1>Ange gardien</h1>
+    <a class="header-debug" href="debug.html" title="Pages de debug (dev)">debug</a>
   </header>
 
   <main id="main-content" tabindex="-1">
 
     <div class="canvas-wrap">
-      <!-- width/height must match RENDER_W/RENDER_H in ange-gardien-render.js (544x416) -->
-      <canvas id="board-canvas" width="544" height="416" tabindex="0" role="application"
+      <!-- width/height must match RENDER_W/RENDER_H in ange-gardien-render.js (544x384) -->
+      <canvas id="board-canvas" width="544" height="384" tabindex="0" role="application"
               aria-label="Jeu Ange gardien : tout le jeu se joue dans ce tableau (flèches du clavier et Entrée pour naviguer, Échap pour revenir en arrière)"></canvas>
     </div>
     <div id="board-mirror" class="sr-only" aria-hidden="false"></div>
@@ -56,6 +57,11 @@
   <script src="ange-gardien-gen.js"></script>
   <script src="ange-gardien-save.js"></script>
   <script src="ange-gardien-render.js"></script>
+  <script src="ange-gardien-render-text.js"></script>
+  <script src="ange-gardien-render-ui.js"></script>
+  <script src="ange-gardien-render-bg.js"></script>
+  <script src="ange-gardien-render-board.js"></script>
+  <script src="ange-gardien-render-fx.js"></script>
   <script src="ange-gardien-audio.js"></script>
   <script src="ange-gardien-ui.js"></script>
 </body>

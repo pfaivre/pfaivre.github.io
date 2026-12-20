@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="fr-FR">
+<!-- Dev-only debug page: sprites and tiles (linked from debug.html).
+     Every packed sprite (var SPRITES PNG data-URIs from sprites-pixel-data.js,
+     sizes from sprites-pixel-meta.js) in pixelated grids grouped by category —
+     the 141 autotile tiles first — plus the Toudou animation strip. Writes a
+     headless verification line into #result:
+     chromium-browser --headless --disable-gpu --dump-dom 'file://…/ange-gardien/debug-sprites.html' -->
+<head>
+  <meta charset="utf-8">
+  <title>Ange gardien — debug sprites et tiles (dev)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#acadae">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1f1f1f">
+  <link rel="icon" href="../images/favicon.png" type="image/png">
+  <link rel="stylesheet" href="../index.css">
+  <link rel="stylesheet" href="../components.css">
+  <link rel="stylesheet" href="ange-gardien.css">
+  <style>
+    .px-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+    .px-cell { background: #31402c; border-radius: 8px; padding: 8px 6px; text-align: center; }
+    .px-cell img { image-rendering: pixelated; display: block; margin: 0 auto; max-width: 100%; height: auto;
+      background: repeating-conic-gradient(#3a4a36 0 25%, #2c3829 0 50%) 0 0 / 16px 16px; }
+    .px-cell .name { font: 11px/1.3 monospace; color: #cfe3c0; margin-top: 6px; word-break: break-all; }
+    .px-cell .size { font: 10px/1.3 monospace; color: #9db88f; }
+    .group-label { font: 13px/1.4 monospace; color: #cfe3c0; margin: 14px 0 6px; }
+    #anim-canvas { image-rendering: pixelated; background: #a8e063; border-radius: 8px; width: 144px; height: 144px; }
+    /* #main-content is a wrapping flex row (site chrome): keep the status line on its own row */
+    #result { flex-basis: 100%; font: 12px/1.5 monospace; color: #cfe3c0; background: #222;
+      padding: 8px 12px; border-radius: 8px; white-space: pre-wrap; }
+  </style>
+</head>
+
+<body>
+  <a class="skip-link" href="#main-content">Aller au contenu principal</a>
+  <header>
+    <a class="header-back" href="debug.html" title="Retour à l'index debug" aria-label="Retour à l'index debug">&#8592;</a>
+    <h1>Ange gardien — debug sprites et tiles (dev)</h1>
+  </header>
+
+  <main id="main-content" tabindex="-1">
+
+    <div class="section" style="flex-basis: 100%;">
+      <div class="section-head">
+        <h2 class="title">Tiles d'autotiling (<span id="tile-count">?</span>)</h2>
+      </div>
+      <p class="info-label">Les 47 variantes blob par espèce (tile-&lt;kind&gt;-blobNN, NN = index du masque
+        canonique 8 voisins) — les situations réelles sont sur la page <a href="debug-autotile.html">autotiling</a>.</p>
+      <div class="group-label">herbe (tile-grass-*)</div>
+      <div class="px-grid" id="grid-tile-grass"></div>
+      <div class="group-label">herbe coupée (tile-cut-*)</div>
+      <div class="px-grid" id="grid-tile-cut"></div>
+      <div class="group-label">murs (tile-wall-*, 32×40, ancrés en bas)</div>
+      <div class="px-grid" id="grid-tile-wall"></div>
+    </div>
+
+    <div class="section" style="flex-basis: 100%;">
+      <div class="section-head">
+        <h2 class="title">Toudou</h2>
+      </div>
+      <div class="px-grid" id="grid-toudou"></div>
+      <div class="group-label">Animation (frames en boucle)</div>
+      <canvas id="anim-canvas" width="144" height="144"></canvas>
+    </div>
+
+    <div class="section" style="flex-basis: 100%;">
+      <div class="section-head">
+        <h2 class="title">Plateau et décor</h2>
+      </div>
+      <div class="px-grid" id="grid-board"></div>
+    </div>
+
+    <div class="section" style="flex-basis: 100%;">
+      <div class="section-head">
+        <h2 class="title">Légumes Jackpotager</h2>
+      </div>
+      <div class="px-grid" id="grid-veg"></div>
+    </div>
+
+    <div class="section" style="flex-basis: 100%;">
+      <div class="section-head">
+        <h2 class="title">Boutique et UI</h2>
+      </div>
+      <div class="px-grid" id="grid-shop"></div>
+      <div class="group-label">UI (ui-*, font)</div>
+      <div class="px-grid" id="grid-ui"></div>
+    </div>
+
+    <div id="result">pending</div>
+  </main>
+
+  <script src="sprites-pixel-data.js"></script>
+  <script src="sprites-pixel-meta.js"></script>
+  <script>
+    window.onerror = function(msg, src, line) {
+      document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + (src || '').split('/').pop() + ':' + line;
+    };
+
+    var SCALE = 2;
+    var names = Object.keys(SPRITES).sort();
+
+    // category of a sprite name -> grid element id
+    function group_of(n) {
+      if (n.indexOf('tile-grass-') === 0) { return 'grid-tile-grass'; }
+      if (n.indexOf('tile-cut-') === 0) { return 'grid-tile-cut'; }
+      if (n.indexOf('tile-wall-') === 0) { return 'grid-tile-wall'; }
+      if (n.indexOf('toudou-') === 0) { return 'grid-toudou'; }
+      if (n.indexOf('veg-') === 0) { return 'grid-veg'; }
+      if (n.indexOf('shop-') === 0) { return 'grid-shop'; }
+      if (n.indexOf('ui-') === 0 || n === 'font') { return 'grid-ui'; }
+      return 'grid-board';
+    }
+
+    var counts = {};
+    names.forEach(function(n) {
+      var meta = SPRITES_META[n] || { w: 0, h: 0 };
+      var cell = document.createElement('div');
+      cell.className = 'px-cell';
+      var img = document.createElement('img');
+      img.alt = n;
+      img.src = SPRITES[n];
+      img.width = meta.w * SCALE;
+      img.height = meta.h * SCALE;
+      var lab = document.createElement('div');
+      lab.className = 'name';
+      lab.textContent = n;
+      var sz = document.createElement('div');
+      sz.className = 'size';
+      sz.textContent = meta.w + '×' + meta.h;
+      cell.appendChild(img);
+      cell.appendChild(lab);
+      cell.appendChild(sz);
+      var g = group_of(n);
+      counts[g] = (counts[g] || 0) + 1;
+      document.getElementById(g).appendChild(cell);
+    });
+    var tileCount = (counts['grid-tile-grass'] || 0) + (counts['grid-tile-cut'] || 0) + (counts['grid-tile-wall'] || 0);
+    document.getElementById('tile-count').textContent = tileCount;
+
+    /* ---------- Toudou animation strip (×6, nearest-neighbour) ---------- */
+    var tframes = names.filter(function(n) { return n.indexOf('toudou-') === 0; });
+    var ac = document.getElementById('anim-canvas').getContext('2d');
+    ac.imageSmoothingEnabled = false;
+    var fi = 0;
+    function drawAnim() {
+      var img = new Image();
+      img.onload = function() {
+        ac.clearRect(0, 0, 144, 144);
+        ac.drawImage(img, 0, 0, 24, 24, 24, 24, 96, 96); // ×4 centered
+      };
+      img.src = SPRITES[tframes[fi % tframes.length]];
+      fi++;
+    }
+    drawAnim();
+    setInterval(drawAnim, 240);
+
+    /* ---------- headless result ---------- */
+    window.addEventListener('load', function() {
+      var imgsOk = 0;
+      var imgs = document.querySelectorAll('.px-cell img');
+      for (var i = 0; i < imgs.length; i++) { if (imgs[i].complete && imgs[i].naturalWidth > 0) { imgsOk++; } }
+      document.getElementById('result').textContent =
+        'RESULT sprites=' + names.length + ' imgs_ok=' + imgsOk + '/' + imgs.length +
+        ' tiles=' + tileCount + ' toudou_frames=' + tframes.length +
+        ' groups=' + Object.keys(counts).length;
+    });
+  </script>
+</body>
+</html>

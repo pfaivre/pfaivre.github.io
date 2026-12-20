@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="fr-FR">
+<!-- Dev-only debug page: sounds and music (linked from debug.html).
+     One button per game sound effect, one player per music-box piece (menu /
+     in-level) and one player per hand-written melody pattern (motifs A-E for
+     the menu piece, P-R for the game piece), each motif looped on the
+     music-box voice via the dev-only AGDEBUG.play_motif
+     (ange-gardien-audio-debug.js — not loaded by the game). The AudioContext
+     is created on the first click (autoplay policy). Writes a headless
+     verification line into #result:
+     chromium-browser --headless --disable-gpu --dump-dom 'file://…/ange-gardien/debug-audio.html' -->
+<head>
+  <meta charset="utf-8">
+  <title>Ange gardien — debug sons et musique (dev)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#acadae">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1f1f1f">
+  <link rel="icon" href="../images/favicon.png" type="image/png">
+  <link rel="stylesheet" href="../index.css">
+  <link rel="stylesheet" href="../components.css">
+  <link rel="stylesheet" href="ange-gardien.css">
+  <style>
+    #sfx-board button { margin: 4px; }
+    .player-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+      padding: 8px 10px; border-radius: 8px; background: rgb(var(--button-background-color)); margin: 6px 0; }
+    .player-row .label { font: 13px/1.4 monospace; }
+    .player-row .meta { font: 11px/1.4 monospace; opacity: 0.65; }
+    .player-row.playing { outline: 3px solid #f2c14e; }
+    /* #main-content is a wrapping flex row (site chrome): keep the status line on its own row */
+    #result { flex-basis: 100%; font: 12px/1.5 monospace; color: #cfe3c0; background: #222;
+      padding: 8px 12px; border-radius: 8px; white-space: pre-wrap; }
+  </style>
+</head>
+
+<body>
+  <a class="skip-link" href="#main-content">Aller au contenu principal</a>
+  <header>
+    <a class="header-back" href="debug.html" title="Retour à l'index debug" aria-label="Retour à l'index debug">&#8592;</a>
+    <h1>Ange gardien — debug sons et musique (dev)</h1>
+  </header>
+
+  <main id="main-content" tabindex="-1">
+
+    <div class="section" style="flex-basis: 100%;">
+      <div class="section-head">
+        <h2 class="title">Effets sonores</h2>
+      </div>
+      <p class="info-label">Chaque bouton débloque l'audio (geste utilisateur) puis joue le son synthétisé.</p>
+      <div id="sfx-board"></div>
+    </div>
+
+    <div class="section" style="flex-basis: 100%;">
+      <div class="section-head">
+        <h2 class="title">Musique — pièces complètes</h2>
+      </div>
+      <p class="info-label">Les deux pièces génératives de la boîte à musique, en boucle.</p>
+      <div id="piece-players"></div>
+    </div>
+
+    <div class="section" style="flex-basis: 100%;">
+      <div class="section-head">
+        <h2 class="title">Motifs mélodiques — un lecteur par motif</h2>
+      </div>
+      <p class="info-label">
+        Chaque motif écrit à la main est joué seul, en boucle, sur la voix de la pièce qui l'utilise
+        (lead triangle + harmonie + tick + basse). <button type="button" class="control-button subtle" id="stop-all">■ Tout arrêter</button>
+      </p>
+      <div id="motif-players"></div>
+    </div>
+
+    <div id="result">pending</div>
+  </main>
+
+  <script src="ange-gardien-audio.js"></script>
+  <script src="ange-gardien-audio-debug.js"></script>
+  <script>
+    window.onerror = function(msg, src, line) {
+      document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + (src || '').split('/').pop() + ':' + line;
+    };
+
+    /* ---------- audio unlock (first gesture creates the AudioContext) ---------- */
+    var audio_ready = false;
+    function ensure_audio() {
+      if (!audio_ready) {
+        AGAUDIO.set_music(false); // stay silent until the user picks something
+        AGAUDIO.unlock();
+        audio_ready = true;
+      } else {
+        AGAUDIO.unlock(); // resume a suspended context
+      }
+    }
+
+    /* ---------- player state (page-side) ---------- */
+    var piece_playing = null; // null | 'menu' | 'game'
+    function refresh() {
+      var motif = AGDEBUG.motif_playing();
+      var rows = document.querySelectorAll('.player-row');
+      for (var i = 0; i < rows.length; i++) {
+        var r = rows[i];
+        var on = (r.getAttribute('data-piece') && r.getAttribute('data-piece') === piece_playing) ||
+                 (r.getAttribute('data-motif') && r.getAttribute('data-motif') === motif);
+        r.classList.toggle('playing', !!on);
+        var b = r.querySelector('button');
+        if (b) {
+          b.textContent = on ? '■ Arrêter' : '▶ Écouter';
+        }
+      }
+    }
+    function stop_all() {
+      AGAUDIO.set_music(false);
+      AGDEBUG.stop_motif();
+      piece_playing = null;
+      refresh();
+    }
+
+    /* ---------- sound effects ---------- */
+    var SOUNDS = [
+      ['Clic UI', function() { AGAUDIO.click(); }],
+      ['Poser une flèche', function() { AGAUDIO.place(); }],
+      ['Retirer une flèche', function() { AGAUDIO.remove(); }],
+      ['Lancer Toudou (whoosh)', function() { AGAUDIO.launch_run(); }],
+      ['Katana (coupe)', function() { AGAUDIO.cut(); }],
+      ['Pas (hop)', function() { AGAUDIO.event('move', {}); }],
+      ['Virage sur flèche', function() { AGAUDIO.event('move', { turn: 1 }); }],
+      ['Carotte (miam)', function() { AGAUDIO.event('move', { carrot: true }); }],
+      ['Pièce verte (10)', function() { AGAUDIO.event('move', { coin: 1, coin_value: 10 }); }],
+      ['Pièce bleue (25)', function() { AGAUDIO.event('move', { coin: 2, coin_value: 25 }); }],
+      ['Pièce rouge (50)', function() { AGAUDIO.event('move', { coin: 3, coin_value: 50 }); }],
+      ['Légume Jackpotager (jingle)', function() { AGAUDIO.event('move', { vegetable: 'radis' }); }],
+      ['Pièces aimantées (aimant)', function() { AGAUDIO.event('move', { aimant_coins: [{ x: 1, y: 0, tier: 1, value: 10 }] }); }],
+      ['Achat boutique (cha-ching)', function() { AGAUDIO.buy(); }],
+      ['Rebond buisson (boing)', function() { AGAUDIO.event('bounce', {}); }],
+      ['Mine armée', function() { AGAUDIO.event('move', { mines_armed: [{ x: 1, y: 0 }] }); }],
+      ['Explosion mine', function() { AGAUDIO.event('mine', { mine: { x: 1, y: 0 } }); }],
+      ['Mur', function() { AGAUDIO.event('wall', {}); }],
+      ['Sortie du plateau', function() { AGAUDIO.event('off_grid', {}); }],
+      ['Boucle', function() { AGAUDIO.event('loop', {}); }],
+      ['Bascule des murs (clunk)', function() { AGAUDIO.event('toggle', { toggle: { flipped: 6 } }); }],
+      ['Auto-lancement à 0 s', function() { AGAUDIO.event('auto_launch', {}); }],
+      ['Poof (sortie du plateau)', function() { AGAUDIO.event('poof', { reason: 'sortie' }); }],
+      ['Défaite (glissade descendante)', function() { AGAUDIO.event('lost', { reason: 'mur' }); }],
+      ['Victoire (arpège)', function() { AGAUDIO.event('won', {}); }]
+    ];
+    var board = document.getElementById('sfx-board');
+    SOUNDS.forEach(function(pair) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'control-button subtle';
+      b.textContent = pair[0];
+      b.addEventListener('click', function() { ensure_audio(); pair[1](); });
+      board.appendChild(b);
+    });
+
+    /* ---------- full piece players ---------- */
+    var pi = AGAUDIO.piece_info();
+    var PIECES_UI = [
+      ['menu', 'Pièce menu (sélection de niveau)', pi.menu],
+      ['game', 'Pièce niveau (dans un niveau)', pi.game]
+    ];
+    var pieceBox = document.getElementById('piece-players');
+    PIECES_UI.forEach(function(p) {
+      var name = p[0], info = p[2];
+      var row = document.createElement('div');
+      row.className = 'player-row';
+      row.setAttribute('data-piece', name);
+      var lab = document.createElement('span');
+      lab.className = 'label';
+      lab.textContent = p[1];
+      var meta = document.createElement('span');
+      meta.className = 'meta';
+      meta.textContent = info.sections + ' sections · ' + info.melodyNotes + ' notes · ≈' +
+        Math.round(info.durationSeconds) + ' s · ' + info.bassNotes + ' notes de basse';
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'control-button subtle';
+      b.textContent = '▶ Écouter';
+      b.addEventListener('click', function() {
+        ensure_audio();
+        if (piece_playing === name) {
+          AGAUDIO.set_music(false);
+          piece_playing = null;
+        } else {
+          AGDEBUG.stop_motif();
+          AGAUDIO.set_level(name === 'game');
+          AGAUDIO.set_music(true);
+          piece_playing = name;
+        }
+        refresh();
+      });
+      row.appendChild(lab);
+      row.appendChild(meta);
+      row.appendChild(b);
+      pieceBox.appendChild(row);
+    });
+
+    /* ---------- per-motif players ---------- */
+    var motifs = AGDEBUG.motif_info();
+    var motifBox = document.getElementById('motif-players');
+    motifs.forEach(function(m) {
+      var row = document.createElement('div');
+      row.className = 'player-row';
+      row.setAttribute('data-motif', m.name);
+      var lab = document.createElement('span');
+      lab.className = 'label';
+      lab.textContent = 'Motif ' + m.name + ' (pièce ' + (m.piece === 'menu' ? 'menu' : 'niveau') + ')';
+      var meta = document.createElement('span');
+      meta.className = 'meta';
+      meta.textContent = m.notes + ' notes · ' + m.beats + ' temps · ≈' + m.seconds + ' s · basse ' + m.bass;
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'control-button subtle';
+      b.textContent = '▶ Écouter';
+      b.addEventListener('click', function() {
+        ensure_audio();
+        if (AGDEBUG.motif_playing() === m.name) {
+          AGDEBUG.stop_motif();
+        } else {
+          AGAUDIO.set_music(false);
+          piece_playing = null;
+          // chain on the unlock promise: the first click's resume() settles
+          // asynchronously, and playing before 'running' would drop the motif
+          AGAUDIO.unlock().then(function() {
+            AGDEBUG.play_motif(m.name);
+            refresh();
+          });
+        }
+        refresh();
+      });
+      row.appendChild(lab);
+      row.appendChild(meta);
+      row.appendChild(b);
+      motifBox.appendChild(row);
+    });
+
+    document.getElementById('stop-all').addEventListener('click', function() { ensure_audio(); stop_all(); });
+
+    /* ---------- headless result ---------- */
+    window.addEventListener('load', function() {
+      document.getElementById('result').textContent =
+        'RESULT sfx=' + SOUNDS.length + ' pieces=' + PIECES_UI.length +
+        ' motifs=' + motifs.length +
+        ' motif_names=' + motifs.map(function(m) { return m.name; }).join('') +
+        ' music_menu_s=' + Math.round(pi.menu.durationSeconds) +
+        ' music_game_s=' + Math.round(pi.game.durationSeconds);
+    });
+  </script>
+</body>
+</html>

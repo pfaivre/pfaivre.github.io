@@ -34,9 +34,10 @@
      before the last carrot; stepping on it collects it once per attempt (event
      `vegetable` with the id) — it is NOT a win condition.
    - A19 boutique options modify the attempt at start (new_run's options):
-     Flèche+ = +1 arrow per direction per level, Katana+ = +katana stock,
-     Katana infini = ∞, Sablier = +60 s (time_total), Aimant = coins within 1
-     cell (8-neighborhood) are auto-collected (ev.aimant_coins). Coin pickups
+     Flèche+ = +1 joker arrow per level (spendable in any direction), Katana+ =
+     +katana stock, Katana infini = ∞, Sablier = +15 s per level (max 4,
+     time_total), Aimant = coins within 1 cell (8-neighborhood) are
+     auto-collected (ev.aimant_coins). Coin pickups
      also feed the save's coin wallet (credit_coin_wallet), the only shop
      currency; buy_option spends it on the BUYABLES.
    - The timer runs from the start of the attempt (placement included). At 0,
@@ -81,17 +82,17 @@ var POOF_REASON = { loop: 'boucle', wall: 'mur', mine: 'mine', mine_boom: 'mine'
    one-shot options (max 1) are stored as booleans in save.options. */
 var BUYABLES = [
     { id: 'fleche_plus',    name: 'Flèche +',   icon: 'shop-fleche',        max: 3, prices: [50, 100, 200],
-      desc: '+1 flèche de chaque direction, par niveau acheté' },
+      desc: '+1 flèche joker par niveau acheté (direction au choix)' },
     { id: 'katana_plus',    name: 'Katana +',   icon: 'shop-katana',        max: 3, prices: [50, 100, 200],
       desc: '+1 katana en stock, par niveau acheté' },
-    { id: 'katana_infini', name: 'Katana ∞',   icon: 'shop-katana-infini', max: 1, prices: [500],
+    { id: 'katana_infini', name: 'Katana ∞',   icon: 'shop-katana-infini', max: 1, prices: [1000],
       desc: 'Katanas illimités' },
-    { id: 'sablier',        name: 'Sablier',    icon: 'shop-sablier',       max: 1, prices: [150],
-      desc: '+60 s sur chaque niveau' },
+    { id: 'sablier',        name: 'Sablier',    icon: 'shop-sablier',       max: 4, prices: [150, 300, 600, 1200],
+      desc: '+15 s sur chaque niveau, par niveau acheté' },
     { id: 'aimant',         name: 'Aimant',     icon: 'shop-aimant',        max: 1, prices: [150],
       desc: 'Les pièces à 1 case autour de Toudou sont ramassées automatiquement' }
 ];
-var OPTION_DEFAULTS = { fleche_plus: 0, katana_plus: 0, katana_infini: false, sablier: false, aimant: false };
+var OPTION_DEFAULTS = { fleche_plus: 0, katana_plus: 0, katana_infini: false, sablier: 0, aimant: false };
 
 // BUYABLES is the single source of truth for the boutique schema: id lookup via
 // BUYABLE_BY_ID, defaults via default_options, level normalization via
@@ -129,17 +130,17 @@ function buy_option(save, id) {
     return { ok: true, price: price, level: save.options[id], buyable: b };
 }
 
-// A19: bonuses the owned options give on an attempt (SPEC §11) — the options
-// are flat (same bonus on every level).
-// Returns { arrows: [+n per direction], katana: +n or Infinity, time: +s, aimant }.
+// A19: bonuses the owned options give on an attempt (SPEC §3.2) — flat per
+// level. Returns { arrows_wild: +n joker arrows (any direction),
+// katana: +n or Infinity, time: +s (15 per sablier level), aimant }.
 function apply_options(options) {
     var o = options || {};
     var f = option_level(o.fleche_plus);
     var kat = o.katana_infini ? Infinity : option_level(o.katana_plus);
     return {
-        arrows: [f, f, f, f],
+        arrows_wild: f,                     // Flèche+ : +1 joker arrow per level
         katana: kat,
-        time: o.sablier ? 60 : 0,
+        time: 15 * option_level(o.sablier), // Sablier : +15 s per level (max 4)
         aimant: !!o.aimant
     };
 }
@@ -423,8 +424,10 @@ function arm_mines_around(st, map) {
 /* ---------- run state ---------- */
 
 // new_run(map, options?) — options are the save's owned boutique options (A19):
-// they add arrow stock per direction, katana stock (∞ with katana_infini), +60 s
-// (sablier, via time_total) and the aimant flag at attempt start.
+// Flèche+ adds joker arrows (stock_wild, usable in any direction), katana+ /
+// katana_infini add katana stock, the sablier adds +15 s per level (via
+// time_total) and the aimant flag auto-collects adjacent coins — all applied
+// at attempt start.
 function new_run(map, options) {
     var bonus = apply_options(options);
     var run = {
@@ -434,10 +437,13 @@ function new_run(map, options) {
         x: map.start.x, y: map.start.y, dir: map.start.dir,
         arrows: fresh_grid(map.w, map.h, -1),
         stock: map.budget.slice(),
+        stock_wild: bonus.arrows_wild, // A19 Flèche+ : joker arrows, any direction
+        arrow_wild: fresh_grid(map.w, map.h, false), // placed arrows paid by a joker
         katanas: fresh_grid(map.w, map.h, false),
         katana_stock: map.katana_stock + bonus.katana,
-        placed_arrows: null,  // placement snapshot taken at each launch (restored on an off-grid poof)
-        placed_katanas: null,
+        // ONE placement snapshot taken at each launch and restored on a poof:
+        // { arrows, arrow_wild, katanas } — a single object, not parallel fields
+        placement_snapshot: null,
         visited: {},
         mine_state: {},
         carrots_left: map.carrots_total,
@@ -445,7 +451,7 @@ function new_run(map, options) {
         coins_taken: {},
         coins_collected: [],
         vegetable_taken: false, // A18: once per run
-        time_total: map.time + bonus.time, // A19 sablier: the level's time + 60 s
+        time_total: map.time + bonus.time, // A19 sablier: the level's time + 15 s per level
         time_left: map.time + bonus.time,
         aimant: bonus.aimant,   // A19: auto-collect coins within 1 cell
         auto_launched: false, // A15: the 0 s auto-launch happens once per attempt
@@ -454,7 +460,6 @@ function new_run(map, options) {
         // are written through to map.cells during a run, and a poof restores them
         pristine_cells: copy_grid(map.cells)
     };
-    for (var d = 0; d < 4; d++) { run.stock[d] += bonus.arrows[d]; } // A19 Flèche+
     return run;
 }
 
@@ -485,12 +490,22 @@ function can_place(run, x, y) {
 }
 
 // dir is a direction index 0..3. Returns true when the arrow was placed.
+// The direction's own stock is spent first; when it is empty an A19 Flèche+
+// joker arrow (stock_wild) is spent instead. arrow_wild tracks which pool
+// paid so remove_arrow refunds the right one.
 function place_arrow(run, x, y, dir) {
     if (dir < 0 || dir > 3) { return false; }
     if (!can_place(run, x, y)) { return false; }
-    if (run.stock[dir] <= 0) { return false; }
+    if (run.stock[dir] > 0) {
+        run.stock[dir]--;
+        run.arrow_wild[y][x] = false;
+    } else if (run.stock_wild > 0) {
+        run.stock_wild--;
+        run.arrow_wild[y][x] = true;
+    } else {
+        return false;
+    }
     run.arrows[y][x] = dir;
-    run.stock[dir]--;
     return true;
 }
 
@@ -519,15 +534,47 @@ function remove_katana(run, x, y) {
     return true;
 }
 
-// Removing an arrow refunds its stock. Returns true when one was removed.
+// Removing an arrow refunds the pool that paid for it (direction stock or
+// A19 joker). Returns true when one was removed.
 function remove_arrow(run, x, y) {
     if (run.state !== 'placing') { return false; }
     if (!in_grid(run.map.w, run.map.h, x, y)) { return false; }
     var a = run.arrows[y][x];
     if (a < 0) { return false; }
     run.arrows[y][x] = -1;
-    run.stock[a]++;
+    if (run.arrow_wild[y][x]) { run.stock_wild++; } else { run.stock[a]++; }
+    run.arrow_wild[y][x] = false;
     return true;
+}
+
+// Canonical, PURE placement decision for a click on cell (x, y) with the
+// selection sel ({ type: 'arrow', dir: 0..3 } or { type: 'katana' }). Returns
+// { action: 'place' | 'remove' | 'none', reason: 'ok' | 'stock' | 'cell' | 'state' }:
+// - 'remove' : an object of the selected type sits on the cell (click removes it)
+// - 'place'  : the selected object can be placed there (cell free, stock left)
+// - 'none'   : nothing happens — reason 'stock' (out of stock), 'cell' (the cell
+//              rejects items or holds the other object type) or 'state' (not in
+//              the placement phase / off-grid)
+// ONE decision function consumed by both the UI's hover highlight and its
+// mutation path, so the two can never disagree. Never mutates run. The placed
+// arrow's payment provenance (direction stock vs A19 joker) stays encapsulated
+// in place_arrow/remove_arrow via the arrow_wild grid.
+function placement_decision(run, x, y, sel) {
+    if (!run || run.state !== 'placing') { return { action: 'none', reason: 'state' }; }
+    var occ = occupied_at(run, x, y);
+    if (sel && sel.type === 'katana') {
+        if (occ === 'katana') { return { action: 'remove', reason: 'ok' }; }
+        if (can_place_katana(run, x, y)) { return { action: 'place', reason: 'ok' }; }
+        return { action: 'none', reason: run.katana_stock <= 0 ? 'stock' : 'cell' };
+    }
+    var dir = (sel && sel.dir >= 0 && sel.dir <= 3) ? sel.dir : 0;
+    if (occ === 'arrow') { return { action: 'remove', reason: 'ok' }; }
+    if (can_place(run, x, y)) {
+        return (run.stock[dir] > 0 || run.stock_wild > 0)
+            ? { action: 'place', reason: 'ok' }
+            : { action: 'none', reason: 'stock' };
+    }
+    return { action: 'none', reason: 'cell' };
 }
 
 function launch_run(run) {
@@ -542,9 +589,12 @@ function launch_run(run) {
     run.visited[skey(run.x, run.y, run.dir)] = 1;
     run.mine_state = {};
     run.steps = 0;
-    // snapshot the current placement: an off-grid poof restores it
-    run.placed_arrows = copy_grid(run.arrows);
-    run.placed_katanas = copy_grid(run.katanas);
+    // snapshot the current placement in ONE object: an off-grid poof restores it
+    run.placement_snapshot = {
+        arrows: copy_grid(run.arrows),
+        arrow_wild: copy_grid(run.arrow_wild),
+        katanas: copy_grid(run.katanas)
+    };
     arm_mines_around(run, run.map);
     return true;
 }
@@ -560,8 +610,12 @@ function poof_back(run, reason, x, y) {
     run.x = run.map.start.x;
     run.y = run.map.start.y;
     run.dir = run.map.start.dir;
-    if (run.placed_arrows) { run.arrows = copy_grid(run.placed_arrows); }
-    if (run.placed_katanas) { run.katanas = copy_grid(run.placed_katanas); }
+    var snap = run.placement_snapshot;
+    if (snap) {
+        run.arrows = copy_grid(snap.arrows);
+        run.arrow_wild = copy_grid(snap.arrow_wild);
+        run.katanas = copy_grid(snap.katanas);
+    }
     // the poof is a full restart of the attempt: the map goes back to its
     // original state (toggle flips and katana cuts were written through to
     // map.cells during the run) and collected pickups come back

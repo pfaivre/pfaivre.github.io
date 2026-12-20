@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="fr-FR">
+<!-- Dev-only debug page: autotiling (linked from debug.html).
+     1) a curated 15x10 showcase board rendered by the real Renderer (wall
+        clusters, board borders, lowered walls, bush/wall depth, cut zones
+        incl. diagonal inner corners);
+     2) the comprehensive situation gallery: each of the 47 canonical blob
+        variants of each kind (grass / cut / wall) stamped as a real 3x3
+        neighbourhood in a 15x10 map and rendered through the real
+        redraw_board — the centre cell shows variant NN in context, with the
+        mask that produced it. Writes a headless verification line into
+        #result:
+     chromium-browser --headless --disable-gpu --dump-dom 'file://…/ange-gardien/debug-autotile.html' -->
+<head>
+  <meta charset="utf-8">
+  <title>Ange gardien — debug autotiling (dev)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#acadae">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1f1f1f">
+  <link rel="icon" href="../images/favicon.png" type="image/png">
+  <link rel="stylesheet" href="../index.css">
+  <link rel="stylesheet" href="../components.css">
+  <link rel="stylesheet" href="ange-gardien.css">
+  <style>
+    canvas.board { image-rendering: pixelated; width: 1088px; max-width: 100%; height: auto;
+      border-radius: 8px; display: block; background: #3f8fd2; }
+    .sit-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+    .sit-cell { background: #31402c; border-radius: 8px; padding: 8px; text-align: center; }
+    .sit-cell canvas { image-rendering: pixelated; width: 192px; max-width: 100%; height: auto;
+      display: block; margin: 0 auto; border-radius: 4px; background: #3f8fd2; }
+    .sit-cell .name { font: 11px/1.4 monospace; color: #cfe3c0; margin-top: 6px; }
+    .kind-label { font: 13px/1.4 monospace; color: #cfe3c0; margin: 14px 0 6px; }
+    /* #main-content is a wrapping flex row (site chrome): keep the status line on its own row */
+    #result { flex-basis: 100%; font: 12px/1.5 monospace; color: #cfe3c0; background: #222;
+      padding: 8px 12px; border-radius: 8px; white-space: pre-wrap; }
+  </style>
+</head>
+
+<body>
+  <a class="skip-link" href="#main-content">Aller au contenu principal</a>
+  <header>
+    <a class="header-back" href="debug.html" title="Retour à l'index debug" aria-label="Retour à l'index debug">&#8592;</a>
+    <h1>Ange gardien — debug autotiling (dev)</h1>
+  </header>
+
+  <main id="main-content" tabindex="-1">
+
+    <div class="section" style="flex-basis: 100%;">
+      <div class="section-head"><h2 class="title">Plateau de démonstration (affiché ×2)</h2></div>
+      <p class="info-label">
+        Mêmes masques 8 voisins que le jeu (N=1 NE=2 E=4 SE=8 S=16 SW=32 W=64 NW=128), calculés sur la
+        grille réelle par <code>autotile_cell_mask</code>&nbsp;: murs seuls / en paire / bloc 2×2 / L / ligne /
+        bord du plateau, murs baissés à côté d'un mur levé, touffe au-dessus et en dessous d'un mur
+        (profondeur), herbe coupée seule / en bloc / en diagonale (coins internes), bord de zone.
+      </p>
+      <!-- width/height must match RENDER_W/RENDER_H in ange-gardien-render.js (544x384) -->
+      <canvas id="scene" class="board" width="544" height="384"></canvas>
+    </div>
+
+    <div class="section" style="flex-basis: 100%;">
+      <div class="section-head"><h2 class="title">Situations complètes : les 47 variantes par espèce, en contexte</h2></div>
+      <p class="info-label">
+        Chaque vignette est une vraie carte 15×10 rendue par <code>redraw_board</code>&nbsp;: la case centrale
+        porte l'espèce, ses 8 voisins sont de la même espèce selon les bits du masque canonique (sinon de
+        l'espèce « autre » — mur pour l'herbe, herbe pour la coupée et les murs). La case centrale affiche
+        donc la variante <code>tile-&lt;espèce&gt;-blobNN</code> dans sa situation réelle, chamfers et
+        débords compris. Hors plateau&nbsp;: voisin de même espèce pour l'herbe, différent pour coupée/mur.
+      </p>
+      <div class="kind-label">herbe (fond = murs)</div>
+      <div class="sit-grid" id="sit-grass"></div>
+      <div class="kind-label">herbe coupée (fond = herbe)</div>
+      <div class="sit-grid" id="sit-cut"></div>
+      <div class="kind-label">murs (fond = herbe)</div>
+      <div class="sit-grid" id="sit-wall"></div>
+    </div>
+
+    <div id="result">pending</div>
+  </main>
+
+  <script src="sprites-pixel-data.js"></script>
+  <script src="ange-gardien-engine.js"></script>
+  <script src="ange-gardien-autotile.js"></script>
+  <script src="ange-gardien-render.js"></script>
+  <script src="ange-gardien-render-text.js"></script>
+  <script src="ange-gardien-render-ui.js"></script>
+  <script src="ange-gardien-render-bg.js"></script>
+  <script src="ange-gardien-render-board.js"></script>
+  <script src="ange-gardien-render-fx.js"></script>
+  <script>
+    window.onerror = function(msg, src, line) {
+      document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + (src || '').split('/').pop() + ':' + line;
+    };
+
+    // curated showcase board: many mask positions per kind
+    function showcase_cells() {
+      var w = 15, h = 10, cells = [];
+      for (var y = 0; y < h; y++) { cells.push([]); for (var x = 0; x < w; x++) cells[y].push(CELL_EMPTY); }
+      var W = [[1, 1],                       // lone wall
+               [4, 1], [5, 1], [4, 2], [5, 2], // 2x2 block
+               [8, 1], [9, 1], [8, 2],         // L
+               [12, 1], [12, 2], [12, 3],      // vertical line
+               [0, 5], [14, 5], [0, 6], [0, 7], // board corner + left edge
+               [7, 5]];                        // wall with bush above and below
+      W.forEach(function(p) { cells[p[1]][p[0]] = CELL_WALL; });
+      cells[4][3] = CELL_WALL_DOWN; cells[4][4] = CELL_WALL_DOWN; // lowered pair
+      cells[5][8] = CELL_WALL_DOWN; // lowered right next to the raised wall (7,5)
+      cells[4][7] = CELL_BUSH;  // bush directly above wall (7,5) -> behind it
+      cells[6][7] = CELL_BUSH;  // bush directly below wall (7,5) -> in front
+      var C = [[10, 4],                       // lone cut
+               [2, 7], [3, 7], [2, 8], [3, 8], // cut block
+               [11, 7], [12, 8],               // diagonal cut pair (inner corners)
+               [14, 8]];                       // cut at right board edge
+      C.forEach(function(p) { cells[p[1]][p[0]] = CELL_CUT_GRASS; });
+      cells[7][6] = CELL_TOGGLE;
+      cells[6][9] = CELL_MINE;
+      cells[0][0] = CELL_START;
+      cells[3][13] = CELL_CARROT;
+      return { w: w, h: h, cells: cells };
+    }
+
+    var R = new Renderer(document.getElementById('scene'));
+    R.load(function(frames) {
+      try {
+        /* ---------- 1) showcase board through the real renderer ---------- */
+        var sc = showcase_cells();
+        var map = {
+          tier: 5, seed: 42, w: sc.w, h: sc.h, cells: sc.cells,
+          coins: [], arrows: [], katanas: [],
+          start: { x: 0, y: 0, dir: 0 }, budget: [9, 9, 9, 9], katana_stock: 0,
+          time: 60, carrots_total: 1, toggle: null, vegetable: null,
+          solution: { arrows: [], katanas: [], wall_adj: false, mines: 0, steps: 0 }
+        };
+        for (var y = 0; y < sc.h; y++) { map.coins.push([]); for (var x = 0; x < sc.w; x++) map.coins[y].push(0); }
+        R.set_map(map, null);
+        R.frame(0); R.frame(16); R.frame(33);
+
+        /* ---------- 2) comprehensive situation gallery ---------- */
+        // kind -> the cell value that carries it, and the "other" cell value
+        // that counts as a DIFFERENT kind for its 8-neighbour mask (for grass
+        // only a wall is different — cut grass counts as the same field).
+        var KINDS = [
+          { kind: 'grass', cell: CELL_EMPTY,      other: CELL_WALL,  grid: 'sit-grass' },
+          { kind: 'cut',   cell: CELL_CUT_GRASS,  other: CELL_EMPTY, grid: 'sit-cut' },
+          { kind: 'wall',  cell: CELL_WALL,       other: CELL_EMPTY, grid: 'sit-wall' }
+        ];
+        var CX = 7, CY = 5;               // centre of the stamped 3x3 (interior: no board-edge effects)
+        var COPY_X = R.ox + (CX - 1) * R.cell;        // 3x3 block top-left…
+        var COPY_Y = R.oy + (CY - 1) * R.cell - 8;    // …minus the 8 px wall overflow above
+        var COPY_W = 3 * R.cell, COPY_H = 3 * R.cell + 8;
+
+        var rendered = 0, mismatches = 0, blanks = 0;
+        KINDS.forEach(function(K) {
+          var grid = document.getElementById(K.grid);
+          for (var i = 0; i < AUTOTILE_VARIANTS.length; i++) {
+            var M = AUTOTILE_VARIANTS[i];
+            var nn = (i < 10 ? '0' + i : '' + i);
+            // stamp the situation in a 15x10 map filled with the "other" kind
+            var cells = [];
+            for (var yy = 0; yy < 10; yy++) {
+              cells.push([]);
+              for (var xx = 0; xx < 15; xx++) { cells[yy].push(K.other); }
+            }
+            cells[CY][CX] = K.cell;
+            AUTOTILE_DIRS.forEach(function(d) {
+              cells[CY + d.dy][CX + d.dx] = (M & d.bit) ? K.cell : K.other;
+            });
+            // render through the real board pass (same fields redraw_board reads)
+            R.map = { w: 15, h: 10, cells: cells, seed: 42 };
+            R.run = null;
+            R.coins = []; R.carrots = {}; R.vegetables = {};
+            R.armedMines = {}; R.toggleFlipped = false;
+            R.redraw_board();
+            // the centre cell must produce exactly variant NN
+            var actual = autotile_sprite_name(K.kind, autotile_cell_mask(15, 10, cells, CX, CY));
+            if (actual !== 'tile-' + K.kind + '-blob' + nn) { mismatches++; }
+            // copy the 3x3 situation out of the board layer into the gallery
+            var cv = document.createElement('canvas');
+            cv.width = COPY_W; cv.height = COPY_H;
+            var c = cv.getContext('2d');
+            c.imageSmoothingEnabled = false;
+            c.fillStyle = '#3f8fd2'; c.fillRect(0, 0, COPY_W, COPY_H); // pond behind transparent chamfers
+            c.drawImage(R.board, COPY_X, COPY_Y, COPY_W, COPY_H, 0, 0, COPY_W, COPY_H);
+            // pixel probe: the centre cell's mid-pixel must be tile-colored,
+            // never the pond background (a blank render would show through)
+            var px = c.getImageData(COPY_W / 2, 8 + R.cell + R.cell / 2, 1, 1).data;
+            if (px[0] === 0x3f && px[1] === 0x8f && px[2] === 0xd2) { blanks++; }
+            var cell = document.createElement('div');
+            cell.className = 'sit-cell';
+            cell.appendChild(cv);
+            var lab = document.createElement('div');
+            lab.className = 'name';
+            lab.textContent = 'blob' + nn + ' · masque ' + M.toString(2).padStart(8, '0');
+            cell.appendChild(lab);
+            grid.appendChild(cell);
+            rendered++;
+          }
+        });
+
+        document.getElementById('result').textContent =
+          'RESULT showcase=ok sprites=' + Object.keys(frames).length +
+          ' situations=' + rendered + '/141 mismatches=' + mismatches + ' blanks=' + blanks +
+          ' variants=' + AUTOTILE_VARIANTS.length + 'x3 board=544x384';
+      } catch (e) {
+        document.getElementById('result').textContent = 'CBERROR ' + e.message + ' | ' + (e.stack || '').split('\n')[1];
+      }
+    });
+  </script>
+</body>
+</html>
