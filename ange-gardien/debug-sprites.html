@@ -1,10 +1,10 @@
 <!doctype html>
 <html lang="fr-FR">
 <!-- Dev-only debug page: sprites and tiles (linked from debug.html).
-     Every packed sprite (var SPRITES PNG data-URIs from sprites-pixel-data.js,
-     sizes from sprites-pixel-meta.js) in pixelated grids grouped by category —
-     the 141 autotile tiles first — plus the Toudou animation strip. Writes a
-     headless verification line into #result:
+     Every packed sprite (frames table var SPRITES + ONE atlas data-URI
+     var SPRITES_ATLAS from sprites-pixel-data.js, M10) in pixelated grids
+     grouped by category — the 141 autotile tiles first — plus the Toudou
+     animation strip. Writes a headless verification line into #result:
      chromium-browser --headless --disable-gpu --dump-dom 'file://…/ange-gardien/debug-sprites.html' -->
 <head>
   <meta charset="utf-8">
@@ -19,7 +19,7 @@
   <style>
     .px-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
     .px-cell { background: #31402c; border-radius: 8px; padding: 8px 6px; text-align: center; }
-    .px-cell img { image-rendering: pixelated; display: block; margin: 0 auto; max-width: 100%; height: auto;
+    .px-cell canvas { image-rendering: pixelated; display: block; margin: 0 auto; max-width: 100%; height: auto;
       background: repeating-conic-gradient(#3a4a36 0 25%, #2c3829 0 50%) 0 0 / 16px 16px; }
     .px-cell .name { font: 11px/1.3 monospace; color: #cfe3c0; margin-top: 6px; word-break: break-all; }
     .px-cell .size { font: 10px/1.3 monospace; color: #9db88f; }
@@ -90,7 +90,6 @@
   </main>
 
   <script src="sprites-pixel-data.js"></script>
-  <script src="sprites-pixel-meta.js"></script>
   <script>
     window.onerror = function(msg, src, line) {
       document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + (src || '').split('/').pop() + ':' + line;
@@ -112,57 +111,81 @@
     }
 
     var counts = {};
-    names.forEach(function(n) {
-      var meta = SPRITES_META[n] || { w: 0, h: 0 };
-      var cell = document.createElement('div');
-      cell.className = 'px-cell';
-      var img = document.createElement('img');
-      img.alt = n;
-      img.src = SPRITES[n];
-      img.width = meta.w * SCALE;
-      img.height = meta.h * SCALE;
-      var lab = document.createElement('div');
-      lab.className = 'name';
-      lab.textContent = n;
-      var sz = document.createElement('div');
-      sz.className = 'size';
-      sz.textContent = meta.w + '×' + meta.h;
-      cell.appendChild(img);
-      cell.appendChild(lab);
-      cell.appendChild(sz);
-      var g = group_of(n);
-      counts[g] = (counts[g] || 0) + 1;
-      document.getElementById(g).appendChild(cell);
-    });
-    var tileCount = (counts['grid-tile-grass'] || 0) + (counts['grid-tile-cut'] || 0) + (counts['grid-tile-wall'] || 0);
-    document.getElementById('tile-count').textContent = tileCount;
+    var drawn = 0;
+    var tframes = names.filter(function(n) { return n.indexOf('toudou-') === 0; });
+    var tileCount = 0;
+
+    function writeResult() {
+      var cells = document.querySelectorAll('.px-cell canvas');
+      document.getElementById('result').textContent =
+        'RESULT sprites=' + names.length + ' imgs_ok=' + drawn + '/' + cells.length +
+        ' tiles=' + tileCount + ' toudou_frames=' + tframes.length +
+        ' groups=' + Object.keys(counts).length;
+    }
 
     /* ---------- Toudou animation strip (×6, nearest-neighbour) ---------- */
-    var tframes = names.filter(function(n) { return n.indexOf('toudou-') === 0; });
     var ac = document.getElementById('anim-canvas').getContext('2d');
     ac.imageSmoothingEnabled = false;
     var fi = 0;
+    var atlasImg = null;
     function drawAnim() {
-      var img = new Image();
-      img.onload = function() {
-        ac.clearRect(0, 0, 144, 144);
-        ac.drawImage(img, 0, 0, 24, 24, 24, 24, 96, 96); // ×4 centered
-      };
-      img.src = SPRITES[tframes[fi % tframes.length]];
+      if (!atlasImg) { return; }
+      var f = SPRITES[tframes[fi % tframes.length]];
+      ac.clearRect(0, 0, 144, 144);
+      ac.drawImage(atlasImg, f.x, f.y, f.w, f.h, 24, 24, 96, 96); // ×4 centered
       fi++;
     }
-    drawAnim();
-    setInterval(drawAnim, 240);
 
-    /* ---------- headless result ---------- */
+    // M10: ONE atlas image decode; every cell slices its frame out of it.
+    // The image stays IN the DOM (hidden) so window.load waits for its
+    // decode — a detached Image does not delay load, which used to let a
+    // headless --dump-dom capture "pending" before onload wrote the result
+    // (thermos review).
+    atlasImg = new Image();
+    atlasImg.style.display = 'none';
+    atlasImg.alt = '';
+    document.body.appendChild(atlasImg);
+    atlasImg.onload = function() {
+      names.forEach(function(n) {
+        var f = SPRITES[n];
+        var cell = document.createElement('div');
+        cell.className = 'px-cell';
+        var cv = document.createElement('canvas');
+        cv.width = f.w * SCALE;
+        cv.height = f.h * SCALE;
+        var cx = cv.getContext('2d');
+        cx.imageSmoothingEnabled = false;
+        cx.drawImage(atlasImg, f.x, f.y, f.w, f.h, 0, 0, cv.width, cv.height);
+        drawn++;
+        var lab = document.createElement('div');
+        lab.className = 'name';
+        lab.textContent = n;
+        var sz = document.createElement('div');
+        sz.className = 'size';
+        sz.textContent = f.w + '×' + f.h;
+        cell.appendChild(cv);
+        cell.appendChild(lab);
+        cell.appendChild(sz);
+        var g = group_of(n);
+        counts[g] = (counts[g] || 0) + 1;
+        document.getElementById(g).appendChild(cell);
+      });
+      tileCount = (counts['grid-tile-grass'] || 0) + (counts['grid-tile-cut'] || 0) + (counts['grid-tile-wall'] || 0);
+      document.getElementById('tile-count').textContent = tileCount;
+      drawAnim();
+      setInterval(drawAnim, 240);
+      writeResult();
+    };
+    var atlasFailed = false;
+    atlasImg.onerror = function() {
+      atlasFailed = true;
+      document.getElementById('result').textContent = 'JSERROR atlas image failed to decode';
+    };
+    atlasImg.src = SPRITES_ATLAS;
+
+    /* ---------- headless result (fallback; writeResult is idempotent) ---------- */
     window.addEventListener('load', function() {
-      var imgsOk = 0;
-      var imgs = document.querySelectorAll('.px-cell img');
-      for (var i = 0; i < imgs.length; i++) { if (imgs[i].complete && imgs[i].naturalWidth > 0) { imgsOk++; } }
-      document.getElementById('result').textContent =
-        'RESULT sprites=' + names.length + ' imgs_ok=' + imgsOk + '/' + imgs.length +
-        ' tiles=' + tileCount + ' toudou_frames=' + tframes.length +
-        ' groups=' + Object.keys(counts).length;
+      if (!atlasFailed) { writeResult(); }
     });
   </script>
 </body>

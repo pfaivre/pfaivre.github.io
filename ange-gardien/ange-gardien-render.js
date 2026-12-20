@@ -28,9 +28,10 @@ var CELL = 32;           // fixed tile size in framebuffer pixels
 var SKY_H = 32;          // sky-horizon strip height
 var BOARD_OX = 32;
 var BOARD_OY = 32;
-// M7+: SPRITES (from sprites-pixel-data.js) is pure pixel art (PNG data-URIs) —
-// every sprite is drawn at native size; the old SVG placeholder pack is gone and
-// there is no fallback path.
+// M7+: SPRITES (from sprites-pixel-data.js) is pure pixel art — every sprite
+// is drawn at native size; the old SVG placeholder pack is gone and there is
+// no fallback path. M10: SPRITES is the frames table into the ONE pack-time
+// atlas (SPRITES_ATLAS), decoded once at boot (see load_sprites below).
 
 /* ---------- easings ---------- */
 
@@ -59,43 +60,26 @@ function shortest_angle_delta(from, to) {
 }
 
 /* ---------- sprite atlas ----------
-   Decodes the SPRITES data-URIs into images and shelf-packs them into one
-   atlas canvas; frames maps name -> {x, y, w, h} in the atlas. */
+   M10 (SPEC §8.2): the pack (tools/px_pack.js) shelf-packs every sprite into
+   ONE atlas PNG at pack time. SPRITES_ATLAS is its data-URI, SPRITES the
+   frames table name -> {x, y, w, h} in the atlas. Boot decodes ONE image
+   (instead of one per sprite) and draws straight from it — no atlas canvas
+   rebuild. The data-URI keeps the canvas untainted under file:// (§12
+   pixel readback smokes). Decode failure -> no atlas -> magenta
+   placeholders (never a crash). */
 
 function load_sprites(on_done) {
-    var names = Object.keys(SPRITES).sort();
     var frames = {};
-    var imgs = {};
-    var loaded = 0;
-    if (names.length === 0) { on_done(frames, null); return; }
-    function finish() {
-        var shelfW = 1024, x = 0, y = 0, rowH = 0;
-        for (var i = 0; i < names.length; i++) {
-            var img = imgs[names[i]];
-            if (!img) { frames[names[i]] = null; continue; }
-            if (x + img.width > shelfW) { x = 0; y += rowH; rowH = 0; }
-            frames[names[i]] = { x: x, y: y, w: img.width, h: img.height };
-            x += img.width;
-            rowH = Math.max(rowH, img.height);
-        }
-        var atlas = document.createElement('canvas');
-        atlas.width = shelfW;
-        atlas.height = Math.max(1, y + rowH);
-        var c = atlas.getContext('2d');
-        c.imageSmoothingEnabled = false; // packed 1:1, never scaled
-        for (i = 0; i < names.length; i++) {
-            img = imgs[names[i]];
-            var f = frames[names[i]];
-            if (img && f) { c.drawImage(img, f.x, f.y); }
-        }
-        on_done(frames, atlas);
-    }
-    names.forEach(function(name) {
-        var img = new Image();
-        img.onload = function() { imgs[name] = img; if (++loaded === names.length) { finish(); } };
-        img.onerror = function() { imgs[name] = null; if (++loaded === names.length) { finish(); } };
-        img.src = SPRITES[name];
-    });
+    var names = Object.keys(SPRITES);
+    for (var i = 0; i < names.length; i++) { frames[names[i]] = SPRITES[names[i]]; }
+    // Consistent failure shape: NO atlas -> NO frames ({} + null), so every
+    // call site takes its missing-sprite path (magenta placeholder / skip)
+    // instead of drawing from a null atlas (thermos review).
+    if (names.length === 0 || typeof SPRITES_ATLAS === 'undefined') { on_done({}, null); return; }
+    var img = new Image();
+    img.onload = function() { on_done(frames, img); };
+    img.onerror = function() { on_done({}, null); };
+    img.src = SPRITES_ATLAS;
 }
 
 /* ---------- renderer ---------- */

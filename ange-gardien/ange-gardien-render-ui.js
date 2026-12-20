@@ -40,7 +40,7 @@ Renderer.prototype.draw_button = function(b) {
     var scale = b.text_scale || 1;
     var label = b.label || '';
     var tw = label ? this.text_width(label, scale) : 0;
-    var f = b.icon && this.frames ? this.frames[b.icon] : null;
+    var f = b.icon && this.frames && this.atlas ? this.frames[b.icon] : null;
     var iw = f ? f.w : 0, ih = f ? f.h : 0;
     var total = (f && label) ? iw + 4 + tw : (f ? iw : tw);
     var cx0 = x + Math.round((w - total) / 2);

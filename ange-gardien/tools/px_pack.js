@@ -1,31 +1,36 @@
 // px_pack.js — sprite pack pipeline for Ange gardien (gjs), M7 pixel-art
-// overhaul, plus the M8 autotile variant generator (SPEC §9.2).
+// overhaul, plus the M8 autotile variant generator (SPEC §9.2) and the M10
+// sprite-pipeline efficiency rework (SPEC §8.2).
 //
-//   .px text files  ->  PNG bytes directly (tools/png_lib.js: 8-bit RGBA,
-//   (ASCII maps)        per-row None/Sub/Up filter, zlib via Gio) — no SVG
+//   .px text files  ->  ONE atlas PNG (tools/png_lib.js: indexed color
+//   (ASCII maps)        PLTE+tRNS when it wins on encoded size, else RGBA;
+//                       all five scanline filters; zlib via Gio) — no SVG
 //                       intermediate, no inkscape, no temp files, no session
 //                       bus needed
-//                   ->  sprites-pixel-data.js     (var SPRITES = PNG data-URIs —
+//                   ->  sprites-pixel-data.js     (var SPRITES_ATLAS = the atlas
+//                                             PNG data-URI + var SPRITES = the
+//                                             frames table name -> {x,y,w,h} —
 //                                             the single sprite map loaded by
-//                                             every page, no SVG fallback —
-//                                             a 32x32 palette sprite is a few
-//                                             hundred bytes once deflated.
-//                                             PNG data-URIs decode through the
-//                                             standard Image pipeline and keep
-//                                             the canvas untainted under file://)
-//                   ->  sprites-pixel-meta.js     (var SPRITES_META = sizes +
-//                                             palettes; dev-only, loaded only by
-//                                             the debug-sprites.html gallery — do
-//                                             not ship it to the game pages)
+//                                             every page, no SVG fallback.
+//                                             ONE Image decode at boot instead
+//                                             of one per sprite; the data-URI
+//                                             keeps the canvas untainted under
+//                                             file:// for the §12 readback
+//                                             smokes)
+//                   ->  sprites-atlas.png           (the raw atlas PNG — M10 dev
+//                                             artifact for inspection/external
+//                                             tooling, GITIGNORED; the game
+//                                             never loads it, only the data-URI)
 //
 // Phases (run in order, each announced):
 //   1/2  generate_autotile_variants() — compose the 47x3 tile-<kind>-blobNN
 //        variants from the authored sprites-pixel/autotile/ primitives and
 //        write them as ordinary sprites-pixel/*.px (deterministic).
-//   2/2  pack — every sprites-pixel/*.px -> PNG data-URI -> the two
-//        generated pack files, written ATOMICALLY (tmp + rename) only after
-//        every sprite succeeded (a failure leaves the pack untouched, never
-//        stale).
+//   2/2  pack — every sprites-pixel/*.px is shelf-packed into one atlas
+//        (several candidate shelf widths are encoded and the smallest encoded
+//        atlas wins, deterministically) -> the two generated pack files,
+//        written ATOMICALLY (tmp + rename) only after every sprite succeeded
+//        (a failure leaves the pack untouched, never stale).
 //
 // Run from the repo root or the ange-gardien/ directory:
 //   gjs ange-gardien/tools/px_pack.js
@@ -42,7 +47,10 @@ const scriptPath = imports.system.programInvocationName;
 const dir = GLib.path_get_dirname(scriptPath);
 const pxDir = GLib.build_filenamev([dir, '..', 'sprites-pixel']);
 const outPath = GLib.build_filenamev([dir, '..', 'sprites-pixel-data.js']);
-const metaOutPath = GLib.build_filenamev([dir, '..', 'sprites-pixel-meta.js']);
+// M10 dev artifact: the raw atlas PNG next to the pack, for inspection and
+// external tooling only — the game loads the data-URI, never this file.
+// Gitignored (see the root .gitignore), regenerated on every pack run.
+const atlasOutPath = GLib.build_filenamev([dir, '..', 'sprites-atlas.png']);
 
 const pxLibPath = GLib.build_filenamev([dir, 'px_lib.js']);
 const [okLib, libBytes] = GLib.file_get_contents(pxLibPath);
@@ -56,7 +64,8 @@ const pngLibPath = GLib.build_filenamev([dir, 'png_lib.js']);
 const [okPng, pngBytes] = GLib.file_get_contents(pngLibPath);
 if (!okPng) { throw new Error('cannot read ' + pngLibPath); }
 const PNG = new Function(byteArray.toString(pngBytes) + '\n;return PX_PNG_LIB;')();
-const px_to_png_bytes = PNG.px_to_png_bytes;
+const px_to_rgba = PNG.px_to_rgba;
+const encode_png = PNG.encode_png;
 
 /* ---------- M8 autotile variant generation (SPEC §9.2) ----------
    The 47 blob variants per kind are composed here from the authored
@@ -209,11 +218,52 @@ function generate_autotile_variants() {
     print('px_pack: generated ' + count + ' autotile .px files (47 x grass/cut/wall + wall-down slab)');
 }
 
+/* ---------- M10 pack-time atlas (SPEC §8.2) ----------
+   Shelf-pack every sprite into ONE atlas image: names sorted, sprites placed
+   left-to-right, wrapping to a new shelf row when the next sprite would
+   overflow the shelf width. Several candidate shelf widths are encoded and
+   the smallest encoded atlas wins (deterministic: fixed candidate order,
+   strict improvement). The atlas background stays transparent (0,0,0,0).
+
+   Dimension budget (thermos review): every candidate layout must fit
+   MAX_ATLAS_W x MAX_ATLAS_H so the atlas decodes and draws on 4096-class
+   GPU-backed canvases; the single-row layout is only a candidate when it
+   fits. Packing fails loudly when no layout fits the budget. */
+const MAX_ATLAS_W = 4096;
+const MAX_ATLAS_H = 4096;
+
+// sprites[key] = { w, h, rgba } — rgba is a Uint8Array converted ONCE in the
+// parse loop (not per candidate), rows copied with .set() below.
+function shelf_pack(keys, sprites, shelfW) {
+    const frames = {};
+    let x = 0, y = 0, rowH = 0, atlasW = 0;
+    for (const key of keys) {
+        const s = sprites[key];
+        if (x + s.w > shelfW) { x = 0; y += rowH; rowH = 0; }
+        frames[key] = { x: x, y: y, w: s.w, h: s.h };
+        x += s.w;
+        rowH = Math.max(rowH, s.h);
+        atlasW = Math.max(atlasW, x);
+    }
+    const atlasH = Math.max(1, y + rowH);
+    const pixels = new Uint8Array(atlasW * atlasH * 4); // zero-filled = transparent
+    for (const key of keys) {
+        const f = frames[key];
+        const src = sprites[key].rgba;
+        for (let sy = 0; sy < f.h; sy++) {
+            // one row copy per scanline instead of per-pixel channel writes
+            pixels.set(src.subarray(sy * f.w * 4, (sy + 1) * f.w * 4),
+                ((f.y + sy) * atlasW + f.x) * 4);
+        }
+    }
+    return { frames: frames, w: atlasW, h: atlasH, pixels: pixels };
+}
+
 function main() {
     print('px_pack: phase 1/2 — generating M8 autotile variants');
     generate_autotile_variants();
 
-    print('px_pack: phase 2/2 — packing sprites (.px -> PNG -> sprites-pixel-data.js / -meta.js)');
+    print('px_pack: phase 2/2 — packing sprites (.px -> ONE atlas PNG -> sprites-pixel-data.js + sprites-atlas.png)');
     const folder = Gio.File.new_for_path(pxDir);
     const enumerator = folder.enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null);
     const names = [];
@@ -226,57 +276,109 @@ function main() {
     names.sort();
     if (names.length === 0) { throw new Error('no .px files found in ' + pxDir); }
 
-    const pngParts = [];
-    const metaParts = [];
-    const sizeReport = [];
+    // parse every sprite first: a failure here leaves the pack untouched.
+    // RGBA is converted ONCE per sprite here (not per shelf candidate).
+    const keys = [];
+    const sprites = {};
     for (const name of names) {
         const path = GLib.build_filenamev([pxDir, name]);
         const [ok, bytes] = GLib.file_get_contents(path);
         if (!ok) { throw new Error('cannot read ' + path); }
         const px = parse_px(name, byteArray.toString(bytes));
         const key = name.replace(/\.px$/, '');
-        const pngArr = px_to_png_bytes(px);
-        const b64 = GLib.base64_encode(new Uint8Array(pngArr));
-        pngParts.push('    ' + JSON.stringify(key) + ': ' + JSON.stringify('data:image/png;base64,' + b64));
-        const pal = {};
-        for (const ch of Object.keys(px.palette)) {
-            const c = px.palette[ch];
-            pal[ch] = c === null ? null : [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16), 255];
-        }
-        metaParts.push('    ' + JSON.stringify(key) + ': { w: ' + px.w + ', h: ' + px.h + ', palette: ' + JSON.stringify(pal) + ' }');
-        sizeReport.push(key + ': png=' + pngArr.length + 'B uri=' + (b64.length + 22) + 'B');
+        keys.push(key);
+        sprites[key] = { w: px.w, h: px.h, rgba: new Uint8Array(px_to_rgba(px)) };
     }
 
+    // Candidate shelf widths: fixed powers of two within the dimension budget
+    // that fit the widest sprite, plus the single-row layout ONLY when it fits
+    // the budget. Layouts over budget are skipped; smallest encoded atlas wins.
+    let maxW = 0, maxH = 0, sumW = 0;
+    for (const key of keys) {
+        maxW = Math.max(maxW, sprites[key].w);
+        maxH = Math.max(maxH, sprites[key].h);
+        sumW += sprites[key].w;
+    }
+    if (maxW > MAX_ATLAS_W || maxH > MAX_ATLAS_H) {
+        throw new Error('a sprite exceeds the atlas budget ' + MAX_ATLAS_W + 'x' + MAX_ATLAS_H +
+            ' (widest/tallest is ' + maxW + 'x' + maxH + ')');
+    }
+    const candidates = [256, 512, 1024, 2048, 4096].filter(function(w) {
+        return w >= maxW && w <= MAX_ATLAS_W;
+    });
+    if (sumW <= MAX_ATLAS_W) { candidates.push(sumW); }
+    if (candidates.length === 0) {
+        throw new Error('no shelf width fits the atlas budget ' + MAX_ATLAS_W + 'x' + MAX_ATLAS_H);
+    }
+    let best = null;
+    for (const shelfW of candidates) {
+        const layout = shelf_pack(keys, sprites, shelfW);
+        if (layout.w > MAX_ATLAS_W || layout.h > MAX_ATLAS_H) { continue; } // over budget
+        const enc = encode_png(layout.w, layout.h, layout.pixels, { color_type: 'auto' });
+        if (!best || enc.bytes.length < best.enc.bytes.length) {
+            best = { shelfW: shelfW, layout: layout, enc: enc };
+        }
+    }
+    if (!best) {
+        throw new Error('no atlas layout fits the ' + MAX_ATLAS_W + 'x' + MAX_ATLAS_H + ' budget');
+    }
+    const layout = best.layout;
+    const b64 = GLib.base64_encode(new Uint8Array(best.enc.bytes));
+
+    const frameParts = keys.map(function(key) {
+        const f = layout.frames[key];
+        return '    ' + JSON.stringify(key) + ': { x: ' + f.x + ', y: ' + f.y + ', w: ' + f.w + ', h: ' + f.h + ' }';
+    });
     const out = '/* GENERATED by tools/px_pack.js — do not edit by hand.\n' +
         '   Regenerate with: gjs ange-gardien/tools/px_pack.js\n' +
-        '   ' + names.length + ' pixel sprites from sprites-pixel/*.px (PNG data-URIs,\n' +
-        '   encoded directly from the .px maps by tools/png_lib.js — no SVG step).\n' +
-        '   M7+: this is THE sprite map (var SPRITES) — the old SVG pack (sprites-data.js\n' +
-        '   from tools/pack_sprites.js) was dropped; no fallback remains. */\n' +
-        'var SPRITES = {\n' + pngParts.join(',\n') + '\n};\n';
-    const metaOut = '/* GENERATED by tools/px_pack.js — do not edit by hand.\n' +
-        '   Regenerate with: gjs ange-gardien/tools/px_pack.js\n' +
-        '   ' + names.length + ' pixel sprites: sizes + palettes (var SPRITES_META).\n' +
-        '   Dev-only: loaded solely by debug-sprites.html (the sprite gallery) — keep it\n' +
-        '   out of the game pages; sprites-pixel-data.js is the production sprite map. */\n' +
-        'var SPRITES_META = {\n' + metaParts.join(',\n') + '\n};\n';
-    // atomic pack write: both files land only after every sprite was packed
-    GLib.file_set_contents(outPath + '.tmp', out);
-    GLib.file_set_contents(metaOutPath + '.tmp', metaOut);
-    Gio.File.new_for_path(outPath + '.tmp')
-        .move(Gio.File.new_for_path(outPath), Gio.FileCopyFlags.OVERWRITE, null, null);
-    Gio.File.new_for_path(metaOutPath + '.tmp')
-        .move(Gio.File.new_for_path(metaOutPath), Gio.FileCopyFlags.OVERWRITE, null, null);
-    print('px_pack: ' + names.length + ' sprites -> ' + names.map(function(n) { return n.replace(/\.px$/, ''); }).join(', ') +
-        ' + sprites-pixel-data.js (' + out.length + ' bytes) + sprites-pixel-meta.js (' + metaOut.length + ' bytes)');
-    print('  ' + sizeReport.join(' | '));
+        '   ' + keys.length + ' pixel sprites from sprites-pixel/*.px, shelf-packed into ONE atlas\n' +
+        '   PNG (M10, SPEC §8.2): SPRITES_ATLAS is the atlas data-URI, SPRITES the frames\n' +
+        '   table name -> {x, y, w, h} in the atlas. Encoded directly from the .px maps by\n' +
+        '   tools/png_lib.js (8-bit indexed color PLTE+tRNS when it wins on encoded size,\n' +
+        '   else RGBA; all five scanline filters) — no SVG step, no per-sprite data-URIs.\n' +
+        '   M7+: this is THE sprite map — the old SVG pack (sprites-data.js from\n' +
+        '   tools/pack_sprites.js) was dropped; no fallback remains. The data-URI keeps\n' +
+        '   the canvas untainted under file:// (needed by the §12 pixel readback smokes). */\n' +
+        'var SPRITES_ATLAS = ' + JSON.stringify('data:image/png;base64,' + b64) + ';\n' +
+        'var SPRITES = {\n' + frameParts.join(',\n') + '\n};\n';
+    // Pack write: tmp files first, then renames — dev artifact first, production
+    // pack LAST. Each file is replaced atomically on its own (tmp+rename);
+    // multi-file atomicity is NOT claimed. On failure the tmp files are
+    // cleaned up and the error below says what may be out of sync.
+    const tmpPaths = [outPath + '.tmp', atlasOutPath + '.tmp'];
+    try {
+        GLib.file_set_contents(outPath + '.tmp', out);
+        // binary-safe write for the raw PNG (dev artifact): create tmp,
+        // write_all the bytes (same Uint8Array pattern as png_lib's deflate)
+        const pngTmp = Gio.File.new_for_path(atlasOutPath + '.tmp')
+            .create(Gio.FileCreateFlags.REPLACE, null);
+        pngTmp.write_all(new Uint8Array(best.enc.bytes), null);
+        pngTmp.close(null);
+        Gio.File.new_for_path(atlasOutPath + '.tmp')
+            .move(Gio.File.new_for_path(atlasOutPath), Gio.FileCopyFlags.OVERWRITE, null, null);
+        Gio.File.new_for_path(outPath + '.tmp')
+            .move(Gio.File.new_for_path(outPath), Gio.FileCopyFlags.OVERWRITE, null, null);
+    } catch (e) {
+        for (const t of tmpPaths) {
+            try { Gio.File.new_for_path(t).delete(null); } catch (e2) { /* already gone */ }
+        }
+        throw e;
+    }
+    // real UTF-8 byte counts (string .length undercounts non-ASCII headers)
+    const outBytes = new TextEncoder().encode(out).length;
+    print('px_pack: ' + keys.length + ' sprites -> ONE atlas ' + layout.w + 'x' + layout.h +
+        ' (shelfW=' + best.shelfW + ', colorType=' + best.enc.color_type +
+        (best.enc.color_type === 3 ? ', palette=' + best.enc.colors : '') + ', png=' + best.enc.bytes.length + 'B)' +
+        ' -> sprites-pixel-data.js (' + outBytes + ' bytes)' +
+        ' + sprites-atlas.png (' + best.enc.bytes.length + ' bytes, dev artifact, gitignored)');
 }
 
 try {
     main();
 } catch (e) {
     print('px_pack: ERROR: ' + e.message);
-    print('px_pack: sprites-pixel-data.js / sprites-pixel-meta.js were NOT rewritten — if phase 2 had started,');
-    print('px_pack: the pack is now STALE vs sprites-pixel/*.px. Fix the cause and re-run');
+    print('px_pack: tmp files cleaned up. sprites-pixel-data.js is replaced atomically per file,');
+    print('px_pack: so it keeps its previous content unless its own rename succeeded; the gitignored');
+    print('px_pack: sprites-atlas.png dev artifact may be out of sync — fix the cause and re-run.');
     throw e;
 }

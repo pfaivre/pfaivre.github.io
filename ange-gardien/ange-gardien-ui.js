@@ -955,6 +955,24 @@
 
     /* ---------- boot ---------- */
 
+    // Header logo (site chrome): slice the toudou-idle frame out of the ONE
+    // pack-time atlas the renderer just decoded — no second Image decode and
+    // no separate atlas load path (thermos review). No-op on pages without
+    // .header-logo imgs or when the atlas failed to decode.
+    function slice_header_logo() {
+        var imgs = document.querySelectorAll('.header-logo img');
+        if (!imgs.length || !renderer.atlas) { return; }
+        var f = renderer.frames && renderer.frames['toudou-idle'];
+        if (!f) { return; }
+        var c = document.createElement('canvas');
+        c.width = f.w; c.height = f.h;
+        var cx = c.getContext('2d');
+        cx.imageSmoothingEnabled = false;
+        cx.drawImage(renderer.atlas, f.x, f.y, f.w, f.h, 0, 0, f.w, f.h);
+        var uri = c.toDataURL('image/png');
+        for (var i = 0; i < imgs.length; i++) { imgs[i].src = uri; }
+    }
+
     function boot() {
         els = {
             canvas: $('board-canvas'),
@@ -978,6 +996,7 @@
         document.addEventListener('pointerdown', function() { AGAUDIO.unlock(); });
 
         renderer.load(function() {
+            slice_header_logo();
             show_screen('intro');
             requestAnimationFrame(loop);
         });

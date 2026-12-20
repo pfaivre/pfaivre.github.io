@@ -1,7 +1,7 @@
 // Bush sprite variants (graphics lab): three 24x36 bushes chosen per bush cell
 // by bush_sprite_index(map.seed, x, y) — deterministic per map, reshuffled by a
 // new seed. Runs inside ange-gardien.test.js's scope (E, test, assert*,
-// SPRITES_SRC, META_SRC, read_src).
+// SPRITES_SRC, read_src).
 
 test('bush variants: index in range and deterministic for every cell', function() {
     for (let s = 0; s < 50; s++) {
@@ -51,14 +51,13 @@ test('bush variants: missing seed hashes as 0 (hand-made maps stay safe)', funct
 
 test('bush variants: the three sprites are packed at 24x36, old single bush gone', function() {
     const SPRITES = new Function(SPRITES_SRC + '\n;return SPRITES;')();
-    const META = new Function(META_SRC + '\n;return SPRITES_META;')();
     assertEqual(E.BUSH_SPRITES.length, 3, 'three bush variants');
     for (const n of E.BUSH_SPRITES) {
         assertTrue(!!SPRITES[n], 'SPRITES has ' + n);
-        assertTrue(String(SPRITES[n]).indexOf('data:image/png;base64,') === 0, n + ' is a PNG data URI');
-        assertTrue(!!META[n], 'META has ' + n);
-        assertEqual(META[n].w, 24, n + ' width');
-        assertEqual(META[n].h, 36, n + ' height');
+        assertTrue(SPRITES[n] && typeof SPRITES[n].x === 'number' && typeof SPRITES[n].w === 'number',
+            n + ' is a frames-table rect (M10 atlas)');
+        assertEqual(SPRITES[n].w, 24, n + ' width');
+        assertEqual(SPRITES[n].h, 36, n + ' height');
         let px = null;
         try { px = read_src('sprites-pixel/' + n + '.px'); } catch (e) { /* missing */ }
         assertTrue(px !== null, 'sprites-pixel/' + n + '.px exists');

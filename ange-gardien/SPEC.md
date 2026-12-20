@@ -1,6 +1,6 @@
 # Ange gardien — project specification
 
-Status: v1.4 (2026-12-20) — implemented: M1–M9; specified, not started: M10–M11;
+Status: v1.5 (2026-12-20) — implemented: M1–M10; specified, not started: M11;
 planned: M12–M13 (§13). The dated development history lives in `devlog.html`.
 Change from v1.0: technical departure from the sibling games — canvas-rendered, sprite-based,
 fully animated (see §8–§9).
@@ -462,35 +462,56 @@ driven by its own small animation engine.
 ### 8.2 Sprite pipeline
 
 - Sprites are authored as `.px` pixel maps and packed by `tools/px_pack.js` into
-  `sprites-pixel-data.js`, which defines **`var SPRITES`** directly — the one and only
-  sprite map, no fallback (§9.1).
-- At boot, each data-URI is decoded into an `Image` and packed into an offscreen **atlas**
-  canvas; drawing uses frame rects from the atlas. Data-URIs keep the canvas untainted, so
-  pixel readback works under `file://` (needed by the visual smoke test, §12) and there is
-  no fetch/CORS issue on `file://` or GitHub Pages.
+  `sprites-pixel-data.js`, which defines **`var SPRITES_ATLAS`** (ONE atlas PNG
+  data-URI) and **`var SPRITES`** (the frames table, name → `{x, y, w, h}` in the
+  atlas) — the one and only sprite map, no fallback (§9.1).
+- At boot, `load_sprites` decodes the single atlas data-URI into one `Image` and
+  draws the pack-time frame rects straight from it (no boot-time atlas rebuild,
+  M10). Data-URIs keep the canvas untainted, so pixel readback works under
+  `file://` (needed by the visual smoke test, §12) and there is no fetch/CORS
+  issue on `file://` or GitHub Pages.
 - Animations are frame lists: `ANIMS = { toudou_hop: { frames: [...], fps, loop } }`.
 - If a sprite fails to decode, a colored placeholder rect is drawn instead (never a crash).
-- **M10 — Sprite pipeline efficiency** (specified 2026-12-20). Two pack-path changes,
+- **M10 — Sprite pipeline efficiency** (done 2026-12-20). Two pack-path changes,
   no authoring-format change (`.px` stays the source of truth, phase-1 autotile
   composition unchanged):
   (a) **Indexed-color PNG output** in `tools/png_lib.js` — 8-bit palette (color type 3,
-  PLTE + tRNS) instead of RGBA8 whenever the sprite's palette fits and wins, with
-  automatic RGBA fallback when it doesn't; plus the missing Paeth/Average scanline
-  filters. Measured on an 8-sprite sample: 24–43% smaller on tiles and large sprites,
-  ~31% aggregate, but tiny sprites can regress (toudou-idle −9%, PLTE fixed cost) —
-  hence the per-sprite fallback, decided by encoded size.
+  PLTE + tRNS) instead of RGBA8 whenever the image's palette fits (≤ 256 unique
+  colors) and the indexed encoding is strictly smaller, with automatic RGBA
+  fallback when it doesn't; plus the missing Paeth/Average scanline filters (all
+  five PNG filters are now tried per row, libpng heuristic). Pre-M10 sample
+  measurement: 24–43% smaller on tiles and large sprites, but tiny sprites can
+  regress (PLTE fixed cost) — hence the per-image fallback, decided by encoded size.
   (b) **Pack-time atlas** — `tools/px_pack.js` shelf-packs all sprites into ONE atlas
   PNG plus a frames table in `sprites-pixel-data.js`, instead of one data-URI per
-  sprite; `load_sprites` then decodes 1 image instead of 189 and no longer rebuilds
+  sprite; `load_sprites` then decodes 1 image instead of 190 and no longer rebuilds
   the atlas canvas at boot. A single zlib stream across all sprites also exploits
   cross-sprite redundancy (the 47 tile variants share large identical regions that
-  independent per-sprite streams cannot).
-  Measured baselines (2026-12-20, 189 sprites): `sprites-pixel-data.js` 133KB =
-  92.7KB PNG payload + ~10.8KB per-sprite chunk overhead + base64 4/3 + JS quoting;
-  189 `Image` decodes at boot; full repack 0.69s (no caching needed). Data-URIs stay
-  (canvas untainted under `file://`, needed by the §12 pixel readback smokes).
-  Pixel-exactness remains covered by the §12 suite (`ange-gardien.test-png.js`
-  decodes every packed sprite back to its `.px` source).
+  independent per-sprite streams cannot). The shelf width is chosen by encoded size
+  among fixed candidates, deterministically, within a **dimension budget of
+  4096×4096** (thermos review): multi-row 2D layouts only, the single-row layout is
+  a candidate only when it fits, and packing fails loudly when no layout fits —
+  so the atlas always decodes/draws on 4096-class GPU-backed canvases, with
+  headroom for M11's animation frames.
+  Measured results (2026-12-20, 190 sprites, true UTF-8 byte counts):
+  `sprites-pixel-data.js` 136,191 → **27,984 bytes (−79.5%)**; the winning atlas is
+  **2048×116** (multi-row), PNG payload 12,492 bytes (pre-M10 baseline: 92.7KB of
+  per-sprite payloads + ~10.8KB chunk overhead); the atlas encodes as indexed color
+  type 3 with a 105-entry palette (the whole sprite set shares 104 unique colors);
+  1 `Image` decode at boot instead of 190 — the header logo is sliced from
+  `renderer.atlas` in the UI boot callback, so the whole page shares that one
+  decode; full repack ~1.7s including the autotile phase and the candidate
+  encodes (dev-side only, no caching needed). Data-URIs stay (canvas untainted
+  under `file://`, needed by the §12 pixel readback smokes); `px_pack` also emits
+  a gitignored `sprites-atlas.png` dev artifact, byte-identical to the data-URI
+  payload. Pixel-exactness remains covered by the §12 suite
+  (`ange-gardien.test-png.js` decodes the atlas and slices every frame back to its
+  `.px` source). Follow-up (thermos review, same day): the home-page icon
+  `images/ange-gardien.png` was regenerated with the new encoder — pixel-identical,
+  389 → 285 bytes (indexed) — then re-themed (owner decision, same day) from pond
+  water to the authored meadow-grass palette (`grass-fill.px`: #5cb544 base +
+  hand-placed tufts), sprite pixels unchanged, 304 bytes; generator:
+  `tools/gen_home_icon.gjs`.
 
 ### 8.3 Loop and timing
 
@@ -640,8 +661,9 @@ console games: colorful, detailed, cartoonish — and *sharp*.
   `width:100%; max-width:min(1632px, (100dvh-110px)*544/384)` — the canvas grows with
   the screen up to an integer ×3 (1632 px) and never taller than the viewport — and the
   page widens its `main` to 1712 px on ≥1200 px screens so the canvas can actually use
-  the space. `ctx.imageSmoothingEnabled = false` on the main context, the atlas, and every
-  offscreen layer. No dpr backing-store scaling — the nearest-neighbour upscale
+  the space. `ctx.imageSmoothingEnabled = false` on the main context and every
+  offscreen layer (M10: the atlas is a decoded `Image`, drawn 1:1 — no atlas
+  canvas anymore). No dpr backing-store scaling — the nearest-neighbour upscale
   stays sharp on hidpi too.
 - All drawing happens in framebuffer pixels: integer coordinates only; pixel sprites are
   drawn 1:1 from the atlas (integer ×1 scale only). Rotations are restricted to multiples
@@ -755,20 +777,26 @@ line, darker dithered brick front face (composed into the `tile-wall-blobNN` var
   block (`<char> = #rrggbb | none`) then a `rows:` block of equal-length strings.
 - `tools/px_pack.js` (gjs, run on change, output committed — no build step at deploy;
   a failed run never rewrites the pack: it is written atomically at the end and loudly
-  flagged otherwise) encodes each `.px` **directly to PNG** via `tools/png_lib.js`
-  (8-bit RGBA, per-row None/Sub/Up filter chosen by the libpng heuristic, zlib deflate
+  flagged otherwise) shelf-packs every `.px` into **ONE atlas PNG** via
+  `tools/png_lib.js` (M10: 8-bit indexed color PLTE+tRNS when it wins on encoded
+  size, else RGBA; all five scanline filters per row, libpng heuristic; zlib deflate
   through `Gio.ZlibCompressor`) — no SVG intermediate, no inkscape, no temp files, no
-  session bus needed — and packs **PNG data-URIs** into `sprites-pixel-data.js`, which
-  defines **`var SPRITES`** (`data:image/png;base64,…`) plus `var SPRITES_META` =
-  sizes/palettes. PNG is lossless and compresses a palette sprite to a few hundred
-  bytes, decodes through the standard `Image` pipeline, and keeps the canvas untainted
-  under `file://` (§8.2). This file is the **only** sprite map — no SVG fallback — so
-  the renderer atlas, the debug-sprites gallery and the DOM HUD icons all read `SPRITES`
-  directly. Review 2026-12-19: the per-sprite `sprites-pixel/*.svg` intermediates were
-  dropped (disposable); the header logo on `index.html`/`debug-sprites.html` now reads
-  `SPRITES['toudou-idle']` at runtime. Verified pixel-identical to the old inkscape
-  pack on all 189 sprites (only fully-transparent pixels' RGB differs, alpha 0 both
-  sides) and ~19% smaller.
+  session bus needed — and writes `sprites-pixel-data.js`, which defines
+  **`var SPRITES_ATLAS`** (the atlas `data:image/png;base64,…`) and **`var SPRITES`**
+  (frames table name → `{x, y, w, h}` — sizes included, so no separate meta file:
+  the pre-M10 `sprites-pixel-meta.js` was dropped in M10, its palette half had no
+  readers and its sizes duplicate the frames table). PNG is lossless, decodes
+  through the standard
+  `Image` pipeline, and keeps the canvas untainted under `file://` (§8.2). This file
+  is the **only** sprite map — no SVG fallback — so the renderer, the debug-sprites
+  gallery and the DOM HUD icons all read `SPRITES`/`SPRITES_ATLAS` directly.
+  Review 2026-12-19: the per-sprite `sprites-pixel/*.svg` intermediates were
+  dropped (disposable). M10 2026-12-20: the header logo is sliced from
+  `renderer.atlas` in the UI boot callback (`slice_header_logo` in
+  `ange-gardien-ui.js`, canvas + `toDataURL`) — one shared atlas decode for the
+  whole page. Verified
+  pixel-identical to the old inkscape pack on all sprites (only fully-transparent
+  pixels' RGB differs, alpha 0 both sides) and ~19% smaller (M7 measurement).
 - The pure `.px` parse/serialize helpers live in `tools/px_lib.js`, loaded by both
   `tools/px_pack.js` and the gjs test suite — one parser, no duplication
   (`px_to_svg` survives there only for the graphics-lab scratch sheets).
@@ -798,9 +826,9 @@ line, darker dithered brick front face (composed into the `tile-wall-blobNN` var
   pages; engine, generator, save, audio and UI logic unaffected.
 
 **Pipeline check.** `debug-sprites.html` (all packed sprites in pixelated grids,
-headless `#result`) verifies that every packed PNG data-URI loads at its native size;
-pixel-exactness of each packed PNG against its `.px` source is covered by the gjs suite
-(`ange-gardien.test-png.js`).
+headless `#result`) verifies that every frame of the pack-time atlas loads and
+draws at its native size; pixel-exactness of each atlas frame against its `.px`
+source is covered by the gjs suite (`ange-gardien.test-png.js`).
 
 **Acceptance criteria.** All sprites of §9 + sky strip + the 5×7 pixel font sheet packed
 from `sprites-pixel/*.px` by `tools/px_pack.js` (the only packer — no SVG fallback remains,
@@ -972,7 +1000,11 @@ ange-gardien/
 ├── ange-gardien-save.js          save schema + validate_save (SAVE_VERSION, SAVE_KEY)
 ├── ange-gardien-autotile.js      M8 blob autotiling: masks, canonical variants, sprite names (§9.2); shared page + gjs
 ├── sprites-pixel-data.js         GENERATED by tools/px_pack.js from sprites-pixel/*.px — the one
-│                                 and only sprite map (var SPRITES, PNG data-URIs; committed)
+│                                 and only sprite map (var SPRITES_ATLAS = ONE atlas PNG data-URI +
+│                                 var SPRITES = frames table; committed)
+├── sprites-atlas.png             GENERATED dev artifact (gitignored): the raw atlas PNG, byte-identical
+│                                 to the SPRITES_ATLAS payload — inspection/external tooling only,
+│                                 the game never loads it (file:// would taint the canvas, §8.2)
 ├── ange-gardien-render.js        canvas renderer: atlas loader, layers, rAF loop, fixed-timestep
 │                                 quantized motion, tweens, particles, floating texts, pixel font, Toudou animator
 ├── ange-gardien-audio.js         WebAudio SFX + music box
@@ -985,8 +1017,8 @@ ange-gardien/
 │                                 placement, timer, scoring, A14/A15/A20), Jackpotager (A18),
 │                                 boutique (A19), save schema + migrations, audio
 ├── sprites-pixel/                source .px pixel maps + autotile/ primitives (no .svg — the pack goes .px → PNG direct)
-├── tools/px_pack.js              gjs packer: sprites-pixel/*.px → PNG data-URIs → sprites-pixel-data.js
-├── tools/png_lib.js              gjs PNG encoder (.px → RGBA PNG bytes, Gio deflate)
+├── tools/px_pack.js              gjs packer: sprites-pixel/*.px → ONE atlas PNG + frames table → sprites-pixel-data.js
+├── tools/png_lib.js              gjs PNG encoder (.px/atlas → PNG bytes: indexed PLTE+tRNS or RGBA, Gio deflate)
 ├── tools/px_lib.js               pure .px parse/serialize (+ px_to_svg for lab scratch sheets)
 ├── manifest.webmanifest          French name/description, icons 192/512/maskable
 ├── sw.js                         versioned CACHE, network-first, APP_SHELL incl. ../ shared files
@@ -998,7 +1030,7 @@ ange-gardien/
 ├── debug-sprites.html            dev-only sprite + tile gallery (§12)
 ├── debug-autotile.html           dev-only autotiling showcase + 47-variant situations (§12)
 └── debug-audio.html              dev-only SFX board + music/motif players (§12)
-ange-gardien/sprites-pixel/toudou-idle.px   header logo source (served as SPRITES['toudou-idle'] PNG data-URI)
+ange-gardien/sprites-pixel/toudou-idle.px   header logo source (frame sliced from the SPRITES_ATLAS atlas at runtime)
 index.html (root)                 link-button in the "Jeux" section
 ```
 
@@ -1079,10 +1111,12 @@ iteration notes) lives in `devlog.html`, not in this file.
   variant from the live cells grid (toggle flips and katana cuts included).
 - **M9 — Entire game in one canvas** (done, §7.6). All screens, the HUD deck and the
   modals drawn in the single 544×416 framebuffer (depends only on M7, so it precedes M8).
-- **M10 — Sprite pipeline efficiency** (specified, §8.2). Indexed-color PNG output
-  (PLTE + tRNS with per-sprite RGBA fallback) and a pack-time atlas (one atlas PNG +
-  frames table instead of 189 per-sprite data-URIs; 1 `Image` decode at boot instead
-  of 189). Measured baselines and rationale in §8.2; `.px` authoring unchanged.
+- **M10 — Sprite pipeline efficiency** (done, §8.2). Indexed-color PNG output
+  (PLTE + tRNS with per-image RGBA fallback, all five scanline filters) and a
+  pack-time atlas (one atlas PNG + frames table instead of 190 per-sprite
+  data-URIs; 1 `Image` decode at boot instead of 190; 4096×4096 dimension budget
+  with multi-row layouts). Measured results in §8.2 (pack file −79.5%);
+  `.px` authoring unchanged.
 - **M11 — Complete animations** (specified, §9.3). Full frame sets for every sprite,
   driven by `ANIMS`.
 - **M12 — Polish + PWA + accessibility** (planned). Manifest/SW/icons, home-page entry,

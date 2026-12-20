@@ -6,3 +6,12 @@
 ange-gardien/graphics-lab/*
 !ange-gardien/graphics-lab/*.gjs
 !ange-gardien/graphics-lab/*.js
+
+# M10 dev artifact: raw atlas PNG emitted by tools/px_pack.js next to the pack
+# (inspection / external tooling only — the game loads the data-URI in
+# sprites-pixel-data.js, never this file). Regenerated on every pack run.
+ange-gardien/sprites-atlas.png
+
+# px_pack tmp files (cleaned up on failure, but never commit them)
+ange-gardien/sprites-pixel-data.js.tmp
+ange-gardien/sprites-atlas.png.tmp

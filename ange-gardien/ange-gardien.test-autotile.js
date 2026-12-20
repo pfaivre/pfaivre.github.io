@@ -1,6 +1,6 @@
 // M8 autotile test cases (SPEC §9.2), run in the scope of ange-gardien.test.js.
 // Receives the usual (E, test, assert*, hand_map, solve_map) plus SPRITES_SRC
-// (sprites-pixel-data.js source), META_SRC (sprites-pixel-meta.js source) and
+// (sprites-pixel-data.js source: SPRITES_ATLAS + the SPRITES frames table) and
 // read_src (repo-file reader) so sprite presence can be checked against the
 // packed data.
 
@@ -114,17 +114,16 @@
         assertEqual(A.cellMask(3, 3, gc, 0, 0), 255 & ~4, 'wall clears E bit, cut keeps S bit');
     });
 
-    test('autotile: every one of the 47x3 variants has a packed sprite + .px + meta size', function() {
+    test('autotile: every one of the 47x3 variants has a packed sprite + .px + frame size', function() {
         const SPRITES = new Function(SPRITES_SRC + '\n;return SPRITES;')();
-        const META = new Function(META_SRC + '\n;return SPRITES_META;')();
         for (const kind of KINDS) {
             for (let i = 0; i < 47; i++) {
                 const n = 'tile-' + kind + '-blob' + pad2(i);
                 assertTrue(!!SPRITES[n], 'SPRITES has ' + n);
-                assertTrue(String(SPRITES[n]).indexOf('data:image/png;base64,') === 0, n + ' is a PNG data URI');
-                assertTrue(!!META[n], 'META has ' + n);
-                assertEqual(META[n].w, 32, n + ' width');
-                assertEqual(META[n].h, kind === 'wall' ? 40 : 32, n + ' height');
+                assertTrue(SPRITES[n] && typeof SPRITES[n].x === 'number' && typeof SPRITES[n].w === 'number',
+                    n + ' is a frames-table rect (M10 atlas)');
+                assertEqual(SPRITES[n].w, 32, n + ' width');
+                assertEqual(SPRITES[n].h, kind === 'wall' ? 40 : 32, n + ' height');
                 let px = null;
                 try { px = read_src('sprites-pixel/' + n + '.px'); } catch (e) { /* missing */ }
                 assertTrue(px !== null, 'sprites-pixel/' + n + '.px exists');
@@ -306,7 +305,6 @@
 
     test('toudou: camera-locked anims + distinct direction sprites, no baked halo, no eat frames', function() {
         const SPRITES = new Function(SPRITES_SRC + '\n;return SPRITES;')();
-        const META = new Function(META_SRC + '\n;return SPRITES_META;')();
         const LOCKED = ['idle', 'win', 'dizzy'];   // always facing the camera: base sprite only
         const DIRS = ['blink', 'air'];              // directional: base (front/down) + up/right/left
         const hmirror = function(g) { return g.map(function(row) { return row.slice().reverse(); }); };
@@ -368,8 +366,8 @@
             for (const d of ['up', 'right', 'left']) {
                 const name = 'toudou-' + anim + '-' + d;
                 assertTrue(!!SPRITES[name], 'SPRITES ' + name);
-                assertEqual(META[name].w, 24, name + ' w');
-                assertEqual(META[name].h, 24, name + ' h');
+                assertEqual(SPRITES[name].w, 24, name + ' w');
+                assertEqual(SPRITES[name].h, 24, name + ' h');
             }
             const up = px_of('sprites-pixel/toudou-' + anim + '-up.px');
             const right = px_of('sprites-pixel/toudou-' + anim + '-right.px');

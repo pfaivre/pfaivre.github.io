@@ -2,7 +2,7 @@
 // each carrot cell is mirrored or not via carrot_flipped(map.seed, x, y) —
 // deterministic per map, reshuffled by a new seed, like the bush variants.
 // Runs inside ange-gardien.test.js's scope (E, test, assert*,
-// SPRITES_SRC, META_SRC, read_src).
+// SPRITES_SRC, read_src).
 
 test('carrot flip: 0/1 and deterministic for every cell', function() {
     for (let s = 0; s < 50; s++) {
@@ -64,12 +64,11 @@ test('carrot flip: bush picking still works after the shared-hash refactor', fun
 
 test('carrot sprite: packed at 24x24, .px source present', function() {
     const SPRITES = new Function(SPRITES_SRC + '\n;return SPRITES;')();
-    const META = new Function(META_SRC + '\n;return SPRITES_META;')();
     assertTrue(!!SPRITES['carrot'], 'SPRITES has carrot');
-    assertTrue(String(SPRITES['carrot']).indexOf('data:image/png;base64,') === 0, 'carrot is a PNG data URI');
-    assertTrue(!!META['carrot'], 'META has carrot');
-    assertEqual(META['carrot'].w, 24, 'carrot width');
-    assertEqual(META['carrot'].h, 24, 'carrot height');
+    assertTrue(SPRITES['carrot'] && typeof SPRITES['carrot'].x === 'number' && typeof SPRITES['carrot'].w === 'number',
+        'carrot is a frames-table rect (M10 atlas)');
+    assertEqual(SPRITES['carrot'].w, 24, 'carrot width');
+    assertEqual(SPRITES['carrot'].h, 24, 'carrot height');
     let px = null;
     try { px = read_src('sprites-pixel/carrot.px'); } catch (e) { /* missing */ }
     assertTrue(px !== null, 'sprites-pixel/carrot.px exists');

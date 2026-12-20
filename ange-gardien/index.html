@@ -45,13 +45,6 @@
 
   <script src="../storage.js"></script>
   <script src="sprites-pixel-data.js"></script>
-  <script>
-    /* Header logo: the packed PNG data-URI. The per-sprite .svg files are gone —
-       the pack goes .px -> PNG directly (tools/px_pack.js + tools/png_lib.js). */
-    for (const img of document.querySelectorAll('.header-logo img')) {
-      img.src = SPRITES['toudou-idle'];
-    }
-  </script>
   <script src="ange-gardien-engine.js"></script>
   <script src="ange-gardien-autotile.js"></script>
   <script src="ange-gardien-gen.js"></script>

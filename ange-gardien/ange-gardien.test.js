@@ -154,10 +154,10 @@ const CASE_FILES = [
 for (const name of CASE_FILES) {
     const run_cases = new Function(
         'E', 'test', 'assertEqual', 'assertTrue', 'assertDeepEqual', 'hand_map', 'solve_map',
-        'SPRITES_SRC', 'META_SRC', 'read_src',
+        'SPRITES_SRC', 'read_src',
         read_src(name));
     run_cases(E, test, assertEqual, assertTrue, assertDeepEqual, hand_map, solve_map,
-        read_src('sprites-pixel-data.js'), read_src('sprites-pixel-meta.js'), read_src);
+        read_src('sprites-pixel-data.js'), read_src);
 }
 
 /* ---------- summary ---------- */
