@@ -145,9 +145,11 @@
             (map.vegetable ? 'Légume ' + veg_label(map.vegetable.id) + ' en ' +
                 coord_label(map.vegetable.x, map.vegetable.y) +
                 (run.vegetable_taken ? ' (récolté)' : '') + '. ' : '') +
-            'Flèches restantes — haut : ' + (s[0] + run.stock_wild) + ', droite : ' + (s[1] + run.stock_wild) +
-            ', bas : ' + (s[2] + run.stock_wild) + ', gauche : ' + (s[3] + run.stock_wild) +
-            (run.stock_wild > 0 ? ' (dont ' + run.stock_wild + ' joker, utilisables dans toute direction)' : '') + '. ' +
+            'Flèches restantes — haut : ' + s[0] + ', droite : ' + s[1] +
+            ', bas : ' + s[2] + ', gauche : ' + s[3] +
+            (run.stock_wild > 0 ? ' — plus ' + run.stock_wild + ' joker' +
+                (run.stock_wild > 1 ? 's' : '') + ', utilisable' +
+                (run.stock_wild > 1 ? 's' : '') + ' dans toute direction' : '') + '. ' +
             'Katanas restants : ' + (run.katana_stock === Infinity ? '∞' : run.katana_stock) + '.';
     }
 
@@ -410,8 +412,12 @@
         var p = pick(e.clientX, e.clientY);
         if (p && p.type === 'cell' && run && run.state === 'placing' &&
             occupied_at(run, p.x, p.y) === 'arrow') {
+            var removedDir = run.arrows[p.y][p.x]; // before the mutation
             remove_arrow(run, p.x, p.y);
             renderer.sync();
+            // M11b (thermos review 2026-12-21): shrink out on removal too —
+            // entity-clocked, at the arrow's hovered position
+            renderer.arrow_fx(p.x, p.y, 'fx_arrow_shrink', removedDir);
             AGAUDIO.remove();
             announce('Flèche retirée en ' + coord_label(p.x, p.y) + '.');
         }
@@ -597,8 +603,16 @@
             return; // 'state': not in the placement phase — silent, as before
         }
         if (selected.type === 'katana') {
+            // capture a swapped-out arrow's direction BEFORE place_katana
+            // removes it (the shrink anim rotates like the arrow pointed)
+            var swapDir = run.arrows[y][x];
             if (d.action === 'remove' ? remove_katana(run, x, y) : place_katana(run, x, y)) {
                 renderer.sync();
+                if (d.action !== 'remove' && swapDir >= 0) {
+                    // M11b (thermos review 2026-12-21): the swapped-out arrow
+                    // shrinks out instead of disappearing instantly
+                    renderer.arrow_fx(x, y, 'fx_arrow_shrink', swapDir);
+                }
                 if (d.action === 'remove') {
                     AGAUDIO.remove();
                     announce('Katana retiré en ' + coord_label(x, y) + '.');
@@ -612,9 +626,22 @@
             }
             return;
         }
+        // capture the removed arrow's direction BEFORE the mutation (the
+        // shrink anim rotates like the arrow pointed)
+        var prevDir = run.arrows[y][x];
         if (d.action === 'remove' ? remove_arrow(run, x, y) : place_arrow(run, x, y, selected.dir)) {
             renderer.sync();
+            if (d.action !== 'remove') {
+                // M11b: pop-in anim on the placed arrow — entity-clocked
+                // (arrowFx), it REPLACES the arrow's draw at its hovered
+                // position instead of compositing a second sprite at the
+                // cell center (thermos review 2026-12-21)
+                renderer.arrow_fx(x, y, 'fx_arrow_pop', selected.dir);
+            }
             if (d.action === 'remove') {
+                // M11b (thermos review 2026-12-21): shrink out on removal
+                // too, not only when consumed by Toudou mid-run (SPEC §8.4)
+                if (prevDir >= 0) { renderer.arrow_fx(x, y, 'fx_arrow_shrink', prevDir); }
                 AGAUDIO.remove();
                 announce('Flèche retirée en ' + coord_label(x, y) + '.');
             } else if (had === 'katana') {
@@ -848,10 +875,12 @@
             }
             if (i === 4) { r.sprite('katana', sx, sy, 24, 24); }
             else { r.sprite_rot('arrow', sx + 12, sy + 12, arrow_angle_for(i)); }
-            // count badge in the pixel font: per-direction stock + the shared
-            // A19 joker pool (a joker can be placed in any direction)
+            // count badge in the pixel font: the direction's OWN stock only
+            // (owner decision 2026-12-21 — the old own+joker formula made all
+            // four counters drop when a single joker was spent; the shared
+            // A19 joker pool gets its own indicator below, after the timer)
             var badge = i === 4 ? (run.katana_stock === Infinity ? '∞' : String(run.katana_stock))
-                               : String(run.stock[i] + run.stock_wild);
+                               : String(run.stock[i]);
             r.draw_text_left_sh(sx + 11, sy + 16, badge, '#ffffff', 1, '#2e2118');
             if (w && w.disabled) {
                 ctx.fillStyle = 'rgba(8,14,26,0.55)';
@@ -889,6 +918,18 @@
             ctx.strokeStyle = '#ffd166';
             ctx.lineWidth = 2;
             ctx.strokeRect(bx - 2, by - 2, bw + 4, bh + 4);
+        }
+        // A19 Flèche+ joker pool — its OWN indicator (owner decision
+        // 2026-12-21): the half-size golden arrow (arrow-small, the pop/shrink
+        // frame) + count on the free deck space between the timer and the
+        // action buttons, hidden when no joker remains. The slot badges show
+        // own stock only, so spending a joker moves THIS counter alone instead
+        // of all four direction counters at once.
+        if (run.stock_wild > 0) {
+            r.sprite('arrow-small', 248, 358, 24, 24);
+            // text tucked close to the arrow: the sprite's right columns are
+            // transparent padding, its visible edge ends around x=266
+            r.draw_text_left_sh(267, 366, '+' + run.stock_wild, '#ffd166', 1, '#2e2118');
         }
         // action buttons (ONE stable 'launch_stop' action — LANCER while placing,
         // STOP while running; only the label follows the run state)

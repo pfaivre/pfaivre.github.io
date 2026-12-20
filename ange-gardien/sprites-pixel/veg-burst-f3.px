@@ -1,0 +1,23 @@
+# veg-burst-f3.px — 16x16. M11b FX vegetable golden burst frame 3/4 (X + ring r6) (graphics lab, gen_fx.gjs, FX_EMIT=1).
+palette:
+  . = none
+  a = #e8a812
+  b = #ffd166
+  c = #fff3c4
+rows:
+................
+.a............a.
+..b..aaaaaa..b..
+...ba......ab...
+...ab......ba...
+..a..b....b..a..
+..a...b..b...a..
+..a....cc....a..
+..a....cc....a..
+..a...b..b...a..
+..a..b....b..a..
+...ab......ba...
+...ba......ab...
+..b..aaaaaa..b..
+.a............a.
+................

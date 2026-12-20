@@ -5,7 +5,10 @@
 // (gjs) — do not run standalone.
 
 const renderSrc = ['ange-gardien-anims.js', 'ange-gardien-render.js', 'ange-gardien-render-fx.js']
-    .map(read_src).join('\n');
+    .map(read_src).join('\n')
+    // engine global the renderer reads (toudou_dir_name); the test scope does
+    // not load the engine, so shim it (same value as ange-gardien-engine.js)
+    + '\nvar DIR_NAMES = ["up", "right", "down", "left"];\n';
 const R = new Function(renderSrc + '\n;return { Renderer: Renderer, anim_duration: anim_duration, ANIMS: ANIMS };')();
 
 // minimal fake canvas: the Renderer constructor only needs getContext and
@@ -132,6 +135,152 @@ test('render: a directional one-shot expires on its DIR list duration (anim_dura
     }
 });
 
+test('render: M11b world FX anims — play_fx one-shots expire on their ANIMS duration and draw centered', () => {
+    const r = new R.Renderer(fake_canvas());
+    // synthetic one-shot: 2 frames @ 10 fps -> 200 ms
+    R.ANIMS.fx_test = { frames: ['toudou-idle', 'toudou-idle-f2'], fps: 10, loop: false };
+    try {
+        r.play_fx('fx_test', 100, 50);
+        r.play_fx('nope', 0, 0); // unknown anim: no-op, never a crash
+        r.play_fx('coin_spin_1', 0, 0); // looping anim: REJECTED (one-shots only)
+        assertEqual(r.fxAnims.length, 1, 'one FX started, unknown/looping anims ignored');
+        assertEqual(r.fxAnims[0].t, 0, 'a fresh FX starts at t=0');
+        assertEqual(r.fxAnims[0].layer, 'over', 'default layer is over (ANIMS metadata)');
+        // draw: current frame centered on the position (sprite spy)
+        const drawn = [];
+        r.sprite = function(name, dx, dy, dw, dh) { drawn.push([name, dx, dy, dw, dh]); };
+        r.frames = { 'toudou-idle': { x: 0, y: 0, w: 24, h: 24 }, 'toudou-idle-f2': { x: 0, y: 0, w: 24, h: 24 } };
+        r.draw_fx_anims();
+        assertDeepEqual(drawn, [['toudou-idle', 88, 38, 24, 24]], 'f1 drawn centered at (100,50)');
+        r.update_fx_anims(150);
+        drawn.length = 0;
+        r.draw_fx_anims();
+        assertDeepEqual(drawn, [['toudou-idle-f2', 88, 38, 24, 24]], 't=150 -> f2 (10 fps)');
+        // expiry derives from anim_duration (200 ms), even across a large dt
+        r.update_fx_anims(100);
+        assertEqual(r.fxAnims.length, 0, 'FX expired at its 200 ms duration');
+        drawn.length = 0;
+        r.draw_fx_anims();
+        assertEqual(drawn.length, 0, 'nothing drawn once expired');
+        // a fresh renderer starts with no FX (set_map resets the list too)
+        const r2 = new R.Renderer(fake_canvas());
+        assertEqual(r2.fxAnims.length, 0, 'a fresh renderer starts with no FX');
+    } finally {
+        delete R.ANIMS.fx_test;
+    }
+});
+
+test('render: M11b carrot pop mirrors on carrot_flipped cells (play_fx flip + draw path)', () => {
+    const r = new R.Renderer(fake_canvas());
+    r.run = { dir: 1, state: 'running', x: 0, y: 0, mine_state: {} };
+    r.cell_px = function(x, y) { return { x: x * 32, y: y * 32 }; }; // deterministic
+    r.resync_pickups = function() {};
+    r.carrot_flip_at = function() { return true; }; // stub: engine global absent headlessly
+    r.apply_events([{ kind: 'move', x: 2, y: 1, dir: 1, carrot: true }]);
+    const pop = r.fxAnims.filter(function(f) { return f.name === 'fx_carrot_pop'; })[0];
+    assertTrue(!!pop, 'pop FX started');
+    assertEqual(pop.flip, true, 'pop carries the cell flip');
+    // draw path: mirrored around the FX center via the ctx transform
+    const calls = [];
+    r.ctx = {
+        save: function() { calls.push('save'); },
+        translate: function(x, y) { calls.push('translate:' + x + ',' + y); },
+        scale: function(x, y) { calls.push('scale:' + x + ',' + y); },
+        restore: function() { calls.push('restore'); }
+    };
+    const drawn = [];
+    r.sprite = function(name, dx, dy, dw, dh) { drawn.push([name, dx, dy, dw, dh]); };
+    r.frames = { 'carrot': { x: 0, y: 0, w: 24, h: 24 } };
+    r.draw_fx_anims(true); // the pop is a ground FX -> under pass
+    assertDeepEqual(calls, ['save', 'translate:64,32', 'scale:-1,1', 'restore'],
+        'mirror transform around the cell center (2*32, 1*32)');
+    assertDeepEqual(drawn[0], ['carrot', -12, -12, 24, 24], 'pop sprite drawn in local mirrored space');
+});
+
+test('render: M11b slice 3 wiring — slash arc at each cut cell, boom anim on mine explosion', () => {
+    const r = new R.Renderer(fake_canvas());
+    r.run = { dir: 1, state: 'running', x: 0, y: 0, mine_state: {} };
+    r.cell_px = function(x, y) { return { x: x * 32, y: y * 32 }; }; // deterministic
+    r.resync_pickups = function() {};
+    // katana cut: one slash anim per cut cell (+ text/shake at Toudou's cell)
+    r.apply_events([{ kind: 'move', x: 1, y: 1, dir: 1, katana: { cut: [{ x: 2, y: 1 }, { x: 3, y: 1 }] } }]);
+    const slashes = r.fxAnims.filter(function(f) { return f.name === 'fx_slash'; });
+    assertEqual(slashes.length, 2, 'one slash anim per cut cell');
+    assertDeepEqual([slashes[0].x, slashes[0].y], [64, 32], 'slash at cut cell (2*32, 1*32)');
+    assertDeepEqual([slashes[1].x, slashes[1].y], [96, 32], 'slash at cut cell (3*32, 1*32)');
+    assertTrue(r.texts.some(function(t) { return t.text === 'Coupé !'; }), 'Coupé ! text kept');
+    assertTrue(r.shakeT > 0, 'shake kept');
+    // mine explosion: boom anim at the mine cell + dizzy + shake + text
+    r.fxAnims = [];
+    r.apply_events([{ kind: 'mine_boom', mine: { x: 3, y: 2 } }]);
+    assertEqual(r.fxAnims.length, 1, 'boom FX started');
+    assertEqual(r.fxAnims[0].name, 'fx_boom', 'explosion anim');
+    assertDeepEqual([r.fxAnims[0].x, r.fxAnims[0].y], [96, 64], 'boom at the mine cell (3*32, 2*32)');
+    assertEqual(r.toudou.anim, 'toudou_dizzy', 'dizzy on boom');
+    assertTrue(r.texts.some(function(t) { return t.text === 'BOUM !'; }), 'BOUM ! text kept');
+});
+
+test('render: M11b slice 4 wiring — toggle throw owns its cell, arrow shrink is entity-clocked', () => {
+    const r = new R.Renderer(fake_canvas());
+    r.run = { dir: 1, state: 'running', x: 0, y: 0, mine_state: {} };
+    r.cell_px = function(x, y) { return { x: x * 32, y: y * 32 }; }; // deterministic
+    r.resync_pickups = function() {};
+    // toggle: throw anim (flip = !newState); wall dust removed (owner: particles later)
+    r.apply_events([{ kind: 'move', x: 1, y: 1, dir: 1, toggle: { x: 1, y: 1, flipped: 2 } }]);
+    assertEqual(r.toggleFlipped, true, 'toggle state flipped');
+    const throwFx = r.fxAnims.filter(function(f) { return f.name === 'fx_toggle_throw'; })[0];
+    assertTrue(!!throwFx, 'throw anim started');
+    assertEqual(throwFx.flip, false, 'newState=true -> play unflipped (ends at the thrown look)');
+    assertEqual(throwFx.layer, 'under', 'throw is a ground FX (ANIMS layer metadata)');
+    assertDeepEqual(throwFx.cell, { x: 1, y: 1 }, 'throw carries its grid cell (baked-sprite suppression)');
+    assertTrue(r.texts.some(function(t) { return t.text === 'Murs basculés !'; }), 'text kept');
+    // arrow consumed: shrink anim entity-clocked (arrowFx) at the consumed
+    // cell, direction kept for the draw-time rotation — NOT a play_fx entry
+    r.fxAnims = [];
+    r.apply_events([{ kind: 'move', x: 2, y: 2, dir: 1, arrow_consumed: 1 }]);
+    assertEqual(r.fxAnims.length, 0, 'no play_fx FX for the arrow shrink');
+    const shrink = r.arrow_fx_at(2, 2, 'fx_arrow_shrink');
+    assertTrue(!!shrink, 'shrink anim started (arrowFx entity clock)');
+    assertEqual(shrink.dir, 1, 'dir kept for the draw-time rotation');
+});
+
+test('render: M11b FX z-order — ground FX draw under Toudou, energy bursts over (ANIMS layer)', () => {
+    const r = new R.Renderer(fake_canvas());
+    R.ANIMS.fx_under_test = { frames: ['toudou-idle'], fps: 10, loop: false, layer: 'under' };
+    R.ANIMS.fx_over_test = { frames: ['toudou-idle'], fps: 10, loop: false };
+    try {
+        r.play_fx('fx_under_test', 10, 10);
+        r.play_fx('fx_over_test', 20, 20);
+        const drawn = [];
+        r.sprite = function(name, dx, dy) { drawn.push([name, dx, dy]); };
+        r.frames = { 'toudou-idle': { x: 0, y: 0, w: 24, h: 24 } };
+        r.draw_fx_anims(true);
+        assertEqual(drawn.length, 1, 'under pass draws only the ground FX');
+        assertEqual(drawn[0][1], 10 - 12, 'ground FX at its position (x=10)');
+        drawn.length = 0;
+        r.draw_fx_anims(false);
+        assertEqual(drawn.length, 1, 'over pass draws only the burst');
+        assertEqual(drawn[0][1], 20 - 12, 'burst at its position (x=20)');
+    } finally {
+        delete R.ANIMS.fx_under_test;
+        delete R.ANIMS.fx_over_test;
+    }
+});
+
+test('render: M11b slice 5 wiring — confetti anim on win alongside the kept burst', () => {
+    const r = new R.Renderer(fake_canvas());
+    r.run = { dir: 1, state: 'running', x: 0, y: 0, mine_state: {} };
+    r.cell_px = function(x, y) { return { x: x * 32, y: y * 32 }; }; // deterministic
+    r.apply_events([{ kind: 'won', x: 3, y: 1 }]);
+    const conf = r.fxAnims.filter(function(f) { return f.name === 'fx_confetti'; })[0];
+    assertTrue(!!conf, 'confetti anim started');
+    assertDeepEqual([conf.x, conf.y], [96, 32], 'confetti at the win cell (3*32, 1*32)');
+    assertEqual(conf.layer, 'over', 'confetti is an over-FX (burst layer)');
+    assertTrue(r.particles.length > 0, 'particle burst kept');
+    assertTrue(r.shakeT > 0, 'shake kept');
+    assertEqual(r.toudou.anim, 'toudou_win', 'win anim started');
+});
+
 test('render: M11 event wiring — move anim priority, final-carrot eat chains into win, poof effects all at the last drawn position', () => {
     const r = new R.Renderer(fake_canvas());
     r.run = { dir: 1, state: 'running', x: 0, y: 0, mine_state: {} };
@@ -140,6 +289,12 @@ test('render: M11 event wiring — move anim priority, final-carrot eat chains i
     // turn + carrot on the same cell -> eat wins (explicit priority)
     r.apply_events([{ kind: 'move', x: 1, y: 1, dir: 1, turn: 2, carrot: true }]);
     assertEqual(r.toudou.anim, 'toudou_eat', 'pickup overrides the turn tick');
+    // M11b: the carrot pickup starts the pop + sparkle frame anims (flip
+    // defaults to false headlessly — carrot_flipped is an engine global)
+    assertEqual(r.fxAnims.length, 2, 'carrot pickup starts pop + sparkle FX');
+    assertEqual(r.fxAnims[0].name, 'fx_carrot_pop', 'pop FX first');
+    assertEqual(r.fxAnims[1].name, 'fx_sparkle', 'sparkle FX second');
+    assertEqual(r.fxAnims[0].flip, false, 'no flip without the engine global');
     // turn alone -> turn tick
     r.toudou_anim('toudou_idle');
     r.apply_events([{ kind: 'move', x: 2, y: 1, dir: 1, turn: 2 }]);
@@ -173,4 +328,104 @@ test('render: M11 event wiring — move anim priority, final-carrot eat chains i
     assertDeepEqual(calls.burst, [[160, 160]], 'burst falls back to the event cell too');
     assertEqual(calls.text.length, 1, 'one float text on the fallback path');
     assertEqual(calls.text[0][0], 160, 'float text falls back to the event cell');
+});
+
+test('render: M11b FX created between frames are drawn at t=0, not pre-aged (thermos review 2026-12-21)', () => {
+    // frame() with run = null and screen 'game': draw() reaches draw_fx_anims
+    // but skips the board/entities (no run, no map content)
+    const r = new R.Renderer({ width: 0, height: 0, getContext: function() {
+        return { clearRect: function() {}, save: function() {}, restore: function() {} };
+    } });
+    r.screen_name = 'game';
+    r.map = {}; // truthy: skips the menu sun; no vegetable -> entity passes skip
+    R.ANIMS.fx_test = { frames: ['toudou-idle', 'toudou-idle-f2'], fps: 10, loop: false };
+    try {
+        r.frames = { 'toudou-idle': { x: 0, y: 0, w: 24, h: 24 },
+            'toudou-idle-f2': { x: 0, y: 0, w: 24, h: 24 } };
+        const drawn = [];
+        r.sprite = function(name) {
+            if (name.indexOf('toudou-idle') === 0) { drawn.push(name); }
+        };
+        r.play_fx('fx_test', 100, 50); // UI-created BETWEEN frames (placement click)
+        r.frame(0);                    // prime lastTs (dt = 0, no FX yet)
+        drawn.length = 0;
+        r.frame(100);                  // dt = 100 — must still draw the FIRST frame
+        assertDeepEqual(drawn, ['toudou-idle'],
+            'first draw at t=0 shows f1 (old code pre-aged it to f2)');
+        r.frame(200);                  // t = 100 -> f2
+        assertDeepEqual(drawn, ['toudou-idle', 'toudou-idle-f2'], 'second draw at t=100 shows f2');
+        r.frame(300);                  // t = 200 -> expired after the previous draw
+        assertEqual(r.fxAnims.length, 0, 'FX expired on its 200 ms duration');
+        assertEqual(drawn.length, 2, 'no draw after expiry');
+    } finally {
+        delete R.ANIMS.fx_test;
+    }
+});
+
+test('render: M11b toggle throw suppresses the baked toggle until expiry (thermos review 2026-12-21)', () => {
+    const r = new R.Renderer(fake_canvas());
+    r.run = { dir: 1, state: 'running', x: 1, y: 1, mine_state: {} };
+    r.cell_px = function(x, y) { return { x: x * 32, y: y * 32 }; };
+    r.resync_pickups = function() {};
+    r.apply_events([{ kind: 'move', x: 1, y: 1, dir: 1, toggle: { x: 1, y: 1, flipped: 2 } }]);
+    assertTrue(r.fx_active_at('fx_toggle_throw', 1, 1), 'throw FX owns its cell (board suppresses the bake)');
+    assertTrue(!r.fx_active_at('fx_toggle_throw', 2, 2), 'other cells unaffected');
+    // expiry hands the cell back: the board is re-marked dirty so the new
+    // state is baked back (redraw_board consults fx_active_at)
+    r.boardDirty = false;
+    r.update_fx_anims(1000); // past the 300 ms throw (3 frames @ 10 fps)
+    assertTrue(!r.fx_active_at('fx_toggle_throw', 1, 1), 'throw expired');
+    assertTrue(r.boardDirty === true, 'expiry re-marks the board dirty');
+});
+
+test('render: M11b poof/launch drop pre-batch world FX but keep same-batch FX (thermos review 2026-12-21)', () => {
+    const r = new R.Renderer(fake_canvas());
+    r.run = { dir: 1, state: 'running', x: 0, y: 0, mine_state: {} };
+    r.cell_px = function(x, y) { return { x: x * 32, y: y * 32 }; };
+    r.resync_pickups = function() {};
+    // pre-batch FX: a sparkle from an earlier step + an arrow shrink
+    r.play_fx('fx_sparkle', 10, 10);
+    r.arrow_fx(3, 3, 'fx_arrow_shrink', 1);
+    assertEqual(r.fxAnims.length, 1);
+    assertEqual(r.arrowFx.length, 1);
+    // poof batch: the pre-batch FX depicted entities the engine just restored
+    r.apply_events([{ kind: 'poof', reason: 'stop', x: 0, y: 0 }]);
+    assertEqual(r.fxAnims.length, 0, 'poof drops pre-batch play_fx FX');
+    assertEqual(r.arrowFx.length, 0, 'poof drops pre-batch arrow FX');
+    // [mine_boom, poof] batch: the boom emitted earlier in THIS batch survives
+    r.apply_events([{ kind: 'mine_boom', mine: { x: 3, y: 2 } },
+        { kind: 'poof', reason: 'mine', x: 3, y: 2 }]);
+    const booms = r.fxAnims.filter(function(f) { return f.name === 'fx_boom'; });
+    assertEqual(booms.length, 1, 'same-batch mine_boom FX kept across the poof');
+    // launch drops pre-batch FX too (previous attempt's leftovers)
+    r.apply_events([{ kind: 'launch' }]);
+    assertEqual(r.fxAnims.length, 0, 'launch drops pre-batch FX');
+});
+
+test('render: M11b arrow pop replaces the placed arrow draw; one FX per cell (thermos review 2026-12-21)', () => {
+    const r = new R.Renderer(fake_canvas());
+    assertEqual(r.arrow_sprite_at(2, 1), 'arrow', 'no FX -> base arrow');
+    // pop at t=0 -> first frame (arrow-small)
+    r.arrow_fx(2, 1, 'fx_arrow_pop', 1);
+    assertEqual(r.arrow_sprite_at(2, 1), 'arrow-small', 'pop t=0 -> arrow-small (replaces the base draw)');
+    assertEqual(r.arrowFx.length, 1, 'one arrow FX');
+    // a second FX on the same cell REPLACES the first (remove-then-replace
+    // within one anim would otherwise double-draw)
+    r.arrow_fx(2, 1, 'fx_arrow_shrink', 1);
+    assertEqual(r.arrowFx.length, 1, 'same-cell FX replaced, not stacked');
+    assertEqual(r.arrow_fx_at(2, 1).anim, 'fx_arrow_shrink');
+    // aging: pop frames advance and expire on the ANIMS duration
+    // (fx_arrow_pop = 2 frames @ 12 fps -> 166.6 ms)
+    r.arrowFx = [];
+    r.arrow_fx(2, 1, 'fx_arrow_pop', 1);
+    r.update_fx_anims(100);
+    assertEqual(r.arrow_sprite_at(2, 1), 'arrow', 'pop t=100 -> second frame (arrow)');
+    r.update_fx_anims(100); // t=200 >= 166.6 -> expired
+    assertEqual(r.arrowFx.length, 0, 'pop expired on its ANIMS duration');
+    assertEqual(r.arrow_sprite_at(2, 1), 'arrow', 'back to the base arrow');
+    // looping and unknown anims are rejected
+    r.arrow_fx(2, 1, 'coin_spin_1', 1);
+    assertEqual(r.arrowFx.length, 0, 'looping anim rejected');
+    r.arrow_fx(2, 1, 'nope', 1);
+    assertEqual(r.arrowFx.length, 0, 'unknown anim rejected');
 });

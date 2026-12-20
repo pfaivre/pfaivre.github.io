@@ -872,6 +872,70 @@ chromium-browser --headless --disable-gpu --dump-dom 'file:///…/ange-gardien/t
         eat de la dernière carotte chaîné vers win via <code>animThen</code>, nuage de poof à la
         dernière position dessinée, player debug qui boucle les one-shots. Reste ouvert&nbsp;: feel-check manuel en
         jeu.</p>
+      <h2>14. M11b — animations pickups/FX (livrée le 2026-12-21)</h2>
+      <p>Suite de la §9.3 décidée avec le propriétaire&nbsp;: les frames pickups/FX
+        (les frames ambiantes restent reportées). Backbone <code>play_fx</code>
+        (one-shots monde pilotés par <code>ANIMS</code>, expiration via
+        <code>anim_duration</code>, double passe de z-order&nbsp;: FX de sol sous
+        Toudou, rafales d'énergie au-dessus)&nbsp;; frames authored dans
+        <code>graphics-lab/gen_fx.gjs</code> + <code>gen_coin_spin.gjs</code>
+        (<code>FX_EMIT=1</code> / <code>COIN_SPIN_EMIT=1</code>, planches de contact
+        relues par le propriétaire à chaque tranche)&nbsp;: spin de pièce ×4
+        (6&nbsp;fps, réglé par le propriétaire), sparkle de pickup ×4 (f2 alias de
+        <code>star.px</code>), pop de carotte ×3 (dérivé de <code>carrot.px</code>,
+        miroir sur les cases <code>carrot_flipped</code>), burst doré légume ×4
+        (anneau expansif), arc de sabre ×3, explosion de mine ×3, clignotement de
+        mine armée ×2 (alias de <code>mine.px</code>, géométrie identique — zéro
+        nouvelle frame), throw de toggle ×3 (f3 = miroir exact), pop/shrink de
+        flèche ×2 (partagent <code>arrow-small</code>, rotation par direction via
+        <code>sprite_rot</code>), confetti de victoire ×2 (burst de particules
+        conservé). Textes flottants&nbsp;: montée en pas discrets de 2&nbsp;px
+        toutes les 60&nbsp;ms. Poussière de mur retirée (décision propriétaire&nbsp;:
+        remplacée par des particules plus tard). Correctif z-order&nbsp;: les FX de
+        sol passent sous Toudou (le throw de toggle se joue sur la case où il se
+        tient). Vérifié&nbsp;: gjs 133/133, test de correspondance
+        générateur ↔ ANIMS ↔ .px pixel-exact étendu à toutes les familles,
+        <code>debug-sprites.html</code> 244/244 sprites, <code>test-render.html</code>
+        run complet gagnant. Reste ouvert&nbsp;: feel-check manuel en jeu,
+        poussière de mur en particules.</p>
+      <h2>15. Revue thermos de M11b — correctifs (2026-12-21)</h2>
+      <p>Double revue thermos (bugs + qualité) du staged M11b, puis correctifs.
+        Flèches&nbsp;: pop/shrink passé en horloge entité (<code>arrowFx</code>) — il
+        REMPLACE le dessin de la flèche posée à sa position survolée (plus de
+        double dessin au centre de la case)&nbsp;; le shrink joue sur CHAQUE
+        retrait (clic, clic droit, échange katana, consommée en course).
+        Toggle&nbsp;: le throw SUPPRIME le sprite cuit du toggle pendant sa
+        lecture (option <code>cell</code> de <code>play_fx</code> +
+        <code>fx_active_at</code>, expiration qui re-salit le board) — plus de
+        composition ancien/nouvel état. FX monde vieillis APRÈS le draw (les FX
+        créés par l'UI ont leur frame t=0)&nbsp;; poof/launch suppriment les FX
+        d'avant le batch (invalidation par frontière de batch) en gardant ceux
+        du batch (mine_boom avant poof). <code>play_fx</code> rejette les anims
+        en boucle et prend son z-layer dans les métadonnées <code>layer</code>
+        d'ANIMS. Test de correspondance générateur ↔ ANIMS ↔ .px
+        bidirectionnel + invariant de masque alpha mine/mine-armed. Générateurs
+        sur <code>graphics-lab/gen_shared.js</code> + un seul
+        <code>fxManifest</code> (planche + émission + test), blits bornés et
+        bandes taille réelle wrappées. Audio&nbsp;: bus de gain par voix
+        (solo/mute immédiats, même sur les notes déjà programmées) et une
+        émission <code>note_voices</code> partagée scheduler/pump dev.
+        debug-audio.html&nbsp;: <code>refresh()</code> scopé aux lignes
+        joueurs (les boutons M du mixeur ne sont plus écrasés), un seul
+        builder de piano-roll, smoke <code>voice_labels_ok</code>. Vérifié&nbsp;:
+        gjs 137/137, générateurs OK, debug-audio.html headless vert.</p>
+      <h2>16. Compteurs de flèches — stock propre + badge joker (2026-12-21)</h2>
+      <p>Bug propriétaire&nbsp;: poser la dernière flèche d'une direction faisait
+        baisser les compteurs des AUTRES directions. Cause&nbsp;: le badge de
+        chaque slot additionnait le stock propre ET la réserve partagée de
+        jokers Flèche+ — dépenser UN joker faisait donc bouger les QUATRE
+        compteurs. Correctif (décision propriétaire)&nbsp;: les badges des slots
+        affichent le stock PROPRE de chaque direction&nbsp;; la réserve de
+        jokers a son propre indicateur (petite flèche dorée
+        <code>arrow-small</code> + «&nbsp;+N&nbsp;», masqué à 0) sur l'espace
+        libre du deck entre le chrono et les boutons. Le texte
+        du miroir sr-only suit la même répartition. Moteur inchangé (la
+        sémantique du joker est correcte et testée)&nbsp;; vérifié par capture
+        headless (badges 5/3/5/2 + indicateur «&nbsp;+1&nbsp;»).</p>
     </article>
     <nav class="toc" aria-label="Sommaire">
       <p class="toc-title">Sommaire</p>

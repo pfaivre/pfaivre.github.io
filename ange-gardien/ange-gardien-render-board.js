@@ -121,7 +121,17 @@ Renderer.prototype.redraw_board = function() {
                 autotile_cell_mask(m.w, m.h, m.cells, x, y)), x, y, 0);
             if (kind === 'grass') { darken_cell(x, y); }
             if (t === CELL_WALL_DOWN) { cell_sprite('wall-down', x, y); }
-            else if (t === CELL_TOGGLE) { cell_sprite('toggle', x, y, 0, 0, self.toggleFlipped); }
+            else if (t === CELL_TOGGLE) {
+                // M11b (thermos review 2026-12-21): while the throw FX plays on
+                // this cell the baked sprite is SUPPRESSED — the FX frames
+                // (old -> mid -> new) own the cell, so the old and new states
+                // never composite through each other's transparent pixels.
+                // The FX expiry re-marks the board dirty and the new state is
+                // baked back (see play_fx's `cell` option, render-fx.js).
+                if (!self.fx_active_at('fx_toggle_throw', x, y)) {
+                    cell_sprite('toggle', x, y, 0, 0, self.toggleFlipped);
+                }
+            }
             else if (t === CELL_BUSH) { cell_sprite(BUSH_SPRITES[bush_sprite_index(m.seed, x, y)], x, y, 0, self.cell / 4); }
             else if (t === CELL_MINE) { cell_sprite(self.armedMines[x + ',' + y] ? 'mine-armed' : 'mine', x, y); }
             else if (t === CELL_START) { cell_sprite('start', x, y); }

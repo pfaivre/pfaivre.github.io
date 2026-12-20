@@ -120,12 +120,7 @@
         assertEqual(A.anim_frame_phase('toudou_hop', null, 2, false), 'toudou-air-f4', 'phase >1 -> last frame');
     });
 
-    test('anims: generator <-> ANIMS <-> committed .px correspondence, pixel-exact (thermos review 2026-12-21)', function() {
-        // gen_toudou.gjs loads as a pure module (main() only runs on direct
-        // execution) — this guards against editing the generator without
-        // re-emitting, and against manifest drift in either direction.
-        const GEN = new Function(read_src('graphics-lab/gen_toudou.gjs') +
-            '\n;return { GAME_FRAMES: GAME_FRAMES, checkSeal: checkSeal };')();
+    test('anims: generator <-> ANIMS <-> committed .px correspondence, pixel-exact, bidirectional', function() {
         // every ANIMS frame slot (dedup across anims and dir lists)
         const slots = {};
         for (const name of Object.keys(A.ANIMS)) {
@@ -133,7 +128,14 @@
                 for (const f of list) { slots[f] = true; }
             }
         }
-        const generated = {};
+        // generated[f] = produced by a generator loaded here (pixel-compared
+        // below); declared[f] = authored elsewhere, referenced by ANIMS
+        // (alias/original). Thermos review 2026-12-21: the old prefix
+        // whitelist let any unchecked slot (e.g. a boom-typo) pass.
+        const generated = {}, declared = {};
+        /* ---- Toudou family: gen_toudou.gjs ---- */
+        const GEN = new Function(read_src('graphics-lab/gen_toudou.gjs') +
+            '\n;return { GAME_FRAMES: GAME_FRAMES, checkSeal: checkSeal };')();
         for (const fr of GEN.GAME_FRAMES) {
             generated[fr.name] = true;
             assertTrue(!!slots[fr.name], 'generator frame ' + fr.name + ' is referenced by ANIMS');
@@ -142,8 +144,83 @@
             const committed = px_of('sprites-pixel/' + fr.name + '.px');
             assertDeepEqual(committed.colors, g, fr.name + ': generated grid == committed .px');
         }
+        /* ---- Coin family (M11b): gen_coin_spin.gjs authors f2/f3/f4; f1 is
+           the M7 authored original (declared, referenced-by-ANIMS only) ---- */
+        const COIN = new Function(read_src('graphics-lab/gen_shared.js') +
+            read_src('graphics-lab/gen_coin_spin.gjs') +
+            '\n;return { spinFrames: spinFrames, checkSeal: GEN_SHARED.checkSeal, COMMON: COMMON };')();
+        for (const tier of [1, 2, 3]) {
+            declared['coin-' + tier] = true;
+            assertTrue(!!slots['coin-' + tier], 'coin-' + tier + ' (f1 original) is referenced by ANIMS');
+            const f1 = px_of('sprites-pixel/coin-' + tier + '.px');
+            const frames = COIN.spinFrames(tier, f1.colors);
+            const grids = [frames.f2, frames.f3, frames.f4];
+            const names = ['f2', 'f3', 'f4'];
+            for (let i = 0; i < 3; i++) {
+                const name = 'coin-' + tier + '-' + names[i];
+                generated[name] = true;
+                assertTrue(!!slots[name], name + ' is referenced by ANIMS');
+                assertDeepEqual(COIN.checkSeal(grids[i], name, COIN.COMMON.o), [], name + ' seal');
+                const committed = px_of('sprites-pixel/' + name + '.px');
+                assertDeepEqual(committed.colors, grids[i], name + ': generated grid == committed .px');
+            }
+        }
+        /* ---- FX families (M11b): gen_fx.gjs — ONE manifest drives the
+           contact sheet, the emission and this test (thermos review
+           2026-12-21: no parallel frame registries to drift apart).
+           emit !== false -> committed .px verified pixel-exact here;
+           emit === false -> declared alias/original (star/carrot/toggle/
+           arrow, authored elsewhere, shown on the sheet for context). ---- */
+        const FX = new Function(read_src('graphics-lab/gen_shared.js') +
+            read_src('graphics-lab/gen_fx.gjs') +
+            '\n;return { fxManifest: fxManifest, checkSeal: GEN_SHARED.checkSeal };')();
+        const manifest = FX.fxManifest(
+            px_of('sprites-pixel/star.px').colors,
+            px_of('sprites-pixel/carrot.px').colors,
+            px_of('sprites-pixel/toggle.px').colors,
+            px_of('sprites-pixel/arrow.px').colors);
+        for (const e of manifest) {
+            if (e.emit === false) {
+                declared[e.name] = true;
+                assertTrue(!!slots[e.name], e.name + ' (declared alias/original) is referenced by ANIMS');
+                continue;
+            }
+            generated[e.name] = true;
+            assertTrue(!!slots[e.name], e.name + ' is referenced by ANIMS');
+            const committed = px_of('sprites-pixel/' + e.name + '.px');
+            assertDeepEqual(committed.colors, e.grid, e.name + ': generated grid == committed .px');
+            if (e.seal) {
+                assertDeepEqual(FX.checkSeal(e.grid, e.name, e.seal), [], e.name + ' seal');
+            }
+        }
+        /* ---- mine blink aliases (M11b): mine/mine-armed are declared
+           originals (gen_mine2.gjs, not loaded here); the blink overlay
+           relies on IDENTICAL alpha geometry — assert that invariant ---- */
+        for (const name of ['mine', 'mine-armed']) {
+            declared[name] = true;
+            assertTrue(!!slots[name], name + ' (mine_blink alias) is referenced by ANIMS');
+        }
+        const mineIdle = px_of('sprites-pixel/mine.px');
+        const mineArmed = px_of('sprites-pixel/mine-armed.px');
+        assertEqual(mineIdle.w, mineArmed.w, 'mine/mine-armed same width');
+        assertEqual(mineIdle.h, mineArmed.h, 'mine/mine-armed same height');
+        const maskDiff = [];
+        for (let y = 0; y < mineIdle.h; y++) {
+            for (let x = 0; x < mineIdle.w; x++) {
+                if ((mineIdle.colors[y][x] === null) !== (mineArmed.colors[y][x] === null)) {
+                    maskDiff.push(x + ',' + y);
+                }
+            }
+        }
+        assertDeepEqual(maskDiff, [], 'mine and mine-armed share their alpha mask (seamless blink overlay)');
+        /* ---- bidirectional completeness: every ANIMS slot is generated or
+           declared, and every generated frame is referenced by ANIMS ---- */
         for (const f of Object.keys(slots)) {
-            assertTrue(!!generated[f], 'ANIMS frame ' + f + ' is produced by gen_toudou.gjs');
+            assertTrue(!!generated[f] || !!declared[f],
+                'ANIMS frame ' + f + ' is generator-checked or a declared alias/original');
+        }
+        for (const f of Object.keys(generated)) {
+            assertTrue(!!slots[f], 'generated frame ' + f + ' is referenced by ANIMS');
         }
     });
 
@@ -182,12 +259,15 @@
         }
         // group every ANIMS frame slot by family root; a family is DIRECTIONAL
         // iff at least one anim WITH dirs references it (the land one-shot
-        // aliases the directional air family without being directional itself)
+        // aliases the directional air family without being directional itself).
+        // Scoped to the toudou-* families (the coin spin frames are 16x16 and
+        // follow their own generator check above).
         const families = {};
         for (const name of Object.keys(A.ANIMS)) {
             const a = A.ANIMS[name];
             for (const list of allLists(name)) {
                 for (const f of list) {
+                    if (f.indexOf('toudou-') !== 0) { continue; }
                     const p = split_frame(f);
                     if (!families[p.root]) { families[p.root] = { directional: false, frames: {} }; }
                     families[p.root].frames[f] = true;

@@ -70,11 +70,12 @@ var AGAUDIO = (function() {
 
     // Builds one looping piece from [motif, transpose] sections.
     function make_piece(opts) {
-        var melody = [], bassAt = [], beat = 0;
+        var melody = [], bassAt = [], sectionAt = [], beat = 0;
         opts.sections.forEach(function(sec) {
             var motif = opts.motifs[sec[0]];
             var bassFreq = note_freq(opts.sectionBass[sec[0]]);
             var t = Math.pow(2, sec[1] / 12);
+            sectionAt.push({ beat: beat, motif: sec[0], transpose: sec[1] });
             motif.forEach(function(n) {
                 if (beat % opts.bassEvery === 0) { bassAt.push({ beat: beat, freq: bassFreq }); }
                 melody.push([n[0] ? n[0] * t : 0, n[1]]);
@@ -82,7 +83,7 @@ var AGAUDIO = (function() {
             });
         });
         return {
-            MELODY: melody, BASS_AT: bassAt, TOTAL_BEATS: beat,
+            MELODY: melody, BASS_AT: bassAt, SECTION_AT: sectionAt, TOTAL_BEATS: beat,
             BEAT: Math.min(opts.maxBeat, Math.max(opts.minBeat, opts.targetSeconds / beat)),
             sections: opts.sections.length,
             bassEvery: opts.bassEvery, tick: opts.tick, legato: opts.legato,
@@ -143,6 +144,17 @@ var AGAUDIO = (function() {
             music_gain = ctx.createGain();
             music_gain.gain.value = 0.32;
             music_gain.connect(master);
+            // per-voice buses between the voices and music_gain (thermos
+            // review 2026-12-21): the dev solo/mute buttons set THESE gains,
+            // so a change applies immediately — including to notes already
+            // scheduled ahead — instead of multiplying only future notes
+            voice_bus = {};
+            VOICE_NAMES.forEach(function(v) {
+                var g = ctx.createGain();
+                g.gain.value = voice_gain_values[v]; // pending pre-gesture values
+                g.connect(music_gain);
+                voice_bus[v] = g;
+            });
         }
         var ready;
         if (ctx.state === 'suspended') {
@@ -164,10 +176,22 @@ var AGAUDIO = (function() {
         g.gain.setValueAtTime(0.0001, t0);
         g.gain.exponentialRampToValueAtTime(vol, t0 + 0.012);
         g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+        var d = dest || sfx_gain;
         o.connect(g);
-        g.connect(dest || sfx_gain);
+        g.connect(d);
         o.start(t0);
         o.stop(t0 + dur + 0.05);
+        if (d !== sfx_gain) {
+            // tracked so silence_music() can cut notes already scheduled ahead
+            // (the scheduler's lookahead + long bass notes would otherwise
+            // keep ringing after a stop); onended removes finished voices
+            var voice = { o: o, g: g };
+            music_voices.push(voice);
+            o.onended = function() {
+                var i = music_voices.indexOf(voice);
+                if (i >= 0) { music_voices.splice(i, 1); }
+            };
+        }
     }
 
     function blip(freq, dur, type, vol, slide_to) {
@@ -279,32 +303,61 @@ var AGAUDIO = (function() {
 
     var music_beat = 0;   // position in beats (parallel to music_next in seconds)
     var bass_ptr = 0;     // next entry in the active piece's BASS_AT
+    // ctx time when the very first beat 0 sounds after start_music(); before
+    // it, _dev.music_beat() must read 0 — the raw position is negative during
+    // the lead-in and the loop modulo would wrap it to the END of the piece
+    var music_origin = 0;
+    // Per-voice buses (thermos review 2026-12-21): created in unlock() between
+    // the voices and music_gain; the dev solo/mute buttons set their gains so
+    // changes apply immediately, including to already-scheduled notes. The
+    // scheduler always schedules at nominal volumes — NO dev branching in
+    // this hot path. Values set before the first gesture stay pending in
+    // voice_gain_values until the buses exist.
+    var VOICE_NAMES = ['lead', 'harmony', 'tick', 'bass'];
+    var voice_bus = null; // { name: GainNode } once the context exists
+    var voice_gain_values = { lead: 1, harmony: 1, tick: 1, bass: 1 };
+    // live oscillators on the music buses, so a stop can cut notes that were
+    // already scheduled ahead of the audio clock
+    var music_voices = [];
+
+    // One melody note -> its voice events (lead + bar-start accent, harmony,
+    // tick). SHARED by the piece scheduler and the dev motif pump
+    // (ange-gardien-audio-debug.js) so accents/harmony/tick can never drift
+    // between the two schedulers (thermos review 2026-12-21: the pump had
+    // lost the bar-start accent). emit(voice, freq, t0, dur, type, vol).
+    function note_voices(freq, beats, beat, t0, cfg, emit) {
+        var dur = beats * cfg.BEAT * cfg.legato;
+        var barStart = (beat % 4) === 0;
+        if (freq > 0) {
+            emit('lead', freq, t0, dur, 'triangle', cfg.leadVol * (barStart ? 1.15 : 1));
+            // soft harmony voice below the lead — music-box duo feel
+            if (cfg.harmonyVol > 0) {
+                emit('harmony', freq * cfg.harmonyDown, t0, dur, 'sine', cfg.harmonyVol);
+            }
+        }
+        // soft governor tick on each beat (menu piece only; keeps time in rests)
+        if (cfg.tick && (beat % 1) === 0) {
+            emit('tick', 2800, t0, 0.03, 'triangle', barStart ? 0.05 : 0.03);
+        }
+    }
+
+    // the piece scheduler's emit: into the per-voice buses
+    function music_emit(voice, freq, t0, dur, type, vol) {
+        tone(freq, t0, dur, type, vol, voice_bus ? voice_bus[voice] : music_gain);
+    }
+
     function schedule() {
         if (!ctx) { return; }
         var MEL = piece.MELODY, BA = piece.BASS_AT, BEAT = piece.BEAT;
         while (music_next < ctx.currentTime + 0.7) {
             var n = MEL[music_step % MEL.length];
-            var barStart = (music_beat % 4) === 0;
-            if (n[0] > 0) {
-                // lead with a slight accent on bar starts
-                tone(n[0], music_next, n[1] * BEAT * piece.legato, 'triangle',
-                    piece.leadVol * (barStart ? 1.15 : 1), music_gain);
-                // soft harmony voice below the lead — music-box duo feel
-                if (piece.harmonyVol > 0) {
-                    tone(n[0] * piece.harmonyDown, music_next, n[1] * BEAT * piece.legato,
-                        'sine', piece.harmonyVol, music_gain);
-                }
-            }
-            // soft governor tick on each beat (menu piece only; keeps time in rests)
-            if (piece.tick && (music_beat % 1) === 0) {
-                tone(2800, music_next, 0.03, 'triangle', barStart ? 0.05 : 0.03, music_gain);
-            }
+            note_voices(n[0], n[1], music_beat, music_next, piece, music_emit);
             // bass notes landing inside this note's span
             while (bass_ptr < BA.length && BA[bass_ptr].beat < music_beat + n[1]) {
                 var be = BA[bass_ptr];
                 if (be.beat >= music_beat) {
                     var bt = music_next + (be.beat - music_beat) * BEAT;
-                    tone(be.freq, bt, 3.6 * BEAT, 'sine', piece.bassVol, music_gain);
+                    music_emit('bass', be.freq, bt, 3.6 * BEAT, 'sine', piece.bassVol);
                 }
                 bass_ptr++;
             }
@@ -328,11 +381,34 @@ var AGAUDIO = (function() {
         music_beat = 0;
         bass_ptr = 0;
         music_next = ctx.currentTime + 0.1;
+        music_origin = music_next;
         music_timer = setInterval(schedule, 250);
+    }
+
+    // cut every note already scheduled on the music bus: the scheduler runs
+    // ~0.7 s ahead and bass notes ring for 3.6 beats, so clearing the timer
+    // alone lets the music continue for several notes after a stop. Short
+    // fade where cancelAndHoldAtTime exists (avoids a click), hard stop else
+    function silence_music() {
+        if (!ctx) { return; }
+        var t = ctx.currentTime;
+        music_voices.forEach(function(v) {
+            try {
+                if (v.g.gain.cancelAndHoldAtTime) {
+                    v.g.gain.cancelAndHoldAtTime(t);
+                    v.g.gain.exponentialRampToValueAtTime(0.0001, t + 0.03);
+                    v.o.stop(t + 0.05);
+                } else {
+                    v.o.stop(t);
+                }
+            } catch (e) { /* voice already ended */ }
+        });
+        music_voices = [];
     }
 
     function stop_music() {
         if (music_timer) { clearInterval(music_timer); music_timer = null; }
+        silence_music();
     }
 
     function set_sound(on) {
@@ -355,11 +431,12 @@ var AGAUDIO = (function() {
     }
 
     /* ---------- dev harness primitives ---------- */
-    // Generic audio access for DEV harnesses only (debug-audio.html's motif
-    // player, which lives in ange-gardien-audio-debug.js and is never loaded by
-    // the game): the raw motif note lists, plus running/now/note on the music
-    // bus. No gallery-specific logic (players, timers, registries) lives in
-    // this shipped module — only these small generic primitives.
+    // Generic audio access for DEV harnesses only (debug-audio.html's players,
+    // which live in ange-gardien-audio-debug.js and are never loaded by the
+    // game): the raw motif note lists, plus running/now/note/music_beat, the
+    // per-voice bus gains and silence_music on the music bus. No
+    // gallery-specific logic (players, timers, registries) lives in this
+    // shipped module — only these small generic primitives.
 
     // which piece plays where: the calm "game" piece during a level, the richer
     // "menu" piece on the level-select screen (SPEC §10). Switching pieces keeps
@@ -406,13 +483,48 @@ var AGAUDIO = (function() {
         _dev: {
             running: function() { return !!ctx && ctx.state === 'running'; },
             now: function() { return ctx ? ctx.currentTime : 0; },
-            // one enveloped note on the music bus at ctx time t0; returns false
-            // when the context is not running yet
-            note: function(freq, t0, dur, type, vol) {
+            // one enveloped note on a music voice bus at ctx time t0 (voice =
+            // 'lead'/'harmony'/'tick'/'bass'; omitted -> straight to
+            // music_gain); returns false when the context is not running yet.
+            // Same argument order as note_voices' emit callback, so it can be
+            // passed straight through.
+            note: function(voice, freq, t0, dur, type, vol) {
                 if (!ctx || ctx.state !== 'running') { return false; }
-                tone(freq, t0, dur, type, vol, music_gain);
+                var dest = (voice && voice_bus && voice_bus[voice]) ? voice_bus[voice] : music_gain;
+                tone(freq, t0, dur, type, vol, dest);
                 return true;
-            }
+            },
+            // the shared per-note voice emission (lead/harmony/tick) — see
+            // note_voices above; dev harnesses (the motif pump) route through
+            // it so their scheduling cannot drift from the shipped scheduler
+            note_voices: note_voices,
+            // audible position within the active piece's loop, in beats
+            // ([0, TOTAL_BEATS)), or -1 when the music box is not playing.
+            // schedule() runs ~0.7 s ahead of the audio clock, so the lookahead
+            // (music_next - now) is subtracted from the scheduled position.
+            // Before the first beat 0 sounds (lead-in), reads 0 rather than
+            // wrapping the negative raw position to the end of the loop
+            music_beat: function() {
+                if (!ctx || ctx.state !== 'running' || !music_timer) { return -1; }
+                if (ctx.currentTime < music_origin) { return 0; }
+                var b = music_beat - (music_next - ctx.currentTime) / piece.BEAT;
+                var t = piece.TOTAL_BEATS;
+                return ((b % t) + t) % t;
+            },
+            // per-voice bus gains (lead/harmony/tick/bass) for the dev
+            // solo/mute buttons; clamps to [0, 2] and ignores unknown voice
+            // names. Applies IMMEDIATELY — including to notes already
+            // scheduled ahead (thermos review 2026-12-21). Values set before
+            // the first gesture stay pending until unlock() creates the buses.
+            set_voice_gain: function(voice, g) {
+                if (VOICE_NAMES.indexOf(voice) >= 0) {
+                    voice_gain_values[voice] = Math.max(0, Math.min(2, +g || 0));
+                    if (voice_bus) { voice_bus[voice].gain.value = voice_gain_values[voice]; }
+                }
+            },
+            // cut all notes already scheduled on the music bus (dev harnesses
+            // that schedule ahead, like AGDEBUG.play_motif, use this on stop)
+            silence_music: silence_music
         }
     };
 })();

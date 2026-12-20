@@ -1,7 +1,7 @@
 # Ange gardien — project specification
 
-Status: v1.6 (2026-12-20) — implemented: M1–M10 + M11 Toudou portion (§9.3);
-M11 pickups/FX + ambient frames deferred (owner decision 2026-12-20);
+Status: v1.7 (2026-12-21) — implemented: M1–M10 + M11 + M11b pickups/FX (§9.3);
+ambient frames still deferred (owner decision 2026-12-20);
 planned: M12–M13 (§13). The dated development history lives in `devlog.html`.
 Change from v1.0: technical departure from the sibling games — canvas-rendered, sprite-based,
 fully animated (see §8–§9).
@@ -434,7 +434,12 @@ aria-live status for screen readers (§8.5 — not visual UI).
   since 2026-12-20, owner decision ("fine straight grain" walnut): dithered
   lengthwise tone modulation, long drifting grain lines, sap streaks, fine
   speckle, one small knot, cliff-dirt palette): left = tool palette (4 arrow icons + katana, 16 px
-  pixel icons, count badges in the pixel font, selected slot framed — outlines/rings are
+  pixel icons, count badges in the pixel font showing each direction's OWN
+  stock — owner decision 2026-12-21: the A19 joker pool gets its own indicator
+  (the half-size golden arrow `arrow-small` + "+N" in gold) on the free deck
+  space after the timer, hidden at 0, so spending one joker no longer moves
+  all four direction counters at once;
+  selected slot framed — outlines/rings are
   drawn in a second pass on top of neighbours, slots being 28 px wide on a 27 px pitch);
   the item buttons are wooden since 2026-12-20 (owner decision, "smooth polished"
   maple so they stay distinct from the deck's walnut): the
@@ -640,9 +645,11 @@ frame counts; `.px` sources in `sprites-pixel/`, packed per §9.1 — names with
   in the game's oblique view like the walls (true-shape circular top face +
   the cylinder's side wall as a skirt below its bottom arc), grey with a
   beige/brown tint, red light indicator in the center of the top face: dark
-  red idle (`mine`), bright red armed (`mine-armed` — the renderer picks it
-  for armed cells and keeps a pulsing red halo around the indicator; two
-  frames replace the old single sprite + full-cell pulse circle),
+  red idle (`mine`), bright red armed (`mine-armed` — M11b: armed cells blink
+  via the `mine_blink` anim, `mine-armed` <-> `mine` light phases drawn over
+  the baked mine — identical alpha geometry, so the overlay covers
+  seamlessly; reduced motion collapses to the steady bright frame; the old
+  procedural pulsing red halo is gone),
   `katana`, `start`, `tile-a/b`,
   `tuft`, `flower-1/2`, `cloud-1/2`, `sun`, `star` (burst particle — review
   2026-12-20: round-2 redraw « sparkle », symmetric 4-point with white core and
@@ -969,7 +976,7 @@ blocks and wall clusters read as pasted squares instead of continuous ground/blo
   presence); chromium smokes green (test-render checksum; `debug-sprites.html` sprite grid
   sharpness); manual look-check at ×2.
 
-### 9.3 Complete animations — M11 (Toudou portion done 2026-12-20; pickups/FX + ambient deferred)
+### 9.3 Complete animations — M11 + M11b (Toudou 2026-12-20, pickups/FX 2026-12-21; ambient deferred)
 
 Sprites were static (plus Toudou's basic frame strips); M11 makes every
 sprite fully animated, all frames authored as `.px` at native size and driven by
@@ -1002,18 +1009,35 @@ landing frame `toudou-air-f4`):
   (`toudou-air-up-f2`). Authoring source of truth: `graphics-lab/gen_toudou.gjs`
   (35 unique frames, seal-checked; 36 ANIMS frame slots — the land one-shot
   aliases `toudou-air-f4`; `TOUDOU_EMIT=1` emits).
-- **Deferred (owner decision 2026-12-20):** pickups & FX (carrot pop + 4-frame
-  sparkle burst; coin spin ×4 frames; vegetable golden burst; katana slash
-  arc ×3; mine armed-blink ×2 + explosion ×3; toggle/wall raise-lower ×3;
-  arrow pop-in ×2 and consume-shrink ×2; confetti tumble ×2; floating texts
-  rise in integer steps) and ambient (tufts/flowers 2-frame sway, drifting
-  clouds, sun 2-frame ray shimmer) — candidates for M12 polish or a later M11b.
+- **Done (2026-12-21, M11b, owner scope: pickups/FX):** world-FX animator
+  backbone (`play_fx` one-shots driven by ANIMS, expiry via `anim_duration`,
+  two-pass z-order — ground FX under Toudou, energy bursts over, the layer
+  declared per anim via ANIMS `layer` metadata) and the
+  frames: coin spin ×4 (6 fps, owner-tuned), pickup sparkle ×4 (f2 aliases
+  `star.px`), carrot pop ×3 (derived from `carrot.px`, mirrors on
+  `carrot_flipped` cells), vegetable golden burst ×4 (expanding ring), katana
+  slash arc ×3, mine explosion ×3, armed-mine blink ×2 (aliases `mine.px` —
+  identical geometry, zero new frames), toggle throw ×3 (f3 = exact mirror),
+  arrow pop-in/shrink ×2 (share `arrow-small`, entity-clocked — they replace
+  the placed arrow's draw at its hovered position — rotate per direction via
+  `sprite_rot`), win confetti ×2 (particle burst kept); floating texts rise in
+  discrete 2px steps every 60 ms. Wall dust removed (owner decision: replaced
+  by particles later). Authoring: `graphics-lab/gen_fx.gjs` +
+  `gen_coin_spin.gjs` (`FX_EMIT=1` / `COIN_SPIN_EMIT=1`), contact-sheet review
+  per slice; the generator ↔ ANIMS ↔ `.px` correspondence test covers every
+  family pixel-exact.
+- **Still deferred (owner decision 2026-12-20):** ambient frames
+  (tufts/flowers 2-frame sway, drifting clouds, sun 2-frame ray shimmer) —
+  candidates for M12 polish.
 - **Data:** `debug-sprites.html` plays every ANIMS entry in a loop.
 - **Invariants:** `prefers-reduced-motion` collapses every animation to its first frame
   (existing mechanism, unchanged); all positions integer; smoothing off.
-- **Exit criteria (met for the Toudou portion):** gjs suite asserts every ANIMS
+- **Exit criteria (met for M11 + M11b):** gjs suite asserts every ANIMS
   frame exists in the packed data with matching sizes
-  (`ange-gardien.test-anims.js`); chromium smokes green (debug-sprites plays
+  (`ange-gardien.test-anims.js`), and the generator ↔ ANIMS ↔ `.px`
+  correspondence test is bidirectional (every ANIMS slot is generator-checked
+  or a declared alias; every generated frame is referenced by ANIMS);
+  chromium smokes green (debug-sprites plays
   all anims, RESULT counts, test-ui#debug samples the animator states:
   anticipate/turn/eat in run, land+win on the win path, poof visual on fail);
   visual look-check via the graphics-lab contact sheet. A manual playtest
@@ -1026,6 +1050,27 @@ landing frame `toudou-air-f4`):
   poof cloud plays at Toudou's last DRAWN position (mid-glide STOP); the
   debug-sprites player loops one-shots (`t % anim_duration`); gjs coverage of
   the animator state machine lives in `ange-gardien.test-render.js`.
+- **Post-review 2026-12-21 (thermos double review of M11b):** arrow pop/shrink
+  are ENTITY-clocked (the renderer's `arrowFx` list) and REPLACE the placed
+  arrow's draw at its hovered position (same lift/bob/rotation — no more
+  double-drawn arrow at the cell center); shrink plays on EVERY removal path
+  (click, right-click, katana swap, consumed mid-run); the toggle throw
+  SUPPRESSES the baked toggle sprite while it plays (`play_fx` `cell` option +
+  `fx_active_at`; expiry re-marks the board dirty) so old and new states never
+  composite through each other's transparency; world FX age AFTER draw
+  (UI-created FX get their t=0 frame instead of being pre-aged); poof/launch
+  drop pre-batch world FX (batch-boundary invalidation) while keeping
+  same-batch FX (the mine_boom of a [mine_boom, poof] batch); `play_fx`
+  rejects looping anims and takes its z-layer from ANIMS `layer` metadata;
+  the FX correspondence test is bidirectional with a mine/mine-armed
+  alpha-mask invariant; the sprite generators share `graphics-lab/gen_shared.js`
+  and ONE `fxManifest` (contact sheet + emission + test), with bounds-checked
+  blits and wrapped true-size strips; the audio mixer uses per-voice gain
+  buses (solo/mute apply immediately, even to already-scheduled notes) and one
+  shared `note_voices` emission for the scheduler and the dev motif pump;
+  debug-audio.html's `refresh()` is scoped to the player rows (the voice
+  mixer M buttons are no longer overwritten) and both piano-roll strips share
+  one builder.
 - **Post-review 2026-12-21 (thermos follow-up):** one-shot expiry now derives
   from the ANIMS `loop` flag itself (the `TOUDOU_ONESHOTS` registry is gone);
   `td.anim` holds full ANIMS keys (no `'toudou_' + state` reconstruction);
@@ -1203,6 +1248,9 @@ iteration notes) lives in `devlog.html`, not in this file.
   `ANIMS` data module + player, the full Toudou frame set (24 new frames,
   4-frame hop cycle per direction) and the animator migration; pickups/FX +
   ambient frames deferred (owner decision).
+- **M11b — pickups/FX animations** (done 2026-12-21, §9.3). World-FX animator
+  backbone (`play_fx`, two-pass z-order) + the pickup/FX frame set listed in
+  §9.3; ambient frames still deferred (owner decision).
 - **M12 — Polish + PWA + accessibility** (planned). Manifest/SW/icons, home-page entry,
   accessibility pass, touch support, help/rules content.
   - **Mobile full screen (owner decision 2026-12-19)**: true immersive full screen via the
@@ -1236,4 +1284,5 @@ achievement, A18), original Prizee art/assets, non-French locales.
   the boutique, A12/A19) and the 120 s on level 18 (§4).
 - The sprite inventory of §9 is complete: base set, Jackpotager vegetables (A18) and
   boutique icons (A19); palette is final. The Toudou frame set is final (M11);
-  the deferred pickups/FX + ambient frames (§9.3) will extend it.
+  the pickups/FX frames landed in M11b; the deferred ambient frames (§9.3)
+  will extend it.

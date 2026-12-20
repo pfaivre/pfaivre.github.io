@@ -5,8 +5,18 @@
      in-level) and one player per hand-written melody pattern (motifs A-E for
      the menu piece, P-R for the game piece), each motif looped on the
      music-box voice via the dev-only AGDEBUG.play_motif
-     (ange-gardien-audio-debug.js — not loaded by the game). The AudioContext
-     is created on the first click (autoplay policy). Writes a headless
+     (ange-gardien-audio-debug.js — not loaded by the game). Each motif row
+     also shows a two-lane piano-roll strip (melody + the bass line play_motif
+     schedules) fed by AGDEBUG.motif_info; each piece row shows a scrollable
+     two-lane strip (melody + bass) fed by AGDEBUG.piece_score, with amber
+     section markers (motif + transposition) and the playhead position read
+     from the shipped scheduler via AGAUDIO._dev.music_beat. Note blocks
+     light up under the playhead during playback, a coral playhead line sweeps
+     across the strip, and a readout line under each row shows the sounding
+     note (name, Hz, beat, section, bass).
+     The voice board soloes/mutes lead/harmony/tick/bass on both pieces and
+     motifs via AGAUDIO._dev.set_voice_gain.
+     The AudioContext is created on the first click (autoplay policy). Writes a headless
      verification line into #result:
      chromium-browser --headless --disable-gpu --dump-dom 'file://…/ange-gardien/debug-audio.html' -->
 <head>
@@ -26,6 +36,48 @@
     .player-row .label { font: 13px/1.4 monospace; }
     .player-row .meta { font: 11px/1.4 monospace; opacity: 0.65; }
     .player-row.playing { outline: 3px solid #f2c14e; }
+    /* piano-roll strips: x = beat position, y = pitch (lo/hi MIDI bounds),
+       one block per note labeled with its name, rests as faint dashed slots;
+       .on = note under the playhead while playing. Motif and piece strips
+       share the two-lane layout (melody lane + bass lane, bass in violet) */
+    .score { position: relative; flex-basis: 100%; height: 64px; margin-top: 6px;
+      background-color: rgba(0, 0, 0, 0.25); border-radius: 6px; overflow: hidden;
+      background-image: repeating-linear-gradient(to right, rgba(255, 255, 255, 0.07) 0 1px, transparent 1px 100%); }
+    .score-note { position: absolute; height: 16px; border-radius: 3px; box-sizing: border-box;
+      background: #7fb3d5; border: 1px solid rgba(0, 0, 0, 0.35); color: #10222e;
+      font: 9px/14px monospace; text-align: center; overflow: hidden; white-space: nowrap; }
+    /* higher specificity than .lane-bass .score-note (violet), which would
+       otherwise override the highlight on bass blocks (equal specificity,
+       later rule wins) */
+    .score-note.on, .lane-bass .score-note.on { background: #f2c14e; }
+    .score-rest { position: absolute; top: 0; bottom: 0; box-sizing: border-box;
+      border-left: 1px dashed rgba(255, 255, 255, 0.18); background: rgba(255, 255, 255, 0.03); }
+    /* full-piece strips: two lanes (melody + bass) inside a horizontal
+       scroller, PX_PER_BEAT px per beat so a ~3-minute piece stays readable */
+    .score-scroll { flex-basis: 100%; overflow-x: auto; margin-top: 6px; border-radius: 6px; }
+    .score.piece { height: auto; margin-top: 0; overflow: visible; }
+    .score.motif { height: auto; }
+    .lane { position: relative; }
+    .lane-melody { height: 62px; }
+    .lane-bass { height: 22px; border-top: 1px solid rgba(255, 255, 255, 0.15); }
+    .lane .score-note { height: 14px; font: 8px/12px monospace; }
+    .lane-bass .score-note { height: 12px; font: 8px/10px monospace; background: #b39ddb; }
+    /* section markers on piece strips: amber line + motif/transpose label */
+    .score-section { position: absolute; top: 0; bottom: 0; width: 0; pointer-events: none;
+      border-left: 2px solid rgba(242, 193, 78, 0.45); }
+    .score-section span { position: absolute; top: 2px; left: 3px; pointer-events: auto;
+      font: 8px/1.2 monospace; color: #f2c14e; background: rgba(0, 0, 0, 0.45);
+      padding: 0 3px; border-radius: 3px; white-space: nowrap; }
+    /* live readout under each player row: sounding note, Hz, beat, section */
+    .readout { flex-basis: 100%; min-height: 17px; font: 11px/1.5 monospace;
+      color: #f2c14e; white-space: pre-wrap; }
+    /* voice solo/mute buttons */
+    .voice-btn { min-width: 34px; }
+    .voice-btn.active { background: #f2c14e; color: #222; outline: 2px solid #f2c14e; }
+    /* playhead line: sweeps across the strip while playing (coral, distinct
+       from the amber note highlight and section markers) */
+    .playhead { position: absolute; top: 0; bottom: 0; width: 2px; display: none;
+      background: #ff5f56; box-shadow: 0 0 4px rgba(255, 95, 86, 0.9); pointer-events: none; }
     /* #main-content is a wrapping flex row (site chrome): keep the status line on its own row */
     #result { flex-basis: 100%; font: 12px/1.5 monospace; color: #cfe3c0; background: #222;
       padding: 8px 12px; border-radius: 8px; white-space: pre-wrap; }
@@ -53,8 +105,24 @@
       <div class="section-head">
         <h2 class="title">Musique — pièces complètes</h2>
       </div>
-      <p class="info-label">Les deux pièces génératives de la boîte à musique, en boucle.</p>
+      <p class="info-label">Les deux pièces génératives de la boîte à musique, en boucle.
+        La portée sous chaque lecteur montre la mélodie (voie du haut) et la basse (voie du bas,
+        violette) ; les repères ambre marquent les sections (motif + transposition) ; une ligne
+        rouge progresse pendant la lecture, la note en cours s'allume, le défilement suit la
+        lecture, et la ligne sous la portée donne la note en cours (nom, Hz, temps, section).</p>
       <div id="piece-players"></div>
+    </div>
+
+    <div class="section" style="flex-basis: 100%;">
+      <div class="section-head">
+        <h2 class="title">Mixage des voix — solo / mute</h2>
+      </div>
+      <p class="info-label">
+        S'applique aux pièces et aux motifs (voix de la boîte à musique).
+        <strong>S</strong> = solo (seules les voix en solo jouent), <strong>M</strong> = mute.
+        <button type="button" class="control-button subtle" id="voice-reset">Réinitialiser</button>
+      </p>
+      <div id="voice-board"></div>
     </div>
 
     <div class="section" style="flex-basis: 100%;">
@@ -63,7 +131,10 @@
       </div>
       <p class="info-label">
         Chaque motif écrit à la main est joué seul, en boucle, sur la voix de la pièce qui l'utilise
-        (lead triangle + harmonie + tick + basse). <button type="button" class="control-button subtle" id="stop-all">■ Tout arrêter</button>
+        (lead triangle + harmonie + tick + basse). La portée sous chaque lecteur montre les notes
+        (horizontal = temps, vertical = hauteur, silences en pointillés) et la ligne de basse
+        (voie du bas, violette) ; une ligne rouge progresse pendant la lecture, la note en cours
+        s'allume et la ligne sous la portée donne son nom, ses Hz et le temps. <button type="button" class="control-button subtle" id="stop-all">■ Tout arrêter</button>
       </p>
       <div id="motif-players"></div>
     </div>
@@ -94,13 +165,17 @@
     var piece_playing = null; // null | 'menu' | 'game'
     function refresh() {
       var motif = AGDEBUG.motif_playing();
-      var rows = document.querySelectorAll('.player-row');
+      // scoped to the piece/motif player rows and their dedicated play button
+      // (thermos review 2026-12-21: the old unscoped '.player-row' selector
+      // rewrote EVERY row's first button — including the voice mixer rows,
+      // whose first button is the M mute — into a play button)
+      var rows = document.querySelectorAll('.player-row[data-piece], .player-row[data-motif]');
       for (var i = 0; i < rows.length; i++) {
         var r = rows[i];
         var on = (r.getAttribute('data-piece') && r.getAttribute('data-piece') === piece_playing) ||
                  (r.getAttribute('data-motif') && r.getAttribute('data-motif') === motif);
         r.classList.toggle('playing', !!on);
-        var b = r.querySelector('button');
+        var b = r.querySelector('.play-toggle');
         if (b) {
           b.textContent = on ? '■ Arrêter' : '▶ Écouter';
         }
@@ -151,7 +226,141 @@
       board.appendChild(b);
     });
 
+    /* ---------- shared score helpers ---------- */
+    function hz(midi) { return (440 * Math.pow(2, (midi - 69) / 12)).toFixed(1); }
+    function section_label(s) {
+      return s.motif + (s.transpose > 0 ? '+' + s.transpose : (s.transpose < 0 ? s.transpose : ''));
+    }
+    function find_at(list, beat) {
+      for (var i = 0; i < list.length; i++) {
+        if (beat >= list[i].at && beat < list[i].at + list[i].b) { return list[i]; }
+      }
+      return null;
+    }
+    // readout line: sounding note (or silence), Hz, beat within the loop,
+    // current section for pieces, bass note when one is sounding
+    function readout_text(row, beat) {
+      var e = find_at(row.score, beat);
+      if (!e) { return ''; }
+      var txt = (e.n === null ? 'silence' : e.n + ' · ' + hz(e.m) + ' Hz') +
+        ' · temps ' + beat.toFixed(1) + '/' + row.total;
+      if (row.sections) {
+        var sec = null;
+        row.sections.forEach(function(s) { if (s.beat <= beat) { sec = s; } });
+        if (sec) { txt = 'section ' + section_label(sec) + ' · ' + txt; }
+      }
+      var bs = find_at(row.bass, beat);
+      if (bs) { txt += ' · basse ' + bs.n; }
+      return txt;
+    }
+
+    /* ---------- shared two-lane piano-roll strip builder ----------
+       ONE builder for the piece and motif rows (thermos review 2026-12-21:
+       the two copied builders had drifted apart). data = { score, bass (or
+       bassLine), lo, hi, beats, sections? }; opts.pxPerBeat > 0 -> pixel
+       scaling inside a horizontal scroller (full pieces, with optional
+       section markers), else % scaling (motifs). Appends the strip (or its
+       scroller) to `row`; returns { scroll, entries, playhead }. */
+    function build_strip(row, data, opts) {
+      var px = opts.pxPerBeat || 0;
+      var bass = data.bass || data.bassLine || [];
+      function leftCss(at, extra) {
+        if (px) { return (at * px + (extra || 0)) + 'px'; }
+        var pct = (at / data.beats * 100) + '%';
+        return extra ? 'calc(' + pct + ' + ' + extra + 'px)' : pct;
+      }
+      function widthCss(b, full) {
+        if (px) { return (b * px - (full ? 0 : 2)) + 'px'; }
+        return full ? (b / data.beats * 100) + '%'
+          : 'calc(' + (b / data.beats * 100) + '% - 2px)';
+      }
+      var strip = document.createElement('div');
+      strip.className = 'score ' + (px ? 'piece' : 'motif');
+      if (px) {
+        strip.style.width = (data.beats * px) + 'px';
+        strip.style.backgroundSize = px + 'px 100%';
+      } else {
+        strip.style.backgroundSize = (100 / data.beats) + '% 100%';
+      }
+      var melLane = document.createElement('div');
+      melLane.className = 'lane lane-melody';
+      var bassLane = document.createElement('div');
+      bassLane.className = 'lane lane-bass';
+      var entries = [];
+      var mSpan = data.hi - data.lo;
+      data.score.forEach(function(s) {
+        var el = document.createElement('div');
+        el.style.left = leftCss(s.at);
+        if (s.n === null) {
+          el.className = 'score-rest';
+          el.style.width = widthCss(s.b, true);
+          el.title = 'silence ' + s.b + ' temps';
+        } else {
+          el.className = 'score-note';
+          el.style.width = widthCss(s.b);
+          el.style.marginLeft = '1px';
+          var y = mSpan > 0 ? (s.m - data.lo) / mSpan : 0.5;
+          el.style.bottom = Math.round(y * (MEL_H - MEL_NOTE)) + 'px';
+          el.textContent = s.n;
+          el.title = s.n + ' · ' + s.b + ' temps';
+          entries.push({ el: el, at: s.at, b: s.b });
+        }
+        melLane.appendChild(el);
+      });
+      // bass lane: pitch-scaled when the entries span several pitches
+      // (pieces), centered on a single pitch (motifs)
+      var blo = Infinity, bhi = -Infinity;
+      bass.forEach(function(s) {
+        if (s.m < blo) { blo = s.m; }
+        if (s.m > bhi) { bhi = s.m; }
+      });
+      var bSpan = bhi - blo;
+      bass.forEach(function(s) {
+        var el = document.createElement('div');
+        el.className = 'score-note';
+        el.style.left = leftCss(s.at, 1);
+        el.style.width = widthCss(s.b);
+        var y = bSpan > 0 ? (s.m - blo) / bSpan : 0.5;
+        el.style.bottom = Math.round(y * (BASS_H - BASS_NOTE)) + 'px';
+        el.textContent = s.n;
+        el.title = 'basse ' + s.n + ' · temps ' + s.at;
+        bassLane.appendChild(el);
+        entries.push({ el: el, at: s.at, b: s.b });
+      });
+      // section markers (full pieces): amber line + motif/transposition label
+      if (opts.sections && data.sections) {
+        data.sections.forEach(function(sec) {
+          var el = document.createElement('div');
+          el.className = 'score-section';
+          el.style.left = (sec.beat * px) + 'px';
+          var slab = document.createElement('span');
+          slab.textContent = section_label(sec);
+          slab.title = 'section ' + section_label(sec) + ' · temps ' + sec.beat;
+          el.appendChild(slab);
+          strip.appendChild(el);
+        });
+      }
+      strip.appendChild(melLane);
+      strip.appendChild(bassLane);
+      var playhead = document.createElement('div');
+      playhead.className = 'playhead';
+      strip.appendChild(playhead);
+      var scroll = null;
+      if (px) {
+        scroll = document.createElement('div');
+        scroll.className = 'score-scroll';
+        scroll.appendChild(strip);
+        row.appendChild(scroll);
+      } else {
+        row.appendChild(strip);
+      }
+      return { scroll: scroll, entries: entries, playhead: playhead };
+    }
+
     /* ---------- full piece players ---------- */
+    var PX_PER_BEAT = 8; // piece strips: horizontal scale, must match the grid
+    var MEL_H = 62, MEL_NOTE = 14, BASS_H = 22, BASS_NOTE = 12; // match .lane CSS
+    var piece_rows = {}; // piece name -> { scroll, entries } for the playhead
     var pi = AGAUDIO.piece_info();
     var PIECES_UI = [
       ['menu', 'Pièce menu (sélection de niveau)', pi.menu],
@@ -172,7 +381,7 @@
         Math.round(info.durationSeconds) + ' s · ' + info.bassNotes + ' notes de basse';
       var b = document.createElement('button');
       b.type = 'button';
-      b.className = 'control-button subtle';
+      b.className = 'control-button subtle play-toggle';
       b.textContent = '▶ Écouter';
       b.addEventListener('click', function() {
         ensure_audio();
@@ -190,10 +399,78 @@
       row.appendChild(lab);
       row.appendChild(meta);
       row.appendChild(b);
+
+      // two-lane piano-roll strip via the shared builder (px scaling +
+      // scroller + section markers for full pieces)
+      var sc = AGDEBUG.piece_score(name);
+      var built = build_strip(row, sc, { pxPerBeat: PX_PER_BEAT, sections: true });
+      var readout = document.createElement('div');
+      readout.className = 'readout';
+      row.appendChild(readout);
+      piece_rows[name] = { scroll: built.scroll, entries: built.entries, score: sc.score,
+        bass: sc.bass, sections: sc.sections, total: sc.beats, readout: readout,
+        playhead: built.playhead };
       pieceBox.appendChild(row);
     });
 
+    /* ---------- voice solo / mute (applies to pieces and motifs) ---------- */
+    var VOICES = [
+      ['lead', 'mélodie (lead)'],
+      ['harmony', 'harmonie'],
+      ['tick', 'tick (métronome)'],
+      ['bass', 'basse']
+    ];
+    var voice_state = {}, voice_btns = {};
+    function apply_voice_gains() {
+      var any_solo = VOICES.some(function(v) { return voice_state[v[0]].solo; });
+      VOICES.forEach(function(v) {
+        var st = voice_state[v[0]];
+        // solo wins over mute: with any solo active, only soloed voices play
+        AGAUDIO._dev.set_voice_gain(v[0], any_solo ? (st.solo ? 1 : 0) : (st.mute ? 0 : 1));
+        voice_btns[v[0]].mute.classList.toggle('active', st.mute);
+        voice_btns[v[0]].solo.classList.toggle('active', st.solo);
+      });
+    }
+    var voiceBox = document.getElementById('voice-board');
+    VOICES.forEach(function(v) {
+      var name = v[0];
+      voice_state[name] = { mute: false, solo: false };
+      var row = document.createElement('div');
+      row.className = 'player-row';
+      var lab = document.createElement('span');
+      lab.className = 'label';
+      lab.textContent = v[1];
+      var bm = document.createElement('button');
+      bm.type = 'button';
+      bm.className = 'control-button subtle voice-btn';
+      bm.textContent = 'M';
+      bm.title = 'Mute ' + v[1];
+      bm.addEventListener('click', function() {
+        voice_state[name].mute = !voice_state[name].mute;
+        apply_voice_gains();
+      });
+      var bs = document.createElement('button');
+      bs.type = 'button';
+      bs.className = 'control-button subtle voice-btn';
+      bs.textContent = 'S';
+      bs.title = 'Solo ' + v[1];
+      bs.addEventListener('click', function() {
+        voice_state[name].solo = !voice_state[name].solo;
+        apply_voice_gains();
+      });
+      voice_btns[name] = { mute: bm, solo: bs };
+      row.appendChild(lab);
+      row.appendChild(bm);
+      row.appendChild(bs);
+      voiceBox.appendChild(row);
+    });
+    document.getElementById('voice-reset').addEventListener('click', function() {
+      VOICES.forEach(function(v) { voice_state[v[0]] = { mute: false, solo: false }; });
+      apply_voice_gains();
+    });
+
     /* ---------- per-motif players ---------- */
+    var score_rows = {}; // motif name -> [{ el, at, b }] for the playhead
     var motifs = AGDEBUG.motif_info();
     var motifBox = document.getElementById('motif-players');
     motifs.forEach(function(m) {
@@ -205,10 +482,11 @@
       lab.textContent = 'Motif ' + m.name + ' (pièce ' + (m.piece === 'menu' ? 'menu' : 'niveau') + ')';
       var meta = document.createElement('span');
       meta.className = 'meta';
-      meta.textContent = m.notes + ' notes · ' + m.beats + ' temps · ≈' + m.seconds + ' s · basse ' + m.bass;
+      meta.textContent = m.notes + ' notes · ' + m.beats + ' temps · ≈' + m.seconds + ' s · basse ' +
+        m.bassName + ' / ' + m.bassEvery + ' temps';
       var b = document.createElement('button');
       b.type = 'button';
-      b.className = 'control-button subtle';
+      b.className = 'control-button subtle play-toggle';
       b.textContent = '▶ Écouter';
       b.addEventListener('click', function() {
         ensure_audio();
@@ -229,17 +507,80 @@
       row.appendChild(lab);
       row.appendChild(meta);
       row.appendChild(b);
+
+      // two-lane piano-roll strip via the shared builder (% scaling)
+      var built = build_strip(row, m, { pxPerBeat: 0 });
+      var readout = document.createElement('div');
+      readout.className = 'readout';
+      row.appendChild(readout);
+      score_rows[m.name] = { entries: built.entries, score: m.score, bass: m.bassLine,
+        total: m.beats, readout: readout, playhead: built.playhead };
       motifBox.appendChild(row);
     });
+
+    /* playhead: light up the note sounding at the current loop beat, sweep
+       the coral line across the strip, and update each row's readout */
+    setInterval(function() {
+      var name = AGDEBUG.motif_playing();
+      var beat = name ? AGDEBUG.motif_beat() : -1;
+      Object.keys(score_rows).forEach(function(k) {
+        var row = score_rows[k];
+        var on = (k === name) ? beat : -1;
+        row.entries.forEach(function(e) {
+          e.el.classList.toggle('on', on >= e.at && on < e.at + e.b);
+        });
+        row.readout.textContent = on >= 0 ? readout_text(row, on) : '';
+        row.playhead.style.display = on >= 0 ? 'block' : 'none';
+        if (on >= 0) { row.playhead.style.left = (on / row.total * 100) + '%'; }
+      });
+      // pieces: same highlight + readout + line on the two-lane strips
+      // (position from the shipped scheduler via _dev.music_beat), and scroll
+      // to keep the playhead visible when it leaves the middle of the viewport
+      var pBeat = (piece_playing && AGAUDIO.piece_info().current === piece_playing)
+        ? AGAUDIO._dev.music_beat() : -1;
+      Object.keys(piece_rows).forEach(function(k) {
+        var pr = piece_rows[k];
+        var on = (k === piece_playing) ? pBeat : -1;
+        pr.entries.forEach(function(e) {
+          e.el.classList.toggle('on', on >= e.at && on < e.at + e.b);
+        });
+        pr.readout.textContent = on >= 0 ? readout_text(pr, on) : '';
+        pr.playhead.style.display = on >= 0 ? 'block' : 'none';
+        if (on >= 0) {
+          pr.playhead.style.left = (on * PX_PER_BEAT) + 'px';
+          var x = on * PX_PER_BEAT, sl = pr.scroll.scrollLeft, w = pr.scroll.clientWidth;
+          if (x < sl + w * 0.25 || x > sl + w * 0.75) {
+            pr.scroll.scrollLeft = Math.max(0, x - w / 2);
+          }
+        }
+      });
+    }, 60);
 
     document.getElementById('stop-all').addEventListener('click', function() { ensure_audio(); stop_all(); });
 
     /* ---------- headless result ---------- */
     window.addEventListener('load', function() {
+      // interaction smoke (thermos review 2026-12-21): refresh() must leave
+      // the voice mixer buttons' M/S labels untouched
+      refresh();
+      var voiceLabelsOk = Array.prototype.every.call(
+        document.querySelectorAll('.voice-btn'),
+        function(b) { return b.textContent === 'M' || b.textContent === 'S'; });
       document.getElementById('result').textContent =
         'RESULT sfx=' + SOUNDS.length + ' pieces=' + PIECES_UI.length +
         ' motifs=' + motifs.length +
+        ' voice_labels_ok=' + voiceLabelsOk +
         ' motif_names=' + motifs.map(function(m) { return m.name; }).join('') +
+        ' motif_notes=' + document.querySelectorAll('#motif-players .lane-melody .score-note').length +
+        ' motif_rests=' + document.querySelectorAll('#motif-players .lane-melody .score-rest').length +
+        ' motif_bass=' + document.querySelectorAll('#motif-players .lane-bass .score-note').length +
+        ' piece_notes=' + document.querySelectorAll('#piece-players .lane-melody .score-note').length +
+        ' piece_rests=' + document.querySelectorAll('#piece-players .lane-melody .score-rest').length +
+        ' piece_bass=' + document.querySelectorAll('#piece-players .lane-bass .score-note').length +
+        ' mix_btns=' + document.querySelectorAll('.voice-btn').length +
+        ' readouts=' + document.querySelectorAll('.readout').length +
+        ' playheads=' + document.querySelectorAll('.playhead').length +
+        ' sections=' + document.querySelectorAll('.score-section').length +
         ' music_menu_s=' + Math.round(pi.menu.durationSeconds) +
         ' music_game_s=' + Math.round(pi.game.durationSeconds);
     });

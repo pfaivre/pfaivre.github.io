@@ -17,7 +17,18 @@
    - The hop cycle (toudou_hop) is special in game: render.js maps its 4 frames
      to the quarters of the procedural hop arc via anim_frame_phase (t01), not
      to fps time — the fps below only drives the debug-sprites.html playback
-     (one cycle per SIM_STEP_MS hop). */
+     (one cycle per SIM_STEP_MS hop).
+   - Entity loop anims (M11b coin_spin_*): drawn directly in draw() with a
+     per-entity clock offset — they do NOT go through the renderer's play_fx
+     one-shot list.
+   - FX one-shots (fx_*): played via the renderer's play_fx. `layer: 'under'`
+     marks a ground-plane FX (drawn under Toudou, with the coins/arrows); the
+     default is 'over' (energy bursts drawn over him). play_fx REJECTS looping
+     anims — one-shots only (thermos review 2026-12-21).
+   - Entity-clock one-shots (M11b fx_arrow_pop / fx_arrow_shrink): like the
+     coin spins, drawn directly in draw() with their own per-cell clock (the
+     renderer's arrowFx list) so they can REPLACE the placed arrow's draw
+     instead of compositing over it (thermos review 2026-12-21). */
 
 var ANIMS = {
     toudou_idle: {
@@ -62,6 +73,64 @@ var ANIMS = {
     },
     toudou_poof: {
         frames: ['toudou-poof', 'toudou-poof-f2', 'toudou-poof-f3'], fps: 10, loop: false
+    },
+    // M11b: board coin spin — 4-frame cycle around the vertical axis (f1 is
+    // the existing M7 sprite; f2/f3/f4 authored in graphics-lab/gen_coin_spin.gjs).
+    // Entity LOOP anims like these are drawn directly in draw() with a
+    // per-entity clock offset — they do NOT go through play_fx (one-shots).
+    coin_spin_1: {
+        frames: ['coin-1', 'coin-1-f2', 'coin-1-f3', 'coin-1-f4'], fps: 6, loop: true
+    },
+    coin_spin_2: {
+        frames: ['coin-2', 'coin-2-f2', 'coin-2-f3', 'coin-2-f4'], fps: 6, loop: true
+    },
+    coin_spin_3: {
+        frames: ['coin-3', 'coin-3-f2', 'coin-3-f3', 'coin-3-f4'], fps: 6, loop: true
+    },
+    // M11b: pickup FX one-shots (played via the renderer's play_fx). Frame
+    // lists alias existing sprites where the geometry is shared (star.px,
+    // carrot.px) — no duplicate files. Authored in graphics-lab/gen_fx.gjs.
+    fx_sparkle: {
+        frames: ['sparkle', 'star', 'sparkle-f3', 'sparkle-f4'], fps: 12, loop: false
+    },
+    fx_veg_burst: {
+        frames: ['veg-burst', 'veg-burst-f2', 'veg-burst-f3', 'veg-burst-f4'], fps: 10, loop: false
+    },
+    fx_carrot_pop: {
+        frames: ['carrot', 'carrot-pop-f2', 'carrot-pop-f3'], fps: 10, loop: false,
+        layer: 'under' // ground-plane FX (drawn under Toudou)
+    },
+    // M11b slice 3: katana slash arc + mine explosion one-shots (gen_fx.gjs),
+    // and the armed-mine indicator blink — which aliases the existing
+    // mine.px (pixel-identical geometry, dark indicator) as the light-off
+    // phase, so no new file was needed.
+    fx_slash: {
+        frames: ['slash', 'slash-f2', 'slash-f3'], fps: 14, loop: false
+    },
+    fx_boom: {
+        frames: ['boom', 'boom-f2', 'boom-f3'], fps: 8, loop: false
+    },
+    mine_blink: {
+        frames: ['mine-armed', 'mine'], fps: 2, loop: true
+    },
+    // M11b slice 4: toggle throw + arrow pop/shrink (gen_fx.gjs).
+    // The toggle throw is a play_fx one-shot (layer 'under'); the arrow anims
+    // are ENTITY-clocked (renderer.arrowFx, drawn in draw() with sprite_rot):
+    // they replace the placed arrow's draw instead of compositing over it.
+    fx_toggle_throw: {
+        frames: ['toggle', 'toggle-throw-f2', 'toggle-throw-f3'], fps: 10, loop: false,
+        layer: 'under' // ground-plane FX (drawn under Toudou)
+    },
+    fx_arrow_pop: {
+        frames: ['arrow-small', 'arrow'], fps: 12, loop: false
+    },
+    fx_arrow_shrink: {
+        frames: ['arrow', 'arrow-small'], fps: 12, loop: false
+    },
+    // M11b slice 5: win confetti (gen_fx.gjs) — played over Toudou alongside
+    // the kept particle burst.
+    fx_confetti: {
+        frames: ['confetti', 'confetti-f2'], fps: 5, loop: false
     }
 };
 

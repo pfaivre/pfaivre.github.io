@@ -107,6 +107,8 @@ function Renderer(canvas) {
     this.toggleFlipped = false; // A17: toggle switch thrown — sprite mirrored (raised end swaps side)
     this.particles = [];
     this.texts = [];
+    this.fxAnims = [];   // M11b: world FX one-shots (play_fx, render-fx.js)
+    this.arrowFx = [];   // M11b: entity-clocked arrow one-shots (arrow_fx, render-fx.js)
     this.acc = 0;
     this.lastTs = -1;
     this.elapsed = 0;
@@ -266,6 +268,8 @@ Renderer.prototype.set_map = function(map, run) {
     this.lastTs = -1;
     this.particles = [];
     this.texts = [];
+    this.fxAnims = [];
+    this.arrowFx = [];
     this.shakeT = 0;
     this.armedMines = {};
     this.toggleFlipped = false;
@@ -313,7 +317,8 @@ Renderer.prototype.resync_pickups = function() {
             if (is_carrot_cell(map.cells[y][x])) { this.carrots[x + ',' + y] = true; }
             if (map.cells[y][x] === CELL_VEGETABLE) { this.vegetables[x + ',' + y] = true; } // A18
             if (map.coins[y][x] > 0) {
-                this.coins.push({ x: x, y: y, tier: map.coins[y][x], phase: (x * 7 + y * 13) % 6 });
+                this.coins.push({ x: x, y: y, tier: map.coins[y][x], phase: (x * 7 + y * 13) % 6,
+                    spinOff: ((x * 7 + y * 13) % 6) * 90 }); // M11b: per-coin spin clock offset (ms)
             }
         }
     }
@@ -431,7 +436,11 @@ Renderer.prototype.frame = function(ts) {
     this.lastTs = ts;
     this.elapsed += dt;
     // M11: animator clocks advance BEFORE engine events, so a one-shot started
-    // by this frame's events is drawn at t=0, not pre-aged by a full dt
+    // by this frame's events is drawn at t=0, not pre-aged by a full dt.
+    // The world FX clock advances AFTER draw instead (thermos review
+    // 2026-12-21): FX created by the UI between frames (arrow pop on a
+    // placement click) must get their first draw at t=0 too — aging before
+    // draw pre-aged them by a full dt.
     this.update_toudou_anim(dt, this.toudou_dir_name());
     // the run only advances on the game screen — leaving a level mid-run freezes
     // the simulation (the UI's timer tick is guarded the same way); coming back
@@ -462,6 +471,10 @@ Renderer.prototype.frame = function(ts) {
     // M11: win-glide landing check (needs the post-step acc), then draw
     this.check_toudou_landing();
     this.draw(dt);
+    // M11b: world FX one-shots age AFTER the draw (see the comment at the
+    // top of frame()) — everything created since the previous draw gets one
+    // t=0 rendering first
+    this.update_fx_anims(dt);
 };
 
 Renderer.prototype.draw = function(dt) {
@@ -548,26 +561,30 @@ Renderer.prototype.draw = function(dt) {
         ctx.strokeStyle = 'rgba(255, 246, 226, 0.55)';
         ctx.strokeRect(hcx + 3, hcy + 3, this.cell - 6, this.cell - 6);
     }
-    // armed mines pulse red above the board — a halo around the indicator
-    // light (sprite pixel (11.5, 9.5) -> board offset (-0.5, -2.5) from the
-    // cell center, since the 24x24 sprite is centered on the cell)
+    // armed mines (M11b): the indicator blink anim (mine-armed <-> mine light
+    // phases) drawn as an overlay on the baked mine — identical geometry, so
+    // it covers seamlessly. Replaces the procedural red pulse halo. Reduced
+    // motion collapses to the steady bright frame.
     for (var mk in (in_game ? this.armedMines : {})) {
         var parts = mk.split(',');
         var mpx = this.cell_px(+parts[0], +parts[1]);
-        var pulse = this.reduced ? 0.75 : 0.45 + 0.4 * Math.sin(this.elapsed / 90);
-        ctx.fillStyle = 'rgba(255, 70, 50, ' + pulse + ')';
-        ctx.beginPath();
-        ctx.arc(mpx.x - 0.5, mpx.y - 2.5, 5.5, 0, Math.PI * 2);
-        ctx.fill();
+        var mframe = anim_frame('mine_blink', null, this.elapsed, this.reduced) || 'mine-armed';
+        var mf = this.frames && this.frames[mframe];
+        var mw = mf ? mf.w : 24, mh = mf ? mf.h : 24;
+        this.sprite(mframe, mpx.x - mw / 2, mpx.y - mh / 2, mw, mh);
     }
-    // coins above the board, native size, gentle integer bob (spin frames land in M11).
-    // Ground shadow is baked in redraw_board; occlusion by tall sprites one row
-    // below comes from the overflow-strip re-blit below (no rectangular clip).
+    // coins above the board, native size, gentle integer bob + the M11b
+    // 4-frame spin cycle (ANIMS coin_spin_*). Ground shadow is baked in
+    // redraw_board; occlusion by tall sprites one row below comes from the
+    // overflow-strip re-blit below (no rectangular clip).
     for (i = 0; in_game && i < this.coins.length; i++) {
         var cn = this.coins[i];
         cn.phase += dt * 0.004;
         var pp2 = this.cell_px(cn.x, cn.y);
-        var cname = 'coin-' + cn.tier;
+        // spin frame from ANIMS with a per-coin clock offset (no lockstep);
+        // reduced motion collapses to the static first frame
+        var cname = anim_frame('coin_spin_' + cn.tier, null, this.elapsed + cn.spinOff, this.reduced)
+            || ('coin-' + cn.tier);
         var cf2 = this.frames && this.frames[cname];
         var cw = cf2 ? cf2.w : this.cell * 0.62;
         var chh = cf2 ? cf2.h : this.cell * 0.62;
@@ -580,6 +597,12 @@ Renderer.prototype.draw = function(dt) {
     // ground shadow is baked into the board layer (redraw_board, row-major) so
     // sprites one row below stay in front of it; the arrow itself is occluded by
     // the overflow-strip re-blit below (pixel-precise, no rectangular clip).
+    // M11b (thermos review 2026-12-21): an active pop FX REPLACES the base
+    // arrow draw (arrow_sprite_at) at the SAME lift/bob/rotation — the pop
+    // grows in place instead of double-drawing a second sprite at the cell
+    // center. Shrink FX (the arrow is already off run.arrows) draw their
+    // frames where the arrow hovered, same lift formula, so the arrow shrinks
+    // out in place instead of jumping down to the cell center.
     if (in_game && this.run) {
         for (var ay = 0; ay < this.run.arrows.length; ay++) {
             for (var ax = 0; ax < this.run.arrows[ay].length; ax++) {
@@ -592,10 +615,21 @@ Renderer.prototype.draw = function(dt) {
                 // top-row arrow keeps its full bob without poking into the
                 // water margin
                 var lift = hover_lift(5, abob, ap.y - 12 - this.oy);
-                // the arrow itself, raised + bobbing (sprite_rot rounds to whole
-                // pixels and rotates pixel-exact)
-                this.sprite_rot('arrow', ap.x, ap.y - lift, arrow_angle_for(adir));
+                // the arrow itself (or its pop anim frame), raised + bobbing
+                // (sprite_rot rounds to whole pixels and rotates pixel-exact)
+                this.sprite_rot(this.arrow_sprite_at(ax, ay), ap.x, ap.y - lift, arrow_angle_for(adir));
             }
+        }
+        // shrink FX: entity-clocked (arrowFx), drawn where the arrow hovered
+        for (var fi = 0; fi < this.arrowFx.length; fi++) {
+            var afx = this.arrowFx[fi];
+            if (afx.anim !== 'fx_arrow_shrink') { continue; }
+            var sfp = this.cell_px(afx.gx, afx.gy);
+            var sbob = this.reduced ? 0
+                : Math.round(Math.sin(this.elapsed / 300 + afx.gx * 3 + afx.gy * 5) * 1.5);
+            var slift = hover_lift(5, sbob, sfp.y - 12 - this.oy);
+            var sframe = anim_frame(afx.anim, null, afx.t, this.reduced);
+            if (sframe) { this.sprite_rot(sframe, sfp.x, sfp.y - slift, arrow_angle_for(afx.dir)); }
         }
     }
     // placed katanas hover like the arrows (owner decision): same baked ground
@@ -646,6 +680,12 @@ Renderer.prototype.draw = function(dt) {
             this.sprite(vname, vx0, vy0, vw, vh);
         }
     }
+    // M11b: ground-plane FX (carrot pop, toggle throw — layer 'under' in
+    // ANIMS) draw UNDER Toudou — they live on the ground like the
+    // coins/arrows/katanas above, so he stands over them (the toggle throw
+    // plays on the very cell Toudou stands on). The arrow pop/shrink are
+    // entity-clocked (arrowFx) and drawn with the placed arrows above.
+    if (in_game) { this.draw_fx_anims(true); }
     // Toudou (M11: ANIMS-driven animator — frame data in ange-gardien-anims.js)
     if (in_game && this.run) {
         var t01 = this.reduced ? 1 : Math.max(0, Math.min(1, this.acc / SIM_STEP_MS));
@@ -715,6 +755,9 @@ Renderer.prototype.draw = function(dt) {
             ctx.drawImage(this.atlas, ot.sx, ot.sy, ot.sw, ot.sh, ot.dx, ot.dy, ot.sw, ot.sh);
         }
     }
+    // M11b: energy-burst FX (sparkle, veg burst, slash, boom, confetti) draw
+    // OVER Toudou — above the board and its overflow strips, under the particles
+    if (in_game) { this.draw_fx_anims(false); }
     // particles
     for (i = 0; i < this.particles.length; i++) {
         p = this.particles[i];
@@ -734,11 +777,13 @@ Renderer.prototype.draw = function(dt) {
         }
     }
     ctx.globalAlpha = 1;
-    // floating texts — M7 pixel font (5x7 sheet, tinted), chunky offset shadow
+    // floating texts — M7 pixel font (5x7 sheet, tinted), chunky offset shadow.
+    // M11b: the rise is STEPPED — discrete 2px jumps every 60ms instead of a
+    // continuous drift (owner decision, SPEC §9.3)
     for (i = 0; i < this.texts.length; i++) {
         t = this.texts[i];
         var ta = 1 - t.life / t.max;
-        var ty = Math.round(t.y - t.life / 25);
+        var ty = Math.round(t.y - Math.floor(t.life / 60) * 2);
         var ts = t.scale || 2;
         var off = Math.max(1, ts - 1);
         ctx.globalAlpha = ta;
