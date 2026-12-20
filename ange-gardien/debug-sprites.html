@@ -24,7 +24,6 @@
     .px-cell .name { font: 11px/1.3 monospace; color: #cfe3c0; margin-top: 6px; word-break: break-all; }
     .px-cell .size { font: 10px/1.3 monospace; color: #9db88f; }
     .group-label { font: 13px/1.4 monospace; color: #cfe3c0; margin: 14px 0 6px; }
-    #anim-canvas { image-rendering: pixelated; background: #a8e063; border-radius: 8px; width: 144px; height: 144px; }
     /* #main-content is a wrapping flex row (site chrome): keep the status line on its own row */
     #result { flex-basis: 100%; font: 12px/1.5 monospace; color: #cfe3c0; background: #222;
       padding: 8px 12px; border-radius: 8px; white-space: pre-wrap; }
@@ -59,8 +58,8 @@
         <h2 class="title">Toudou</h2>
       </div>
       <div class="px-grid" id="grid-toudou"></div>
-      <div class="group-label">Animation (frames en boucle)</div>
-      <canvas id="anim-canvas" width="144" height="144"></canvas>
+      <div class="group-label">Animations ANIMS (chaque entrée joue en boucle, M11)</div>
+      <div class="px-grid" id="grid-anims"></div>
     </div>
 
     <div class="section" style="flex-basis: 100%;">
@@ -90,6 +89,7 @@
   </main>
 
   <script src="sprites-pixel-data.js"></script>
+  <script src="ange-gardien-anims.js"></script>
   <script>
     window.onerror = function(msg, src, line) {
       document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + (src || '').split('/').pop() + ':' + line;
@@ -116,24 +116,54 @@
     var tileCount = 0;
 
     function writeResult() {
-      var cells = document.querySelectorAll('.px-cell canvas');
+      // denominator = the static sprite cells only (the anim playback canvases
+      // are not counted in `drawn` — thermos review 2026-12-20)
       document.getElementById('result').textContent =
-        'RESULT sprites=' + names.length + ' imgs_ok=' + drawn + '/' + cells.length +
+        'RESULT sprites=' + names.length + ' imgs_ok=' + drawn + '/' + names.length +
         ' tiles=' + tileCount + ' toudou_frames=' + tframes.length +
+        ' anims=' + Object.keys(ANIMS).length +
         ' groups=' + Object.keys(counts).length;
     }
 
-    /* ---------- Toudou animation strip (×6, nearest-neighbour) ---------- */
-    var ac = document.getElementById('anim-canvas').getContext('2d');
-    ac.imageSmoothingEnabled = false;
-    var fi = 0;
-    var atlasImg = null;
-    function drawAnim() {
-      if (!atlasImg) { return; }
-      var f = SPRITES[tframes[fi % tframes.length]];
-      ac.clearRect(0, 0, 144, 144);
-      ac.drawImage(atlasImg, f.x, f.y, f.w, f.h, 24, 24, 96, 96); // ×4 centered
-      fi++;
+    /* ---------- M11: every ANIMS entry plays its frames in a loop ----------
+       One cell per ANIMS entry; a single clock drives anim_frame for all of
+       them (front/base frame list — dir variants are visible in the grid
+       above). Headless --dump-dom only needs the RESULT line; the playback
+       itself is for humans. */
+    var animCells = [];
+    function buildAnimCells() {
+      var grid = document.getElementById('grid-anims');
+      Object.keys(ANIMS).forEach(function(name) {
+        var cell = document.createElement('div');
+        cell.className = 'px-cell';
+        var cv = document.createElement('canvas');
+        cv.width = 96; cv.height = 96;
+        var lab = document.createElement('div');
+        lab.className = 'name';
+        lab.textContent = name + ' — ' + ANIMS[name].frames.length + 'f @' + ANIMS[name].fps + 'fps' +
+          (ANIMS[name].loop ? ' loop' : ' once');
+        cell.appendChild(cv);
+        cell.appendChild(lab);
+        grid.appendChild(cell);
+        var cx = cv.getContext('2d');
+        cx.imageSmoothingEnabled = false;
+        animCells.push({ name: name, ctx: cx });
+      });
+    }
+    var animT0 = -1;
+    function drawAnims() {
+      if (animT0 < 0) { animT0 = performance.now(); }
+      var now = performance.now() - animT0;
+      animCells.forEach(function(c) {
+        // wrap local time with the anim's duration so ONE-SHOTS LOOP in this
+        // preview (production one-shots keep their clamp-on-last-frame
+        // semantics) — thermos review 2026-12-20
+        var d = anim_duration(c.name);
+        var t = d > 0 ? now % d : 0;
+        var f = SPRITES[anim_frame(c.name, null, t, false)];
+        c.ctx.clearRect(0, 0, 96, 96);
+        if (f) { c.ctx.drawImage(atlasImg, f.x, f.y, f.w, f.h, 0, 0, 96, 96); }
+      });
     }
 
     // M10: ONE atlas image decode; every cell slices its frame out of it.
@@ -141,6 +171,7 @@
     // decode — a detached Image does not delay load, which used to let a
     // headless --dump-dom capture "pending" before onload wrote the result
     // (thermos review).
+    var atlasImg = null;
     atlasImg = new Image();
     atlasImg.style.display = 'none';
     atlasImg.alt = '';
@@ -172,8 +203,9 @@
       });
       tileCount = (counts['grid-tile-grass'] || 0) + (counts['grid-tile-cut'] || 0) + (counts['grid-tile-wall'] || 0);
       document.getElementById('tile-count').textContent = tileCount;
-      drawAnim();
-      setInterval(drawAnim, 240);
+      buildAnimCells();
+      drawAnims();
+      setInterval(drawAnims, 100);
       writeResult();
     };
     var atlasFailed = false;

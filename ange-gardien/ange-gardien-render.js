@@ -2,8 +2,8 @@
    framebuffer constants, easings, the sprite atlas, the Renderer constructor,
    sprite primitives (sprite / tinted_frame / sprite_flat / sprite_glow), the
    map/pick plumbing, and the main loop (frame + draw).
-   Loaded after sprites-pixel-data.js and ange-gardien-engine.js, in one shared
-   global scope, together with its sibling modules (this file first, then any
+   Loaded after sprites-pixel-data.js, ange-gardien-anims.js (M11: ANIMS data +
+   timing helpers) and ange-gardien-engine.js, in one shared global scope, together with its sibling modules (this file first, then any
    order):
    - ange-gardien-render-text.js  (pixel font + text drawing + sprite_rot)
    - ange-gardien-render-ui.js    (in-canvas UI kit: buttons / panels / checkbox)
@@ -110,7 +110,9 @@ function Renderer(canvas) {
     this.acc = 0;
     this.lastTs = -1;
     this.elapsed = 0;
-    this.toudou = { fx: 0, fy: 0, tx: 0, ty: 0, angle: 0, targetAngle: 0, anim: 'idle', animT: 0, blinkAt: 2000 };
+    this.toudou = { fx: 0, fy: 0, tx: 0, ty: 0, angle: 0, targetAngle: 0,
+        anim: 'toudou_idle', animT: 0, animThen: null, blinkAt: 2000, landed: false, poof: null,
+        lastX: null, lastY: null };
     this.cursor = null;  // {x, y} keyboard grid cursor, drawn while placing
     this.hover_cell = null; // {x, y} mouse-hovered cell where the selected object can be placed/removed
     this.shakeT = 0;
@@ -252,7 +254,14 @@ Renderer.prototype.set_map = function(map, run) {
     this.toudou.fx = this.toudou.tx = p.x;
     this.toudou.fy = this.toudou.ty = p.y;
     this.toudou.angle = this.toudou.targetAngle = angle_for_dir(map.start.dir);
-    this.toudou.anim = 'idle';
+    this.toudou.anim = 'toudou_idle';
+    this.toudou.animT = 0;
+    this.toudou.animThen = null;
+    this.toudou.landed = false;
+    this.toudou.poof = null;
+    this.toudou.blinkAt = 2000;
+    this.toudou.lastX = null;
+    this.toudou.lastY = null;
     this.acc = 0;
     this.lastTs = -1;
     this.particles = [];
@@ -328,6 +337,92 @@ Renderer.prototype.flush_board = function() {
     if (this.boardDirty) { this.redraw_board(); this.boardDirty = false; }
 };
 
+/* ---------- M11 Toudou animator (ANIMS-driven, SPEC §9.3) ----------
+   ange-gardien-anims.js holds the frame data AND the timing (anim_duration =
+   frames / fps); this is the state machine. td.anim = the current state as a
+   FULL ANIMS key ('toudou_idle' neutral, 'toudou_blink'/'toudou_anticipate'/
+   'toudou_turn'/'toudou_eat'/'toudou_land' timed one-shots, 'toudou_dizzy'/
+   'toudou_win' looping until an event resets them) — ONE namespace, no
+   prefix reconstruction at the call sites (thermos review 2026-12-21). One-
+   shot expiry is DERIVED from the ANIMS loop flag: no second registry to
+   drift out of sync with the data. The running hop cycle is DERIVED in draw
+   (quarters of the arc via anim_frame_phase), not a stored state. td.poof =
+   the poof cloud visual where Toudou was last drawn. td.lastX/lastY = the
+   last actually-drawn center (poof position on a mid-glide STOP). */
+
+// Enter a Toudou anim state (a full ANIMS key), resetting its clock. `then` =
+// the state to fall back to when a one-shot expires (default: 'toudou_idle').
+Renderer.prototype.toudou_anim = function(name, then) {
+    this.toudou.anim = name;
+    this.toudou.animT = 0;
+    this.toudou.animThen = then || null;
+};
+
+// Toudou's current facing as a DIR_NAMES entry — shared by draw (frame list
+// choice) and frame (the dir list a directional one-shot expires on).
+Renderer.prototype.toudou_dir_name = function() {
+    var dir = ((Math.round(this.toudou.angle / 90) + 1) % 4 + 4) % 4; // 0 up, 1 right, 2 down, 3 left
+    return DIR_NAMES[dir];
+};
+
+// Where Toudou was last DRAWN — on a mid-glide STOP the engine's event cell
+// is the interpolation TARGET, not his visual position (thermos review
+// 2026-12-21). Falls back to the given cell position when nothing was drawn.
+Renderer.prototype.last_drawn_px = function(fallback) {
+    var x = this.toudou.lastX, y = this.toudou.lastY;
+    if (x === null || x === undefined) { return fallback; }
+    return { x: x, y: y };
+};
+
+// Advance the animator clocks (once per frame, BEFORE engine events so a
+// one-shot started by this frame's events is drawn at t=0, not pre-aged by a
+// full dt — thermos review 2026-12-20): one-shots (ANIMS loop === false)
+// expire back to animThen/'toudou_idle' after their ANIMS-derived duration
+// (dirName = the facing whose frame list is playing, so a directional
+// one-shot expires on ITS list's length), the poof visual clears after the
+// poof anim's duration, and the blink timer only runs in the neutral idle
+// state (M7 behavior, unchanged).
+Renderer.prototype.update_toudou_anim = function(dt, dirName) {
+    var td = this.toudou;
+    td.animT += dt;
+    if (td.poof) {
+        td.poof.t += dt;
+        if (td.poof.t >= anim_duration('toudou_poof')) { td.poof = null; }
+    }
+    var def = ANIMS[td.anim];
+    if (def && !def.loop) {
+        var dur = anim_duration(td.anim, dirName);
+        if (dur > 0 && td.animT >= dur) {
+            td.anim = td.animThen || 'toudou_idle';
+            td.animThen = null;
+            td.animT = 0;
+        }
+    }
+    if (td.anim === 'toudou_idle') {
+        td.blinkAt -= dt;
+        if (td.blinkAt <= 0) {
+            this.toudou_anim('toudou_blink');
+            td.blinkAt = 2200 + Math.random() * 2200;
+        }
+    }
+};
+
+// M11: the winning glide has landed — one squash frame + a dust puff before
+// the win celebration loop resumes (skipped under reduced motion). Called
+// from frame() AFTER stepping: at t01 >= 1 Toudou rests on his target cell
+// (td.tx/ty are already screen coords), so the burst needs no draw-time math.
+Renderer.prototype.check_toudou_landing = function() {
+    var td = this.toudou;
+    if (!this.run || this.run.state !== 'won' || this.reduced ||
+        this.screen_name !== 'game') { return; }
+    var t01 = Math.max(0, Math.min(1, this.acc / SIM_STEP_MS));
+    if (t01 >= 1 && !td.landed && td.anim === 'toudou_win') {
+        td.landed = true;
+        this.toudou_anim('toudou_land', 'toudou_win');
+        this.burst(td.tx, td.ty + this.cell * 0.4, ['#e8e0c8', '#d9dfe8', '#ffffff'], 5, 0.1);
+    }
+};
+
 /* ---------- main loop ---------- */
 
 Renderer.prototype.frame = function(ts) {
@@ -335,6 +430,9 @@ Renderer.prototype.frame = function(ts) {
     var dt = Math.min(ts - this.lastTs, 100);
     this.lastTs = ts;
     this.elapsed += dt;
+    // M11: animator clocks advance BEFORE engine events, so a one-shot started
+    // by this frame's events is drawn at t=0, not pre-aged by a full dt
+    this.update_toudou_anim(dt, this.toudou_dir_name());
     // the run only advances on the game screen — leaving a level mid-run freezes
     // the simulation (the UI's timer tick is guarded the same way); coming back
     // always goes through start_level -> new_attempt, so a frozen run is discarded
@@ -361,6 +459,8 @@ Renderer.prototype.frame = function(ts) {
     } else {
         this.acc = 0;
     }
+    // M11: win-glide landing check (needs the post-step acc), then draw
+    this.check_toudou_landing();
     this.draw(dt);
 };
 
@@ -386,17 +486,6 @@ Renderer.prototype.draw = function(dt) {
     var td = this.toudou;
     var da = shortest_angle_delta(td.angle, td.targetAngle);
     td.angle += da * Math.min(1, dt / 90);
-    // blink timing (idle only)
-    if (td.anim === 'idle') {
-        td.blinkAt -= dt;
-        if (td.blinkAt <= 0) { td.anim = 'blink'; td.animT = 0; td.blinkAt = 2200 + Math.random() * 2200; }
-    } else if (td.anim === 'blink') {
-        td.animT += dt;
-        if (td.animT > 160) { td.anim = 'idle'; }
-    } else if (td.anim === 'eat') {
-        td.animT += dt;
-        if (td.animT > 480) { td.anim = 'idle'; }
-    }
 
     ctx.clearRect(0, 0, RENDER_W, RENDER_H);
     ctx.save();
@@ -557,7 +646,7 @@ Renderer.prototype.draw = function(dt) {
             this.sprite(vname, vx0, vy0, vw, vh);
         }
     }
-    // Toudou
+    // Toudou (M11: ANIMS-driven animator — frame data in ange-gardien-anims.js)
     if (in_game && this.run) {
         var t01 = this.reduced ? 1 : Math.max(0, Math.min(1, this.acc / SIM_STEP_MS));
         var e = ease_in_out(t01);
@@ -566,25 +655,33 @@ Renderer.prototype.draw = function(dt) {
         // M7: hop arc and win pulse quantized to whole framebuffer pixels
         var hop = ((this.run.state === 'running' || this.run.state === 'won') && !this.reduced && t01 < 1)
             ? Math.round(Math.sin(Math.PI * t01) * this.cell * 0.38) : 0;
-        var winPulse = (td.anim === 'win' && !this.reduced) ? Math.round(Math.abs(Math.sin(this.elapsed / 160)) * this.cell * 0.14) : 0;
+        var winPulse = (td.anim === 'toudou_win' && !this.reduced) ? Math.round(Math.abs(Math.sin(this.elapsed / 160)) * this.cell * 0.14) : 0;
         py -= hop + winPulse;
-        var anim = 'idle';
-        if (td.anim === 'blink') { anim = 'blink'; }
-        else if (td.anim === 'dizzy') { anim = 'dizzy'; }
-        else if (td.anim === 'win') { anim = 'win'; }
-        else if (this.run.state === 'running' && hop > 0) { anim = 'air'; }
-        // (eat has no special frames — review 2026-12-19 — it falls through to idle)
-        // pixel sprite at native size. idle/win/dizzy ALWAYS face the camera (base
-        // sprite = front view); blink/air get a dedicated sprite per direction
-        // (-up = seen from his back, -right/-left = 3/4 views, down = base front view).
-        // No runtime rotation; no sub-pixel squash (M11 lands as frames)
-        var dir = ((Math.round(td.angle / 90) + 1) % 4 + 4) % 4; // 0 up, 1 right, 2 down, 3 left
+        var dirName = this.toudou_dir_name();
         var frame;
-        if (anim === 'idle' || anim === 'win' || anim === 'dizzy' || dir === 2) {
-            frame = 'toudou-' + anim;
+        if (td.poof) {
+            // poof visual: the cloud frames play where Toudou was last drawn
+            // — the engine has already moved him back to the start cell
+            px = td.poof.x; py = td.poof.y;
+            frame = anim_frame('toudou_poof', null, td.poof.t, this.reduced);
+        } else if (td.anim !== 'toudou_idle') {
+            // every non-neutral state (one-shots + dizzy/win loops) in ONE
+            // call: anim_frames falls back to the base list for front-only
+            // anims and for 'down', so passing dirName unconditionally is safe
+            frame = anim_frame(td.anim, dirName, td.animT, this.reduced);
+        } else if ((this.run.state === 'running' || this.run.state === 'won') && !this.reduced && t01 < 1) {
+            // hop cycle: the 4 frames map to the quarters of the procedural arc
+            frame = anim_frame_phase('toudou_hop', dirName, t01, this.reduced) || 'toudou-air';
         } else {
-            frame = 'toudou-' + anim + '-' + DIR_NAMES[dir];
+            frame = anim_frame('toudou_idle', null, td.animT, this.reduced);
         }
+        // record the last actually-drawn center (poof cloud position on a
+        // mid-glide STOP — thermos review); skipped while the cloud shows
+        if (!td.poof) { td.lastX = px; td.lastY = py; }
+        // pixel sprite at native size, centered on the cell. Camera-locked
+        // anims (idle/win/dizzy + the M11 front-only one-shots) always face
+        // the camera; blink/hop pick their dir-specific frame list. No runtime
+        // rotation; no sub-pixel squash (M11 landed as frames).
         var tf = this.frames && this.frames[frame];
         var ts2 = tf ? tf.w : this.cell * 1.28;
         ctx.save();
@@ -592,15 +689,18 @@ Renderer.prototype.draw = function(dt) {
         this.sprite(frame, -ts2 / 2, -ts2 / 2, ts2, ts2);
         ctx.restore();
         // halo floats above the head (screen space, no rotation), native size
-        var haloBob = this.reduced ? 0 : Math.round(Math.sin(this.elapsed / 320) * 2);
-        var hf = this.frames && this.frames['halo'];
-        if (hf) {
-            this.sprite('halo', Math.round(px) - hf.w / 2,
-                Math.round(py - ts2 / 2 - hf.h - 1 + haloBob), hf.w, hf.h);
-        } else {
-            this.sprite('halo', Math.round(px) - this.cell * 0.34,
-                Math.round(py - ts2 * 0.62 + haloBob) - this.cell * 0.13,
-                this.cell * 0.68, this.cell * 0.26);
+        // — hidden during the poof visual (Toudou is a cloud)
+        if (!td.poof) {
+            var haloBob = this.reduced ? 0 : Math.round(Math.sin(this.elapsed / 320) * 2);
+            var hf = this.frames && this.frames['halo'];
+            if (hf) {
+                this.sprite('halo', Math.round(px) - hf.w / 2,
+                    Math.round(py - ts2 / 2 - hf.h - 1 + haloBob), hf.w, hf.h);
+            } else {
+                this.sprite('halo', Math.round(px) - this.cell * 0.34,
+                    Math.round(py - ts2 * 0.62 + haloBob) - this.cell * 0.13,
+                    this.cell * 0.68, this.cell * 0.26);
+            }
         }
     }
     // re-blit the top overflow strips of tall sprites (bushes, walls) recorded

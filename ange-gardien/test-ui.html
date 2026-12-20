@@ -32,6 +32,7 @@
   <div id="result">pending</div>
   <script src="../storage.js"></script>
   <script src="sprites-pixel-data.js"></script>
+  <script src="ange-gardien-anims.js"></script>
   <script src="ange-gardien-engine.js"></script>
   <script src="ange-gardien-autotile.js"></script>
   <script src="ange-gardien-gen.js"></script>
@@ -88,6 +89,14 @@
       try {
         var A = window.__AG;
         var line = 'screen0=' + A.state().screen + ' widgets0=' + A.widgets().map(function(w){return w.action;}).join(',');
+        // M11: every ANIMS frame is present in the packed sprite table
+        var animsOk = Object.keys(ANIMS).every(function(name) {
+          var a = ANIMS[name];
+          var lists = [a.frames];
+          if (a.dirs) { Object.keys(a.dirs).forEach(function(d) { lists.push(a.dirs[d]); }); }
+          return lists.every(function(l) { return l.every(function(f) { return !!SPRITES[f]; }); });
+        });
+        line += ' anims=' + Object.keys(ANIMS).length + ' anims_frames_ok=' + animsOk;
         // hover: pointer over the JOUER button -> hover action + pointer cursor
         A.move(272, 300);
         line += ' hover_jouer=' + A.state().hover + ' cursor=' + document.getElementById('board-canvas').style.cursor;
@@ -125,10 +134,24 @@
         // also exercise a keyboard placement: key '2' + cursor + Enter on a free cell
         A.tap_action('launch_stop');
         var ts = 0, i;
-        for (i = 0; i < 3000 && A.state().state === 'running'; i++) { ts += 16.7; A.frame(ts); }
+        // M11: sample the animator states seen during the solution run
+        // (anticipate at launch, turn on arrows, eat on carrots)
+        var seenAnims = {};
+        for (i = 0; i < 3000 && A.state().state === 'running'; i++) {
+          ts += 16.7; A.frame(ts);
+          var sa = A.state().toudou_anim;
+          if (sa) { seenAnims[sa] = true; }
+        }
+        line += ' run_anims=' + Object.keys(seenAnims).sort().join('+');
         // the win modal opens WIN_MODAL_DELAY_MS after the win (frame-driven):
         // pump past the delay so it is open before tapping SUIVANT
-        for (i = 0; i < 400 && A.state().modal_hidden; i++) { ts += 16.7; A.frame(ts); }
+        var seenWin = {};
+        for (i = 0; i < 400 && A.state().modal_hidden; i++) {
+          ts += 16.7; A.frame(ts);
+          var wa = A.state().toudou_anim;
+          if (wa) { seenWin[wa] = true; }
+        }
+        line += ' win_anims=' + Object.keys(seenWin).sort().join('+');
         var f = A.state();
         line += ' state=' + f.state + ' reason=' + f.reason + ' steps=' + f.run.steps +
           ' carrots_left=' + f.run.carrots_left + ' modal=' + f.modal_title +
@@ -156,7 +179,13 @@
         A.tap_action('launch_stop');
         ts = 0;
         for (i = 0; i < 3000 && A.state().state === 'running'; i++) { ts += 16.7; A.frame(ts); }
-        var h = A.state();
+        var h = A.state(); // capture the failure state BEFORE any extra pumping
+        // M11: the poof cloud visual plays where Toudou was last drawn (300 ms)
+        // — the poof event lands on the last running frame, so pump a few
+        // frames AFTER capturing h (the timer drain must not alter the sample)
+        var poofSeen = false;
+        for (i = 0; i < 20; i++) { ts += 16.7; A.frame(ts); if (A.state().toudou_poof) { poofSeen = true; } }
+        line += ' poof_visual=' + poofSeen;
         line += ' fail_state=' + h.state + ' fail_reason=' + h.reason +
           ' fail_modal=' + (h.modal_hidden ? 'hidden' : h.modal_title);
         // M9 deck: back to levels through the canvas NIVEAUX button

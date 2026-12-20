@@ -1,6 +1,7 @@
 # Ange gardien — project specification
 
-Status: v1.5 (2026-12-20) — implemented: M1–M10; specified, not started: M11;
+Status: v1.6 (2026-12-20) — implemented: M1–M10 + M11 Toudou portion (§9.3);
+M11 pickups/FX + ambient frames deferred (owner decision 2026-12-20);
 planned: M12–M13 (§13). The dated development history lives in `devlog.html`.
 Change from v1.0: technical departure from the sibling games — canvas-rendered, sprite-based,
 fully animated (see §8–§9).
@@ -968,30 +969,73 @@ blocks and wall clusters read as pasted squares instead of continuous ground/blo
   presence); chromium smokes green (test-render checksum; `debug-sprites.html` sprite grid
   sharpness); manual look-check at ×2.
 
-### 9.3 Complete animations — M11 (specified; after M10)
+### 9.3 Complete animations — M11 (Toudou portion done 2026-12-20; pickups/FX + ambient deferred)
 
-Sprites are static (plus Toudou's basic frame strips); M11 makes every
-sprite fully animated, all frames authored as `.px` at native size and driven by the
-existing `ANIMS` / tween system — frame swaps only, no sub-pixel scaling (a scale effect is
+Sprites were static (plus Toudou's basic frame strips); M11 makes every
+sprite fully animated, all frames authored as `.px` at native size and driven by
+the `ANIMS` system — frame swaps only, no sub-pixel scaling (a scale effect is
 replaced by pre-made frames, keeping pixels sharp; §9.1).
 
+**Done (2026-12-20, owner scope decision: Toudou only):** the `ANIMS` data
+module (`ange-gardien-anims.js` — `ANIMS = { name: { frames, fps, loop, dirs? } }`
++ `anim_frames` / `anim_frame` / `anim_duration` pure helpers; it did not exist
+before, the ad-hoc animator was migrated onto it) and the full Toudou set
+(24 new frames; 36 ANIMS frame slots — the land one-shot aliases the hop
+landing frame `toudou-air-f4`):
+
 - **Toudou:** idle ×2 (breathing), blink, anticipation lean, **running/hop cycle ×4**
-  (ear flop, body stretch mid-air), land frame (squash) + dust-puff particles, turn tick,
-  eat ×2, dizzy ×2–3 (spiral eyes), win/celebrate ×3 (jump + halo shine frames), poof ×3.
-- **Pickups & FX:** carrot pop + 4-frame sparkle burst; coin spin ×4 frames;
-  vegetable golden burst; katana slash arc ×3; mine armed-blink ×2 +
-  explosion ×3; toggle/wall raise-lower ×3 (the wall slides — front-face rows animate with
-  the 1/4 skew); arrow pop-in ×2 and consume-shrink ×2; confetti tumble ×2; floating
-  texts rise in integer steps.
-- **Ambient:** tufts/flowers 2-frame sway, drifting clouds, sun 2-frame ray
-  shimmer; sky strip otherwise static.
-- **Data:** `ANIMS = { name: { frames: [...], fps, loop } }`; frame files named
-  `<sprite>-f<N>.px`; `debug-sprites.html` plays every ANIMS entry in a loop.
+  per direction (ear flop, body stretch mid-air — the 4 frames map to the
+  quarters of the kept procedural hop arc, owner decision: arc + frame cycle,
+  not baked frames), land frame (squash — the run-end one-shot reuses the hop
+  cycle's landing frame `toudou-air-f4`, no duplicate file) + dust-puff
+  particles, turn tick (arrow turns and bush bounces), eat ×2, dizzy ×3
+  (X / plus / ring eyes), win/celebrate ×3 (jump stretch + land squash over the
+  kept procedural win pulse), poof ×3 (surprised → big cloud → dissipating
+  cloud; the cloud plays where Toudou stood while the engine has already moved
+  him back to the start).
+- **Directions (owner decision 2026-12-20):** the new one-shots (anticipate,
+  turn, eat, poof) and the idle/dizzy/win extra frames are FRONT-view only;
+  the hop cycle keeps its per-direction frames (`-up` back view, `-right`/
+  `-left` 3/4 views, left = mirror of right).
+- **Frame naming:** the unsuffixed sprite is frame 1 of its family, extra
+  frames take `-f2`/`-f3`/`-f4`; dir suffix comes before the frame suffix
+  (`toudou-air-up-f2`). Authoring source of truth: `graphics-lab/gen_toudou.gjs`
+  (35 unique frames, seal-checked; 36 ANIMS frame slots — the land one-shot
+  aliases `toudou-air-f4`; `TOUDOU_EMIT=1` emits).
+- **Deferred (owner decision 2026-12-20):** pickups & FX (carrot pop + 4-frame
+  sparkle burst; coin spin ×4 frames; vegetable golden burst; katana slash
+  arc ×3; mine armed-blink ×2 + explosion ×3; toggle/wall raise-lower ×3;
+  arrow pop-in ×2 and consume-shrink ×2; confetti tumble ×2; floating texts
+  rise in integer steps) and ambient (tufts/flowers 2-frame sway, drifting
+  clouds, sun 2-frame ray shimmer) — candidates for M12 polish or a later M11b.
+- **Data:** `debug-sprites.html` plays every ANIMS entry in a loop.
 - **Invariants:** `prefers-reduced-motion` collapses every animation to its first frame
   (existing mechanism, unchanged); all positions integer; smoothing off.
-- **Exit criteria:** gjs suite asserts every ANIMS frame exists in the packed data with
-  matching sizes; chromium smokes green (debug-sprites plays all anims, RESULT counts,
-  test-ui#debug win path); manual playtest feel-check.
+- **Exit criteria (met for the Toudou portion):** gjs suite asserts every ANIMS
+  frame exists in the packed data with matching sizes
+  (`ange-gardien.test-anims.js`); chromium smokes green (debug-sprites plays
+  all anims, RESULT counts, test-ui#debug samples the animator states:
+  anticipate/turn/eat in run, land+win on the win path, poof visual on fail);
+  visual look-check via the graphics-lab contact sheet. A manual playtest
+  feel-check remains open.
+- **Post-review 2026-12-20 (thermos double review):** one-shot lifetimes are
+  DERIVED from `ANIMS` via `anim_duration()` (no second timing table); the
+  animator clocks advance in `frame()` BEFORE engine events (a one-shot started
+  this frame is drawn at t=0); the final carrot's eat one-shot chains into win
+  via `animThen` instead of being discarded by the same-batch `won` event; the
+  poof cloud plays at Toudou's last DRAWN position (mid-glide STOP); the
+  debug-sprites player loops one-shots (`t % anim_duration`); gjs coverage of
+  the animator state machine lives in `ange-gardien.test-render.js`.
+- **Post-review 2026-12-21 (thermos follow-up):** one-shot expiry now derives
+  from the ANIMS `loop` flag itself (the `TOUDOU_ONESHOTS` registry is gone);
+  `td.anim` holds full ANIMS keys (no `'toudou_' + state` reconstruction);
+  ALL poof effects (cloud, burst, text) play at the last drawn position; the
+  hop arc picks its frames via `anim_frame_phase`; `anim_duration(name,
+  dirName)` is dir-aware; the generator defines each hop pose once and expands
+  it per direction (`dirRows`); and `ange-gardien.test-anims.js` checks the
+  generator ↔ ANIMS ↔ `.px` correspondence pixel-exact (Toudou family tests
+  moved there from `test-autotile.js`, derived from ANIMS instead of
+  hardcoded family tables).
 
 ## 10. Audio
 
@@ -1155,8 +1199,10 @@ iteration notes) lives in `devlog.html`, not in this file.
   data-URIs; 1 `Image` decode at boot instead of 190; 4096×4096 dimension budget
   with multi-row layouts). Measured results in §8.2 (pack file −79.5%);
   `.px` authoring unchanged.
-- **M11 — Complete animations** (specified, §9.3). Full frame sets for every sprite,
-  driven by `ANIMS`.
+- **M11 — Complete animations** (Toudou portion done 2026-12-20, §9.3). The
+  `ANIMS` data module + player, the full Toudou frame set (24 new frames,
+  4-frame hop cycle per direction) and the animator migration; pickups/FX +
+  ambient frames deferred (owner decision).
 - **M12 — Polish + PWA + accessibility** (planned). Manifest/SW/icons, home-page entry,
   accessibility pass, touch support, help/rules content.
   - **Mobile full screen (owner decision 2026-12-19)**: true immersive full screen via the
@@ -1189,4 +1235,5 @@ achievement, A18), original Prizee art/assets, non-French locales.
 - Confirm in playtests the katana introduction at level 11 (stock 1; before that only via
   the boutique, A12/A19) and the 120 s on level 18 (§4).
 - The sprite inventory of §9 is complete: base set, Jackpotager vegetables (A18) and
-  boutique icons (A19); frame counts and palette are final.
+  boutique icons (A19); palette is final. The Toudou frame set is final (M11);
+  the deferred pickups/FX + ambient frames (§9.3) will extend it.

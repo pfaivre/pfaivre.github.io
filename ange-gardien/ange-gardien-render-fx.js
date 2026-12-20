@@ -71,11 +71,14 @@ Renderer.prototype.apply_events = function(evs) {
             this.toudou.fx = from.x; this.toudou.fy = from.y;
             this.toudou.tx = to.x; this.toudou.ty = to.y;
             this.toudou.targetAngle = angle_for_dir(this.run.dir);
+            // M11: ONE animation decision per move, explicit priority — a
+            // pickup (eat) overrides the turn tick when both land on the same
+            // cell (thermos review: no incidental last-write-wins)
+            var moveAnim = (ev.carrot || ev.vegetable) ? 'toudou_eat' : (ev.turn >= 0 ? 'toudou_turn' : null);
+            if (moveAnim) { this.toudou_anim(moveAnim); }
             if (ev.carrot) {
                 delete this.carrots[ev.x + ',' + ev.y];
                 this.mark_board_dirty();
-                this.toudou.anim = 'eat';
-                this.toudou.animT = 0;
                 var cp = this.cell_px(ev.x, ev.y);
                 this.burst(cp.x, cp.y, ['#f7941e', '#6cc47a', '#ffd166'], 14, 0.22);
                 this.float_text(cp.x, cp.y - this.cell * 0.6, 'Miam !', '#e07b1f', 3);
@@ -89,8 +92,6 @@ Renderer.prototype.apply_events = function(evs) {
                 // A18: vegetable pickup — bigger sparkle burst than a carrot/coin
                 delete this.vegetables[ev.x + ',' + ev.y];
                 this.mark_board_dirty();
-                this.toudou.anim = 'eat';
-                this.toudou.animT = 0;
                 var vp = this.cell_px(ev.x, ev.y);
                 this.burst(vp.x, vp.y, ['#ffd166', '#ff9fb8', '#9cc3f5', '#7ed491', '#c3a6ff', '#ffffff'], 26, 0.3, 'star');
                 this.float_text(vp.x, vp.y - this.cell * 0.6, 'Légume !', '#8c6f4e');
@@ -140,6 +141,11 @@ Renderer.prototype.apply_events = function(evs) {
                 for (var mk2 in this.run.mine_state) { this.armedMines[mk2] = true; }
             }
             this.mark_board_dirty(); // mines armed at launch show the mine-armed frame
+            // M11: anticipation lean before the first hop; a fresh run also
+            // clears any poof visual still playing and re-arms the win landing
+            this.toudou_anim('toudou_anticipate');
+            this.toudou.poof = null;
+            this.toudou.landed = false;
             if (ev.kind === 'auto_launch') {
                 var lp = this.cell_px(this.run.x, this.run.y);
                 this.burst(lp.x, lp.y, ['#ffd166', '#9cc3f5', '#fff'], 10, 0.18);
@@ -154,17 +160,25 @@ Renderer.prototype.apply_events = function(evs) {
             this.armedMines = {};
             this.toggleFlipped = false; // the engine restored the map's pristine cells
             this.mark_board_dirty();
+            // M11: ALL poof effects (cloud, burst, text) play where Toudou was
+            // last DRAWN — on a mid-glide STOP the engine's ev.x/ev.y is the
+            // interpolation TARGET, not his visual position (thermos review
+            // 2026-12-21). Falls back to the event cell when nothing was drawn.
             var pp = this.cell_px(ev.x, ev.y);
-            this.burst(pp.x, pp.y, ['#ffffff', '#eceef5', '#cfd0dd', '#f8f8fc'], 26, 0.15);
-            this.float_text(pp.x, pp.y - this.cell * 0.6, 'Poof !', '#8a8a99');
+            var p0 = this.last_drawn_px(pp);
+            this.burst(p0.x, p0.y, ['#ffffff', '#eceef5', '#cfd0dd', '#f8f8fc'], 26, 0.15);
+            this.float_text(p0.x, p0.y - this.cell * 0.6, 'Poof !', '#8a8a99');
             var sp = this.cell_px(this.run.x, this.run.y);
             this.toudou.fx = this.toudou.tx = sp.x;
             this.toudou.fy = this.toudou.ty = sp.y;
             this.toudou.angle = this.toudou.targetAngle = angle_for_dir(this.run.dir);
-            this.toudou.anim = 'idle';
-            this.toudou.animT = 0;
+            this.toudou_anim('toudou_idle');
+            this.toudou.landed = false;
+            this.toudou.poof = { x: p0.x, y: p0.y, t: 0 };
         } else if (ev.kind === 'bounce') {
             this.toudou.targetAngle = angle_for_dir(this.run.dir);
+            // M11: the demi-tour gets the same turn tick as an arrow turn
+            this.toudou_anim('toudou_turn');
             var bp = this.cell_px(this.run.x, this.run.y);
             // The bounce step is NOT a move: collapse the interpolation pair
             // to the current cell. Otherwise draw() replays the PREVIOUS
@@ -175,8 +189,15 @@ Renderer.prototype.apply_events = function(evs) {
             this.toudou.fy = this.toudou.ty = bp.y;
             this.burst(bp.x, bp.y, ['#8fd07a', '#6db85e', '#e8e0c8'], 4, 0.15);
         } else if (ev.kind === 'won') {
-            this.toudou.anim = 'win';
-            this.toudou.animT = 0;
+            // M11: the final carrot's move (same batch) just started the eat
+            // one-shot — let it play out, then chain into the win celebration
+            // via animThen instead of discarding it (thermos review 2026-12-20)
+            if (this.toudou.anim === 'toudou_eat') {
+                this.toudou.animThen = 'toudou_win';
+            } else {
+                this.toudou_anim('toudou_win');
+            }
+            this.toudou.landed = false; // re-arm the glide-end land one-shot
             var center = this.cell_px(ev.x, ev.y);
             this.burst(center.x, center.y - this.cell, ['#ffd166', '#ff9fb8', '#9cc3f5', '#7ed491', '#c3a6ff'], 46, 0.34);
             this.shake(220, 4);
@@ -185,21 +206,22 @@ Renderer.prototype.apply_events = function(evs) {
             var mp = this.cell_px(ev.mine.x, ev.mine.y);
             this.burst(mp.x, mp.y, ['#ff5a4e', '#ffd166', '#8b816c', '#a89d85'], 30, 0.4);
             this.float_text(mp.x, mp.y - this.cell * 0.5, 'BOUM !', '#d84b3b', 3);
-            this.toudou.anim = 'dizzy';
-            this.toudou.animT = 0;
+            this.toudou_anim('toudou_dizzy');
             this.shake(450, 10);
         } else if (ev.kind === 'wall' || ev.kind === 'off_grid' || ev.kind === 'loop') {
-            this.toudou.anim = 'dizzy'; this.toudou.animT = 0; this.shake(300, 6);
+            this.toudou_anim('toudou_dizzy'); this.shake(300, 6);
         } else if (ev.kind === 'lost') {
             // Game over at 0 s. The normal path pairs this event with the failure
             // event (wall/mine/...) that already played its FX; a voluntary STOP
             // forfeit (engine stop_run at 0 s) emits it ALONE, with the cell
             // Toudou was on — give it the dizzy + poof burst then.
             if (ev.forfeit) {
+                // same mid-glide rule as the poof event: the burst plays where
+                // Toudou was last drawn, not at the engine's target cell
                 var fp = this.cell_px(ev.x, ev.y);
-                this.burst(fp.x, fp.y, ['#ffffff', '#eceef5', '#cfd0dd', '#f8f8fc'], 26, 0.15);
-                this.toudou.anim = 'dizzy';
-                this.toudou.animT = 0;
+                var f0 = this.last_drawn_px(fp);
+                this.burst(f0.x, f0.y, ['#ffffff', '#eceef5', '#cfd0dd', '#f8f8fc'], 26, 0.15);
+                this.toudou_anim('toudou_dizzy');
                 this.shake(300, 6);
             }
         }

@@ -1,0 +1,259 @@
+// M11 (SPEC §9.3) ANIMS data tests, run in the scope of ange-gardien.test.js.
+// Receives the usual (E, test, assert*, hand_map, solve_map) plus SPRITES_SRC
+// and read_src. Covers the exit criterion: every ANIMS frame exists in the
+// packed data with matching sizes, plus the player semantics (loop wrap,
+// one-shot clamp, dir selection, reduced motion).
+
+(function() {
+    const A = new Function(read_src('ange-gardien-anims.js') +
+        '\n;return { ANIMS: ANIMS, anim_frames: anim_frames, anim_frame: anim_frame, anim_frame_phase: anim_frame_phase, anim_duration: anim_duration };')();
+    const SPRITES = new Function(SPRITES_SRC + '\n;return SPRITES;')();
+    const PX = new Function(read_src('tools/px_lib.js') + '\n;return PX_LIB;')();
+
+    // every frame list of an anim (base + each dir list)
+    function allLists(name) {
+        const a = A.ANIMS[name];
+        const lists = [a.frames];
+        if (a.dirs) {
+            for (const d of Object.keys(a.dirs)) { lists.push(a.dirs[d]); }
+        }
+        return lists;
+    }
+
+    // repo path -> { w, h, colors: '#rrggbb'|null grid }
+    function px_of(path) {
+        const px = PX.parse_px(path, read_src(path));
+        return { w: px.w, h: px.h, colors: PX.px_colors(px) };
+    }
+    const hmirror = function(g) { return g.map(function(row) { return row.slice().reverse(); }); };
+
+    // split a frame name into { root, dir, suffix }: 'toudou-air-up-f2' ->
+    // { root: 'toudou-air', dir: 'up', suffix: '-f2' }. Family roots never
+    // contain a dir word, so the lazy match is unambiguous for this set.
+    function split_frame(name) {
+        const m = name.match(/^(toudou-.+?)(-(?:up|down|left|right))?(-f[0-9]+)?$/);
+        return { root: m[1], dir: m[2] ? m[2].slice(1) : null, suffix: m[3] || '' };
+    }
+
+    test('anims: every ANIMS frame exists in the packed atlas with matching sizes', function() {
+        let checked = 0;
+        for (const name of Object.keys(A.ANIMS)) {
+            const a = A.ANIMS[name];
+            assertTrue(a.frames.length > 0, name + ' has frames');
+            assertTrue(a.fps > 0, name + ' fps > 0');
+            assertTrue(typeof a.loop === 'boolean', name + ' loop flag');
+            for (const frames of allLists(name)) {
+                // all frames of one list share their size (no draw-rect jumps)
+                let w = 0, h = 0;
+                for (const frame of frames) {
+                    assertTrue(!!SPRITES[frame], name + ': SPRITES ' + frame);
+                    const px = PX.parse_px(frame, read_src('sprites-pixel/' + frame + '.px'));
+                    assertEqual(SPRITES[frame].w, px.w, frame + ' atlas w matches .px');
+                    assertEqual(SPRITES[frame].h, px.h, frame + ' atlas h matches .px');
+                    if (w === 0) { w = px.w; h = px.h; }
+                    assertEqual(px.w, w, frame + ' same width as its list');
+                    assertEqual(px.h, h, frame + ' same height as its list');
+                    checked++;
+                }
+            }
+        }
+        // 36 frame slots across the 10 Toudou anims (M11 Toudou portion)
+        assertTrue(checked >= 36, 'all anim frames checked (' + checked + ')');
+    });
+
+    test('anims: hop cycle is 4 frames per direction; front-only anims have no dirs', function() {
+        const hop = A.ANIMS.toudou_hop;
+        assertEqual(hop.frames.length, 4, 'hop base cycle length');
+        for (const d of ['up', 'right', 'left']) {
+            assertEqual(hop.dirs[d].length, 4, 'hop ' + d + ' cycle length');
+        }
+        for (const name of ['toudou_idle', 'toudou_anticipate', 'toudou_land', 'toudou_turn',
+                            'toudou_eat', 'toudou_dizzy', 'toudou_win', 'toudou_poof']) {
+            assertTrue(!A.ANIMS[name].dirs, name + ' is front-only (no dirs)');
+        }
+        // the land one-shot reuses the hop landing squash (no duplicate file)
+        assertDeepEqual(A.ANIMS.toudou_land.frames, ['toudou-air-f4'], 'land reuses air-f4');
+    });
+
+    test('anims: anim_frame picks by time, loop wrap, one-shot clamp, reduced motion', function() {
+        // reduced motion collapses every anim to its first frame
+        assertEqual(A.anim_frame('toudou_dizzy', null, 99999, true), 'toudou-dizzy', 'reduced -> first frame');
+        assertEqual(A.anim_frame('toudou_hop', 'up', 99999, true), 'toudou-air-up', 'reduced dir -> first frame');
+        // looping anims wrap (dizzy: 3 frames at 3 fps)
+        assertEqual(A.anim_frame('toudou_dizzy', null, 0, false), 'toudou-dizzy', 't=0 -> f1');
+        assertEqual(A.anim_frame('toudou_dizzy', null, 400, false), 'toudou-dizzy-f2', 't=400 -> f2');
+        assertEqual(A.anim_frame('toudou_dizzy', null, 1000, false), 'toudou-dizzy', 'loop wraps at 1000ms');
+        // one-shots clamp on their last frame (eat: 2 frames at 5 fps)
+        assertEqual(A.anim_frame('toudou_eat', null, 100, false), 'toudou-eat', 'eat t=100 -> f1');
+        assertEqual(A.anim_frame('toudou_eat', null, 300, false), 'toudou-eat-f2', 'eat t=300 -> f2');
+        assertEqual(A.anim_frame('toudou_eat', null, 99999, false), 'toudou-eat-f2', 'eat clamps on f2');
+        // dir selection: a listed dir uses its dirs list, down/null the base
+        assertEqual(A.anim_frame('toudou_hop', 'right', 0, false), 'toudou-air-right', 'hop right f1');
+        assertEqual(A.anim_frame('toudou_hop', 'down', 0, false), 'toudou-air', 'hop down = base');
+        assertEqual(A.anim_frame('toudou_hop', null, 0, false), 'toudou-air', 'hop null dir = base');
+        // unknown anim / negative time never crash
+        assertEqual(A.anim_frame('nope', null, 0, false), null, 'unknown anim -> null');
+        assertEqual(A.anim_frame('toudou_win', null, -50, false), 'toudou-win', 'negative t -> first frame');
+    });
+
+    test('anims: anim_duration matches frames/fps, dir-aware', function() {
+        assertEqual(A.anim_duration('toudou_eat'), 400, 'eat = 2 frames at 5 fps');
+        assertEqual(A.anim_duration('toudou_poof'), 300, 'poof = 3 frames at 10 fps');
+        assertEqual(A.anim_duration('nope'), 0, 'unknown anim -> 0');
+        // a dir-specific list drives its own duration (thermos review 2026-12-21)
+        assertEqual(A.anim_duration('toudou_hop', 'up'), 4 / 18 * 1000, 'hop up = its 4-frame dir list at 18 fps');
+        assertEqual(A.anim_duration('toudou_blink', 'left'), A.anim_duration('toudou_blink'), 'blink left = base length (1 frame)');
+    });
+
+    test('anims: anim_frame_phase maps a 0..1 phase onto the frame list (hop arc quarters)', function() {
+        assertEqual(A.anim_frame_phase('toudou_hop', null, 0, false), 'toudou-air', 'phase 0 -> f1');
+        assertEqual(A.anim_frame_phase('toudou_hop', null, 0.24, false), 'toudou-air', 'phase <0.25 -> f1');
+        assertEqual(A.anim_frame_phase('toudou_hop', null, 0.25, false), 'toudou-air-f2', 'phase 0.25 -> f2');
+        assertEqual(A.anim_frame_phase('toudou_hop', null, 0.5, false), 'toudou-air-f3', 'phase 0.5 -> f3');
+        assertEqual(A.anim_frame_phase('toudou_hop', null, 0.75, false), 'toudou-air-f4', 'phase 0.75 -> f4');
+        assertEqual(A.anim_frame_phase('toudou_hop', null, 1, false), 'toudou-air-f4', 'phase 1 clamps on the last frame');
+        assertEqual(A.anim_frame_phase('toudou_hop', 'left', 0.5, false), 'toudou-air-left-f3', 'dir list honored');
+        assertEqual(A.anim_frame_phase('toudou_hop', null, 0.5, true), 'toudou-air', 'reduced -> first frame');
+        assertEqual(A.anim_frame_phase('nope', null, 0.5, false), null, 'unknown anim -> null');
+        // out-of-range phases clamp instead of crashing
+        assertEqual(A.anim_frame_phase('toudou_hop', null, -1, false), 'toudou-air', 'negative phase -> f1');
+        assertEqual(A.anim_frame_phase('toudou_hop', null, 2, false), 'toudou-air-f4', 'phase >1 -> last frame');
+    });
+
+    test('anims: generator <-> ANIMS <-> committed .px correspondence, pixel-exact (thermos review 2026-12-21)', function() {
+        // gen_toudou.gjs loads as a pure module (main() only runs on direct
+        // execution) — this guards against editing the generator without
+        // re-emitting, and against manifest drift in either direction.
+        const GEN = new Function(read_src('graphics-lab/gen_toudou.gjs') +
+            '\n;return { GAME_FRAMES: GAME_FRAMES, checkSeal: checkSeal };')();
+        // every ANIMS frame slot (dedup across anims and dir lists)
+        const slots = {};
+        for (const name of Object.keys(A.ANIMS)) {
+            for (const list of allLists(name)) {
+                for (const f of list) { slots[f] = true; }
+            }
+        }
+        const generated = {};
+        for (const fr of GEN.GAME_FRAMES) {
+            generated[fr.name] = true;
+            assertTrue(!!slots[fr.name], 'generator frame ' + fr.name + ' is referenced by ANIMS');
+            const g = fr.draw();
+            assertDeepEqual(GEN.checkSeal(g, fr.name), [], fr.name + ' seal');
+            const committed = px_of('sprites-pixel/' + fr.name + '.px');
+            assertDeepEqual(committed.colors, g, fr.name + ': generated grid == committed .px');
+        }
+        for (const f of Object.keys(slots)) {
+            assertTrue(!!generated[f], 'ANIMS frame ' + f + ' is produced by gen_toudou.gjs');
+        }
+    });
+
+    test('anims: Toudou sprite families derived from ANIMS — directional views, front-only families, no baked halo (moved from test-autotile.js)', function() {
+        // gold = exactly the halo.px palette: the floating halo is the only gold
+        // allowed in a toudou sprite (derived from the authored halo, not hex)
+        const halo = px_of('sprites-pixel/halo.px');
+        const golds = {};
+        halo.colors.forEach(function(row) { row.forEach(function(c) { if (c !== null) { golds[c] = true; } }); });
+        assertTrue(Object.keys(golds).length >= 2, 'halo.px carries the gold palette');
+        // face colors = the non-body, non-outline colors in the face band of the
+        // base sprite (layout-agnostic, palette-agnostic)
+        function face_colors(base) {
+            const freq = {};
+            base.colors.forEach(function(row) {
+                row.forEach(function(c) { if (c !== null) { freq[c] = (freq[c] || 0) + 1; } });
+            });
+            const ranked = Object.keys(freq).sort(function(a, b) { return freq[b] - freq[a]; });
+            const body = ranked[0], outline = ranked[1];
+            const face = {};
+            for (let y = 9; y <= 15; y++) {
+                for (let x = 2; x <= 21; x++) {
+                    const c = base.colors[y][x];
+                    if (c !== null && c !== body && c !== outline) { face[c] = true; }
+                }
+            }
+            return face;
+        }
+        function has_face(g, face) {
+            for (let y = 0; y < g.h; y++) {
+                for (let x = 0; x < g.w; x++) {
+                    if (g.colors[y][x] !== null && (g.colors[y][x] in face)) { return true; }
+                }
+            }
+            return false;
+        }
+        // group every ANIMS frame slot by family root; a family is DIRECTIONAL
+        // iff at least one anim WITH dirs references it (the land one-shot
+        // aliases the directional air family without being directional itself)
+        const families = {};
+        for (const name of Object.keys(A.ANIMS)) {
+            const a = A.ANIMS[name];
+            for (const list of allLists(name)) {
+                for (const f of list) {
+                    const p = split_frame(f);
+                    if (!families[p.root]) { families[p.root] = { directional: false, frames: {} }; }
+                    families[p.root].frames[f] = true;
+                    if (a.dirs) { families[p.root].directional = true; }
+                }
+            }
+        }
+        // every family file: 24x24, present in SPRITES, no baked gold up top
+        for (const root of Object.keys(families)) {
+            for (const f of Object.keys(families[root].frames)) {
+                const base = px_of('sprites-pixel/' + f + '.px');
+                assertEqual(base.w, 24, f + ' width');
+                assertEqual(base.h, 24, f + ' height');
+                assertTrue(!!SPRITES[f], 'SPRITES ' + f);
+                for (let y = 0; y < 4; y++) {
+                    for (let x = 0; x < 24; x++) {
+                        assertTrue(!(base.colors[y][x] in golds), f + ' no baked halo px at ' + x + ',' + y);
+                    }
+                }
+            }
+        }
+        // directional anims: per dir list, compared AGAINST THE BASE LIST BY
+        // INDEX (no hardcoded family/suffix tables — thermos review 2026-12-21)
+        for (const name of Object.keys(A.ANIMS)) {
+            const a = A.ANIMS[name];
+            if (!a.dirs) { continue; }
+            for (const d of Object.keys(a.dirs)) {
+                assertEqual(a.dirs[d].length, a.frames.length, name + ' ' + d + ' list length matches base');
+                for (let i = 0; i < a.frames.length; i++) {
+                    const bp = split_frame(a.frames[i]);
+                    assertTrue(bp.dir === null, a.frames[i] + ' base frame carries no dir infix');
+                    assertTrue(!SPRITES[bp.root + '-down' + bp.suffix],
+                        'no -down file for ' + bp.root + bp.suffix + ' (down = base front view)');
+                    const base = px_of('sprites-pixel/' + a.frames[i] + '.px');
+                    const df = px_of('sprites-pixel/' + a.dirs[d][i] + '.px');
+                    assertTrue(!!SPRITES[a.dirs[d][i]], 'SPRITES ' + a.dirs[d][i]);
+                    if (d === 'up') {
+                        // up = back view: none of the base sprite's face colors anywhere
+                        const face = face_colors(base);
+                        // blink draws its closed eyes in the outline color, so the face
+                        // band can hold a single face color (the cheek) — at least one required
+                        assertTrue(Object.keys(face).length >= 1, a.frames[i] + ' base has face colors in the face band');
+                        assertTrue(has_face(base, face), a.frames[i] + ' base itself shows its face');
+                        assertTrue(!has_face(df, face), a.dirs[d][i] + ' (up) has no face px anywhere');
+                    } else if (d === 'left') {
+                        // left = exact mirror of right, compared by index
+                        const right = px_of('sprites-pixel/' + a.dirs.right[i] + '.px');
+                        assertDeepEqual(df.colors, hmirror(right.colors), a.dirs[d][i] + ' == hmirror(-right)');
+                    } else if (d === 'right') {
+                        assertTrue(JSON.stringify(df.colors) !== JSON.stringify(base.colors),
+                            a.dirs[d][i] + ' is distinct from base (face shifted)');
+                    }
+                }
+            }
+        }
+        // front-only families: no dir-variant file exists for any of their frames
+        for (const root of Object.keys(families)) {
+            if (families[root].directional) { continue; }
+            for (const f of Object.keys(families[root].frames)) {
+                const p = split_frame(f);
+                assertTrue(p.dir === null, f + ' (front-only family) carries no dir infix');
+                for (const d of ['up', 'down', 'left', 'right']) {
+                    assertTrue(!SPRITES[p.root + '-' + d + p.suffix],
+                        'front-only ' + f + ' has no -' + d + ' variant');
+                }
+            }
+        }
+    });
+})();

@@ -1116,7 +1116,10 @@
                         modal_title: modal ? modal.title : '',
                         modal_hidden: !modal,
                         focus: focus_action,
-                        hover: hover_action
+                        hover: hover_action,
+                        // M11: Toudou animator state for the test-ui harness
+                        toudou_anim: renderer ? renderer.toudou.anim : null,
+                        toudou_poof: !!(renderer && renderer.toudou.poof)
                     };
                 }
             };

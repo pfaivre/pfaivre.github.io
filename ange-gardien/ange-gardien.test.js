@@ -151,6 +151,7 @@ const CASE_FILES = [
     'ange-gardien.test-carrot.js',  // carrot orientation (per-cell horizontal flip from map seed)
     'ange-gardien.test-placement.js', // canonical placement decision + snapshot + win rewards (thermos review)
     'ange-gardien.test-render.js',    // renderer board-rebuild coalescing (thermos review)
+    'ange-gardien.test-anims.js',     // M11: ANIMS data + player (frame existence, sizes, semantics)
     'ange-gardien.test-png.js'      // direct .px -> PNG encoder + pack pixel-exactness
 ];
 for (const name of CASE_FILES) {

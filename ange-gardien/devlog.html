@@ -842,6 +842,36 @@ chromium-browser --headless --disable-gpu --dump-dom 'file:///…/ange-gardien/t
         manuelle (clavier seul, tactile, PWA hors-ligne, plein écran mobile en standalone +
         mise en page bord à bord sur petits écrans — objectif M11, décision 2026-12-19,
         petits écrans), finalisation de SPEC.md.</p>
+
+      <h2>13. M11 — animations, portion Toudou (livrée le 2026-12-20)</h2>
+      <p>Périmètre décidé avec le propriétaire&nbsp;: <strong>Toudou uniquement</strong> — les
+        frames pickups/FX et ambiantes de la §9.3 sont reportées (M12 ou un futur M11b).
+        Nouveau module <code>ange-gardien-anims.js</code> (<code>ANIMS = { name: { frames, fps,
+        loop, dirs? } }</code> + helpers purs <code>anim_frame</code>/<code>anim_frames</code>/
+        <code>anim_duration</code>)&nbsp;; l'animateur ad hoc de <code>render.js</code> est migré
+        dessus. 24 nouvelles frames 24×24 authored dans
+        <code>graphics-lab/gen_toudou.gjs</code> (source de vérité, <code>TOUDOU_EMIT=1</code>)
+       &nbsp;: idle ×2 (respiration), anticipation, cycle de saut ×4 par direction (les 4 frames
+        mappées sur les quarts de l'arc procédural conservé — décision&nbsp;: arc + cycle de
+        frames), atterrissage (réutilise la frame d'écrasement du cycle, pas de doublon) + poussette
+        de poussière, tick de rotation (flèches et rebonds), eat ×2, dizzy ×3 (yeux X/+/anneau),
+        win ×3, poof ×3 (surpris → nuage → dissipation, joué à l'ancienne position pendant que le
+        moteur l'a déjà ramené au départ). One-shots nouveaux en vue de face uniquement (décision
+        propriétaire)&nbsp;; <code>prefers-reduced-motion</code> replie chaque anim sur sa
+        première frame. Nommage&nbsp;: sprite non suffixé = frame 1, frames suivantes
+        <code>-f2/-f3/-f4</code>, suffixe de direction avant le suffixe de frame
+        (<code>toudou-air-up-f2</code>). Vérifié&nbsp;: gjs 124/124 (nouveau
+        <code>ange-gardien.test-anims.js</code>&nbsp;: chaque frame ANIMS existe dans l'atlas avec
+        les bonnes dimensions&nbsp;; <code>ange-gardien.test-render.js</code>&nbsp;: machine à états
+        de l'animateur), <code>test-ui.html#debug</code> échantillonne les états de
+        l'animateur (anticipate/turn/eat en course, land+win sur la victoire, visuel poof sur
+        échec), <code>debug-sprites.html</code> joue les 10 entrées ANIMS en boucle
+        (<code>RESULT sprites=215 anims=10</code>, grille de toutes les frames relue ×2).
+        Post-revue thermos (2026-12-20)&nbsp;: durées des one-shots dérivées d'<code>ANIMS</code>
+        (plus de table de timing dupliquée), horloges avancées avant les événements moteur,
+        eat de la dernière carotte chaîné vers win via <code>animThen</code>, nuage de poof à la
+        dernière position dessinée, player debug qui boucle les one-shots. Reste ouvert&nbsp;: feel-check manuel en
+        jeu.</p>
     </article>
     <nav class="toc" aria-label="Sommaire">
       <p class="toc-title">Sommaire</p>
