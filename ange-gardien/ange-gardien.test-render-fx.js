@@ -8,50 +8,14 @@
 // plus the autotile + board modules so the REAL redraw_board runs headless.
 // Run by ange-gardien.test.js (gjs) — do not run standalone.
 
-// fake DOM: document.createElement('canvas') -> a canvas whose 2d context
-// RECORDS every call (method + args + fillStyle), so the baked offscreen
-// layers (bg, grass field, board) can be inspected headless. Injected into
-// the render scope below — the real build_bg / build_grass_field /
-// redraw_board create their canvases through it.
-function recording_ctx(log) {
-    return { fillStyle: '', imageSmoothingEnabled: true, globalAlpha: 1,
-        fillRect: function(x, y, w, h) { log.push(['fillRect', x, y, w, h, this.fillStyle]); },
-        clearRect: function(x, y, w, h) { log.push(['clearRect', x, y, w, h]); },
-        drawImage: function() { log.push(['drawImage'].concat(Array.prototype.slice.call(arguments))); },
-        save: function() {}, restore: function() {}, translate: function() {}, scale: function() {},
-        rotate: function() {}, beginPath: function() {}, arc: function() {}, fill: function() {},
-        clip: function() {}, rect: function() {}, strokeRect: function() {},
-        createRadialGradient: function() { return { addColorStop: function() {} }; } };
-}
-function recording_canvas() {
-    const log = [];
-    return { width: 0, height: 0, calls: log,
-        getContext: function() { return recording_ctx(log); } };
-}
-const fake_document = { createElement: function(tag) {
-    if (tag !== 'canvas') { throw new Error('unexpected element ' + tag); }
-    return recording_canvas();
-} };
-
-const renderSrc = ['ange-gardien-engine.js', 'ange-gardien-autotile.js', 'ange-gardien-anims.js', 'ange-gardien-render.js', 'ange-gardien-render-particles.js', 'ange-gardien-render-fx.js', 'ange-gardien-render-bg.js', 'ange-gardien-render-board.js']
-    .map(read_src).join('\n');
-const R = new Function('document', renderSrc + '\n;return { Renderer: Renderer, anim_duration: anim_duration, ANIMS: ANIMS,'
-    + ' make_rng: make_rng, bake_pond_water: bake_pond_water,'
-    + ' bake_grass_field: bake_grass_field, GRASS_LADDER: GRASS_LADDER,'
-    + ' GRASS_BASE: GRASS_BASE, GRASS_SHADE: GRASS_SHADE, GRASS_DEEP: GRASS_DEEP,'
-    + ' GRASS_SUN: GRASS_SUN, GRASS_HI: GRASS_HI,'
-    + ' gen_glitter_column: gen_glitter_column, gen_ambient_glints: gen_ambient_glints,'
-    + ' water_glint_level: water_glint_level, W_GLINT_STEPS: W_GLINT_STEPS,'
-    + ' bush_shake_dx: bush_shake_dx, BUSH_SHAKE_MS: BUSH_SHAKE_MS,'
-    + ' plunge_pos: plunge_pos, PLUNGE_HOP_MS: PLUNGE_HOP_MS,'
-    + ' PLUNGE_SINK_MS: PLUNGE_SINK_MS, PLUNGE_BEAT_MS: PLUNGE_BEAT_MS,'
-    + ' W_BASE: W_BASE, RENDER_W: RENDER_W, RENDER_H: RENDER_H,'
-    + ' CELL: CELL, BOARD_OX: BOARD_OX, BOARD_OY: BOARD_OY,'
-    + ' fresh_grid: fresh_grid, new_run: new_run,'
-    + ' CELL_EMPTY: CELL_EMPTY, CELL_WALL: CELL_WALL, CELL_WALL_DOWN: CELL_WALL_DOWN,'
-    + ' CELL_BUSH: CELL_BUSH, CELL_START: CELL_START, CELL_MINE: CELL_MINE,'
-    + ' BUSH_SPRITES: BUSH_SPRITES, bush_sprite_index: bush_sprite_index,'
-    + ' DIR_NAMES: DIR_NAMES };')(fake_document);
+// shared transform-aware fake DOM + render scope (the recording context
+// evaluates save/translate/scale/rotate and records effective destination
+// rects) — see ange-gardien.test-fake-dom.js. The M12 slice 6 map
+// cast shadow suite lives in ange-gardien.test-render-shadows.js.
+const H = new Function('read_src', read_src('ange-gardien.test-fake-dom.js')
+    + '\n;return { recording_canvas: recording_canvas, load_render_scope: load_render_scope };')(read_src);
+const recording_canvas = H.recording_canvas;
+const R = H.load_render_scope(read_src);
 
 // minimal fake canvas: the Renderer constructor only needs getContext and
 // width/height (resize); every 2d-context method is a no-op property set
@@ -259,7 +223,10 @@ test('render: M12 slice 5 wiring — set_map bakes the field, redraw_board blits
     assertEqual(board[0][0], 'clearRect', 'board cleared first');
     assertEqual(board[1][0], 'drawImage', 'grass field blitted first');
     assertTrue(board[1][1] === r.grassField, 'the blit source is the baked grass field');
-    assertDeepEqual(board[1].slice(2), [0, 0, W * R.CELL, H * R.CELL,
+    // raw args only — the transform-aware context appends an 'eff' marker
+    // with the effective destination rect after them (test-fake-dom.js)
+    assertDeepEqual(board[1].slice(2, board[1].indexOf('eff')),
+        [0, 0, W * R.CELL, H * R.CELL,
         R.BOARD_OX, R.BOARD_OY, W * R.CELL, H * R.CELL], 'exact source/dest rects');
     // 4. menu screens skip the bake; no map skips it too
     const rMenu = new R.Renderer(recording_canvas());

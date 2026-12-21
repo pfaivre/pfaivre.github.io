@@ -1298,7 +1298,7 @@ chromium-browser --headless --disable-gpu --dump-dom 'file:///…/ange-gardien/t
         vers 490&nbsp;ms).</p>
     </article>
     <article>
-      <h2>24. M12 tranche 5 — champ d'herbe procédural (2026-12-22)</h2>
+      <h2>24. M12 tranche 5 — champ d'herbe procédural (2026-12-21)</h2>
       <p>Demande propriétaire&nbsp;: le champ plain était le speckle
         authored de <code>grass-fill.px</code> (motif diagonal ~7&nbsp;px
         visiblement répété sur chaque case). Approche hybride, même
@@ -1342,6 +1342,211 @@ chromium-browser --headless --disable-gpu --dump-dom 'file:///…/ange-gardien/t
         clump-shadows par surpeinture (l'ancienne comptait aussi les runs
         de base). Vérifié&nbsp;: suite gjs 166/166,
         <code>test-render.html</code> run gagnant headless.</p>
+      <h2>25. M12 tranche 6 — ombres portées de la carte (2026-12-21)</h2>
+      <p>Demande propriétaire&nbsp;: un système d'ombres de carte (murs et
+        buissons qui projettent une ombre). Phase d'étude d'abord&nbsp;:
+        options recherchées sur le web (ombres géométriques procédurales&nbsp;;
+        projection de silhouette façon SpriteCook «&nbsp;4 ways to give a 2D
+        sprite a shadow&nbsp;» + math du cisaillement au sol de gamedev.SE&nbsp;;
+        sprites d'ombre authored <code>.px</code> via la chaîne de pack&nbsp;;
+        shadowcasting 2D dynamique façon Red Blob Games — écarté&nbsp;:
+        soleil fixe, carte statique) puis arbitrage propriétaire&nbsp;:
+        <b>ombres par projection de silhouette</b>, <b>tous les statics
+        hauts</b> comme projeteurs, intensité <b>subtile</b>. Technique
+        (SPEC §9.4)&nbsp;: la silhouette alpha du sprite projeteur est tintée
+        <code>SHADOW_COLOR</code> (<code>rgba(25,45,18,0.22)</code>, famille
+        des blobs <code>ground_shadow</code>), retournée verticalement et
+        écrasée dans une bande <code>w × SHADOW_LEN</code> (6&nbsp;px)
+        ancrée sur la ligne de contact au sol = le bord bas du sprite&nbsp;;
+        lumière plein haut, <b>zéro dérive latérale</b> (direction déjà
+        établie par l'art&nbsp;: les fosses d'herbe coupée ombrent leur rive
+        N lointaine) — les ombres tombent droit au sud. Projeteurs&nbsp;:
+        murs levés (leur variante d'autotile 32×40), buissons (24×36 avec
+        lift 1/4 case — leur ombre tombe sur la bande basse de LEUR case),
+        mines (<code>mine</code>/<code>mine-armed</code>), toggle (miroir
+        quand déclenché) et pad de départ&nbsp;; murs baissés, herbe coupée,
+        carottes, pièces, items posés et Toudou ne projettent rien. Intégration
+        au bake&nbsp;: <code>redraw_board</code> précalcule les blits d'ombre
+        par case — portion dans la case du projeteur peinte dans sa passe,
+        portion au-delà du bord bas peinte dans la passe de la case du
+        dessous (clippée au plateau&nbsp;: rien sur la margelle d'eau ni le
+        deck HUD) — chaque case peint ses ombres APRÈS sa couche d'herbe et
+        AVANT ses propres sprites, donc l'occlusion row-major reste
+        canonique (un sprite haut une rangée plus bas dessine par-dessus une
+        ombre&nbsp;; l'objet d'une case dessine par-dessus l'ombre qu'il
+        reçoit). Zéro dérive ⇒ la bande haute d'une case receveuse reçoit
+        au plus UNE ombre (la case directement au nord)&nbsp;: pas de
+        composition d'alphas, et les ombres de murs adjacents pavent sans
+        couture en une bande continue. Cohérence automatique&nbsp;: bascule
+        de murs, coupe au katana, armement des mines et secousse de buisson
+        re-marquent le board dirty — un buisson qui tremble fait trembler
+        son ombre (même dx entier), un toggle en plein FX de lancer ne
+        projette rien (comme son sprite supprimé). Coût&nbsp;: zéro par
+        frame (tout est baké), statique en reduced motion. Boutons de
+        réglages&nbsp;: <code>SHADOW_LEN</code> (6) et
+        <code>SHADOW_COLOR</code> (alpha 0.22) en tête de
+        render-board.js — subtils par décision propriétaire pour protéger la
+        lisibilité de la grille (le damier est une aide de comptage&nbsp;;
+        l'herbe coupée est déjà plus sombre). Vérifié&nbsp;: suite gjs
+        173/173 (7 nouveaux tests&nbsp;: transform de projection, géométrie
+        des projeteurs + ordre de bake, pavage seamless des murs adjacents,
+        mur baissé muet, toggle miroir/supprimé, armement/secousse/coupe,
+        no-atlas no-op), <code>test-render.html</code> headless
+        (checksum 125898), <code>test-ui.html#debug</code> bout-en-bout,
+        <code>index.html</code>&nbsp;; sonde visuelle temporaire (page +
+        screenshot headless, supprimés après)&nbsp;: diff pixel ombres
+        ON/OFF = 5449&nbsp;px modifiés, delta max ~27/canal (alpha 0.22),
+        bbox strictement inside du plateau&nbsp;; formes conformes
+        (tirets arrondis sous les buissons, bandes continues sous les rangées
+        de murs, ellipses sous les mines, ombre d'une mine correctement cachée
+        par le buisson devant elle).</p>
+      <h2>26. M12 tranche 6b — ombres ancrées sur l'art (correctif, 2026-12-21)</h2>
+      <p>Retour propriétaire&nbsp;: les ombres des mines et du switch étaient
+        DÉTACHÉES de leur objet. Cause racine&nbsp;: la v1 ançait la bande sur
+        le bord bas de la FRAME et projetait sur toute sa hauteur, or 116 des
+        253 sprites gardent du padding transparent dans leur cadre —
+        <code>toggle.px</code> a 4 lignes vides sous l'art, <code>mine.px</code>
+        1, <code>start.px</code> 7 au-dessus — donc ces ombres flottaient sous
+        l'objet et échantillonnaient des lignes vides. Correctif&nbsp;: la
+        projection est désormais <b>ancrée sur l'art</b> — ligne de contact =
+        bas de la dernière ligne OPAQUE (bord bas de frame moins le padding),
+        et la bande n'échantillonne QUE les lignes opaques
+        <code>t..b</code>. La plage opaque est une <b>métadonnée de pack</b>&nbsp;:
+        <code>tools/px_pack.js</code> la calcule depuis chaque source
+        <code>.px</code> et l'émet comme <code>t</code>/<code>b</code> dans la
+        table des frames (précédent M10&nbsp;: la table est l'unique carte de
+        métadonnées des sprites&nbsp;; sprite entièrement transparent →
+        repli pleine frame), donc la suite gjs la vérifie contre l'art réel
+        en headless (<code>test-png.js</code> assert le <code>t</code>/<code>b</code>
+        de chaque frame contre son <code>.px</code>&nbsp;; les tests tranche 6
+        épinglent les valeurs réelles des projeteurs paddés). L'PNG de l'atlas
+        est inchangé (mêmes pixels, même layout) — seules les lignes de la
+        table ont gagné les deux champs. Vérifié&nbsp;: suite gjs 173/173,
+        <code>test-render.html</code> (checksum 125680),
+        <code>test-ui.html#debug</code> bout-en-bout&nbsp;; sonde visuelle
+        temporaire (supprimée après)&nbsp;: captures ×6 de la mine et du
+        toggle — l'ombre touche désormais le bas de l'art des deux, et la vue
+        large ×4 confirme mur (bande continue), buissons, mine, toggle.</p>
+      <h2>27. M12 tranche 6c — empreinte de contact (correctif, 2026-12-21)</h2>
+      <p>Retour propriétaire&nbsp;: la mine "lévite" encore. Cause racine&nbsp;:
+        la ligne de contact de la bande échantillait le profil de la DERNIÈRE
+        ligne d'art — pour un art à fond rond (la dernière ligne de
+        <code>mine.px</code> ne fait que ~6&nbsp;px de large sur 24), la
+        contact row se pince en un col étroit et l'herbe reste éclairée sous
+        la courbe débordante du bas&nbsp;; d'où l'effet de lévitation. Correctif&nbsp;:
+        une <b>empreinte de contact</b> — les
+        <code>SHADOW_FOOTPRINT_ROWS</code> (4) dernières lignes d'art sont
+        unionnées dans chacune de ces lignes dans la forme alpha de la
+        silhouette (avant le tint source-in, donc sans composition d'alphas&nbsp;;
+        les fonds pleine largeur comme les murs sont inchangés), si bien que
+        les lignes de contact de la bande couvrent toute la largeur du bord
+        inférieur et que l'ombre couvre les pixels directement sous l'objet.
+        Bouton de réglage&nbsp;: <code>SHADOW_FOOTPRINT_ROWS</code> à côté de
+        <code>SHADOW_LEN</code>/<code>SHADOW_COLOR</code>. Vérifié&nbsp;: suite
+        gjs 173/173 (nouveaux asserts sur les draws d'union K² de
+        l'empreinte), <code>test-render.html</code> (checksum 125731),
+        <code>test-ui.html#debug</code>&nbsp;; captures A/B headless
+        (empreinte on/off, paramètre <code>#fp=0</code> de la sonde
+        temporaire, supprimée après) à ×6/×10 sur la mine, le toggle, le
+        buisson et le mur&nbsp;: l'ombre touche désormais le bord inférieur sur
+        toute sa largeur, le mur inchangé.</p>
+      <h2>28. M12 tranche 6d — projection par colonne, sensible à la profondeur (correctif, 2026-12-21)</h2>
+      <p>Retour propriétaire&nbsp;: l'ombre de la mine reste détachée de sa
+        base (matérialisée par le bord inférieur courbe), pareil pour le pad
+        de départ, et les buissons "plats" car l'ombre ne tient pas compte de
+        la <b>profondeur</b> des objets. Cause racine&nbsp;: dans cette vue
+        oblique, la courbe du bord inférieur ENCODE la profondeur (chaque
+        pixel du bord est à sa propre profondeur&nbsp;; le bord de la mine
+        couvre les lignes 16..22, celui du pad de départ se réduit à UN point
+        à la ligne 23) — or une ligne de contact globale unique ne peut pas
+        s'attacher partout. Correctif&nbsp;: une <b>projection par colonne</b>
+        — chaque colonne x est ancrée sur sa propre dernière ligne opaque
+        <code>bots[x]</code> (métadonnée de pack&nbsp;: <code>tools/px_pack.js</code>
+        émet la chaîne <code>bot</code> dans la table des frames, un char par
+        colonne, charCode = 48 + ligne)&nbsp;; la bande d'ombre de la colonne
+        commence exactement au bord inférieur de son pixel de bordure — le
+        bord haut de la bande SUIVE la courbe du bord inférieur au pixel près
+        — et s'étend vers le sud proportionnellement à la hauteur de la
+        colonne (<code>Lp = SHADOW_LEN * Hp / spanH</code>), donc les colonnes
+        hautes projettent plus loin. L'empreinte de contact de la tranche 6c
+        est SUPPRIMÉE (supersédée&nbsp;: l'ancrage par colonne attache
+        exactement sans élargir). <code>shadow_band</code> retourne désormais
+        <code>{cv, top}</code>. Vérifié&nbsp;: suite gjs 173/173
+        (<code>test-png.js</code> assert le <code>bot</code> de chaque frame
+        contre son <code>.px</code> colonne par colonne&nbsp;; les tests
+        tranche 6 calculent la géométrie attendue depuis les données packées
+        et épinglent les valeurs réelles&nbsp;: bord de la mine lignes
+        16..22, pad de départ réduit à un point ligne 23)&nbsp;;
+        <code>test-render.html</code> (checksum 125665),
+        <code>test-ui.html#debug</code>&nbsp;; captures headless ×10 de la
+        mine et du pad de départ (sonde temporaire, supprimée après)&nbsp;:
+        l'ombre épouse la courbe du bord inférieur et s'étend sous le centre
+        haut&nbsp;; vue large ×4&nbsp;: mur, buissons, mine, toggle (l'ombre
+        suit le marchepied du demi-est surélevé) et nid tous attachés.</p>
+      <h2>29. M12 tranche 6e — les carottes projettent aussi + ombres assombries (2026-12-21)</h2>
+      <p>Demande propriétaire&nbsp;: ajouter une ombre aux carottes, et
+        assombrir les ombres "juste un peu". Carottes&nbsp;: nouvelle branche
+        dans <code>caster_at</code> (render-board.js) — présence alignée sur le
+        sprite baké (<code>this.carrots</code>&nbsp;: une carotte ramassée est
+        supprimée de la liste et le board re-bake, donc son ombre disparaît
+        avec elle, le pop FX jouant à part en per-frame), cases normales ET
+        herbe coupée (<code>is_carrot_cell</code>), flip par case répercuté sur
+        la bande (<code>carrot_flip_at</code>, comme le sprite). Le bas de la
+        carotte est une pointe de racine diagonale (lignes 13..17 selon les
+        colonnes) — la projection par colonne de la tranche 6d l'épouse
+        directement. Assombrissement&nbsp;: <code>SHADOW_COLOR</code> passe de
+        0.22 à <b>0.28</b> d'alpha (toujours la famille des blobs
+        <code>ground_shadow</code>). Vérifié&nbsp;: suite gjs 174/174 (nouveau
+        test&nbsp;: carotte simple + sur herbe coupée, flip miroir de la bande,
+        disparition à la collecte), <code>test-render.html</code> (checksum
+        125770), <code>test-ui.html#debug</code>&nbsp;; capture headless ×8
+        (sonde temporaire, supprimée après)&nbsp;: les trois carottes (dont deux
+        mirrorées) ont une ombre qui épouse le bas diagonal de la racine, celle
+        sur terre projette sur le sol, alpha visiblement plus dense.</p>
+    </article>
+    <article>
+      <h2>30. Revue thermos des tranches 6 — correctifs (2026-12-21)</h2>
+      <p>Revue thermos (double passe bug + qualité) des tranches 6a–6e&nbsp;:
+        quatre défauts réels malgré une suite verte 174/174. (1) <b>Bandes
+        mirrorées ancrées sur la mauvaise colonne</b> — le code ancrait la
+        géométrie sur la colonne de destination (<code>bots[x]</code>) tout en
+        échantillonnant la colonne mirrorée (<code>f.w-1-x</code>)&nbsp;:
+        ombres détachées sur la carotte et le toggle déclenché (art
+        asymétrique), invisibles aux tests car le faux contexte enregistrait
+        les arguments bruts sans évaluer les transformations. Correctif&nbsp;:
+        géométrie ET pixels dérivés de la même colonne source. (2) <b>Ombres
+        peintes SOUS la terre opaque des cases coupées</b> — la variante
+        <code>cut</code> étant opaque et dessinée après le point d'ombre,
+        l'ombre de la carotte sur herbe coupée (tranche 6e) et les ombres
+        reçues y étaient compositées par-dessus&nbsp;; la capture ×8 de
+        l'entrée 29 affirmait le contraire. Correctif&nbsp;: cases coupées =
+        variante d'abord, ombres ensuite (toujours avant les sprites de la
+        case)&nbsp;; les murs levés gardent l'ordre inverse (ils cachent
+        l'ombre qu'ils reçoivent). (3) <b>Longueurs de bande fractionnaires</b>
+        — <code>Lp</code> quantifié au pixel entier
+        (<code>max(1, round(...))</code>) pour rester sur la grille entière
+        du §8.4. (4) <b>Harnais de test transform-aware</b> —
+        <code>ange-gardien.test-fake-dom.js</code> (partagé) évalue désormais
+        save/translate/scale/rotate et enregistre le rectangle de destination
+        EFFECTIF de chaque drawImage&nbsp;; la suite tranche 6 vit dans
+        <code>ange-gardien.test-render-shadows.js</code> et épingle
+        l'équivalence miroir (géométrie effective), l'ordre de peinture sur
+        terre coupée et la grille entière — un test de mutation confirme que
+        l'assertion miroir échoue sur l'ancien ancrage. Côté structure&nbsp;:
+        sélecteur unique <code>cell_object_at</code> (présence/flip/lift/
+        secousse pour le sprite ET son ombre), report des ombres à la ligne
+        suivante (le pré-passe full-board et ses décisions dupliquées sont
+        supprimés), helper de placement partagé <code>sprite_top_y</code>,
+        teinte via <code>tinted_frame</code> (cache dédié sans éviction,
+        clé incluant la couleur), entrées de cache validant les boutons
+        <code>SHADOW_LEN</code>/<code>SHADOW_COLOR</code>. Docs&nbsp;: date de
+        l'entrée 24 corrigée (2026-12-22 → 2026-12-21, committed le 21),
+        «&nbsp;zéro coût par frame&nbsp;» nuancé (re-bake de secousse&nbsp;:
+        bandes en cache, mais découverte/géométrie/blits relancés), références
+        <code>{x,y,w,h}</code> périmées mises à jour. Vérifié&nbsp;: suite gjs
+        175/175, <code>test-render.html</code> headless (checksum 125703,
+        253/253 sprites, run gagnant), <code>index.html</code>,
+        <code>test-ui.html#debug</code> bout-en-bout.</p>
     </article>
     <nav class="toc" aria-label="Sommaire">
       <p class="toc-title">Sommaire</p>

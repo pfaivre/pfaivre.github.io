@@ -153,6 +153,7 @@ const CASE_FILES = [
     'ange-gardien.test-placement.js', // canonical placement decision + snapshot + win rewards (thermos review)
     'ange-gardien.test-render.js',    // renderer core: board-rebuild coalescing, animator, event wiring
     'ange-gardien.test-render-fx.js', // M12 FX suites + thermos review regressions (plunge, bush shake, glints)
+    'ange-gardien.test-render-shadows.js', // M12 slice 6 map cast shadows (SPEC §9.4)
     'ange-gardien.test-anims.js',     // M11: ANIMS data + player (frame existence, sizes, semantics)
     'ange-gardien.test-png.js'      // direct .px -> PNG encoder + pack pixel-exactness
 ];

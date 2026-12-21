@@ -95,7 +95,9 @@ function shortest_angle_delta(from, to) {
 /* ---------- sprite atlas ----------
    M10 (SPEC §8.2): the pack (tools/px_pack.js) shelf-packs every sprite into
    ONE atlas PNG at pack time. SPRITES_ATLAS is its data-URI, SPRITES the
-   frames table name -> {x, y, w, h} in the atlas. Boot decodes ONE image
+   frames table name -> {x, y, w, h, t, b, bot} in the atlas (t/b = opaque row
+   range, bot = per-column lowest opaque row — M12 slice 6 map-shadow metadata,
+   SPEC §9.4). Boot decodes ONE image
    (instead of one per sprite) and draws straight from it — no atlas canvas
    rebuild. The data-URI keeps the canvas untainted under file:// (§12
    pixel readback smokes). Decode failure -> no atlas -> magenta
@@ -203,16 +205,20 @@ Renderer.prototype.sprite = function(name, dx, dy, dw, dh) {
 };
 
 // tinted copy of an atlas frame: the frame's alpha shape filled with `color`
-// (source-in composite), cached per frame+color in `cache` (cleared when it
-// grows past 32 entries) — shared by font_tint (the white font sheet re-tinted
-// per text color, ange-gardien-render-text.js) and sprite_tint (flat
-// silhouettes). Returns null when the frame is missing/undecoded.
-Renderer.prototype.tinted_frame = function(name, color, cache) {
+// (source-in composite), cached per frame+color in `cache`. `maxEntries`
+// bounds the cache (whole-cache clear past the bound; default 32, 0 = never
+// auto-clear — the M12 map-shadow silhouettes opt out: 47 wall variants would
+// thrash the shared policy). Shared by font_tint (the white font sheet
+// re-tinted per text color, ange-gardien-render-text.js), sprite_tint (flat
+// silhouettes) and shadow_band (render-board.js). Returns null when the frame
+// is missing/undecoded.
+Renderer.prototype.tinted_frame = function(name, color, cache, maxEntries) {
     var f = this.frames && this.frames[name];
     if (!f || !this.atlas) { return null; }
     var key = name + '|' + color;
     if (cache[key]) { return cache[key]; }
-    if (Object.keys(cache).length > 32) {
+    if (maxEntries === undefined) { maxEntries = 32; }
+    if (maxEntries > 0 && Object.keys(cache).length > maxEntries) {
         for (var k in cache) { delete cache[k]; }
     }
     var cv = document.createElement('canvas');

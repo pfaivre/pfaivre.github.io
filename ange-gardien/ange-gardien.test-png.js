@@ -3,7 +3,9 @@
 // hand_map, solve_map) plus SPRITES_SRC and read_src.
 //
 // M10 (SPEC §8.2): the pack is ONE atlas PNG (var SPRITES_ATLAS data-URI) plus
-// a frames table (var SPRITES name -> {x, y, w, h}); the encoder picks 8-bit
+// a frames table (var SPRITES name -> {x, y, w, h, t, b, bot} — t/b the opaque
+// row range, bot the per-column lowest opaque row, M12 slice 6 §9.4); the
+// encoder picks 8-bit
 // indexed color (PLTE+tRNS) per image when it wins on encoded size, else RGBA,
 // and tries all five scanline filters.
 
@@ -212,12 +214,41 @@
         for (const key of names) {
             const f = pack.frames[key];
             assertTrue(f && typeof f.x === 'number' && typeof f.y === 'number' &&
-                typeof f.w === 'number' && typeof f.h === 'number', key + ' frame rect shape');
+                typeof f.w === 'number' && typeof f.h === 'number' &&
+                typeof f.t === 'number' && typeof f.b === 'number' &&
+                typeof f.bot === 'string', key + ' frame rect + t/b/bot shape');
             assertTrue(f.x >= 0 && f.y >= 0 && f.x + f.w <= atlas.w && f.y + f.h <= atlas.h,
                 key + ' frame inside the atlas');
             const px = PX.parse_px(key + '.px', read_src('sprites-pixel/' + key + '.px'));
             assertEqual(f.w, px.w, key + ' width');
             assertEqual(f.h, px.h, key + ' height');
+            // M12 slice 6b: the packed opaque row range (t/b) must match the
+            // .px source — the map-shadow projection anchors on the art's
+            // visual bottom and spans the art's rows only. Fully transparent
+            // sprite -> full frame (the packer's fallback).
+            let t = -1, b = -1;
+            for (let y = 0; y < px.h; y++) {
+                for (let x = 0; x < px.w; x++) {
+                    if (px.palette[px.rows[y][x]] !== null) {
+                        if (t < 0) { t = y; }
+                        b = y;
+                        break;
+                    }
+                }
+            }
+            assertEqual(f.t, t < 0 ? 0 : t, key + ' opaque top row matches the .px');
+            assertEqual(f.b, b < 0 ? px.h - 1 : b, key + ' opaque bottom row matches the .px');
+            // M12 slice 6d: the per-column lowest opaque rows (bot string,
+            // charCode = 48 + row, '/' = no art) must match the .px source —
+            // the map-shadow projection anchors each column on its own border
+            assertTrue(typeof f.bot === 'string' && f.bot.length === px.w, key + ' bot string shape');
+            for (let x = 0; x < px.w; x++) {
+                let bx = -1;
+                for (let y = px.h - 1; y >= 0; y--) {
+                    if (px.palette[px.rows[y][x]] !== null) { bx = y; break; }
+                }
+                assertEqual(f.bot.charCodeAt(x) - 48, bx, key + ' column ' + x + ' bottom row matches the .px');
+            }
             assertDeepEqual(slice_frame(atlas, f), expected_rgba(px), key + ' pixels match the .px source');
             checked++;
         }

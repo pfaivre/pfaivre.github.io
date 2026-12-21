@@ -1,8 +1,9 @@
 # Ange gardien — project specification
 
-Status: v1.12 (2026-12-22) — implemented: M1–M10 + M11 + M11b pickups/FX + M12 slice 1
+Status: v1.13 (2026-12-21) — implemented: M1–M10 + M11 + M11b pickups/FX + M12 slice 1
 ambient frames & wall dust + slice 2 calm pond water + slice 3 bush hit + slice 4
-plunge into the water + slice 5 procedural grass field (§9.3); planned: rest of
+plunge into the water + slice 5 procedural grass field (§9.3) + slice 6 map cast
+shadows (§9.4); planned: rest of
 M12–M13 (§13). The dated
 development history lives in `devlog.html`.
 Change from v1.0: technical departure from the sibling games — canvas-rendered, sprite-based,
@@ -506,8 +507,10 @@ driven by its own small animation engine.
 
 - Sprites are authored as `.px` pixel maps and packed by `tools/px_pack.js` into
   `sprites-pixel-data.js`, which defines **`var SPRITES_ATLAS`** (ONE atlas PNG
-  data-URI) and **`var SPRITES`** (the frames table, name → `{x, y, w, h}` in the
-  atlas) — the one and only sprite map, no fallback (§9.1).
+  data-URI) and **`var SPRITES`** (the frames table, name →
+  `{x, y, w, h, t, b, bot}` in the atlas — `t`/`b` the opaque row range, `bot`
+  the per-column lowest opaque row, M12 slice 6 shadow metadata §9.4) — the
+  one and only sprite map, no fallback (§9.1).
 - At boot, `load_sprites` decodes the single atlas data-URI into one `Image` and
   draws the pack-time frame rects straight from it (no boot-time atlas rebuild,
   M10). Data-URIs keep the canvas untainted, so pixel readback works under
@@ -720,6 +723,9 @@ console games: colorful, detailed, cartoonish — and *sharp*.
   drawn 1:1 from the atlas (integer ×1 scale only). Rotations are restricted to multiples
   of 90° (arrows, Toudou facing; mirror flips via negative scale are pixel-exact and
   allowed) — free-angle spins become frame swaps (coin spin frames, dizzy face).
+  One baked exception: the M12 slice-6 map-shadow projection (§9.4) samples silhouette
+  columns through a fractional vertical scale into quantized whole-pixel destination
+  rects — offscreen bake only, never per-frame entity drawing.
 - Motion quantization: the rAF interpolation between cells (§8.3) is dropped for
   entities — Toudou hops in whole-cell steps with an **integer** parabolic y-offset
   (e.g. 0,−4,−8,−4,0); particles, floating texts and screen shake use integer offsets
@@ -839,9 +845,11 @@ line, darker dithered brick front face (composed into the `tile-wall-blobNN` var
   through `Gio.ZlibCompressor`) — no SVG intermediate, no inkscape, no temp files, no
   session bus needed — and writes `sprites-pixel-data.js`, which defines
   **`var SPRITES_ATLAS`** (the atlas `data:image/png;base64,…`) and **`var SPRITES`**
-  (frames table name → `{x, y, w, h}` — sizes included, so no separate meta file:
-  the pre-M10 `sprites-pixel-meta.js` was dropped in M10, its palette half had no
-  readers and its sizes duplicate the frames table). PNG is lossless, decodes
+  (frames table name → `{x, y, w, h, t, b, bot}` — sizes plus the M12 slice 6
+  opaque-range/per-column-bottom metadata §9.4 included, so no separate meta
+  file: the pre-M10 `sprites-pixel-meta.js` was dropped in M10, its palette
+  half had no readers and its sizes duplicate the frames table). PNG is
+  lossless, decodes
   through the standard
   `Image` pipeline, and keeps the canvas untainted under `file://` (§8.2). This file
   is the **only** sprite map — no SVG fallback — so the renderer, the debug-sprites
@@ -1345,6 +1353,88 @@ landing frame `toudou-air-f4`):
   « Coupé ! », coin values…) render at 1x; an explicit scale argument is
   still honored.
 
+### 9.4 Map cast shadows — M12 slice 6
+
+- **Light model.** Due **top of the screen, no lateral drift** — the direction
+  the art establishes (cut-grass pits shadow their far N rim under a lit S
+  lip). Shadows therefore fall straight **south**, toward the viewer.
+- **Technique.** Each caster's alpha silhouette is tinted
+  `SHADOW_COLOR` (`rgba(25,45,18,0.28)` — the `ground_shadow` blob tone
+  family) and projected **per column**: in this oblique view the art's lower
+  border curve encodes ground depth (each border pixel sits at its own
+  depth), so each column `x` is anchored on its own lowest opaque row
+  `bots[x]` — the column's shadow strip starts exactly at the bottom edge of
+  its border pixel, making the band's top edge follow the lower border curve
+  pixel-perfectly — and extends south proportionally to the column's height,
+  **quantized to whole pixels** (`Lp = max(1, round(SHADOW_LEN * Hp / spanH))`)
+  so every destination rect stays on the §8.4 integer grid; tall columns cast
+  farther. The strip
+  content is the column's silhouette rows flipped (border row at the strip
+  top). The per-column bottoms are **pack-time metadata**: `tools/px_pack.js`
+  emits them as the `bot` string in the frames table (one char per column,
+  charCode = 48 + row), alongside the global opaque range `t`/`b` (fully
+  transparent sprite → full-frame fallback); `ange-gardien.test-png.js`
+  asserts every frame's `t`/`b`/`bot` against its `.px`.
+  `shadow_band` (render-board.js) returns `{cv, top}` — the band canvas
+  (height = the lowest quantized strip bottom; for integer `SHADOW_LEN` the
+  column at `rBot` gets the full length, so this equals border-curve range +
+  `SHADOW_LEN`) and the frame-local y of band row 0 — built lazily per sprite
+  name (+ mirror flag) and cached on the renderer; a cache entry validates
+  the tuning knobs, so changing `SHADOW_LEN`/`SHADOW_COLOR` rebuilds. The
+  silhouette tint reuses the canonical `tinted_frame` helper in a dedicated
+  no-eviction cache (the helper's key includes the color). Mirrored bands
+  derive geometry AND pixels from the same source column. Nearest-neighbor
+  sampling on integer destination rects keeps the edges hard and pixel-crisp;
+  no `ctx.shadowBlur` anywhere (MDN: far too expensive per frame). Missing
+  frame/atlas → no shadow, same failure shape as the sprites.
+- **Casters.** Raised walls (their autotile variant sprite, 32×40,
+  bottom-anchored), bushes (24×36 with the 1/4-cell lift), mines
+  (`mine`/`mine-armed`), the toggle (mirrored when thrown), the start pad
+  (24×24 centered) and **carrots** (plain and
+  on-cut-grass, mirrored per cell like the sprite, present only while
+  uncollected: a collected carrot is deleted from `this.carrots` and the
+  re-bake drops its shadow with it, the pop FX playing separately). Each
+  caster's band is anchored per column on its own lower border, so
+  bushes' shadows land on their OWN cell's bottom band and follow their round
+  base. Lowered walls, cut grass, coins, the Jackpotager vegetable and placed
+  items cast nothing (items keep their centered `ground_shadow` blobs);
+  **Toudou casts nothing**.
+- **Bake integration.** `redraw_board` carries each caster's shadow through
+  the single row-major pass — one `cell_object_at`
+  selector owns presence, FX suppression, flip, lift and shake offset for
+  both the sprite and its shadow, and a shared `sprite_top_y` helper places
+  frames identically in both: the band portion inside the caster's own cell
+  is painted at its cell's shadow point, the portion past its bottom edge is
+  carried into the pass of the cell below (clipped to the board — no shadow
+  on the water margin or the HUD deck). Each cell paints its shadow ops
+  **after its ground layer, before its own sprites** — the ground layer being
+  the grass blob, or the OPAQUE cut-soil variant for cut cells —
+  so row-major occlusion stays canonical: a tall sprite one row below draws
+  over a shadow above it, a cell's own object draws over the shadow it
+  receives, and a raised-wall variant is drawn over the shadows it receives.
+  **Zero drift** ⇒ a receiving cell's top band gets at most ONE caster's
+  shadow (the cell directly north), so translucent blits never compound and
+  adjacent wall shadows tile seamlessly into one continuous strip.
+- **Automatic consistency.** Toggle flips, katana cuts, mine arming and bush
+  shakes all re-mark the board dirty, so the shadows follow in the same bake:
+  a shaking bush's shadow shakes with it (same integer dx), a toggle mid-throw
+  FX casts nothing (like its suppressed sprite), a cut bush stops casting.
+  Static under reduced motion (nothing moves). Cost: no shadow work while the
+  board is clean; a shake re-bake re-runs caster discovery, geometry and
+  blitting, with the projection canvases served from cache.
+- **Tuning knobs.** `SHADOW_LEN` (6 px) and `SHADOW_COLOR` (alpha 0.28) at
+  the top of render-board.js — subtle, to protect grid
+  readability (the every-other-tile darkening is a counting aid; cut grass is
+  already deliberately darker).
+- **Acceptance criteria.** gjs suite green (per-column projection draws vs
+  packed `bot` data, caster geometry computed from the packed art, own/below
+  split, board clipping, FX suppression, shake offset, cut removal, seamless
+  adjacent walls, no-atlas no-op, mirror equivalence, cut-soil paint order,
+  integer effective geometry — `ange-gardien.test-render-shadows.js` through
+  the transform-aware fake DOM; `test-png.js` asserts every frame's
+  `t`/`b`/`bot` against its `.px`) + chromium smokes (`test-render.html`
+  checksum, `index.html`, `test-ui.html#debug`) + zoomed visual probes.
+
 ## 10. Audio
 
 - WebAudio synth only, no audio files. SFX: place (soft pop), remove (blip), launch (whoosh;
@@ -1536,7 +1626,8 @@ iteration notes) lives in `devlog.html`, not in this file.
   sequence ends.
 - **M12 — Polish + PWA + accessibility** (in progress: slice 1 ambient frames +
   wall dust + slice 2 calm pond water + slice 3 bush hit + slice 4 plunge
-  done 2026-12-21, §9.3; rest planned). Manifest/SW/icons, home-page entry,
+  done 2026-12-21, §9.3 + slice 5 procedural grass field + slice 6 map cast
+  shadows done 2026-12-21, §9.4; rest planned). Manifest/SW/icons, home-page entry,
   accessibility pass, touch support, help/rules content.
   - **Mobile full screen (owner decision 2026-12-19)**: true immersive full screen via the
     PWA — `manifest.webmanifest` with `display: "standalone"` + icons, iOS
