@@ -103,7 +103,7 @@
         w[0][1] = E.CELL_WALL_DOWN;
         assertEqual(A.cellMask(3, 3, w, 0, 0), 255, 'lowered wall is grass again');
         assertEqual(A.cellMask(3, 3, w, 2, 0), 0, 'lone wall again once its W neighbour lowered');
-        // review 2026-12-19: cut zones carry no border — for grass a cut neighbour
+        // Cut zones carry no border — for grass a cut neighbour
         // counts as the same field (mask bit set), for the cut cell itself only
         // cut neighbours count
         const gc = E.fresh_grid(3, 3, E.CELL_EMPTY);
@@ -139,6 +139,69 @@
         const baseCut = px_of('sprites-pixel/autotile/cut-fill.px');
         const vCut = px_of('sprites-pixel/tile-cut-blob46.px');
         assertDeepEqual(vCut.colors, baseCut.colors, 'tile-cut-blob46 == autotile/cut-fill');
+    });
+
+    test('autotile: M12 slice 5 grass blobs are rim-only — transparent fill, rims kept toward walls', function() {
+        // the field interior comes from bake_grass_field (render-bg.js), not
+        // from the tiles: the fill primitive and the full-mask variant must be
+        // fully transparent, while a rim variant (blob00, isolated cell) keeps
+        // its border pixels; cut/wall fills are untouched
+        function opaqueCount(g) {
+            let n = 0;
+            for (const row of g.colors) { for (const c of row) { if (c !== null) { n++; } } }
+            return n;
+        }
+        assertEqual(opaqueCount(px_of('sprites-pixel/autotile/grass-fill.px')), 0,
+            'grass-fill primitive fully transparent');
+        assertEqual(opaqueCount(px_of('sprites-pixel/tile-grass-blob46.px')), 0,
+            'full-mask grass variant (blob46, mask 0xff) fully transparent');
+        const rim = opaqueCount(px_of('sprites-pixel/tile-grass-blob00.px'));
+        assertTrue(rim > 100, 'isolated-cell grass variant (blob00, mask 0x0) keeps its rim (' + rim + ' px)');
+        // Guard against opaque interiors: sampling only blob00's pixel count
+        // would let an opaque INTERIOR in any other variant pass.
+        // Loop ALL 47 variants and guard the center band: measured max rim
+        // depth across the variants is 3px (blob00), so every pixel with
+        // 4 <= x,y <= 27 must be transparent (no opaque interior hiding the
+        // procedural field).
+        for (let i = 0; i < 47; i++) {
+            const g = px_of('sprites-pixel/tile-grass-blob' + pad2(i) + '.px');
+            for (let y = 4; y <= 27; y++) {
+                for (let x = 4; x <= 27; x++) {
+                    assertTrue(g.colors[y][x] === null,
+                        'blob' + pad2(i) + ' center band transparent at ' + x + ',' + y);
+                }
+            }
+        }
+        assertTrue(px_of('sprites-pixel/autotile/cut-fill.px').colors[10][10] !== null,
+            'cut fill still opaque (untouched by M12 slice 5)');
+        assertTrue(px_of('sprites-pixel/autotile/wall-fill.px').colors[10][10] !== null,
+            'wall fill still opaque (untouched by M12 slice 5)');
+    });
+
+    test('autotile: gen_grass.gjs correspondence — committed primitives are the generator fixed point', function() {
+        // The generator claims idempotent re-runs; pin that here. Load its
+        // pure core (no imports, no I/O at
+        // load — the driver main() only runs on direct execution, same guard
+        // pattern as gen_toudou.gjs) and pin every committed grass-*
+        // primitive: repaint(committed) == committed (files up to date with
+        // the generator) and repaint(repaint(x)) == repaint(x) (idempotent).
+        const GEN = new Function(read_src('graphics-lab/gen_grass.gjs') +
+            '\n;return { repaint: repaint, NAMES: NAMES, TONES: TONES };')();
+        // the rim tones are the dark end of the field's compressed ladder —
+        // guard the cross-file duplication (render-bg.js palette vs TONES)
+        const bgSrc = read_src('ange-gardien-render-bg.js');
+        for (const t of GEN.TONES) {
+            assertTrue(bgSrc.indexOf("'" + t + "'") >= 0,
+                'rim tone ' + t + ' exists in the render-bg.js palette');
+        }
+        for (const name of GEN.NAMES) {
+            const committed = px_of('sprites-pixel/autotile/grass-' + name + '.px').colors;
+            const once = GEN.repaint(name, committed);
+            assertDeepEqual(once, committed,
+                'grass-' + name + '.px matches the generator output (fixed point)');
+            assertDeepEqual(GEN.repaint(name, once), once,
+                'grass-' + name + ' repaint is idempotent (re-run rewrites identical content)');
+        }
     });
 
     test('autotile: lone cut « lisière » — soil floor, grass fringes on all sides, rounded corners', function() {
@@ -194,7 +257,7 @@
         // side rims carry a single 1px shadow line — col 4 / col 27 unpainted
         assertTrue(cutW.colors[10][4] === null && cutE.colors[10][27] === null,
             'cut W/E art: thin shadow line (fringe ends before col 4 / col 27)');
-        // rounded corners (recessed look, 2026-12-19 review): the shadow band
+        // rounded corners (recessed look): the shadow band
         // hugs the dirt arc instead of running straight into the corner square —
         // (5,5) is shadow on the arc, (3,3) is grass blades wrapping outside
         // it, (2,2) is null (the field shows through at the outer corner) and
@@ -221,7 +284,7 @@
         // NW diagonal is grass -> inner corner inw paints a tuft at (0,0))
         const inner = px_of('sprites-pixel/tile-cut-blob' + pad2(A.index(65)) + '.px');
         assertTrue(isGrass(inner.colors[0][0]), 'cut inner corner: tuft at (0,0) is grass');
-        // 2026-12-19 regression: the NE/SE/SW inner-corner primitives must not
+        // Regression guard: the NE/SE/SW inner-corner primitives must not
         // be empty — a coordinate-mirroring bug in gen_cut.gjs innerBuild made
         // them paint nothing, collapsing 27 cut variants into identical art
         for (const pn of ['ine', 'ise', 'isw']) {
@@ -270,15 +333,30 @@
         assertEqual(countNull(eHalf), 0, 'no chamfer notches on the junction (E) side');
     });
 
-    test('wall-down: same pixel pattern as the raised lone-wall top, colors blended 50% with the grass fill', function() {
+    test('wall-down: lone-wall top blended 50% with the canonical grass tone + bottom corner radius', function() {
         const lone = px_of('sprites-pixel/tile-wall-blob00.px'); // composed lone-wall variant (32x40)
         const down = px_of('sprites-pixel/wall-down.px');
         assertEqual(down.w, 32, 'width');
         assertEqual(down.h, 32, 'height (flush — no front face, no overflow)');
-        // the blend target is the authored grass fill, not a hardcoded hex
-        const gfill = px_of('sprites-pixel/autotile/grass-fill.px');
-        const gc = gfill.colors[10][10];
-        assertTrue(gc !== null, 'grass fill opaque at 10,10');
+        // M12 slice 5: the grass fill primitive is transparent (the field is the
+        // procedural bake_grass_field layer), so the blend target is the
+        // WALL_DOWN_GRASS_TONE constant in tools/px_pack.js. The expectation
+        // must NOT derive from that same constant (self-referential — a wrong
+        // tone + regenerate would stay green). The canonical tone is pinned
+        // independently, and both the packer constant and the renderer's
+        // GRASS_BASE must equal it.
+        const CANONICAL_GRASS_TONE = '#5cb544'; // the field's GRASS_BASE green
+        const packSrc = read_src('tools/px_pack.js');
+        const toneMatch = /WALL_DOWN_GRASS_TONE = '(#[0-9a-f]{6})'/.exec(packSrc);
+        assertTrue(!!toneMatch, 'WALL_DOWN_GRASS_TONE found in tools/px_pack.js');
+        assertEqual(toneMatch[1], CANONICAL_GRASS_TONE,
+            'packer blend tone is the canonical grass tone');
+        const bgSrc = read_src('ange-gardien-render-bg.js');
+        const baseMatch = /GRASS_BASE = '(#[0-9a-f]{6})'/.exec(bgSrc);
+        assertTrue(!!baseMatch, 'GRASS_BASE found in ange-gardien-render-bg.js');
+        assertEqual(baseMatch[1], CANONICAL_GRASS_TONE,
+            'renderer GRASS_BASE matches the packer blend tone');
+        const gc = CANONICAL_GRASS_TONE;
         const GRASS = [1, 3, 5].map(function(i) { return parseInt(gc.substr(i, 2), 16); });
         const blend = function(c) {
             const a = [1, 3, 5].map(function(i) { return parseInt(c.substr(i, 2), 16); });
@@ -286,25 +364,32 @@
                 return Math.round((v + GRASS[i]) / 2).toString(16).padStart(2, '0');
             }).join('');
         };
+        // The flush slab also rounds its BOTTOM corners (mirror of the north chamfer: bottom row 2px
+        // notch, row above 1px notch) — the raised wall gets this from its
+        // front-face end caps, the slab has no front face
+        const southChamfer = {};
+        for (const x of [0, 1, 30, 31]) { southChamfer['31,' + x] = true; }
+        for (const x of [0, 31]) { southChamfer['30,' + x] = true; }
         let transparent = 0;
         for (let y = 0; y < 32; y++) {
             for (let x = 0; x < 32; x++) {
                 const lc = lone.colors[y][x]; // top face of the raised lone wall
-                if (lc === null) {
+                const key = y + ',' + x;
+                if (lc === null || southChamfer[key]) {
                     // chamfer px: stays transparent in the slab (grass under shows through)
-                    assertTrue(down.colors[y][x] === null, 'chamfer transparent at ' + x + ',' + y);
+                    assertTrue(down.colors[y][x] === null, 'chamfer transparent at ' + key);
                     transparent++;
                 } else {
-                    assertTrue(down.colors[y][x] !== null, 'opaque at ' + x + ',' + y);
+                    assertTrue(down.colors[y][x] !== null, 'opaque at ' + key);
                     assertEqual(down.colors[y][x], blend(lc),
-                        'blend at ' + x + ',' + y + ': ' + down.colors[y][x] + ' vs ' + blend(lc));
+                        'blend at ' + key + ': ' + down.colors[y][x] + ' vs ' + blend(lc));
                 }
             }
         }
-        assertEqual(transparent, 6, 'same 6 north-chamfer px as the lone-wall top face (F1 fills the south corners)');
+        assertEqual(transparent, 12, '6 north-chamfer px + 6 bottom-corner radius px');
     });
 
-    test('autotile: cut junctions straight (same border rule as walls, 2026-12-19)', function() {
+    test('autotile: cut junctions straight (same border rule as walls)', function() {
         const cutN = px_of('sprites-pixel/autotile/cut-n.px');
         const cutS = px_of('sprites-pixel/autotile/cut-s.px');
         const countNull = function(rows) {

@@ -1297,6 +1297,52 @@ chromium-browser --headless --disable-gpu --dump-dom 'file:///…/ange-gardien/t
         elle échantillonnait 334&nbsp;ms alors que le poof différé arrive
         vers 490&nbsp;ms).</p>
     </article>
+    <article>
+      <h2>24. M12 tranche 5 — champ d'herbe procédural (2026-12-22)</h2>
+      <p>Demande propriétaire&nbsp;: le champ plain était le speckle
+        authored de <code>grass-fill.px</code> (motif diagonal ~7&nbsp;px
+        visiblement répété sur chaque case). Approche hybride, même
+        architecture que l'eau du bassin&nbsp;: les blobs d'autotile grass
+        ne gardent QUE leurs rives vers murs/coupe
+        (<code>grass-fill.px</code> devenu transparent) et l'intérieur du
+        champ est baké une fois par carte par
+        <code>bake_grass_field</code> (render-bg.js) dans un canvas
+        offscreen de la taille du plateau (<code>build_grass_field</code>,
+        appelé depuis <code>set_map</code>), blitté en UNE couche de sol
+        plate en haut de <code>redraw_board</code>. Références
+        techniques&nbsp;: Slynyrd Pixelblog « Top Down Tiles » parties 1-2,
+        guides de tileset style Stardew, 80.lv « Building procedural 2D
+        grass ». Historique des amendements propriétaire du même jour&nbsp;:
+        (1) lames verticales étalées sur grille 5&nbsp;px — les lames denses
+        combattaient l'aide de comptage M7 en damier — plus points de
+        speckle 1&nbsp;px, ombres de touffes horizontales 2-4&nbsp;px et
+        éventails de touffes&nbsp;; (2) contraste des blobs réduit (seuils
+        ±0.55, probabilité de dither plafonnée à 0.75)&nbsp;; (3) palette
+        portée à neuf verts (<code>GRASS_LADDER</code>) avec grain tonal par
+        pixel le long de l'échelle (hash sans état, coexistant avec les
+        points de speckle)&nbsp;; (4) chaque ton déplacé de 25&nbsp;% vers le
+        vert de base, puis grain restauré en sauts mixtes un/deux crans
+        (6&nbsp;% deux + 12&nbsp;% un de chaque côté, 64&nbsp;% inchangé)&nbsp;;
+        (5) comparaison de trois algorithmes génératifs (sine / fBm /
+        Worley) — choix propriétaire&nbsp;: <b>fBm</b>, les deux autres
+        supprimés après la revue thermos&nbsp;; (6) la dalle
+        <code>wall-down.px</code> arrondit aussi ses coins sud (miroir du
+        chanfrein nord) et son blend utilise la constante
+        <code>WALL_DOWN_GRASS_TONE</code> de <code>tools/px_pack.js</code>
+        au lieu d'un échantillon de <code>grass-fill.px</code>&nbsp;;
+        (7) nouveau générateur <code>graphics-lab/gen_grass.gjs</code>,
+        source de vérité des primitives grass-* (rive plus sombre, parties
+        transparentes conservées, transition halftone 1&nbsp;px, ré-exécution
+        idempotente). Revue thermos du lot&nbsp;: artefacts jetables
+        déstagés (grass-preview.html + 2 PNG de référence), tests
+        renforcés — ton wall-down épinglé indépendamment de la constante du
+        packer, garde-fou de bande centrale sur les 47 variantes grass,
+        correspondance générateur ↔ fichiers commités, test de câblage
+        <code>set_map</code> → bake → blit sur fake DOM, assertion de
+        clump-shadows par surpeinture (l'ancienne comptait aussi les runs
+        de base). Vérifié&nbsp;: suite gjs 166/166,
+        <code>test-render.html</code> run gagnant headless.</p>
+    </article>
     <nav class="toc" aria-label="Sommaire">
       <p class="toc-title">Sommaire</p>
       <ul></ul>

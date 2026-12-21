@@ -5,7 +5,8 @@
    (ange-gardien-render-fx.js) — the flush happens in draw()
    (ange-gardien-render.js).
    Loaded after ange-gardien-render.js, in the same shared global scope.
-   Not loaded by the gjs tests. */
+   Loaded by the gjs tests (ange-gardien.test-render-fx.js drives the real
+   redraw_board headless through a fake document — M12 slice 5 wiring test). */
 
 Renderer.prototype.redraw_board = function() {
     var m = this.map;
@@ -18,6 +19,14 @@ Renderer.prototype.redraw_board = function() {
     c.imageSmoothingEnabled = false;
     c.clearRect(0, 0, RENDER_W, RENDER_H);
     var self = this;
+    // M12 slice 5: procedural grass field — ONE flat blit under the whole board before
+    // the row-major pass (the ground is the bottom of the z-stack, so this
+    // preserves the occlusion order of everything drawn above it). The
+    // autotile grass blobs now paint only their rims toward walls/cut over it.
+    if (this.grassField) {
+        c.drawImage(this.grassField, 0, 0, m.w * this.cell, m.h * this.cell,
+            this.ox, this.oy, m.w * this.cell, m.h * this.cell);
+    }
     this.overflowTops = [];
     // live coin lookup (this.coins, not map.coins — collected coins are gone)
     var coinAt = {};
@@ -45,12 +54,12 @@ Renderer.prototype.redraw_board = function() {
     // are bottom-anchored so they overflow into the tile above. Missing sprite ->
     // magenta placeholder, never a crash. Optional lift raises the sprite by that
     // many px (bushes: 1/4 cell, so they read as sitting back on the tile,
-    // not on the bottom edge — review 2026-12-19). Optional flip mirrors the
+    // not on the bottom edge). Optional flip mirrors the
     // sprite horizontally around the cell center (carrots: per-cell orientation
     // from carrot_flipped; pixel-exact because the cell center is integer and
     // the sprite width is even). Optional dxOff shifts the sprite horizontally
-    // (the M12 bush shake — thermos review 2026-12-21: the shake is baked here,
-    // row-major, so the canonical occlusion order is preserved).
+    // (the M12 bush shake — baked here, row-major, so the canonical occlusion
+    // order is preserved).
     function cell_sprite(name, x, y, rot, lift, flip, dxOff) {
         var p = self.cell_px(x, y);
         var f = self.frames && self.frames[name];
@@ -98,8 +107,8 @@ Renderer.prototype.redraw_board = function() {
     // its front/side shading where the neighbour is not a wall.
     // One single row-major pass for terrain + objects + items: tall sprites
     // overflow into the cell ABOVE, and lower rows are nearer the viewer, so a
-    // wall one tile below a bush correctly draws OVER the bush (review
-    // 2026-12-19: bushes above a wall must read behind it).
+    // wall one tile below a bush correctly draws OVER the bush (bushes above
+    // a wall must read behind it).
     // M7: strict every-other-tile darkening (x+y odd) — a counting aid for the
     // player on the plain field; applied to the grass layer only, so adjacent
     // wall / cut cells keep identical brightness (seamless junctions)
@@ -125,7 +134,7 @@ Renderer.prototype.redraw_board = function() {
             if (kind === 'grass') { darken_cell(x, y); }
             if (t === CELL_WALL_DOWN) { cell_sprite('wall-down', x, y); }
             else if (t === CELL_TOGGLE) {
-                // M11b (thermos review 2026-12-21): while the throw FX plays on
+                // M11b: while the throw FX plays on
                 // this cell the baked sprite is SUPPRESSED — the FX frames
                 // (old -> mid -> new) own the cell, so the old and new states
                 // never composite through each other's transparent pixels.
@@ -136,14 +145,12 @@ Renderer.prototype.redraw_board = function() {
                 }
             }
             else if (t === CELL_BUSH) {
-                // M12 slice 3 (thermos review 2026-12-21): a shaking bush is
-                // drawn HERE, in the row-major bake, at its current integer
-                // shake offset — the old code suppressed the bake and re-drew
-                // the full sprite per-frame in draw() AFTER Toudou and every
-                // overflow strip, which broke the row-major occlusion
-                // invariant (a bush above Toudou covered him; vertically
-                // adjacent bushes reversed their order). The bake keeps the
-                // canonical z-order and records the overflow strip with the
+                // M12 slice 3: a shaking bush is drawn HERE, in the row-major
+                // bake, at its current integer shake offset. Drawing it
+                // per-frame in draw() AFTER Toudou and every overflow strip
+                // broke the row-major occlusion invariant (a bush above Toudou
+                // covered him; vertically adjacent bushes reversed their
+                // order). The bake keeps the canonical z-order and records the overflow strip with the
                 // same offset, re-blitted after the entities like every other
                 // tall sprite. update_fx_anims re-marks the board dirty
                 // whenever the offset changes, so the bake stays current.

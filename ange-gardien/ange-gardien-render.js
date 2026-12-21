@@ -10,7 +10,7 @@
    - ange-gardien-render-bg.js    (static backgrounds: menu water+sky, island)
    - ange-gardien-render-board.js (redraw_board: the baked board layer)
    - ange-gardien-render-particles.js (the particle system: constructors +
-     per-shape update/draw lifecycles — thermos review 2026-12-21)
+     per-shape update/draw lifecycles)
    - ange-gardien-render-fx.js    (juice + engine events -> animation)
    Owns the <canvas>: layered drawing (background / board / dynamic), the
    rAF-driven fixed-timestep loop (the engine steps at SIM_STEP_MS per cell;
@@ -20,8 +20,7 @@
    files only read it and call step_run(). Not loaded by the gjs tests. */
 
 var RENDER_W = 544;      // M7 (SPEC §9.1): low-def pixel framebuffer, island layout
-var RENDER_H = 384;       // 12 tiles tall (review 2026-12-21: reduced by one tile —
-                         // was 416). Top water margin (menus: sky-horizon strip),
+var RENDER_H = 384;       // 12 tiles tall. Top water margin (menus: sky-horizon strip),
                          // board 15x10 at (32,32), bottom tile = HUD row (rows
                          // 352-383): UI elements one tile up, deck band on the
                          // lower half only, south reef showing behind the upper half
@@ -33,18 +32,17 @@ var BOARD_OY = 32;
 var DECK_TOP_Y = RENDER_H - 16; // top of the HUD deck band (render-bg.js bakes the
                                  // deck on the lower half of the bottom row) — the
                                  // south jump is clipped here (M12 slice 4)
-// M12 slice 2: calm pond water palette (owner request 2026-12-21 — dense small
-// wavelets reflecting the sun; technique references recorded in SPEC §9.3).
+// M12 slice 2: calm pond water palette — dense small wavelets reflecting the
+// sun; technique references recorded in SPEC §9.3.
 // Close tones for the baked wavelets (calm), near-white reserved for the
 // animated sun glints so they pop against the water.
 var W_BASE = '#3f8fd2', W_DEEP = '#3584c8', W_CREST = '#4f9cda', W_CREST_HI = '#5aa8e0';
-// Sun-glint fade steps, index 0 = hidden (never drawn). Revision 2026-12-21
-// (owner: « the animation is too sudden »): each glint brightens and dims on
-// its OWN clock, one on-palette step at a time — the fade never leaves the
-// palette and no two glints jump in lockstep.
+// Sun-glint fade steps, index 0 = hidden (never drawn). Each glint brightens
+// and dims on its OWN clock, one on-palette step at a time — the fade never
+// leaves the palette and no two glints jump in lockstep.
 var W_GLINT_STEPS = [null, '#6cbce8', '#a5d8f2', '#d8f0ff', '#ffffff'];
 
-// M12 slice 2 (revision 2026-12-21): smooth per-glint shimmer level.
+// M12 slice 2: smooth per-glint shimmer level.
 // s = sin(t/500 + ph) — a ~3.1 s brighten/dim cycle per glint, desynchronized
 // by the per-glint phase ph — quantized to the 5 palette steps above.
 // Pure (unit-tested in ange-gardien.test-render.js).
@@ -67,9 +65,8 @@ function ease_in_out(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 
 
 // hover lift for a per-frame entity (arrows, katanas, vegetables): base + bob,
 // but REFLECTED at the board's top edge (maxLift) instead of clamped flat — a
-// top-row item keeps its full bob instead of freezing against the clamp
-// (owner report: top-tile items looked fixed). Never pokes above the board,
-// never negative.
+// top-row item keeps its full bob instead of freezing against the clamp.
+// Never pokes above the board, never negative.
 function hover_lift(base, bob, maxLift) {
     if (maxLift <= 0) { return 0; }
     var v = base + bob;
@@ -77,10 +74,10 @@ function hover_lift(base, bob, maxLift) {
     return v < 0 ? 0 : v;
 }
 
-// coins sit COIN_LIFT px above the tile center (owner 2026-12-21: the coin
-// body was centered but its baked ground shadow hugged its bottom edge, so
-// the coin+shadow pair read as sitting LOW in the tile — lifting both by the
-// same amount re-centers the pair). Static positioning, not motion: applies
+// coins sit COIN_LIFT px above the tile center: the coin body is centered
+// but its baked ground shadow hugs its bottom edge, so the coin+shadow pair
+// would read as sitting LOW in the tile — lifting both by the same amount
+// re-centers the pair. Static positioning, not motion: applies
 // under reduced motion too (only the bob is skipped there). Shared with
 // redraw_board (render-board.js) which bakes the shadow at the same lift.
 var COIN_LIFT = 3;
@@ -110,7 +107,7 @@ function load_sprites(on_done) {
     for (var i = 0; i < names.length; i++) { frames[names[i]] = SPRITES[names[i]]; }
     // Consistent failure shape: NO atlas -> NO frames ({} + null), so every
     // call site takes its missing-sprite path (magenta placeholder / skip)
-    // instead of drawing from a null atlas (thermos review).
+    // instead of drawing from a null atlas.
     if (names.length === 0 || typeof SPRITES_ATLAS === 'undefined') { on_done({}, null); return; }
     var img = new Image();
     img.onload = function() { on_done(frames, img); };
@@ -148,7 +145,7 @@ function Renderer(canvas) {
     this.bushFx = [];    // M12 slice 3: entity-clocked bush shakes (bush_fx, render-fx.js)
     this.plunge = null;   // M12 slice 4: plunge into the water (start_plunge, render-fx.js)
     this.pendingPoof = false; // M12 slice 4: poof reappear deferred until the plunge ends
-    this.toudouHidden = false; // M12 slice 4 (thermos review): sunk after a final plunge — draw() skips Toudou
+    this.toudouHidden = false; // M12 slice 4: sunk after a final plunge — draw() skips Toudou
     this.acc = 0;
     this.lastTs = -1;
     this.elapsed = 0;
@@ -169,6 +166,7 @@ function Renderer(canvas) {
     this.deck_flash = 0;    // elapsed timestamp until which the timer bar flashes (A15 auto-launch)
     this.waterGlints = [];  // M12 slice 2: animated pond sun glints (generated in render-bg.js)
     this.decor = [];        // M12: ambient grass-cell decorations (build_decor)
+    this.grassField = null; // M12 slice 5: procedural grass field canvas (build_grass_field)
     this.reduced = (typeof matchMedia === 'function') &&
         matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.resize();
@@ -231,7 +229,7 @@ Renderer.prototype.tinted_frame = function(name, color, cache) {
 
 // flat single-color silhouette of a sprite (its alpha shape filled with
 // `color`), cached per sprite+color like font_tint — used for the pending
-// Jackpotager vegetables on the level-select screen (owner request)
+// Jackpotager vegetables on the level-select screen
 Renderer.prototype.sprite_tint = function(name, color) {
     if (!this._tintCache) { this._tintCache = {}; }
     return this.tinted_frame(name, color, this._tintCache);
@@ -270,7 +268,7 @@ Renderer.prototype.filters_supported = function() {
 
 // luminous glow BEHIND a sprite that fits its shape: the sprite silhouette
 // itself, blurred + brightened via ctx.filter and drawn slightly larger — the
-// same halo the in-level Jackpotager vegetable gets (owner request). Call
+// same halo the in-level Jackpotager vegetable gets. Call
 // before drawing the sprite itself. Skipped entirely on browsers without
 // canvas filter support (filters_supported).
 Renderer.prototype.sprite_glow = function(name, dx, dy, dw, dh) {
@@ -291,6 +289,7 @@ Renderer.prototype.set_map = function(map, run) {
     this.run = run;
     this.layout();
     this.build_bg();
+    this.build_grass_field();
     this.resync_pickups();
     this.build_decor();
     var p = this.cell_px(map.start.x, map.start.y);
@@ -369,18 +368,16 @@ Renderer.prototype.resync_pickups = function() {
     }
 };
 
-// M12: ambient grass-cell decorations (owner decision 2026-12-21, revised
-// same day: tufts and flowers on the plain grass cells ONLY — no island-fringe
-// placement; tuft density doubled on owner request). Deterministic per map
+// M12: ambient grass-cell decorations — tufts and flowers on the plain grass
+// cells ONLY (no island-fringe placement). Deterministic per map
 // seed, on EMPTY cells without a coin
 // (carrots/walls/bushes/... are non-EMPTY and excluded by the cell check; coin
 // cells are excluded here so a collected coin never makes a decoration pop
 // into existence). Drawn per-frame in draw() with the ANIMS ambient_* sway,
-// over the baked board and under every per-frame entity. Thermos review
-// 2026-12-21: the old per-frame cell re-check was DEAD logic — no mid-run
-// mutation (wall toggles exchange wall types, katana cuts turn bushes into
-// EMPTY cells where no decoration was ever generated) can make a decorated
-// cell non-EMPTY, so it never skipped anything; removed.
+// over the baked board and under every per-frame entity. No per-frame cell
+// re-check: no mid-run mutation (wall toggles exchange wall types, katana
+// cuts turn bushes into EMPTY cells where no decoration was ever generated)
+// can make a decorated cell non-EMPTY.
 Renderer.prototype.build_decor = function() {
     var map = this.map;
     this.decor = [];
@@ -391,7 +388,7 @@ Renderer.prototype.build_decor = function() {
             if (map.cells[y][x] !== CELL_EMPTY || map.coins[y][x] > 0) { continue; }
             var r = rng();
             var anim = null;
-            if (r < 0.20) { anim = 'ambient_tuft'; }  // owner request 2026-12-21: more tufts
+            if (r < 0.20) { anim = 'ambient_tuft'; }  // tufts are the most common decor
             else if (r < 0.23) { anim = rng() < 0.5 ? 'ambient_flower_1' : 'ambient_flower_2'; }
             if (!anim) { continue; }
             this.decor.push({
@@ -428,7 +425,7 @@ Renderer.prototype.flush_board = function() {
    FULL ANIMS key ('toudou_idle' neutral, 'toudou_blink'/'toudou_anticipate'/
    'toudou_turn'/'toudou_eat'/'toudou_land' timed one-shots, 'toudou_dizzy'/
    'toudou_win' looping until an event resets them) — ONE namespace, no
-   prefix reconstruction at the call sites (thermos review 2026-12-21). One-
+   prefix reconstruction at the call sites). One-
    shot expiry is DERIVED from the ANIMS loop flag: no second registry to
    drift out of sync with the data. The running hop cycle is DERIVED in draw
    (quarters of the arc via anim_frame_phase), not a stored state. td.poof =
@@ -451,8 +448,8 @@ Renderer.prototype.toudou_dir_name = function() {
 };
 
 // Where Toudou was last DRAWN — on a mid-glide STOP the engine's event cell
-// is the interpolation TARGET, not his visual position (thermos review
-// 2026-12-21). Falls back to the given cell position when nothing was drawn.
+// is the interpolation TARGET, not his visual position. Falls back to the
+// given cell position when nothing was drawn.
 Renderer.prototype.last_drawn_px = function(fallback) {
     var x = this.toudou.lastX, y = this.toudou.lastY;
     if (x === null || x === undefined) { return fallback; }
@@ -461,7 +458,7 @@ Renderer.prototype.last_drawn_px = function(fallback) {
 
 // Advance the animator clocks (once per frame, BEFORE engine events so a
 // one-shot started by this frame's events is drawn at t=0, not pre-aged by a
-// full dt — thermos review 2026-12-20): one-shots (ANIMS loop === false)
+// full dt): one-shots (ANIMS loop === false)
 // expire back to animThen/'toudou_idle' after their ANIMS-derived duration
 // (dirName = the facing whose frame list is playing, so a directional
 // one-shot expires on ITS list's length), the poof visual clears after the
@@ -517,10 +514,9 @@ Renderer.prototype.frame = function(ts) {
     this.elapsed += dt;
     // M11: animator clocks advance BEFORE engine events, so a one-shot started
     // by this frame's events is drawn at t=0, not pre-aged by a full dt.
-    // The world FX clock advances AFTER draw instead (thermos review
-    // 2026-12-21): FX created by the UI between frames (arrow pop on a
-    // placement click) must get their first draw at t=0 too — aging before
-    // draw pre-aged them by a full dt.
+    // The world FX clock advances AFTER draw instead: FX created by the UI
+    // between frames (arrow pop on a placement click) must get their first
+    // draw at t=0 too — aging before draw pre-aged them by a full dt.
     this.update_toudou_anim(dt, this.toudou_dir_name());
     // the run only advances on the game screen — leaving a level mid-run freezes
     // the simulation (the UI's timer tick is guarded the same way); coming back
@@ -560,8 +556,7 @@ Renderer.prototype.frame = function(ts) {
 Renderer.prototype.draw = function(dt) {
     var ctx = this.ctx;
     // particles age here (BEFORE the drawing passes) — the per-shape
-    // lifecycles live in ange-gardien-render-particles.js (thermos review
-    // 2026-12-21: extracted from this core file)
+    // lifecycles live in ange-gardien-render-particles.js
     this.update_particles(dt);
     var i;
     // texts
@@ -586,13 +581,13 @@ Renderer.prototype.draw = function(dt) {
     // background
     if (this.bg) { ctx.drawImage(this.bg, 0, 0); }
     // M12 slice 2: calm pond sun glints (waterGlints, generated in render-bg.js;
-    // the static wavelet texture is baked in the bg). Revision 2026-12-21
-    // (owner: « too sudden »): SMOOTH shimmer — each glint runs its own
-    // brighten/dim cycle (water_glint_level, ~3.1 s, per-glint phase) and
+    // the static wavelet texture is baked in the bg). SMOOTH shimmer — each
+    // glint runs its own brighten/dim cycle (water_glint_level, ~3.1 s,
+    // per-glint phase) and
     // steps through the on-palette fade W_GLINT_STEPS one level at a time,
     // plus a gentle ±1 px horizontal drift. Reduced motion: the t=0 frame is
     // held, no drift (standing invariant: reduced collapses to the first
-    // frame). Perf (measured 2026-12-21, headless software canvas): the whole
+    // frame). Perf (headless software canvas): the whole
     // glint loop costs ~0.14 ms/frame on the menu (499 glints) — ~1 % of the
     // 16.7 ms budget; a level-bucketed variant (one fillStyle per level)
     // measured only ~15 % better on the menu and slightly WORSE in-level
@@ -604,8 +599,8 @@ Renderer.prototype.draw = function(dt) {
             var wlvl = water_glint_level(wt, wg.ph);
             if (wlvl === 0) { continue; }
             var wgx = this.reduced ? 0 : Math.round(Math.sin(this.elapsed / 900 + wg.ph));
-            // thermos review 2026-12-21: keep the drifted dash inside the
-            // framebuffer (the ±1 px drift could push an edge glint out)
+            // keep the drifted dash inside the framebuffer (the ±1 px drift
+            // could push an edge glint out)
             wgx = Math.max(-wg.x, Math.min(RENDER_W - wg.x - wg.len, wgx));
             ctx.fillStyle = W_GLINT_STEPS[wlvl];
             ctx.fillRect(wg.x + wgx, wg.y, wg.len, 1);
@@ -620,9 +615,9 @@ Renderer.prototype.draw = function(dt) {
         var sw = sf ? sf.w : 16;
         this.sprite(sunName, RENDER_W - 8 - sw, Math.max(2, SKY_H - 6 - sw), sw, sw);
     }
-    // clouds in the sky strip (native size) — M12 (owner decision 2026-12-21,
-    // clarified same day): each cloud KEEPS its sprite (no frame anim) but
-    // DRIFTS as before; one cloud per sprite (CLOUD_SPRITES in render-bg.js)
+    // clouds in the sky strip (native size) — each cloud KEEPS its sprite
+    // (no frame anim) but DRIFTS; one cloud per sprite (CLOUD_SPRITES in
+    // render-bg.js)
     for (i = 0; i < this.clouds.length; i++) {
         var cl = this.clouds[i];
         var cx = ((cl.x + cl.speed * this.elapsed / 1000) % (RENDER_W + 80)) - 40;
@@ -639,8 +634,8 @@ Renderer.prototype.draw = function(dt) {
     // (ANIMS ambient_*), drawn over the baked board and UNDER every per-frame
     // entity (coins, arrows, Toudou) and under the overflow-strip re-blit
     // below, so tall sprites one row below occlude them pixel-precisely.
-    // (thermos review 2026-12-21: no per-frame cell re-check — decorations
-    // only ever sit on cells that stay plain grass for the whole attempt)
+    // No per-frame cell re-check: decorations only ever sit on cells that
+    // stay plain grass for the whole attempt.
     if (in_game && this.map) {
         for (i = 0; i < this.decor.length; i++) {
             var dc = this.decor[i];
@@ -681,7 +676,7 @@ Renderer.prototype.draw = function(dt) {
     }
     // coins above the board, native size, gentle integer bob + the M11b
     // 4-frame spin cycle (ANIMS coin_spin_*), lifted COIN_LIFT px above the
-    // tile center (owner 2026-12-21 — see the constant). Ground shadow is
+    // tile center (see the constant). Ground shadow is
     // baked in redraw_board at the same lift; occlusion by tall sprites one
     // row below comes from the overflow-strip re-blit below (no rectangular
     // clip).
@@ -699,13 +694,13 @@ Renderer.prototype.draw = function(dt) {
         var bob = this.reduced ? 0 : Math.round(Math.sin(cn.phase * 0.7) * 2);
         this.sprite(cname, pp2.x - cw / 2, pp2.y - chh / 2 + bob - COIN_LIFT, cw, chh);
     }
-    // placed arrows hover above the ground (review 2026-12-20): raised a few px
-    // with a gentle whole-pixel bob (skipped under reduced motion). Drawn AFTER
-    // the coins so an arrow on a coin cell stays in front (owner decision). The
+    // placed arrows hover above the ground: raised a few px with a gentle
+    // whole-pixel bob (skipped under reduced motion). Drawn AFTER the coins
+    // so an arrow on a coin cell stays in front. The
     // ground shadow is baked into the board layer (redraw_board, row-major) so
     // sprites one row below stay in front of it; the arrow itself is occluded by
     // the overflow-strip re-blit below (pixel-precise, no rectangular clip).
-    // M11b (thermos review 2026-12-21): an active pop FX REPLACES the base
+    // M11b: an active pop FX REPLACES the base
     // arrow draw (arrow_sprite_at) at the SAME lift/bob/rotation — the pop
     // grows in place instead of double-drawing a second sprite at the cell
     // center. Shrink FX (the arrow is already off run.arrows) draw their
@@ -740,7 +735,7 @@ Renderer.prototype.draw = function(dt) {
             if (sframe) { this.sprite_rot(sframe, sfp.x, sfp.y - slift, arrow_angle_for(afx.dir)); }
         }
     }
-    // placed katanas hover like the arrows (owner decision): same baked ground
+    // placed katanas hover like the arrows: same baked ground
     // shadow (redraw_board) and gentle whole-pixel bob (skipped under reduced
     // motion), drawn after the arrows — an arrow and a katana never share a
     // cell — and before the overflow-strip re-blit below, which occludes them
@@ -794,9 +789,9 @@ Renderer.prototype.draw = function(dt) {
     // plays on the very cell Toudou stands on). The arrow pop/shrink are
     // entity-clocked (arrowFx) and drawn with the placed arrows above.
     if (in_game) { this.draw_fx_anims(true); }
-    // Toudou (M11: ANIMS-driven animator — frame data in ange-gardien-anims.js)
-    // thermos review 2026-12-21: hidden after a FINAL plunge (zero-clock
-    // [off_grid, lost] — he sank and no poof will reappear him)
+    // Toudou (M11: ANIMS-driven animator — frame data in ange-gardien-anims.js),
+    // hidden after a FINAL plunge (zero-clock [off_grid, lost] — he sank and
+    // no poof will reappear him)
     if (in_game && this.run && !this.toudouHidden) {
         var t01 = this.reduced ? 1 : Math.max(0, Math.min(1, this.acc / SIM_STEP_MS));
         var e = ease_in_out(t01);
@@ -840,7 +835,7 @@ Renderer.prototype.draw = function(dt) {
             frame = anim_frame('toudou_idle', null, td.animT, this.reduced);
         }
         // record the last actually-drawn center (poof cloud position on a
-        // mid-glide STOP — thermos review); skipped while the cloud shows
+        // mid-glide STOP); skipped while the cloud shows
         if (!td.poof) { td.lastX = px; td.lastY = py; }
         // pixel sprite at native size, centered on the cell. Camera-locked
         // anims (idle/win/dizzy + the M11 front-only one-shots) always face
@@ -905,7 +900,7 @@ Renderer.prototype.draw = function(dt) {
     this.draw_particles();
     // floating texts — M7 pixel font (5x7 sheet, tinted), chunky offset shadow.
     // M11b: the rise is STEPPED — discrete 2px jumps every 60ms instead of a
-    // continuous drift (owner decision, SPEC §9.3)
+    // continuous drift (SPEC §9.3)
     for (i = 0; i < this.texts.length; i++) {
         t = this.texts[i];
         var ta = 1 - t.life / t.max;
