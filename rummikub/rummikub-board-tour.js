@@ -198,6 +198,7 @@ var BOARD_TOUR_STEPS = [
 
 var board_tour_active = false;
 var board_tour_busy = false;
+var board_tour_action_complete = false;
 var board_tour_completed = false;
 var board_tour_step_index = 0;
 var board_tour_saved = null;
@@ -291,21 +292,24 @@ function board_tour_render_panel() {
     }
     var step = BOARD_TOUR_STEPS[board_tour_step_index];
     var panel = document.getElementById('board-tour-panel');
+    var progress = 'Étape ' + (board_tour_step_index + 1) + ' sur ' + BOARD_TOUR_STEPS.length +
+        (board_tour_action_complete ? ' · Action terminée' : '');
     panel.setAttribute('aria-busy', board_tour_busy ? 'true' : 'false');
     document.getElementById('board-tour-progress').textContent = board_tour_completed ?
-        'Démonstration terminée' :
-        'Étape ' + (board_tour_step_index + 1) + ' sur ' + BOARD_TOUR_STEPS.length;
+        'Démonstration terminée' : progress;
     document.getElementById('board-tour-title').textContent = board_tour_completed ?
         'À vous de jouer !' : step.title;
     document.getElementById('board-tour-text').textContent = board_tour_completed ?
         'La démonstration est terminée. Cliquez sur « Terminer » pour retrouver votre partie réelle.' :
-        step.text;
+        step.text + (board_tour_action_complete ?
+            ' Action terminée : observez le résultat, puis cliquez sur « Continuer ».' : '');
     document.getElementById('btn-board-tour-previous').disabled =
         board_tour_busy || board_tour_completed || board_tour_step_index === 0;
     document.getElementById('btn-board-tour-exit').disabled = board_tour_busy;
     var next = document.getElementById('btn-board-tour-next');
     next.disabled = board_tour_busy;
     next.textContent = board_tour_completed ? 'Terminer' :
+        board_tour_action_complete ? 'Continuer' :
         board_tour_step_index === BOARD_TOUR_STEPS.length - 1 ? 'Jouer et terminer' :
         step.action ? 'Jouer et continuer' : 'Suivant';
 }
@@ -335,6 +339,7 @@ function board_tour_begin() {
     };
     board_tour_active = true;
     board_tour_completed = false;
+    board_tour_action_complete = false;
     board_tour_busy = false;
     auto_playing = true;
     save_suspended = true;
@@ -347,6 +352,7 @@ function board_tour_begin() {
 function board_tour_install_step(index) {
     board_tour_step_index = board_tour_clamp_index(index);
     board_tour_completed = false;
+    board_tour_action_complete = false;
     board_tour_busy = false;
     var spec = BOARD_TOUR_STEPS[board_tour_step_index].setup();
     state = {
@@ -403,6 +409,7 @@ function board_tour_restore() {
     save_suspended = saved.save_suspended;
     board_tour_active = false;
     board_tour_busy = false;
+    board_tour_action_complete = false;
     board_tour_completed = false;
     board_tour_step_index = 0;
     board_tour_saved = null;
@@ -494,6 +501,17 @@ async function on_board_tour_next() {
         close_board_tour();
         return;
     }
+    if (board_tour_action_complete) {
+        board_tour_action_complete = false;
+        if (board_tour_step_index === BOARD_TOUR_STEPS.length - 1) {
+            board_tour_completed = true;
+            board_tour_apply_highlight();
+            board_tour_render_panel();
+        } else {
+            board_tour_install_step(board_tour_step_index + 1);
+        }
+        return;
+    }
     var step = BOARD_TOUR_STEPS[board_tour_step_index];
     board_tour_busy = true;
     board_tour_render_panel();
@@ -503,7 +521,15 @@ async function on_board_tour_next() {
             if (!step.verify()) {
                 throw new Error('La démonstration a produit une position inattendue.');
             }
-            await board_tour_pause(650);
+            if (board_tour_step_index === BOARD_TOUR_STEPS.length - 1) {
+                board_tour_completed = true;
+            } else {
+                board_tour_action_complete = true;
+            }
+            board_tour_busy = false;
+            board_tour_apply_highlight();
+            board_tour_render_panel();
+            return;
         }
         if (board_tour_step_index === BOARD_TOUR_STEPS.length - 1) {
             board_tour_completed = true;
@@ -516,6 +542,7 @@ async function on_board_tour_next() {
         board_tour_install_step(board_tour_step_index + 1);
     } catch (error) {
         board_tour_busy = false;
+        board_tour_action_complete = false;
         status_override = { message: 'La démonstration n’a pas pu jouer cette action.', cls: 'error' };
         board_tour_refresh();
         board_tour_render_panel();

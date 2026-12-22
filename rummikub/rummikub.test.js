@@ -1805,3 +1805,24 @@ test('board tour: fake validation never persists over the real save', async () =
         delete globalThis.localStorage;
     }
 });
+
+test('board tour: an action result waits for acknowledgment before advancing', async () => {
+    R.settings.mode = 'training';
+    R.new_game();
+    const real = R.getState();
+    R.board_tour_begin();
+    R.board_tour_install_step(1);
+    const demo = R.getState();
+
+    await R.on_board_tour_next();
+    assert.equal(R.getState(), demo, 'the completed action stays on screen');
+    assert.ok(R.BOARD_TOUR_STEPS[1].verify(), 'the demonstrated run is visible');
+
+    await R.on_board_tour_next();
+    assert.notEqual(R.getState(), demo, 'the acknowledgment advances to the next setup');
+    assert.equal(R.getState().table.length, 0);
+    assert.equal(R.getState().rack.length, 4);
+
+    R.board_tour_restore();
+    assert.equal(R.getState(), real);
+});
