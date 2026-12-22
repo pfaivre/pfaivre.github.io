@@ -61,31 +61,72 @@ function record_history(entry) {
     state.history.push(entry);
 }
 
+function tile_index_by_id(tiles, tile) {
+    for (var i = 0; i < tiles.length; i++) {
+        if (tiles[i].id === tile.id) {
+            return i;
+        }
+    }
+    return -1;
+}
+
 function container_of(tile) {
-    // Returns { zone: 'rack' } or { zone: 'table', meld: index }
+    // Returns { zone: 'rack' } or { zone: 'table', meld: index }.
+    if (!tile) {
+        return null;
+    }
     for (var i = 0; i < state.table.length; i++) {
-        if (state.table[i].indexOf(tile) !== -1) {
+        if (tile_index_by_id(state.table[i], tile) !== -1) {
             return { zone: 'table', meld: i };
         }
     }
     return { zone: 'rack' };
 }
 
+function live_tile_list(tiles) {
+    var live = [];
+    var seen = [];
+    for (var i = 0; i < tiles.length; i++) {
+        var c = container_of(tiles[i]);
+        if (!c || seen.indexOf(tiles[i].id) !== -1) {
+            return null;
+        }
+        var list = c.zone === 'rack' ? state.rack : state.table[c.meld];
+        var index = tile_index_by_id(list, tiles[i]);
+        if (index === -1) {
+            return null;
+        }
+        seen.push(tiles[i].id);
+        live.push(list[index]);
+    }
+    return live;
+}
+
+function tiles_are_detachable(tiles) {
+    return live_tile_list(tiles) !== null;
+}
+
 function detach(tile) {
+    var live = live_tile_list([tile]);
+    if (!live) {
+        return false;
+    }
+    tile = live[0];
     var c = container_of(tile);
     if (c.zone === 'rack') {
-        state.rack.splice(state.rack.indexOf(tile), 1);
+        state.rack.splice(tile_index_by_id(state.rack, tile), 1);
     } else {
         var meld = state.table[c.meld];
-        meld.splice(meld.indexOf(tile), 1);
+        meld.splice(tile_index_by_id(meld, tile), 1);
         if (meld.length === 0) {
             state.table.splice(c.meld, 1);
         }
     }
-    var s = selected.indexOf(tile);
+    var s = tile_index_by_id(selected, tile);
     if (s !== -1) {
         selected.splice(s, 1);
     }
+    return true;
 }
 
 // If the meld is run-like (all non-joker tiles share one color), reorder it
@@ -147,9 +188,11 @@ function normalize_meld(meld) {
 // anchor_tile is null). The meld is passed as an object because detaching
 // the moved tiles can empty and remove it from the table.
 function move_tiles_to_meld(tiles, meld, anchor_tile) {
-    if (!meld) {
+    var live = live_tile_list(tiles);
+    if (!meld || !live) {
         return;
     }
+    tiles = live;
     for (var i = 0; i < tiles.length; i++) {
         detach(tiles[i]);
     }
@@ -157,7 +200,7 @@ function move_tiles_to_meld(tiles, meld, anchor_tile) {
         // the meld was emptied by the moves and auto-removed: put it back
         state.table.push(meld);
     }
-    var index = anchor_tile ? meld.indexOf(anchor_tile) : meld.length;
+    var index = anchor_tile ? tile_index_by_id(meld, anchor_tile) : meld.length;
     if (index === -1 || index > meld.length) {
         index = meld.length;
     }
@@ -170,6 +213,11 @@ function move_tiles_to_meld(tiles, meld, anchor_tile) {
 }
 
 function move_tiles_to_rack(tiles) {
+    var live = live_tile_list(tiles);
+    if (!live) {
+        return;
+    }
+    tiles = live;
     for (var i = 0; i < tiles.length; i++) {
         detach(tiles[i]);
         state.rack.push(tiles[i]);
@@ -177,9 +225,11 @@ function move_tiles_to_rack(tiles) {
 }
 
 function create_meld(tiles) {
-    if (tiles.length === 0) {
+    var live = live_tile_list(tiles);
+    if (tiles.length === 0 || !live) {
         return;
     }
+    tiles = live;
     for (var i = 0; i < tiles.length; i++) {
         detach(tiles[i]);
     }
@@ -551,8 +601,9 @@ function restore_saved_payload(data) {
         }
     }
     // every tile in play (pool + racks + table) must be unique; turn_start
-    // references the same tiles, so it is validated but not scanned
+    // entries are matched to these same live objects below
     var seen = {};
+    var live_by_id = {};
     var max_id = 0;
     function scan(tiles) {
         for (var k = 0; k < tiles.length; k++) {
@@ -560,6 +611,7 @@ function restore_saved_payload(data) {
                 return false;
             }
             seen[tiles[k].id] = true;
+            live_by_id[tiles[k].id] = tiles[k];
             if (tiles[k].id > max_id) {
                 max_id = tiles[k].id;
             }
@@ -578,6 +630,31 @@ function restore_saved_payload(data) {
         if (!scan(g.opponents[i].rack)) {
             return false;
         }
+    }
+    var start_seen = {};
+    function canonical_tiles(tiles) {
+        var canonical = [];
+        for (var k = 0; k < tiles.length; k++) {
+            var id = tiles[k].id;
+            if (start_seen[id] || !live_by_id[id]) {
+                return null;
+            }
+            start_seen[id] = true;
+            canonical.push(live_by_id[id]);
+        }
+        return canonical;
+    }
+    var start_rack = canonical_tiles(g.turn_start.rack);
+    if (!start_rack) {
+        return false;
+    }
+    var start_table = [];
+    for (i = 0; i < g.turn_start.table.length; i++) {
+        var start_meld = canonical_tiles(g.turn_start.table[i]);
+        if (!start_meld) {
+            return false;
+        }
+        start_table.push(start_meld);
     }
     // settings: fall back to the defaults for anything unknown
     var s = data.settings || {};
@@ -598,7 +675,7 @@ function restore_saved_payload(data) {
         rack: g.rack,
         table: g.table,
         initial_done: g.initial_done,
-        turn_start: g.turn_start,
+        turn_start: { rack: start_rack, table: start_table },
         over: g.over,
         won: g.won,
         win_by: g.win_by,

@@ -11,7 +11,7 @@
  * changes and old caches are dropped on activate.
  */
 
-var CACHE = 'rummikub-v8';
+var CACHE = 'rummikub-v9';
 
 var APP_SHELL = [
     './',
@@ -19,7 +19,9 @@ var APP_SHELL = [
     './rummikub.css',
     './rummikub-rules.js',
     './rummikub-engine.js',
+    './rummikub-remeld.js',
     './rummikub-hint.js',
+    './rummikub-ai.js',
     './rummikub-anim.js',
     './rummikub-input.js',
     './rummikub-modal.js',
