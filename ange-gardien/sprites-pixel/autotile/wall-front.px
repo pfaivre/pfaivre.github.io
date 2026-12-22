@@ -1,4 +1,3 @@
-# Autotile primitive: wall front face MIDDLE texture 32x8, « mossy » style (wrap-periodic in x; end caps frontw/fronte add the rounded ends on open W/E sides)
 palette:
   . = none
   a = #6e675a

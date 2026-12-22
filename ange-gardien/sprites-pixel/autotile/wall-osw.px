@@ -1,4 +1,3 @@
-# Autotile primitive: wall outer corner osw — 2px chamfer (transparent, shows the grass under the wall) + outline/shade, « mossy » style
 palette:
   . = none
   a = #4a4238

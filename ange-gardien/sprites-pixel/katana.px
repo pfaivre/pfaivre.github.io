@@ -1,6 +1,3 @@
-# katana.px — 24x24 diagonal katana, variant B (graphics-lab gen_katana.gjs, 2026-12-20).
-# Hovers above the ground like the arrows (baked ground shadow + per-frame
-# bob in the renderer); single un-rotated sprite, centered in the 32x32 cell.
 palette:
   . = none
   o = #5b4636

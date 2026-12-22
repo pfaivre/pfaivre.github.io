@@ -1,4 +1,3 @@
-# Autotile primitive: cut W edge « lisière » — grass blades + single 1px SOIL.dark shadow line (thin side rim), cols 0..4
 palette:
   . = none
   a = #5cb544

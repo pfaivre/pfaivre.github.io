@@ -1,5 +1,3 @@
-# veg-poireau.px — 24x24, redrawn in the graphics lab (gen_veg2.gjs, poireau-diag).
-# Jackpotager vegetable (A18); sprite name is "veg-"+id (ange-gardien-gen.js).
 palette:
   . = none
   a = #3f2d20

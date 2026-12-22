@@ -1,11 +1,5 @@
 <!doctype html>
 <html lang="fr-FR">
-<!-- Dev-only debug page: synthesized SFX and the three live music contexts.
-     Context players drive the shipped scheduler in ange-gardien-audio.js via
-     the small AGDEBUG adapter; they do not use a separate prototype score.
-     The AudioContext is created on the first click (autoplay policy). Writes
-     a headless verification line into #result:
-     chromium-browser --headless --disable-gpu --dump-dom 'file://…/ange-gardien/debug-audio.html' -->
 <head>
   <meta charset="utf-8">
   <title>Ange gardien — debug sons et musique (dev)</title>
@@ -27,8 +21,6 @@
     .score { position: relative; height: auto; background-color: rgba(0, 0, 0, 0.25);
       background-image: repeating-linear-gradient(to right, rgba(255, 255, 255, 0.07) 0 1px, transparent 1px 100%); }
     .lane { position: relative; }
-    /* lane tags pinned to the score's LEFT edge: at 160 px/beat the score is
-       ~10k px wide, so right:4px would sit far off-screen (thermos follow-up) */
     .lane::after { content: attr(data-label); position: absolute; left: 4px; top: 2px; z-index: 2;
       padding: 0 3px; border-radius: 3px; background: rgba(0, 0, 0, 0.45); color: rgba(255, 255, 255, 0.75);
       font: 8px/12px monospace; pointer-events: none; }
@@ -98,13 +90,12 @@
     var audio_ready = false;
     function ensure_audio() {
       if (!audio_ready) {
-        AGAUDIO.set_music(false); // stay silent until the user picks something
+        AGAUDIO.set_music(false);
         audio_ready = true;
       }
       return AGAUDIO.unlock();
     }
 
-    /* ---------- sound effects ---------- */
     var SOUNDS = [
       ['Clic UI', function() { AGAUDIO.click(); }],
       ['Poser une flèche', function() { AGAUDIO.place(); }],
@@ -144,13 +135,8 @@
       board.appendChild(b);
     });
 
-    /* ---------- shared score helpers ---------- */
     var MEL_H = 62, MEL_NOTE = 14, ARP_H = 34, ARP_NOTE = 12;
     var BASS_H = 22, BASS_NOTE = 12, PERC_H = 34, PERC_NOTE = 12;
-    // Fixed pixels per beat: the score keeps a constant pixel width inside a
-    // horizontally scrolling container, so even the shortest notes (0.125-beat
-    // HATs) keep a usable block width and their whole label instead of
-    // collapsing to ~2 px border-only boxes.
     var PX_PER_BEAT = 160;
     function hz(midi) { return (440 * Math.pow(2, (midi - 69) / 12)).toFixed(1); }
     function find_at(list, beat) {
@@ -250,7 +236,6 @@
       return { scroll: scroll, entries: entries, playhead: playhead };
     }
 
-    /* ---------- live context players ---------- */
     var contexts = AGDEBUG.context_info();
     var context_rows = {};
     var contextBox = document.getElementById('context-players');
@@ -305,7 +290,6 @@
       contextBox.appendChild(row);
     });
 
-    /* ---------- voice solo / mute ---------- */
     var VOICES = [
       ['lead', 'mélodie (lead)'],
       ['harmony', 'arpège'],
@@ -360,7 +344,6 @@
       apply_voice_gains();
     });
 
-    /* ---------- playhead ---------- */
     setInterval(function() {
       var current = AGDEBUG.context_playing();
       var beat = current ? AGDEBUG.context_beat() : -1;
@@ -380,11 +363,8 @@
       ensure_audio().then(function() { AGDEBUG.stop_context(); refresh(); });
     });
 
-    /* ---------- headless result ---------- */
     window.addEventListener('load', function() {
       refresh();
-      // Fixed pixels-per-beat score inside a horizontal scroller: each score
-      // is exactly beats * PX_PER_BEAT wide and overflows its container.
       var fixedScores = Array.prototype.every.call(
         document.querySelectorAll('#context-players .score-scroll'),
         function(sc) {

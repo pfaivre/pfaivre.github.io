@@ -1,17 +1,3 @@
-// gen_arrow.gjs — arrow sprite source of truth (graphics lab, 2026-12-19).
-// 24x24 up-pointing (the renderer rotates the sprite per direction:
-// arrow_angle_for(dir) = dir * 90). Variant A « refined golden » was picked
-// from the original 4 drafts (B wooden signpost / C carved / D flat bold,
-// since removed); this script regenerates the emitted sprites-pixel/arrow.px
-// pixel-exact and renders a preview sheet on a grass background (with the
-// board's every-other-cell darkening): up at 8x, the 4 rotations at 4x, true
-// size 1x and 2x. Encoded directly with tools/png_lib.js (no SVG/inkscape).
-//
-// Run:  gjs ange-gardien/graphics-lab/gen_arrow.gjs
-// Out:  graphics-lab/.sheet/arrow-var-A.png
-//
-// Emit: ARROW_EMIT=1 gjs ange-gardien/graphics-lab/gen_arrow.gjs
-//       (writes sprites-pixel/arrow.px, then re-run tools/px_pack.js)
 
 const GLib = imports.gi.GLib;
 const byteArray = imports.byteArray;
@@ -27,7 +13,6 @@ function loadLib(path, name) {
 }
 const PNG = loadLib(GLib.build_filenamev([rootDir, 'tools', 'png_lib.js']), 'PX_PNG_LIB');
 
-/* ---------- the kept arrow art: 24x24 up arrow, « refined golden » ---------- */
 const A_PAL = { o: '#5b4636', h: '#fff3c4', a: '#ffd166', A: '#f0b429', d: '#d99a1f' };
 const A_ROWS = [
     '........................',
@@ -56,7 +41,6 @@ const A_ROWS = [
     '........................',
 ];
 
-/* ---------- grid helpers (grid = array of rows of '#rrggbb' | null) ---------- */
 function toGrid(rows, pal) {
     const w = rows[0].length;
     rows.forEach((r, i) => {
@@ -92,7 +76,6 @@ function newGrid(w, h, fill) {
     for (let y = 0; y < h; y++) { g.push(new Array(w).fill(fill)); }
     return g;
 }
-// grass background with the board's every-other-32px-cell darkening
 function grassBg(w, h) {
     const g = newGrid(w, h, null);
     for (let y = 0; y < h; y++) {
@@ -104,17 +87,15 @@ function grassBg(w, h) {
     return g;
 }
 
-/* ---------- the kept art as a color grid ---------- */
 const A = toGrid(A_ROWS, A_PAL);
 
-/* ---------- sheet rendering ---------- */
 const M = 16, GAP = 12;
-const SHEET_W = M + 4 * 96 + 3 * 8 + M;           // rotations row is the widest
+const SHEET_W = M + 4 * 96 + 3 * 8 + M;
 const SHEET_H = M + 192 + GAP + 96 + GAP + 48 + M;
 
 function encodeSheet(grid, path) {
     const h = grid.length, w = grid[0].length;
-    GLib.mkdir_with_parents(GLib.path_get_dirname(path), 0o755); // .sheet may not exist
+    GLib.mkdir_with_parents(GLib.path_get_dirname(path), 0o755);
     const CHARSET = ' abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
     const pal = { '.': null };
     const rows = [];
@@ -141,22 +122,19 @@ function encodeSheet(grid, path) {
 
 function renderVariant(name, grid) {
     const sheet = grassBg(SHEET_W, SHEET_H);
-    blit(sheet, grid, M, M, 8);                                   // up at 8x
+    blit(sheet, grid, M, M, 8);
     const rots = [grid, rot90cw(grid), rot90cw(rot90cw(grid)), rot90cw(rot90cw(rot90cw(grid)))];
-    for (let i = 0; i < 4; i++) {                                 // rotations at 4x
+    for (let i = 0; i < 4; i++) {
         blit(sheet, rots[i], M + i * (96 + 8), M + 192 + GAP, 4);
     }
     const y3 = M + 192 + GAP + 96 + GAP;
-    blit(sheet, grid, M, y3, 1);                                  // true size 1x
-    blit(sheet, grid, M + 24 + GAP, y3, 2);                       // and 2x
+    blit(sheet, grid, M, y3, 1);
+    blit(sheet, grid, M + 24 + GAP, y3, 2);
     encodeSheet(sheet, GLib.build_filenamev([dir, '.sheet', 'arrow-var-' + name + '.png']));
 }
 
 renderVariant('A', A);
 
-// ARROW_EMIT=1 adopts variant A as the game arrow sprite (sprites-pixel/arrow.px),
-// keeping this script the source of truth for the art (same pattern as
-// CUT_EMIT / WALL_EMIT / BUSH_EMIT). Re-pack with: gjs ange-gardien/tools/px_pack.js
 if (GLib.getenv('ARROW_EMIT')) {
     const out = [
         '# arrow.px — 24x24 up arrow, variant A « refined golden » (graphics-lab gen_arrow.gjs, 2026-12-19).',

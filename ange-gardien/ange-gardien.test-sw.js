@@ -1,12 +1,4 @@
-// Test cases: sw.js lifecycle against a fake CacheStorage (thermos review
-// 2026-12-22 — atomic install, app-scoped offline match, awaited cache writes).
-// Run by ange-gardien.test.js (gjs) — do not run standalone.
 
-/* ---------- minimal synchronous thenable ----------
-   The gjs harness runs test cases synchronously, so the fake CacheStorage and
-   fetch speak in sync thenables: every .then() callback runs inline, and a
-   "deferred" thenable can be left pending so a test can check that sw.js
-   awaits the cache write before responding. States: pending/fulfilled/rejected. */
 
 function SP(state, value) {
     this._state = state;
@@ -53,8 +45,6 @@ function sp_deferred() {
     return p;
 }
 
-// Only Promise.all is needed by sw.js; non-thenable entries count as resolved
-// values (activate's keys.map() yields undefined for kept caches).
 var SPromise = {
     all: function(list) {
         var out = sp_deferred();
@@ -76,12 +66,10 @@ var SPromise = {
     }
 };
 
-/* ---------- fake browser environment ---------- */
 
 var SW_ORIGIN = 'https://example.test';
-var SW_BASE = SW_ORIGIN + '/ange-gardien/'; // directory URL of sw.js
+var SW_BASE = SW_ORIGIN + '/ange-gardien/';
 
-// Minimal relative-URL resolution for cache keys ('./x', '../x', absolute).
 function resolve_url(u) {
     if (/^[a-z]+:\/\//.test(u)) { return u; }
     if (u.indexOf('../') === 0) { return SW_ORIGIN + '/' + u.slice(3); }
@@ -109,15 +97,11 @@ FakeResponse.error = function() {
     return r;
 };
 
-// Builds a fresh fake origin (stores, fetch, self) and loads sw.js into a
-// Function scope with every global faked; exports CACHE/APP_SHELL for tests.
-// opts: offline, fail_urls (resolved urls whose fetch rejects),
-//       put_mode ('immediate' | 'deferred' | 'fail').
 function make_sw_env(opts) {
     opts = opts || {};
     var env = {
-        stores: new Map(),   // cache name -> Map(resolved url -> FakeResponse)
-        calls: [],           // 'skipWaiting', 'claim'
+        stores: new Map(),
+        calls: [],
         warnings: [],
         listeners: {},
         deferred_puts: [],
@@ -174,14 +158,13 @@ function make_sw_env(opts) {
             },
             match: function(req) {
                 var url = resolve_url(typeof req === 'string' ? req : req.url);
-                return sp_resolved(store(name).get(url)); // undefined on miss
+                return sp_resolved(store(name).get(url));
             }
         };
     }
 
     env.caches = {
         open: function(name) { store(name); return sp_resolved(make_cache(name)); },
-        // global CacheStorage.match: searches EVERY cache in creation order
         match: function(req) {
             var url = resolve_url(typeof req === 'string' ? req : req.url);
             var names = Array.from(env.stores.keys());
@@ -224,7 +207,6 @@ function make_sw_env(opts) {
     return env;
 }
 
-/* ---------- install ---------- */
 
 test('sw install: one failed shell file rejects the install atomically (no skipWaiting, nothing cached)', function() {
     var env = make_sw_env({ fail_urls: [resolve_url('./ange-gardien-ui.js')] });
@@ -248,10 +230,6 @@ test('sw install: complete shell caches every APP_SHELL entry then skipWaiting',
 });
 
 test('sw shell: APP_SHELL carries the extracted ground module (loader sync pin)', function() {
-    // M12 slice 12 thermos fix: the grass/meadow bakers moved out of
-    // render-bg.js into render-grass.js — every HTML loader and the shell
-    // must carry the new file, or installed clients get a broken offline
-    // title/board (build_bg calls bake_meadow_field at runtime).
     var env = make_sw_env();
     assertTrue(env.api.APP_SHELL.indexOf('./ange-gardien-render-grass.js') !== -1,
         'render-grass.js is in the app shell');
@@ -259,12 +237,10 @@ test('sw shell: APP_SHELL carries the extracted ground module (loader sync pin)'
         'render-bg.js is still in the app shell');
 });
 
-/* ---------- fetch: offline fallback is app-scoped ---------- */
 
 test('sw fetch offline: shared file is matched in own cache only, never a sibling cache', function() {
     var env = make_sw_env({ offline: true });
     var url = resolve_url('../index.css');
-    // sibling app cache created FIRST, holding a stale copy of the shared file
     env.stores.set('ataxx-v1', new Map([[url, new FakeResponse('ataxx-css')]]));
     env.stores.set(env.api.CACHE, new Map([[url, new FakeResponse('ange-css')]]));
     var e = env.fetch_event({ method: 'GET', url: url, mode: 'no-cors' });
@@ -276,7 +252,6 @@ test('sw fetch offline: shared file is matched in own cache only, never a siblin
 test('sw fetch offline: navigation falls back to own current shell, not an older cache', function() {
     var env = make_sw_env({ offline: true });
     var shell_url = resolve_url('./index.html');
-    // an older cache of this app (pre-update) created FIRST with a stale shell
     env.stores.set('ange-gardien-v0', new Map([[shell_url, new FakeResponse('shell-v0')]]));
     env.stores.set(env.api.CACHE, new Map([[shell_url, new FakeResponse('shell-v1')]]));
     var e = env.fetch_event({ method: 'GET', url: resolve_url('./uncached-page'), mode: 'navigate' });
@@ -294,7 +269,6 @@ test('sw fetch offline: uncached non-navigation request gets Response.error()', 
     assertEqual(e._response._value.type, 'error', 'Response.error()');
 });
 
-/* ---------- fetch: online runtime write ---------- */
 
 test('sw fetch online: the response waits for the cache write to settle', function() {
     var env = make_sw_env({ put_mode: 'deferred' });
@@ -322,7 +296,6 @@ test('sw fetch online: a failed cache write still returns the network response a
     assertEqual(env.stores.get(env.api.CACHE).size, 0, 'failed write stored nothing');
 });
 
-/* ---------- activate + passthrough ---------- */
 
 test('sw activate: drops only this app\'s older caches, keeps siblings and current', function() {
     var env = make_sw_env();

@@ -1,4 +1,3 @@
-# start.px — 28x28. Tree stump « souche basse », kept draft variant A4 (graphics-lab gen_start.gjs, 2026-12-22): true-circle cut face with growth rings over a mine-exact cylinder skirt with a base sole. 28x28 — the renderer centers the frame in the 32x32 cell. Regenerate with graphics-lab/gen_start.gjs (START_EMIT=1).
 palette:
   . = none
   a = #3f2d20

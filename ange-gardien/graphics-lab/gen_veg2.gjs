@@ -1,30 +1,3 @@
-// gen_veg2.gjs — Jackpotager vegetable sprites source of truth (graphics lab).
-// Fresh designs driven by each vegetable's SIGNATURE features (not derived
-// from the old sprites). The kept
-// designs are the owner picks from the draft rounds (one per vegetable; the
-// unkept second proposals — top-down views, daikon, drooping poireau, wrapped
-// mais, long aubergine — have been removed):
-//   tomate      — glossy round, SPHERICAL shading (curved shadow bands) +
-//                 star calyx (tomateGlossy)
-//   radis       — round PINK bulb + white root tip + tuft (radisRound)
-//   poireau     — extra-long THIN diagonal shaft at exact 45°, spread fan,
-//                 root hairs (poireauDiag)
-//   chou-fleur  — floret dome with leaves wrapping the WHOLE base (chouWrap)
-//   mais        — peeled OVOID cob tilted 45°, kernels + silk, husk folded
-//                 down (maisPeeled)
-//   poivron     — blocky bell, 3 bottom lobes, vertical highlight lines,
-//                 yellow and red (poivronBell)
-//   aubergine   — teardrop body tilted 45° with oversized calyx hat
-//                 (aubergineHat)
-// Same game conventions: 24x24, #3f2d20 outline, light from top-left, M7
-// palette colors. Helpers are self-contained copies (lab tools stay standalone).
-//
-// Run:  gjs ange-gardien/graphics-lab/gen_veg2.gjs
-//         (prints ascii previews + runs the seal check on each kept sprite)
-// Emit: VEG2_EMIT=1 gjs ange-gardien/graphics-lab/gen_veg2.gjs
-//       (writes the eight sprites-pixel/veg-*.px — sprite name is "veg-"+id;
-//       then re-run tools/px_pack.js). The emitted headers keep the
-//       historical draft names so the files stay byte-identical.
 
 const GLib = imports.gi.GLib;
 const byteArray = imports.byteArray;
@@ -44,12 +17,11 @@ const PD = loadLib(GLib.build_filenamev([dir, 'pxdraw.js']), 'PXDRAW');
 const W = 24, H = 24;
 const OUT = '#3f2d20';
 const GRN = { mid: '#58b368', hi: '#8fd07a', lo: '#3f7d46' };
-const GRN_DEEP = { mid: '#3f7d46', dark: '#2e5c34', light: '#58b368' }; // for blobCells/bodyCells
-const GRN_DARK = { mid: '#3f7d46', hi: '#58b368', lo: '#2e5c34' };  // for leafCells
+const GRN_DEEP = { mid: '#3f7d46', dark: '#2e5c34', light: '#58b368' };
+const GRN_DARK = { mid: '#3f7d46', hi: '#58b368', lo: '#2e5c34' };
 
-const LX = -Math.SQRT1_2, LY = -Math.SQRT1_2; // toward the light (top-left)
+const LX = -Math.SQRT1_2, LY = -Math.SQRT1_2;
 
-/* ---------- helpers ---------- */
 
 function profileAt(pts, t) {
     if (t <= pts[0][0]) { return pts[0][1]; }
@@ -62,7 +34,6 @@ function profileAt(pts, t) {
     return pts[pts.length - 1][1];
 }
 
-// Tapered body along an axis; colors = {mid, dark, light}.
 function bodyCells(x0, y0, x1, y1, wTop, colors, opts) {
     opts = opts || {};
     const profile = opts.profile || [
@@ -98,10 +69,6 @@ function bodyCells(x0, y0, x1, y1, wTop, colors, opts) {
     return cells;
 }
 
-// Shaded ellipse; colors = {mid, dark, light}. opts: {lit, dark} thresholds,
-// opts.sphere = z-component of the light: with it, the shading uses the
-// sphere normal (nx, ny, sqrt(1-nx²-ny²)) so the iso-lit bands CURVE around
-// the highlight like on a real ball, instead of running straight.
 function blobCells(cx, cy, rx, ry, colors, opts) {
     opts = opts || {};
     const litT = opts.lit != null ? opts.lit : 0.45;
@@ -127,8 +94,6 @@ function blobCells(cx, cy, rx, ry, colors, opts) {
     return cells;
 }
 
-// Rotated shaded ellipse: rx along angleDeg, ry perpendicular. Same shading
-// model as blobCells (2D light). Used for tilted caps (aubergine hat).
 function rotBlobCells(cx, cy, rx, ry, angleDeg, colors, opts) {
     opts = opts || {};
     const litT = opts.lit != null ? opts.lit : 0.45;
@@ -142,11 +107,10 @@ function rotBlobCells(cx, cy, rx, ry, angleDeg, colors, opts) {
     for (let y = ya; y <= yb; y++) {
         for (let x = xa; x <= xb; x++) {
             const dx = x - cx, dy = y - cy;
-            const u = dx * ca + dy * sa;   // along the angle
-            const v = -dx * sa + dy * ca;  // perpendicular
+            const u = dx * ca + dy * sa;
+            const v = -dx * sa + dy * ca;
             const nx = u / rx, ny = v / ry;
             if (nx * nx + ny * ny > 1) { continue; }
-            // normal back in world space, then dot with the light
             const wnx = nx * ca - ny * sa, wny = nx * sa + ny * ca;
             const lit = wnx * LX + wny * LY;
             let col = colors.mid;
@@ -158,8 +122,6 @@ function rotBlobCells(cx, cy, rx, ry, angleDeg, colors, opts) {
     return cells;
 }
 
-// Superellipse (n=2 ellipse, n>=3 rounded rectangle); same radial shading,
-// with the same optional sphere z-term as blobCells (curved shadow bands).
 function superCells(cx, cy, rx, ry, n, colors, opts) {
     opts = opts || {};
     const litT = opts.lit != null ? opts.lit : 0.45;
@@ -188,7 +150,6 @@ function superCells(cx, cy, rx, ry, n, colors, opts) {
     return cells;
 }
 
-// Leaf blade from (bx,by) along angleDeg (-90 = up); colors = {mid, hi, lo}.
 function leafCells(bx, by, angleDeg, len, wMax, colors) {
     colors = colors || GRN;
     const a = angleDeg * Math.PI / 180;
@@ -238,7 +199,6 @@ function stampCells(g, cells, sepColor) {
     for (const c of cells) { g.px[c[1]][c[0]] = c[2]; }
 }
 
-// Carve (erase) cells — for notches and lobe separations.
 function carveCells(g, cells) {
     for (const c of cells) { g.px[c[1]][c[0]] = null; }
 }
@@ -252,8 +212,6 @@ function carveBlob(g, cx, cy, r) {
     carveCells(g, cells);
 }
 
-// Kernel overlay for corn cobs: offset grid of dark dots, skipping the
-// highlight streak so the gloss stays clean.
 function kernelize(cells, dark, light) {
     return cells.map(function(c) {
         const x = c[0], y = c[1];
@@ -263,11 +221,10 @@ function kernelize(cells, dark, light) {
     });
 }
 
-/* ---------- palettes ---------- */
 
 const TOM = { mid: '#e0402e', dark: '#a82c20', light: '#ff6b57' };
 const TOM_SPEC = '#ffe8e0';
-const RAD_PINK = { mid: '#ef6a9a', dark: '#c94a78', light: '#ffb3d1' }; // owner pick: pink, not red
+const RAD_PINK = { mid: '#ef6a9a', dark: '#c94a78', light: '#ffb3d1' };
 const PINK_SPEC = '#ffeef5';
 const RAD_WHT = { mid: '#f5f0f5', dark: '#c9d2de', light: '#ffffff' };
 const POIREAU = { mid: '#f5f0f5', dark: '#b8c2d0', light: '#ffffff' };
@@ -279,40 +236,30 @@ const POIV_R = { mid: '#e0402e', dark: '#a82c20', light: '#ff6b57' };
 const AUB = { mid: '#7b4b94', dark: '#5d3a73', light: '#9b6bb8' };
 const AUB_SPEC = '#c9a8e0';
 
-/* ---------- tomate ---------- */
 
-// 1 « glossy round »: big circle with SPHERICAL shading (opts.sphere curves
-// the shadow bands around the highlight — owner pick: the tomato is round,
-// so the shadow lines must curve too), specular dot, star calyx + stem.
 function tomateGlossy() {
     const g = PD.newGrid(W, H);
     stampCells(g, blobCells(12, 13.5, 8.5, 8.0, TOM, { sphere: 0.75, lit: 0.35, dark: -0.35 }), null);
-    // specular: 2x2 pinkish-white dot on the upper left
     PD.set(g, 8, 9, TOM_SPEC); PD.set(g, 9, 9, TOM_SPEC);
     PD.set(g, 8, 10, TOM_SPEC); PD.set(g, 9, 10, TOM_SPEC);
-    // calyx star (drawn over the fruit top): 4 side sepals + front sepal + stem
     stampCells(g, leafCells(12, 6.5, -160, 4.5, 1.3), null);
     stampCells(g, leafCells(12, 6.5, -20, 4.5, 1.3), null);
     stampCells(g, leafCells(12, 6.5, -115, 3.8, 1.2), null);
     stampCells(g, leafCells(12, 6.5, -65, 3.8, 1.2), null);
-    stampCells(g, leafCells(12, 7.5, -90, 3.0, 1.3), null); // front sepal over the red
-    stampCells(g, leafCells(12, 5.5, -90, 3.5, 1.5, GRN_DARK), null); // stem
+    stampCells(g, leafCells(12, 7.5, -90, 3.0, 1.3), null);
+    stampCells(g, leafCells(12, 5.5, -90, 3.5, 1.5, GRN_DARK), null);
     PD.outline(g, OUT);
     return g;
 }
 
-/* ---------- radis ---------- */
 
-// 1 « round bulb »: perfectly round PINK bulb (owner pick: pink, not red),
-// small white root tip below, bold 3-blade tuft.
 function radisRound() {
     const g = PD.newGrid(W, H);
     stampCells(g, leafCells(12, 6.0, -90, 5.5, 1.3), null);
     stampCells(g, leafCells(10.2, 6.5, -135, 5.0, 1.3), null);
     stampCells(g, leafCells(13.8, 6.5, -45, 5.0, 1.3), null);
     stampCells(g, blobCells(12, 12.0, 6.8, 6.3, RAD_PINK, { sphere: 0.75, lit: 0.48, dark: -0.40 }), null);
-    PD.set(g, 8, 8, PINK_SPEC); PD.set(g, 9, 8, PINK_SPEC); // gloss
-    // white root tip: small cone under the bulb
+    PD.set(g, 8, 8, PINK_SPEC); PD.set(g, 9, 8, PINK_SPEC);
     stampCells(g, bodyCells(12, 17.0, 12, 21.0, 2.8, RAD_WHT, {
         profile: [[0, 1.0], [0.4, 0.8], [1, 0.0]],
     }), null);
@@ -320,31 +267,24 @@ function radisRound() {
     return g;
 }
 
-/* ---------- poireau ---------- */
 
 const SHAFT_THIN = [[0, 0.9], [0.15, 1.0], [0.85, 0.9], [1, 0.6]];
 
-// 1 « diagonal long »: extra-long THIN shaft (owner pick: thinner body)
-// corner to corner, leaf fan SPREAD WIDE at the top-right, root hairs.
 function poireauDiag() {
     const g = PD.newGrid(W, H);
-    // exact 45° axis (owner pick), thinner again (wTop 2.0), spread fan
     stampCells(g, leafCells(17.0, 8.0, -45, 7.0, 1.4), null);
     stampCells(g, leafCells(16.3, 8.8, -90, 6.0, 1.3), null);
     stampCells(g, leafCells(17.7, 8.8, 0, 5.0, 1.3), null);
     stampCells(g, leafCells(15.5, 8.8, -130, 5.0, 1.2), null);
     stampCells(g, leafCells(17.8, 9.0, 35, 5.0, 1.2), null);
     stampCells(g, bodyCells(5.0, 20.0, 17.0, 8.0, 2.0, POIREAU, { profile: SHAFT_THIN }), null);
-    // root hairs
     PD.set(g, 4, 22, POIREAU.dark); PD.set(g, 5, 22, POIREAU.dark);
     PD.set(g, 6, 22, POIREAU.dark); PD.set(g, 3, 20, POIREAU.dark);
     PD.outline(g, OUT);
     return g;
 }
 
-/* ---------- chou-fleur ---------- */
 
-// Floret dome: dark cream base + mid/light floret blobs (gaps = crevices).
 function chouHead(g, cx, cy, r) {
     stampCells(g, blobCells(cx, cy + 1, r, r * 0.85,
         { mid: CHOU.dark, dark: CHOU.dark, light: CHOU.dark }), null);
@@ -363,18 +303,13 @@ function chouHead(g, cx, cy, r) {
     }
 }
 
-// 1 « leaves wrapping up »: floret dome with big leaves cupping it from the
-// base and curling UP the sides — owner pick: leaves wrap the WHOLE base, so
-// front-center leaves curl up in front of the head too.
 function chouWrap() {
     const g = PD.newGrid(W, H);
     chouHead(g, 12, 10.0, 6.8);
-    // side wrap leaves: bases at the bottom sides, tips curling up alongside
     stampCells(g, leafCells(6.0, 17.5, -115, 8.5, 1.8), null);
     stampCells(g, leafCells(18.0, 17.5, -65, 8.5, 1.8), null);
     stampCells(g, leafCells(8.5, 19.0, -100, 6.5, 1.5), null);
     stampCells(g, leafCells(15.5, 19.0, -80, 6.5, 1.5), null);
-    // front wrap leaves: curl up in front of the head bottom (whole base)
     stampCells(g, leafCells(10.0, 20.0, -75, 5.5, 1.5), null);
     stampCells(g, leafCells(14.0, 20.0, -105, 5.5, 1.5), null);
     stampCells(g, leafCells(12.0, 20.5, -90, 4.5, 1.4), null);
@@ -382,22 +317,17 @@ function chouWrap() {
     return g;
 }
 
-/* ---------- maïs ---------- */
 
 const OVOID = [[0, 0.25], [0.20, 0.80], [0.50, 1.00], [0.80, 0.80], [1, 0.25]];
 
-// 1 « peeled, tilted 45° » (owner pick): OVOID cob tilted on the side,
-// kernels + silk at the top-right end, husk folded down at the bottom-left.
 function maisPeeled() {
     const g = PD.newGrid(W, H);
-    const ax0 = 7.5, ay0 = 17.5, ax1 = 16.0, ay1 = 7.5; // axis: husk end → silk end
-    const ang = Math.atan2(ay1 - ay0, ax1 - ax0) * 180 / Math.PI; // ≈ -49.6°
+    const ax0 = 7.5, ay0 = 17.5, ax1 = 16.0, ay1 = 7.5;
+    const ang = Math.atan2(ay1 - ay0, ax1 - ax0) * 180 / Math.PI;
     stampCells(g, kernelize(bodyCells(ax0, ay0, ax1, ay1, 5.0, MAIS, { profile: OVOID }), MAIS.dark, MAIS.light), null);
-    // silk strands at the top-right end, along the axis
     stampCells(g, leafCells(ax1, ay1, ang, 3.0, 0.8, MAIZ_SILK), null);
     stampCells(g, leafCells(ax1 - 0.8, ay1 + 0.8, ang - 25, 2.5, 0.7, MAIZ_SILK), null);
     stampCells(g, leafCells(ax1 + 0.8, ay1 - 0.8, ang + 25, 2.5, 0.7, MAIZ_SILK), null);
-    // husk folded down at the bottom-left end (axis + 180°, splayed)
     const back = ang + 180;
     stampCells(g, leafCells(ax0, ay0, back - 25, 5.0, 1.6), null);
     stampCells(g, leafCells(ax0, ay0, back + 25, 5.0, 1.6), null);
@@ -407,25 +337,17 @@ function maisPeeled() {
     return g;
 }
 
-/* ---------- poivron (shared shape, two colors) ---------- */
 
-// 1 « blocky bell »: superellipse body (blocky, not round) + 3 bottom lobes
-// carved as notches + thick stem + VERTICAL HIGHLIGHT LINES down the lobe
-// bumps (owner pick). The blocky silhouette with bottom lobes is the
-// bell-pepper signature.
 function poivronBell(g, col) {
     stampCells(g, superCells(12, 13.0, 7.5, 7.0, 3.5, col, { sphere: 0.75, lit: 0.62, dark: -0.40 }), null);
-    // carve two notches at the bottom → three lobes
     carveBlob(g, 9.0, 20.5, 1.7);
     carveBlob(g, 15.0, 20.5, 1.7);
-    // vertical highlight lines down the three lobe bumps (lobe centers)
     for (const lx of [7, 12, 17]) {
         for (let y = 8; y <= 18; y++) {
             const cur = g.px[y][lx];
             if (cur !== null && cur !== col.light) { g.px[y][lx] = col.light; }
         }
     }
-    // thick stem + small sepals
     stampCells(g, leafCells(12, 6.5, -150, 2.8, 1.2), null);
     stampCells(g, leafCells(12, 6.5, -30, 2.8, 1.2), null);
     stampCells(g, bodyCells(12, 3.5, 12, 7.0, 1.6, GRN_DEEP, {
@@ -436,45 +358,33 @@ function poivronBell(g, col) {
 function poivronJBell() { const g = PD.newGrid(W, H); poivronBell(g, POIV_J); PD.outline(g, OUT); return g; }
 function poivronRBell() { const g = PD.newGrid(W, H); poivronBell(g, POIV_R); PD.outline(g, OUT); return g; }
 
-/* ---------- aubergine ---------- */
 
 const AUB_PROF = [[0, 0.35], [0.15, 0.60], [0.45, 0.90], [0.75, 1.00], [1, 0.75]];
 
-// « big calyx hat, tilted 45° » (owner pick): teardrop body tilted on the
-// side (calyx end top-right), gloss speculars along the lit side, and the
-// oversized calyx hat tilted with the body — cap ellipse perpendicular to
-// the axis, sepals draping down the sides, stem along -axis.
 function aubergineHat() {
     const g = PD.newGrid(W, H);
-    // exact 45° axis (owner pick): calyx end top-right (17.5,5.5) → bottom
-    // (6.5,16.5); ang = 135° exactly
     const cx0 = 17.5, cy0 = 5.5, cx1 = 6.5, cy1 = 16.5;
-    const ang = Math.atan2(cy1 - cy0, cx1 - cx0) * 180 / Math.PI; // ≈ 124.7°
+    const ang = Math.atan2(cy1 - cy0, cx1 - cx0) * 180 / Math.PI;
     const rad = ang * Math.PI / 180;
     const ux = Math.cos(rad), uy = Math.sin(rad);
     const px = -uy, py = ux;
     const litSign = Math.sign(px * LX + py * LY) || 1;
     stampCells(g, bodyCells(cx0, cy0, cx1, cy1, 6.0, AUB, { profile: AUB_PROF }), null);
-    // gloss speculars along the lit side of the axis
     for (const t of [2.5, 4.5, 6.5]) {
         PD.set(g, Math.round(cx0 + t * ux + 2.2 * litSign * px),
               Math.round(cy0 + t * uy + 2.2 * litSign * py), AUB_SPEC);
     }
-    // hat: cap perpendicular to the axis + sepals draping down the sides
     stampCells(g, rotBlobCells(cx0, cy0, 5.5, 2.8, ang + 90, GRN_DEEP, { lit: 0.30, dark: -0.60 }), null);
     stampCells(g, leafCells(cx0, cy0, ang - 65, 5.5, 1.4, GRN_DARK), null);
     stampCells(g, leafCells(cx0, cy0, ang - 35, 4.5, 1.3, GRN_DARK), null);
     stampCells(g, leafCells(cx0, cy0, ang + 35, 4.5, 1.3, GRN_DARK), null);
     stampCells(g, leafCells(cx0, cy0, ang + 65, 5.5, 1.4, GRN_DARK), null);
-    stampCells(g, leafCells(cx0, cy0, ang + 180, 3.5, 1.6, GRN_DARK), null); // stem
+    stampCells(g, leafCells(cx0, cy0, ang + 180, 3.5, 1.6, GRN_DARK), null);
     PD.outline(g, OUT);
     return g;
 }
 
-/* ---------- registry + main ---------- */
 
-// The eight kept sprites (one per vegetable; poivron comes in two colors).
-// [draft name (kept in the emitted header), label, draw fn, game sprite name]
 const VEGGIES = [
     ['tomate-glossy', 'tomate — glossy round, CURVED shadow bands + star calyx', tomateGlossy, 'veg-tomate'],
     ['radis-round', 'radis — round PINK bulb + white tip + tuft', radisRound, 'veg-radis'],
@@ -515,9 +425,6 @@ for (const v of VEGGIES) {
     print('');
 }
 
-// VEG2_EMIT=1 writes the eight kept sprites. The header construction is
-// unchanged, so the emitted files stay byte-identical to the adopted drafts
-// (the historical draft names are retained in the comments).
 if (GLib.getenv('VEG2_EMIT')) {
     for (const v of VEGGIES) {
         const name = v[0], fn = v[2], gameName = v[3];

@@ -1,6 +1,3 @@
-# veg-burst.px — 16x16. M11b FX vegetable golden burst frame 1/4 (small + ring r4) (graphics lab, gen_fx.gjs, FX_EMIT=1).
-# Same 4 phases as the sparkle family in a gold palette + an expanding ring (r4/r5/r6, last dotted).
-# Outline-less floating particle — no seal check.
 palette:
   . = none
   a = #e8a812

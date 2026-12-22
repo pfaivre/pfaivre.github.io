@@ -1,22 +1,3 @@
-// px_lib.js — pure helpers for the .px text pixel-art format. No gjs imports,
-// no side effects, no I/O: load it with
-//   new Function(src + '\n;return PX_LIB;')()
-// from tools/px_pack.js (pack pipeline) AND from the gjs test suite
-// (ange-gardien.test.js passes read_src down to the case files), so there is
-// exactly ONE parser / serializer for the format. px_to_svg is kept only for
-// the graphics-lab comparison sheets (scratch tooling); the pack itself goes
-// .px -> PNG directly via tools/png_lib.js.
-//
-// .px format:
-//   # comment lines start with '#' at column 0, but ONLY before the rows: block —
-//   inside rows, every line is pixels, even if it starts with the palette char '#'.
-//   A palette entry whose char is '#' must therefore be indented (see font.px).
-//   palette:
-//     <char> = #rrggbb   (or "none" for transparent)
-//   rows:
-//     <exactly W chars per line, H lines; every char must be in the palette>
-// Grid size is inferred from the rows (all rows must share one length). Rows are
-// read as Unicode code points, so astral chars count as one pixel, not two.
 
 var PX_LIB = (function() {
 
@@ -27,7 +8,7 @@ var PX_LIB = (function() {
         for (let i = 0; i < lines.length; i++) {
             const line = lines[i];
             if (line.length === 0) { continue; }
-            if (rows === null && line[0] === '#') { continue; } // comment (rows may start with '#')
+            if (rows === null && line[0] === '#') { continue; }
             const t = line.trim();
             if (t === 'palette:') { continue; }
             if (t === 'rows:') { rows = []; continue; }
@@ -36,7 +17,6 @@ var PX_LIB = (function() {
                 if (!m) { throw new Error(name + ':' + (i + 1) + ': bad palette line: ' + JSON.stringify(t)); }
                 palette[m[1]] = m[2] === 'none' ? null : m[2].toLowerCase();
             } else {
-                // code points, not UTF-16 units: an astral char is one pixel
                 rows.push(Array.from(line.replace(/\r$/, '')));
             }
         }
@@ -53,7 +33,6 @@ var PX_LIB = (function() {
         return { w: w, h: rows.length, palette: palette, rows: rows };
     }
 
-    // px -> grid of '#rrggbb' | null
     function px_colors(px) {
         return px.rows.map(function(row) { return row.map(function(ch) { return px.palette[ch]; }); });
     }
@@ -77,7 +56,7 @@ var PX_LIB = (function() {
             }
             rows.push(row);
         }
-        let out = '# ' + header + '\npalette:\n  . = none\n';
+        let out = 'palette:\n  . = none\n';
         for (const c of Object.keys(pal)) {
             if (c === 'null') { continue; }
             out += '  ' + pal[c] + ' = ' + c + '\n';

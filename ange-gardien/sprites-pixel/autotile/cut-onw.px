@@ -1,4 +1,3 @@
-# Autotile primitive: cut outer corner NW « lisière » — 8x8 at (0,0), arc-wrapped bands: shadow hugs the dirt arc (deep toward N, thin toward W), blades outside, field beyond
 palette:
   . = none
   a = #5cb544

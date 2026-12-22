@@ -1,6 +1,3 @@
-// Test cases: three-context score structure, event mapping, and scheduler.
-// The audio module is pure JS at load time (no AudioContext until unlock).
-// Run by ange-gardien.test.js (gjs) — do not run standalone.
 
 test('audio: note_freq is exact (A4 = 440 Hz, octave = x2, rest = 0)', () => {
     const nf = E.AGAUDIO._music.note_freq;
@@ -114,8 +111,6 @@ test('audio: game events and the existing set_level hook select contexts', () =>
     A.set_context('navigation');
 });
 
-// Minimal WebAudio fake: records oscillator start times while the real shipped
-// scheduler runs against a controllable clock and manually pumped interval.
 function fake_audio(context, options) {
     options = options || {};
     const starts = [];

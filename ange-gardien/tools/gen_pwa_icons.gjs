@@ -1,13 +1,3 @@
-// gen_pwa_icons.gjs — regenerate ange-gardien/icons/icon-{180,192,512}.png
-// and icon-maskable-512.png (PWA / apple-touch-icon sources).
-//
-// Same 32x32 composite as gen_home_icon.gjs (halo above toudou-idle on the
-// meadow-grass background), then nearest-neighbour upscaled to each target
-// size so the pixel art stays sharp. The maskable variant shrinks the content
-// into the 80% safe zone (a centered circle of diameter 0.8*size) and fills
-// the bleed area with the grass base color, per the maskable icon spec.
-//
-// Run: gjs ange-gardien/tools/gen_pwa_icons.gjs
 const GLib = imports.gi.GLib;
 const Gio = imports.gi.Gio;
 
@@ -26,7 +16,6 @@ const PNG = new Function(readText(ROOT + '/tools/png_lib.js') + '\n;return PX_PN
 const halo = PX.parse_px('halo', readText(ROOT + '/sprites-pixel/halo.px'));
 const toudou = PX.parse_px('toudou-idle', readText(ROOT + '/sprites-pixel/toudou-idle.px'));
 
-/* ---------- 32x32 base composite (same as gen_home_icon.gjs) ---------- */
 
 const W = 32, H = 32;
 const TOUDOU_X = (W - toudou.w) / 2, TOUDOU_Y = H - toudou.h;
@@ -56,7 +45,6 @@ function blit(px, ox, oy) {
 blit(halo, HALO_X, HALO_Y);
 blit(toudou, TOUDOU_X, TOUDOU_Y);
 
-/* ---------- hex -> RGBA helpers ---------- */
 
 function hexToRgba(hex) {
     return [
@@ -67,7 +55,6 @@ function hexToRgba(hex) {
     ];
 }
 
-// 32x32 grid of hex strings -> flat RGBA array
 const baseRgba = new Array(W * H * 4);
 for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
@@ -78,13 +65,7 @@ for (let y = 0; y < H; y++) {
     }
 }
 
-/* ---------- nearest-neighbour scale ---------- */
 
-// Scale srcW x srcH RGBA into dstW x dstH RGBA (nearest-neighbour).
-// The source is drawn at round(srcDim * contentScale) centered on the
-// destination; the remaining area stays bgColor (full-bleed background).
-// Source sampling uses the destination->source ratio for uniform
-// nearest-neighbour (each dest pixel maps to exactly one source pixel).
 function scaleRgba(src, srcW, srcH, dstW, dstH, contentScale, bgHex) {
     const dst = new Array(dstW * dstH * 4);
     const bg = hexToRgba(bgHex);
@@ -109,10 +90,8 @@ function scaleRgba(src, srcW, srcH, dstW, dstH, contentScale, bgHex) {
     return dst;
 }
 
-/* ---------- emit icons ---------- */
 
 const ICONS_DIR = ROOT + '/icons';
-// ensure icons/ exists
 try {
     Gio.File.new_for_path(ICONS_DIR).make_directory(null);
 } catch (e) {
@@ -131,7 +110,6 @@ function writeIcon(name, size, contentScale) {
           (result.colors ? ', ' + result.colors + ' colors' : '') + ')');
 }
 
-// Standard icons: content fills the full canvas (scale = size/32)
 writeIcon('icon-180.png', 180, 180 / 32);
 writeIcon('icon-192.png', 192, 192 / 32);
 writeIcon('icon-512.png', 512, 512 / 32);
@@ -141,7 +119,7 @@ writeIcon('icon-512.png', 512, 512 / 32);
 // so contentScale = 0.8 * size / (32 * sqrt(2)). The grass background fills
 // the remaining bleed area (full-bleed, no transparent edges).
 const MASKABLE_SIZE = 512;
-const SAFE_DIAMETER = 0.8 * MASKABLE_SIZE; // 409.6
-const CONTENT_DIAGONAL = 32 * Math.SQRT2;  // ~45.25
-const MASKABLE_SCALE = SAFE_DIAMETER / CONTENT_DIAGONAL; // ~9.05
+const SAFE_DIAMETER = 0.8 * MASKABLE_SIZE;
+const CONTENT_DIAGONAL = 32 * Math.SQRT2;
+const MASKABLE_SCALE = SAFE_DIAMETER / CONTENT_DIAGONAL;
 writeIcon('icon-maskable-512.png', MASKABLE_SIZE, MASKABLE_SCALE);

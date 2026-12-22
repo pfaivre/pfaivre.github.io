@@ -1,15 +1,5 @@
 <!doctype html>
 <html lang="fr-FR">
-<!-- Dev-only end-to-end harness (not linked from the UI): boots the real page
-     scripts (M9: the whole game in the canvas), then drives everything through
-     canvas hits / keyboard via window.__AG (only with #debug in the URL) — intro
-     -> levels -> level 1 -> recorded solution placed by tapping tool slots and
-     cell centers -> launch -> win modal -> next level -> fail poof -> shop buy
-     -> settings toggle -> vegetable replay -> STOP poof / focus / space-repeat /
-     0 s forfeit -> time-out loss. Verify with:
-     chromium-browser --headless --disable-gpu --dump-dom 'file://…/ange-gardien/test-ui.html#debug'
-     KEEP IN SYNC: the DOM below is a copy of index.html (canvas + sr-only nodes +
-     script tags) — update index.html and this file together. -->
 <head>
   <meta charset="utf-8">
   <title>test-ui</title>
@@ -53,9 +43,6 @@
     window.onerror = function(msg, src, line) {
       document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + (src || '').split('/').pop() + ':' + line;
     };
-    // Seed a deterministic save BEFORE the ui boots (DOMContentLoaded): level 1
-    // carries the radis (M5 Jackpotager path) and a v1 save with a coin wallet
-    // (M6: exercises the v1->v2 migration + a real boutique purchase).
     try {
       localStorage.setItem(SAVE_KEY, JSON.stringify({
         version: 1, unlocked_level: 18, stars: {}, best: {}, total_score: 0, coin_wallet: 500,
@@ -65,9 +52,6 @@
         settings: { sound: true, music: true }
       }));
     } catch (e) {}
-    // --dump-dom captures right after load: chain off the sprite-atlas image
-    // onload (the ui boots from Renderer.load's callback), signalled through a
-    // DOM mutation on #result — not timers/rAF.
     function finish(text) {
       document.getElementById('result').textContent = 'UIRESULT ' + text;
     }
@@ -97,7 +81,6 @@
         mark_music('intro');
         var line = 'screen0=' + A.state().screen + ' widgets0=' + A.widgets().map(function(w){return w.action;}).join(',') +
           ' audio0=' + AGAUDIO._dev.state() + '/' + AGAUDIO._dev.running() + '/' + AGAUDIO._dev.music_beat();
-        // M11: every ANIMS frame is present in the packed sprite table
         var animsOk = Object.keys(ANIMS).every(function(name) {
           var a = ANIMS[name];
           var lists = [a.frames];
@@ -105,12 +88,8 @@
           return lists.every(function(l) { return l.every(function(f) { return !!SPRITES[f]; }); });
         });
         line += ' anims=' + Object.keys(ANIMS).length + ' anims_frames_ok=' + animsOk;
-        // M12 slice 12 (thermos review 2026-12-22): the title-screen wiring
-        // through the REAL controller — meadow background (no water glints),
-        // the stroll state created and advanced once per frame from the frame
-        // clock, and the water background restored on the next menu.
         var tsIntro = 0;
-        A.frame(tsIntro); // dt 0: the stroll state initializes
+        A.frame(tsIntro);
         var i0 = A.state();
         tsIntro += 16.7; A.frame(tsIntro);
         tsIntro += 16.7; A.frame(tsIntro);
@@ -118,29 +97,22 @@
         line += ' intro_glints=' + i0.menu_glints +
           ' stroll_init=' + i0.intro_stroll +
           ' stroll_advances=' + (i1.intro_stroll && i1.intro_phaseT > i0.intro_phaseT);
-        // hover: pointer over the JOUER button -> hover action + pointer cursor
         A.move(272, 300);
         line += ' hover_jouer=' + A.state().hover + ' cursor=' + document.getElementById('board-canvas').style.cursor;
-        A.move(10, 200); // open water: hover clears
+        A.move(10, 200);
         line += ' hover_clear=' + A.state().hover;
-        // intro -> levels through the keyboard path (Tab focus ring + Enter)
         A.key('Tab');
         line += ' focus=' + A.state().focus;
         A.key('Enter');
         line += ' levels_glints=' + A.state().menu_glints;
-        // hover over the level-1 button on the levels screen
         A.move(24 + 38, 140 + 28);
         line += ' hover_level1=' + A.state().hover;
         line += ' screen=' + A.state().screen + ' nlevel_widgets=' +
           A.widgets().filter(function(w){return w.action.indexOf('level_')===0;}).length;
-        // start level 1 via a canvas hit on its level button
         line += ' tap_level1=' + A.tap_action('level_1') + ' screen=' + A.state().screen +
           ' state=' + A.state().state;
         mark_music('level1');
-        // M12 slice 13: the butterfly roams on the game screen — state created
-        // and advanced from the frame clock through the REAL controller
-        // (continue the intro segment's clock so dt stays positive)
-        tsIntro += 16.7; A.frame(tsIntro); // the roam state initializes (perched)
+        tsIntro += 16.7; A.frame(tsIntro);
         var b0 = A.state();
         tsIntro += 16.7; A.frame(tsIntro);
         tsIntro += 16.7; A.frame(tsIntro);
@@ -148,12 +120,8 @@
         line += ' butterfly_init=' + b0.butterfly +
           ' butterfly_advances=' + (b1.butterfly && b1.butterfly_phaseT > b0.butterfly_phaseT) +
           ' butterfly_mode=' + b1.butterfly_mode;
-        // hover over the deck LANCER button (HUD row y 352-383; buttons
-        // right-aligned since 2026-12-20: LANCER/STOP x440-484, NIVEAUX x488-536)
         A.move(462, 368);
         line += ' hover_launch_stop=' + A.state().hover;
-        // place the recorded solution through the real pointer path: tap the tool
-        // slot, then the board cell center (fb coords -> client coords in tap)
         var st = A.state();
         st.map.solution.arrows.forEach(function(a) {
           A.tap_action('tool_' + a.dir);
@@ -165,16 +133,9 @@
           var c = cell_fb(k.x, k.y);
           A.tap(c.x, c.y);
         });
-        // also exercise a keyboard placement: key '2' + cursor + Enter on a free cell
         A.tap_action('launch_stop');
         mark_music('launch');
-        // thermos review 2026-12-22: continue the SAME monotonic clock — the
-        // butterfly frames above advanced the renderer to tsIntro and do_launch
-        // does not reset it (only set_map does), so restarting at 0 here would
-        // feed a negative dt to the frame clock (butterfly phaseT included).
         var ts = tsIntro, i;
-        // M11: sample the animator states seen during the solution run
-        // (anticipate at launch, turn on arrows, eat on carrots)
         var seenAnims = {};
         for (i = 0; i < 3000 && A.state().state === 'running'; i++) {
           ts += 16.7; A.frame(ts);
@@ -182,8 +143,6 @@
           if (sa) { seenAnims[sa] = true; }
         }
         line += ' run_anims=' + Object.keys(seenAnims).sort().join('+');
-        // the win modal opens WIN_MODAL_DELAY_MS after the win (frame-driven):
-        // pump past the delay so it is open before tapping SUIVANT
         var seenWin = {};
         for (i = 0; i < 400 && A.state().modal_hidden; i++) {
           ts += 16.7; A.frame(ts);
@@ -199,7 +158,6 @@
           ' mirror_len=' + document.getElementById('board-mirror').textContent.length;
         mark_music('won');
         if (f.state !== 'won') { finish(line); return; }
-        // win modal: tap the primary button ("SUIVANT") as a canvas hit
         line += ' modal_widgets=' + A.widgets().map(function(w){return w.action;}).join(',');
         A.tap_action('modal_0');
         var g = A.state();
@@ -215,29 +173,18 @@
           ' saved_veg=' + (raw ? JSON.stringify(raw.vegetables) : 'none') +
           ' saved_veg_levels=' + (raw && raw.vegetable_levels ? Object.keys(raw.vegetable_levels).length : 'none') +
           ' saved_jackpot=' + (raw ? raw.jackpotager : 'none');
-        // fail path: on level 2, launch with no arrows -> poof (boucle etc.) ->
-        // back to placing on the same map, NO modal
         A.tap_action('launch_stop');
         ts = 0;
         for (i = 0; i < 3000 && A.state().state === 'running'; i++) { ts += 16.7; A.frame(ts); }
-        var h = A.state(); // capture the failure state BEFORE any extra pumping
+        var h = A.state();
         mark_music('poof');
-        // M11: the poof cloud visual plays where Toudou was last drawn (500 ms)
-        // — the poof event lands on the last running frame, so pump a few
-        // frames AFTER capturing h (the timer drain must not alter the sample)
         var poofSeen = false;
-        // M12 slice 4 (thermos review 2026-12-21): an off-grid failure DEFERS
-        // the poof visual until the plunge ends (~490 ms) — the old fixed
-        // 20-frame (~334 ms) window sampled too early and reported false.
-        // Pump up to 1.5 s, stopping as soon as the cloud is seen.
         for (i = 0; i < 90 && !poofSeen; i++) { ts += 16.7; A.frame(ts); if (A.state().toudou_poof) { poofSeen = true; } }
         line += ' poof_visual=' + poofSeen;
         line += ' fail_state=' + h.state + ' fail_reason=' + h.reason +
           ' fail_modal=' + (h.modal_hidden ? 'hidden' : h.modal_title);
-        // M9 deck: back to levels through the canvas NIVEAUX button
         line += ' tap_levels=' + A.tap_action('levels') + ' screen=' + A.state().screen;
         mark_music('levels');
-        // M6 boutique e2e through canvas hits: open the shop, buy Flèche+ (50 pièces)
         var w0 = A.state().save.coin_wallet;
         line += ' tap_shop=' + A.tap_action('shop') + ' shop_screen=' + A.state().screen +
           ' shop_items=' + A.widgets().filter(function(w){return w.action.indexOf('buy_')===0;}).length;
@@ -247,7 +194,6 @@
         line += ' shop_buy_fleche_plus=' + (raw2 && raw2.options ? raw2.options.fleche_plus : 'none') +
           ' wallet_delta=' + (raw2 ? (raw2.coin_wallet - w0) : 'none') +
           ' shop_status=' + A.state().status;
-        // settings toggles through canvas hits (sound off -> persisted -> on)
         A.tap_action('back');
         line += ' settings=' + A.tap_action('settings') + ' settings_screen=' + A.state().screen;
         A.tap_action('toggle_sound');
@@ -257,53 +203,42 @@
         A.tap_action('toggle_sound');
         A.tap_action('back');
         line += ' back_screen=' + A.state().screen;
-        // A18: replaying a vegetable level after collecting the vegetable -> no
-        // vegetable placed on the new map
         A.tap_action('level_1');
         var g3 = A.state();
         line += ' replay_veg=' + (g3.map && g3.map.vegetable ? g3.map.vegetable.id : 'none');
-        // STOP (owner decision 2026-12-20, thermos review fixes): one stable
-        // 'launch_stop' action — focus/Enter must survive the launch<->stop toggle
         for (i = 0; i < 10 && A.state().focus !== 'launch_stop'; i++) { A.key('Tab'); }
         line += ' stop_focus0=' + A.state().focus;
         var tBefore = A.state().run.time_left;
-        A.key('Enter'); // activate the focused button -> LANCER
+        A.key('Enter');
         var s1 = A.state();
         line += ' stop_enter_launch=' + (s1.state === 'running') + ' focus_kept=' + (s1.focus === 'launch_stop');
-        A.key('Enter'); // same focused button, now STOP -> poof (time remains)
+        A.key('Enter');
         var s2 = A.state();
         line += ' stop_enter_stop=' + (s2.state === 'placing') + ' reason=' + s2.reason +
           ' focus_kept2=' + (s2.focus === 'launch_stop') +
           ' modal=' + (s2.modal_hidden ? 'hidden' : s2.modal_title) +
           ' timer_kept=' + (s2.run.time_left === tBefore);
-        // Space auto-repeat must NOT toggle launch/stop rapidly (thermos review)
-        A.key(' '); // real press -> launch
+        A.key(' ');
         var r1 = A.state().state;
-        A.key(' ', { repeat: true }); // auto-repeat -> ignored
+        A.key(' ', { repeat: true });
         var r2 = A.state().state;
-        A.key(' ', { repeat: true }); // auto-repeat -> ignored
+        A.key(' ', { repeat: true });
         var r3 = A.state().state;
-        A.key(' '); // real press -> STOP -> poof back to placing
+        A.key(' ');
         var r4 = A.state();
         line += ' space_repeat=' + r1 + ',' + r2 + ',' + r3 + ' space_stop=' + r4.state + ',' + r4.reason;
-        // STOP at 0 s FORFEITS the final run (owner decision): lost/temps + fail
-        // modal, never back to an editable placing at a frozen clock
-        A.tap_action('launch_stop'); // launch
-        A.state().run.time_left = 0;  // clock out mid-run
-        A.tap_action('launch_stop'); // STOP at 0 -> forfeit
+        A.tap_action('launch_stop');
+        A.state().run.time_left = 0;
+        A.tap_action('launch_stop');
         var g5 = A.state();
         line += ' forfeit_state=' + g5.state + ' forfeit_reason=' + g5.reason +
           ' forfeit_flag=' + !!g5.run.stop_forfeit +
           ' forfeit_modal=' + (g5.modal_hidden ? 'hidden' : g5.modal_title);
         mark_music('forfeit');
         if (g5.state === 'lost') {
-            // tap "NIVEAU 1" in the forfeit modal -> fresh level 1, placing
             A.tap_action('modal_0');
             line += ' after_forfeit_state=' + A.state().state + ' screen=' + A.state().screen;
         }
-        // time-out game over: still on level 1 in placing — force the clock to 1 s
-        // and put a wall right in front of Toudou, so the auto-launched run (A15)
-        // fails deterministically -> lost (temps) with the fail modal, NOT placing
         var g4 = A.state();
         if (g4.run) {
             g4.run.time_left = 1;

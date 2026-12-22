@@ -1,6 +1,4 @@
-// Test cases: save validation. Run by ange-gardien.test.js (gjs) — do not run standalone.
 
-/* ---------- save validation ---------- */
 
 test('validate_save: valid save normalizes, corrupt saves are rejected', () => {
     const good = {
@@ -21,7 +19,6 @@ test('validate_save: valid save normalizes, corrupt saves are rejected', () => {
     assertEqual(E.validate_save({ version: 1, unlocked_level: 19, total_score: 0 }), null, 'level 19 invalid');
     assertEqual(E.validate_save({ version: 1, unlocked_level: 1.5, total_score: 0 }), null, 'non-int level');
     assertEqual(E.validate_save({ version: 1, unlocked_level: 1, total_score: -5 }), null, 'negative score');
-    // partial garbage inside stars/best is filtered, not fatal
     const mixed = E.validate_save({
         version: 1, unlocked_level: 2, total_score: 10,
         stars: { '1': 2, '2': 9, 'x': 1 }, best: { '1': 100, '3': 'no' }
@@ -33,13 +30,11 @@ test('validate_save: valid save normalizes, corrupt saves are rejected', () => {
 });
 
 test('validate_save: Jackpotager fields (vegetable_levels / vegetables / jackpotager, A18)', () => {
-    // legacy v1 save (pre-M5) without the fields -> defaults, still valid
     const legacy = E.validate_save({ version: 1, unlocked_level: 2, total_score: 5 });
     assertTrue(legacy !== null);
     assertDeepEqual(legacy.vegetable_levels, {}, 'missing vegetable_levels -> {}');
     assertDeepEqual(legacy.vegetables, [], 'missing vegetables -> []');
     assertEqual(legacy.jackpotager, false, 'missing jackpotager -> false');
-    // valid fields are kept as-is
     const full = E.validate_save({
         version: 1, unlocked_level: 2, total_score: 5,
         vegetable_levels: { '3': 'radis', '7': 'mais' },
@@ -50,7 +45,6 @@ test('validate_save: Jackpotager fields (vegetable_levels / vegetables / jackpot
     assertDeepEqual(full.vegetable_levels, { '3': 'radis', '7': 'mais' });
     assertDeepEqual(full.vegetables, ['radis']);
     assertEqual(full.jackpotager, false);
-    // invalid entries are filtered: bad keys, unknown ids, duplicate vegetables
     const mixed = E.validate_save({
         version: 1, unlocked_level: 2, total_score: 5,
         vegetable_levels: { '0': 'radis', '19': 'mais', 'x': 'tomate', '3': 'radis', '4': 'radis', '5': 'zzz' },
@@ -70,7 +64,6 @@ test('validate_save: Jackpotager fields (vegetable_levels / vegetables / jackpot
     assertTrue(proto !== null);
     assertDeepEqual(proto.vegetable_levels, {}, 'inherited names rejected as level vegetables');
     assertDeepEqual(proto.vegetables, [], 'inherited names rejected as collected vegetables');
-    // a full rolled assignment + all 8 collected + achievement set round-trips
     const rolled = E.roll_vegetable_levels(42);
     const ok = E.validate_save({
         version: 1, unlocked_level: 18, total_score: 999,
@@ -106,10 +99,8 @@ test('validate_save: v1 -> v3 migration chain keeps everything and defaults wall
     assertDeepEqual(v.vegetable_levels, { '5': 'radis', '9': 'mais' }, 'M5 fields kept');
     assertDeepEqual(v.vegetables, ['radis']);
     assertEqual(v.settings.sound, false);
-    // a v1 save that already carried a wallet keeps it
     const v1w = E.validate_save({ version: 1, unlocked_level: 1, total_score: 0, coin_wallet: 250 });
     assertTrue(v1w !== null && v1w.coin_wallet === 250, 'v1 wallet preserved by the migration');
-    // a corrupt v1 wallet is repaired to 0, not fatal
     const v1c = E.validate_save({ version: 1, unlocked_level: 1, total_score: 0, coin_wallet: 'lots' });
     assertTrue(v1c !== null && v1c.coin_wallet === 0);
 });
@@ -126,14 +117,12 @@ test('validate_save: v2 -> v3 migration — wallet + options normalized, sablier
     assertEqual(v.coin_wallet, 120);
     assertDeepEqual(v.options,
         { fleche_plus: 2, katana_plus: 0, katana_infini: true, sablier: 0, aimant: true });
-    // an owned v2 sablier (boolean true) migrates to ONE level at the new rate
     const owned = E.validate_save({
         version: 2, unlocked_level: 1, total_score: 0, coin_wallet: 0,
         options: { sablier: true }
     });
     assertTrue(owned !== null);
     assertEqual(owned.options.sablier, 1, 'v2 sablier true -> level 1 (+15 s, new rate)');
-    // missing optional fields get defaults
     const d = E.validate_save({ version: 2, unlocked_level: 1, total_score: 0, coin_wallet: 0 });
     assertTrue(d !== null);
     assertDeepEqual(d.options,
@@ -141,12 +130,10 @@ test('validate_save: v2 -> v3 migration — wallet + options normalized, sablier
     assertDeepEqual(d.vegetable_levels, {});
     assertDeepEqual(d.vegetables, []);
     assertEqual(d.jackpotager, false);
-    // a corrupt wallet rejects the whole save (like total_score)
     assertEqual(E.validate_save({ version: 2, unlocked_level: 1, total_score: 0, coin_wallet: -5 }), null,
         'negative wallet');
     assertEqual(E.validate_save({ version: 2, unlocked_level: 1, total_score: 0, coin_wallet: 'x' }), null,
         'non-numeric wallet');
-    // partially garbage options: valid entries kept, the rest defaulted
     const m = E.validate_save({
         version: 2, unlocked_level: 1, total_score: 0, coin_wallet: 5,
         options: { fleche_plus: 9, katana_plus: 1, katana_infini: 'yes', sablier: true, aimant: 1, extra: 3 }
@@ -167,7 +154,6 @@ test('validate_save: v3 schema — sablier is a leveled option 0..4', () => {
     assertTrue(good !== null);
     assertEqual(good.version, 3);
     assertEqual(good.options.sablier, 4, 'max sablier level kept');
-    // out-of-range / wrong-typed sablier falls back to the default (0)
     const over = E.validate_save({
         version: 3, unlocked_level: 1, total_score: 0, coin_wallet: 0,
         options: { sablier: 5 }

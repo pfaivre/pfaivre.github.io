@@ -1,4 +1,3 @@
-# Autotile primitive: cut outer corner SW « lisière » — 8x8 at (0,24), near corner: shadow tapers to 0 toward S
 palette:
   . = none
   a = #5cb544

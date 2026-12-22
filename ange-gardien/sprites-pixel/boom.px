@@ -1,6 +1,3 @@
-# boom.px — 24x24. M11b FX mine explosion frame 1/3 (flash) (graphics lab, gen_fx.gjs, FX_EMIT=1).
-# Cycle: f1 flash -> f2 spiky fireball -> f3 dissipating smoke. Mine-burst palette.
-# Outline-less floating FX — no seal check.
 palette:
   . = none
   a = #ff5a4e

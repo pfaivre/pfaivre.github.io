@@ -1,14 +1,4 @@
-/* ange-gardien.css — page chrome for Ange gardien.
-   Since M9 (SPEC §7.6) the whole game lives in the canvas: this file only styles
-   the canvas frame and the footer disclaimer; site chrome comes from ../index.css
-   and ../components.css. All in-canvas UI (screens, HUD deck, modals) is drawn in
-   the 544x384 framebuffer by ange-gardien-render.js + ange-gardien-ui.js. */
-
 .canvas-wrap {
-    /* M7/M9: framebuffer is 544x384 (RENDER_W/RENDER_H in ange-gardien-render.js).
-       The wrap takes the row's full width; the canvas grows with the screen up to
-       an integer x3 (1632px) and never taller than the viewport (height-aware cap),
-       so there is no scrolling just to see the game on wide/short screens. */
     width: 100%;
     max-width: min(1632px, calc((100dvh - 110px) * 544 / 384));
     margin: 0 auto;
@@ -17,10 +7,9 @@
     box-shadow: 0 10px 30px rgb(0 0 0 / 0.25);
 }
 
-/* let the game canvas use wide screens (the shared 1200px cap would keep it at x1) */
 @media screen and (min-width: 1200px) {
     #main-content {
-        max-width: 1712px; /* 1632 canvas + padding, still centered by index.css */
+        max-width: 1712px;
     }
 }
 
@@ -28,10 +17,10 @@
     display: block;
     width: 100%;
     height: auto;
-    aspect-ratio: 544 / 384; /* must match RENDER_W/RENDER_H in ange-gardien-render.js */
-    image-rendering: pixelated; /* M7: sharp pixels at any CSS scale */
+    aspect-ratio: 544 / 384;
+    image-rendering: pixelated;
     touch-action: manipulation;
-    /* cursor is set by the UI: pointer over interactive widgets, default elsewhere */
+
     background: #3f8fd2;
     outline-offset: 3px;
 }
@@ -40,14 +29,10 @@
     outline: 3px solid #f2c14e;
 }
 
-/* M7: pixel-art icons outside the canvas stay sharp too (header logo) — the
-   PNG/SVG pixel sprites are upscaled nearest-neighbour */
 header img {
     image-rendering: pixelated;
 }
 
-/* dev-only link to the debug pages, pushed to the right end of the top bar
-   (the header is a flex row: margin-left auto does the pushing) */
 .header-debug {
     margin-left: auto;
     margin-right: 8px;
@@ -62,8 +47,6 @@ header img {
     opacity: 1;
 }
 
-/* the homage disclaimer lives in a full-width footer at the bottom of the page,
-   not next to the canvas (main is a flex row: a <p> there would sit on the right) */
 .page-foot {
     text-align: center;
     padding: 0 20px 16px;
@@ -75,32 +58,13 @@ header img {
     opacity: 0.65;
 }
 
-/* ---------- Mobile full-screen (M12, owner decision 2026-12-19) ----------
-   On phones the site header is hidden and the canvas takes the full viewport:
-   edge-to-edge in-browser, and truly immersive when launched from the home
-   screen (PWA standalone). The 544x384 canvas keeps its aspect ratio —
-   portrait phones letterbox rather than crop the board; landscape phones
-   fill nearly the whole screen. env(safe-area-inset-*) keeps the canvas
-   clear of notches and the home indicator (viewport-fit=cover is set).
-
-   The query catches BOTH orientations: max-width:480px for portrait phones
-   (375-480px wide), max-height:500px for landscape phones (568-932px wide
-   but only 320-430px tall — the game's 544x384 aspect ratio makes landscape
-   the primary mobile orientation, owner decision 2026-12-22). The
-   max-height arm also fires on short desktop windows; accepted as a
-   feature for an immersive game.
-
-   Every rule is scoped to body.game-page (index.html only): the dev pages
-   (debug*.html, test-ui.html) load this stylesheet too and must keep their
-   header and normal layout on small screens (thermos review 2026-12-22). */
-
 @media screen and (max-width: 480px), screen and (max-height: 500px) {
     body.game-page > header {
         display: none;
     }
 
     body.game-page {
-        background: #1a1a2e; /* dark surround so letterboxing reads as intentional */
+        background: #1a1a2e;
     }
 
     body.game-page #main-content {
@@ -108,18 +72,10 @@ header img {
         padding: env(safe-area-inset-top) env(safe-area-inset-right)
                  env(safe-area-inset-bottom) env(safe-area-inset-left);
         gap: 0;
-        /* the shared phone rule (index.css) sets align-content: flex-start so
-           tall pages scroll naturally; the game fits the viewport by
-           construction (height-capped wrap), so it stays centered as specced */
+
         align-content: center;
     }
 
-    /* The wrap's max-width picks the smaller of: the full content width, or
-       the width that makes the canvas exactly as tall as the available
-       viewport height (same height-aware cap as the desktop rule, minus the
-       header offset and plus safe-area handling via #main-content padding).
-       The canvas inside takes width:100% + aspect-ratio, so it letterboxes
-       on portrait and fills on landscape without cropping the board. */
     body.game-page .canvas-wrap {
         max-width: min(100%, calc((100dvh - env(safe-area-inset-top)
                         - env(safe-area-inset-bottom)) * 544 / 384));

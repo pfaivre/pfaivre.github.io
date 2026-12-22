@@ -1,7 +1,3 @@
-// Bush sprite variants (graphics lab): four 24x36 bushes chosen per bush cell
-// by bush_sprite_index(map.seed, x, y) — deterministic per map, reshuffled by a
-// new seed. Runs inside ange-gardien.test.js's scope (E, test, assert*,
-// SPRITES_SRC, read_src).
 
 test('bush variants: index in range and deterministic for every cell', function() {
     for (let s = 0; s < 50; s++) {
@@ -35,7 +31,6 @@ test('bush variants: a new seed reshuffles most cells, same seed keeps them', fu
         }
     }
     assertTrue(changed > 60, 'seed 42 -> 43 reshuffles most cells (got ' + changed + '/150)');
-    // restart with the same seed (R key) keeps every cell identical
     for (let y = 0; y < 10; y++) {
         for (let x = 0; x < 15; x++) {
             assertEqual(E.bush_sprite_index(42, x, y), E.bush_sprite_index(42, x, y),

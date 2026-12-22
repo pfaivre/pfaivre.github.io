@@ -1,6 +1,3 @@
-// Test cases: boutique (A19) — BUYABLES, buy_option, apply_options, aimant
-// magnet, coin wallet accounting, sablier-extended star threshold.
-// Run by ange-gardien.test.js (gjs) — do not run standalone.
 
 function fresh_options() { return E.default_options(); }
 
@@ -18,7 +15,6 @@ test('BUYABLES: the 5 boutique options with shop icons, level pips and escalatin
             if (i > 0) { assertTrue(b.prices[i] > b.prices[i - 1], b.id + ': prices escalate per level'); }
         }
     }
-    // starting-point prices from SPEC §6
     assertDeepEqual(E.BUYABLES[0].prices, [50, 100, 200], 'flèche+ 50/100/200');
     assertDeepEqual(E.BUYABLES[1].prices, [50, 100, 200], 'katana+ 50/100/200');
     assertDeepEqual(E.BUYABLES[2].prices, [1000], 'katana infini 1000');
@@ -33,21 +29,17 @@ test('buy_option: funds check, level pips, escalating prices, max, unknown id; n
     let r = E.buy_option(save, 'nope');
     assertTrue(!r.ok && r.reason === 'unknown', 'unknown id rejected');
     assertEqual(save.coin_wallet, 100);
-    // insufficient funds: katana_infini costs 1000
     r = E.buy_option(save, 'katana_infini');
     assertTrue(!r.ok && r.reason === 'funds' && r.price === 1000, 'funds check carries the price');
     assertEqual(save.coin_wallet, 100, 'wallet untouched on failure');
     assertEqual(save.options.katana_infini, false, 'option untouched on failure');
-    // buy flèche+ level 1 for 50
     r = E.buy_option(save, 'fleche_plus');
     assertTrue(r.ok && r.price === 50 && r.level === 1);
     assertEqual(save.coin_wallet, 50);
     assertEqual(save.options.fleche_plus, 1);
-    // next level costs 100 — not enough with 50 left
     r = E.buy_option(save, 'fleche_plus');
     assertTrue(!r.ok && r.reason === 'funds' && r.price === 100);
     assertEqual(save.options.fleche_plus, 1, 'level unchanged on failure');
-    // top up and buy to max (100 then 200)
     save.coin_wallet = 1000;
     r = E.buy_option(save, 'fleche_plus');
     assertTrue(r.ok && r.level === 2 && save.coin_wallet === 900);
@@ -56,7 +48,6 @@ test('buy_option: funds check, level pips, escalating prices, max, unknown id; n
     r = E.buy_option(save, 'fleche_plus');
     assertTrue(!r.ok && r.reason === 'max', 'maxed out');
     assertEqual(save.coin_wallet, 700, 'no charge at max');
-    // sablier is now a leveled option (max 4, +15 s per level, escalating prices)
     r = E.buy_option(save, 'sablier');
     assertTrue(r.ok && r.price === 150 && save.options.sablier === 1 && save.coin_wallet === 550);
     r = E.buy_option(save, 'sablier');
@@ -64,13 +55,11 @@ test('buy_option: funds check, level pips, escalating prices, max, unknown id; n
     r = E.buy_option(save, 'sablier');
     assertTrue(!r.ok && r.reason === 'funds' && r.price === 600, 'level 3 costs 600');
     assertEqual(save.options.sablier, 2, 'level unchanged on failure');
-    // one-shot options are still stored as booleans (katana infini, now 1000)
     save.coin_wallet = 1000;
     r = E.buy_option(save, 'katana_infini');
     assertTrue(r.ok && r.price === 1000 && save.options.katana_infini === true && save.coin_wallet === 0);
     r = E.buy_option(save, 'katana_infini');
     assertTrue(!r.ok && r.reason === 'max', 'boolean option maxed at 1');
-    // missing options object is created with defaults (on success only)
     const save2 = { coin_wallet: 60 };
     r = E.buy_option(save2, 'fleche_plus');
     assertTrue(r.ok && r.price === 50 && save2.coin_wallet === 10);
@@ -153,34 +142,28 @@ test('new_run with options: joker arrow pool, katana stock +/infini, sablier tim
 });
 
 test('flèche+ joker arrows: any direction, direction stock first, refund to the right pool (A19)', () => {
-    // 5x1 corridor, start (0,0) facing right; budget: one UP arrow only
     const map = hand_map(5, 1, (x, y) => (x === 0 ? E.CELL_START : E.CELL_EMPTY),
         { start: { x: 0, y: 0, dir: 1 }, budget: [1, 0, 0, 0], carrots_total: 99 });
     const run = E.new_run(map, { fleche_plus: 2 });
     assertEqual(run.stock_wild, 2);
-    // the direction's own stock is spent first
     assertTrue(E.place_arrow(run, 1, 0, 0));
     assertEqual(run.stock[0], 0);
     assertEqual(run.stock_wild, 2, 'direction stock spent before jokers');
-    // empty direction -> a joker is spent, in ANY direction
     assertTrue(E.place_arrow(run, 2, 0, 1));
     assertEqual(run.stock_wild, 1);
     assertTrue(E.place_arrow(run, 3, 0, 2));
     assertEqual(run.stock_wild, 0);
     assertTrue(!E.place_arrow(run, 4, 0, 3), 'no stock left anywhere');
-    // removing refunds the pool that paid
     assertTrue(E.remove_arrow(run, 2, 0));
     assertEqual(run.stock_wild, 1, 'joker refunded to the joker pool');
     assertEqual(run.stock[1], 0, 'direction stock untouched');
     assertTrue(E.remove_arrow(run, 1, 0));
     assertEqual(run.stock[0], 1, 'direction arrow refunded to its direction');
     assertEqual(run.stock_wild, 1);
-    // a poof restores the placement AND the joker flags: the restored joker
-    // arrow still refunds to the joker pool when removed afterwards
-    assertTrue(E.place_arrow(run, 1, 0, 1)); // joker again (stock[1] = 0)
+    assertTrue(E.place_arrow(run, 1, 0, 1));
     assertEqual(run.stock_wild, 0);
     E.launch_run(run);
-    for (let i = 0; i < 6 && run.state === 'running'; i++) { E.step_run(run); } // walks off the grid
+    for (let i = 0; i < 6 && run.state === 'running'; i++) { E.step_run(run); }
     assertEqual(run.state, 'placing', 'off-grid poof back to placing');
     assertEqual(run.arrows[0][1], 1, 'the placed arrow is back on the board');
     assertTrue(E.remove_arrow(run, 1, 0));
@@ -189,8 +172,6 @@ test('flèche+ joker arrows: any direction, direction stock first, refund to the
 });
 
 test('aimant: coins within 1 cell are auto-collected on a move, once per run (A19)', () => {
-    // 5x3, start (0,1) facing right; coin on the entered cell (1,1) + 3 neighbors;
-    // bush at (4,1) so Toudou can bounce back and re-enter (1,1) facing left
     const map = hand_map(5, 3, (x, y) => (x === 0 && y === 1 ? E.CELL_START
         : (x === 4 && y === 1 ? E.CELL_BUSH : E.CELL_EMPTY)),
         { start: { x: 0, y: 1, dir: 1 }, carrots_total: 99,
@@ -198,14 +179,13 @@ test('aimant: coins within 1 cell are auto-collected on a move, once per run (A1
     const run = E.new_run(map, { aimant: true });
     assertTrue(run.aimant);
     E.launch_run(run);
-    const evs = E.step_run(run); // -> (1,1)
+    const evs = E.step_run(run);
     const mv = evs.find(e => e.kind === 'move');
     assertEqual(mv.coin, 2, 'the walked-on coin is collected as usual');
     assertTrue(mv.aimant_coins, 'aimant_coins event on the move');
     assertEqual(mv.aimant_coins.length, 3, 'the 3 neighboring coins are auto-collected');
     assertEqual(run.coins_collected.length, 4, 'cell coin + 3 magnet coins in coins_collected');
     assertEqual(run.coins_collected.reduce((a, c) => a + c.value, 0), 25 + 10 + 25 + 50);
-    // without the aimant, only the walked-on coin is collected
     const run2 = E.new_run(map);
     assertTrue(!run2.aimant);
     E.launch_run(run2);
@@ -216,7 +196,7 @@ test('aimant: coins within 1 cell are auto-collected on a move, once per run (A1
     // once per run: re-entering the coin cell with another facing (bush bounce at
     // the corridor end) does not re-collect the magnet coins either
     let last = null;
-    for (let i = 0; i < 5; i++) { last = E.step_run(run); } // (2,1) (3,1) bounce (3,1) (2,1) -> (1,1)
+    for (let i = 0; i < 5; i++) { last = E.step_run(run); }
     const mv3 = last.find(e => e.kind === 'move');
     assertTrue(mv3 && mv3.x === 1 && mv3.y === 1, 're-entered the coin cell with another facing');
     assertTrue(!mv3.aimant_coins, 'no magnet re-collect on re-entry');
@@ -226,7 +206,6 @@ test('aimant: coins within 1 cell are auto-collected on a move, once per run (A1
 });
 
 test('aimant: coins next to an exploding mine are not burned when the step is discarded (A19)', () => {
-    // 4x3, start (0,1) facing right; an already-armed mine at (2,1); coins at (1,0) and (1,2)
     const map = hand_map(4, 3, (x, y) => {
         if (x === 0 && y === 1) { return E.CELL_START; }
         if (x === 2 && y === 1) { return E.CELL_MINE; }
@@ -234,8 +213,8 @@ test('aimant: coins next to an exploding mine are not burned when the step is di
     }, { start: { x: 0, y: 1, dir: 1 }, carrots_total: 99, coins: { '1,0': 1, '1,2': 2 } });
     const run = E.new_run(map, { aimant: true });
     E.launch_run(run);
-    run.mine_state['2,1'] = 1; // the mine was armed by an earlier pass
-    const evs = E.step_run(run); // enters (1,1); the armed mine at (2,1) explodes
+    run.mine_state['2,1'] = 1;
+    const evs = E.step_run(run);
     assertTrue(evs.some(e => e.kind === 'mine_boom'), 'the mine explodes on the step');
     assertEqual(run.coins_collected.length, 0, 'no coins credited on the discarded step');
     assertTrue(!run.coins_taken['1,0'] && !run.coins_taken['1,2'], 'neighbor coins not marked taken');
@@ -251,7 +230,6 @@ test('coin pickups feed the coin wallet as well as the score (credit_coin_wallet
     assertEqual(E.credit_coin_wallet(save, -5), 60);
     const save2 = {};
     assertEqual(E.credit_coin_wallet(save2, 25), 25, 'missing wallet starts at 0');
-    // a run's coin events (walked-on + aimant) all land in the wallet
     const map = hand_map(3, 1, (x, y) => (x === 0 ? E.CELL_START : E.CELL_EMPTY),
         { start: { x: 0, y: 0, dir: 1 }, coins: { '1,0': 1, '2,0': 3 } });
     const run = E.new_run(map);
@@ -273,23 +251,23 @@ test('stars_for: the 30% time star uses the sablier-extended total (A19)', () =>
         if (x === 0 && y === 0) { return E.CELL_START; }
         if (x === 2 && y === 0) { return E.CELL_CARROT; }
         return E.CELL_EMPTY;
-    }, { start: { x: 0, y: 0, dir: 1 }, time: 60, coins: { '0,1': 1 } }); // coin off-path: not all coins
+    }, { start: { x: 0, y: 0, dir: 1 }, time: 60, coins: { '0,1': 1 } });
     const run = E.new_run(mk(), { sablier: 4 });
     assertEqual(run.time_total, 120, '4 sabliers = +60 s on a 60 s level');
     assertEqual(E.new_run(mk(), { sablier: 1 }).time_total, 75, '1 sablier = +15 s');
     E.launch_run(run);
-    E.step_run(run); E.step_run(run); // (1,0) then (2,0) = last carrot
+    E.step_run(run); E.step_run(run);
     assertEqual(run.state, 'won');
-    run.time_left = 30; // 25% of 120 — no time star (50% of 60 would have been one)
+    run.time_left = 30;
     assertEqual(E.stars_for(run.map, run), 1, 'no time star at 25% of the extended total');
-    run.time_left = 40; // 33% of 120
+    run.time_left = 40;
     assertEqual(E.stars_for(run.map, run), 2, 'time star at >=30% of the extended total');
-    const run2 = E.new_run(mk()); // no sablier
+    const run2 = E.new_run(mk());
     E.launch_run(run2);
     E.step_run(run2); E.step_run(run2);
     assertEqual(run2.state, 'won');
-    run2.time_left = 20; // 33% of 60
+    run2.time_left = 20;
     assertEqual(E.stars_for(run2.map, run2), 2, 'without sablier the threshold is 30% of map.time');
-    run2.time_left = 17; // 28% of 60
+    run2.time_left = 17;
     assertEqual(E.stars_for(run2.map, run2), 1);
 });

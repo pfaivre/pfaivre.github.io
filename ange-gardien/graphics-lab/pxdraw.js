@@ -1,8 +1,3 @@
-// pxdraw.js — pure drawing primitives for the graphics lab (no imports, no I/O,
-// no side effects). Load with:
-//   new Function(src + '\n;return PXDRAW;')()
-// Grid: { w, h, px: [h rows][w cols] of '#rrggbb'|null } — px is directly
-// usable as the colors argument of PX_LIB.serialize_px(header, grid.px).
 
 var PXDRAW = (function() {
 
@@ -27,7 +22,6 @@ var PXDRAW = (function() {
         }
     }
 
-    // Superellipse |dx|^n + |dy|^n <= 1. n=2 ellipse, n>=3 rounded rectangle.
     function blob(g, cx, cy, rx, ry, n, c) {
         for (let y = 0; y < g.h; y++) {
             for (let x = 0; x < g.w; x++) {
@@ -37,8 +31,6 @@ var PXDRAW = (function() {
         }
     }
 
-    // Every transparent cell 4-adjacent to an opaque one becomes c: wraps the
-    // whole silhouette, so no fill color ever touches transparency.
     function outline(g, c) {
         const add = [];
         for (let y = 0; y < g.h; y++) {
@@ -53,7 +45,6 @@ var PXDRAW = (function() {
         for (const p of add) { g.px[p[1]][p[0]] = c; }
     }
 
-    // Any non-outline opaque cell touching transparency = hole in the silhouette.
     function checkSeal(g, name, outlineColor) {
         const problems = [];
         for (let y = 0; y < g.h; y++) {

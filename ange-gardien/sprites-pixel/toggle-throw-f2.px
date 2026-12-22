@@ -1,6 +1,3 @@
-# toggle-throw-f2.px — 24x24. M11b FX toggle throw frame 2/3 (mid-throw, raised half sunk) (graphics lab, gen_fx.gjs, FX_EMIT=1).
-# Derived from toggle.px (top diagonal rows nulled + silhouette re-wrapped); f1 aliases toggle.px, f3 is its exact mirror.
-# Seal-checked (outline #4f4638).
 palette:
   . = none
   a = #4f4638

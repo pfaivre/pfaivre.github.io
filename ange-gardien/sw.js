@@ -1,23 +1,3 @@
-/**
- * Ange gardien service worker: makes the app installable and fully usable
- * offline. Registered from index.html with scope /ange-gardien/.
- *
- * Strategy: every same-origin GET goes network-first (each response is also
- * stored in the cache), so a deploy is picked up as soon as the browser's
- * HTTP cache revalidates; when offline, the cache is the fallback, and
- * navigations fall back to the app shell.
- * The cache is versioned: bump CACHE when APP_SHELL changes and old caches
- * are dropped on activate.
- *
- * The shell installs atomically (cache.addAll): if any file is missing the
- * install fails and is retried on the next load, rather than activating a
- * half-usable offline app. Offline lookups match inside this app's cache
- * only — CacheStorage is per-origin and shared with the sibling apps.
- *
- * Dev-only pages (debug*.html, test-*.html) and build tools (tools/,
- * graphics-lab/, sprites-pixel/) are deliberately excluded from APP_SHELL —
- * they are not needed to play and would bloat the cache.
- */
 
 var CACHE = 'ange-gardien-v3';
 
@@ -106,10 +86,6 @@ self.addEventListener('fetch', function(e) {
             }
             return resp;
         }).catch(function() {
-            // Offline fallback: match inside THIS app's cache only — a global
-            // caches.match() searches every origin cache and could serve a
-            // sibling app's stale copy of a shared file (../index.css,
-            // ../storage.js, ...).
             return caches.open(CACHE).then(function(cache) {
                 return cache.match(e.request).then(function(hit) {
                     if (hit) {

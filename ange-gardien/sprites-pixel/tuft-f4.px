@@ -1,6 +1,3 @@
-# tuft-f4.px — 16x16. M12 ambient tuft sway frame 4/4 (tips-only right lean, upper blade rows sheared right) (graphics lab, gen_ambient.gjs, AMBIENT_EMIT=1).
-# Derived from the committed tuft.px (upper 40% of the blade rows sheared 1px right only — the progressive entry of the gust).
-# Outline-less M7 sprite — no seal check.
 palette:
   . = none
   a = #c6eea9

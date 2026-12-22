@@ -1,4 +1,3 @@
-# boom-f2.px — 24x24. M11b FX mine explosion frame 2/3 (fireball) (graphics lab, gen_fx.gjs, FX_EMIT=1).
 palette:
   . = none
   a = #ff5a4e

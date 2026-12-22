@@ -1,5 +1,3 @@
-# bush-c.px — 24x36 bush variant C « mixte » (A clumps + B leaves detail), circular base.
-# Picked per bush cell by bush_sprite_index(map.seed, x, y) — ange-gardien-engine.js. Drawn with a renderer lift (cell_sprite, 1/4 cell) so the base sits a quarter cell above the bottom edge; M7 palette.
 palette:
   . = none
   a = #2e4a26

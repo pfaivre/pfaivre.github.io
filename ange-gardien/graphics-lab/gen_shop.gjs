@@ -1,21 +1,3 @@
-// gen_shop.gjs — boutique icon source of truth (graphics lab, 2026-12-20).
-// The five BUYABLES icons, 24x24 like the rest of the reworked art family.
-// They reuse the emitted arrow.px / katana.px grids where possible (badges
-// compose in the empty bottom-right corner); the hourglass and the magnet are
-// drawn from scratch. The kept designs are the owner picks from the draft
-// rounds (fleche/katana: bare symmetric white "+"; infini: gold infinity
-// shifted 1px left; sablier: wood caps + gold sand + bare "+"; aimant: fully
-// rounded U, no coin) — the unkept draft variants (disc-plus badges, white
-// infinity, brass/red hourglass, coin magnet) have been removed.
-//
-// Run:  gjs ange-gardien/graphics-lab/gen_shop.gjs
-// Out:  graphics-lab/.sheet/shop.png (rows: fleche, katana, infini, sablier,
-//       aimant; 4x zoom, 2x and true size on the boutique panel cream)
-//
-// Emit: SHOP_EMIT=1 gjs ange-gardien/graphics-lab/gen_shop.gjs
-//       (writes the five sprites-pixel/shop-*.px, then re-run
-//       tools/px_pack.js). The emitted headers keep the historical variant
-//       letters so the files stay byte-identical to the adopted drafts.
 
 const GLib = imports.gi.GLib;
 const byteArray = imports.byteArray;
@@ -47,7 +29,6 @@ const COL = {
     n: '#8a6f4d', N: '#6b4f33', L: '#a5834f'
 };
 
-/* ---------- grid helpers ---------- */
 function newGrid(w, h) {
     const g = [];
     for (let y = 0; y < h; y++) { g.push(new Array(w).fill(null)); }
@@ -60,7 +41,6 @@ function blit(dst, src, ox, oy) {
         }
     }
 }
-// outline ring around the filled pixels of g (8-neighbour), written in place
 function outline(g) {
     const h = g.length, w = g[0].length;
     const out = g.map((row) => row.slice());
@@ -80,21 +60,12 @@ function outline(g) {
     return out;
 }
 
-/* ---------- badges (drawn on their own layer, outlined, then composited) ---------- */
-// bare outlined white plus, bottom-right corner — 2px arms, 6 long, both
-// bars centered exactly on (19,19); the integer center makes the plus
-// mirror-symmetric on the pixel grid (review fix: the previous bars were
-// offset from each other by 1px, and the owner wants a clear symmetric +)
 function badgeBarePlus() {
     const g = newGrid(W, H);
     for (let y = 16; y <= 21; y++) { g[y][18] = COL.w; g[y][19] = COL.w; }
     for (let x = 16; x <= 21; x++) { g[18][x] = COL.w; g[19][x] = COL.w; }
     return outline(g);
 }
-// gold infinity: Gerono lemniscate stroke (true figure-eight with a center
-// pinch), bottom-right corner, shifted 1px left so the outline ring stays
-// on-grid (review fix: at cx=18.5 the stroke reached col 23 and the right
-// border was clipped). x = cx + a*cos(t), y = cy + b*sin(t)*cos(t)
 function badgeInfinity() {
     const g = newGrid(W, H);
     const cx = 17.5, cy = 19.5, a = 4.2, b = 5.2;
@@ -119,13 +90,8 @@ function badgeInfinity() {
     return outline(g);
 }
 
-/* ---------- from-scratch icons ---------- */
-// hourglass: wood caps rows 2..4 / 19..21 (cols 3..13, kept narrow so the
-// plus badge has clean cream separation), pale glass bulbs rows 5..18,
-// gold sand inside, bare plus badge composited at the bottom-right.
 function hourglass() {
     const g = newGrid(W, H);
-    // caps
     for (const y0 of [2, 19]) {
         for (let y = y0; y < y0 + 3; y++) {
             for (let x = 3; x <= 13; x++) {
@@ -133,18 +99,16 @@ function hourglass() {
             }
         }
     }
-    // glass bulbs (row: [x0, x1]) — neck cols 7..8
     const upper = [[5, 4, 12], [6, 5, 11], [7, 6, 10], [8, 7, 9], [9, 7, 9], [10, 7, 8], [11, 7, 8]];
     const lower = [[12, 7, 8], [13, 7, 8], [14, 7, 9], [15, 7, 9], [16, 6, 10], [17, 5, 11], [18, 4, 12]];
     for (const [y, x0, x1] of upper.concat(lower)) {
         for (let x = x0; x <= x1; x++) {
-            g[y][x] = (x === x0) ? COL.w : COL.b; // lit left edge
+            g[y][x] = (x === x0) ? COL.w : COL.b;
         }
     }
-    // sand: residual in the upper bulb, stream, pile in the lower bulb
     for (let x = 7; x <= 9; x++) { g[9][x] = COL.g; }
     for (let x = 7; x <= 8; x++) { g[10][x] = COL.g; g[11][x] = COL.g; }
-    g[12][7] = COL.g; g[13][7] = COL.g; g[14][7] = COL.g; // stream
+    g[12][7] = COL.g; g[13][7] = COL.g; g[14][7] = COL.g;
     const pile = [[15, 7, 8], [16, 7, 9], [17, 6, 10], [18, 5, 11]];
     for (const [y, x0, x1] of pile) {
         for (let x = x0; x <= x1; x++) {
@@ -156,9 +120,6 @@ function hourglass() {
     return out;
 }
 
-// fully rounded U magnet: straight arms + semicircular bottom, rounded
-// cutout bottom, polished pole tips painted only where the body exists (so
-// a tip can never stick out of the silhouette — review fix).
 function roundedMagnet() {
     const g = newGrid(W, H);
     const inOuter = (x, y) => {
@@ -180,7 +141,6 @@ function roundedMagnet() {
             g[y][x] = s < -5 ? COL.l : (s > 5 ? COL.R : COL.r);
         }
     }
-    // polished pole tips (top rows of both arms)
     for (let y = 4; y <= 6; y++) {
         for (let x = 0; x < W; x++) {
             if (g[y][x] === null) { continue; }
@@ -190,7 +150,6 @@ function roundedMagnet() {
     return outline(g);
 }
 
-/* ---------- the kept icons ---------- */
 const ARROW = loadPx('arrow');
 const KATANA = loadPx('katana');
 function withBadge(base, badge) {
@@ -207,7 +166,6 @@ const KEPT = {
     aimant: roundedMagnet()
 };
 const ITEMS = ['fleche', 'katana', 'infini', 'sablier', 'aimant'];
-// emitted file name + exact header (kept byte-identical to the adopted drafts)
 const FILE = {
     fleche: ['shop-fleche', 'shop-fleche.px — 24x24 boutique icon, variant B (graphics-lab gen_shop.gjs, 2026-12-20). Drawn at 24x24 in draw_shop.'],
     katana: ['shop-katana', 'shop-katana.px — 24x24 boutique icon, variant B (graphics-lab gen_shop.gjs, 2026-12-20). Drawn at 24x24 in draw_shop.'],
@@ -216,7 +174,6 @@ const FILE = {
     aimant: ['shop-aimant', 'shop-aimant.px — 24x24 boutique icon, variant A (graphics-lab gen_shop.gjs, 2026-12-20). Drawn at 24x24 in draw_shop.']
 };
 
-/* ---------- sheet rendering ---------- */
 function encodeSheet(grid, path) {
     const h = grid.length, w = grid[0].length;
     GLib.mkdir_with_parents(GLib.path_get_dirname(path), 0o755);
@@ -272,8 +229,6 @@ ITEMS.forEach((item, ri) => {
 });
 encodeSheet(sheet, GLib.build_filenamev([dir, '.sheet', 'shop.png']));
 
-/* ---------- emit ---------- */
-// SHOP_EMIT=1 writes the five kept icons to sprites-pixel/shop-*.px
 const emit = GLib.getenv('SHOP_EMIT');
 if (emit) {
     for (const item of ITEMS) {

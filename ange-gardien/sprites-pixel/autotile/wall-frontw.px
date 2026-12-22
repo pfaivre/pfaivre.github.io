@@ -1,4 +1,3 @@
-# Autotile primitive: wall front face LEFT end cap (rounded vertical edge + bottom rim notches), « mossy » style — applied only when the W neighbour is not a wall
 palette:
   . = none
   a = #4a4238

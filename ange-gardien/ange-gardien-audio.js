@@ -1,11 +1,3 @@
-/* ange-gardien-audio.js — WebAudio sound for Ange gardien. No audio files:
-   every SFX is synthesized (oscillator + gain envelope), and three looping
-   scores share one motif: navigation, arrow placing, and running. The running
-   eighth note is 220 ms, matching the simulation's one-cell step.
-   The AudioContext is created at title boot or on the first user gesture.
-   Autoplay policy may keep it suspended until a gesture; pointer/key handlers
-   retry resume(). Loaded before ange-gardien-ui.js; renderer events select the
-   musical context and also wire renderer.on_event -> AGAUDIO.event for SFX. */
 
 var AGAUDIO = (function() {
     var ctx = null;
@@ -14,14 +6,13 @@ var AGAUDIO = (function() {
     var music_timer = null;
 
     var SEMI = { C: 0, 'C#': 1, D: 2, 'D#': 3, E: 4, F: 5, 'F#': 6, G: 7, 'G#': 8, A: 9, 'A#': 10, B: 11 };
-    function note_freq(name) { // "E5", "A#4", "R" (rest) -> Hz
+    function note_freq(name) {
         if (name === 'R') { return 0; }
         var m = /^([A-G]#?)(\d)$/.exec(name);
         var midi = SEMI[m[1]] + (parseInt(m[2], 10) + 1) * 12;
         return 440 * Math.pow(2, (midi - 69) / 12);
     }
 
-    /* ---------- shared score ---------- */
     var ORDER = ['navigation', 'placing', 'running'];
     var TOTAL_BARS = 16;
     var BEATS_PER_BAR = 4;
@@ -44,7 +35,6 @@ var AGAUDIO = (function() {
         Dm: { bass: 'D3', slow: ['D4', 'A4', 'F4', 'A4'], fast: ['D4', 'F4', 'A4', 'F4'] }
     };
 
-    // Sixteen bars: the eight-bar statement, then its varied repeat.
     var LEAD = {
         navigation: [
             'E5:.5 G5:.5 A5:1 G5:.5 E5:.5 D5:1',
@@ -245,7 +235,6 @@ var AGAUDIO = (function() {
     ORDER.forEach(function(name) { CONTEXTS[name] = build_context(name); });
     var current_name = 'navigation';
 
-    /* ---------- audio graph ---------- */
     var active = null, event_ptr = 0, loop_index = 0, music_origin = 0;
     var VOICE_NAMES = ['lead', 'harmony', 'tick', 'bass'];
     var voice_bus = null;
@@ -296,7 +285,6 @@ var AGAUDIO = (function() {
         return ready;
     }
 
-    // one enveloped oscillator note; t0 in ctx time
     function tone(freq, t0, dur, type, vol, dest, slide_to) {
         var o = ctx.createOscillator();
         var g = ctx.createGain();
@@ -328,8 +316,6 @@ var AGAUDIO = (function() {
     }
     function coin_freq(tier) { return tier === 3 ? 1568 : (tier === 2 ? 1174.7 : 880); }
 
-    // Pure SFX entry point for the dev gallery. Game events use event() below,
-    // which also selects the musical context before playing the same SFX.
     function sfx(kind, ev) {
         if (!ac() || ctx.state !== 'running') { return; }
         var t = ctx.currentTime;
@@ -430,7 +416,6 @@ var AGAUDIO = (function() {
         tone(2637, t + 0.26, 0.3, 'triangle', 0.14, sfx_gain);
     }
 
-    /* ---------- context scheduler ---------- */
     function music_emit(voice, freq, t0, dur, type, vol) {
         tone(freq, t0, dur, type, vol, voice_bus ? voice_bus[voice] : music_gain);
     }
@@ -440,11 +425,6 @@ var AGAUDIO = (function() {
     function schedule() {
         if (!ctx || !active) { return; }
         var now = ctx.currentTime, horizon = now + 0.7, guard = 0;
-        // After a large forward clock jump (suspended context resumed,
-        // throttled tab), whole loops may have expired. Discard them
-        // arithmetically instead of walking every expired event one at a
-        // time: every event of an expired loop fails the t >= now - 0.02
-        // check below, so skipping them loses nothing.
         var loop_seconds = active.totalBeats * active.beatSeconds;
         var last_expired = Math.floor((now - 0.02 - music_origin) / loop_seconds) - 1;
         if (loop_index <= last_expired) {
@@ -454,8 +434,6 @@ var AGAUDIO = (function() {
         while (active.events.length && event_time() < horizon && guard++ < 4096) {
             var ev = active.events[event_ptr];
             var t = event_time();
-            // After a suspended context resumes, skip old events instead of
-            // releasing a burst of late notes into the present.
             if (t >= now - 0.02) {
                 var dur = ev.seconds || ev.b * active.beatSeconds * ev.gate;
                 music_emit(ev.voice, ev.f, t, dur, ev.type, ev.vol);
@@ -519,7 +497,6 @@ var AGAUDIO = (function() {
         if (music_timer) { stop_music(); start_music(); }
         return true;
     }
-    // Existing UI hook: menus use navigation; entering a level starts placing.
     function set_level(active) { return set_context(active ? 'placing' : 'navigation'); }
     function set_music(on) {
         music_on = !!on;

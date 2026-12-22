@@ -1,6 +1,3 @@
-# coin-1-f4.px — 16x16. M11b coin spin frame 4/4 (graphics lab, gen_coin_spin.gjs, COIN_SPIN_EMIT=1).
-# Cycle: f1 full face (coin-1.px) -> f2 3/4 view -> f3 edge-on -> f4 mirror of f2.
-# Tier palette matches coin-1.px; geometry shared across tiers.
 palette:
   . = none
   a = #7a5a18

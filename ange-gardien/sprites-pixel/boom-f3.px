@@ -1,4 +1,3 @@
-# boom-f3.px — 24x24. M11b FX mine explosion frame 3/3 (smoke) (graphics lab, gen_fx.gjs, FX_EMIT=1).
 palette:
   . = none
   a = #8b816c

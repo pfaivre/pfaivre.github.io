@@ -1,9 +1,4 @@
-// Test cases: Jackpotager (A18) — the 8 vegetables, vegetable levels rolled once
-// per save, vegetable placed on the solution path before the last carrot,
-// pickup event semantics, save fields. Run by ange-gardien.test.js (gjs) —
-// do not run standalone.
 
-/* ---------- VEGETABLES / roll_vegetable_levels ---------- */
 
 test('VEGETABLES: the 8 Jackpotager vegetables, ids usable as sprite suffixes (A18)', () => {
     assertEqual(E.VEGETABLES.length, 8, '8 vegetables');
@@ -46,7 +41,6 @@ test('roll_vegetable_levels: assignments vary with the save seed', () => {
     assertTrue(Object.keys(seen).length > 1, 'different seeds -> different assignments');
 });
 
-/* ---------- generator: vegetable on the route before the last carrot ---------- */
 
 test('generate_map: plain maps (no vegetable id) carry no vegetable cell (back-compat)', () => {
     for (let t = 0; t < 18; t++) {
@@ -86,7 +80,6 @@ test('generate_map: vegetable on the solution path BEFORE the last carrot, every
                 const map = E.generate_map(tier, s, vegId);
                 assertTrue(map.vegetable, 'level ' + k + ' seed ' + s + ' carries ' + vegId);
                 assertEqual(map.vegetable.id, vegId);
-                // no placed item needed on the vegetable cell
                 for (const a of map.solution.arrows) {
                     assertTrue(!(a.x === map.vegetable.x && a.y === map.vegetable.y),
                         'no solution arrow on the vegetable');
@@ -96,7 +89,6 @@ test('generate_map: vegetable on the solution path BEFORE the last carrot, every
                         'no solution katana on the vegetable');
                 }
                 assertTrue(map.cells[map.vegetable.y][map.vegetable.x] === E.CELL_VEGETABLE);
-                // replay the recorded solution: won, vegetable picked up strictly before the win
                 const run = E.new_run(map);
                 for (const a of map.solution.arrows) { assertTrue(E.place_arrow(run, a.x, a.y, a.dir)); }
                 for (const kk of map.solution.katanas) { assertTrue(E.place_katana(run, kk.x, kk.y)); }
@@ -121,7 +113,6 @@ test('generate_map: vegetable on the solution path BEFORE the last carrot, every
     }
 });
 
-/* ---------- engine semantics on hand-built maps (A18) ---------- */
 
 test('vegetable cell: walkable, item placement allowed (like carrots), pickup carries the id, not a win condition', () => {
     const map = hand_map(4, 1, (x, y) => {
@@ -131,7 +122,6 @@ test('vegetable cell: walkable, item placement allowed (like carrots), pickup ca
         return E.CELL_EMPTY;
     }, { start: { x: 0, y: 0, dir: 1 }, katana_stock: 1, vegetable: { x: 1, y: 0, id: 'radis' } });
     const run = E.new_run(map);
-    // A18: the vegetable cell takes arrows/katanas like a carrot cell (original allows it)
     assertTrue(E.can_place(run, 1, 0), 'arrow allowed on the vegetable cell');
     assertTrue(E.place_arrow(run, 1, 0, 2), 'place_arrow works on the vegetable cell');
     assertTrue(E.remove_arrow(run, 1, 0), 'and can be removed again');
@@ -139,14 +129,14 @@ test('vegetable cell: walkable, item placement allowed (like carrots), pickup ca
     assertTrue(E.can_place(run, 2, 0), 'plain empty cell still placeable');
     assertTrue(!run.vegetable_taken, 'not taken at start');
     E.launch_run(run);
-    const ev1 = E.step_run(run); // -> (1,0) vegetable
+    const ev1 = E.step_run(run);
     assertEqual(ev1[0].kind, 'move');
     assertEqual(ev1[0].vegetable, 'radis', 'vegetable event carries the id');
     assertTrue(run.vegetable_taken, 'marked taken');
     assertEqual(run.state, 'running', 'the vegetable alone does not win the level');
     assertEqual(run.carrots_left, 1, 'carrots untouched');
-    E.step_run(run); // -> (2,0)
-    const ev3 = E.step_run(run); // -> (3,0) last carrot
+    E.step_run(run);
+    const ev3 = E.step_run(run);
     assertEqual(run.state, 'won');
     assertTrue(ev3.some(e => e.kind === 'won'), 'win still comes from the last carrot (A5)');
 });
@@ -158,9 +148,9 @@ test('an arrow placed on the vegetable cell is consumed on entry, the vegetable 
         return E.CELL_EMPTY;
     }, { start: { x: 0, y: 0, dir: 1 }, carrots_total: 99, vegetable: { x: 1, y: 0, id: 'mais' } });
     const run = E.new_run(map);
-    assertTrue(E.place_arrow(run, 1, 0, 2)); // down on the vegetable cell
+    assertTrue(E.place_arrow(run, 1, 0, 2));
     E.launch_run(run);
-    const evs = E.step_run(run); // -> (1,0): arrow consumed AND vegetable collected
+    const evs = E.step_run(run);
     const mv = evs.find(e => e.kind === 'move');
     assertEqual(mv.arrow_consumed, 2, 'arrow on the vegetable cell is consumed (A14)');
     assertEqual(mv.vegetable, 'mais', 'vegetable still collected');
@@ -168,7 +158,6 @@ test('an arrow placed on the vegetable cell is consumed on entry, the vegetable 
 });
 
 test('vegetable is collected once per run: no re-pickup when re-entering the cell (A18)', () => {
-    // 4x2: start (0,0) facing right, vegetable at (1,0), bush at (3,0)
     const map = hand_map(4, 2, (x, y) => {
         if (x === 0 && y === 0) { return E.CELL_START; }
         if (x === 1 && y === 0) { return E.CELL_VEGETABLE; }
@@ -177,11 +166,11 @@ test('vegetable is collected once per run: no re-pickup when re-entering the cel
     }, { start: { x: 0, y: 0, dir: 1 }, carrots_total: 99, vegetable: { x: 1, y: 0, id: 'mais' } });
     const run = E.new_run(map);
     E.launch_run(run);
-    let evs = E.step_run(run); // (1,0) vegetable
+    let evs = E.step_run(run);
     assertTrue(evs.some(e => e.vegetable === 'mais'), 'pickup event on first pass');
-    E.step_run(run); // (2,0)
-    E.step_run(run); // bush at (3,0): bounce, facing left
-    evs = E.step_run(run); // (1,0) again, facing left: re-entry, no re-pickup
+    E.step_run(run);
+    E.step_run(run);
+    evs = E.step_run(run);
     assertEqual(evs[0].kind, 'move');
     assertTrue(!evs.some(e => e.vegetable), 'no vegetable event on re-entry');
     assertTrue(run.vegetable_taken, 'still marked taken');
@@ -197,7 +186,7 @@ test('a fresh attempt (new_run) may pick the vegetable up again', () => {
     E.launch_run(run);
     E.step_run(run);
     assertTrue(run.vegetable_taken);
-    const run2 = E.new_run(map); // fresh attempt (new run on the same map)
+    const run2 = E.new_run(map);
     assertTrue(!run2.vegetable_taken, 'fresh attempt resets the pickup flag');
     E.launch_run(run2);
     const evs = E.step_run(run2);

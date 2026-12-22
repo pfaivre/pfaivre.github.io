@@ -1,6 +1,3 @@
-# arrow-small.px — 24x24. M11b FX half-size golden arrow (pop-in frame 1 / shrink frame 2) (graphics lab, gen_fx.gjs, FX_EMIT=1).
-# Shared by fx_arrow_pop [arrow-small, arrow] and fx_arrow_shrink [arrow, arrow-small]; rotates per direction like arrow.px.
-# Seal-checked (outline #5b4636).
 palette:
   . = none
   a = #5b4636

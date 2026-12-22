@@ -1,4 +1,3 @@
-# Autotile primitive: cut fill — soil floor with pebbles/roots (graphics-lab gen_cut.gjs STYLE_LISSIERE); composes tile-cut-blob46
 palette:
   . = none
   a = #7a5a3a

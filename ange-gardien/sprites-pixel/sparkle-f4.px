@@ -1,4 +1,3 @@
-# sparkle-f4.px — 16x16. M11b FX sparkle burst frame 4/4 (dissipating dots) (graphics lab, gen_fx.gjs, FX_EMIT=1).
 palette:
   . = none
   a = #ffd94d

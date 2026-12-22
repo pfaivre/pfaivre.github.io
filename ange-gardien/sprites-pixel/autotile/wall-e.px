@@ -1,4 +1,3 @@
-# Autotile primitive: wall top-face e edge (only vs non-wall), « mossy » style
 palette:
   . = none
   a = #6e675a

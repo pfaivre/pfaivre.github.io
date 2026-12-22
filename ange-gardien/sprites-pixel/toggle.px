@@ -1,5 +1,3 @@
-# toggle.px — 24x24. Round-2 switch: flat plate with a vertical fold — west half flush to the ground, east half raised (sticking outward, grass gap underneath).
-# Stepping on the cell flips every wall raised <-> lowered (A17); single frame, no state variants. Device palette (grey, beige/brown tint). Regenerate with graphics-lab/gen_toggle2.gjs (TOGGLE2_EMIT=toggle2-b).
 palette:
   . = none
   a = #4f4638
