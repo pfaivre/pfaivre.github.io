@@ -1,5 +1,3 @@
-# carrot.px — 24x24 carrot, redrawn in the graphics lab (gen_carrot.gjs, carrot-d).
-# Drawn centered in the 32px cell (cell_sprite). Mid orange #f7941e kept so the collect-particle burst still matches.
 palette:
   . = none
   a = #3f2d20

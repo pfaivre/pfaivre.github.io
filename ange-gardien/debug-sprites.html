@@ -1,11 +1,5 @@
 <!doctype html>
 <html lang="fr-FR">
-<!-- Dev-only debug page: sprites and tiles (linked from debug.html).
-     Every packed sprite (frames table var SPRITES + ONE atlas data-URI
-     var SPRITES_ATLAS from sprites-pixel-data.js, M10) in pixelated grids
-     grouped by category — the 141 autotile tiles first — plus the Toudou
-     animation strip. Writes a headless verification line into #result:
-     chromium-browser --headless --disable-gpu --dump-dom 'file://…/ange-gardien/debug-sprites.html' -->
 <head>
   <meta charset="utf-8">
   <title>Ange gardien — debug sprites et tiles (dev)</title>
@@ -24,7 +18,6 @@
     .px-cell .name { font: 11px/1.3 monospace; color: #cfe3c0; margin-top: 6px; word-break: break-all; }
     .px-cell .size { font: 10px/1.3 monospace; color: #9db88f; }
     .group-label { font: 13px/1.4 monospace; color: #cfe3c0; margin: 14px 0 6px; }
-    /* #main-content is a wrapping flex row (site chrome): keep the status line on its own row */
     #result { flex-basis: 100%; font: 12px/1.5 monospace; color: #cfe3c0; background: #222;
       padding: 8px 12px; border-radius: 8px; white-space: pre-wrap; }
   </style>
@@ -98,7 +91,6 @@
     var SCALE = 2;
     var names = Object.keys(SPRITES).sort();
 
-    // category of a sprite name -> grid element id
     function group_of(n) {
       if (n.indexOf('tile-grass-') === 0) { return 'grid-tile-grass'; }
       if (n.indexOf('tile-cut-') === 0) { return 'grid-tile-cut'; }
@@ -116,8 +108,6 @@
     var tileCount = 0;
 
     function writeResult() {
-      // denominator = the static sprite cells only (the anim playback canvases
-      // are not counted in `drawn` — thermos review 2026-12-20)
       document.getElementById('result').textContent =
         'RESULT sprites=' + names.length + ' imgs_ok=' + drawn + '/' + names.length +
         ' tiles=' + tileCount + ' toudou_frames=' + tframes.length +
@@ -125,11 +115,6 @@
         ' groups=' + Object.keys(counts).length;
     }
 
-    /* ---------- M11: every ANIMS entry plays its frames in a loop ----------
-       One cell per ANIMS entry; a single clock drives anim_frame for all of
-       them (front/base frame list — dir variants are visible in the grid
-       above). Headless --dump-dom only needs the RESULT line; the playback
-       itself is for humans. */
     var animCells = [];
     function buildAnimCells() {
       var grid = document.getElementById('grid-anims');
@@ -155,9 +140,6 @@
       if (animT0 < 0) { animT0 = performance.now(); }
       var now = performance.now() - animT0;
       animCells.forEach(function(c) {
-        // wrap local time with the anim's duration so ONE-SHOTS LOOP in this
-        // preview (production one-shots keep their clamp-on-last-frame
-        // semantics) — thermos review 2026-12-20
         var d = anim_duration(c.name);
         var t = d > 0 ? now % d : 0;
         var f = SPRITES[anim_frame(c.name, null, t, false)];
@@ -166,11 +148,6 @@
       });
     }
 
-    // M10: ONE atlas image decode; every cell slices its frame out of it.
-    // The image stays IN the DOM (hidden) so window.load waits for its
-    // decode — a detached Image does not delay load, which used to let a
-    // headless --dump-dom capture "pending" before onload wrote the result
-    // (thermos review).
     var atlasImg = null;
     atlasImg = new Image();
     atlasImg.style.display = 'none';
@@ -215,7 +192,6 @@
     };
     atlasImg.src = SPRITES_ATLAS;
 
-    /* ---------- headless result (fallback; writeResult is idempotent) ---------- */
     window.addEventListener('load', function() {
       if (!atlasFailed) { writeResult(); }
     });

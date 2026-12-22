@@ -1,38 +1,4 @@
-// gen_start.gjs — start.px source of truth (graphics lab, 2026-12-22).
-// 28x28 tree stump — Toudou's base, replacing the M7 « nest pad with eggs ».
-// Kept from the 2026-12-22 draft round: variant A « souche basse », grown per
-// owner feedback (« more like a cylinder, a bit like the mines, slightly
-// larger on the base », then « a bit wider and taller » → draft variant A4
-// « 28x28, deep body »); the other drafts (B « haute », C « à pousses »,
-// A1/A2/A3 size readings) are removed. Future tweaks are parameter changes
-// in KEPT below.
-// Body: true-circle top face like gen_mine2.gjs's disc — bark ring + cut
-// surface with growth rings — over a mine-exact per-column skirt (bottom
-// edge = face arc shifted down by the skirt height), plus a base sole: the
-// lowest 2 rows of the skirt widened 1px outward on each side. Side-slant
-// flare columns are deliberately NOT used: they bulge at mid-height and read
-// as acorns next to the mine. 28x28 (not the usual 24x24 medium-object size):
-// the renderer centers any frame size in the 32x32 cell (cell_sprite /
-// sprite_top_y), so no renderer change was needed. Light from the upper-left.
-// Bark tones from ui-slot-wood.px, cut-surface creams carried over from the
-// old nest pad; the outline keeps the old start.px tone for continuity.
-//
-// Run:  gjs ange-gardien/graphics-lab/gen_start.gjs
-//         (prints the ascii preview + seal check, writes the preview sheet)
-// Out:  graphics-lab/.sheet/start-preview.png (gitignored)
-// Emit: START_EMIT=1 gjs ange-gardien/graphics-lab/gen_start.gjs
-//       (writes sprites-pixel/start.px, then re-run tools/px_pack.js)
-//
-// The drawing code below is PURE (no imports, no I/O at load): the gjs test
-// suite (ange-gardien.test-start.js) loads this file through new Function —
-// pxdraw.js concatenated before it — for the generator <-> start.px
-// correspondence test; main() at the bottom only runs on direct execution.
 
-// Dual-mode load of the drawing primitives (same pattern as gen_coin_spin.gjs's
-// GEN_SHARED): already defined when the test suite concatenated pxdraw.js
-// before this source; loaded from next to this script on direct gjs execution.
-// Everything else (px_lib / gen_shared / png_lib, the preview sheet, the emit)
-// is I/O and lives inside main() below.
 var PD = (typeof PXDRAW !== 'undefined') ? PXDRAW : (function() {
     if (typeof imports === 'undefined') {
         throw new Error('pxdraw.js must be loaded before gen_start.gjs');
@@ -65,18 +31,12 @@ CHARS[P.barkMid] = 'm';  CHARS[P.barkLit] = 'l';  CHARS[P.cutHi] = 'h';
 CHARS[P.cutMid] = 'c';   CHARS[P.cutShade] = 's'; CHARS[P.ring] = 'r';
 CHARS[P.leafDark] = 'g'; CHARS[P.leafMid] = 'v';  CHARS[P.leafLit] = 'w';
 
-// st = { g: PD grid, face: rows x cols bool mask of top-face pixels } — the
-// mask lets the skirt find each column's lowest face pixel.
 function makeState(w, h) {
     const face = [];
     for (let y = 0; y < h; y++) { face.push(new Array(w).fill(false)); }
     return { g: PD.newGrid(w, h), face: face };
 }
 
-// One clean 1px circle, plotted both row-wise and column-wise (nearest pixel
-// to the curve each way — plotting one way only leaves gaps near the
-// tangents, and angle-stepped plotting over-fills them), clipped to the
-// cut-surface tones.
 function ringCircle(g, cx, cy, rr, color) {
     function plot(x, y) {
         const cur = PD.get(g, x, y);
@@ -101,11 +61,6 @@ function ringCircle(g, cx, cy, rr, color) {
     }
 }
 
-// Top face: true circle (the game's oblique projection keeps top faces
-// circular, like gen_mine2's disc). Outer ~1px = the bark ring around the cut
-// surface; inside, the cut wood — flat mid tone, lit crescent upper-left,
-// shaded inner rim lower-right — with clean concentric growth rings and a
-// 2px pith.
 function topFace(st, cx, cy, r, rings) {
     const g = st.g;
     for (let y = 0; y < g.h; y++) {
@@ -116,11 +71,11 @@ function topFace(st, cx, cy, r, rings) {
             const s = dx + dy;
             let c;
             if (d > r - 1.2) {
-                c = s < 0 ? P.barkLit : P.barkDark;      // bark ring
+                c = s < 0 ? P.barkLit : P.barkDark;
             } else if (s < -r * 0.5) {
                 c = P.cutHi;
             } else if (d > r - 2.6 && s > r * 0.3) {
-                c = P.cutShade;                           // lower-right inner rim
+                c = P.cutShade;
             } else {
                 c = P.cutMid;
             }
@@ -133,19 +88,12 @@ function topFace(st, cx, cy, r, rings) {
     PD.set(g, Math.round(cx) - 1, Math.round(cy), P.ring);
 }
 
-// Front skirt, mine-exact: per column under the top face, from just under
-// that column's lowest face pixel down `skirt` rows — the bottom edge is the
-// face arc shifted down by `skirt`, exactly like gen_mine2's disc. flange>0
-// then widens the lowest `flange` absolute rows 1px outward on each side
-// (the base sole that makes the stump slightly larger at the base). Shading:
-// barkDeep overhang row under the face and on the bottom edge, lit west
-// extreme, dark east extreme, sparse vertical grooves.
 function wall(st, cx, cy, r, skirt, flange) {
     const g = st.g;
     let yMax = -1;
     for (let x = 0; x < g.w; x++) {
         const dx = x - cx;
-        if (Math.abs(dx) > r) { continue; }            // skirt stays under the face
+        if (Math.abs(dx) > r) { continue; }
         let yb = -1;
         for (let y = g.h - 1; y >= 0; y--) { if (st.face[y][x]) { yb = y; break; } }
         if (yb < 0) { continue; }
@@ -156,9 +104,9 @@ function wall(st, cx, cy, r, skirt, flange) {
         if (yBot < yTop) { continue; }
         for (let y = yTop; y <= yBot; y++) {
             let c = P.barkMid;
-            if (x % 5 === 2) { c = P.barkDark; }        // sparse groove
-            if (y === yTop) { c = P.barkDeep; }         // overhang shadow
-            if (y === yBot) { c = P.barkDeep; }         // bottom edge
+            if (x % 5 === 2) { c = P.barkDark; }
+            if (y === yTop) { c = P.barkDeep; }
+            if (y === yBot) { c = P.barkDeep; }
             if (dx < -r * 0.72) { c = (y === yBot) ? P.barkDeep : P.barkLit; }
             if (dx > r * 0.72) { c = P.barkDeep; }
             PD.set(g, x, y, c);
@@ -180,18 +128,16 @@ function wall(st, cx, cy, r, skirt, flange) {
     }
 }
 
-// Seedling, 4-connected, stem at sx rising from baseY: 1px stem 5 tall,
-// 2x2 leaf blocks flanking the stem top, lit outer-top corner on each leaf.
 function sprout(g, sx, baseY) {
     for (let k = 0; k <= 4; k++) { PD.set(g, sx, baseY - k, P.leafDark); }
-    const blocks = [[-2, -1, -2], [1, 2, 2]];             // [x0, x1, litCorner]
+    const blocks = [[-2, -1, -2], [1, 2, 2]];
     for (const b of blocks) {
         for (let dx = b[0]; dx <= b[1]; dx++) {
             for (let dy = -5; dy <= -4; dy++) {
                 PD.set(g, sx + dx, baseY + dy, P.leafMid);
             }
         }
-        PD.set(g, sx + b[2], baseY - 5, P.leafLit);       // outer-top corner
+        PD.set(g, sx + b[2], baseY - 5, P.leafLit);
     }
 }
 
@@ -207,16 +153,9 @@ function build(cfg) {
     return st.g;
 }
 
-// The kept configuration — draft variant A4 « 28x28, deep body » of variant
-// A « souche basse » (owner pick 2026-12-22). Future tweaks are parameter
-// changes here.
 const KEPT = { gridW: 28, gridH: 28, cx: 13.5, cy: 11, r: 10.5, skirt: 5,
                flange: 2, rings: [6.9, 4.0] };
 
-/* ---------------- driver: ascii preview + seal check ----------------------- */
-// Direct execution only — every import and every I/O lives inside main(), so
-// loading this file in a Function scope (the gjs correspondence test)
-// evaluates just the pure core above.
 function main() {
     const GLib = imports.gi.GLib;
     const byteArray = imports.byteArray;
@@ -243,9 +182,6 @@ function main() {
     }
     print('seal: OK');
 
-    /* ---------------- preview sheet -------------------------------------------- */
-    // 8x on the board grass, then in-cell at 2x and true size (the renderer
-    // centers the 28x28 frame in its 32x32 cell: 2px margins).
     const M = 16, GAP = 12, ZOOM = 8;
 
     function inCell(colors, w, h, tone) {
@@ -270,7 +206,6 @@ function main() {
     }
     renderSheet();
 
-    /* ---------------- emit ----------------------------------------------------- */
 
     if (GLib.getenv('START_EMIT')) {
         const header = 'start.px — ' + g.w + 'x' + g.h + '. Tree stump « souche basse », kept draft variant A4' +
@@ -284,8 +219,4 @@ function main() {
     print('done — preview sheet in graphics-lab/.sheet/start-preview.png');
 }
 
-// Direct execution only (same guard pattern as gen_toudou.gjs / gen_grass.gjs):
-// when the test suite loads this file in a Function scope, programInvocationName
-// is the test runner's path, so main() stays dormant and only the pure core is
-// evaluated.
 if (typeof imports !== 'undefined' && imports.system.programInvocationName.endsWith('gen_start.gjs')) { main(); }

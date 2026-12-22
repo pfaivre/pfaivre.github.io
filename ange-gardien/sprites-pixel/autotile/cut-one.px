@@ -1,4 +1,3 @@
-# Autotile primitive: cut outer corner NE « lisière » — 8x8 at (24,0), same arc model mirrored
 palette:
   . = none
   a = #4a9c38

@@ -1,7 +1,3 @@
-# arrow.px — 24x24 up arrow, variant A « refined golden » (graphics-lab gen_arrow.gjs, 2026-12-19).
-# Light from the upper-left; the renderer rotates the sprite per direction
-# (arrow_angle_for) and centers it in the 32x32 cell. Hover-above-ground
-# animation planned as a later engine/render tweak (owner note 2026-12-19).
 palette:
   . = none
   o = #5b4636

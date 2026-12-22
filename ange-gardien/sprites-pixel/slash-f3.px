@@ -1,4 +1,3 @@
-# slash-f3.px — 24x24. M11b FX katana slash arc frame 3/3 (fading) (graphics lab, gen_fx.gjs, FX_EMIT=1).
 palette:
   . = none
   a = #aebfd0

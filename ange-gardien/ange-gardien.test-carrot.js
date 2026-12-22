@@ -1,8 +1,3 @@
-// Carrot orientation (graphics lab): the 24x24 carrot lies horizontally and
-// each carrot cell is mirrored or not via carrot_flipped(map.seed, x, y) —
-// deterministic per map, reshuffled by a new seed, like the bush variants.
-// Runs inside ange-gardien.test.js's scope (E, test, assert*,
-// SPRITES_SRC, read_src).
 
 test('carrot flip: 0/1 and deterministic for every cell', function() {
     for (let s = 0; s < 50; s++) {
@@ -50,7 +45,6 @@ test('carrot flip: missing seed hashes as 0 (hand-made maps stay safe)', functio
 });
 
 test('carrot flip: bush picking still works after the shared-hash refactor', function() {
-    // cell_hash is now shared with bush_sprite_index — same values as before
     for (let s = 0; s < 10; s++) {
         for (let y = 0; y < 10; y++) {
             for (let x = 0; x < 15; x++) {

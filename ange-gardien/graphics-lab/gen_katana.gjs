@@ -1,17 +1,3 @@
-// gen_katana.gjs — katana sprite source of truth (graphics lab, 2026-12-20).
-// 24x24 diagonal katana (pommel bottom-left, tip top-right), single un-rotated
-// sprite; it hovers like the arrows (baked ground shadow + per-frame bob).
-// Drawn procedurally (quadratic-bezier blade with sori bowing toward the edge
-// side, elliptical tsuba, wrapped tsuka), then outlined with an 8-neighbour
-// ring. The kept configuration is variant B of the original draft round
-// (A « slender classic » and C « bold chibi » were not kept and are removed);
-// future tweaks are parameter changes below.
-//
-// Run:  gjs ange-gardien/graphics-lab/gen_katana.gjs
-// Out:  graphics-lab/.sheet/katana.png (8x zoom, 2x, true size on grass)
-//
-// Emit: KATANA_EMIT=1 gjs ange-gardien/graphics-lab/gen_katana.gjs
-//       (writes sprites-pixel/katana.px, then re-run tools/px_pack.js)
 
 const GLib = imports.gi.GLib;
 const byteArray = imports.byteArray;
@@ -29,27 +15,23 @@ const PNG = loadLib(GLib.build_filenamev([rootDir, 'tools', 'png_lib.js']), 'PX_
 
 const W = 24, H = 24;
 const COL = {
-    o: '#5b4636', // outline
-    w: '#ffffff', // polished edge / bevel highlight
-    b: '#dfe6ee', // blade light steel
-    s: '#aebfd0', // blade mid shade (spine side)
-    g: '#f0b429', // guard gold
-    G: '#ffd166', // guard gold lit
-    d: '#d99a1f', // guard gold shade
-    r: '#d84b3b', // handle wrap red
-    R: '#a83a2e', // handle wrap dark red
-    l: '#e86a5a'  // handle wrap lit (upper-left face)
+    o: '#5b4636',
+    w: '#ffffff',
+    b: '#dfe6ee',
+    s: '#aebfd0',
+    g: '#f0b429',
+    G: '#ffd166',
+    d: '#d99a1f',
+    r: '#d84b3b',
+    R: '#a83a2e',
+    l: '#e86a5a'
 };
 
-/* ---------- geometry helpers ---------- */
 function quadPoint(a, c, b, t) {
     const u = 1 - t;
     return { x: u * u * a.x + 2 * u * t * c.x + t * t * b.x,
              y: u * u * a.y + 2 * u * t * c.y + t * t * b.y };
 }
-// nearest sample on the curve: { d, t, side } — side = sign of cross(tangent,
-// p - sample); with the tangent running guard->tip (up-right), side > 0 is the
-// down-right (convex / edge) side, side < 0 the up-left (spine) side
 function nearestOnCurve(p, a, c, b, samples) {
     let best = { d: Infinity, t: 0, side: 0 };
     let prev = quadPoint(a, c, b, 0);
@@ -78,41 +60,31 @@ function segProject(p, a, b) {
              across: Math.sign(vx * dy - vy * dx) * Math.sqrt(dx * dx + dy * dy) };
 }
 
-/* ---------- the parametric katana ---------- */
-// cfg: P pommel, G guard center, T tip, bow (control offset toward the edge
-// side), hw blade half-width, taperStart/taperTo tip taper, gRu/gRn guard
-// radii (along / across the blade), hwHandle, glint (tip sparkle)
 function drawKatana(cfg) {
     const g = [];
     for (let y = 0; y < H; y++) { g.push(new Array(W).fill(null)); }
     const mid = { x: (cfg.G.x + cfg.T.x) / 2, y: (cfg.G.y + cfg.T.y) / 2 };
-    // bow direction: perpendicular to the chord, toward the down-right edge side
     const chord = { x: cfg.T.x - cfg.G.x, y: cfg.T.y - cfg.G.y };
     const clen = Math.sqrt(chord.x * chord.x + chord.y * chord.y);
-    const n = { x: -chord.y / clen, y: chord.x / clen }; // rotate CW -> down-right
+    const n = { x: -chord.y / clen, y: chord.x / clen };
     const C = { x: mid.x + n.x * cfg.bow, y: mid.y + n.y * cfg.bow };
 
-    // handle (drawn first, guard overlaps its top)
     for (let y = 0; y < H; y++) {
         for (let x = 0; x < W; x++) {
             const p = { x: x + 0.5, y: y + 0.5 };
             const pr = segProject(p, cfg.P, cfg.G);
             if (pr.d > cfg.hwHandle) { continue; }
             let c = COL.r;
-            if (pr.along < 1.4) { c = COL.R; } // pommel cap
-            // bold diagonal wrap bands (the kept handle style)
+            if (pr.along < 1.4) { c = COL.R; }
             else if (((pr.along + (pr.across > 0 ? 1.5 : 0)) % 3) < 1.5) { c = COL.R; }
-            // lit from the upper-left: up-left face brighter
             if (pr.across < -cfg.hwHandle * 0.4 && c === COL.r) { c = COL.l; }
             g[y][x] = c;
         }
     }
-    // blade: tapered thick curve from G to T (the guard will cover its base)
-    const uB = { x: chord.x / clen, y: chord.y / clen }; // chord unit (guard->tip)
+    const uB = { x: chord.x / clen, y: chord.y / clen };
     for (let y = 0; y < H; y++) {
         for (let x = 0; x < W; x++) {
             const p = { x: x + 0.5, y: y + 0.5 };
-            // trim the base flat at the guard: nothing before the guard center
             if ((p.x - cfg.G.x) * uB.x + (p.y - cfg.G.y) * uB.y < 0.2) { continue; }
             const nr = nearestOnCurve(p, cfg.G, C, cfg.T, 96);
             let hw = cfg.hw;
@@ -120,17 +92,12 @@ function drawKatana(cfg) {
                 hw *= 1 - (1 - cfg.taperTo) * (nr.t - cfg.taperStart) / (1 - cfg.taperStart);
             }
             if (nr.d > hw) { continue; }
-            const edgeSide = nr.side > 0; // down-right = convex = polished edge
+            const edgeSide = nr.side > 0;
             const outer = nr.d > hw - 0.75;
-            // kept blade shading: polished white edge on the convex side,
-            // mid shade on the spine, light steel body
             const c = outer ? (edgeSide ? COL.w : COL.s) : COL.b;
             g[y][x] = c;
         }
     }
-    // guard (tsuba) LAST: ellipse at G covering the blade/handle junction,
-    // thin along the blade, wide across it. Frame from the CHORD direction
-    // (not the bow control point) so the disc sits perpendicular to the blade.
     const u = uB;
     const nG = { x: -u.y, y: u.x };
     for (let y = 0; y < H; y++) {
@@ -146,12 +113,10 @@ function drawKatana(cfg) {
         }
     }
     if (cfg.glint) {
-        // small sparkle near the tip, up-left of the blade
         const gp = quadPoint(cfg.G, C, cfg.T, 0.82);
         const gx = Math.round(gp.x - 1.6), gy = Math.round(gp.y - 1.6);
         if (gx >= 0 && gy >= 0 && gx < W && gy < H && g[gy][gx] === null) { g[gy][gx] = COL.w; }
     }
-    // outline ring: any empty pixel 8-adjacent to a filled one
     const out = g.map((row) => row.slice());
     for (let y = 0; y < H; y++) {
         for (let x = 0; x < W; x++) {
@@ -169,14 +134,12 @@ function drawKatana(cfg) {
     return out;
 }
 
-/* ---------- the kept katana (variant B of the draft round; A and C removed) ---------- */
 const KATANA = drawKatana({
     P: { x: 5.5, y: 18.5 }, G: { x: 10.5, y: 13.5 }, T: { x: 20.5, y: 3.5 },
     bow: 2.2, hw: 1.5, taperStart: 0.6, taperTo: 0.15,
     gRu: 1.1, gRn: 3.0, hwHandle: 1.1, glint: true
 });
 
-/* ---------- sheet rendering (helpers copied from gen_arrow.gjs) ---------- */
 function blit(dst, src, ox, oy, scale) {
     for (let y = 0; y < src.length; y++) {
         for (let x = 0; x < src[0].length; x++) {
@@ -236,20 +199,14 @@ const M = 12, GAP = 10;
 const SHEET_W = M + 24 * 8 + M;
 const SHEET_H = M + 24 * 8 + GAP + 24 * 2 + GAP + 24 + M;
 const sheet = grassBg(SHEET_W, SHEET_H);
-blit(sheet, KATANA, M, M, 8);                                   // 8x zoom
-blit(sheet, KATANA, M, M + 24 * 8 + GAP, 2);                     // 2x
-blit(sheet, KATANA, M, M + 24 * 8 + GAP + 24 * 2 + GAP, 1);      // true size
+blit(sheet, KATANA, M, M, 8);
+blit(sheet, KATANA, M, M + 24 * 8 + GAP, 2);
+blit(sheet, KATANA, M, M + 24 * 8 + GAP + 24 * 2 + GAP, 1);
 encodeSheet(sheet, GLib.build_filenamev([dir, '.sheet', 'katana.png']));
 
-/* ---------- emit ---------- */
-// KATANA_EMIT=1 writes the kept katana to sprites-pixel/katana.px as the
-// source of truth (same pattern as ARROW_EMIT / CUT_EMIT / WALL_EMIT /
-// BUSH_EMIT). The header keeps the historical « variant B » mention so the
-// emitted file stays byte-identical to the adopted draft.
 const emit = GLib.getenv('KATANA_EMIT');
 if (emit) {
     const grid = KATANA;
-    // map each color back to its COL key so the .px stays readable
     const keyOf = {};
     for (const k of Object.keys(COL)) { keyOf[COL[k]] = k; }
     const paletteLines = [];

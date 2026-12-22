@@ -1,24 +1,9 @@
-// Test cases: the M12 FX suites (calm pond water + sun glints, wall dust,
-// bush shake + ejected leaves, the edge plunge + splash + poof smoke), the
-// M12 slice 5 procedural grass field (baker invariants + the set_map -> bake
-// -> redraw_board wiring) and the regression tests (attempt-scoped plunge,
-// bushFx cancellation, reduced-motion splash sync, baked-shake dirty-marking,
-// glint clamping, landed-leaf rest). Same private Function scope as
-// ange-gardien.test-render.js (real engine + render sources, fake canvas),
-// plus the autotile + board modules so the REAL redraw_board runs headless.
-// Run by ange-gardien.test.js (gjs) — do not run standalone.
 
-// shared transform-aware fake DOM + render scope (the recording context
-// evaluates save/translate/scale/rotate and records effective destination
-// rects) — see ange-gardien.test-fake-dom.js. The M12 slice 6 map
-// cast shadow suite lives in ange-gardien.test-render-shadows.js.
 const H = new Function('read_src', read_src('ange-gardien.test-fake-dom.js')
     + '\n;return { recording_canvas: recording_canvas, load_render_scope: load_render_scope };')(read_src);
 const recording_canvas = H.recording_canvas;
 const R = H.load_render_scope(read_src);
 
-// minimal fake canvas: the Renderer constructor only needs getContext and
-// width/height (resize); every 2d-context method is a no-op property set
 function fake_canvas() {
     return { width: 0, height: 0, getContext: function() { return {}; } };
 }
@@ -33,9 +18,7 @@ test('render: M12 slice 2 bake_pond_water — dense, IRREGULAR horizontal wavele
         return calls;
     }
     const calls = bake(42, 10, 20, 60, 60);
-    // base fill first, over the whole region
     assertDeepEqual(calls[0], [10, 20, 60, 60, '#3f8fd2'], 'base fill covers the region');
-    // every wavelet is a 1px-tall horizontal dash inside the region
     let crests = 0;
     const crestYs = {};
     for (let i = 1; i < calls.length; i++) {
@@ -53,19 +36,12 @@ test('render: M12 slice 2 bake_pond_water — dense, IRREGULAR horizontal wavele
     // (aligned rows would give ~16 distinct y in a 60px-tall region)
     const distinctYs = Object.keys(crestYs).length;
     assertTrue(distinctYs >= 20, 'irregular rows: crests spread over ' + distinctYs + ' distinct y');
-    // determinism: same seed -> identical texture, different seed -> different
     assertDeepEqual(bake(42, 10, 20, 60, 60), calls, 'same seed -> same texture');
     assertTrue(JSON.stringify(bake(43, 10, 20, 60, 60)) !== JSON.stringify(calls),
         'different seed -> different texture');
 });
 
 test('render: M12 slice 5 grass baker (fbm) — coverage, palette, details, determinism', () => {
-    // recording fake ctx: every fillRect is logged with its fillStyle AND an
-    // `over` flag telling whether it repaints already-painted pixels. The
-    // base-tone row runs tile disjointly (never overpaint); every detail
-    // pass overpaints — so the passes can be told apart by geometry.
-    // A clump assertion filtering ALL calls by shape+color also matched
-    // ordinary base runs — it stayed green with the clump pass disabled.
     function bake(seed, x0, y0, w, h) {
         const calls = [];
         const painted = new Set();
@@ -84,7 +60,6 @@ test('render: M12 slice 5 grass baker (fbm) — coverage, palette, details, dete
         R.bake_grass_field(c, R.make_rng(seed), x0, y0, w, h);
         return calls;
     }
-    // replays the calls onto a grid (last write wins) -> final pixel colors
     function replay(calls, x0, y0, w, h) {
         const grid = [];
         for (let y = 0; y < h; y++) { grid.push(new Array(w).fill(null)); }
@@ -95,23 +70,18 @@ test('render: M12 slice 5 grass baker (fbm) — coverage, palette, details, dete
         }
         return grid;
     }
-    const PAL = R.GRASS_LADDER; // the nine greens (5 originals + 4 midpoint nuances)
+    const PAL = R.GRASS_LADDER;
     const X0 = 10, Y0 = 20, W = 240, H = 160;
     const calls = bake(42, X0, Y0, W, H);
-    // every call inside the region and on the palette
     for (const [x, y, w, h, col] of calls) {
         assertTrue(x >= X0 && x + w <= X0 + W && y >= Y0 && y + h <= Y0 + H,
             'call inside the region: ' + [x, y, w, h]);
         assertTrue(PAL.indexOf(col) >= 0, 'on-palette: ' + col);
     }
-    // full coverage: the base tones tile the region (no holes for the water
-    // or the fringe to show through)
     const grid = replay(calls, X0, Y0, W, H);
     let holes = 0;
     for (const row of grid) { for (const col of row) { if (col === null) { holes++; } } }
     assertEqual(holes, 0, 'no unpainted pixel (base tones tile the region)');
-    // vertical marks: every call taller than 1px is a 1px-wide dash (blade or
-    // tuft blade) in a blade tone — base runs are 1px tall
     let verticals = 0;
     for (const [x, y, w, h, col] of calls) {
         if (h > 1) {
@@ -121,13 +91,8 @@ test('render: M12 slice 5 grass baker (fbm) — coverage, palette, details, dete
             verticals++;
         }
     }
-    // blades SPREAD OUT — present but no longer
-    // dense enough to fight the M7 checkerboard
     assertTrue(verticals > 50, 'blades/tufts present (' + verticals + ' vertical marks)');
     assertTrue(verticals < 2500, 'spread out (' + verticals + ' vertical marks in ' + W + 'x' + H + ')');
-    // per-pixel noise guard: the four midpoint
-    // nuances (ladder indices 1/3/5/7) come ONLY from the tonal-jitter grain
-    // — no other pass uses them — so their mark count guards the grain
     const MID = [1, 3, 5, 7].map(function(i) { return R.GRASS_LADDER[i]; });
     let grain = 0;
     for (const [x, y, w, h, col] of calls) {
@@ -148,15 +113,9 @@ test('render: M12 slice 5 grass baker (fbm) — coverage, palette, details, dete
     }
     assertTrue(speckle > 100, 'speckle-dot pass present (' + speckle + ' 1px overpaints)');
     assertTrue(clumps > 20, 'clump-shadow pass present (' + clumps + ' dashes)');
-    // determinism: same seed -> identical texture, different seed -> different
     assertDeepEqual(bake(42, X0, Y0, W, H), calls, 'same seed -> same texture');
     assertTrue(JSON.stringify(bake(43, X0, Y0, W, H)) !== JSON.stringify(calls),
         'different seed -> different texture');
-    // tone presence + patch coherence on the FINAL field (aggregate over
-    // seeds): all nine ladder tones appear and the field stays patch-driven
-    // (mid-family dominance) instead of collapsing into white noise, with
-    // real shade and sun patch area. Measured on the amended baker:
-    // mid 81.6%, shady 5.8%, sunny 12.6%.
     const agg = {};
     for (const col of PAL) { agg[col] = 0; }
     let clumpAgg = 0;
@@ -187,27 +146,21 @@ test('render: M12 slice 5 grass baker (fbm) — coverage, palette, details, dete
 });
 
 test('render: M12 slice 5 wiring — set_map bakes the field, redraw_board blits it first (fake DOM)', () => {
-    // No other test loaded render-board.js or touched build_grass_field /
-    // grassField — removing the bake call in set_map or the blit in
-    // redraw_board would leave every grass test green. This drives the
-    // REAL set_map pipeline headless through the injected fake document.
     const W = 4, H = 3;
     const cells = R.fresh_grid(W, H, R.CELL_EMPTY);
-    cells[0][1] = R.CELL_WALL;   // a wall (autotile + sprite paths)
-    cells[1][2] = R.CELL_BUSH;   // a bush (bush sprite path)
-    cells[2][0] = R.CELL_START;  // the start cell
+    cells[0][1] = R.CELL_WALL;
+    cells[1][2] = R.CELL_BUSH;
+    cells[2][0] = R.CELL_START;
     const coins = R.fresh_grid(W, H, 0);
-    coins[1][1] = 2;             // a coin (coin shadow path)
+    coins[1][1] = 2;
     const map = { tier: 0, seed: 42, w: W, h: H, cells: cells, coins: coins,
         start: { x: 0, y: 2, dir: 1 }, budget: [9, 9, 9, 9], katana_stock: 0,
         carrots_total: 0, time: 60 };
     const r = new R.Renderer(recording_canvas());
     r.set_map(map, R.new_run(map));
-    // 1. the field is baked on set_map, at the exact board size
     assertTrue(!!r.grassField, 'grass field baked on set_map');
     assertEqual(r.grassField.width, W * R.CELL, 'grass field width = map.w * CELL');
     assertEqual(r.grassField.height, H * R.CELL, 'grass field height = map.h * CELL');
-    // 2. the bake covered every board pixel, on the palette
     const baked = {};
     for (const call of r.grassField.calls) {
         if (call[0] !== 'fillRect') { continue; }
@@ -217,18 +170,13 @@ test('render: M12 slice 5 wiring — set_map bakes the field, redraw_board blits
         }
     }
     assertEqual(Object.keys(baked).length, W * R.CELL * H * R.CELL, 'bake covers every board pixel');
-    // 3. redraw_board blitted the field FIRST, with the exact source/dest
-    // rects, before any other board drawing (ground = bottom of the z-stack)
     const board = r.board.calls;
     assertEqual(board[0][0], 'clearRect', 'board cleared first');
     assertEqual(board[1][0], 'drawImage', 'grass field blitted first');
     assertTrue(board[1][1] === r.grassField, 'the blit source is the baked grass field');
-    // raw args only — the transform-aware context appends an 'eff' marker
-    // with the effective destination rect after them (test-fake-dom.js)
     assertDeepEqual(board[1].slice(2, board[1].indexOf('eff')),
         [0, 0, W * R.CELL, H * R.CELL,
         R.BOARD_OX, R.BOARD_OY, W * R.CELL, H * R.CELL], 'exact source/dest rects');
-    // 4. menu screens skip the bake; no map skips it too
     const rMenu = new R.Renderer(recording_canvas());
     rMenu.menu_bg = true;
     rMenu.map = map;
@@ -237,8 +185,6 @@ test('render: M12 slice 5 wiring — set_map bakes the field, redraw_board blits
     const rNone = new R.Renderer(recording_canvas());
     rNone.build_grass_field();
     assertEqual(rNone.grassField, null, 'no map: no grass field');
-    // 5. deterministic per map seed: a same-seed retry (poof/STOP) rebakes
-    // the IDENTICAL field, a new seed bakes a fresh one
     const log1 = JSON.stringify(r.grassField.calls);
     const r2 = new R.Renderer(recording_canvas());
     r2.set_map(map, R.new_run(map));
@@ -259,7 +205,6 @@ test('render: M12 slice 2 gen_glitter_column — sun path widens with depth', ()
         assertTrue(g.len >= 2 && g.len <= 4, 'small dashes');
         assertTrue(g.x >= 0 && g.x + g.len <= 544, 'clamped inside the frame');
         assertTrue(typeof g.ph === 'number' && g.ph >= 0 && g.ph < 6.29, 'per-glint phase');
-        // envelope: |x - cx| <= halfw(y) + 1 (rounding), halfw grows 4 -> 34
         const halfw = 4 + 30 * (g.y - Y0) / (Y1 - Y0);
         assertTrue(Math.abs(g.x - CX) <= halfw + 1, 'inside the widening envelope');
         if (g.y < 100) { topAvg += Math.abs(g.x - CX); topN++; }
@@ -268,13 +213,11 @@ test('render: M12 slice 2 gen_glitter_column — sun path widens with depth', ()
     assertTrue(botAvg / botN > topAvg / topN + 5,
         'the path widens with depth (perspective): bottom avg offset '
         + (botAvg / botN).toFixed(1) + ' vs top ' + (topAvg / topN).toFixed(1));
-    // determinism
     assertDeepEqual(R.gen_glitter_column(R.make_rng(7), CX, Y0, Y1, 4, 34), out,
         'same seed -> same column');
 });
 
 test('render: M12 slice 2 gen_ambient_glints — density, region and exclusion envelope', () => {
-    // density 0 -> nothing; density 1 -> exactly one glint per grid cell
     assertEqual(R.gen_ambient_glints(R.make_rng(1), 0, 0, 20, 20, 4, 0, null).length, 0,
         'density 0 -> no glints');
     const full = R.gen_ambient_glints(R.make_rng(1), 0, 0, 20, 20, 4, 1, null);
@@ -283,7 +226,6 @@ test('render: M12 slice 2 gen_ambient_glints — density, region and exclusion e
         assertTrue(g.x >= 0 && g.x < 20 && g.y >= 0 && g.y < 20, 'inside the region');
         assertTrue(g.len >= 2 && g.len <= 4, 'small dashes');
     }
-    // exclusion: no glint within 1px of the excl rect (open water only)
     const excl = { x0: 8, y0: 8, x1: 12, y1: 12 };
     const guarded = R.gen_ambient_glints(R.make_rng(1), 0, 0, 20, 20, 4, 1, excl);
     assertTrue(guarded.length < full.length, 'exclusion removes glints');
@@ -292,14 +234,12 @@ test('render: M12 slice 2 gen_ambient_glints — density, region and exclusion e
             g.y + 1 > excl.y0 && g.y - 1 < excl.y1;
         assertTrue(!hit, 'no glint within 1px of the excluded rect');
     }
-    // determinism
     assertDeepEqual(R.gen_ambient_glints(R.make_rng(1), 0, 0, 20, 20, 4, 1, excl), guarded,
         'same seed -> same glints');
 });
 
 test('render: M12 slice 2 water_glint_level — smooth per-glint fade, one palette step at a time', () => {
     const L = R.water_glint_level;
-    // hardcoded points on the sin(t/500 + ph) cycle
     assertEqual(L(0, 0), 2, 's=0 -> mid');
     assertEqual(L(0, Math.PI / 2), 4, 's=1 -> peak white');
     assertEqual(L(0, Math.PI), 2, 's=~0 -> mid');
@@ -308,17 +248,12 @@ test('render: M12 slice 2 water_glint_level — smooth per-glint fade, one palet
     assertEqual(L(800, 0), 4, 's=sin(1.6)=0.9996 -> peak');
     assertEqual(L(1600, 0), 1, 's=sin(3.2)=-0.058 -> dim');
     assertEqual(L(2400, 0), 0, 's=sin(4.8)=-0.996 -> hidden');
-    // smoothness guarantee: frame dt is capped at 100 ms and |ds/dt| <= 1/500
-    // per ms, so between two drawn frames s moves at most 0.2 — less than the
-    // smallest gap between level thresholds (0.4) — hence a glint changes at
-    // most ONE palette step per frame, never a sudden jump
     for (const ph of [0, 1.1, 2.3, 3.7, 5.2]) {
         for (let t = 0; t < 3200; t += 100) {
             const d = Math.abs(L(t + 100, ph) - L(t, ph));
             assertTrue(d <= 1, 'at most one step per 100 ms (ph=' + ph + ' t=' + t + ' d=' + d + ')');
         }
     }
-    // desynchronized: different phases give different levels at the same t
     const at0 = [0, 1.1, 2.3, 3.7, 5.2].map((ph) => L(0, ph));
     assertTrue(new Set(at0).size >= 3, 'phases desynchronized at t=0: ' + at0.join(','));
 });
@@ -329,10 +264,7 @@ test('render: M12 slice 2 sun glints draw — smooth fade through the palette st
         fillRect: function(x, y, w, h) { rects.push([x, y, w, h, this.fillStyle]); } };
     const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return ctx; } });
     r.screen_name = 'game';
-    r.map = {}; // truthy: skips the menu sun; no run -> no board/entities
-    // M12 slice 13: the roaming butterfly draws on the game screen too — its
-    // init position rolls Math.random, so this glint pin stubs the orthogonal
-    // draw out (the butterfly has its own suite, ange-gardien.test-butterfly.js)
+    r.map = {};
     r.draw_butterfly = function() {};
     r.waterGlints = [
         { x: 10, y: 40, len: 2, ph: 0 },
@@ -340,17 +272,13 @@ test('render: M12 slice 2 sun glints draw — smooth fade through the palette st
         { x: 30, y: 40, len: 2, ph: Math.PI }
     ];
     const advance = (to) => { for (let t = 100; t <= to; t += 100) { rects.length = 0; r.frame(t); } };
-    // elapsed = 0: A mid (#a5d8f2, drift 0), B peak white (drift +1), C mid
     r.frame(0);
     assertDeepEqual(rects, [[10, 40, 2, 1, '#a5d8f2'], [21, 40, 2, 1, '#ffffff'], [30, 40, 2, 1, '#a5d8f2']],
         't=0: each glint at its own phase level');
-    // elapsed = 800: A reached peak white (drift +1), B faded to mid, C hidden
     rects.length = 0;
     advance(800);
     assertDeepEqual(rects, [[11, 40, 2, 1, '#ffffff'], [21, 40, 2, 1, '#a5d8f2']],
         't=800: levels moved one step each, C resting (hidden)');
-    // reduced motion: the t=0 frame is held (levels from ph, no drift) and
-    // stays identical no matter how far the clock advances
     r.reduced = true;
     rects.length = 0;
     advance(2400);
@@ -370,11 +298,9 @@ test('render: M12 slice 3 bush shake — lifecycle, one per cell, expiry re-bake
     assertTrue(!!r.bush_fx_at(2, 1), 'shake active on the hit cell');
     assertTrue(!r.bush_fx_at(3, 1), 'other cells unaffected');
     assertEqual(r.bush_fx_at(2, 1).sprite, 'bush-a');
-    // one shake per cell: re-hitting replaces, not stacks
     r.bush_fx(2, 1, 'bush-b');
     assertEqual(r.bushFx.length, 1, 're-hit replaces, not stacks');
     assertEqual(r.bush_fx_at(2, 1).sprite, 'bush-b');
-    // expiry hands the cell back to the bake (the suppressed bush returns)
     r.boardDirty = false;
     r.update_fx_anims(R.BUSH_SHAKE_MS + 50);
     assertTrue(!r.bush_fx_at(2, 1), 'shake expired past BUSH_SHAKE_MS');
@@ -416,14 +342,10 @@ test('render: M12 slice 3 bounce event shakes the hit bush and ejects leaves fro
         'sprite via the REAL engine bush index (no more test-scope stub)');
     assertEqual(r.particles.length, 10, 'ten leaves ejected');
     assertEqual(r.particles[0].shape, 'leaf');
-    // leaves spawn at the bush cell (center 48,16) and fall to a loose
-    // cluster around its base: own groundY per leaf, up to 12 px above the
-    // cell bottom edge (32)
     for (const p of r.particles) {
         assertTrue(p.groundY > 16 && p.groundY <= 32, 'groundY in the cluster band around the bush base');
     }
     assertTrue(r.particles[0].vy < 0, 'ejected upward');
-    // reduced motion: no shake, fewer leaves, no sway
     const r2 = bounce_renderer(true);
     assertTrue(!r2.bush_fx_at(1, 0), 'reduced motion: no shake');
     assertEqual(r2.particles.length, 3, 'reduced motion: fewer leaves');
@@ -440,16 +362,14 @@ test('render: M12 slice 3 leaf physics — eject up, slow capped fall, land, res
             translate: function() {}, rotate: function() {}, beginPath: function() {},
             ellipse: function() {}, fill: function() {}, fillRect: function() {},
             set globalAlpha(v) {
-                // the fade clamp is load-bearing: out-of-range assignments are
-                // IGNORED by canvas, so assert every value stays in [0, 1]
                 assertTrue(v >= 0 && v <= 1, 'globalAlpha stays in [0,1] (got ' + v + ')');
                 this._ga = v;
             },
             get globalAlpha() { return this._ga; } };
         const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return ctx; } });
         r.screen_name = 'game';
-        r.map = {}; // truthy: skips the menu sun; no run -> no board/entities
-        r.leaf_burst(80, 80, 96); // bush cell center (80,80), ground at 96
+        r.map = {};
+        r.leaf_burst(80, 80, 96);
         assertEqual(r.particles.length, 10, 'ten leaves');
         const leaf = r.particles[0];
         const y0 = leaf.y, x0 = leaf.x;
@@ -479,37 +399,29 @@ test('render: M12 slice 3 leaf physics — eject up, slow capped fall, land, res
 test('render: M12 slice 4 plunge_pos — linear glide + arc, delayed fade, south gone', () => {
     const H = R.PLUNGE_HOP_MS, S = R.PLUNGE_SINK_MS;
     const pl = { t: 0, x0: 0, y0: 0, ix: 24, iy: -24 };
-    // t=0: at the start point
     let p = R.plunge_pos(pl, false);
     assertEqual(p.x, 0); assertEqual(p.y, 0); assertEqual(p.alpha, 1); assertTrue(!p.gone);
-    // mid-hop (u=0.5): LINEAR glide -> 50% of the way, arc at its peak (-10)
     pl.t = H / 2;
     p = R.plunge_pos(pl, false);
     assertEqual(p.x, 12, 'linear glide: 50% of the horizontal way at mid-hop');
     assertEqual(p.y, -12 - 10, 'arc peak: 50% of the way minus the 10px hop');
-    // impact: exactly at the impact point, full alpha
     pl.t = H;
     p = R.plunge_pos(pl, false);
     assertEqual(p.x, 24); assertEqual(p.y, -24); assertEqual(p.alpha, 1); assertTrue(!p.gone);
-    // early sink (s=0.2 < 0.35): the fade is DELAYED — still full alpha
     pl.t = H + S * 0.2;
     p = R.plunge_pos(pl, false);
     assertEqual(p.alpha, 1, 'fade delayed: full alpha early in the sink');
     assertTrue(Math.abs(p.y - (-24 + 2.8)) < 1e-9, 'sinking has started');
-    // mid-sink (s=0.5): fading — alpha = 1 - (0.5-0.35)/0.65
     pl.t = H + S / 2;
     p = R.plunge_pos(pl, false);
     assertEqual(p.x, 24);
     assertTrue(Math.abs(p.y - (-24 + 7)) < 1e-9, 'sinks 7px at mid-sink');
     assertTrue(Math.abs(p.alpha - (1 - 0.15 / 0.65)) < 1e-9, 'fading after the delay');
-    // end of sink: gone
     pl.t = H + S;
     p = R.plunge_pos(pl, false);
     assertTrue(p.gone, 'gone after the sink');
-    // south edge: gone right after the hop (clipped behind the deck)
     const south = { t: H + 1, x0: 0, y0: 0, ix: 0, iy: 56, south: true };
     assertTrue(R.plunge_pos(south, false).gone, 'south: gone after the hop (behind the deck)');
-    // reduced motion: straight to the impact point, no arc
     pl.t = 0;
     p = R.plunge_pos(pl, true);
     assertEqual(p.x, 24, 'reduced: at the impact point immediately');
@@ -519,22 +431,19 @@ test('render: M12 slice 4 plunge_pos — linear glide + arc, delayed fade, south
 test('render: M12 slice 4 start_plunge — every edge jumps; water impact in the margin, south behind the deck', () => {
     const r = new R.Renderer(fake_canvas());
     r.cell_px = function(x, y) { return { x: x * 32 + 16, y: y * 32 + 16 }; };
-    // south edge: the jump starts too (behind the deck, no water)
     r.toudou.lastX = null; r.toudou.lastY = null;
     assertTrue(r.start_plunge(2, 7, 9), 'south edge: the jump starts');
     assertTrue(r.plunge.south === true, 'south flag set');
     assertEqual(r.plunge.iy, 9 * 32 + 16 + 64, 'south target well past the deck top');
     assertEqual(r.plunge.ix, 7 * 32 + 16, 'south target keeps the column');
-    // top edge: impact 28px above the edge cell center (further than before)
     assertTrue(r.start_plunge(0, 7, 1), 'top edge: plunge starts');
     assertTrue(!r.plunge.south, 'water edge: not south');
     assertEqual(r.plunge.ix, 7 * 32 + 16, 'impact x = edge cell center x');
     assertEqual(r.plunge.iy, 1 * 32 + 16 - 36, 'impact 36px above the center (max without screen clipping)');
     assertEqual(r.plunge.x0, 7 * 32 + 16, 'start = last drawn (fallback: cell center x)');
     assertEqual(r.plunge.y0, 1 * 32 + 16 - 7, 'fallback start y raised by the literal lift (thermos review 2026-12-22)');
-    // mid-glide rule: the start point is the LAST DRAWN position
     r.toudou.lastX = 100; r.toudou.lastY = 60;
-    r.start_plunge(3, 0, 5); // left edge
+    r.start_plunge(3, 0, 5);
     assertEqual(r.plunge.x0, 100, 'start x = last drawn x (mid-glide rule)');
     assertEqual(r.plunge.y0, 60, 'start y = last drawn y');
     assertEqual(r.plunge.ix, 16 - 36, 'left edge: impact 36px left of the center');
@@ -544,14 +453,13 @@ test('render: M12 slice 4 off_grid wiring — plunge starts, poof defers, splash
     const r = new R.Renderer(fake_canvas());
     r.run = { dir: 0, state: 'placing', x: 7, y: 0, mine_state: {}, arrows: [] };
     r.cell_px = function(x, y) { return { x: x * 32 + 16, y: y * 32 + 16 }; };
-    r.resync_pickups = function() {}; // stub: needs the engine globals + a map
+    r.resync_pickups = function() {};
     r.mark_board_dirty = function() {};
     const calls = { burst: [], text: [] };
     r.burst = function(x, y) { calls.burst.push([x, y]); };
-    r.smoke_burst = function(x, y) { calls.burst.push([x, y]); }; // M12 slice 4: poof smoke
+    r.smoke_burst = function(x, y) { calls.burst.push([x, y]); };
     r.float_text = function(x, y) { calls.text.push([x, y]); };
-    r.toudou.lastX = 240; r.toudou.lastY = 48; // mid-glide visual position
-    // the engine batch: off_grid then poof (same step)
+    r.toudou.lastX = 240; r.toudou.lastY = 48;
     r.apply_events([{ kind: 'off_grid', x: 7, y: 0, dir: 0 },
         { kind: 'poof', reason: 'sortie', x: 7, y: 0 }]);
     assertTrue(!!r.plunge, 'the plunge started on the off_grid');
@@ -561,7 +469,6 @@ test('render: M12 slice 4 off_grid wiring — plunge starts, poof defers, splash
     assertEqual(calls.burst.length, 0, 'no poof burst yet (deferred)');
     assertTrue(!r.toudou.poof, 'no poof cloud yet');
     assertEqual(r.particles.length, 0, 'no splash before the impact');
-    // age to just past the hop: the splash fires once
     r.update_fx_anims(R.PLUNGE_HOP_MS + 10);
     const droplets = r.particles.filter((p) => p.shape === 'circle');
     const rings = r.particles.filter((p) => p.shape === 'ring');
@@ -569,10 +476,8 @@ test('render: M12 slice 4 off_grid wiring — plunge starts, poof defers, splash
     assertEqual(rings.length, 1, 'one surface ring');
     assertTrue(droplets.every((p) => p.vy < 0), 'droplets fan upward');
     assertEqual(r.plunge.splashed, true);
-    // age again: no double splash
     r.update_fx_anims(50);
     assertEqual(r.particles.filter((p) => p.shape === 'ring').length, 1, 'splash fires once');
-    // age past the whole sequence: plunge clears, deferred poof reappears
     r.update_fx_anims(R.PLUNGE_SINK_MS + R.PLUNGE_BEAT_MS + 100);
     assertTrue(!r.plunge, 'plunge cleared at the end');
     assertTrue(r.pendingPoof === false, 'pending poof consumed');
@@ -584,7 +489,6 @@ test('render: M12 slice 4 off_grid wiring — plunge starts, poof defers, splash
     assertEqual(r.toudou.poof.y, 0 * 32 + 16 - 7, 'cloud y raised by the lift at the start cell');
     assertEqual(calls.text.length, 1, 'one float text at the reappear');
     assertEqual(calls.text[0][1], 0 * 32 + 16 - 7 - r.cell * 0.6, 'float text above the lifted reappear y');
-    // south edge: the jump starts too (behind the deck), no dizzy, no splash
     const r2 = new R.Renderer(fake_canvas());
     r2.run = { dir: 2, state: 'placing', x: 7, y: 9, mine_state: {}, arrows: [] };
     r2.cell_px = function(x, y) { return { x: x * 32 + 16, y: y * 32 + 16 }; };
@@ -607,16 +511,12 @@ test('render: M12 slice 4 splash — small droplets in the pond palette, ring ex
     assertEqual(rings.length, 1, 'one ring');
     assertTrue(droplets.every((p) => p.vy < 0 && p.grav > 0), 'droplets up, gravity down');
     assertTrue(rings[0].r1 > rings[0].r0, 'ring expands');
-    // colors straight from the pond palette (W_BASE +
-    // W_GLINT_STEPS), referenced not duplicated
     const palette = new Set([R.W_BASE].concat(R.W_GLINT_STEPS.filter(Boolean)));
     assertTrue(droplets.every((p) => palette.has(p.color)),
         'every droplet color is in the W_BASE / W_GLINT_STEPS palette');
     assertEqual(rings[0].color, R.W_GLINT_STEPS[3], 'ring color from the glint steps');
-    // smaller droplets (size <= 1.8, radius floor 0.35)
     assertTrue(droplets.every((p) => p.size <= 1.8 && p.radd === 0.35),
         'droplets are small with a low radius floor');
-    // ring expansion driven through draw()
     const ctx = { clearRect: function() {}, save: function() {}, restore: function() {},
         translate: function() {}, rotate: function() {}, beginPath: function() {},
         ellipse: function() {}, fill: function() {}, fillRect: function() {},
@@ -631,7 +531,6 @@ test('render: M12 slice 4 splash — small droplets in the pond palette, ring ex
     const r0 = ring.r;
     r2.draw(200);
     assertTrue(ring.r > r0, 'ring radius grows with life');
-    // reduced motion: fewer droplets, no ring
     const r3 = new R.Renderer(fake_canvas());
     r3.reduced = true;
     r3.splash(100, 50);
@@ -653,21 +552,16 @@ test('render: M12 slice 4 draw — the plunge clock drives Toudou position and t
     r.run = { dir: 0, state: 'placing', x: 7, y: 0, mine_state: {}, arrows: [], katanas: [] };
     r.cell_px = function(x, y) { return { x: x * 32 + 16, y: y * 32 + 16 }; };
     r.sprite = function() { spriteCalls++; };
-    // M12 slice 13: the butterfly draw is orthogonal to this plunge pin (it
-    // would add one standing sprite call) — stubbed out, its own suite pins it
     r.draw_butterfly = function() {};
     r.frames = {};
     r.toudou.lastX = 240; r.toudou.lastY = 48;
-    r.start_plunge(0, 7, 0); // impact at (240, 16-36=-20)
-    // t=0: drawn at the start point
+    r.start_plunge(0, 7, 0);
     r.draw(0);
     assertDeepEqual(lastTranslate, [240, 48], 't=0: drawn at the last drawn position');
-    // mid-hop: linear glide (50%) plus the 10px arc
     r.plunge.t = R.PLUNGE_HOP_MS / 2;
     r.draw(0);
     assertDeepEqual(lastTranslate, [240, 48 + (-20 - 48) * 0.5 - 10],
         'mid-hop: linear glide plus the arc');
-    // sunk: not drawn at all
     r.plunge.t = R.PLUNGE_HOP_MS + R.PLUNGE_SINK_MS + 1;
     spriteCalls = 0;
     r.draw(0);
@@ -692,15 +586,13 @@ test('render: M12 slice 4 poof smoke — low initial velocity, a FEW px of rise 
             set fillStyle(v) {}, set strokeStyle(v) {}, set lineWidth(v) {} };
         const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return ctx; } });
         r.screen_name = 'game';
-        r.map = {}; // truthy: skips the menu sun; no run -> no board/entities
+        r.map = {};
         r.smoke_burst(80, 80);
         assertEqual(r.particles.length, 12, 'twelve puffs');
         const p0 = r.particles[0];
         assertEqual(p0.shape, 'smoke');
         assertTrue(p0.vy < 0 && p0.vy >= -0.02, 'low initial UPWARD velocity (' + p0.vy + ')');
         assertTrue(Math.abs(p0.vx) <= 0.01, 'very low horizontal velocity');
-        // drive draw(): a few px of rise easing to a stop, local sway,
-        // growing puffs, expiry
         const y0 = p0.y, x0 = p0.x;
         let minY = y0, rose = false;
         for (let f = 0; f < 200 && r.particles.length; f++) {
@@ -719,7 +611,6 @@ test('render: M12 slice 4 poof smoke — low initial velocity, a FEW px of rise 
         assertTrue(radii[radii.length - 1] > radii[0],
             'puffs GROW as they drift (' + radii[0].toFixed(2) + ' -> ' + radii[radii.length - 1].toFixed(2) + ')');
         assertEqual(r.particles.length, 0, 'all puffs fade out and expire');
-        // reduced motion: fewer puffs, no sway
         const r2 = new R.Renderer(fake_canvas());
         r2.reduced = true;
         r2.smoke_burst(80, 80);
@@ -735,14 +626,10 @@ test('render: M12 slice 3 — a CUT bush ejects leaves too', () => {
     const r = new R.Renderer(fake_canvas());
     r.run = { dir: 1, state: 'running', x: 1, y: 1, mine_state: {}, arrows: [], katanas: [] };
     r.cell_px = function(x, y) { return { x: x * 32 + 16, y: y * 32 + 16 }; };
-    // two cut bushes in different columns: (3,1) center x=112 bottom y=64,
-    // (2,0) center x=80 bottom y=32
     r.apply_events([{ kind: 'move', x: 2, y: 1, dir: 1,
         katana: { x: 2, y: 1, cut: [{ x: 3, y: 1 }, { x: 2, y: 0 }] } }]);
     const leaves = r.particles.filter((p) => p.shape === 'leaf');
     assertEqual(leaves.length, 20, 'ten leaves per cut bush (2 bushes)');
-    // every leaf belongs to one of the two cut cells (groundY band around
-    // each cell bottom: 64 and 32, minus up to 12px of cluster jitter)
     for (const p of leaves) {
         const inCell1 = p.groundY > 52 && p.groundY <= 64;
         const inCell2 = p.groundY > 20 && p.groundY <= 32;
@@ -751,7 +638,6 @@ test('render: M12 slice 3 — a CUT bush ejects leaves too', () => {
     assertEqual(r.fxAnims.filter((f) => f.name === 'fx_slash').length, 2,
         'slash FX still plays at each cut cell');
     assertTrue(r.boardDirty === true, 'board re-bakes without the cut bushes');
-    // reduced motion: fewer leaves per cut bush
     const r2 = new R.Renderer(fake_canvas());
     r2.reduced = true;
     r2.run = { dir: 1, state: 'running', x: 1, y: 1, mine_state: {}, arrows: [], katanas: [] };
@@ -763,9 +649,6 @@ test('render: M12 slice 3 — a CUT bush ejects leaves too', () => {
 });
 
 test('render: a katana consumed with an EMPTY cut — no "Coupé !" float, no shake, board still re-bakes', () => {
-    // thermos review 2026-12-22: with the one-cell rule a katana landed on
-    // with no bush directly ahead cuts nothing; the feedback must not claim
-    // a cut (the audio gates its cut sound on cut.length the same way)
     const r = new R.Renderer(fake_canvas());
     r.run = { dir: 1, state: 'running', x: 1, y: 1, mine_state: {}, arrows: [], katanas: [] };
     r.cell_px = function(x, y) { return { x: x * 32 + 16, y: y * 32 + 16 }; };
@@ -779,9 +662,6 @@ test('render: a katana consumed with an EMPTY cut — no "Coupé !" float, no sh
     assertTrue(r.boardDirty === true, 'the consumed katana still leaves the bake');
 });
 
-/* ---------- regression tests ----------
-   (attempt-scoped plunge, bushFx cancellation, reduced-motion splash sync,
-   shake bake dirty-marking, glint clamping, landed-leaf rest) */
 
 test('render: a relaunch during a plunge cancels the old sequence (no stale poof in the new run)', () => {
     const r = new R.Renderer(fake_canvas());
@@ -793,19 +673,15 @@ test('render: a relaunch during a plunge cancels the old sequence (no stale poof
     r.smoke_burst = function() { calls.smoke++; };
     r.float_text = function() { calls.text++; };
     r.toudou.lastX = 240; r.toudou.lastY = 48;
-    // the engine batch: off_grid then poof (same step) — plunge + deferred poof
     r.apply_events([{ kind: 'off_grid', x: 7, y: 0, dir: 0 },
         { kind: 'poof', reason: 'sortie', x: 7, y: 0 }]);
     assertTrue(!!r.plunge && r.pendingPoof === true, 'plunge playing, poof deferred');
-    // a shake from the old attempt is in flight too
     r.bush_fx(2, 2, 'bush-a');
-    // the player relaunches mid-jump (the engine is already back in 'placing')
     r.apply_events([{ kind: 'launch' }]);
     assertTrue(!r.plunge, 'the old plunge is cancelled on launch');
     assertTrue(r.pendingPoof === false, 'the deferred poof is cancelled too');
     assertEqual(r.bushFx.length, 0, 'the old attempt\'s shakes are dropped');
     assertTrue(r.toudouHidden === false, 'not hidden');
-    // ageing past the old sequence's end must NOT fire anything
     r.update_fx_anims(R.PLUNGE_HOP_MS + R.PLUNGE_SINK_MS + R.PLUNGE_BEAT_MS + 500);
     assertEqual(calls.smoke, 0, 'no stale poof burst in the new run');
     assertEqual(calls.text, 0, 'no stale poof text either');
@@ -821,7 +697,6 @@ test('render: a zero-clock [off_grid, lost] batch leaves Toudou sunk (no inland 
     const calls = { smoke: 0 };
     r.smoke_burst = function() { calls.smoke++; };
     r.toudou.lastX = 240; r.toudou.lastY = 48;
-    // zero clock: the engine emits off_grid then lost — NO poof event
     r.apply_events([{ kind: 'off_grid', x: 7, y: 0, dir: 0 },
         { kind: 'lost', reason: 'temps' }]);
     assertTrue(!!r.plunge, 'the plunge started');
@@ -831,7 +706,6 @@ test('render: a zero-clock [off_grid, lost] batch leaves Toudou sunk (no inland 
     assertTrue(r.toudouHidden === true, 'Toudou stays SUNK — no resume of normal drawing');
     assertEqual(calls.smoke, 0, 'no poof visual (there was no poof event)');
     assertTrue(!r.toudou.poof, 'no poof cloud');
-    // a new attempt clears the hidden state
     r.run.state = 'placing';
     r.apply_events([{ kind: 'launch' }]);
     assertTrue(r.toudouHidden === false, 'launch clears the hidden state');
@@ -850,11 +724,9 @@ test('render: a katana cut cancels the shake on the cut cell; poof/launch drop a
         katana: { x: 2, y: 1, cut: [{ x: 3, y: 1 }] } }]);
     assertTrue(!r.bush_fx_at(3, 1), 'the CUT cell\'s shake is cancelled');
     assertTrue(!!r.bush_fx_at(2, 0), 'the other shake survives');
-    // a poof drops the remaining shakes (the engine restored the map)
     r.resync_pickups = function() {};
     r.apply_events([{ kind: 'poof', reason: 'stop', x: 2, y: 1 }]);
     assertEqual(r.bushFx.length, 0, 'poof drops every shake');
-    // and so does a launch
     r.bush_fx(1, 1, 'bush-c');
     r.apply_events([{ kind: 'launch' }]);
     assertEqual(r.bushFx.length, 0, 'launch drops every shake');
@@ -865,7 +737,7 @@ test('render: reduced-motion plunge fires the splash WITH the impact (no 200 ms 
     r.reduced = true;
     r.cell_px = function(x, y) { return { x: x * 32 + 16, y: y * 32 + 16 }; };
     r.toudou.lastX = null; r.toudou.lastY = null;
-    r.start_plunge(0, 7, 0); // top edge, impact at (240, -20)
+    r.start_plunge(0, 7, 0);
     assertTrue(!!r.plunge, 'plunge started');
     assertTrue(r.plunge.splashed === true, 'splash fired immediately at t=0');
     const droplets = r.particles.filter((p) => p.shape === 'circle');
@@ -874,7 +746,6 @@ test('render: reduced-motion plunge fires the splash WITH the impact (no 200 ms 
     // ageing past the hop must not double-splash
     r.update_plunge(R.PLUNGE_HOP_MS + 10);
     assertEqual(r.particles.filter((p) => p.shape === 'circle').length, 5, 'splash fires once');
-    // south edge: no water, no splash even in reduced motion
     const r2 = new R.Renderer(fake_canvas());
     r2.reduced = true;
     r2.cell_px = function(x, y) { return { x: x * 32 + 16, y: y * 32 + 16 }; };
@@ -888,7 +759,6 @@ test('render: the shake re-marks the board dirty when its integer offset changes
     r.bush_fx(2, 1, 'bush-a');
     assertTrue(r.boardDirty === true, 'shake start marks the board dirty');
     r.boardDirty = false;
-    // age in small steps: the offset changes within the first frames
     let sawDirty = false, sawNonZeroDx = false;
     for (let k = 0; k < 20; k++) {
         r.update_fx_anims(16);
@@ -900,14 +770,12 @@ test('render: the shake re-marks the board dirty when its integer offset changes
     }
     assertTrue(sawNonZeroDx, 'the shake offset actually moved');
     assertTrue(sawDirty, 'offset changes re-mark the board dirty (the bake redraws)');
-    // expiry hands the cell back
     r.update_fx_anims(R.BUSH_SHAKE_MS + 100);
     assertTrue(!r.bush_fx_at(2, 1), 'shake expired');
     assertTrue(r.boardDirty === true, 'expiry re-marks the board dirty');
 });
 
 test('render: ambient glints stay inside their region and the framebuffer', () => {
-    // the menu call shape: full-width region down to the very bottom row
     const glints = R.gen_ambient_glints(R.make_rng(123456), 0, 32, R.RENDER_W, R.RENDER_H, 6, 1, null);
     assertTrue(glints.length > 0, 'glints generated');
     for (const g of glints) {
@@ -922,7 +790,6 @@ test('render: ambient glints stay inside their region and the framebuffer', () =
         assertTrue(g.x >= 100 && g.x + g.len <= 110, 'clamped inside the small region x');
         assertTrue(g.y >= 100 && g.y < 110, 'clamped inside the small region y');
     }
-    // determinism preserved
     assertDeepEqual(R.gen_ambient_glints(R.make_rng(123456), 0, 32, R.RENDER_W, R.RENDER_H, 6, 1, null),
         glints, 'same seed -> same clamped glints');
 });
@@ -934,12 +801,10 @@ test('render: landed leaves rest flat, in-flight leaves flutter (draw side)', ()
         beginPath: function() {}, ellipse: function() {}, fill: function() {},
         set globalAlpha(v) {}, set fillStyle(v) {} };
     const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return ctx; } });
-    // an in-flight leaf with a rotation amplitude flutters
     r.particles = [{ shape: 'leaf', x: 10, y: 10, size: 3, color: '#58b368',
         life: 100, ph: 0, rot: 0.5, landed: false, fade: 0 }];
     r.draw_particles();
     assertEqual(rotates.length, 1, 'in-flight leaf rotates');
-    // a landed leaf rests FLAT — no rotation during the ground rest
     rotates.length = 0;
     r.particles = [{ shape: 'leaf', x: 10, y: 10, size: 3, color: '#58b368',
         life: 900, ph: 0, rot: 0.5, landed: true, fade: 0.2 }];

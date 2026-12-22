@@ -1,4 +1,3 @@
-# sparkle-f3.px — 16x16. M11b FX sparkle burst frame 3/4 (X-twinkle) (graphics lab, gen_fx.gjs, FX_EMIT=1).
 palette:
   . = none
   a = #f7941e

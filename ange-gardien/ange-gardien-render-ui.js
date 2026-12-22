@@ -1,15 +1,4 @@
-/* ange-gardien-render-ui.js — renderer module: the M9 in-canvas UI kit
-   (pixel buttons / panels / checkboxes / dim). Widgets are plain rects in
-   framebuffer coords, owned by the UI layer:
-   { action, x, y, w, h, label?, icon?, rot?, badge?, disabled?, selected?,
-     accent?, wood?, wood_seed?, focused?, pressed?, text_scale?, data? }
-   Loaded after ange-gardien-render.js and ange-gardien-render-text.js,
-   in the same shared global scope. */
 
-/* ---------- M9 in-canvas UI kit (pixel buttons / panels / checkboxes) ----------
-   Widgets are plain rects in framebuffer coords, owned by the UI layer:
-   { action, x, y, w, h, label?, icon?, rot?, badge?, disabled?, selected?,
-     accent?, wood?, wood_seed?, focused?, pressed?, text_scale?, data? } */
 
 var WOOD_TEXTURE_PALETTE = {
     outer: '#2e2118', frame: '#5f4326', base: '#a97f52',
@@ -17,9 +6,6 @@ var WOOD_TEXTURE_PALETTE = {
 };
 var WOOD_TEXTURE_CACHE_MAX = 24;
 
-// Dedicated menu wood: lengthwise dithered tone, broken grain lines, sparse
-// speckle and at most one small knot. Pure apart from the 2d-context calls;
-// the seeded rng makes every surface's texture stable across frames.
 function bake_wood_texture(c, rng, w, h) {
     var P = WOOD_TEXTURE_PALETTE;
     function fill(x, y, ww, hh, col) {
@@ -67,7 +53,6 @@ function bake_wood_texture(c, rng, w, h) {
             }
         }
     }
-    // Top-lit inner bevel, then the two-pixel frame on top of every mark.
     fill(2, 2, w - 4, 1, P.hi);
     fill(2, 3, w - 4, 1, P.light);
     fill(2, h - 3, w - 4, 1, P.dark);
@@ -83,7 +68,6 @@ function bake_wood_texture(c, rng, w, h) {
     fill(w - 2, 2, 1, h - 4, P.frame);
 }
 
-// One native-size canvas per dimension+seed; 18 levels + 5 shop cards + headroom.
 Renderer.prototype.wood_texture = function(w, h, seed) {
     if (!this._woodTextures) { this._woodTextures = {}; }
     seed = (seed === undefined ? 0 : seed) >>> 0;
@@ -121,9 +105,9 @@ Renderer.prototype.draw_button = function(b) {
         ctx.fillRect(x, y + dy, w, h);
         ctx.fillStyle = face;
         ctx.fillRect(x + 2, y + dy + 2, w - 4, h - 4);
-        ctx.fillStyle = hover ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.5)'; // top bevel highlight
+        ctx.fillStyle = hover ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.5)';
         ctx.fillRect(x + 2, y + dy + 2, w - 4, hover ? 3 : 2);
-        if (hover) { // extra sheen line under the bevel
+        if (hover) {
             ctx.fillStyle = 'rgba(255,255,255,0.35)';
             ctx.fillRect(x + 2, y + dy + 5, w - 4, 1);
         }
@@ -137,7 +121,6 @@ Renderer.prototype.draw_button = function(b) {
         ctx.fillStyle = 'rgba(16,26,38,0.5)';
         ctx.fillRect(x, y + dy, w, h);
     }
-    // content: optional icon + label, centered as a group
     var scale = b.text_scale || 1;
     var label = b.label || '';
     var tw = label ? this.text_width(label, scale) : 0;
@@ -146,9 +129,6 @@ Renderer.prototype.draw_button = function(b) {
     var total = (f && label) ? iw + 4 + tw : (f ? iw : tw);
     var cx0 = x + Math.round((w - total) / 2);
     var cy = y + dy + Math.round((h - (f ? ih : FONT_GH * scale)) / 2);
-    // the label centers on the icon's center line, not its top edge (the
-    // boutique buy buttons pair a 16px coin with 7px text: sharing cy put
-    // the price against the coin's top, riding high in the button)
     var ty = f ? cy + Math.round((ih - FONT_GH * scale) / 2) : cy;
     if (f) {
         this.ctx.save();
@@ -171,7 +151,6 @@ Renderer.prototype.draw_button = function(b) {
     }
 };
 
-// cream panel with dark pixel border + top highlight (screens' cards, modals)
 Renderer.prototype.draw_panel = function(x, y, w, h) {
     var ctx = this.ctx;
     ctx.fillStyle = '#5b4636';
@@ -182,7 +161,6 @@ Renderer.prototype.draw_panel = function(x, y, w, h) {
     ctx.fillRect(x + 2, y + 2, w - 4, 2);
 };
 
-// pixel checkbox (14x14) — focus ring drawn by the caller's widget
 Renderer.prototype.draw_checkbox = function(x, y, on) {
     var ctx = this.ctx;
     ctx.fillStyle = '#5b4636';

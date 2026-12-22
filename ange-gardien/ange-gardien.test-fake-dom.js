@@ -1,27 +1,8 @@
-// Shared headless harness for the render case files, run by
-// ange-gardien.test.js (gjs) — do not run standalone. Load it into a case
-// file through the injected read_src:
-//   const H = new Function('read_src', read_src('ange-gardien.test-fake-dom.js')
-//       + '\n;return { recording_ctx: recording_ctx, recording_canvas: recording_canvas,'
-//       + ' fake_document: fake_document, load_render_scope: load_render_scope };')(read_src);
-//
-// fake DOM: document.createElement('canvas') -> a canvas whose 2d context
-// RECORDS every call (method + args + fillStyle), so the baked offscreen
-// layers (bg, grass field, board) can be inspected headless. Injected into
-// the render scope — the real build_bg / build_grass_field / redraw_board
-// create their canvases through it.
-//
-// The context is TRANSFORM-AWARE: it maintains an affine matrix stack and
-// appends the effective (transform-applied) destination
-// rect to every drawImage log entry as 'eff', x, y, w, h after the raw
-// arguments — raw argument indices are unchanged, so older assertions keep
-// their meaning. Find the marker with call.indexOf('eff').
 
 function recording_ctx(log) {
-    // affine matrix [a, b, c, d, e, f]: x' = a*x + c*y + e, y' = b*x + d*y + f
     var m = [1, 0, 0, 1, 0, 0];
     var stack = [];
-    var filterVal = 'none'; // ctx.filter — every assignment is recorded
+    var filterVal = 'none';
     // save/restore stack the matrix AND the alpha/fillStyle/filter state
     // (faithful to real canvas — a ground_shadow blob must not leak its
     // gradient fillStyle or faded globalAlpha into the calls that follow it)
@@ -48,9 +29,6 @@ function recording_ctx(log) {
         return [x0, y0, x1 - x0, y1 - y0];
     }
     return { fillStyle: '', imageSmoothingEnabled: true, globalAlpha: 1,
-        // ctx.filter: every assignment is recorded as a ['filter', value]
-        // entry (text_shadow_pass blurs the shadow pass through it);
-        // save/restore carry it like the real canvas (restored silently)
         get filter() { return filterVal; },
         set filter(v) { filterVal = v; log.push(['filter', v]); },
         fillRect: function(x, y, w, h) { log.push(['fillRect', x, y, w, h, this.fillStyle]); },
@@ -76,12 +54,6 @@ function recording_ctx(log) {
             log.push(['setTransform', a, b, c, d, e, f]);
         },
         beginPath: function() {},
-        // M12 slice 7: arc/fill/gradients are recorded too (additive — raw
-        // argument indices unchanged, older assertions keep their meaning).
-        // arc appends the effective (transform-applied) center + radii as
-        // 'eff', ex, ey, erx, ery, like drawImage's effective dest rect — the
-        // ground_shadow blob (translate + squash scale + arc) is pinned
-        // through its effective geometry.
         arc: function(x, y, r, a0, a1) {
             var ex = m[0] * x + m[2] * y + m[4], ey = m[1] * x + m[3] * y + m[5];
             var erx = r * Math.sqrt(m[0] * m[0] + m[1] * m[1]);
@@ -100,7 +72,7 @@ function recording_ctx(log) {
 }
 function recording_canvas() {
     const log = [];
-    let ctx = null; // one context per canvas, like the real thing (transform state persists)
+    let ctx = null;
     return { width: 0, height: 0, calls: log,
         getContext: function() {
             if (!ctx) { ctx = recording_ctx(log); }
@@ -112,8 +84,6 @@ const fake_document = { createElement: function(tag) {
     return recording_canvas();
 } };
 
-// the real engine + render sources loaded into one Function scope with the
-// fake document injected — same private scope as ange-gardien.test-render.js
 function load_render_scope(read_src) {
     const renderSrc = ['ange-gardien-engine.js', 'ange-gardien-autotile.js', 'ange-gardien-anims.js', 'ange-gardien-render.js', 'ange-gardien-render-toudou.js', 'ange-gardien-render-butterfly.js', 'ange-gardien-render-particles.js', 'ange-gardien-render-text.js', 'ange-gardien-render-fx.js', 'ange-gardien-render-grass.js', 'ange-gardien-render-bg.js', 'ange-gardien-render-board.js']
         .map(read_src).join('\n');

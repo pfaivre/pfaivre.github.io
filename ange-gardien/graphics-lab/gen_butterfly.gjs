@@ -1,34 +1,4 @@
-// gen_butterfly.gjs — M12 slice 13 roaming butterfly frames (graphics lab,
-// SPEC §9.3; owner request 2026-12-22): a small minimalist butterfly that
-// roams the game screen. ONE two-frame flap cycle is shared by both
-// behavioral states at different speeds (ANIMS ambient_butterfly_fly at
-// 14 fps — fast flutter; ambient_butterfly_rest at 1 fps — slow
-// open/close), so the whole family is TWO 9x7 frames:
-//
-//   f1 (butterfly.px)    wings OPEN — full span, the flying pose
-//   f2 (butterfly-f2.px) wings FOLDED — raised, narrow span
-//
-// Top-down view: a 3px body column in the center, two wing blobs per side.
-// Both frames are authored as ASCII rows below — the generator is the
-// authoring source of truth for the whole family. Outline-less sprite
-// (every silhouette edge pixel touches transparency by design), like the
-// ambient family — NO seal check; the hygiene checks below pin the
-// invariants that matter instead: ONE 4-connected component (no detached
-// wing tips) and exact horizontal symmetry (the in-game draw never flips
-// the sprite, so the art must read the same both ways).
-//
-// Run:  gjs ange-gardien/graphics-lab/gen_butterfly.gjs
-// Out:  graphics-lab/.sheet/butterfly.png (both frames, 8x zoom + true size)
-//
-// Emit: BUTTERFLY_EMIT=1 gjs ange-gardien/graphics-lab/gen_butterfly.gjs
-//       (writes the .px files, then re-run tools/px_pack.js)
-//
-// The drawing code below is PURE (no imports, no I/O at load), same module
-// pattern as gen_ambient.gjs; main() only runs on direct execution. Shared
-// helpers come from gen_shared.js (loaded below on direct execution; the
-// gjs test suite concatenates it before this file).
 
-// Dual-mode load of the shared helpers (same pattern as gen_ambient.gjs).
 var GEN_SHARED = (typeof GEN_SHARED !== 'undefined') ? GEN_SHARED : (function() {
     if (typeof imports === 'undefined') {
         throw new Error('gen_shared.js must be loaded before gen_butterfly.gjs');
@@ -50,8 +20,6 @@ const BUTTERFLY_WING = '#c3a6ff';
 const BUTTERFLY_BODY = '#5b4636';
 const BUTTERFLY_PALETTE = { W: BUTTERFLY_WING, B: BUTTERFLY_BODY };
 
-// f1 — wings OPEN (full span). Upper wings rows 0-2, lower wings rows 4-6,
-// body column x=4 rows 2-4.
 const BUTTERFLY_OPEN_ROWS = [
     'WW.....WW',
     'WWW...WWW',
@@ -62,7 +30,6 @@ const BUTTERFLY_OPEN_ROWS = [
     'WW.....WW'
 ];
 
-// f2 — wings FOLDED (raised: from above they narrow toward the body).
 const BUTTERFLY_FOLDED_ROWS = [
     '.........',
     '..W...W..',
@@ -81,7 +48,6 @@ const BUTTERFLY_FOLDED_ROWS = [
 function butterflyProblems(grid, name) {
     const problems = [];
     const h = grid.length, w = grid[0].length;
-    // symmetry
     for (let y = 0; y < h; y++) {
         for (let x = 0; x < w; x++) {
             if (grid[y][x] !== grid[y][w - 1 - x]) {
@@ -89,14 +55,12 @@ function butterflyProblems(grid, name) {
             }
         }
     }
-    // single 4-connected component (flood fill from the first opaque pixel)
     let start = null, count = 0;
     for (let y = 0; y < h && !start; y++) {
         for (let x = 0; x < w; x++) {
             if (grid[y][x] !== null) { start = [x, y]; count++; break; }
         }
     }
-    // count all opaque pixels
     let total = 0;
     for (let y = 0; y < h; y++) {
         for (let x = 0; x < w; x++) { if (grid[y][x] !== null) { total++; } }
@@ -126,10 +90,6 @@ function butterflyProblems(grid, name) {
     return problems;
 }
 
-/* ---------- the frame manifest (same contract as gen_ambient.gjs) ----------
-   ONE list drives the contact sheet, the emission and the gjs correspondence
-   test. Entry fields: name / grid / row / chars / desc / long / seal.
-   Outline-less -> seal: null everywhere. */
 function butterflyManifest() {
     const open = GEN_SHARED.rowsToGrid(BUTTERFLY_OPEN_ROWS, BUTTERFLY_PALETTE);
     const folded = GEN_SHARED.rowsToGrid(BUTTERFLY_FOLDED_ROWS, BUTTERFLY_PALETTE);
@@ -164,20 +124,16 @@ function main() {
     const emit = !!GLib.getenv('BUTTERFLY_EMIT');
     const manifest = butterflyManifest();
 
-    // ASCII char map (shared: both frames carry the same two colors)
     for (const e of manifest) {
         if (!e.chars) { e.chars = GEN_SHARED.autoPalette(e.grid); }
     }
 
-    /* ---------- print ---------- */
     print('=== ' + manifest[0].row);
     for (const e of manifest) {
         print(ascii(e.grid, e.chars));
         print('');
     }
 
-    /* ---------- silhouette hygiene (fail BEFORE writing anything —
-       thermos review 2026-12-21 discipline, same as gen_ambient.gjs) ---------- */
     let failures = 0;
     for (const e of manifest) {
         const problems = butterflyProblems(e.grid, e.name);
@@ -192,7 +148,6 @@ function main() {
         throw new Error(failures + ' butterfly silhouette breach(es) — fix the rows before showing');
     }
 
-    /* ---------- contact sheet (zoomed row + true-size strip) ---------- */
     const ZOOM = 8, M = 12, GAP = 8;
     const fw = manifest[0].grid[0].length, fh = manifest[0].grid.length;
     const CELL = fw * ZOOM;
@@ -214,7 +169,6 @@ function main() {
     for (const op of ops) { GEN_SHARED.blit(sheet, op.grid, op.x, op.y, op.scale); }
     GEN_SHARED.encodeSheet(sheet, GLib.build_filenamev([dir, '.sheet', 'butterfly.png']), GLib, PNG);
 
-    /* ---------- emit (manifest-driven; dimensions derived from the grid) ---------- */
     if (emit) {
         for (const e of manifest) {
             const dim = e.grid[0].length + 'x' + e.grid.length;
@@ -229,5 +183,4 @@ function main() {
     print('done');
 }
 
-// Direct execution only (same guard pattern as gen_ambient.gjs).
 if (imports.system.programInvocationName.endsWith('gen_butterfly.gjs')) { main(); }

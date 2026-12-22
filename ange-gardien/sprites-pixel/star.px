@@ -1,5 +1,3 @@
-# star.px — 16x16. Burst particle « sparkle (symmetric 4-point, 2px arms, white core, orange tips) ».
-# Round-2 redraw — regenerate with graphics-lab/gen_star.gjs (STAR_EMIT=star-a).
 palette:
   . = none
   a = #f7941e

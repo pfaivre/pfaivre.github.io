@@ -1,51 +1,3 @@
-// px_pack.js — sprite pack pipeline for Ange gardien (gjs), M7 pixel-art
-// overhaul, plus the M8 autotile variant generator (SPEC §9.2) and the M10
-// sprite-pipeline efficiency rework (SPEC §8.2).
-//
-//   .px text files  ->  ONE atlas PNG (tools/png_lib.js: indexed color
-//   (ASCII maps)        PLTE+tRNS when it wins on encoded size, else RGBA;
-//                       all five scanline filters; zlib via Gio) — no SVG
-//                       intermediate, no inkscape, no temp files, no session
-//                       bus needed
-//                   ->  sprites-pixel-data.js     (var SPRITES_ATLAS = the atlas
-//                                             PNG data-URI + var SPRITES = the
-//                                             frames table name ->
-//                                             {x,y,w,h,t,b,bot} — the single
-//                                             sprite map loaded by every page,
-//                                             no SVG fallback. t/b = the opaque
-//                                             row range, bot = per-column
-//                                             lowest opaque row (M12 slice 6b/6d:
-//                                             the map-shadow projection anchors
-//                                             on the art's visual bottom, per
-//                                             column — padded frames and curved
-//                                             lower borders would otherwise
-//                                             detach their shadow).
-//                                             ONE Image decode at boot instead
-//                                             of one per sprite; the data-URI
-//                                             keeps the canvas untainted under
-//                                             file:// for the §12 readback
-//                                             smokes)
-//                   ->  sprites-atlas.png           (the raw atlas PNG — M10 dev
-//                                             artifact for inspection/external
-//                                             tooling, GITIGNORED; the game
-//                                             never loads it, only the data-URI)
-//
-// Phases (run in order, each announced):
-//   1/2  generate_autotile_variants() — compose the 47x3 tile-<kind>-blobNN
-//        variants from the authored sprites-pixel/autotile/ primitives and
-//        write them as ordinary sprites-pixel/*.px (deterministic).
-//   2/2  pack — every sprites-pixel/*.px is shelf-packed into one atlas
-//        (several candidate shelf widths are encoded and the smallest encoded
-//        atlas wins, deterministically) -> the two generated pack files,
-//        written ATOMICALLY (tmp + rename) only after every sprite succeeded
-//        (a failure leaves the pack untouched, never stale).
-//
-// Run from the repo root or the ange-gardien/ directory:
-//   gjs ange-gardien/tools/px_pack.js
-//
-// The .px format doc + parser/serializer live in px_lib.js (pure functions,
-// shared with the gjs test suite) — loaded below, no side effects. The PNG
-// encoder lives in png_lib.js (gjs-only: Gio deflate).
 
 const GLib = imports.gi.GLib;
 const Gio = imports.gi.Gio;
@@ -55,9 +7,6 @@ const scriptPath = imports.system.programInvocationName;
 const dir = GLib.path_get_dirname(scriptPath);
 const pxDir = GLib.build_filenamev([dir, '..', 'sprites-pixel']);
 const outPath = GLib.build_filenamev([dir, '..', 'sprites-pixel-data.js']);
-// M10 dev artifact: the raw atlas PNG next to the pack, for inspection and
-// external tooling only — the game loads the data-URI, never this file.
-// Gitignored (see the root .gitignore), regenerated on every pack run.
 const atlasOutPath = GLib.build_filenamev([dir, '..', 'sprites-atlas.png']);
 
 const pxLibPath = GLib.build_filenamev([dir, 'px_lib.js']);
@@ -75,36 +24,10 @@ const PNG = new Function(byteArray.toString(pngBytes) + '\n;return PX_PNG_LIB;')
 const px_to_rgba = PNG.px_to_rgba;
 const encode_png = PNG.encode_png;
 
-// M12 slice 5: the canonical grass base tone for the wall-down slab blend (see
-// generate_autotile_variants). Must equal GRASS_BASE in
-// ange-gardien-render-grass.js — guarded by the gjs suite.
 const WALL_DOWN_GRASS_TONE = '#5cb544';
 
-/* ---------- M8 autotile variant generation (SPEC §9.2) ----------
-   The 47 blob variants per kind are composed here from the authored
-   primitives in sprites-pixel/autotile/<kind>-{fill,n,e,s,w,oXX,iXX}.px
-   (32x32 each, transparent where they don't paint; wall also has the 32x8
-   front.px middle strip + frontw/fronte.px end caps) and written as ordinary
-   sprites-pixel/tile-<kind>-blobNN.px files, so the variant index in
-   ange-gardien-autotile.js and the packed sprite names always agree.
-   Deterministic: re-running rewrites identical content. Composition from a
-   canonical mask: fill, then one edge per unset cardinal, then per corner
-   either nothing (corner bit set), an inner corner (both adjacent cardinals
-   set, corner unset) or an outer corner. Corner rule: for WALLS and CUT an
-   outer corner applies only when BOTH adjacent
-   cardinals are open — with exactly one open the open side's full-length
-   edge runs straight through the junction (seamless, no chamfer notch);
-   grass keeps the M8 rule (outer unless both cardinals set). Wall
-   variants are 32x40: rows 32..39 are the front-face middle strip plus the
-   rounded end caps frontw/fronte on open W/E sides when the S neighbour is
-   not a wall, else a continuation of the top face (the S neighbour's own
-   sprite covers those rows anyway). */
 function compose_variant(kind, prims, mask) {
     const out = prims.fill.map(function(r) { return r.slice(); });
-    // outer corners define their whole region (chamfer pixels are transparent
-    // in the primitive): clear the region first, then paint. Cut uses 8x8
-    // regions at the tile corners (its rounded dirt corner sits inside the
-    // 5px grass fringes); other kinds keep the M8 4x4 regions.
     const cornerXY = kind === 'cut'
         ? { nw: [0, 0], ne: [24, 0], se: [24, 24], sw: [0, 24] }
         : { nw: [0, 0], ne: [28, 0], se: [28, 28], sw: [0, 28] };
@@ -115,7 +38,7 @@ function compose_variant(kind, prims, mask) {
         for (let y = 0; y < 32; y++) {
             for (let x = 0; x < 32; x++) {
                 if (oc && x >= oc[0] && x < oc[0] + cornerSize && y >= oc[1] && y < oc[1] + cornerSize) {
-                    out[y][x] = p[y][x]; // paint, including null (chamfer)
+                    out[y][x] = p[y][x];
                 } else if (!oc && p[y][x] !== null) {
                     out[y][x] = p[y][x];
                 }
@@ -134,8 +57,6 @@ function compose_variant(kind, prims, mask) {
         if (aSet && bSet) { overlay('i' + c.n); }
         else if (!aSet && !bSet) { overlay('o' + c.n); }
         else if (kind === 'grass') { overlay('o' + c.n); }
-        // wall/cut + exactly one cardinal open: no corner overlay — the open
-        // side's edge runs straight through (seamless junction).
     }
     if (kind === 'wall') {
         const extra = [];
@@ -143,8 +64,6 @@ function compose_variant(kind, prims, mask) {
             extra.push((mask & 16) ? out[24 + y].slice() : prims.front[y].slice());
         }
         const full = out.concat(extra);
-        // rounded front end caps on open W/E sides (only when the front strip
-        // is drawn); painted wholly over their 4-column region, nulls erase.
         if (!(mask & 16)) {
             const cap = function(name, x0) {
                 const p = prims[name];
@@ -194,20 +113,11 @@ function generate_autotile_variants() {
             const nn = (i < 10 ? '0' + i : '' + i);
             const name = 'tile-' + kind + '-blob' + nn;
             const colors = compose_variant(kind, prims, mask);
-            const header = name + '.px — GENERATED by tools/px_pack.js (M8 autotile) from sprites-pixel/autotile/' +
-                kind + '-*.px primitives — canonical mask=0x' + mask.toString(16) +
-                '; do not edit by hand, edit the primitives';
+            const header = name + '.px';
             GLib.file_set_contents(GLib.build_filenamev([pxDir, name + '.px']), serialize_px(header, colors));
             count++;
         }
         if (kind === 'wall') {
-            // wall-down.px (A17 lowered slab): the lone-wall top face (mask 0,
-            // rows 0..31) with every color blended 50% with the canonical
-            // grass base tone. The grass fill primitive is transparent (the
-            // field is the procedural bake_grass_field layer,
-            // ange-gardien-render-grass.js), so the blend tone is this constant.
-            // Must equal GRASS_BASE in ange-gardien-render-grass.js (guarded by
-            // the gjs suite, ange-gardien.test-autotile.js).
             const gc = WALL_DOWN_GRASS_TONE;
             const gr = parseInt(gc.slice(1, 3), 16), gg = parseInt(gc.slice(3, 5), 16), gb = parseInt(gc.slice(5, 7), 16);
             const blend = (c) => {
@@ -219,17 +129,9 @@ function generate_autotile_variants() {
             const lone = compose_variant(kind, prims, 0);
             const down = [];
             for (let y = 0; y < 32; y++) { down.push(lone[y].map(blend)); }
-            // The flush slab also rounds its BOTTOM corners — the raised wall
-            // gets this from its front-face end caps (frontw/fronte + the last
-            // front rows), but the slab has no front face. Mirror the north
-            // chamfer silhouette: bottom row 2px notch,
-            // row above 1px notch (same shape as the raised front bottom).
             for (const x of [0, 1, 30, 31]) { down[31][x] = null; }
             for (const x of [0, 31]) { down[30][x] = null; }
-            const header = 'wall-down.px — GENERATED by tools/px_pack.js (A17 lowered slab): lone-wall top face ' +
-                '(tile-wall-blob00 rows 0..31) blended 50% with the canonical grass base tone ' + gc +
-                ' (M12 slice 5: constant WALL_DOWN_GRASS_TONE, the grass fill primitive is transparent); ' +
-                'north chamfer + bottom corner radius stay transparent (the grass layer under shows through). Do not edit by hand.';
+            const header = 'wall-down.px';
             GLib.file_set_contents(GLib.build_filenamev([pxDir, 'wall-down.px']), serialize_px(header, down));
             count++;
         }
@@ -237,22 +139,9 @@ function generate_autotile_variants() {
     print('px_pack: generated ' + count + ' autotile .px files (47 x grass/cut/wall + wall-down slab)');
 }
 
-/* ---------- M10 pack-time atlas (SPEC §8.2) ----------
-   Shelf-pack every sprite into ONE atlas image: names sorted, sprites placed
-   left-to-right, wrapping to a new shelf row when the next sprite would
-   overflow the shelf width. Several candidate shelf widths are encoded and
-   the smallest encoded atlas wins (deterministic: fixed candidate order,
-   strict improvement). The atlas background stays transparent (0,0,0,0).
-
-   Dimension budget: every candidate layout must fit
-   MAX_ATLAS_W x MAX_ATLAS_H so the atlas decodes and draws on 4096-class
-   GPU-backed canvases; the single-row layout is only a candidate when it
-   fits. Packing fails loudly when no layout fits the budget. */
 const MAX_ATLAS_W = 4096;
 const MAX_ATLAS_H = 4096;
 
-// sprites[key] = { w, h, rgba } — rgba is a Uint8Array converted ONCE in the
-// parse loop (not per candidate), rows copied with .set() below.
 function shelf_pack(keys, sprites, shelfW) {
     const frames = {};
     let x = 0, y = 0, rowH = 0, atlasW = 0;
@@ -265,12 +154,11 @@ function shelf_pack(keys, sprites, shelfW) {
         atlasW = Math.max(atlasW, x);
     }
     const atlasH = Math.max(1, y + rowH);
-    const pixels = new Uint8Array(atlasW * atlasH * 4); // zero-filled = transparent
+    const pixels = new Uint8Array(atlasW * atlasH * 4);
     for (const key of keys) {
         const f = frames[key];
         const src = sprites[key].rgba;
         for (let sy = 0; sy < f.h; sy++) {
-            // one row copy per scanline instead of per-pixel channel writes
             pixels.set(src.subarray(sy * f.w * 4, (sy + 1) * f.w * 4),
                 ((f.y + sy) * atlasW + f.x) * 4);
         }
@@ -295,8 +183,6 @@ function main() {
     names.sort();
     if (names.length === 0) { throw new Error('no .px files found in ' + pxDir); }
 
-    // parse every sprite first: a failure here leaves the pack untouched.
-    // RGBA is converted ONCE per sprite here (not per shelf candidate).
     const keys = [];
     const sprites = {};
     for (const name of names) {
@@ -306,13 +192,6 @@ function main() {
         const px = parse_px(name, byteArray.toString(bytes));
         const key = name.replace(/\.px$/, '');
         keys.push(key);
-        // M12 slice 6b: the opaque row range — first/last row with at least
-        // one non-transparent pixel. Emitted as t/b in the frames table so
-        // the map-shadow projection (render-board.js shadow_band) anchors on
-        // the art's VISUAL bottom and spans the art's rows only: padded
-        // frames (toggle.px keeps 4 transparent rows under the art, mine.px
-        // 1) would otherwise float their shadow below the object and sample
-        // empty rows. Fully transparent sprite (grass-fill.px) -> full frame.
         let t = -1, b = -1;
         for (let y = 0; y < px.h; y++) {
             for (let x = 0; x < px.w; x++) {
@@ -323,12 +202,6 @@ function main() {
                 }
             }
         }
-        // M12 slice 6d: per-column lowest opaque row — the art's lower
-        // border PER COLUMN. In this oblique view the bottom curve encodes
-        // ground depth (each border pixel sits at its own depth), and the
-        // map-shadow projection anchors each column on its own border
-        // (render-board.js shadow_band). Emitted as the bot string: one char
-        // per column, charCode = 48 + row ('/' = 47 = no art in the column).
         let bot = '';
         for (let x = 0; x < px.w; x++) {
             let bx = -1;
@@ -341,9 +214,6 @@ function main() {
             t: t < 0 ? 0 : t, b: b < 0 ? px.h - 1 : b, bot: bot };
     }
 
-    // Candidate shelf widths: fixed powers of two within the dimension budget
-    // that fit the widest sprite, plus the single-row layout ONLY when it fits
-    // the budget. Layouts over budget are skipped; smallest encoded atlas wins.
     let maxW = 0, maxH = 0, sumW = 0;
     for (const key of keys) {
         maxW = Math.max(maxW, sprites[key].w);
@@ -364,7 +234,7 @@ function main() {
     let best = null;
     for (const shelfW of candidates) {
         const layout = shelf_pack(keys, sprites, shelfW);
-        if (layout.w > MAX_ATLAS_W || layout.h > MAX_ATLAS_H) { continue; } // over budget
+        if (layout.w > MAX_ATLAS_W || layout.h > MAX_ATLAS_H) { continue; }
         const enc = encode_png(layout.w, layout.h, layout.pixels, { color_type: 'auto' });
         if (!best || enc.bytes.length < best.enc.bytes.length) {
             best = { shelfW: shelfW, layout: layout, enc: enc };
@@ -382,30 +252,12 @@ function main() {
         return '    ' + JSON.stringify(key) + ': { x: ' + f.x + ', y: ' + f.y + ', w: ' + f.w + ', h: ' + f.h +
             ', t: ' + s.t + ', b: ' + s.b + ', bot: ' + JSON.stringify(s.bot) + ' }';
     });
-    const out = '/* GENERATED by tools/px_pack.js — do not edit by hand.\n' +
-        '   Regenerate with: gjs ange-gardien/tools/px_pack.js\n' +
-        '   ' + keys.length + ' pixel sprites from sprites-pixel/*.px, shelf-packed into ONE atlas\n' +
-        '   PNG (M10, SPEC §8.2): SPRITES_ATLAS is the atlas data-URI, SPRITES the frames\n' +
-        '   table name -> {x, y, w, h, t, b, bot} in the atlas (t/b = the opaque row range,\n' +
-        '   bot = per-column lowest opaque row as a char string, charCode = 48 + row;\n' +
-        '   M12 slice 6b/6d — the map-shadow projection anchors on the art\'s visual\n' +
-        '   bottom, per column). Encoded directly from the .px maps by\n' +
-        '   tools/png_lib.js (8-bit indexed color PLTE+tRNS when it wins on encoded size,\n' +
-        '   else RGBA; all five scanline filters) — no SVG step, no per-sprite data-URIs.\n' +
-        '   M7+: this is THE sprite map — the old SVG pack (sprites-data.js from\n' +
-        '   tools/pack_sprites.js) was dropped; no fallback remains. The data-URI keeps\n' +
-        '   the canvas untainted under file:// (needed by the §12 pixel readback smokes). */\n' +
+    const out = '/* GENERATED by tools/px_pack.js — do not edit by hand. */\n' +
         'var SPRITES_ATLAS = ' + JSON.stringify('data:image/png;base64,' + b64) + ';\n' +
         'var SPRITES = {\n' + frameParts.join(',\n') + '\n};\n';
-    // Pack write: tmp files first, then renames — dev artifact first, production
-    // pack LAST. Each file is replaced atomically on its own (tmp+rename);
-    // multi-file atomicity is NOT claimed. On failure the tmp files are
-    // cleaned up and the error below says what may be out of sync.
     const tmpPaths = [outPath + '.tmp', atlasOutPath + '.tmp'];
     try {
         GLib.file_set_contents(outPath + '.tmp', out);
-        // binary-safe write for the raw PNG (dev artifact): create tmp,
-        // write_all the bytes (same Uint8Array pattern as png_lib's deflate)
         const pngTmp = Gio.File.new_for_path(atlasOutPath + '.tmp')
             .create(Gio.FileCreateFlags.REPLACE, null);
         pngTmp.write_all(new Uint8Array(best.enc.bytes), null);
@@ -420,7 +272,6 @@ function main() {
         }
         throw e;
     }
-    // real UTF-8 byte counts (string .length undercounts non-ASCII headers)
     const outBytes = new TextEncoder().encode(out).length;
     print('px_pack: ' + keys.length + ' sprites -> ONE atlas ' + layout.w + 'x' + layout.h +
         ' (shelfW=' + best.shelfW + ', colorType=' + best.enc.color_type +

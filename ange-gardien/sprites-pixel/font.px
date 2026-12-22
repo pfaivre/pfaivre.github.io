@@ -1,5 +1,3 @@
-# font.px — 96x32. M7 pixel font sheet: 5x7 glyphs in 6x8 cells, 16 columns. White glyphs on transparent; the renderer tints per use.
-# Charset order (index = cell): "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 +!?,.:-'()/%ÉÈÀÇ★☆●○∞"
 palette:
   . = none
   # = #ffffff

@@ -1,27 +1,3 @@
-// gen_cut.gjs — cut-grass autotile primitives source of truth (graphics lab),
-// same workflow as gen_wall.gjs for the walls. The kept style paints the
-// autotile primitives (fill, n/s/e/w edges, oXX outer corners, iXX inner
-// corners — 32x32 grids, null outside their region) so it drops into the
-// existing composition in tools/px_pack.js unchanged.
-//
-// Kept design — « lisière » (owner reviews 2026-12-19/20): soil floor with
-// pebbles/roots, jagged grass roots overhanging the N rim, grass fringes on
-// ALL open sides (W/E/S too) for the recessed look (S rim: blades only, NO
-// darker strip; W/E rims: blades + a single 1px shadow line), and rounded dirt
-// corners built as a pure arc model in the 8x8 corner regions (shadow hugs the
-// arc, blades wrap outside, field beyond — no brown pixel ever floats outside
-// the rounded silhouette). The unkept style proposals (actuel baseline, tonte
-// stubble, terre plain soil, fosse deep pit) have been removed.
-//
-// Cut corner regions are 8x8 at (0,0)/(24,0)/(24,24)/(0,24) — larger than the
-// walls' 4x4 — so the rounded dirt corner and its wrapped shadow/blade bands
-// fit inside the corner primitive. tools/px_pack.js uses the same regions for
-// kind 'cut'.
-//
-// Run:  gjs ange-gardien/graphics-lab/gen_cut.gjs
-// Emit: CUT_EMIT=lisiere gjs ange-gardien/graphics-lab/gen_cut.gjs
-//       (writes the cut-* primitives into sprites-pixel/autotile/, then
-//       re-run tools/px_pack.js to recompose the 47 tile-cut-blob*.px)
 
 const GLib = imports.gi.GLib;
 const byteArray = imports.byteArray;
@@ -54,9 +30,6 @@ function hash2(x, y, salt) {
     return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
 }
 
-/* ---------- primitive construction helpers --------------------------------- */
-// Style painters paint inside their span; null = leave transparent (fill or
-// grass-under shows through depending on the primitive).
 function buildPrims(style) {
     const P = {};
     const fill = PD.newGrid(W, H);
@@ -82,13 +55,11 @@ function buildPrims(style) {
         for (let y = 0; y < H; y++) { for (let x = eCols[0]; x <= eCols[1]; x++) { PD.set(e, x, y, style.e(x, y)); } }
     }
     P.e = e.px;
-    // outer corners: procedural arc builder (lisière)
     for (const c of ['nw', 'ne', 'se', 'sw']) {
         const g = PD.newGrid(W, H);
         style.cornerBuild(g, c);
         P['o' + c] = g.px;
     }
-    // inner corners: procedural tuft (lisière)
     for (const c of ['nw', 'ne', 'se', 'sw']) {
         const g = PD.newGrid(W, H);
         style.innerBuild(g, c);
@@ -97,9 +68,6 @@ function buildPrims(style) {
     return P;
 }
 
-/* ---------- the kept style -------------------------------------------------- */
-// palette family (M7 grass/bush tones + soil browns) — only the tones the
-// lisière style uses
 const G = {
   mid: '#4a9c38', grass: '#5cb544',
 };
@@ -108,53 +76,35 @@ const SOIL = {
   light: '#8f6b45', pebble: '#9a7b58', pebbleDark: '#5d4630',
 };
 
-// shared soil floor painter
 function soilFloor(x, y) {
     if (hash2(Math.floor(x / 3), Math.floor(y / 3), 21) < 0.05) {
-        return (y % 3 === 2) ? SOIL.pebbleDark : SOIL.pebble; // pebbles
+        return (y % 3 === 2) ? SOIL.pebbleDark : SOIL.pebble;
     }
     if (hash2(x, y, 22) < 0.06) { return SOIL.mid; }
     if (hash2(x, y, 23) < 0.05) { return SOIL.light; }
-    if (hash2(Math.floor(x / 2), y, 24) < 0.03) { return SOIL.pebbleDark; } // root strands
+    if (hash2(Math.floor(x / 2), y, 24) < 0.03) { return SOIL.pebbleDark; }
     return SOIL.base;
 }
 
-// shared jagged N roots painter (owner approved the top)
 function nRoots(x, y) {
     const len = 1 + Math.floor(hash2(x, 0, 31) * 3);
-    if (y < len) { return hash2(x, 0, 32) < 0.5 ? G.grass : G.mid; } // grass roots
+    if (y < len) { return hash2(x, 0, 32) < 0.5 ? G.grass : G.mid; }
     if (y === 2 || y < len + 1) { return SOIL.dark; }
-    return '#5d4630';                                                // softened deep shadow
+    return '#5d4630';
 }
 
-// STYLE_LISSIERE — the kept style (full design notes in the header comment).
-// Lighting model (camera from the south, grass floor elevated above the soil):
-//   N rim (far):   approved roots + deep shadow band (rows 0..4, untouched)
-//   S rim (near):  grass blades at the outer rows only, NO shadow strip —
-//                  the dirt floor shows directly against the blades
-//   W/E rims:      grass blades + a single 1px SOIL.dark shadow line
-//   corners:       pure arc model in the 8x8 corner region, local frame
-//                  (u,v from the tile corner), arc centre (8,8), dirt inside
-//                  d8<=3.2; the shadow band HUGS the arc (width 1px at the
-//                  W/E tangency, up to 2.6px toward N on far corners, tapering
-//                  to 0 toward S on near corners), grass blades wrap outside
-//                  the band, null (field) beyond — so no brown pixel ever
-//                  floats outside the rounded silhouette.
-// Fringe spans: N rows 0..4 (kept), S rows 27..31, W cols 0..4, E cols 27..31.
 const STYLE_LISSIERE = {
     fill: soilFloor,
     n: nRoots,
     nRows: [0, 4],
     sRows: [27, 31],
-    // near rim: jagged grass blades at the outer (bottom) rows, no shadow
     s: (x, y) => {
         const yy = 31 - y;
         const len = 1 + Math.floor(hash2(x, 3, 61) * 3);
         if (yy < len) { return hash2(x, 3, 62) < 0.5 ? G.grass : G.mid; }
-        return null;   // dirt floor shows directly — no darker strip
+        return null;
     },
     wCols: [0, 4],
-    // side rim: jagged blades + one thin shadow line on the dirt side
     w: (x, y) => {
         const len = 1 + Math.floor(hash2(2, y, 71) * 3);
         if (x < len) { return hash2(2, y, 72) < 0.5 ? G.grass : G.mid; }
@@ -162,7 +112,6 @@ const STYLE_LISSIERE = {
         return null;
     },
     eCols: [27, 31],
-    // mirror of w from the right edge (d = 31-x)
     e: (x, y) => {
         const d = 31 - x;
         const len = 1 + Math.floor(hash2(29, y, 81) * 3);
@@ -170,44 +119,34 @@ const STYLE_LISSIERE = {
         if (d === len) { return SOIL.dark; }
         return null;
     },
-    // outer corners: arc-wrapped bands (see style comment). Local frame:
-    // u,v = distance from the tile corner along x/y (mirrored per corner),
-    // arc centre local (8,8) for all four corners.
     cornerBuild: (g, c) => {
         const fx = (c === 'nw' || c === 'sw') ? (x) => x : (x) => 31 - x;
         const fy = (c === 'nw' || c === 'ne') ? (y) => y : (y) => 31 - y;
-        const far = (c === 'nw' || c === 'ne');   // far corners face the camera
+        const far = (c === 'nw' || c === 'ne');
         const xy = CUT_CORNER_XY[c];
         for (let y = xy[1]; y < xy[1] + CUT_CORNER_SIZE; y++) {
             for (let x = xy[0]; x < xy[0] + CUT_CORNER_SIZE; x++) {
                 const u = fx(x), v = fy(y);
                 const d8 = Math.sqrt((u - 8) * (u - 8) + (v - 8) * (v - 8))
                     + (hash2(x, y, 97) - 0.5) * 0.8;
-                // band width: thin (1px) at the W/E tangency; far corners deepen
-                // toward the N tangency (2.6px), near corners taper to 0 toward S
                 const north = Math.max(0, Math.min(1, (8 - v) / d8));
                 const west = Math.max(0, Math.min(1, (8 - u) / d8));
                 const w = far ? (1 + 1.6 * north) : west;
                 let col;
                 if (d8 <= 3.2) {
-                    col = soilFloor(x, y);                       // dirt inside the arc
+                    col = soilFloor(x, y);
                 } else if (d8 <= 3.2 + w) {
-                    const t = (d8 - 3.2) / w;                    // shadow hugging the arc
+                    const t = (d8 - 3.2) / w;
                     col = (t > 0.5 || w < 1.5) ? SOIL.dark : '#5d4630';
                 } else if (d8 <= 3.2 + w + 2.6) {
-                    col = hash2(x, y, 93) < 0.5 ? G.grass : G.mid; // blades wrap outside
+                    col = hash2(x, y, 93) < 0.5 ? G.grass : G.mid;
                 } else {
-                    col = null;                                  // field shows through
+                    col = null;
                 }
                 PD.set(g, x, y, col);
             }
         }
     },
-    // inner corners: grass tuft poking in from the diagonal grass cell.
-    // 2026-12-19 fix: paint in the corner's OWN 6x6 region with local coords
-    // measured from that corner — the old code looped the top-left 6x6 and
-    // mirrored only the test coords, so ne/se/sw never painted anything
-    // (empty primitives collapsed many cut variants into identical art).
     innerBuild: (g, c) => {
         const x0 = (c === 'nw' || c === 'sw') ? 0 : 26;
         const y0 = (c === 'nw' || c === 'ne') ? 0 : 26;
@@ -220,7 +159,7 @@ const STYLE_LISSIERE = {
                 if (t <= lim) {
                     PD.set(g, x, y, hash2(x, y, 96) < 0.5 ? G.grass : G.mid);
                 } else if (t === lim + 1) {
-                    PD.set(g, x, y, SOIL.dark);               // shadow under the tuft
+                    PD.set(g, x, y, SOIL.dark);
                 }
             }
         }
@@ -232,11 +171,7 @@ const STYLES = [
     ['lisiere', 'lisière (fringes all sides, round corners) — the kept style', STYLE_LISSIERE],
 ];
 
-/* ---------- output ---------------------------------------------------------- */
 
-// CUT_EMIT=lisiere adopts the kept style's primitives into
-// sprites-pixel/autotile/ with game headers (same pattern as WALL_EMIT /
-// BUSH_EMIT). Headers kept byte-identical to the adopted draft.
 const emitStyle = GLib.getenv('CUT_EMIT');
 const EMIT_HEADERS = {
     fill: 'Autotile primitive: cut fill — soil floor with pebbles/roots (graphics-lab gen_cut.gjs STYLE_LISSIERE); composes tile-cut-blob46',

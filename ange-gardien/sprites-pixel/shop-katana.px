@@ -1,4 +1,3 @@
-# shop-katana.px — 24x24 boutique icon, variant B (graphics-lab gen_shop.gjs, 2026-12-20). Drawn at 24x24 in draw_shop.
 palette:
   . = none
   a = #5b4636

@@ -1,7 +1,3 @@
-# toudou-blink-right.px — 24x24 Toudou, variant D « original+ » (graphics lab, gen_toudou.gjs, TOUDOU_EMIT=1).
-# Base frame = FRONT view (facing camera); idle/win/dizzy always use it, blink/air have
-# -up (back view) / -right / -left (3/4 views, left = mirror of right) variants (SPEC §9).
-# Keeps the M7 quirks: rounded-rectangle head, tiny straight ears shifted left. Halo is a separate sprite.
 palette:
   . = none
   a = #4a3524

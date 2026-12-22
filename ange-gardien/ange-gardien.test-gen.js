@@ -1,5 +1,3 @@
-// Test cases: LEVELS tiers, map generation (solvable by construction), A16/A17.
-// Run by ange-gardien.test.js (gjs) — do not run standalone.
 
 test('LEVELS: 18 tiers, all 15x10, item RANGES, level 18 dense/6 walls/6 mines/120s', () => {
     assertEqual(E.LEVELS.length, 18);
@@ -13,30 +11,24 @@ test('LEVELS: 18 tiers, all 15x10, item RANGES, level 18 dense/6 walls/6 mines/1
         }
         assertTrue(L.carrots[0] >= 1, 'at least one carrot');
         assertTrue(L.time >= 20, 'time limit sane');
-        // A17: lowered walls imply raised walls (and thus a toggle cell)
         if (L.walls_down[1] > 0) { assertTrue(L.walls_up[1] > 0, 'lowered>0 => raised>0'); }
     }
-    // time step ramp (owner decision 2026-12-17): 60 s up to level 11, 120 s at level 18
     for (let t = 0; t < 11; t++) { assertEqual(E.LEVELS[t].time, 60, 'levels 1-11 are 60s'); }
     assertEqual(E.LEVELS[17].time, 120, 'level 18 is 120s');
     for (let t = 1; t < 18; t++) {
         assertTrue(E.LEVELS[t].time >= E.LEVELS[t - 1].time, 'time ramp is non-decreasing');
     }
-    // the katana first appears at level 11 with a stock of 1 (A12; before that, shop only)
     for (let t = 0; t < 10; t++) { assertDeepEqual(E.LEVELS[t].katanas, [0, 0], 'no katana before level 11'); }
     assertDeepEqual(E.LEVELS[10].katanas, [1, 1], 'level 11 introduces the katana, stock 1');
-    // mines: first at level 7, absent on levels 9-11, back later (non-linear, owner 2026-12-17)
     for (let t = 0; t < 6; t++) { assertDeepEqual(E.LEVELS[t].mines, [0, 0], 'no mines before level 7'); }
     assertTrue(E.LEVELS[6].mines[1] > 0, 'level 7 is the first with mines');
     for (let t = 8; t < 11; t++) { assertDeepEqual(E.LEVELS[t].mines, [0, 0], 'levels 9-11 have no mines'); }
     assertTrue(E.LEVELS[11].mines[0] > 0, 'mines come back at level 12');
-    // cut grass: none on 1-2, exactly 24 on level 3, 30-40 on level 4 (A16)
     assertDeepEqual(E.LEVELS[0].cut_grass, [0, 0]);
     assertDeepEqual(E.LEVELS[1].cut_grass, [0, 0]);
     assertDeepEqual(E.LEVELS[2].cut_grass, [24, 24], 'level 3 has 24 cut-grass cells');
     assertDeepEqual(E.LEVELS[3].cut_grass, [30, 40], 'level 4 highlights cut grass (30-40)');
     assertDeepEqual(E.LEVELS[3].bushes, [2, 4], 'level 4 has few bushes to highlight cut grass');
-    // level 2 example (owner): 34-39 bushes, 2-3 carrots
     assertDeepEqual(E.LEVELS[1].bushes, [34, 39]);
     assertDeepEqual(E.LEVELS[1].carrots, [2, 3]);
     const last = E.LEVELS[17];
@@ -45,7 +37,6 @@ test('LEVELS: 18 tiers, all 15x10, item RANGES, level 18 dense/6 walls/6 mines/1
     assertTrue(last.bushes[0] >= 70, 'dense bushes on level 18');
 });
 
-/* ---------- map generation ---------- */
 
 test('generate_map: deterministic in (tier, seed)', () => {
     const a = E.generate_map(5, 123);
@@ -83,7 +74,7 @@ test('generate_map: structure matches the tier, all tiers x seeds', () => {
                     assertTrue(map.coins[y][x] >= 0 && map.coins[y][x] <= 3, 'coin tier valid');
                 }
             }
-            const C = map.counts; // per-map rolled counts
+            const C = map.counts;
             assertTrue(C, 'map carries rolled counts');
             assertEqual(carrots, map.carrots_total, 'carrot count');
             assertEqual(carrots, C.carrots, 'carrot count matches rolled count');
@@ -118,7 +109,6 @@ test('generate_map: structure matches the tier, all tiers x seeds', () => {
                     c !== E.CELL_MINE && c !== E.CELL_START && c !== E.CELL_TOGGLE && !E.is_cut_cell(c),
                     'solution katana on a walkable, placeable cell');
             }
-            // budget covers the recorded solution, per direction
             const need = [0, 0, 0, 0];
             for (const a of map.solution.arrows) {
                 need[a.dir]++;
@@ -136,7 +126,7 @@ test('generate_map: structure matches the tier, all tiers x seeds', () => {
 });
 
 test('generate_map: carrots are scattered, not clustered (per-tier averages)', () => {
-    for (let t = 8; t < 18; t++) { // smaller grids have too few carrots to span much
+    for (let t = 8; t < 18; t++) {
         let sumX = 0, sumY = 0, worst = 1, n = 0;
         for (let s = 1; s <= 20; s++) {
             const map = E.generate_map(t, s);
@@ -225,12 +215,6 @@ test('generate_map: the expected path uses each object type present on the map',
 });
 
 test('generate_map: the recorded solution katana is consumed AND cuts a bush (thermos review 2026-12-22)', () => {
-    // Regression pin: with the one-cell rule (A12 amended 2026-12-21) the old
-    // off-route diagonal placement was dead — every recorded katana cut
-    // nothing while the replay still won (verified 0/320 on tiers 10-17).
-    // The generator now anchors a katana+bush pair on the route and
-    // verify_map refuses candidates whose replay does not cut; this test
-    // replays the recorded solutions end to end.
     for (let t = 10; t <= 17; t++) {
         for (let s = 1; s <= 25; s++) {
             const map = E.generate_map(t, s);
@@ -260,7 +244,6 @@ test('generate_map: the recorded solution katana is consumed AND cuts a bush (th
 });
 
 
-/* ---------- cut grass (A16) and wall toggle (A17) on hand-built maps ---------- */
 
 test('cut grass: walkable, but NO arrow/katana may be placed on it (A16, owner decision 2026-12-19)', () => {
     const map = hand_map(4, 1, (x, y) => {
@@ -280,11 +263,11 @@ test('cut grass: walkable, but NO arrow/katana may be placed on it (A16, owner d
     assertEqual(run.katana_stock, 1, 'refused katana does not consume stock');
     assertTrue(E.can_place(run, 2, 0), 'plain empty cell still placeable');
     E.launch_run(run);
-    const evs = E.step_run(run); // enters the cut grass cell
+    const evs = E.step_run(run);
     assertEqual(evs[0].kind, 'move');
     assertEqual(run.x, 1);
     assertEqual(run.state, 'running', 'cut grass is walkable');
-    E.step_run(run); E.step_run(run); // reaches the carrot
+    E.step_run(run); E.step_run(run);
     assertEqual(run.state, 'won');
 });
 
@@ -301,18 +284,16 @@ test('carrot on cut grass (CELL_CARROT_CUT): walkable, eaten like a carrot, no i
     assertTrue(!E.can_place_katana(run, 1, 0), 'no katana either');
     assertTrue(E.can_place(run, 2, 0), 'plain empty cell still placeable');
     E.launch_run(run);
-    const evs = E.step_run(run); // enters the carrot-on-cut-grass cell
+    const evs = E.step_run(run);
     assertEqual(evs[0].kind, 'move');
     assertTrue(evs[0].carrot, 'carrot eaten on cut grass');
     assertEqual(run.carrots_left, 1);
     assertEqual(run.state, 'running', 'carrot-on-cut-grass cell is walkable');
-    E.step_run(run); E.step_run(run); // reaches the plain carrot -> win
+    E.step_run(run); E.step_run(run);
     assertEqual(run.state, 'won');
 });
 
 test('bush on cut grass (CELL_BUSH_CUT): bounces like a bush, no item placement (owner request 2026-12-21)', () => {
-    // 1x3 corridor: bush on cut grass above, plain bush below, start in the
-    // middle facing up
     const map = hand_map(1, 3, (x, y) => {
         if (y === 1) { return E.CELL_START; }
         if (y === 0) { return E.CELL_BUSH_CUT; }
@@ -334,8 +315,6 @@ test('bush on cut grass (CELL_BUSH_CUT): bounces like a bush, no item placement 
 });
 
 test('katana cut on a bush on cut grass leaves CUT grass behind, and a poof restores the bush (owner request 2026-12-21)', () => {
-    // 4x1: start (0,0) facing right; katana at (1,0); bush on cut grass
-    // (2,0); wall (3,0)
     const map = hand_map(4, 1, (x) => {
         if (x === 0) { return E.CELL_START; }
         if (x === 2) { return E.CELL_BUSH_CUT; }
@@ -345,23 +324,22 @@ test('katana cut on a bush on cut grass leaves CUT grass behind, and a poof rest
     const run = E.new_run(map);
     assertTrue(E.place_katana(run, 1, 0));
     E.launch_run(run);
-    let evs = E.step_run(run); // (1,0): katana consumed, cuts the bush at (2,0)
+    let evs = E.step_run(run);
     const move = evs.find(e => e.kind === 'move');
     assertTrue(move && move.katana, 'katana fired');
     assertEqual(move.katana.cut.length, 1, 'the bush on cut grass is cut');
     assertEqual(map.cells[0][2], E.CELL_CUT_GRASS,
         'cutting a bush on cut grass leaves CUT_GRASS, not EMPTY');
-    evs = E.step_run(run); // (2,0): the cut cell is walkable
+    evs = E.step_run(run);
     assertEqual(evs[0].kind, 'move');
     assertEqual(run.x, 2);
-    evs = E.step_run(run); // (3,0): wall -> poof (mur), time left > 0
+    evs = E.step_run(run);
     assertTrue(evs.some(e => e.kind === 'poof' && e.reason === 'mur'), 'poof event');
     assertEqual(map.cells[0][2], E.CELL_BUSH_CUT, 'bush on cut grass restored after the poof');
     assertTrue(run.katanas[0][1], 'katana back on the board after the poof');
 });
 
 test('generate_map: carrots can grow on cut grass and maps stay solvable (owner request 2026-12-20)', () => {
-    // tiers 3-7 (indices 2-6) are the cut-grass tiers
     let cutCarrots = 0, maps = 0;
     for (let t = 2; t <= 6; t++) {
         for (let s = 1; s <= 25; s++) {
@@ -385,7 +363,6 @@ test('generate_map: carrots can grow on cut grass and maps stay solvable (owner 
 });
 
 test('generate_map: bushes can grow on cut grass and maps stay solvable (owner request 2026-12-21)', () => {
-    // tiers 3-7 (indices 2-6) are the cut-grass tiers
     let cutBushes = 0, maps = 0;
     for (let t = 2; t <= 6; t++) {
         for (let s = 1; s <= 25; s++) {
@@ -412,7 +389,6 @@ test('generate_map: bushes can grow on cut grass and maps stay solvable (owner r
 });
 
 test('wall toggle: stepping on it flips all walls raised<->lowered (A17)', () => {
-    // 5x3: start (0,1) right; toggle at (1,1); raised wall at (3,1); lowered wall at (2,0)
     const map = hand_map(5, 3, (x, y) => {
         if (x === 0 && y === 1) { return E.CELL_START; }
         if (x === 1 && y === 1) { return E.CELL_TOGGLE; }
@@ -426,15 +402,14 @@ test('wall toggle: stepping on it flips all walls raised<->lowered (A17)', () =>
     assertTrue(!E.can_place(run, 2, 0), 'no item on a lowered wall either');
     const run2 = E.new_run(map);
     E.launch_run(run2);
-    const ev1 = E.step_run(run2); // -> (1,1) toggle
+    const ev1 = E.step_run(run2);
     assertEqual(ev1[0].kind, 'move');
     assertTrue(ev1[0].toggle, 'toggle event on entry');
     assertEqual(ev1[0].toggle.flipped, 2, 'both walls flipped');
     assertEqual(map.cells[1][3], E.CELL_WALL_DOWN, 'raised wall became lowered');
     assertEqual(map.cells[0][2], E.CELL_WALL, 'lowered wall became raised');
-    // now the (ex-)raised wall cell is walkable:
-    E.step_run(run2); // -> (2,1)
-    const ev3 = E.step_run(run2); // -> (3,1) was a wall, now lowered: enterable
+    E.step_run(run2);
+    const ev3 = E.step_run(run2);
     assertEqual(ev3[0].kind, 'move');
     assertEqual(run2.x, 3);
 });
@@ -463,9 +438,8 @@ test('generate_map: toggle levels have the toggle on the solution path, and the 
     for (let t = 0; t < 18; t++) {
         for (let s = 1; s <= 10; s++) {
             const map = E.generate_map(t, s);
-            if (map.counts.walls_down === 0) { continue; } // range may roll 0
+            if (map.counts.walls_down === 0) { continue; }
             assertTrue(map.toggle, 'tier ' + t + ' seed ' + s + ' has a toggle cell');
-            // pristine copy of the terrain (the run mutates cells via flips/cuts)
             const pristine = map.cells.map(r => r.slice());
             const run = E.new_run(map);
             for (const a of map.solution.arrows) { assertTrue(E.place_arrow(run, a.x, a.y, a.dir)); }
@@ -505,9 +479,6 @@ test('generate_map: cut grass count matches the rolled count and never blocks th
             assertEqual(n, map.counts.cut_grass, 'tier ' + t + ' seed ' + s + ' cut grass count');
             assertTrue(n >= L.cut_grass[0] && n <= L.cut_grass[1], 'within tier range');
             if (map.counts.cut_grass > 0) {
-                // the recorded solution still avoids cut grass (gen places it on route
-                // cells only) — and placement on cut grass is refused since the
-                // owner decision of 2026-12-19 (A16)
                 for (const a of map.solution.arrows) {
                     assertTrue(!E.is_cut_cell(map.cells[a.y][a.x]),
                         'no solution arrow on cut grass');
@@ -519,7 +490,6 @@ test('generate_map: cut grass count matches the rolled count and never blocks th
             }
         }
     }
-    // level 3 specifically has 24 cut-grass cells
     const map = E.generate_map(2, 7);
     let n = 0;
     for (let y = 0; y < map.h; y++) {
@@ -532,9 +502,7 @@ test('generate_map: cut grass count matches the rolled count and never blocks th
 
 test('generate_map: cut grass forms one or several large blocks, not scattered cells (A16)', () => {
     for (let s = 1; s <= 12; s++) {
-        const map = E.generate_map(2, s); // level 3: 24 cut-grass cells
-        // connected components (4-neighborhood) of cut-grass cells (a carrot
-        // growing on cut grass, CELL_CARROT_CUT, is still cut-grass terrain)
+        const map = E.generate_map(2, s);
         const isCut = (v) => E.is_cut_cell(v);
         const seen = {};
         let components = 0, biggest = 0;

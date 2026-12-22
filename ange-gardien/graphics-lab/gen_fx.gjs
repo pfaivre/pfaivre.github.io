@@ -1,45 +1,4 @@
-// gen_fx.gjs — M11b FX sprite frames (graphics lab, SPEC §9.3 pickups/FX).
-// Eight families, all authored here so the correspondence test can verify
-// them pixel-exact against the committed .px files:
-//
-// 1. sparkle (16x16) — the pickup sparkle burst, 4 phases: f1 small star,
-//    f2 full star (ALIASES the existing star.px particle — no duplicate
-//    file), f3 X-rotated twinkle, f4 dissipating dots. Palette = star.px.
-//    Outline-less floating particle (same convention as star.px): no seal
-//    check, by design.
-// 2. veg-burst (16x16) — the Jackpotager vegetable golden burst: the same
-//    4 phases in a gold palette plus an expanding ring (r4/r5/r6, the last
-//    one dotted) stamped programmatically behind the star. f2 is the
-//    committed star.px re-paletted (no duplicated geometry).
-// 3. carrot-pop (24x24) — the carrot pickup pop: f2/f3 DERIVED from the
-//    committed carrot.px (rigid shift up + soil specks at the base, which
-//    preserves the seal); f1 aliases carrot.px in ANIMS.
-// 4. slash (24x24) — the katana slash arc, 3 phases (leading half, full
-//    crescent, fading dotted). Outline-less floating FX.
-// 5. boom (24x24) — the mine explosion, 3 phases (flash, spiky fireball,
-//    dissipating smoke). Outline-less floating FX.
-// 6. toggle-throw (24x24) — f2 mid-throw derived from toggle.px (top
-//    diagonal rows nulled + silhouette re-wrapped), f3 the exact mirror;
-//    f1 aliases toggle.px. Seal-checked.
-// 7. arrow-small (24x24) — the half-size golden arrow shared by the pop-in
-//    and shrink anims. Seal-checked.
-// 8. confetti (24x24) — the win confetti, 2 phases (scatter, tumbled).
-//    Outline-less floating FX.
-//
-// Run:  gjs ange-gardien/graphics-lab/gen_fx.gjs
-// Out:  graphics-lab/.sheet/fx.png (all families, 6x zoom on grass + true size)
-//
-// Emit: FX_EMIT=1 gjs ange-gardien/graphics-lab/gen_fx.gjs
-//       (writes the new .px files, then re-run tools/px_pack.js)
-//
-// The drawing code below is PURE (no imports, no I/O at load), same module
-// pattern as gen_toudou.gjs / gen_coin_spin.gjs; main() only runs on direct
-// execution. Shared helpers come from gen_shared.js (loaded below on direct
-// execution; the gjs test suite concatenates it before this file).
 
-// Dual-mode load of the shared helpers (thermos review 2026-12-21): already
-// defined when the test suite concatenated gen_shared.js before this source;
-// loaded from next to this script on direct gjs execution.
 var GEN_SHARED = (typeof GEN_SHARED !== 'undefined') ? GEN_SHARED : (function() {
     if (typeof imports === 'undefined') {
         throw new Error('gen_shared.js must be loaded before gen_fx.gjs');
@@ -59,13 +18,11 @@ const checkSeal = GEN_SHARED.checkSeal;
 const outlineWrap = GEN_SHARED.outlineWrap;
 const ascii = GEN_SHARED.ascii;
 
-const STAR_PAL = { a: '#f7941e', b: '#ffd94d', c: '#fff3c4' }; // = star.px palette
+const STAR_PAL = { a: '#f7941e', b: '#ffd94d', c: '#fff3c4' };
 const GOLD = { a: '#e8a812', b: '#ffd166', c: '#fff3c4' };
 const STAR_TO_GOLD = { '#f7941e': '#e8a812', '#ffd94d': '#ffd166', '#fff3c4': '#fff3c4' };
-const CARROT_OUTLINE = '#3f2d20'; // = carrot.px palette entry 'a'
+const CARROT_OUTLINE = '#3f2d20';
 
-// Phase geometries, shared by the sparkle and veg-burst families (the
-// palette parametrizes them). 16x16, centered on (7.5, 7.5).
 const SMALL_ROWS = [
     '................',
     '................',
@@ -137,7 +94,6 @@ function stampRing(grid, r, color, dotted) {
     }
 }
 
-// sparkle family: f1/f3/f4 built here; f2 aliases the existing star.px.
 function sparkleFrames() {
     return {
         f1: rowsToGrid(SMALL_ROWS, STAR_PAL),
@@ -162,7 +118,6 @@ function vegBurstFrames(starGrid) {
     return { f1: f1, f2: f2, f3: f3, f4: f4 };
 }
 
-// Rigid upward shift (no cropping for n <= 5: carrot content starts row 5).
 function shiftUp(grid, n) {
     const h = grid.length, w = grid[0].length;
     const out = [];
@@ -178,8 +133,6 @@ function stampSpecks(grid, specks, color) {
     }
 }
 
-// carrot-pop family: f2/f3 derived from the committed carrot.px grid.
-// Soil specks in the outline color (seal-exempt) mark the hole left behind.
 function carrotPopFrames(carrotGrid) {
     const f2 = shiftUp(carrotGrid, 3);
     stampSpecks(f2, [[8, 17], [10, 18], [13, 17], [15, 18], [11, 19], [9, 19]], CARROT_OUTLINE);
@@ -188,15 +141,8 @@ function carrotPopFrames(carrotGrid) {
     return { f2: f2, f3: f3 };
 }
 
-/* ---------- M11b slice 3: slash arc + explosion (programmatic polar art,
-   24x24, outline-less floating FX like the sparkle family) ---------- */
 
-// Slash arc: a crescent matching the diagonal katana — outer disc centered
-// (11.5,11.5) r9 minus an inner disc shifted down-left, so the bulge faces
-// top-right (the swing's leading edge) and the horns point bottom-left.
-// f1 = leading half only, thinner band; f2 = full crescent (white core,
-// steel edge); f3 = same shape, dotted, dim steel (fading).
-const SLASH = { w: '#ffffff', b: '#dfe6ee', s: '#aebfd0' }; // katana steel palette
+const SLASH = { w: '#ffffff', b: '#dfe6ee', s: '#aebfd0' };
 function slashFrames() {
     function crescent(band, leadingHalfOnly, dotted) {
         const g = [];
@@ -268,14 +214,9 @@ function boomFrames() {
     return { f1: fireball(1.5, 3.5, 0.8, 1.8), f2: fireball(5.5, 4, 2.5, 4), f3: smoke() };
 }
 
-/* ---------- M11b slice 4: toggle throw, arrow small ---------- */
 
-const TOGGLE_OUTLINE = '#4f4638'; // = toggle.px palette entry 'a'
+const TOGGLE_OUTLINE = '#4f4638';
 const TOGGLE_CHARS = { a: '#4f4638', b: '#dcd1b6', c: '#c2b69b', d: '#8b816c', e: '#a89d85', f: '#6f6552' };
-// Toggle throw: f1 aliases toggle.px (east half raised); f2 = mid-throw — the
-// raised east half sinks 3px (its top diagonal rows 3-5 are nulled and the
-// silhouette re-wrapped; the plate bottom stays fixed, so it reads as the
-// plate sinking through the throw); f3 = thrown — exact mirror (west raised).
 function toggleThrowFrames(toggleGrid) {
     const f2 = toggleGrid.map(function(row) { return row.slice(); });
     for (const y of [3, 4, 5]) { f2[y] = new Array(24).fill(null); }
@@ -283,12 +224,7 @@ function toggleThrowFrames(toggleGrid) {
     return { f2: f2, f3: mirrorGrid(toggleGrid) };
 }
 
-// (wall dust frames removed — owner decision: replaced by particles later)
 
-// Arrow pop-in / consume-shrink share ONE new frame: a half-size golden arrow
-// (same palette and light direction as arrow.px, centered on (11.5, 11.5)).
-// pop-in = [arrow-small, arrow], shrink = [arrow, arrow-small]; both rotate
-// per direction at draw time like the placed arrows.
 const ARROW_PAL = { o: '#5b4636', h: '#fff3c4', a: '#ffd166', A: '#f0b429', d: '#d99a1f' };
 const ARROW_OUTLINE = '#5b4636';
 const ARROW_SMALL_ROWS = [
@@ -321,7 +257,6 @@ function arrowSmallFrame() {
     return rowsToGrid(ARROW_SMALL_ROWS, ARROW_PAL);
 }
 
-/* ---------- M11b slice 5: confetti tumble (win celebration) ---------- */
 // Two frames of scattered confetti pieces in the win-burst party palette;
 // f2 tumbles every piece (orientation swapped + 1px drift). Deterministic
 // coarse-grid scatter, outline-less floating FX. 24x24.
@@ -343,7 +278,7 @@ function confettiFrames() {
         for (let gy = 0; gy < 6; gy++) {
             for (let gx = 0; gx < 6; gx++) {
                 const h = (gx * 7 + gy * 13 + 3) % 7;
-                if (h === 0) { continue; } // ~14% empty cells
+                if (h === 0) { continue; }
                 const x = 1 + gx * 4 + (h % 2);
                 const y = 1 + gy * 4 + ((h >> 1) % 2);
                 const color = CONFETTI_COLORS[(gx + gy * 2 + h) % CONFETTI_COLORS.length];
@@ -358,21 +293,6 @@ function confettiFrames() {
     return { f1: build(false), f2: build(true) };
 }
 
-/* ---------- the frame manifest (thermos review 2026-12-21) ----------
-   ONE list drives the contact sheet, the seal checks, the emission and the
-   gjs correspondence test — the old code kept four parallel registries
-   (rowsDef / files / test fxChecks / ANIMS) that could drift apart.
-   Entry fields:
-   - name: the .px base name (also the ANIMS frame slot name)
-   - grid: the colors grid
-   - row: the contact-sheet row label (entries are grouped by it, in order)
-   - chars: the {char: color} map for the ASCII preview (absent -> the sheet
-     builder derives one with GEN_SHARED.autoPalette)
-   - desc / long: the emitted .px header text
-   - seal: outline color when the family is seal-checked, else null
-   - emit: false -> a declared ALIAS/original (authored elsewhere, referenced
-     by ANIMS, shown on the sheet for context, NOT emitted or pixel-compared
-     against this generator) */
 function fxManifest(starGrid, carrotGrid, toggleGrid, arrowGrid) {
     const sparkle = sparkleFrames();
     const veg = vegBurstFrames(starGrid);
@@ -484,15 +404,12 @@ function main() {
     const arrowGrid = readPx('arrow');
     const manifest = fxManifest(starGrid, carrotGrid, toggleGrid, arrowGrid);
 
-    // group the manifest into contact-sheet rows, in manifest order
     const rows = [];
     for (const e of manifest) {
         let row = rows.find(function(r) { return r.label === e.row; });
         if (!row) { row = { label: e.row, entries: [] }; rows.push(row); }
         row.entries.push(e);
     }
-    // ASCII char maps: authored where present, derived per row otherwise
-    // (thermos review: the carrot row's null palette printed every pixel '?')
     for (const row of rows) {
         const derived = GEN_SHARED.autoPalette(row.entries[0].grid);
         for (const e of row.entries) {
@@ -500,7 +417,6 @@ function main() {
         }
     }
 
-    /* ---------- print + seal ---------- */
     let failures = 0;
     for (const row of rows) {
         print('=== ' + row.label);
@@ -509,9 +425,6 @@ function main() {
             print('');
         }
     }
-    // seal: outlined families only (carrot-pop, toggle-throw, arrow-small);
-    // sparkle/veg-burst/slash/boom/confetti are outline-less floating FX.
-    // Driven by the manifest's seal field — no parallel list to drift.
     for (const e of manifest) {
         if (e.emit === false || !e.seal) { continue; }
         const problems = checkSeal(e.grid, e.name, e.seal);
@@ -523,13 +436,8 @@ function main() {
         }
     }
 
-    /* ---------- contact sheet ----------
-       Layout is computed UP FRONT and blit is bounds-checked (thermos
-       review: the old code blitted first and encoded after, so the true-size
-       strip ran to x=748 past the 624px sheet and encodeSheet silently
-       clipped everything beyond the first row's width). */
-    const ZOOM = 6, M = 12, GAP = 8, CELL = 24 * ZOOM; // 144: widest frame (24px)
-    const SHEET_W = M + 4 * CELL + 3 * GAP + M; // 624: four zoomed columns
+    const ZOOM = 6, M = 12, GAP = 8, CELL = 24 * ZOOM;
+    const SHEET_W = M + 4 * CELL + 3 * GAP + M;
     const ops = [];
     let y = M;
     for (const row of rows) {
@@ -540,7 +448,6 @@ function main() {
         }
         y += (row.entries[0].grid.length === 24 ? CELL : 16 * ZOOM) + GAP;
     }
-    // true-size strip along the bottom, WRAPPED to the sheet width
     let tx = M, ty = y;
     for (const row of rows) {
         for (const e of row.entries) {
@@ -556,8 +463,6 @@ function main() {
     for (const op of ops) { GEN_SHARED.blit(sheet, op.grid, op.x, op.y, op.scale); }
     GEN_SHARED.encodeSheet(sheet, GLib.build_filenamev([dir, '.sheet', 'fx.png']), GLib, PNG);
 
-    /* ---------- emit (manifest-driven; dimensions derived from the grid,
-       no filename-prefix conditional) ---------- */
     if (emit) {
         for (const e of manifest) {
             if (e.emit === false) { continue; }
@@ -576,5 +481,4 @@ function main() {
     print('done');
 }
 
-// Direct execution only (same guard pattern as gen_toudou.gjs).
 if (imports.system.programInvocationName.endsWith('gen_fx.gjs')) { main(); }

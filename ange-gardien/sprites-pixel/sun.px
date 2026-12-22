@@ -1,4 +1,3 @@
-# sun.px — 16x16. M7 pixel redraw. pixel sun with rays
 palette:
   . = none
   h = #ffd94d

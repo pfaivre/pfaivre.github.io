@@ -1,34 +1,3 @@
-// gen_wall.gjs — wall autotile primitives source of truth (graphics lab).
-//
-// Walls are AUTOTILED (SPEC §9.2): 47 mask variants composed by tools/px_pack.js
-// from authored primitives in sprites-pixel/autotile/wall-*.px (fill, front
-// 32x8 middle strip + frontw/fronte end caps, n/e/s/w edges, oXX outer corners,
-// iXX inner corners showing grass through the crack), plus wall-down.px
-// (lowered slab, re-derived automatically by tools/px_pack.js on each pack).
-//
-// Kept design (owner reviews 2026-12-19/20): the « mossy » stone style —
-// smooth stone tonal fields + organic moss patches (value noise, biased to the
-// top-left, fuzzy edges; less prominent after review) — with the F1 border
-// treatment: outer corners (rounded chamfer) apply ONLY when both adjacent
-// cardinals are open — at a junction where the wall continues in one direction
-// the open side's edge runs straight through (seamless). The front face is a
-// wrap-periodic middle texture plus rounded end caps (frontw / fronte) applied
-// only on open W/E sides, so adjacent walls merge without a seam and lone ends
-// read as vertical rounded edges continuing the top face down the front face
-// (F1 fills the top-face south chamfer notches with the rounded edge surface;
-// the unkept F4 grass-notch variant and the brick/wood styles are removed).
-//
-// This generator reuses the EXISTING primitive footprints (null vs painted)
-// so the autotile composition and its tests stay structurally identical, and
-// repaints the two big surfaces (top face fill, front strip) with procedural
-// style textures; edges/corners are recolored by role (outline line vs shade).
-// Inner corners (grass crack) are copied unchanged — they show the ground.
-//
-// Run:  gjs ange-gardien/graphics-lab/gen_wall.gjs
-//         (prints a lone-wall ascii preview + runs the seal check)
-// Emit: WALL_EMIT=mossy gjs ange-gardien/graphics-lab/gen_wall.gjs
-//       (writes the wall-* primitives into sprites-pixel/autotile/, then
-//       re-run tools/px_pack.js to recompose the 47 blobs + wall-down.px)
 
 const GLib = imports.gi.GLib;
 const byteArray = imports.byteArray;
@@ -53,8 +22,6 @@ function hash2(x, y, salt) {
     h = Math.imul(h ^ (h >>> 13), 0x27d4eb2f);
     return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
 }
-// smooth value noise: bilinear-smoothstep interpolation of lattice hashes —
-// organic fields instead of blocky cell grids.
 function vnoise(x, y, salt) {
     const xi = Math.floor(x), yi = Math.floor(y);
     const xf = x - xi, yf = y - yi;
@@ -78,10 +45,9 @@ function vnoiseP(x, y, sx, sy, salt) {
     return (h00 * (1 - u) + h10 * u) * (1 - v) + (h01 * (1 - u) + h11 * u) * v;
 }
 
-/* ---------- load existing primitives: footprints + inner-corner colors ------ */
 const PRIM_NAMES = ['fill', 'n', 'e', 's', 'w', 'onw', 'one', 'ose', 'osw', 'inw', 'ine', 'ise', 'isw'];
-const foot = {};   // name -> 32x32 bool painted
-const innerCols = {}; // iXX -> 32x32 colors (copied unchanged)
+const foot = {};
+const innerCols = {};
 for (const pn of PRIM_NAMES) {
     const [ok, b] = GLib.file_get_contents(GLib.build_filenamev([autoDir, 'wall-' + pn + '.px']));
     if (!ok) { throw new Error('missing primitive wall-' + pn + '.px'); }
@@ -107,8 +73,6 @@ for (let y = 0; y < 8; y++) {
     for (let x = 0; x < 32; x++) { frontFoot[y].push(frontPx.palette[frontPx.rows[y][x]] !== null); }
 }
 
-/* ---------- primitive construction per style --------------------------------- */
-// Edge role: outermost footprint line = outline, inner lines = shade.
 function edgePrimitive(name, style) {
     const g = PD.newGrid(32, 32);
     const f = foot[name];
@@ -130,10 +94,6 @@ function edgePrimitive(name, style) {
     return g.px;
 }
 
-// Outer corner: outline on the tile's outer edges and along the chamfer
-// (painted pixels 4-adjacent to a transparent cell inside the 4x4 region),
-// shade elsewhere. Corner regions and their tile edges (north corners only —
-// the south corners use the F1 art below):
 const CORNERS = {
     onw: { x0: 0, y0: 0, edge: (x, y) => (y === 0 || x === 0) },
     one: { x0: 28, y0: 0, edge: (x, y) => (y === 0 || x === 31) },
@@ -154,31 +114,19 @@ function outerCorner(name, style) {
     return g.px;
 }
 
-// Border treatment: F1 (kept) fills the top-face south chamfer notches with
-// the rounded edge surface (continuous silhouette down the front face).
-// The unkept F4 variant (grass notches) has been removed.
 
 function buildPrimitives(style) {
     const prims = {};
-    // fill: top-face texture on the whole footprint
     const fill = PD.newGrid(32, 32);
     for (let y = 0; y < 32; y++) { for (let x = 0; x < 32; x++) {
         if (foot.fill[y][x]) { PD.set(fill, x, y, style.top(x, y)); }
     } }
     prims.fill = fill.px;
-    // front middle: fully opaque wrap-periodic texture, no end treatment
-    // (end caps add the rounded ends only on open W/E sides)
     const front = PD.newGrid(32, 8);
     for (let y = 0; y < 8; y++) { for (let x = 0; x < 32; x++) {
         PD.set(front, x, y, style.frontMid(x, y));
     } }
     prims.front = front.px;
-    // front end caps: rounded vertical edge continuing the top face's rounding
-    // down the front face. Painted wholly over their 4-column region (nulls =
-    // bottom rim notches that erase the middle texture). Left cap cols 0-3:
-    //   rows 0-5: outline | arc | arc | shade
-    //   row 6:    null   | outline(rim curve) | arc | shade
-    //   row 7:    null   | null | outline(rim meets bottom edge) | outline
     const arc = style.arc || style.shade;
     const capRow = (r) => (r < 6 ? [style.outline, arc, arc, style.shade]
         : r === 6 ? [null, style.outline, arc, style.shade]
@@ -190,7 +138,7 @@ function buildPrimitives(style) {
         for (let i = 0; i < 4; i++) {
             if (row[i] !== null) {
                 PD.set(frontw, i, y, row[i]);
-                PD.set(fronte, 31 - i, y, row[i]); // mirror: col i <-> col 31-i
+                PD.set(fronte, 31 - i, y, row[i]);
             }
         }
     }
@@ -199,17 +147,12 @@ function buildPrimitives(style) {
     for (const d of ['n', 'e', 's', 'w']) { prims[d] = edgePrimitive(d, style); }
     prims.onw = outerCorner('onw', style);
     prims.one = outerCorner('one', style);
-    // south corners: F1 fills the chamfer notches with silhouette outline +
-    // arc surface so the rounded edge continues into the front cap
     prims.osw = southCorner('osw', style, arc);
     prims.ose = southCorner('ose', style, arc);
-    for (const c of ['inw', 'ine', 'ise', 'isw']) { prims[c] = innerCols[c]; } // grass crack, unchanged
+    for (const c of ['inw', 'ine', 'ise', 'isw']) { prims[c] = innerCols[c]; }
     return prims;
 }
 
-// F1 south outer corner art (4x4 region painted wholly). osw cols 0-3 rows
-// 28-31; ose mirrored. Only the notch pixels change vs the footprint art:
-// (0,30)/(0,31) become silhouette outline, (1,31) becomes arc surface.
 function southCorner(name, style, arc) {
     const g = PD.newGrid(32, 32);
     const o = style.outline, s = style.shade;
@@ -223,7 +166,6 @@ function southCorner(name, style, arc) {
     return g.px;
 }
 
-/* ---------- variant composition (same logic as tools/px_pack.js) ------------- */
 function composeVariant(prims, mask) {
     const out = prims.fill.map((r) => r.slice());
     const cornerXY = { nw: [0, 0], ne: [28, 0], se: [28, 28], sw: [0, 28] };
@@ -245,20 +187,16 @@ function composeVariant(prims, mask) {
         { bit: 8, a: 4, b: 16, n: 'se' }, { bit: 32, a: 16, b: 64, n: 'sw' },
     ];
     for (const c of corners) {
-        if (mask & c.bit) { continue; }                 // diagonal wall: interior
+        if (mask & c.bit) { continue; }
         const aSet = !!(mask & c.a), bSet = !!(mask & c.b);
-        if (aSet && bSet) { overlay('i' + c.n); }       // inner corner (grass crack)
-        else if (!aSet && !bSet) { overlay('o' + c.n); } // true convex corner: rounded
-        // exactly one cardinal open: no corner overlay — the open side's edge
-        // (full-length footprint) runs straight through the junction.
+        if (aSet && bSet) { overlay('i' + c.n); }
+        else if (!aSet && !bSet) { overlay('o' + c.n); }
     }
     const extra = [];
     for (let y = 0; y < 8; y++) {
         extra.push((mask & 16) ? out[24 + y].slice() : prims.front[y].slice());
     }
-    const full = out.concat(extra); // 32x40
-    // front end caps on open W/E sides (only when the front strip is drawn):
-    // painted wholly over their 4-column region, nulls erase the middle.
+    const full = out.concat(extra);
     if (!(mask & 16)) {
         const cap = (name, x0) => {
             const p = prims[name];
@@ -272,36 +210,26 @@ function composeVariant(prims, mask) {
     return full;
 }
 
-/* ---------- the kept style ------------------------------------------------- */
-// mossy stone: smooth stone tonal fields + organic moss blobs (value noise,
-// biased to the top-left, fuzzy edges) instead of blocky cell grids. Moss
-// patches made less prominent per owner review. (The unkept brick and wood
-// style proposals have been removed.)
 const stoneTones = ['#8f8778', '#c0b8a5', '#d8d2c4'];
 const mossTones = ['#4a9c38', '#5cb544', '#74cc58'];
 const STYLE_MOSSY = {
     outline: '#4a4238', shade: '#6e675a', arc: '#5d5649',
     top: (x, y) => {
-        // moss: two octaves of value noise + a top-left bias, fuzzy threshold
         const m = vnoise(x / 6, y / 6, 23) * 0.7 + vnoise(x / 2.5, y / 2.5, 24) * 0.3;
-        const bias = (40 - (x + y)) / 80;           // +0.5 top-left .. -0.27 bottom-right
+        const bias = (40 - (x + y)) / 80;
         if (m + bias * 0.3 + (hash2(x, y, 25) - 0.5) * 0.08 > 0.74) {
             return pick(mossTones, vnoise(x / 3, y / 3, 31));
         }
-        // stone: smooth tonal field + sparse cracks
         if (hash2(x, y, 17) < 0.03) { return STYLE_MOSSY.shade; }
         const t = vnoise(x / 9, y / 9, 5) * 0.8 + vnoise(x / 3, y / 3, 6) * 0.2;
         return t > 0.62 ? stoneTones[2] : t > 0.42 ? stoneTones[1] : stoneTones[0];
     },
     frontMid: (x, y) => {
-        // wrap-periodic in x (period 32) so adjacent walls merge seamlessly:
-        // running-bond courses, joints at x%8==0 (offset 4 on the lower course),
-        // per-block tones that wrap, sparse moss on the lower course only.
         const course = Math.floor(y / 4), within = y % 4;
-        if (within === 0) { return STYLE_MOSSY.shade; }               // shadow under the course above
-        if (within === 3) { return y === 7 ? STYLE_MOSSY.outline : STYLE_MOSSY.shade; } // bottom edge / joint
+        if (within === 0) { return STYLE_MOSSY.shade; }
+        if (within === 3) { return y === 7 ? STYLE_MOSSY.outline : STYLE_MOSSY.shade; }
         const off = (course % 2) * 4;
-        if ((x + off) % 8 === 0) { return STYLE_MOSSY.shade; }         // vertical joint
+        if ((x + off) % 8 === 0) { return STYLE_MOSSY.shade; }
         if (course === 1 && vnoiseP(x, y, 4, 2, 37) > 0.72 && hash2(x, y, 41) > 0.25) {
             return pick(mossTones, hash2(x, y, 42));
         }
@@ -314,13 +242,9 @@ const STYLES = [
     ['mossy', STYLE_MOSSY],
 ];
 
-/* ---------- output ---------------------------------------------------------- */
-const CHARS = {}; // filled per style below
+const CHARS = {};
 
 let failures = 0;
-// WALL_EMIT=<style> writes that style's primitives straight into
-// sprites-pixel/autotile/ with game headers (adoption step; wall-down.px is
-// re-derived automatically by tools/px_pack.js on the next pack).
 const emitStyle = GLib.getenv('WALL_EMIT');
 for (const s of STYLES) {
     const styleName = s[0], style = s[1];
@@ -347,17 +271,12 @@ for (const s of STYLES) {
     const chars = { [style.outline]: 'o', [style.shade]: 's' };
     print('=== wall style « ' + styleName + ' » — lone wall (mask 0) ascii:');
     const lone = composeVariant(prims, 0);
-    // ascii of the top face + front strip
     const asciiRows = lone.map((row) => row.map((c) => {
         if (c === null) { return '.'; }
         if (!chars[c]) { chars[c] = String.fromCharCode(97 + Object.keys(chars).length - 2); }
         return chars[c];
     }).join('')).join('\n');
     print(asciiRows);
-    // Seal check: top face and front strip as separate grids. The row-31/32
-    // junction under the chamfered bottom corners is design-inherent (the
-    // front strip spans the full width below the notches — M7 blob00 has the
-    // exact same two junction pixels), so it is not checked here.
     const topGrid = { w: 32, h: 32, px: lone.slice(0, 32) };
     const frontGrid = { w: 32, h: 8, px: lone.slice(32, 40) };
     const problems = PD.checkSeal(topGrid, styleName + ' top', style.outline)

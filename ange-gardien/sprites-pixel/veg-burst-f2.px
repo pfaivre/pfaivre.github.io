@@ -1,4 +1,3 @@
-# veg-burst-f2.px — 16x16. M11b FX vegetable golden burst frame 2/4 (full + ring r5) (graphics lab, gen_fx.gjs, FX_EMIT=1).
 palette:
   . = none
   a = #e8a812

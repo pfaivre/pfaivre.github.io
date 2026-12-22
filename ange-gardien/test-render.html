@@ -1,9 +1,5 @@
 <!doctype html>
 <html lang="fr-FR">
-<!-- Dev-only visual smoke harness (not linked from the UI). Renders a full
-     solved game on the canvas, then writes sprite/atlas stats and a pixel
-     checksum of the canvas into #result so headless verification can read it:
-     chromium-browser --headless --disable-gpu --dump-dom 'file://…/ange-gardien/test-render.html' -->
 <head>
   <meta charset="utf-8">
   <title>test-render</title>
@@ -32,8 +28,6 @@
     window.onerror = function(msg, src, line) {
       document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + line;
     };
-    // M7 pixel font check: every charset glyph except space must ink pixels, and
-    // draw_text must render a sample string (accents -> uppercase glyphs).
     function fontCheck(R) {
       var f = R.frames['font'];
       if (!f) { return 'missing'; }
@@ -50,19 +44,13 @@
       var off = document.createElement('canvas');
       off.width = 200; off.height = 24;
       var oc = off.getContext('2d');
-      var saved = R.ctx; R.ctx = oc; // draw_text draws on R.ctx
+      var saved = R.ctx; R.ctx = oc;
       var w = R.draw_text(100, 4, 'Légume ! +10', '#e07b1f', 2);
       R.ctx = saved;
       var dd = oc.getImageData(0, 0, 200, 24).data, n = 0;
       for (var q = 3; q < dd.length; q += 4) { if (dd[q] > 0) { n++; } }
       return 'glyphs_empty=' + empty + ' sample_w=' + w + ' sample_ink=' + (n > 50 ? 'yes' : 'NO');
     }
-    // thermos review follow-up 2026-12-22: the pixel checksum must be
-    // reproducible run-to-run — blink scheduling (render.js), shake offsets
-    // and every particle velocity/lifetime draw from Math.random, so the
-    // same scenario used to checksum differently on each launch. Seed a
-    // deterministic PRNG for THIS harness only (dev page; the game itself
-    // keeps Math.random). mulberry32, fixed seed.
     var prngState = 0x9e3779b9;
     Math.random = function() {
         prngState |= 0; prngState = prngState + 0x6D2B79F5 | 0;
@@ -81,8 +69,8 @@
       var tm = /[#&]t=(\d+)/.exec(location.hash || '');
       var tier = tm ? parseInt(tm[1], 10) : 5;
       var vm = /[#&]veg=([a-z-]+)/.exec(location.hash || '');
-      var vegId = (vm && VEGETABLE_BY_ID[vm[1]]) ? vm[1] : null; // Jackpotager: force a vegetable on the map (A18); unknown ids ignored
-      var map = generate_map(tier, 42, vegId); // fixed seed; tier via #t=NN, veg via #veg=id
+      var vegId = (vm && VEGETABLE_BY_ID[vm[1]]) ? vm[1] : null;
+      var map = generate_map(tier, 42, vegId);
       var run = new_run(map);
       map.solution.arrows.forEach(function(a) { place_arrow(run, a.x, a.y, a.dir); });
       map.solution.katanas.forEach(function(k) { place_katana(run, k.x, k.y); });
@@ -90,7 +78,7 @@
       launch_run(run);
       var ts = 0, i;
       for (i = 0; i < 1200 && run.state === 'running'; i++) { ts += 16.7; R.frame(ts); }
-      for (i = 0; i < 40; i++) { ts += 16.7; R.frame(ts); } // let particles settle
+      for (i = 0; i < 40; i++) { ts += 16.7; R.frame(ts); }
       var ctx = canvas.getContext('2d');
       var d = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
       var sum = 0;

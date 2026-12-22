@@ -1,26 +1,3 @@
-// gen_carrot.gjs — carrot sprite source of truth (graphics lab).
-// 24x24 like sprites-pixel/carrot.px; the renderer centers it in the 32px cell
-// (cell_sprite) and flips it randomly per cell for variety. The kept design is
-// variant D « couchée » (lying flat, tip to the right, tuft on the left) of
-// the original four drafts — chunky silhouette, mid body + dark unlit edge +
-// light highlight streak, bold leaves; the unkept variants (trapue vertical,
-// diagonale 45°, botte two-carrot bunch) have been removed. Mid orange
-// #f7941e is kept so the collect particle burst (ange-gardien-render.js)
-// still matches.
-// Bodies and leaves are drawn by projecting each pixel onto the shape axis
-// (t along, d across) with a width profile — one shading model. Light comes
-// from the top-left (veg-family convention). Construction order: the tuft
-// (three fat blades that diverge without touching, stamped without separation
-// so the final outline wraps each blade individually) is drawn first, then
-// the body over the leaf bases (direct green/orange contact at the junction,
-// like the veg family), then a single PD.outline wraps the outer silhouette.
-//
-// Run:  gjs ange-gardien/graphics-lab/gen_carrot.gjs
-//         (prints an ascii preview + runs the seal check)
-// Emit: CARROT_EMIT=1 gjs ange-gardien/graphics-lab/gen_carrot.gjs
-//       (writes sprites-pixel/carrot.px, then re-run tools/px_pack.js).
-//       The emitted header keeps the historical variant name so the file
-//       stays byte-identical to the adopted draft.
 
 const GLib = imports.gi.GLib;
 const byteArray = imports.byteArray;
@@ -41,9 +18,9 @@ const W = 24, H = 24;
 
 const C = {
     outline: '#3f2d20',
-    mid:     '#f7941e',   // kept: collect-particle burst uses this orange
+    mid:     '#f7941e',
     dark:    '#d96f0e',
-    light:   '#ffb84d',   // new highlight tone (the veg family has one, the old carrot didn't)
+    light:   '#ffb84d',
     leaf:    '#58b368',
     leafHi:  '#8fd07a',
     leafLo:  '#3f7d46',
@@ -51,11 +28,8 @@ const C = {
 const CHARS = { [C.outline]: 'o', [C.mid]: 'c', [C.dark]: 'C', [C.light]: 'h',
     [C.leaf]: 'L', [C.leafHi]: 'l', [C.leafLo]: 'g' };
 
-// Light direction (from the top-left), veg-family convention.
 const LX = -Math.SQRT1_2, LY = -Math.SQRT1_2;
 
-// Width profiles: [t, fraction of max half-width], t = 0 at the base
-// (shoulder / leaf base), 1 at the tip. Linear interpolation between points.
 const BODY_PROFILE = [
     [0.00, 0.55], [0.07, 0.90], [0.16, 1.00], [0.40, 0.78],
     [0.65, 0.50], [0.85, 0.26], [1.00, 0.00],
@@ -75,15 +49,12 @@ function profileAt(pts, t) {
     return pts[pts.length - 1][1];
 }
 
-// Tapered carrot body along the axis (x0,y0) shoulder -> (x1,y1) tip.
-// Returns fill cells [x, y, color] (no outline). Ridges: t positions of the
-// groove dashes; each also indents the silhouette slightly (the notch).
 function bodyCells(x0, y0, x1, y1, wTop, ridges) {
     const dx = x1 - x0, dy = y1 - y0;
     const len = Math.hypot(dx, dy);
     const ux = dx / len, uy = dy / len;
-    const px = -uy, py = ux;                       // perpendicular
-    const lit = Math.sign(px * LX + py * LY) || 1; // +1: d > 0 is the lit side
+    const px = -uy, py = ux;
+    const lit = Math.sign(px * LX + py * LY) || 1;
     const cells = [];
     const pad = wTop + 2;
     const xa = Math.max(0, Math.floor(Math.min(x0, x1) - pad));
@@ -101,7 +72,7 @@ function bodyCells(x0, y0, x1, y1, wTop, ridges) {
                 w *= 1 - 0.16 * Math.exp(-Math.pow((t - tr) / 0.05, 2));
             }
             if (w < 0.5 || Math.abs(d) > w) { continue; }
-            const s = d * lit; // > 0: lit side
+            const s = d * lit;
             let col = C.mid;
             let groove = false;
             for (const tr of ridges) {
@@ -110,9 +81,9 @@ function bodyCells(x0, y0, x1, y1, wTop, ridges) {
             if (groove || t > 0.90) {
                 col = C.dark;
             } else if (s < -w * 0.72) {
-                col = C.dark;                        // unlit edge band
+                col = C.dark;
             } else if (s > w * 0.45 && s < w * 0.75 && t > 0.05 && t < 0.45) {
-                col = C.light;                       // highlight streak, shoulder to mid
+                col = C.light;
             }
             cells.push([x, y, col]);
         }
@@ -157,27 +128,20 @@ function leafCells(bx, by, angleDeg, len, wMax) {
     return cells;
 }
 
-// Stamp fill cells onto the grid. The outer silhouette is wrapped later by a
-// single PD.outline pass.
 function stampCells(g, cells) {
     for (const c of cells) { g.px[c[1]][c[0]] = c[2]; }
 }
 
-/* ---------------- the kept carrot — « couchée » : lying flat, tip right ---- */
 function carrot() {
     const g = PD.newGrid(W, H);
-    // tuft fans around -u = (-0.989, -0.146), i.e. angle ~-172°; three-blade
-    // fan rotated into the body frame
     stampCells(g, leafCells(9.23, 12.85, 143, 5.0, 1.2));
     stampCells(g, leafCells(9.75, 9.29, -127, 5.0, 1.2));
     stampCells(g, leafCells(9.5, 11.1, -172, 5.5, 1.2));
-    // shoulder (9,11) -> tip (21,13): nearly horizontal, slight natural tilt
     stampCells(g, bodyCells(9, 11, 21, 13, 5.4, [0.30, 0.52, 0.74]));
     PD.outline(g, C.outline);
     return g;
 }
 
-/* ---------------- driver -------------------------------------------------- */
 
 let failures = 0;
 const g = carrot();
@@ -191,9 +155,6 @@ if (problems.length > 0) {
     print('seal: OK');
 }
 
-// CARROT_EMIT=1 adopts the kept carrot into sprites-pixel/carrot.px (the game
-// sprite name stays 'carrot'; the renderer needs no change). Header kept
-// byte-identical to the adopted draft (historical variant name retained).
 if (GLib.getenv('CARROT_EMIT')) {
     const gameHeader = 'carrot.px — 24x24 carrot, redrawn in the graphics lab (gen_carrot.gjs, carrot-d).\n' +
         '# Drawn centered in the 32px cell (cell_sprite). Mid orange #f7941e kept so the collect-particle burst still matches.';

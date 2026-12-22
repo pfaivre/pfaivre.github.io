@@ -1,26 +1,7 @@
-// gen_shared.js — pure helpers shared by the M11b sprite generators
-// (gen_fx.gjs, gen_coin_spin.gjs) and the gjs correspondence test
-// (ange-gardien.test-anims.js). Thermos review 2026-12-21: these helpers were
-// copied verbatim into both generators; they now live here so the copies can
-// never drift apart.
-//
-// Grid convention: plain [h rows][w cols] arrays of '#rrggbb'|null — unlike
-// pxdraw.js's {w, h, px} objects. The M11b generators were authored on plain
-// arrays and their output is pinned pixel-exact by the test suite, so the
-// shared helpers keep that convention (pxdraw.js stays untouched for the
-// generators that use it).
-//
-// No imports, no I/O at load. Three loading modes:
-// - the gjs test suite concatenates this file BEFORE the generator source in
-//   one Function scope (see ange-gardien.test-anims.js);
-// - direct gjs execution loads it from next to the script (the generators do
-//   that themselves when GEN_SHARED is not already defined);
-// - anything else must define GEN_SHARED before loading a generator.
 var GEN_SHARED = (function() {
 
     var CHARSET = ' abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 
-    // ASCII rows + palette ({char: '#rrggbb'}) -> colors grid.
     function rowsToGrid(rows, palette) {
         return rows.map(function(row) {
             return Array.from(row).map(function(ch) {
@@ -31,19 +12,16 @@ var GEN_SHARED = (function() {
         });
     }
 
-    // Re-color a grid through a {from: to} map (null stays null).
     function repalette(grid, map) {
         return grid.map(function(row) {
             return row.map(function(c) { return c === null ? null : (map[c] || c); });
         });
     }
 
-    // Horizontal mirror (exact pixel reverse of every row).
     function mirrorX(grid) {
         return grid.map(function(row) { return row.slice().reverse(); });
     }
 
-    // Any non-outline opaque cell touching transparency = hole in the silhouette.
     function checkSeal(grid, name, outlineColor) {
         const problems = [];
         const h = grid.length, w = grid[0].length;
@@ -63,9 +41,6 @@ var GEN_SHARED = (function() {
         return problems;
     }
 
-    // Wraps the whole silhouette: every transparent cell 4-adjacent to an
-    // opaque one becomes `color` (guarantees no fill color touches
-    // transparency after the wrap).
     function outlineWrap(grid, color) {
         const h = grid.length, w = grid[0].length;
         const add = [];
@@ -81,9 +56,6 @@ var GEN_SHARED = (function() {
         for (const p of add) { grid[p[1]][p[0]] = color; }
     }
 
-    // Console ASCII preview. palette = {char: color}; colors missing from the
-    // palette render as '?'. Use autoPalette() when no meaningful char map
-    // exists (thermos review: a null palette made whole frames unreadable).
     function ascii(grid, palette) {
         const rev = {};
         for (const k of Object.keys(palette)) { rev[palette[k]] = k; }
@@ -96,7 +68,7 @@ var GEN_SHARED = (function() {
     // first appearance (deterministic) — for grids with no authored char map.
     function autoPalette(grid) {
         const pal = {};
-        let n = 1; // CHARSET[0] is the space, reserved for null in encodeSheet
+        let n = 1;
         for (const row of grid) {
             for (const c of row) {
                 if (c === null) { continue; }
@@ -110,10 +82,6 @@ var GEN_SHARED = (function() {
         return pal;
     }
 
-    // Blit src onto dst at (ox, oy) with integer `scale`. BOUNDS-CHECKED
-    // (thermos review: the old unchecked blit let rows grow past the encoded
-    // width and encodeSheet then silently clipped them — layout bugs must
-    // fail loudly, not produce a truncated review sheet).
     function blit(dst, src, ox, oy, scale) {
         const h = dst.length, w = dst[0].length;
         for (let y = 0; y < src.length; y++) {
@@ -134,7 +102,6 @@ var GEN_SHARED = (function() {
         }
     }
 
-    // Checkerboard grass background for contact sheets.
     function grassBg(w, h) {
         const g = [];
         for (let y = 0; y < h; y++) {
@@ -148,8 +115,6 @@ var GEN_SHARED = (function() {
         return g;
     }
 
-    // Encode a colors grid as a PNG at `path`. GLib and PNG are passed in so
-    // this module stays import-free at load (the generators pass their own).
     function encodeSheet(grid, path, GLib, PNG) {
         const h = grid.length, w = grid[0].length;
         GLib.mkdir_with_parents(GLib.path_get_dirname(path), 0o755);

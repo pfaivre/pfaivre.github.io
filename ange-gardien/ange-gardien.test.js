@@ -1,16 +1,3 @@
-// Unit tests for the Ange gardien engine, run with gjs:
-//   gjs ange-gardien/ange-gardien.test.js        (from the repo root)
-//   gjs ange-gardien.test.js                     (from the ange-gardien/ directory)
-//
-// The engine is headless-safe (pure logic, no DOM), so we load the sources into
-// a Function scope and export their internals — no globals are touched.
-// The test cases themselves live in ange-gardien.test-gen.js (tiers + map
-// generation), ange-gardien.test-run.js (movement/run/placement/timer/scoring),
-// ange-gardien.test-save.js (save validation), ange-gardien.test-audio.js
-// (music-box piece structure), ange-gardien.test-placement.js (canonical
-// placement decision, snapshot, win rewards), ange-gardien.test-render.js
-// (renderer core) and ange-gardien.test-render-fx.js (M12 FX suites), each run
-// in this scope below.
 
 const GLib = imports.gi.GLib;
 const byteArray = imports.byteArray;
@@ -28,7 +15,7 @@ function read_src(name) {
 
 const src = ['ange-gardien-engine.js', 'ange-gardien-autotile.js', 'ange-gardien-gen.js',
     'ange-gardien-save.js',
-    'ange-gardien-audio.js'] // audio is pure JS at load (no AudioContext until a gesture)
+    'ange-gardien-audio.js']
     .map(read_src).join('\n');
 
 const E = new Function(src + '\n;return {' +
@@ -47,7 +34,6 @@ const E = new Function(src + '\n;return {' +
     'autotile_flip_v, autotile_flip_h, autotile_kind, autotile_cell_mask' +
     '};')();
 
-/* ---------- tiny test harness ---------- */
 
 let passed = 0;
 let failed = 0;
@@ -84,9 +70,7 @@ function assertDeepEqual(actual, expected, msg) {
     }
 }
 
-/* ---------- helpers ---------- */
 
-// Build a hand-made map literal for movement tests.
 function hand_map(w, h, cellAt, opts) {
     opts = opts || {};
     const cells = E.fresh_grid(w, h, E.CELL_EMPTY);
@@ -121,7 +105,6 @@ function hand_map(w, h, cellAt, opts) {
     };
 }
 
-// Play a generated map with its recorded solution; returns the run.
 function solve_map(map) {
     const run = E.new_run(map);
     for (const a of map.solution.arrows) {
@@ -138,29 +121,28 @@ function solve_map(map) {
     return run;
 }
 
-/* ---------- run the case files in this scope ---------- */
 
 const CASE_FILES = [
-    'ange-gardien.test-gen.js',    // tiers + generation + A16/A17
-    'ange-gardien.test-run.js',    // movement, placement, timer, scoring
-    'ange-gardien.test-veg.js',    // Jackpotager (A18): vegetable levels, pickup, save fields
-    'ange-gardien.test-shop.js',   // boutique (A19): BUYABLES, buy_option, apply_options, aimant, wallet
-    'ange-gardien.test-save.js',   // validate_save + migrations
-    'ange-gardien.test-audio.js',  // music-box piece structure + loop wrap
-    'ange-gardien.test-autotile.js', // M8: blob autotiling (mask canonicalization, symmetry, sprite presence)
-    'ange-gardien.test-bush.js',    // bush sprite variants (per-cell pick from map seed)
-    'ange-gardien.test-carrot.js',  // carrot orientation (per-cell horizontal flip from map seed)
-    'ange-gardien.test-placement.js', // canonical placement decision + snapshot + win rewards (thermos review)
-    'ange-gardien.test-render.js',    // renderer core: board-rebuild coalescing, animator, event wiring
-    'ange-gardien.test-render-fx.js', // M12 FX suites + thermos review regressions (plunge, bush shake, glints)
-    'ange-gardien.test-render-shadows.js', // M12 slice 6 map cast shadows (SPEC §9.4)
-    'ange-gardien.test-render-toudou-shadow.js', // M12 slice 7 Toudou ground shadow (SPEC §9.5)
-    'ange-gardien.test-intro.js',     // M12 slice 12: title meadow + Toudou stroll
-    'ange-gardien.test-butterfly.js', // M12 slice 13: the roaming butterfly (fly/rest roam machine)
-    'ange-gardien.test-anims.js',     // M11: ANIMS data + player (frame existence, sizes, semantics)
-    'ange-gardien.test-start.js',    // M12: start.px <-> gen_start.gjs correspondence (pixel-exact + seal)
-    'ange-gardien.test-png.js',      // direct .px -> PNG encoder + pack pixel-exactness
-    'ange-gardien.test-sw.js'       // sw.js lifecycle vs fake CacheStorage (thermos review: atomic install, app-scoped match, awaited writes)
+    'ange-gardien.test-gen.js',
+    'ange-gardien.test-run.js',
+    'ange-gardien.test-veg.js',
+    'ange-gardien.test-shop.js',
+    'ange-gardien.test-save.js',
+    'ange-gardien.test-audio.js',
+    'ange-gardien.test-autotile.js',
+    'ange-gardien.test-bush.js',
+    'ange-gardien.test-carrot.js',
+    'ange-gardien.test-placement.js',
+    'ange-gardien.test-render.js',
+    'ange-gardien.test-render-fx.js',
+    'ange-gardien.test-render-shadows.js',
+    'ange-gardien.test-render-toudou-shadow.js',
+    'ange-gardien.test-intro.js',
+    'ange-gardien.test-butterfly.js',
+    'ange-gardien.test-anims.js',
+    'ange-gardien.test-start.js',
+    'ange-gardien.test-png.js',
+    'ange-gardien.test-sw.js'
 ];
 for (const name of CASE_FILES) {
     const run_cases = new Function(
@@ -171,7 +153,6 @@ for (const name of CASE_FILES) {
         read_src('sprites-pixel-data.js'), read_src);
 }
 
-/* ---------- summary ---------- */
 
 print('');
 print(passed + ' passed, ' + failed + ' failed');

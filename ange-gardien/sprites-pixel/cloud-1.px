@@ -1,7 +1,3 @@
-# cloud-1.px — 24x12. M12 ambient big cloud, fixed sprite 1/4 (procedural circle union, flat bottom) (graphics lab, gen_ambient.gjs, AMBIENT_EMIT=1).
-# PROCEDURAL (owner requests 2026-12-21, web research): union of overlapping circles cut flat at the baseline; shading = upper-left light, shadow under each bump + lower-right, dithered transition, deep base row. Authoring source of truth: gen_ambient.gjs (CLOUD_BIG).
-# In-game each cloud KEEPS this sprite (no frame anim) while drifting (owner decision 2026-12-21, clarified: one cloud per sprite — CLOUD_SPRITES in render-bg.js); referenced by the correspondence test through that list.
-# Outline-less floating sprite — no seal check.
 palette:
   . = none
   a = #ffffff

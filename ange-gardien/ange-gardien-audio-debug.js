@@ -1,10 +1,5 @@
-/* ange-gardien-audio-debug.js — DEV ONLY, loaded by debug-audio.html alone.
-   Gallery adapter for the shipped three-context music engine. Score data and
-   scheduling stay in ange-gardien-audio.js; this file only exposes the small
-   player/transport interface used by the dev page. */
 
 var AGDEBUG = (function() {
-    // Display-only rows for the two percussion timbres; live audio is unchanged.
     function perc_score(c) {
         return c.perc.map(function(n) {
             var kick = n.f < 200;

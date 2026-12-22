@@ -1,7 +1,3 @@
-# tuft.px — 16x16. M7 pixel redraw, palette lightened M12 then toned down a
-# notch, blades shortened by 2 rows (owner requests 2026-12-21: stand out on
-# the grass, not too light, less tall). Base row unchanged (row 15).
-# grass tuft
 palette:
   . = none
   g = #94e183

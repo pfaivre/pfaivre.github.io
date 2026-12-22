@@ -1,4 +1,3 @@
-# M8 autotile primitive: wall inner corner se (ground through the crack)
 palette:
   . = none
   a = #74cc58

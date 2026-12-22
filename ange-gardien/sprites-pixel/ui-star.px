@@ -1,5 +1,3 @@
-# ui-star.px — 16x16. UI rating star, FILLED gold (level buttons, win modal, Jackpotager).
-# Round-2 redraw « uistar-a » — regenerate with graphics-lab/gen_star.gjs (UISTAR_EMIT=uistar-a).
 palette:
   . = none
   a = #5b4636

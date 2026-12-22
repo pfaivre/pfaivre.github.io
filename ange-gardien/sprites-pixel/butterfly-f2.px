@@ -1,6 +1,3 @@
-# butterfly-f2.px — 9x7. M12 slice 13 roaming butterfly frame 2/2 (wings folded, raised — narrow span) (graphics lab, gen_butterfly.gjs, BUTTERFLY_EMIT=1).
-# Authored in gen_butterfly.gjs (BUTTERFLY_FOLDED_ROWS). Same body, wings narrowed toward it.
-# Outline-less sprite — no seal check; hygiene: one 4-connected component + exact horizontal symmetry (butterflyProblems).
 palette:
   . = none
   a = #c3a6ff
