@@ -1711,3 +1711,140 @@ test('turn-64 dump: a pure table rearrangement cannot end the turn', () => {
     R.settings.include_jokers = true;
     R.new_game();
 });
+
+test('board tour: every scripted action produces its expected position and restores the real game', async () => {
+    assert.deepEqual(R.BOARD_TOUR_STEPS.map(step => step.id), [
+        'objectif',
+        'suite',
+        'brelan',
+        'premiere-pose',
+        'validation',
+        'pioche',
+        'reorganisation',
+        'joker',
+        'gagne'
+    ]);
+    for (let i = 0; i < R.BOARD_TOUR_STEPS.length; i++) {
+        R.settings.mode = 'training';
+        R.settings.allow_hint = true;
+        R.settings.allow_auto = true;
+        R.new_game();
+        const real = R.getState();
+        const realRack = real.rack.slice();
+        const realTable = real.table.map(meld => meld.slice());
+        const step = R.BOARD_TOUR_STEPS[i];
+
+        assert.equal(R.board_tour_begin(), true, step.id + ' starts');
+        R.board_tour_install_step(i);
+        assert.notEqual(R.getState(), real, step.id + ' uses a fake state');
+        assert.equal(R.validate_table(R.getState().table).ok, true, step.id + ' setup is valid');
+        if (step.action) {
+            await step.action();
+        }
+        assert.ok(step.verify(), step.id + ' produces its expected position');
+        assert.equal(R.validate_table(R.getState().table).ok, true, step.id + ' result is valid');
+
+        R.board_tour_restore();
+        assert.equal(R.getState(), real, step.id + ' restores the same real state object');
+        assert.deepEqual(R.getState().rack, realRack, step.id + ' preserves the real rack');
+        assert.deepEqual(R.getState().table, realTable, step.id + ' preserves the real table');
+    }
+});
+
+test('board tour: restoration preserves real settings, selection, and turn baseline', () => {
+    R.settings.mode = 'ai';
+    R.settings.allow_hint = false;
+    R.settings.allow_auto = false;
+    R.new_game();
+    const real = R.getState();
+    const realTurnStart = real.turn_start;
+    R.selected.push(real.rack[0]);
+
+    assert.equal(R.board_tour_begin(), true);
+    assert.equal(R.settings.mode, 'training');
+    assert.equal(R.settings.allow_hint, true);
+    assert.equal(R.settings.allow_auto, true);
+    R.board_tour_install_step(0);
+    R.board_tour_restore();
+
+    assert.equal(R.getState(), real);
+    assert.equal(R.getState().turn_start, realTurnStart);
+    assert.equal(R.settings.mode, 'ai');
+    assert.equal(R.settings.allow_hint, false);
+    assert.equal(R.settings.allow_auto, false);
+    assert.equal(R.selected.length, 1);
+    assert.equal(R.selected[0], real.rack[0]);
+
+    R.selected.length = 0;
+    R.settings.mode = 'training';
+    R.settings.allow_hint = true;
+    R.settings.allow_auto = true;
+    R.new_game();
+});
+
+test('board tour: fake validation never persists over the real save', async () => {
+    const store = new Map();
+    globalThis.localStorage = {
+        getItem: key => (store.has(key) ? store.get(key) : null),
+        setItem: (key, value) => { store.set(key, String(value)); },
+        removeItem: key => { store.delete(key); }
+    };
+    try {
+        R.settings.mode = 'training';
+        R.new_game();
+        const real = R.getState();
+        const saved = store.get('rummikub-game');
+        R.board_tour_begin();
+        R.board_tour_install_step(3);
+        await R.BOARD_TOUR_STEPS[3].action();
+        assert.equal(store.get('rummikub-game'), saved, 'the fake initial meld is not persisted');
+        R.board_tour_restore();
+        assert.equal(R.getState(), real);
+        assert.equal(store.get('rummikub-game'), saved, 'the real save is unchanged');
+    } finally {
+        delete globalThis.localStorage;
+    }
+});
+
+test('board tour: an action result waits for acknowledgment before advancing', async () => {
+    R.settings.mode = 'training';
+    R.new_game();
+    const real = R.getState();
+    R.board_tour_begin();
+    R.board_tour_install_step(1);
+    const demo = R.getState();
+
+    await R.on_board_tour_next();
+    assert.equal(R.getState(), demo, 'the completed action stays on screen');
+    assert.ok(R.BOARD_TOUR_STEPS[1].verify(), 'the demonstrated run is visible');
+
+    await R.on_board_tour_next();
+    assert.notEqual(R.getState(), demo, 'the acknowledgment advances to the next setup');
+    assert.equal(R.getState().table.length, 0);
+    assert.equal(R.getState().rack.length, 4);
+
+    R.board_tour_restore();
+    assert.equal(R.getState(), real);
+});
+
+test('board tour: reorganization borrows a run tile to complete a set', async () => {
+    R.settings.mode = 'training';
+    R.new_game();
+    const real = R.getState();
+    R.board_tour_begin();
+    R.board_tour_install_step(6);
+    assert.equal(R.container_of(R.board_tour_find('n7')).zone, 'table');
+
+    await R.BOARD_TOUR_STEPS[6].action();
+    const meldWith = ids => R.getState().table.find(meld => {
+        return meld.map(tile => tile.id).sort().join(',') === ids.slice().sort().join(',');
+    });
+    const set = meldWith(['n7', 'r7', 'b7']);
+    const remainingRun = meldWith(['n4', 'n5', 'n6']);
+    assert.ok(set && R.is_valid_set(set), 'the borrowed black 7 completes the set');
+    assert.ok(remainingRun && R.is_valid_run(remainingRun), 'the donor run remains valid');
+    assert.equal(R.getState().rack.length, 0);
+
+    R.board_tour_restore();
+    assert.equal(R.getState(), real);
+});

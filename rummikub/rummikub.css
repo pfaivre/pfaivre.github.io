@@ -12,6 +12,13 @@ header .header-back {
     min-height: 44px;
 }
 
+#game-section .section-actions {
+    grid-column: 1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
 #main-content {
     justify-content: center;
     /* stretch so the history card always matches the game card's height */
@@ -62,6 +69,66 @@ header .header-back {
 .area-label .info-label {
     margin: 0;
     font-weight: 400;
+}
+
+.board-tour-panel {
+    margin: 12px 0;
+    padding: 12px 14px;
+    border: 2px solid #3fa64a;
+    border-radius: 10px;
+    background-color: rgb(var(--section-background-color));
+    box-shadow: 0 4px 14px rgba(var(--ink-color), 0.12);
+}
+
+.board-tour-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.board-tour-progress {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    opacity: 0.75;
+}
+
+#board-tour-title {
+    margin: 6px 0 4px;
+    font-size: 17px;
+}
+
+#board-tour-text {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+.board-tour-actions {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+.board-tour-actions .control-button,
+.board-tour-meta .control-button {
+    min-height: 44px;
+}
+
+.board-tour-spotlight {
+    outline: 3px solid #d4a017;
+    outline-offset: 3px;
+}
+
+.meld.board-tour-spotlight {
+    border-color: #d4a017;
+}
+
+#game-section.board-tour-active .tile {
+    cursor: default;
 }
 
 .pool {
