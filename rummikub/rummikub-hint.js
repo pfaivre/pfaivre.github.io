@@ -500,8 +500,11 @@ function rebuild_candidate(parts) {
 //     donor melds are opened at once and their tiles plus rack tiles are
 //     re-partitioned into valid melds, which finds coordinated moves that no
 //     single-meld move can express
-// Before the initial meld is done, only rack-only melds worth at least
-// INITIAL_MIN_POINTS are legal, so steps 1, 3 and 4 are skipped.
+// Before the initial meld is done, only brand-new melds made of rack
+// tiles are legal (existing table groups may not be touched), so steps 1,
+// 3 and 4 are skipped. The INITIAL_MIN_POINTS threshold is enforced at
+// validation time (can_validate_now), not here: several sub-threshold
+// melds played in the same turn count cumulatively toward it.
 function find_hint(mode, profile) {
     mode = mode || hint_mode;
     var create_max = profile && profile.create_max ? profile.create_max : REORG_CREATE_MAX;
@@ -512,16 +515,9 @@ function find_hint(mode, profile) {
     var rack = state.rack;
     var i, j;
     var candidates = []; // used in 'best' mode
-    // Points already played (pending) this turn; before the initial meld is
-    // done, the 30-point rule can be reached partly with those pending tiles.
-    var pending_points = 0;
-    if (!state.initial_done) {
-        tiles_played_this_turn().forEach(function(t) { pending_points += tile_points(t); });
-    }
     // Before the initial meld is down, only brand-new melds made of rack
     // tiles are legal (existing table groups may not be touched), so table
-    // extension / reorg are only suggested once initial_done is true — even
-    // if pending rack tiles already reach 30 points in this same turn.
+    // extension / reorg are only suggested once initial_done is true.
     var initial_ok = state.initial_done;
 
     // Best candidate by (most rack tiles, most points) whose plan is safe:
@@ -640,9 +636,6 @@ function find_hint(mode, profile) {
                 return;
             }
             var points = subset_points(subset);
-            if (!state.initial_done && pending_points + points < INITIAL_MIN_POINTS) {
-                return;
-            }
             var c = { tiles: subset_tiles(subset), meld: null, kind: 'new', points: points,
                 plan: [{ op: 'create', tiles: subset_tiles(subset) }] };
             if (mode === 'any') {
