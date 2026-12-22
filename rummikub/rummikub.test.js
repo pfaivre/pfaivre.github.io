@@ -1711,3 +1711,51 @@ test('turn-64 dump: a pure table rearrangement cannot end the turn', () => {
     R.settings.include_jokers = true;
     R.new_game();
 });
+
+test('guided tour: lessons cover the objective, melds, controls, and end of the game', () => {
+    assert.deepEqual(R.GUIDED_TOUR_STEPS.map(step => step.id), [
+        'objectif',
+        'groupes',
+        'premiere-pose',
+        'selection',
+        'tour',
+        'reorganisation',
+        'jokers',
+        'fin'
+    ]);
+    R.GUIDED_TOUR_STEPS.forEach(step => {
+        assert.ok(step.title.length > 0, step.id + ' has a title');
+        assert.ok(step.text.length > 0, step.id + ' has an explanation');
+    });
+});
+
+test('guided tour: every illustrated example is a valid meld', () => {
+    let examples = 0;
+    R.GUIDED_TOUR_STEPS.forEach(step => {
+        (step.examples || []).forEach(example => {
+            examples++;
+            assert.ok(R.is_valid_meld(example.tiles), step.id + ': ' + example.label);
+            assert.ok(example.label.length > 0, step.id + ' has an example label');
+        });
+    });
+    assert.equal(examples, 5);
+});
+
+test('guided tour: the first-play example combines two melds to reach 30 points', () => {
+    const step = R.GUIDED_TOUR_STEPS.find(candidate => candidate.id === 'premiere-pose');
+    const points = step.examples.reduce((total, example) => {
+        return total + example.tiles.reduce((sum, tile) => sum + R.tile_points(tile), 0);
+    }, 0);
+    assert.equal(step.examples.length, 2);
+    assert.equal(points, R.INITIAL_MIN_POINTS);
+});
+
+test('guided tour: navigation stays within the step boundaries', () => {
+    const last = R.GUIDED_TOUR_STEPS.length - 1;
+    assert.equal(R.guided_tour_previous_index(0), 0);
+    assert.equal(R.guided_tour_next_index(0), 1);
+    assert.equal(R.guided_tour_previous_index(last), last - 1);
+    assert.equal(R.guided_tour_next_index(last), last);
+    assert.equal(R.guided_tour_clamp_index(-1), 0);
+    assert.equal(R.guided_tour_clamp_index(last + 1), last);
+});

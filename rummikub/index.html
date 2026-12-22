@@ -35,7 +35,10 @@
   <main id="main-content" tabindex="-1">
     <section class="section" id="game-section" aria-labelledby="game-title">
       <div class="section-head">
-        <button id="btn-new-game" class="control-button subtle" type="button" title="Recommencer une partie">Nouvelle partie</button>
+        <div class="section-actions">
+          <button id="btn-new-game" class="control-button subtle" type="button" title="Recommencer une partie">Nouvelle partie</button>
+          <button id="btn-guided-tour" class="control-button subtle" type="button" title="Présentation pas à pas des règles et des commandes">Guide</button>
+        </div>
         <h2 class="title" id="game-title">Rummikub — mode solo</h2>
       </div>
 
@@ -149,6 +152,27 @@
     </div>
   </div>
 
+  <div id="guided-tour-modal" class="modal-overlay hidden">
+    <div class="modal guided-tour" role="dialog" aria-modal="true" aria-labelledby="guided-tour-title" aria-describedby="guided-tour-step-text" tabindex="-1">
+      <div class="guided-tour-header">
+        <h2 class="title" id="guided-tour-title">Guide de jeu</h2>
+        <button id="btn-tour-close" class="control-button subtle" type="button">Fermer</button>
+      </div>
+      <div id="guided-tour-step" aria-live="polite" aria-atomic="true">
+        <div id="guided-tour-progress" class="guided-tour-progress"></div>
+        <h3 id="guided-tour-step-title"></h3>
+        <p id="guided-tour-step-text"></p>
+        <ul id="guided-tour-bullets" class="guided-tour-bullets hidden"></ul>
+        <div id="guided-tour-examples" class="guided-tour-examples hidden"></div>
+        <p id="guided-tour-caption" class="guided-tour-caption hidden"></p>
+      </div>
+      <div class="modal-buttons guided-tour-buttons">
+        <button id="btn-tour-previous" class="control-button subtle" type="button">Précédent</button>
+        <button id="btn-tour-next" class="control-button primary" type="button">Suivant</button>
+      </div>
+    </div>
+  </div>
+
   <script src="../storage.js"></script>
   <script src="rummikub-rules.js"></script>
   <script src="rummikub-engine.js"></script>
@@ -156,6 +180,7 @@
   <script src="rummikub-anim.js"></script>
   <script src="rummikub-input.js"></script>
   <script src="rummikub-modal.js"></script>
+  <script src="rummikub-tour.js"></script>
   <script src="rummikub-auto.js"></script>
   <script src="rummikub-dump.js"></script>
   <script src="rummikub-ui.js"></script>
