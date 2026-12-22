@@ -157,7 +157,8 @@ const CASE_FILES = [
     'ange-gardien.test-render-toudou-shadow.js', // M12 slice 7 Toudou ground shadow (SPEC §9.5)
     'ange-gardien.test-anims.js',     // M11: ANIMS data + player (frame existence, sizes, semantics)
     'ange-gardien.test-start.js',    // M12: start.px <-> gen_start.gjs correspondence (pixel-exact + seal)
-    'ange-gardien.test-png.js'      // direct .px -> PNG encoder + pack pixel-exactness
+    'ange-gardien.test-png.js',      // direct .px -> PNG encoder + pack pixel-exactness
+    'ange-gardien.test-sw.js'       // sw.js lifecycle vs fake CacheStorage (thermos review: atomic install, app-scoped match, awaited writes)
 ];
 for (const name of CASE_FILES) {
     const run_cases = new Function(

@@ -4,21 +4,31 @@
 <head>
   <title>Ange gardien</title>
   <meta charset="utf-8">
+  <!-- viewport-fit=cover lets env(safe-area-inset-*) apply in standalone (home-screen) mode -->
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- Installable as a home-screen app (PWA): manifest + iOS standalone tags -->
+  <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#acadae">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1f1f1f">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Ange gardien">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="icon" href="../images/favicon.png" type="image/png">
   <link rel="stylesheet" href="../index.css">
   <link rel="stylesheet" href="../components.css">
   <link rel="stylesheet" href="ange-gardien.css">
 </head>
 
-<body>
+<body class="game-page">
   <!-- KEEP IN SYNC: test-ui.html boots this page's scripts against a copy of this
        DOM — update index.html and test-ui.html together. Since M9 the whole game
        lives in the canvas (SPEC §7.6); the page keeps only the shared site chrome,
        the canvas, the sr-only board mirror + aria-live status, and the footer
-       disclaimer. -->
+       disclaimer. The game-page body class scopes the mobile full-screen CSS to
+       this page only (dev pages keep their header) — do NOT copy it to the
+       dev/test pages. -->
   <a class="skip-link" href="#main-content">Aller au contenu principal</a>
   <header>
     <a class="header-back" href="../index.html" title="Retour à la page d'accueil" aria-label="Retour à la page d'accueil">&#8592;</a>
@@ -60,6 +70,19 @@
   <script src="ange-gardien-render-fx.js"></script>
   <script src="ange-gardien-audio.js"></script>
   <script src="ange-gardien-ui.js"></script>
+  <script>
+    // Service workers require an http(s) origin; on file:// the origin is
+    // 'null' and register() rejects with an unhandled promise error, so skip
+    // it there — any other registration failure (e.g. SW disabled, bad
+    // scope) is logged, not swallowed (thermos review 2026-12-22).
+    if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+      window.addEventListener('load', function() {
+        navigator.serviceWorker.register('sw.js').catch(function(err) {
+          console.warn('SW registration failed:', err);
+        });
+      });
+    }
+  </script>
 </body>
 
 </html>

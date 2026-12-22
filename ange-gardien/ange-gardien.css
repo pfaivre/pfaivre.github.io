@@ -74,3 +74,56 @@ header img {
     font-size: 13px;
     opacity: 0.65;
 }
+
+/* ---------- Mobile full-screen (M12, owner decision 2026-12-19) ----------
+   On phones the site header is hidden and the canvas takes the full viewport:
+   edge-to-edge in-browser, and truly immersive when launched from the home
+   screen (PWA standalone). The 544x384 canvas keeps its aspect ratio —
+   portrait phones letterbox rather than crop the board; landscape phones
+   fill nearly the whole screen. env(safe-area-inset-*) keeps the canvas
+   clear of notches and the home indicator (viewport-fit=cover is set).
+
+   The query catches BOTH orientations: max-width:480px for portrait phones
+   (375-480px wide), max-height:500px for landscape phones (568-932px wide
+   but only 320-430px tall — the game's 544x384 aspect ratio makes landscape
+   the primary mobile orientation, owner decision 2026-12-22). The
+   max-height arm also fires on short desktop windows; accepted as a
+   feature for an immersive game.
+
+   Every rule is scoped to body.game-page (index.html only): the dev pages
+   (debug*.html, test-ui.html) load this stylesheet too and must keep their
+   header and normal layout on small screens (thermos review 2026-12-22). */
+
+@media screen and (max-width: 480px), screen and (max-height: 500px) {
+    body.game-page > header {
+        display: none;
+    }
+
+    body.game-page {
+        background: #1a1a2e; /* dark surround so letterboxing reads as intentional */
+    }
+
+    body.game-page #main-content {
+        min-height: 100dvh;
+        padding: env(safe-area-inset-top) env(safe-area-inset-right)
+                 env(safe-area-inset-bottom) env(safe-area-inset-left);
+        gap: 0;
+        /* the shared phone rule (index.css) sets align-content: flex-start so
+           tall pages scroll naturally; the game fits the viewport by
+           construction (height-capped wrap), so it stays centered as specced */
+        align-content: center;
+    }
+
+    /* The wrap's max-width picks the smaller of: the full content width, or
+       the width that makes the canvas exactly as tall as the available
+       viewport height (same height-aware cap as the desktop rule, minus the
+       header offset and plus safe-area handling via #main-content padding).
+       The canvas inside takes width:100% + aspect-ratio, so it letterboxes
+       on portrait and fills on landscape without cropping the board. */
+    body.game-page .canvas-wrap {
+        max-width: min(100%, calc((100dvh - env(safe-area-inset-top)
+                        - env(safe-area-inset-bottom)) * 544 / 384));
+        border-radius: 0;
+        box-shadow: none;
+    }
+}
