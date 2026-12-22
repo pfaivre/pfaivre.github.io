@@ -21,14 +21,15 @@ function recording_ctx(log) {
     // affine matrix [a, b, c, d, e, f]: x' = a*x + c*y + e, y' = b*x + d*y + f
     var m = [1, 0, 0, 1, 0, 0];
     var stack = [];
-    // save/restore stack the matrix AND the alpha/fillStyle state (faithful to
-    // real canvas — a ground_shadow blob must not leak its gradient fillStyle
-    // or faded globalAlpha into the calls that follow it)
-    function save_state() { stack.push({ m: m.slice(), ga: this.globalAlpha, fs: this.fillStyle }); }
+    var filterVal = 'none'; // ctx.filter — every assignment is recorded
+    // save/restore stack the matrix AND the alpha/fillStyle/filter state
+    // (faithful to real canvas — a ground_shadow blob must not leak its
+    // gradient fillStyle or faded globalAlpha into the calls that follow it)
+    function save_state() { stack.push({ m: m.slice(), ga: this.globalAlpha, fs: this.fillStyle, filter: filterVal }); }
     function restore_state() {
         if (!stack.length) { return; }
         var s = stack.pop();
-        m = s.m; this.globalAlpha = s.ga; this.fillStyle = s.fs;
+        m = s.m; this.globalAlpha = s.ga; this.fillStyle = s.fs; filterVal = s.filter;
     }
     function multiply(m1, m2) {
         return [m1[0] * m2[0] + m1[2] * m2[1], m1[1] * m2[0] + m1[3] * m2[1],
@@ -47,6 +48,11 @@ function recording_ctx(log) {
         return [x0, y0, x1 - x0, y1 - y0];
     }
     return { fillStyle: '', imageSmoothingEnabled: true, globalAlpha: 1,
+        // ctx.filter: every assignment is recorded as a ['filter', value]
+        // entry (text_shadow_pass blurs the shadow pass through it);
+        // save/restore carry it like the real canvas (restored silently)
+        get filter() { return filterVal; },
+        set filter(v) { filterVal = v; log.push(['filter', v]); },
         fillRect: function(x, y, w, h) { log.push(['fillRect', x, y, w, h, this.fillStyle]); },
         clearRect: function(x, y, w, h) { log.push(['clearRect', x, y, w, h]); },
         drawImage: function() {
@@ -109,12 +115,19 @@ const fake_document = { createElement: function(tag) {
 // the real engine + render sources loaded into one Function scope with the
 // fake document injected — same private scope as ange-gardien.test-render.js
 function load_render_scope(read_src) {
-    const renderSrc = ['ange-gardien-engine.js', 'ange-gardien-autotile.js', 'ange-gardien-anims.js', 'ange-gardien-render.js', 'ange-gardien-render-toudou.js', 'ange-gardien-render-particles.js', 'ange-gardien-render-fx.js', 'ange-gardien-render-bg.js', 'ange-gardien-render-board.js']
+    const renderSrc = ['ange-gardien-engine.js', 'ange-gardien-autotile.js', 'ange-gardien-anims.js', 'ange-gardien-render.js', 'ange-gardien-render-toudou.js', 'ange-gardien-render-particles.js', 'ange-gardien-render-text.js', 'ange-gardien-render-fx.js', 'ange-gardien-render-grass.js', 'ange-gardien-render-bg.js', 'ange-gardien-render-board.js']
         .map(read_src).join('\n');
     return new Function('document', renderSrc + '\n;return { Renderer: Renderer, anim_duration: anim_duration, ANIMS: ANIMS,'
         + ' anim_frame: anim_frame, anim_frame_phase: anim_frame_phase,'
         + ' make_rng: make_rng, bake_pond_water: bake_pond_water,'
-        + ' bake_grass_field: bake_grass_field, GRASS_LADDER: GRASS_LADDER,'
+        + ' bake_grass_field: bake_grass_field, bake_meadow_field: bake_meadow_field,'
+        + ' meadow_blade: meadow_blade, emit_tone_row: emit_tone_row,'
+        + ' bake_sky_strip: bake_sky_strip,'
+        + ' MEADOW_BANDS: MEADOW_BANDS, MEADOW_SEED: MEADOW_SEED,'
+        + ' MEADOW_LADDER: MEADOW_LADDER,'
+        + ' MEADOW_HILL_A: MEADOW_HILL_A,'
+        + ' MEADOW_HILL_B: MEADOW_HILL_B, MEADOW_HAZE: MEADOW_HAZE,'
+        + ' GRASS_LADDER: GRASS_LADDER,'
         + ' GRASS_BASE: GRASS_BASE, GRASS_SHADE: GRASS_SHADE, GRASS_DEEP: GRASS_DEEP,'
         + ' GRASS_SUN: GRASS_SUN, GRASS_HI: GRASS_HI,'
         + ' gen_glitter_column: gen_glitter_column, gen_ambient_glints: gen_ambient_glints,'
@@ -122,12 +135,22 @@ function load_render_scope(read_src) {
         + ' bush_shake_dx: bush_shake_dx, BUSH_SHAKE_MS: BUSH_SHAKE_MS,'
         + ' plunge_pos: plunge_pos, PLUNGE_HOP_MS: PLUNGE_HOP_MS,'
         + ' PLUNGE_SINK_MS: PLUNGE_SINK_MS, PLUNGE_BEAT_MS: PLUNGE_BEAT_MS,'
-        + ' W_BASE: W_BASE, RENDER_W: RENDER_W, RENDER_H: RENDER_H,'
+        + ' W_BASE: W_BASE, RENDER_W: RENDER_W, RENDER_H: RENDER_H, SKY_H: SKY_H,'
         + ' CELL: CELL, BOARD_OX: BOARD_OX, BOARD_OY: BOARD_OY,'
         + ' SIM_STEP_MS: SIM_STEP_MS, COIN_LIFT: COIN_LIFT,'
         + ' TOUDOU_SHADOW_RX: TOUDOU_SHADOW_RX, TOUDOU_SHADOW_RY: TOUDOU_SHADOW_RY,'
         + ' TOUDOU_SHADOW_SHRINK: TOUDOU_SHADOW_SHRINK, TOUDOU_SHADOW_FADE: TOUDOU_SHADOW_FADE,'
         + ' TOUDOU_LIFT: TOUDOU_LIFT,'
+        + ' hop_pose: hop_pose, toudou_shadow_metrics: toudou_shadow_metrics,'
+        + ' HALO_BOB_MS: HALO_BOB_MS, HALO_BOB_PX: HALO_BOB_PX,'
+        + ' intro_step_target: intro_step_target,'
+        + ' INTRO_GROUND_Y: INTRO_GROUND_Y, INTRO_CENTER_X: INTRO_CENTER_X,'
+        + ' INTRO_STEP_MS: INTRO_STEP_MS,'
+        + ' INTRO_STEP_PX: INTRO_STEP_PX, INTRO_HOP_PX: INTRO_HOP_PX,'
+        + ' INTRO_MIN_X: INTRO_MIN_X, INTRO_MAX_X: INTRO_MAX_X,'
+        + ' INTRO_PAUSE_MS: INTRO_PAUSE_MS, INTRO_PAUSE_RAND_MS: INTRO_PAUSE_RAND_MS,'
+        + ' INTRO_BURST_STEPS: INTRO_BURST_STEPS, INTRO_BURST_RAND: INTRO_BURST_RAND,'
+        + ' INTRO_TURN_CHANCE: INTRO_TURN_CHANCE,'
         + ' fresh_grid: fresh_grid, new_run: new_run,'
         + ' CELL_EMPTY: CELL_EMPTY, CELL_WALL: CELL_WALL, CELL_WALL_DOWN: CELL_WALL_DOWN,'
         + ' CELL_BUSH: CELL_BUSH, CELL_START: CELL_START, CELL_MINE: CELL_MINE,'

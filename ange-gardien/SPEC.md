@@ -1,10 +1,10 @@
 # Ange gardien — project specification
 
-Status: v1.15 (2026-12-22) — implemented: M1–M10 + M11 + M11b pickups/FX + M12 slice 1
+Status: v1.20 (2026-12-22) — implemented: M1–M10 + M11 + M11b pickups/FX + M12 slice 1
 ambient frames & wall dust + slice 2 calm pond water + slice 3 bush hit + slice 4
 plunge into the water + slice 5 procedural grass field (§9.3) + slice 6 map cast
 shadows (§9.4) + slice 7 Toudou ground shadow (§9.5) + slice 7b static lift
-(§9.5) + slice 8 deeper landing squash (§9.3) + slice 7c–7e lift 3→7 px (§9.5) + slice 7f coins lift 3→7 px (§9.1) + slice 9 lighter grass darks (§9.3) + slice 10 interpolated poof shrink + reduced runtime smoke (§9.3) + slice 11 PWA (manifest, sw.js, icons, iOS metas, mobile full-screen §13);
+(§9.5) + slice 8 deeper landing squash (§9.3) + slice 7c–7e lift 3→7 px (§9.5) + slice 7f coins lift 3→7 px (§9.1) + slice 9 lighter grass darks (§9.3) + slice 10 interpolated poof shrink + reduced runtime smoke (§9.3) + slice 11 PWA (manifest, sw.js, icons, iOS metas, mobile full-screen §13) + slice 12 title meadow + Toudou stroll (§7.6, §9.1) + slice 12 rev 2–5 perspective blade meadow, denser, no horizon line, black blurred title shadow (§7.6, §9.1) + slice 12 rev 6 thermos review fixes (map-independent title clouds, frame-clock stroll with carried overshoot, render-grass.js extraction, sw cache v2) (§7.6, §9.1, §13);
 planned: M13 (§13).
 Change from v1.0: technical departure from the sibling games — canvas-rendered, sprite-based,
 fully animated (see §8–§9).
@@ -392,7 +392,8 @@ canvas** (§7.6): intro, level select, game, boutique, settings — no DOM eleme
 play; the page keeps only the header, the canvas, the sr-only mirror + aria-live status and
 the footer disclaimer.
 
-1. **Intro** — title, pixel Toudou + halo, "Jouer" button, homage disclaimer line.
+1. **Intro** — title, pixel Toudou + halo strolling on a grass meadow (M12 slice 12),
+   "Jouer" button, homage disclaimer line.
 2. **Level select** — 18 level buttons (stars, best score), total score, coin wallet,
    Jackpotager progress, buttons Règles / Réglages / **Boutique** / Réinitialiser la
    sauvegarde (two-step confirm modal).
@@ -417,8 +418,11 @@ aria-live status for screen readers (§8.5 — not visual UI).
   shop → settings` (help/rules as a screen or a settings section), all drawn in the same
   framebuffer with a shared pixel-font text renderer and pixel button component (icon +
   label, hit rect, focus ring, pressed state):
-  - **intro**: title "Ange gardien", pixel Toudou + halo, "Jouer" button, homage
-    disclaimer line; music starts on first gesture (existing `AGAudio.unlock`).
+  - **intro**: title "Ange gardien", pixel Toudou + halo strolling on the title
+    meadow (M12 slice 12 — a few gentle steps, a pause, a few more steps,
+    turning around at the meadow edges; reduced motion stands him at the
+    center), "Jouer" button, homage disclaimer line; music starts on first
+    gesture (existing `AGAudio.unlock`).
   - **levels**: 18 level buttons in a grid (number + stars + best), total score, coin
     wallet, Jackpotager progress (8 veg icons — owner request 2026-12-20: pending ones
     are translucent black silhouettes (`rgba(0,0,0,0.35)` via `sprite_flat`), earned ones
@@ -704,7 +708,19 @@ console games: colorful, detailed, cartoonish — and *sharp*.
   sway smoothly (sinusoidal ±1.5 px x / ±1 px y, per-dash phase, drawn per-frame
   under the board, skipped under reduced motion). **Menu screens keep the
   sky horizon** (banded sky, pixel sun, drifting clouds, hills silhouette along the
-  strip's bottom edge) with the 2-frame water shimmer. The bottom tile (rows
+  strip's bottom edge) with the 2-frame water shimmer — **except the title
+  screen** (M12 slice 12, owner request 2026-12-22, rev 2–3 same day): it keeps
+  the sky-horizon strip (sun + clouds included; hills hazed toward the sky
+  color, NO horizon line since rev 3 — the hazed hills meet the hazy meadow
+  directly) but trades the open water below the horizon
+  for a **perspective blade meadow** (`bake_meadow_field`, render-grass.js —
+  Slynyrd Pixelblog #62 « Landscape Backgrounds »: atmospheric perspective
+  with a per-row dithered gradient along a haze→shade tone ladder, plus
+  vertical 1px blades in five depth zones whose height/cluster scale grows
+  toward the bottom — 1px speckle at the horizon, 8–14px tipped blades in
+  the nearest zone) baked with FIXED seeds (meadow + drifting clouds,
+  map-independent, so the title always looks the same), no water glints —
+  and Toudou strolls on it (§7.6). The bottom tile (rows
   352–383) is the **HUD row** (palette, timer, vegetable icon, buttons — UI elements
   span the full row; the wooden deck band (ONE continuous plank: dithered tone
   modulation, drifting grain lines, sap streaks, speckle, one knot — owner
@@ -1772,7 +1788,112 @@ here but not started; **planned** = roadmap only.
   shadows done 2026-12-21, §9.4 + slice 7 Toudou ground shadow done
   2026-12-22, §9.5 + slice 7b static lift done 2026-12-22, §9.5 + slice 8
   deeper landing squash done 2026-12-22, §9.3 + slice 7c–7e lift 3→7 px done
-  2026-12-22, §9.5 + slice 7f coins lift 3→7 px done 2026-12-22, §9.1 + slice 9 lighter grass darks done 2026-12-22, §9.3 + slice 10 interpolated poof shrink + reduced runtime smoke done 2026-12-22, §9.3 + slice 11 PWA done 2026-12-22 — manifest.webmanifest, sw.js (network-first, versioned cache), icons 180/192/512/maskable (tools/gen_pwa_icons.gjs), iOS metas, SW registration, mobile full-screen dual @media (max-width: 480px)/(max-height: 500px) + safe-area insets; home-page entry, accessibility pass, touch support, help/rules content already in place from M9).
+  2026-12-22, §9.5 + slice 7f coins lift 3→7 px done 2026-12-22, §9.1 + slice 9 lighter grass darks done 2026-12-22, §9.3 + slice 10 interpolated poof shrink + reduced runtime smoke done 2026-12-22, §9.3 + slice 11 PWA done 2026-12-22 — manifest.webmanifest, sw.js (network-first, versioned cache), icons 180/192/512/maskable (tools/gen_pwa_icons.gjs), iOS metas, SW registration, mobile full-screen dual @media (max-width: 480px)/(max-height: 500px) + safe-area insets; home-page entry, accessibility pass, touch support, help/rules content already in place from M9 + slice 12 title meadow + Toudou stroll done 2026-12-22, §7.6/§9.1).
+  - **M12 slice 12 — title meadow + Toudou stroll (owner request 2026-12-22):** the
+    title screen trades the open water for a grass meadow and Toudou strolls on
+    it instead of floating. Background: `build_bg`'s new `intro_grass` branch
+    (render-bg.js, flag set by `show_screen('intro')` in ange-gardien-ui.js)
+    keeps the sky-horizon strip — factored into the shared `bake_sky_strip(c,
+    horizon)` helper (water menus keep the blue horizon line, the meadow gets a
+    deep-green one) — and bakes the M12 slice 5 fbm grass field below the
+    horizon with a FIXED seed (`0x51ab1e ^ 0x6a55`), so the title meadow is
+    map-independent; no water glints; the field is baked AFTER the strip so it
+    covers the hills' below-horizon spill (the hill silhouette height goes
+    negative at a few x positions — pre-existing quirk documented on the
+    helper). Sun + clouds keep drifting in the strip. Stroll:
+    `update_intro_stroll(dt, rng?)` + `draw_intro_toudou(ctx)` in
+    render-toudou.js — a closure-free state machine on `renderer.introToudou`:
+    pauses of 1.3–2.8 s alternate with bursts of 2–4 gentle steps (340 ms,
+    20 px each, 6 px hop arc — vs the in-game 220 ms/32 px/12 px), easing
+    `ease_in_out` per step, the in-game `toudou_hop` frame lists mapped to the
+    step phase via `anim_frame_phase` (left/right lists by direction), the
+    ground-shadow knobs scaled ×2 for the title's 2× sprite (shrinking + fading
+    with the hop like in-game) and the halo bobbing above his head; pure
+    `intro_step_target(x, dir)` clamps steps at the meadow edges and turns him
+    around when stuck; 25 % chance to flip direction at a burst start. Reduced
+    motion: no stroll — he stands at the center on the idle first frame
+    (standing invariant). gjs coverage in `ange-gardien.test-intro.js`
+    (step-target sweep, burst/pause transitions with a scripted rng, 10-minute
+    range/cycle invariant, reduced-motion no-op, draw geometry pins, meadow
+    bake: no water/glints, fixed-seed map-independence, water-menu
+    regression).
+  - **M12 slice 12 rev 2 — perspective blade meadow** (owner request
+    2026-12-22: « a field filled with vertical blades of grass, lush, smaller
+    as we look up the screen »): the title field is reworked from the top-down fbm
+    patches to a perspective meadow, after web research — technique
+    reference Slynyrd Pixelblog #62 « Landscape Backgrounds » (atmospheric
+    perspective: nearest plane most saturated with the strongest contrast,
+    receding planes lighter/less saturated/hue-shifted toward the sky;
+    grass = single-pixel-wide short vertical streaks, consistency in
+    clustering and scale). Implementation: `bake_meadow_field(c, rng, x0,
+    y0, w, h)` (render-bg.js) — (1) a per-row DITHERED base gradient along
+    `MEADOW_LADDER` (6 tones, haze `#9bd5ab` → shade `#51a53c`, each the
+    field greens mixed toward the horizon sky `#cfefff`; per-pixel dither
+    between adjacent tones, equal-tone runs merged — continuous receding
+    plane, no striped bands); (2) blades in five depth zones
+    (`MEADOW_BANDS`: cell/density/height-range per zone — 1px speckle at
+    the horizon → 7–12px blades nearest) on jittered clustering grids, with
+    sun-caught tip pixels (h ≥ 3), dark ground-gap dashes in the near
+    zones, 2px-thick blades and 1px tip leans nearest; `meadow_blade`
+    clamps every mark inside the region. `bake_sky_strip` gained optional
+    hill tones so the title's hills are hazed (`MEADOW_HILL_A/B`) while
+    water menus keep their saturated greens (defaults). **Rev 3 (owner:
+    « 1px grey line at the horizon » + « blades still a bit sparse,
+    especially in the foreground »):** the horizon line is dropped entirely
+    for the title (`bake_sky_strip(c, null, …)` — the parameter is now
+    optional; water menus keep their blue line) and the zone table is
+    densified (smaller cells + higher densities, foreground cell 7→5 px at
+    0.96 density). **Rev 4 (owner: « let's try to increase it
+    further »):** another density step — near zones on 3–4 px cells at 0.97
+    density, foreground blades 8–14 px tall (≈19k tall blades on the title
+    field, ~105k bake marks, ~19 ms one-time bake). **Rev 5 (owner: « the
+    text has still its blue shadow »):** the intro texts (title + homage
+    line, `draw_intro` in ange-gardien-ui.js) switch from the water-blue
+    `#2f6ea8` shadow to a BLACK BLURRED one — `draw_text_sh(…, '#000000',
+    3, 0.7)` on the scale-4 title, `(…, '#000000', 1, 0.7)` on the scale-1
+    homage (blur via `ctx.filter`, explicit opacity — `text_shadow_pass`);
+    other screens keep the blue shadow, it sits on water there. The in-game
+    board keeps the top-down fbm
+    field (`bake_grass_field`, unchanged). gjs coverage in
+    `ange-gardien.test-intro.js` (determinism/region/palette pins,
+    vertical-blade + gradient pins, far-vs-near quarter height ratio,
+    lush density).
+  - **Post-review 2026-12-22 (thermos double review of slice 12):** fix pass
+    on the staged slice 12 — (a) the title is now fully map-independent:
+    the drifting clouds use a fixed seed too (`INTRO_CLOUD_SEED`, the
+    no-map base seed, so the no-map title is byte-identical), not just the
+    meadow (`MEADOW_SEED`, named next to the meadow config); (b) the
+    background branch is DERIVED from `renderer.screen_name === 'intro'`
+    in `build_bg` — the separate `intro_grass` flag is gone (no second
+    screen state to keep in sync); (c) the stroll advances from
+    `Renderer.frame` (the frame clock, like the animator) instead of the
+    draw path, on ONE phase accumulator (`phaseT`/`phaseDur`) that CARRIES
+    the overshoot past phase boundaries into the next phase — step/pause
+    durations stay exact under any frame size — and settles the pose
+    (x, hop, frame) for a presentational draw; standing collapses to the
+    idle FIRST frame even at nonzero elapsed; (d) shared pose geometry:
+    `hop_pose` (arc lift + hop-cycle frame) and `toudou_shadow_metrics`
+    (shrink/fade vs peak, sprite scale) used by both the in-game draw and
+    the title stroll, `HALO_BOB_*` constants shared, `INTRO_CENTER_X`
+    derived from `RENDER_W`; (e) the procedural ground bakers moved to
+    `ange-gardien-render-grass.js` (palettes, fbm field, meadow) with a
+    shared `emit_tone_row` row-run emitter, uniform `MEADOW_BANDS` zone
+    records (`darkChance` in the zone data), `meadow_blade` taking
+    blade/region descriptors, `rand_int` reuse, and the test-owned
+    expected palette (no production `MEADOW_TONES` global);
+    `bake_sky_strip` gained an explicit `spill` option — water menus keep
+    the historical below-horizon hill pixels (pinned), the title clips its
+    hills to the sky region; (f) sw.js `CACHE` bumped to `ange-gardien-v2`
+    with `render-grass.js` added to `APP_SHELL` (the shell changed);
+    (g) `INTRO_TEXT_SHADOW` policy for the title texts. Regression pins:
+    golden hashes keeping the water menus, the meadow bake and the fbm
+    field byte-identical (ange-gardien.test-intro.js), map-independent
+    title clouds, overshoot-carry timing with non-multiple frames,
+    frame()-vs-draw() stroll wiring, direct `bake_sky_strip` /
+    `meadow_blade` / `emit_tone_row` tests, per-pixel meadow coverage,
+    fake-DOM `ctx.filter` recording, real-controller intro wiring in
+    test-ui.html, and an APP_SHELL sync pin in ange-gardien.test-sw.js.
+    Suite: 233 passed, 0 failed.
   - **Mobile full screen (owner decision 2026-12-19, done 2026-12-22)**: true immersive full screen via the
     PWA — `manifest.webmanifest` with `display: "standalone"` + icons, iOS
     `apple-mobile-web-app-capable` / `apple-mobile-web-app-status-bar-style:

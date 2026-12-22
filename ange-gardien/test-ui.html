@@ -42,6 +42,7 @@
   <script src="ange-gardien-render-particles.js"></script>
   <script src="ange-gardien-render-text.js"></script>
   <script src="ange-gardien-render-ui.js"></script>
+  <script src="ange-gardien-render-grass.js"></script>
   <script src="ange-gardien-render-bg.js"></script>
   <script src="ange-gardien-render-board.js"></script>
   <script src="ange-gardien-render-fx.js"></script>
@@ -103,6 +104,19 @@
           return lists.every(function(l) { return l.every(function(f) { return !!SPRITES[f]; }); });
         });
         line += ' anims=' + Object.keys(ANIMS).length + ' anims_frames_ok=' + animsOk;
+        // M12 slice 12 (thermos review 2026-12-22): the title-screen wiring
+        // through the REAL controller — meadow background (no water glints),
+        // the stroll state created and advanced once per frame from the frame
+        // clock, and the water background restored on the next menu.
+        var tsIntro = 0;
+        A.frame(tsIntro); // dt 0: the stroll state initializes
+        var i0 = A.state();
+        tsIntro += 16.7; A.frame(tsIntro);
+        tsIntro += 16.7; A.frame(tsIntro);
+        var i1 = A.state();
+        line += ' intro_glints=' + i0.menu_glints +
+          ' stroll_init=' + i0.intro_stroll +
+          ' stroll_advances=' + (i1.intro_stroll && i1.intro_phaseT > i0.intro_phaseT);
         // hover: pointer over the JOUER button -> hover action + pointer cursor
         A.move(272, 300);
         line += ' hover_jouer=' + A.state().hover + ' cursor=' + document.getElementById('board-canvas').style.cursor;
@@ -112,6 +126,7 @@
         A.key('Tab');
         line += ' focus=' + A.state().focus;
         A.key('Enter');
+        line += ' levels_glints=' + A.state().menu_glints;
         // hover over the level-1 button on the levels screen
         A.move(24 + 38, 140 + 28);
         line += ' hover_level1=' + A.state().hover;

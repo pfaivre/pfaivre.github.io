@@ -4,7 +4,7 @@
 // tools/px_pack.js from primitives in sprites-pixel/autotile/grass-*.px
 // (fill, n/e/s/w edges, oXX outer corners, iXX inner corners). Since M12
 // slice 5 the fill is fully transparent — the plain field is the procedural
-// bake_grass_field layer (render-bg.js) — so these primitives paint ONLY the
+// bake_grass_field layer (render-grass.js) — so these primitives paint ONLY the
 // rim toward walls.
 //
 // Style: a grass-like edge but darker, keeping the transparent parts, with a
@@ -20,7 +20,7 @@
 //   - innermost row/col (the transition with the transparent part, where the
 //     procedural field shows through): 1px halftone checkerboard — every
 //     other pixel painted, so the edge dithers into the field.
-// Tones are the dark end of the field's compressed ladder (render-bg.js
+// Tones are the dark end of the field's compressed ladder (render-grass.js
 // GRASS_LADDER) so the rim blends with the procedural meadow. The generator
 // is idempotent: null stays null, the halftone row keeps its parity, bboxes
 // don't move — re-running rewrites identical content.
@@ -44,7 +44,7 @@ function hash2(x, y, salt) {
     return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
 }
 
-// dark end of the field's compressed GRASS_LADDER (render-bg.js), dark->light
+// dark end of the field's compressed GRASS_LADDER (render-grass.js), dark->light
 // M12 slice 9 (owner request 2026-12-22): follows the field palette's dark end,
 // compressed a further 0.85 toward GRASS_BASE — kept in sync by the autotile
 // correspondence test (ange-gardien.test-autotile.js)

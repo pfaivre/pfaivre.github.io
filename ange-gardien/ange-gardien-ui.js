@@ -164,7 +164,9 @@
         screen = name;
         modal = null;
         renderer.screen_name = name;
-        renderer.menu_bg = (name !== 'game'); // menu screens: plain water+sky, no deck
+        renderer.menu_bg = (name !== 'game'); // menu screens: no island shore / deck
+        // M12 slice 12: build_bg derives the title meadow from screen_name
+        // (no separate flag to keep in sync)
         renderer.build_bg();
         focus_action = null;
         // Music (SPEC §10): three 64-beat (16-bar) looping contexts share one
@@ -783,6 +785,17 @@
             WOOD_TEXT_SHADOW.blur, WOOD_TEXT_SHADOW.opacity);
     }
 
+    // One shadow treatment for the title-screen texts (M12 slice 12 rev 5:
+    // on the green meadow the water blue read as a foreign outline) — black,
+    // blurred; the blur radius stays per text size (3 px on the scale-4
+    // title, 1 px on the scale-1 homage). Other screens keep the blue
+    // shadow — it sits on water there.
+    var INTRO_TEXT_SHADOW = { color: '#000000', opacity: 0.7 };
+    function draw_intro_text(r, cx, y, text, color, scale, blur) {
+        r.draw_text_sh(cx, y, text, color, scale, INTRO_TEXT_SHADOW.color, blur,
+            INTRO_TEXT_SHADOW.opacity);
+    }
+
     function draw_ui(r, dt) {
         build_widgets();
         if (screen === 'intro') { draw_intro(r); }
@@ -795,16 +808,14 @@
     }
 
     function draw_intro(r) {
-        var bob = r.reduced ? 0 : Math.round(Math.sin(r.elapsed / 320) * 2);
-        r.draw_text_sh(272, 60, 'ANGE GARDIEN', '#ffffff', 4, '#2f6ea8');
-        // one pixel Toudou at 2x native size (48px, pixel-exact: smoothing is off)
-        // + its halo at 2x, floating just above the frame top like in-game
-        var cx = 272, cy = 168 + bob;
-        r.sprite('toudou-idle', cx - 24, cy - 24, 48, 48);
-        r.sprite('halo', cx - 16, cy - 24 - 12 - 2, 32, 12);
+        draw_intro_text(r, 272, 60, 'ANGE GARDIEN', '#ffffff', 4, 3);
+        // M12 slice 12: Toudou strolls on the title meadow — the stroll
+        // state advances from Renderer.frame (render.js); this draw is
+        // presentational (draw_intro_toudou, render-toudou.js)
+        r.draw_intro_toudou(r.ctx);
         var w = widget_by_action('jouer');
         if (w) { r.draw_button(w); }
-        r.draw_text_sh(272, 356, 'HOMMAGE NON OFFICIEL AU JEU ANGE GARDIEN DE PRIZEE', '#eaf6ff', 1, '#2f6ea8');
+        draw_intro_text(r, 272, 356, 'HOMMAGE NON OFFICIEL AU JEU ANGE GARDIEN DE PRIZEE', '#eaf6ff', 1, 1);
     }
 
     function draw_levels(r) {
@@ -1182,7 +1193,11 @@
                         hover: hover_action,
                         // M11: Toudou animator state for the test-ui harness
                         toudou_anim: renderer ? renderer.toudou.anim : null,
-                        toudou_poof: !!(renderer && renderer.toudou.poof)
+                        toudou_poof: !!(renderer && renderer.toudou.poof),
+                        // M12 slice 12: title-screen state for the test-ui harness
+                        intro_stroll: !!(renderer && renderer.introToudou),
+                        intro_phaseT: renderer && renderer.introToudou ? renderer.introToudou.phaseT : null,
+                        menu_glints: renderer ? renderer.waterGlints.length : -1
                     };
                 }
             };

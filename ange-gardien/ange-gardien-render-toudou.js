@@ -29,6 +29,34 @@ var TOUDOU_SHADOW_FADE = 0.5;   // fraction of the alpha lost at full hop height
 // compared 3/4/5/6 side by side (probe-lifts.png).
 var TOUDOU_LIFT = 7;            // px raised above the cell center
 
+/* ---------- shared Toudou pose geometry ----------
+   Used by the in-game draw (draw_toudou) and the title stroll
+   (update_intro_stroll / draw_intro_toudou) so the two cannot drift apart
+   (thermos review 2026-12-22). */
+
+// The halo's gentle bob above his head: period (ms) + amplitude (px).
+var HALO_BOB_MS = 320;
+var HALO_BOB_PX = 2;
+
+// The hop pose at arc position t01 (0..1): the quantized lift in px + the
+// hop-cycle frame (the anim's frames map to the quarters of the arc).
+// `peakPx` is the arc's peak height (in-game: cell * 0.38; title: INTRO_HOP_PX).
+function hop_pose(t01, peakPx, dirName, reduced) {
+    return { hop: Math.round(Math.sin(Math.PI * t01) * peakPx),
+        frame: anim_frame_phase('toudou_hop', dirName, t01, reduced) || 'toudou-air' };
+}
+
+// The ground-shadow metrics for a lift of `liftPx` against an arc peak of
+// `peakPx`, at sprite `scale` (1 in-game, 2 on the title): the blob shrinks
+// + fades linearly with height (the M12 slice 7 knobs above).
+function toudou_shadow_metrics(liftPx, peakPx, scale) {
+    var shK = Math.min(1, liftPx / peakPx);
+    var shScale = 1 - TOUDOU_SHADOW_SHRINK * shK;
+    return { rx: Math.max(1, Math.round(TOUDOU_SHADOW_RX * scale * shScale)),
+        ry: Math.max(1, Math.round(TOUDOU_SHADOW_RY * scale * shScale)),
+        alpha: 1 - TOUDOU_SHADOW_FADE * shK };
+}
+
 function angle_for_dir(dir) { return dir * 90 - 90; } // 0 up, 1 right, 2 down, 3 left (Toudou sprite faces right)
 
 /* ---------- M11 Toudou animator (ANIMS-driven, SPEC §9.3) ----------
@@ -142,8 +170,10 @@ Renderer.prototype.draw_toudou = function(ctx, in_game) {
         var py = td.fy + (td.ty - td.fy) * e;
         // M7: hop arc and win pulse quantized to whole framebuffer pixels
         var hopPeak = this.cell * 0.38; // the arc's peak height — also the ground shadow's shrink reference (slice 7)
-        var hop = ((this.run.state === 'running' || this.run.state === 'won') && !this.reduced && t01 < 1)
-            ? Math.round(Math.sin(Math.PI * t01) * hopPeak) : 0;
+        var dirName = this.toudou_dir_name();
+        var hopping = (this.run.state === 'running' || this.run.state === 'won') && !this.reduced && t01 < 1;
+        var pose = hopping ? hop_pose(t01, hopPeak, dirName, this.reduced) : null;
+        var hop = pose ? pose.hop : 0;
         var winPulse = (td.anim === 'toudou_win' && !this.reduced) ? Math.round(Math.abs(Math.sin(this.elapsed / 160)) * this.cell * 0.14) : 0;
         py -= hop + winPulse + TOUDOU_LIFT; // slice 7b: static lift — the shadow formula below carries it too
         // M12 slice 4: plunge override — while the plunge into the water
@@ -157,7 +187,6 @@ Renderer.prototype.draw_toudou = function(ctx, in_game) {
             if (!plGone) { px = ppos.x; py = ppos.y; plAlpha = ppos.alpha; }
         }
         if (!plGone) {
-        var dirName = this.toudou_dir_name();
         var frame;
         if (this.plunge) {
             // mid-air hop pose for the jump into the water
@@ -172,9 +201,9 @@ Renderer.prototype.draw_toudou = function(ctx, in_game) {
             // call: anim_frames falls back to the base list for front-only
             // anims and for 'down', so passing dirName unconditionally is safe
             frame = anim_frame(td.anim, dirName, td.animT, this.reduced);
-        } else if ((this.run.state === 'running' || this.run.state === 'won') && !this.reduced && t01 < 1) {
+        } else if (hopping) {
             // hop cycle: the 4 frames map to the quarters of the procedural arc
-            frame = anim_frame_phase('toudou_hop', dirName, t01, this.reduced) || 'toudou-air';
+            frame = pose.frame;
         } else {
             frame = anim_frame('toudou_idle', null, td.animT, this.reduced);
         }
@@ -204,12 +233,9 @@ Renderer.prototype.draw_toudou = function(ctx, in_game) {
         // edge, so the blob is skipped entirely when tf is missing
         // (thermos review 2026-12-22).
         if (!td.poof && !this.plunge && tf) {
-            var shK = Math.min(1, (hop + winPulse) / hopPeak);
-            var shScale = 1 - TOUDOU_SHADOW_SHRINK * shK;
+            var sh = toudou_shadow_metrics(hop + winPulse, hopPeak, 1);
             this.ground_shadow(ctx, Math.round(px), Math.round(py + hop + winPulse + ts2 / 2),
-                Math.max(1, Math.round(TOUDOU_SHADOW_RX * shScale)),
-                Math.max(1, Math.round(TOUDOU_SHADOW_RY * shScale)),
-                1 - TOUDOU_SHADOW_FADE * shK);
+                sh.rx, sh.ry, sh.alpha);
         }
         // M12 slice 4 (south edge): clip at the deck top so the jump
         // disappears BEHIND the HUD deck
@@ -230,7 +256,7 @@ Renderer.prototype.draw_toudou = function(ctx, in_game) {
         if (!td.poof) {
             ctx.save();
             ctx.globalAlpha = plAlpha;
-            var haloBob = this.reduced ? 0 : Math.round(Math.sin(this.elapsed / 320) * 2);
+            var haloBob = this.reduced ? 0 : Math.round(Math.sin(this.elapsed / HALO_BOB_MS) * HALO_BOB_PX);
             var hf = this.frames && this.frames['halo'];
             var hy = hf ? Math.round(py - ts2 / 2 - hf.h - 1 + haloBob)
                 : Math.round(py - ts2 * 0.62 + haloBob) - this.cell * 0.13;
@@ -249,4 +275,140 @@ Renderer.prototype.draw_toudou = function(ctx, in_game) {
         if (plClip) { ctx.restore(); } // /south deck clip (M12 slice 4)
         } // /!plGone (M12 slice 4: sunk — not drawn until the deferred poof)
     }
+};
+
+/* ---------- M12 slice 12: the title-screen stroll ----------
+   The title screen trades the open water for the perspective meadow
+   (build_bg, render-bg.js) and Toudou STROLLS on it — a few gentle steps,
+   a pause, a few more steps, turning around at the meadow edges. The state
+   lives on the renderer (this.introToudou) and advances once per frame from
+   Renderer.frame (render.js) — the same tick path as the animator, NOT the
+   draw path, so drawing stays presentational. Drawn at 2x native with the
+   in-game hop frames mapped to each step's arc (hop_pose), the ground
+   shadow knobs scaled x2 (toudou_shadow_metrics) and the halo bobbing above
+   his head (HALO_BOB_*). Reduced motion: no stroll — he stands at the
+   center on the idle first frame (the standing invariant: motion collapses
+   to the first frame). */
+
+var INTRO_GROUND_Y = 214;      // the meadow line his feet walk on
+var INTRO_CENTER_X = RENDER_W / 2; // where he stands when reduced / before the first update
+var INTRO_STEP_MS = 340;       // one gentle step (in-game cell step: 220 ms)
+var INTRO_STEP_PX = 20;        // px covered per step
+var INTRO_HOP_PX = 6;          // the step's small arc (in-game hop peak: 12 px)
+var INTRO_MIN_X = 72;          // stroll range (the framebuffer is 544 wide)
+var INTRO_MAX_X = RENDER_W - 72;
+var INTRO_PAUSE_MS = 1300;     // pause between bursts: base + up to RAND
+var INTRO_PAUSE_RAND_MS = 1500;
+var INTRO_BURST_STEPS = 2;     // steps per burst: base + 0..RAND-1 (2..4)
+var INTRO_BURST_RAND = 3;
+var INTRO_TURN_CHANCE = 0.25;  // direction flip at a burst start, mid-meadow
+
+// Pure: the target x of one step from x in direction dir — clamped at the
+// meadow edges; when the clamp leaves no room (already AT the edge), the
+// direction flips and the step goes the other way. Returns {x, dir}.
+function intro_step_target(x, dir) {
+    var to = x + dir * INTRO_STEP_PX;
+    if (to > INTRO_MAX_X) {
+        to = INTRO_MAX_X;
+        if (to <= x) { dir = -dir; to = x - INTRO_STEP_PX; }
+    } else if (to < INTRO_MIN_X) {
+        to = INTRO_MIN_X;
+        if (to >= x) { dir = -dir; to = x + INTRO_STEP_PX; }
+    }
+    to = Math.max(INTRO_MIN_X, Math.min(INTRO_MAX_X, to)); // defensive
+    return { x: to, dir: dir };
+}
+
+// Advance the stroll clock (once per frame, from Renderer.frame). `rng` is
+// injectable for the gjs tests (defaults to Math.random). Reduced motion:
+// no-op — draw_intro_toudou stands him at the center instead.
+// ONE phase accumulator (phaseT/phaseDur): the overshoot past a phase
+// boundary is CARRIED into the next phase instead of being dropped, so
+// step/pause durations stay exact under any frame size; the current phase
+// is then settled (x, hop, frame) for the draw.
+Renderer.prototype.update_intro_stroll = function(dt, rng) {
+    if (this.reduced) { return; }
+    rng = rng || Math.random;
+    var st = this.introToudou;
+    if (!st) {
+        st = this.introToudou = { x: INTRO_CENTER_X, dir: 1, mode: 'pause',
+            phaseT: 0, phaseDur: INTRO_PAUSE_MS, stepsLeft: 0,
+            stepFrom: INTRO_CENTER_X, stepTo: INTRO_CENTER_X, hop: 0, frame: null };
+    }
+    st.phaseT += dt;
+    while (st.phaseT >= st.phaseDur) {
+        st.phaseT -= st.phaseDur; // carry the overshoot into the next phase
+        if (st.mode === 'walk') {
+            // step landed: next step of the burst, or the pause
+            st.x = st.stepTo;
+            st.hop = 0;
+            st.stepsLeft--;
+            if (st.stepsLeft <= 0) {
+                st.mode = 'pause';
+                st.phaseDur = INTRO_PAUSE_MS + rng() * INTRO_PAUSE_RAND_MS;
+            } else {
+                var nx = intro_step_target(st.x, st.dir);
+                st.dir = nx.dir;
+                st.stepFrom = st.x; st.stepTo = nx.x;
+                st.phaseDur = INTRO_STEP_MS;
+            }
+        } else { // pause ended: new burst
+            st.mode = 'walk';
+            st.stepsLeft = INTRO_BURST_STEPS + rand_int(rng, INTRO_BURST_RAND);
+            if (rng() < INTRO_TURN_CHANCE) { st.dir = -st.dir; }
+            var nx2 = intro_step_target(st.x, st.dir);
+            st.dir = nx2.dir;
+            st.stepFrom = st.x; st.stepTo = nx2.x;
+            st.phaseDur = INTRO_STEP_MS;
+        }
+    }
+    // settle the current phase for the draw
+    if (st.mode === 'walk') {
+        var t01 = st.phaseT / st.phaseDur;
+        var e = ease_in_out(t01);
+        st.x = st.stepFrom + (st.stepTo - st.stepFrom) * e;
+        var pose = hop_pose(t01, INTRO_HOP_PX, st.dir < 0 ? 'left' : 'right', false);
+        st.hop = pose.hop;
+        st.frame = pose.frame;
+    } else {
+        st.hop = 0;
+        st.frame = null; // pause: the draw plays the idle anim
+    }
+};
+
+// Draw the title-screen Toudou (called from draw_intro, ange-gardien-ui.js) —
+// presentational only: the stroll state was settled by update_intro_stroll.
+// Standing (reduced motion or no state yet): he stands at the center on the
+// idle FIRST frame. Paused: the idle anim plays. Walking: the settled hop
+// pose (position, lift, frame); the ground shadow stays on the meadow line,
+// shrinking + fading with the hop like in draw_toudou (knobs scaled x2 for
+// the 2x sprite).
+Renderer.prototype.draw_intro_toudou = function(ctx) {
+    var st = this.introToudou;
+    var reduced = this.reduced;
+    var standing = reduced || !st;
+    var x = standing ? INTRO_CENTER_X : st.x;
+    var hop = standing ? 0 : st.hop;
+    var frame;
+    if (standing) {
+        frame = anim_frame('toudou_idle', null, 0, reduced); // first frame, always
+    } else if (st.mode === 'pause') {
+        frame = anim_frame('toudou_idle', null, this.elapsed, reduced);
+    } else {
+        frame = st.frame; // settled by update_intro_stroll (hop_pose)
+    }
+    var tf = this.frames && this.frames[frame];
+    var fw = tf ? tf.w * 2 : 48, fh = tf ? tf.h * 2 : 48; // 2x native, pixel-exact
+    var dx = Math.round(x - fw / 2);
+    var dy = Math.round(INTRO_GROUND_Y - hop - fh);
+    if (tf) {
+        var sh = toudou_shadow_metrics(hop, INTRO_HOP_PX, 2);
+        this.ground_shadow(ctx, Math.round(x), INTRO_GROUND_Y - 2, sh.rx, sh.ry, sh.alpha);
+    }
+    this.sprite(frame, dx, dy, fw, fh);
+    // halo above the head at 2x, gentle bob — follows the hop like in-game
+    var haloBob = reduced ? 0 : Math.round(Math.sin(this.elapsed / HALO_BOB_MS) * HALO_BOB_PX);
+    var hf = this.frames && this.frames['halo'];
+    var hw = hf ? hf.w * 2 : 32, hh = hf ? hf.h * 2 : 12;
+    this.sprite('halo', Math.round(x - hw / 2), dy - hh - 2 + haloBob, hw, hh);
 };

@@ -173,7 +173,10 @@ function Renderer(canvas) {
     // renderer then draws only the board scene on 'game' and delegates the rest
     // (screens, HUD deck, modals, focus ring) to ui_draw.
     this.screen_name = 'game';
-    this.menu_bg = false;   // true -> water+sky only (no island shore / HUD deck band)
+    this.menu_bg = false;   // true -> menu background (water+sky, or the title
+                            // meadow) — no island shore / HUD deck band
+    this.introToudou = null; // M12 slice 12: title-screen stroll state, settled
+                             // by update_intro_stroll from frame() (render-toudou.js)
     this.ui_draw = null;     // fn(renderer, dt) set by ange-gardien-ui.js
     this.deck_flash = 0;    // elapsed timestamp until which the timer bar flashes (A15 auto-launch)
     this.waterGlints = [];  // M12 slice 2: animated pond sun glints (generated in render-bg.js)
@@ -473,6 +476,9 @@ Renderer.prototype.frame = function(ts) {
     // between frames (arrow pop on a placement click) must get their first
     // draw at t=0 too — aging before draw pre-aged them by a full dt.
     this.update_toudou_anim(dt, this.toudou_dir_name());
+    // M12 slice 12: the title stroll advances on the frame clock too (not
+    // from the draw path) — drawing stays presentational.
+    if (this.screen_name === 'intro') { this.update_intro_stroll(dt); }
     // the run only advances on the game screen — leaving a level mid-run freezes
     // the simulation (the UI's timer tick is guarded the same way); coming back
     // always goes through start_level -> new_attempt, so a frozen run is discarded

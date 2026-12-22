@@ -77,7 +77,7 @@ const encode_png = PNG.encode_png;
 
 // M12 slice 5: the canonical grass base tone for the wall-down slab blend (see
 // generate_autotile_variants). Must equal GRASS_BASE in
-// ange-gardien-render-bg.js — guarded by the gjs suite.
+// ange-gardien-render-grass.js — guarded by the gjs suite.
 const WALL_DOWN_GRASS_TONE = '#5cb544';
 
 /* ---------- M8 autotile variant generation (SPEC §9.2) ----------
@@ -205,8 +205,8 @@ function generate_autotile_variants() {
             // rows 0..31) with every color blended 50% with the canonical
             // grass base tone. The grass fill primitive is transparent (the
             // field is the procedural bake_grass_field layer,
-            // ange-gardien-render-bg.js), so the blend tone is this constant.
-            // Must equal GRASS_BASE in ange-gardien-render-bg.js (guarded by
+            // ange-gardien-render-grass.js), so the blend tone is this constant.
+            // Must equal GRASS_BASE in ange-gardien-render-grass.js (guarded by
             // the gjs suite, ange-gardien.test-autotile.js).
             const gc = WALL_DOWN_GRASS_TONE;
             const gr = parseInt(gc.slice(1, 3), 16), gg = parseInt(gc.slice(3, 5), 16), gb = parseInt(gc.slice(5, 7), 16);

@@ -142,7 +142,7 @@
     });
 
     test('autotile: M12 slice 5 grass blobs are rim-only — transparent fill, rims kept toward walls', function() {
-        // the field interior comes from bake_grass_field (render-bg.js), not
+        // the field interior comes from bake_grass_field (render-grass.js), not
         // from the tiles: the fill primitive and the full-mask variant must be
         // fully transparent, while a rim variant (blob00, isolated cell) keeps
         // its border pixels; cut/wall fills are untouched
@@ -188,18 +188,16 @@
         const GEN = new Function(read_src('graphics-lab/gen_grass.gjs') +
             '\n;return { repaint: repaint, NAMES: NAMES, TONES: TONES };')();
         // the rim tones are the dark end of the field's compressed ladder —
-        // guard the cross-file duplication (render-bg.js palette vs TONES) by
-        // pinning ORDER and ASSIGNMENT, not mere presence: the actual
+        // guard the cross-file duplication (render-grass.js palette vs TONES)
+        // by pinning ORDER and ASSIGNMENT, not mere presence: the actual
         // GRASS_LADDER's first four entries (GRASS_DEEP / DEEP2 / SHADE /
         // SHADE2, dark->light) must equal TONES entry by entry, so a reorder
-        // or a misassigned constant fails here. render-bg.js only defines
-        // prototype methods at load time, so a Renderer shim is enough to
-        // read its ladder (same loading trick as ange-gardien.test-anims.js).
-        const BG = new Function('var Renderer = function() {};'
-            + read_src('ange-gardien-render-bg.js')
+        // or a misassigned constant fails here. render-grass.js is pure
+        // functions + constants (no DOM, no Renderer needed at load).
+        const BG = new Function(read_src('ange-gardien-render-grass.js')
             + '\n;return { GRASS_LADDER: GRASS_LADDER };')();
         assertDeepEqual(BG.GRASS_LADDER.slice(0, GEN.TONES.length), GEN.TONES,
-            'render-bg.js GRASS_LADDER dark end == gen_grass.gjs TONES, in order');
+            'render-grass.js GRASS_LADDER dark end == gen_grass.gjs TONES, in order');
         for (const name of GEN.NAMES) {
             const committed = px_of('sprites-pixel/autotile/grass-' + name + '.px').colors;
             const once = GEN.repaint(name, committed);
@@ -357,9 +355,9 @@
         assertTrue(!!toneMatch, 'WALL_DOWN_GRASS_TONE found in tools/px_pack.js');
         assertEqual(toneMatch[1], CANONICAL_GRASS_TONE,
             'packer blend tone is the canonical grass tone');
-        const bgSrc = read_src('ange-gardien-render-bg.js');
+        const bgSrc = read_src('ange-gardien-render-grass.js');
         const baseMatch = /GRASS_BASE = '(#[0-9a-f]{6})'/.exec(bgSrc);
-        assertTrue(!!baseMatch, 'GRASS_BASE found in ange-gardien-render-bg.js');
+        assertTrue(!!baseMatch, 'GRASS_BASE found in ange-gardien-render-grass.js');
         assertEqual(baseMatch[1], CANONICAL_GRASS_TONE,
             'renderer GRASS_BASE matches the packer blend tone');
         const gc = CANONICAL_GRASS_TONE;

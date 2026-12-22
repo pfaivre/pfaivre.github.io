@@ -247,6 +247,18 @@ test('sw install: complete shell caches every APP_SHELL entry then skipWaiting',
     });
 });
 
+test('sw shell: APP_SHELL carries the extracted ground module (loader sync pin)', function() {
+    // M12 slice 12 thermos fix: the grass/meadow bakers moved out of
+    // render-bg.js into render-grass.js — every HTML loader and the shell
+    // must carry the new file, or installed clients get a broken offline
+    // title/board (build_bg calls bake_meadow_field at runtime).
+    var env = make_sw_env();
+    assertTrue(env.api.APP_SHELL.indexOf('./ange-gardien-render-grass.js') !== -1,
+        'render-grass.js is in the app shell');
+    assertTrue(env.api.APP_SHELL.indexOf('./ange-gardien-render-bg.js') !== -1,
+        'render-bg.js is still in the app shell');
+});
+
 /* ---------- fetch: offline fallback is app-scoped ---------- */
 
 test('sw fetch offline: shared file is matched in own cache only, never a sibling cache', function() {
