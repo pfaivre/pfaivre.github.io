@@ -346,6 +346,7 @@ function render() {
     // starting a new game mid-animation would race the running async loops
     // (on_auto / maybe_run_ai_turns), so lock it while they animate
     document.getElementById('btn-new-game').disabled = auto_playing;
+    document.getElementById('btn-guided-tour').disabled = auto_playing;
     // a helper disallowed in the settings is hidden entirely, so the toggle's
     // effect is unmistakable (when allowed, the button is only disabled by
     // game state, e.g. mid-autoplay)
@@ -521,6 +522,8 @@ if (typeof document !== 'undefined') {
     } else {
         new_game();
         render();
-        animate_initial_deal();
+        if (!maybe_open_board_tour()) {
+            animate_initial_deal();
+        }
     }
 }
