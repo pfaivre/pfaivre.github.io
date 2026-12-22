@@ -137,21 +137,21 @@ var BOARD_TOUR_STEPS = [
     {
         id: 'reorganisation',
         title: 'Réorganisez la table',
-        text: 'Après la première pose, les tuiles de la table peuvent changer de groupe. Ici, le 7 noir quitte la suite 4-5-6-7 pour former une nouvelle suite avec les 8 et 9 du rack. La suite 4-5-6 reste valide.',
+        text: 'Après la première pose, les tuiles de la table peuvent changer de groupe. Ici, le 7 noir est emprunté à la suite 4-5-6-7 pour former un brelan avec les 7 rouge et bleu du rack. La suite 4-5-6 reste valide.',
         setup: function() {
             return {
                 initial_done: true,
-                rack: [['n8', 0, 8], ['n9', 0, 9]],
+                rack: [['r7', 1, 7], ['b7', 2, 7]],
                 table: [[['n4', 0, 4], ['n5', 0, 5], ['n6', 0, 6], ['n7', 0, 7]]]
             };
         },
         highlights: [{ meld: 0 }, { id: 'rack' }, { id: 'table' }],
         action: async function() {
-            await board_tour_create(['n7', 'n8', 'n9']);
+            await board_tour_create(['n7', 'r7', 'b7']);
         },
         verify: function() {
             return board_tour_has_meld(['n4', 'n5', 'n6']) &&
-                board_tour_has_meld(['n7', 'n8', 'n9']) && validate_table(state.table).ok;
+                board_tour_has_meld(['n7', 'r7', 'b7']) && validate_table(state.table).ok;
         }
     },
     {

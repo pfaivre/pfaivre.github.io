@@ -1826,3 +1826,25 @@ test('board tour: an action result waits for acknowledgment before advancing', a
     R.board_tour_restore();
     assert.equal(R.getState(), real);
 });
+
+test('board tour: reorganization borrows a run tile to complete a set', async () => {
+    R.settings.mode = 'training';
+    R.new_game();
+    const real = R.getState();
+    R.board_tour_begin();
+    R.board_tour_install_step(6);
+    assert.equal(R.container_of(R.board_tour_find('n7')).zone, 'table');
+
+    await R.BOARD_TOUR_STEPS[6].action();
+    const meldWith = ids => R.getState().table.find(meld => {
+        return meld.map(tile => tile.id).sort().join(',') === ids.slice().sort().join(',');
+    });
+    const set = meldWith(['n7', 'r7', 'b7']);
+    const remainingRun = meldWith(['n4', 'n5', 'n6']);
+    assert.ok(set && R.is_valid_set(set), 'the borrowed black 7 completes the set');
+    assert.ok(remainingRun && R.is_valid_run(remainingRun), 'the donor run remains valid');
+    assert.equal(R.getState().rack.length, 0);
+
+    R.board_tour_restore();
+    assert.equal(R.getState(), real);
+});
