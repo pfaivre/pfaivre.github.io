@@ -250,8 +250,16 @@ test('find_hint: new meld from the rack, respecting the 30-point first turn', ()
     assert.equal(h.kind, 'new');
     assert.equal(h.tiles.length, 3);
 
+    // a sub-30 meld is still a legal move to suggest: the 30-point threshold
+    // is enforced at validation time and can be reached cumulatively across
+    // several melds in the same turn
     setup({ rack: [T('a', 0, 5), T('b', 1, 5), T('c', 2, 5), T('d', 0, 9)], initial_done: false });
-    assert.equal(R.find_hint(), null, '15 points is not enough for the first meld');
+    h = R.find_hint();
+    assert.ok(h, 'a sub-30 rack meld is still suggested during the first turn');
+    assert.equal(h.kind, 'new');
+    assert.equal(h.points, 15);
+    h.plan.forEach(step => R.apply_plan_step(step));
+    assert.equal(R.can_validate_now().ok, false, '15 points alone cannot be validated');
 });
 
 test('find_hint: reorganization — 13 taken from a set of four 13s', () => {
@@ -337,8 +345,8 @@ test('regression: find_hint finds a 5+ tile first meld when 3-4 tile subsets are
     const s = setup({ rack: rack, table: [], initial_done: false });
 
     const any = R.find_hint('any');
-    assert.ok(any && any.plan, 'any mode should find a legal >= 30-pt meld');
-    assert.ok(any.points >= R.INITIAL_MIN_POINTS);
+    assert.ok(any && any.plan, 'any mode should find a legal rack meld');
+    assert.equal(any.kind, 'new');
 
     const best = R.find_hint('best');
     assert.ok(best && best.plan, 'best mode should find the whole run');
@@ -377,6 +385,47 @@ test('find_hint: pending first meld counts toward the 30 points, more moves sugg
     const h2 = R.find_hint();
     assert.ok(h2, 'a second move should be suggested in the same turn');
     assert.deepEqual(h2.tiles.map(t => t.id).sort(), ['b6', 'b7', 'b8']);
+});
+
+test('regression: find_hint suggests sub-30 melds that cumulatively reach 30 on the first turn', () => {
+    // Position from a reported bug: no single rack meld reaches 30 points,
+    // but three of them together total 60. The old code filtered out every
+    // sub-30 meld and reported "no playable tile".
+    // Rack: black 4-5-6-7 (22) + red 5-6-7-8 (26) + orange 3-4-5 (12) = 60.
+    setup({
+        rack: [
+            T('n4', 0, 4), T('n5', 0, 5), T('n6', 0, 6), T('n7', 0, 7),
+            T('r5', 1, 5), T('r6', 1, 6), T('r7', 1, 7), T('r8', 1, 8),
+            T('o3', 3, 3), T('o4', 3, 4), T('o5', 3, 5),
+            T('x', 2, 1)
+        ],
+        table: [],
+        initial_done: false
+    });
+
+    // 'best' mode must find a first meld (none of them alone reaches 30)
+    const h1 = R.find_hint('best');
+    assert.ok(h1 && h1.plan, 'a first sub-30 meld must be suggested');
+    assert.equal(h1.kind, 'new');
+    h1.plan.forEach(step => R.apply_plan_step(step));
+    assert.equal(R.can_validate_now().ok, false, 'one sub-30 meld cannot be validated alone');
+
+    // a second meld must still be suggested in the same turn
+    const h2 = R.find_hint('best');
+    assert.ok(h2 && h2.plan, 'a second sub-30 meld must be suggested');
+    h2.plan.forEach(step => R.apply_plan_step(step));
+
+    // a third meld must still be suggested
+    const h3 = R.find_hint('best');
+    assert.ok(h3 && h3.plan, 'a third sub-30 meld must be suggested');
+    h3.plan.forEach(step => R.apply_plan_step(step));
+
+    // now the cumulative total reaches >= 30 and the turn can be validated
+    const check = R.can_validate_now();
+    assert.equal(check.ok, true, 'cumulative points across melds reach 30: ' + check.reason);
+    const v = R.validate_turn();
+    assert.equal(v.ok, true);
+    assert.equal(R.getState().initial_done, true);
 });
 
 test('find_hint: reorg with repair — extract 5 black from a run, move the 4 into a set of 4s', () => {
