@@ -135,13 +135,14 @@ test('render: M12 slice 6d shadow_band — per-column projection, integer geomet
     // the packed per-column bottoms are REAL data (px_pack scans the .px) —
     // pin the curved casters so the depth-aware anchoring is verified against
     // the actual art: the mine's border spans rows 16..22, the start pad's
-    // narrows to a single point at row 23
+    // (28x28 stump, 2026-12-22) wide sole bottom reaches row 27 across the
+    // 10 center columns
     const mineBots = decodeBots(SHADOW_SPRITES['mine']).filter((b) => b >= 0);
     assertEqual(Math.min.apply(null, mineBots), 16, 'mine border starts at row 16 (edge columns)');
     assertEqual(Math.max.apply(null, mineBots), 22, 'mine border reaches row 22 (center columns)');
     const startBots = decodeBots(SHADOW_SPRITES['start']).filter((b) => b >= 0);
-    assertEqual(Math.max.apply(null, startBots), 23, 'start pad border reaches row 23');
-    assertEqual(startBots.filter((b) => b === 23).length, 1, 'start pad bottom is a single point');
+    assertEqual(Math.max.apply(null, startBots), 27, 'start pad border reaches row 27');
+    assertEqual(startBots.filter((b) => b === 27).length, 10, 'start pad bottom is a wide arc (10 center columns)');
 
     const f = SHADOW_SPRITES['mine'];
     const bots = decodeBots(f);

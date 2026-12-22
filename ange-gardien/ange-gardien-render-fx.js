@@ -361,7 +361,6 @@ Renderer.prototype.apply_events = function(evs) {
                     }
                 }
                 this.float_text(tp.x, tp.y - this.cell * 0.6, 'Murs basculés !', '#8c6f4e');
-                this.shake(160, 3);
             }
         } else if (ev.kind === 'launch' || ev.kind === 'auto_launch') {
             // (re)launch resets the engine's mine arming: resync the blink markers
@@ -596,7 +595,10 @@ Renderer.prototype.update_plunge = function(dt) {
             this.toudouHidden = true; // game over mid-plunge: he stays sunk
         } else if (this.pendingPoof) {
             this.pendingPoof = false;
-            var sp = this.cell_px(this.run.x, this.run.y);
+            // thermos review 2026-12-22: the reappear rises with him — the
+            // start cell center raised by TOUDOU_LIFT like any rest draw
+            // (the raw cell center sat one lift below his drawn sprite)
+            var sp = this.toudou_rest_px(this.cell_px(this.run.x, this.run.y));
             this.poof_visual(sp.x, sp.y);
         }
     }

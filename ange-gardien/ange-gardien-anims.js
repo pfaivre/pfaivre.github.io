@@ -6,7 +6,7 @@
 
    Conventions:
    - Frame files are sprites-pixel/<name>.px; the unsuffixed sprite is frame 1
-     of its family, extra frames take -f2/-f3/-f4 (graphics-lab/gen_toudou.gjs
+     of its family, extra frames take -f2/-f3/-f4/-f5 (graphics-lab/gen_toudou.gjs
      is the authoring source of truth).
    - `dirs` maps a direction name (DIR_NAMES entry: 'up'/'right'/'left') to a
      dir-specific frame list; 'down' (and any unlisted dir) uses `frames`.
@@ -78,7 +78,12 @@ var ANIMS = {
         frames: ['toudou-win', 'toudou-win-f2', 'toudou-win-f3'], fps: 4, loop: true
     },
     toudou_poof: {
-        frames: ['toudou-poof', 'toudou-poof-f2', 'toudou-poof-f3'], fps: 10, loop: false
+        // M12 slice 10 (owner request 2026-12-22): f3/f4 interpolate the
+        // round cloud's shrink between the original big (f2) and small (f5)
+        // poses, rather than extending a dissipation tail — 300 -> 500 ms at
+        // the kept 10 fps.
+        frames: ['toudou-poof', 'toudou-poof-f2', 'toudou-poof-f3', 'toudou-poof-f4', 'toudou-poof-f5'],
+        fps: 10, loop: false
     },
     // M11b: board coin spin — 4-frame cycle around the vertical axis (f1 is
     // the existing M7 sprite; f2/f3/f4 authored in graphics-lab/gen_coin_spin.gjs).

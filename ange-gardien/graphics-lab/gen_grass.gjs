@@ -45,7 +45,10 @@ function hash2(x, y, salt) {
 }
 
 // dark end of the field's compressed GRASS_LADDER (render-bg.js), dark->light
-const TONES = ['#3f8132', '#479237', '#4fa23b', '#55ab40'];
+// M12 slice 9 (owner request 2026-12-22): follows the field palette's dark end,
+// compressed a further 0.85 toward GRASS_BASE — kept in sync by the autotile
+// correspondence test (ange-gardien.test-autotile.js)
+const TONES = ['#438935', '#4a9739', '#51a53c', '#56ad41'];
 const OUTER = TONES[0];      // solid line against the wall
 const HALFTONE = TONES[2];   // 1px checkerboard transition tone
 

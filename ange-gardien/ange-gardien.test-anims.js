@@ -75,6 +75,52 @@
         assertDeepEqual(A.ANIMS.toudou_land.frames, ['toudou-air-f4'], 'land reuses air-f4');
     });
 
+    test('anims: M12 slice 8 — the landing squash is deeper than idle (ears pressed down, body wider, overall flatter)', function() {
+        // semantic pin on the landing pose (owner request 2026-12-22): the
+        // correspondence test already pins generator <-> .px pixel-exact; this
+        // guards the INTENT — hop f4 (all 4 directions, aliased by
+        // toudou_land) and win f3 must read as a harder squash than idle.
+        function shape(name) {
+            const g = px_of('sprites-pixel/' + name + '.px').colors;
+            let top = 99, bot = -1, bodyW = 0;
+            for (let y = 0; y < g.length; y++) {
+                let x0 = 99, x1 = -1;
+                for (let x = 0; x < g[y].length; x++) {
+                    if (g[y][x] === null) { continue; }
+                    if (y < top) { top = y; }
+                    if (y > bot) { bot = y; }
+                    if (x < x0) { x0 = x; }
+                    if (x > x1) { x1 = x; }
+                }
+                // body rows only (below the shared head, whose bottom outline
+                // is row 17 in every frame): the head dominates the full
+                // silhouette width, so the squash must be pinned on the body
+                if (y >= 18 && x1 >= 0) { bodyW = Math.max(bodyW, x1 - x0 + 1); }
+            }
+            return { top: top, bot: bot, bodyW: bodyW };
+        }
+        const idle = shape('toudou-idle');
+        for (const name of ['toudou-air-f4', 'toudou-air-up-f4', 'toudou-air-right-f4',
+                            'toudou-air-left-f4', 'toudou-win-f3']) {
+            const land = shape(name);
+            assertTrue(land.top > idle.top,
+                name + ': ears pressed down (top row ' + land.top + ' > idle ' + idle.top + ')');
+            assertTrue(land.bodyW > idle.bodyW,
+                name + ': body wider (' + land.bodyW + ' > idle ' + idle.bodyW + ')');
+        }
+        // overall flatter — front views only: the back view's TAIL legitimately
+        // hangs to the same bottom row as idle's body outline (back-view
+        // identity), so its bottom is pinned to not go BELOW idle's instead
+        for (const name of ['toudou-air-f4', 'toudou-air-right-f4',
+                            'toudou-air-left-f4', 'toudou-win-f3']) {
+            const land = shape(name);
+            assertTrue(land.bot < idle.bot,
+                name + ': overall flatter (bottom row ' + land.bot + ' < idle ' + idle.bot + ')');
+        }
+        assertTrue(shape('toudou-air-up-f4').bot <= idle.bot,
+            'toudou-air-up-f4: tail bottom not below idle (' + shape('toudou-air-up-f4').bot + ' <= ' + idle.bot + ')');
+    });
+
     test('anims: anim_frame picks by time, loop wrap, one-shot clamp, reduced motion', function() {
         // reduced motion collapses every anim to its first frame
         assertEqual(A.anim_frame('toudou_dizzy', null, 99999, true), 'toudou-dizzy', 'reduced -> first frame');
@@ -98,11 +144,33 @@
 
     test('anims: anim_duration matches frames/fps, dir-aware', function() {
         assertEqual(A.anim_duration('toudou_eat'), 400, 'eat = 2 frames at 5 fps');
-        assertEqual(A.anim_duration('toudou_poof'), 300, 'poof = 3 frames at 10 fps');
+        assertEqual(A.anim_duration('toudou_poof'), 500, 'poof = 5 frames at 10 fps (slice 10 interpolated shrink)');
         assertEqual(A.anim_duration('nope'), 0, 'unknown anim -> 0');
         // a dir-specific list drives its own duration (thermos review 2026-12-21)
         assertEqual(A.anim_duration('toudou_hop', 'up'), 4 / 18 * 1000, 'hop up = its 4-frame dir list at 18 fps');
         assertEqual(A.anim_duration('toudou_blink', 'left'), A.anim_duration('toudou_blink'), 'blink left = base length (1 frame)');
+    });
+
+    test('anims: M12 slice 10 — poof interpolates a monotonically shrinking cloud', function() {
+        const frames = ['toudou-poof', 'toudou-poof-f2', 'toudou-poof-f3',
+            'toudou-poof-f4', 'toudou-poof-f5'];
+        assertDeepEqual(A.ANIMS.toudou_poof.frames, frames,
+            'the two added poses sit between the big and small clouds');
+        const areas = frames.slice(1).map(function(name) {
+            const g = px_of('sprites-pixel/' + name + '.px').colors;
+            let area = 0;
+            for (let y = 0; y < g.length; y++) {
+                for (let x = 0; x < g[y].length; x++) {
+                    if (g[y][x] !== null) { area++; }
+                }
+            }
+            return area;
+        });
+        for (let i = 1; i < areas.length; i++) {
+            assertTrue(areas[i] < areas[i - 1],
+                frames[i + 1] + ' has less cloud area than ' + frames[i] +
+                ' (' + areas[i] + ' < ' + areas[i - 1] + ')');
+        }
     });
 
     test('anims: anim_frame_phase maps a 0..1 phase onto the frame list (hop arc quarters)', function() {

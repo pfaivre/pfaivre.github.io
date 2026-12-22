@@ -4,12 +4,13 @@
 // stamp pasted twice and shifted left, pink on the right column of BOTH ears).
 // The unkept draft variants (A « raffiné », B « gros yeux », C « lop ») and
 // their ear helpers have been removed.
-// Frame set: the 11 base frames (M7) + the 24 M11 animation frames (SPEC §9.3,
-// Toudou portion): idle breathing f2, anticipation lean, 4-frame hop cycle per
+// Frame set: the 11 base frames (M7) + the 26 M11/M12 animation frames (SPEC
+// §9.3, Toudou portion): idle breathing f2, anticipation lean, 4-frame hop cycle per
 // direction (f2/f3/f4 new; the base air frame is f1), turn tick, eat x2,
-// dizzy f2/f3, win f2/f3, poof x3. Family rule: the unsuffixed sprite is
-// frame 1, extra frames take -f2/-f3/-f4; single-frame anims stay unsuffixed.
-// (35 unique frames emitted here; 36 ANIMS frame slots — the land one-shot
+// dizzy f2/f3, win f2/f3, poof x5 (two interpolated shrink frames added in
+// M12 slice 10). Family rule: the unsuffixed sprite is frame 1, extra frames
+// take -f2/-f3/-f4/-f5; single-frame anims stay unsuffixed.
+// (37 unique frames emitted here; 38 ANIMS frame slots — the land one-shot
 // aliases the hop landing frame toudou-air-f4 instead of duplicating it.)
 // Draws 24x24 frames with simple primitives (superellipse blobs, row-stack
 // ears, auto-outline), checks each silhouette for holes, prints an ASCII
@@ -119,7 +120,8 @@ function ascii(g) {
 // row 5, adjacent to the head's top outline row 6):
 // 'low'   — 3 rows (3-5), normal cols: relaxed/breathing (idle f2).
 // 'up'    — 5 rows (1-5), normal cols: perked up at the hop peak (air f3, win f2).
-// 'flop'  — 2 rows (4-5), spread cols: droopy forward on landing (air f4, win f3).
+// 'flop'  — 1 row (5), spread cols: ears pressed flat on landing (air f4, win f3;
+//   deepened M12 slice 8, owner request 2026-12-22 — was 2 rows 4-5).
 // 'askew' — left ear 'normal', right ear 'low': mid-turn tick (turn).
 function dEars(g, mode) {
     if (mode === 'back') {
@@ -143,9 +145,13 @@ function dEars(g, mode) {
             rect(g, x, 5, x + 1, 5, C.white);
         }
     } else if (mode === 'flop') {
-        for (const x of [3, 15]) {
-            rect(g, x, 4, x + 1, 4, C.white);
-            set(g, x, 5, C.white); set(g, x + 1, 5, C.pink);
+        // M12 slice 8 (owner request 2026-12-22): landing ears pressed FLAT and
+        // splayed — a single wide row (row 5, still attached under the head's
+        // top outline row 6), 3 cells wide spread 1px further out than the old
+        // 2-row flop, pink kept on the right column of BOTH ears (M7 quirk)
+        for (const x of [2, 15]) {
+            rect(g, x, 5, x + 2, 5, C.white);
+            set(g, x + 2, 5, C.pink);
         }
     } else if (mode === 'askew') {
         // left ear normal (rows 2-5), right ear low (rows 3-5)
@@ -182,12 +188,19 @@ const D_HEAD_ROWS = [
 // 'normal'  — M7 blob (rows 18-21).
 // 'puff'    — 1px wider (idle f2 breathing).
 // 'stretch' — narrower + 1 row taller, rows 18-22 (hop f2 rise, win f2 jump).
-// 'squash'  — wider + flatter (hop f4 / win f3 landing, anticipate crouch).
+// 'squash'  — wider + flatter (anticipate crouch).
+// 'land'    — DEEPER squash, landing frames only (hop f4 / win f3): wider still
+//             + one row flatter, legs splayed wider (M12 slice 8, owner 2026-12-22).
 function dSkeleton(g, earMode, backView, bodyMode) {
     dEars(g, earMode);
     for (const r of D_HEAD_ROWS) { rect(g, r[1], r[0], r[2], r[0], C.white); }
     if (bodyMode === 'stretch') {
         blob(g, 11.5, 19.9, 4.5, 2.4, 3.0, C.white);
+    } else if (bodyMode === 'land') {
+        // M12 slice 8 (owner request 2026-12-22): DEEPER landing squash —
+        // wider + one row flatter than 'squash' (white rows 18-20, top row
+        // still 18 so the body stays attached under the head's outline row 17)
+        blob(g, 11.5, 19.2, 8.0, 1.3, 3.0, C.white);
     } else if (bodyMode === 'squash') {
         blob(g, 11.5, 19.6, 6.8, 1.8, 3.0, C.white);
     } else if (bodyMode === 'puff') {
@@ -196,7 +209,12 @@ function dSkeleton(g, earMode, backView, bodyMode) {
         blob(g, 11.5, 19.7, 5.5, 2.2, 3.0, C.white);
     }
     if (backView) {
-        blob(g, 11.5, 21.0, 2.0, 1.3, 3.0, C.shade);   // tail bump below the body
+        // tail bump below the body — tucked 1 row higher for the flatter
+        // 'land' body so it keeps peeking through the bottom outline (slice 8)
+        blob(g, 11.5, bodyMode === 'land' ? 20.0 : 21.0, 2.0, 1.3, 3.0, C.shade);
+    } else if (bodyMode === 'land') {
+        rect(g, 7, 19, 7, 20, C.shade);                 // splayed front legs, wider + flatter
+        rect(g, 16, 19, 16, 20, C.shade);
     } else if (bodyMode === 'squash') {
         rect(g, 8, 19, 8, 21, C.shade);                // splayed front legs
         rect(g, 15, 19, 15, 21, C.shade);
@@ -318,22 +336,24 @@ function dFacePoof(g) {
     rect(g, 11, 15, 12, 16, C.dark);
 }
 
-// Poof f2/f3: the cartoon poof cloud where Toudou stood (big, then
-// dissipating with scattered dots) — reads better than eroding the rabbit.
-function dPoofCloud(big) {
+// Poof f2–f5: the cartoon poof cloud where Toudou stood. `t` interpolates
+// the four lobes from the original big cloud (0) to the original small,
+// dissipating cloud (1); the two middle frames therefore extend the shrink
+// itself instead of appending a separate dissipation tail. The endpoint
+// parameters and draw order preserve the original f2/f3 pixels exactly.
+function dPoofCloud(t) {
     const g = newGrid();
-    if (big) {
-        blob(g, 7.5, 13.0, 4.0, 3.5, 3.0, C.white);
-        blob(g, 16.0, 13.0, 4.0, 3.5, 3.0, C.white);
-        blob(g, 11.5, 9.5, 5.0, 4.0, 3.0, C.white);
-        blob(g, 11.5, 16.0, 5.5, 2.5, 3.0, C.shade);   // shaded base
-    } else {
-        // small coherent puff (overlapping blobs — no interior seams) + dots
-        blob(g, 11.5, 13.0, 4.5, 3.0, 3.0, C.white);
-        blob(g, 6.5, 14.5, 2.5, 2.0, 3.0, C.white);
-        blob(g, 16.5, 14.5, 2.5, 2.0, 3.0, C.white);
-        blob(g, 11.5, 16.0, 3.0, 1.5, 3.0, C.shade);
-        set(g, 3, 7, C.shade); set(g, 20, 8, C.shade);   // dissipating dots
+    const lerp = function(a, b) { return a + (b - a) * t; };
+    // Top/central lobe, then the two side lobes and the shaded base. All
+    // white lobes are unioned, so their order does not change the endpoints.
+    blob(g, 11.5, lerp(9.5, 13.0), lerp(5.0, 4.5), lerp(4.0, 3.0), 3.0, C.white);
+    blob(g, lerp(7.5, 6.5), lerp(13.0, 14.5), lerp(4.0, 2.5), lerp(3.5, 2.0), 3.0, C.white);
+    blob(g, lerp(16.0, 16.5), lerp(13.0, 14.5), lerp(4.0, 2.5), lerp(3.5, 2.0), 3.0, C.white);
+    blob(g, 11.5, 16.0, lerp(5.5, 3.0), lerp(2.5, 1.5), 3.0, C.shade);
+    if (t === 1) {
+        // The original small cloud keeps its four dissipating dots; the
+        // interpolated poses stay a coherent round blob while shrinking.
+        set(g, 3, 7, C.shade); set(g, 20, 8, C.shade);
         set(g, 5, 19, C.white); set(g, 18, 19, C.white);
     }
     outline(g, C.outline);
@@ -404,10 +424,14 @@ function mEat2()       { const g = newGrid(); dSkeleton(g, 'normal', false, 'nor
 function mDizzyF2()    { const g = newGrid(); dSkeleton(g, 'normal', false, 'normal'); dFaceDizzy(g, 'plus'); return g; }
 function mDizzyF3()    { const g = newGrid(); dSkeleton(g, 'normal', false, 'normal'); dFaceDizzy(g, 'ring'); return g; }
 function mWinF2()      { const g = newGrid(); dSkeleton(g, 'up', false, 'stretch'); dFaceWin(g); return g; }
-function mWinF3()      { const g = newGrid(); dSkeleton(g, 'flop', false, 'squash'); dFaceWin(g); return g; }
+function mWinF3()      { const g = newGrid(); dSkeleton(g, 'flop', false, 'land'); dFaceWin(g); return g; }
 function mPoof1()      { const g = newGrid(); dSkeleton(g, 'normal', false, 'normal'); dFacePoof(g); return g; }
-function mPoof2()      { return dPoofCloud(true); }
-function mPoof3()      { return dPoofCloud(false); }
+function mPoof2()      { return dPoofCloud(0); }
+// M12 slice 10 (owner request 2026-12-22): two interpolated poses between
+// the big and small clouds, making the round-blob shrink last longer.
+function mPoof3()      { return dPoofCloud(1 / 3); }
+function mPoof4()      { return dPoofCloud(2 / 3); }
+function mPoof5()      { return dPoofCloud(1); }
 
 const D_FRAMES = [
     ['toudou-d-idle',        'D idle (front)',                       dIdle],
@@ -422,7 +446,7 @@ const M11_FRAMES = [
     ['toudou-anticipate',    'M11 anticipate (crouched, determined, front-only)',  mAnticipate],
     ...dirRows('toudou-air-f2', 'M11 hop f2 (rising stretch)', 'back', 'stretch', dFaceOpen),
     ...dirRows('toudou-air-f3', 'M11 hop f3 (peak float, ears up)', 'up', 'normal', dFaceOpen),
-    ...dirRows('toudou-air-f4', 'M11 hop f4 (landing squash, eyes shut)', 'flop', 'squash', dFaceBlink),
+    ...dirRows('toudou-air-f4', 'M11 hop f4 (landing squash, eyes shut)', 'flop', 'land', dFaceBlink),
     ['toudou-turn',          'M11 turn tick (askew ears, eyes sideways, front)',  mTurn],
     ['toudou-eat',           'M11 eat f1 (big open mouth, front-only)',           mEat1],
     ['toudou-eat-f2',        'M11 eat f2 (^^ eyes, closed smile)',                mEat2],
@@ -432,7 +456,9 @@ const M11_FRAMES = [
     ['toudou-win-f3',        'M11 win f3 (land: ears flop, body squash)',         mWinF3],
     ['toudou-poof',          'M11 poof f1 (surprised, front-only)',               mPoof1],
     ['toudou-poof-f2',       'M11 poof f2 (big poof cloud)',                      mPoof2],
-    ['toudou-poof-f3',       'M11 poof f3 (dissipating cloud + dots)',            mPoof3],
+    ['toudou-poof-f3',       'M12 poof f3 (interpolated shrink 1/3)',             mPoof3],
+    ['toudou-poof-f4',       'M12 poof f4 (interpolated shrink 2/3)',             mPoof4],
+    ['toudou-poof-f5',       'M11 poof f5 (small dissipating cloud + dots)',      mPoof5],
 ];
 
 const ALL_FRAMES = D_FRAMES.concat(M11_FRAMES); // (draft variants A/B/C removed — D is the kept design)
@@ -468,7 +494,7 @@ function main() {
     };
     const M11_GAME_HEADER = function(frame) {
         return frame + '.px — 24x24 Toudou, M11 animation frame (graphics lab, gen_toudou.gjs, TOUDOU_EMIT=1).\n' +
-            '# Family rule (SPEC §9.3): the unsuffixed sprite is frame 1, extra frames take -f2/-f3/-f4.\n' +
+            '# Family rule (SPEC §9.3): the unsuffixed sprite is frame 1, extra frames take -f2/-f3/-f4/-f5.\n' +
             '# FRONT view unless the name carries -up (back) / -right / -left (3/4, left = mirror of right).\n' +
             '# Same M7 quirks as the base set: rounded-rectangle head, tiny straight ears shifted left.';
     };

@@ -144,10 +144,10 @@ Renderer.prototype.splash = function(px, py) {
 // exactly 0, clamped so they never sink back), gentle horizontal sway,
 // puffs that GROW as they drift while fading out (update/draw branches
 // below). Replaces the radial burst for the poof visuals (poof_visual
-// + the forfeit path). Reduced motion: fewer puffs, no sway.
+// + the forfeit path). Normal motion: 12 puffs; reduced motion: 3, no sway.
 var SMOKE_COLORS = ['#ffffff', '#eceef5', '#cfd0dd', '#f8f8fc'];
 Renderer.prototype.smoke_burst = function(px, py) {
-    var n = this.reduced ? 6 : 26;
+    var n = this.reduced ? 3 : 12;
     for (var i = 0; i < n; i++) {
         this.particles.push({
             x: px + (Math.random() - 0.5) * 10,

@@ -488,7 +488,7 @@ function new_run(map, options) {
 // cells that reject placed items: everything except EMPTY, CARROT and
 // VEGETABLE. A16: cut grass is walkable but takes NO placed item (owner
 // decision 2026-12-19 — the generator already kept solution arrows/katanas off
-// cut grass, and the devlog documents « l'herbe tondue ne reçoit aucun objet »);
+// cut grass);
 // A17: both wall kinds and the toggle still included;
 // A18: the vegetable cell takes items like a carrot cell;
 // a carrot on cut grass (CELL_CARROT_CUT) also refuses items — the cut rule wins)

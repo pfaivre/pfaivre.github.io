@@ -526,7 +526,8 @@ test('render: M12 slice 4 start_plunge — every edge jumps; water impact in the
     assertTrue(!r.plunge.south, 'water edge: not south');
     assertEqual(r.plunge.ix, 7 * 32 + 16, 'impact x = edge cell center x');
     assertEqual(r.plunge.iy, 1 * 32 + 16 - 36, 'impact 36px above the center (max without screen clipping)');
-    assertEqual(r.plunge.x0, 7 * 32 + 16, 'start = last drawn (fallback: cell center)');
+    assertEqual(r.plunge.x0, 7 * 32 + 16, 'start = last drawn (fallback: cell center x)');
+    assertEqual(r.plunge.y0, 1 * 32 + 16 - 7, 'fallback start y raised by the literal lift (thermos review 2026-12-22)');
     // mid-glide rule: the start point is the LAST DRAWN position
     r.toudou.lastX = 100; r.toudou.lastY = 60;
     r.start_plunge(3, 0, 5); // left edge
@@ -572,10 +573,13 @@ test('render: M12 slice 4 off_grid wiring — plunge starts, poof defers, splash
     assertTrue(!r.plunge, 'plunge cleared at the end');
     assertTrue(r.pendingPoof === false, 'pending poof consumed');
     assertEqual(calls.burst.length, 1, 'the deferred poof burst fired');
-    assertDeepEqual(calls.burst[0], [7 * 32 + 16, 0 * 32 + 16],
-        'reappear burst at the START cell (run was reset by the engine)');
+    assertDeepEqual(calls.burst[0], [7 * 32 + 16, 0 * 32 + 16 - 7],
+        'reappear burst at the START cell raised by the literal lift (run was reset by the engine; thermos review 2026-12-22)');
     assertTrue(!!r.toudou.poof, 'poof cloud plays at the reappear');
-    assertEqual(r.toudou.poof.x, 7 * 32 + 16, 'cloud at the start cell');
+    assertEqual(r.toudou.poof.x, 7 * 32 + 16, 'cloud at the start cell x');
+    assertEqual(r.toudou.poof.y, 0 * 32 + 16 - 7, 'cloud y raised by the lift at the start cell');
+    assertEqual(calls.text.length, 1, 'one float text at the reappear');
+    assertEqual(calls.text[0][1], 0 * 32 + 16 - 7 - r.cell * 0.6, 'float text above the lifted reappear y');
     // south edge: the jump starts too (behind the deck), no dizzy, no splash
     const r2 = new R.Renderer(fake_canvas());
     r2.run = { dir: 2, state: 'placing', x: 7, y: 9, mine_state: {}, arrows: [] };
@@ -683,7 +687,7 @@ test('render: M12 slice 4 poof smoke — low initial velocity, a FEW px of rise 
         r.screen_name = 'game';
         r.map = {}; // truthy: skips the menu sun; no run -> no board/entities
         r.smoke_burst(80, 80);
-        assertEqual(r.particles.length, 26, 'twenty-six puffs');
+        assertEqual(r.particles.length, 12, 'twelve puffs');
         const p0 = r.particles[0];
         assertEqual(p0.shape, 'smoke');
         assertTrue(p0.vy < 0 && p0.vy >= -0.02, 'low initial UPWARD velocity (' + p0.vy + ')');
@@ -704,7 +708,7 @@ test('render: M12 slice 4 poof smoke — low initial velocity, a FEW px of rise 
         assertTrue(rose, 'puffs drift upwards');
         assertTrue(y0 - minY <= 10,
             'only a FEW pixels of rise (' + (y0 - minY).toFixed(1) + 'px)');
-        assertTrue(radii.length > 26, 'puffs drawn every frame');
+        assertTrue(radii.length > 12, 'puffs drawn every frame');
         assertTrue(radii[radii.length - 1] > radii[0],
             'puffs GROW as they drift (' + radii[0].toFixed(2) + ' -> ' + radii[radii.length - 1].toFixed(2) + ')');
         assertEqual(r.particles.length, 0, 'all puffs fade out and expire');
@@ -712,7 +716,7 @@ test('render: M12 slice 4 poof smoke — low initial velocity, a FEW px of rise 
         const r2 = new R.Renderer(fake_canvas());
         r2.reduced = true;
         r2.smoke_burst(80, 80);
-        assertEqual(r2.particles.length, 6, 'reduced: six puffs');
+        assertEqual(r2.particles.length, 3, 'reduced: three puffs');
         assertEqual(r2.particles[0].sway, 0, 'reduced: no sway');
     } finally {
         Math.random = origRandom;

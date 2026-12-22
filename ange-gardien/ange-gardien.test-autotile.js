@@ -188,12 +188,18 @@
         const GEN = new Function(read_src('graphics-lab/gen_grass.gjs') +
             '\n;return { repaint: repaint, NAMES: NAMES, TONES: TONES };')();
         // the rim tones are the dark end of the field's compressed ladder —
-        // guard the cross-file duplication (render-bg.js palette vs TONES)
-        const bgSrc = read_src('ange-gardien-render-bg.js');
-        for (const t of GEN.TONES) {
-            assertTrue(bgSrc.indexOf("'" + t + "'") >= 0,
-                'rim tone ' + t + ' exists in the render-bg.js palette');
-        }
+        // guard the cross-file duplication (render-bg.js palette vs TONES) by
+        // pinning ORDER and ASSIGNMENT, not mere presence: the actual
+        // GRASS_LADDER's first four entries (GRASS_DEEP / DEEP2 / SHADE /
+        // SHADE2, dark->light) must equal TONES entry by entry, so a reorder
+        // or a misassigned constant fails here. render-bg.js only defines
+        // prototype methods at load time, so a Renderer shim is enough to
+        // read its ladder (same loading trick as ange-gardien.test-anims.js).
+        const BG = new Function('var Renderer = function() {};'
+            + read_src('ange-gardien-render-bg.js')
+            + '\n;return { GRASS_LADDER: GRASS_LADDER };')();
+        assertDeepEqual(BG.GRASS_LADDER.slice(0, GEN.TONES.length), GEN.TONES,
+            'render-bg.js GRASS_LADDER dark end == gen_grass.gjs TONES, in order');
         for (const name of GEN.NAMES) {
             const committed = px_of('sprites-pixel/autotile/grass-' + name + '.px').colors;
             const once = GEN.repaint(name, committed);

@@ -123,17 +123,26 @@ function gen_ambient_glints(rng, x0, y0, x1, y1, step, density, excl, out) {
    centers keep ≥25% base pixels; the per-pixel grain jitters one/two ladder
    steps (6% two + 12% one each way, 64% unchanged) along GRASS_LADDER.
    Only the procedural field uses the compressed ladder — authored sprites
-   (.px rims, fringe, decor) keep their original hex values. Pure apart from
-   the 2d-context calls. */
+   (.px fringe, decor) keep their original hex values; the grass rims share
+   the field's dark tones via gen_grass.gjs TONES (M12 slice 9). Pure apart
+   from the 2d-context calls. */
 
 // The nine field greens, compressed toward the base green (new = BASE +
 // 0.75 × (old − BASE)): lightened darks, darkened lights, nine distinct
-// nuances. NOTE: authored sprites (.px rims, fringe, decor) keep their
-// original hex values; only the procedural field palette is compressed.
-var GRASS_BASE = '#5cb544', GRASS_SHADE = '#4fa23b', GRASS_DEEP = '#3f8132',
+// nuances. M12 slice 9 (owner request 2026-12-22, « lighten a bit the dark
+// grass blobs » — the fbm shade patches): the four DARK tones compressed a
+// further 0.85 toward BASE (new = BASE + 0.85 × (old − BASE), computed with
+// Math.round per channel); the shade patches, clump-shadow dashes, dark
+// speckle dots, dark blade dashes and dark grain steps all read from these.
+// A x6/x4 headless probe compared k=1.00/0.85/0.70 (probe-grass.png);
+// 0.85 picked as « a bit », 0.70 available if the owner wants more.
+// NOTE: authored sprites (.px fringe, decor) keep their original hex
+// values; the grass rims share the field's dark tones via gen_grass.gjs
+// TONES (M12 slice 9). Only the procedural field palette is compressed.
+var GRASS_BASE = '#5cb544', GRASS_SHADE = '#51a53c', GRASS_DEEP = '#438935',
     GRASS_SUN = '#6ec653', GRASS_HI = '#85d561';
 // Midpoint nuances for the per-pixel noise grain, compressed like the rest.
-var GRASS_DEEP2 = '#479237', GRASS_SHADE2 = '#55ab40',
+var GRASS_DEEP2 = '#4a9739', GRASS_SHADE2 = '#56ad41',
     GRASS_BASE2 = '#65bd4c', GRASS_SUN2 = '#79ce5a';
 // Dark->light ladder of all nine greens; the per-pixel noise grain jitters
 // each pixel one or two steps along it (6% two + 12% one each way, 64% unchanged).

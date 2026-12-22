@@ -7,10 +7,10 @@
 // drift from the engine; the real engine source is loaded instead.)
 // Run by ange-gardien.test.js (gjs) — do not run standalone.
 
-const renderSrc = ['ange-gardien-engine.js', 'ange-gardien-anims.js', 'ange-gardien-render.js', 'ange-gardien-render-particles.js', 'ange-gardien-render-fx.js', 'ange-gardien-render-bg.js']
+const renderSrc = ['ange-gardien-engine.js', 'ange-gardien-anims.js', 'ange-gardien-render.js', 'ange-gardien-render-toudou.js', 'ange-gardien-render-particles.js', 'ange-gardien-render-fx.js', 'ange-gardien-render-bg.js', 'ange-gardien-render-text.js', 'ange-gardien-render-ui.js']
     .map(read_src).join('\n');
 const R = new Function(renderSrc + '\n;return { Renderer: Renderer, anim_duration: anim_duration, ANIMS: ANIMS,'
-    + ' make_rng: make_rng, bake_pond_water: bake_pond_water,'
+    + ' make_rng: make_rng, bake_wood_texture: bake_wood_texture, WOOD_TEXTURE_PALETTE: WOOD_TEXTURE_PALETTE, bake_pond_water: bake_pond_water,'
     + ' gen_glitter_column: gen_glitter_column, gen_ambient_glints: gen_ambient_glints,'
     + ' water_glint_level: water_glint_level, W_GLINT_STEPS: W_GLINT_STEPS,'
     + ' bush_shake_dx: bush_shake_dx, BUSH_SHAKE_MS: BUSH_SHAKE_MS,'
@@ -25,6 +25,97 @@ const R = new Function(renderSrc + '\n;return { Renderer: Renderer, anim_duratio
 function fake_canvas() {
     return { width: 0, height: 0, getContext: function() { return {}; } };
 }
+
+test('render: text shadows accept custom opacity without changing the default', () => {
+    const ctx = { filter: 'none', globalAlpha: 1 };
+    const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return ctx; } });
+    const calls = [];
+    r.draw_text = function(cx, y, text, color) {
+        calls.push(['center', text, color, ctx.filter, ctx.globalAlpha]);
+    };
+    r.draw_text_left = function(x, y, text, color) {
+        calls.push(['left', text, color, ctx.filter, ctx.globalAlpha]);
+    };
+    r.draw_text_sh(10, 20, 'A', '#fff', 1, '#000', 1);
+    r.draw_text_left_sh(30, 40, 'B', '#fff', 1, '#000', 1, 0.65);
+    // thermos review 2026-12-22: an explicit opacity applies WITHOUT blur
+    // too (previously ignored when blur was 0); no blur + no opacity keeps
+    // the context alpha untouched
+    r.draw_text_sh(50, 60, 'C', '#fff', 1, '#000', 0, 0.65);
+    r.draw_text_sh(70, 80, 'D', '#fff', 1, '#000', 0);
+    assertDeepEqual(calls, [
+        ['center', 'A', '#000', 'blur(1px)', 0.5],
+        ['center', 'A', '#fff', 'none', 1],
+        ['left', 'B', '#000', 'blur(1px)', 0.65],
+        ['left', 'B', '#fff', 'none', 1],
+        ['center', 'C', '#000', 'none', 0.65],
+        ['center', 'C', '#fff', 'none', 1],
+        ['center', 'D', '#000', 'none', 1],
+        ['center', 'D', '#fff', 'none', 1]
+    ], 'custom alpha applies only to the shadow (with or without blur) and both context states are restored');
+});
+
+function wood_raster(seed) {
+    const calls = [], pixels = new Array(76 * 56).fill('');
+    const c = { fillStyle: '', fillRect: function(x, y, w, h) {
+        const col = this.fillStyle;
+        calls.push([x, y, w, h, col]);
+        for (let yy = y; yy < y + h; yy++) {
+            for (let xx = x; xx < x + w; xx++) {
+                if (xx >= 0 && xx < 76 && yy >= 0 && yy < 56) { pixels[yy * 76 + xx] = col; }
+            }
+        }
+    } };
+    R.bake_wood_texture(c, R.make_rng(seed), 76, 56);
+    return { calls: calls, pixels: pixels };
+}
+
+test('render: procedural menu wood is deterministic, seeded and framed', () => {
+    const a = wood_raster(1), a2 = wood_raster(1), b = wood_raster(2);
+    assertDeepEqual(a.calls, a2.calls, 'same seed -> identical bake calls');
+    assertTrue(JSON.stringify(a.calls) !== JSON.stringify(b.calls), 'different seed -> different grain');
+    function at(r, x, y) { return r.pixels[y * 76 + x]; }
+    assertEqual(at(a, 0, 0), R.WOOD_TEXTURE_PALETTE.outer, 'outer corner');
+    assertEqual(at(a, 1, 1), R.WOOD_TEXTURE_PALETTE.frame, 'inner frame corner');
+    assertEqual(at(a, 75, 55), R.WOOD_TEXTURE_PALETTE.outer, 'far outer corner');
+    assertEqual(at(a, 74, 54), R.WOOD_TEXTURE_PALETTE.frame, 'far inner frame corner');
+    assertEqual(at(a, 3, 2), R.WOOD_TEXTURE_PALETTE.hi, 'top-lit inner bevel');
+    const colors = {};
+    for (let y = 2; y < 54; y++) {
+        for (let x = 2; x < 74; x++) { colors[at(a, x, y)] = true; }
+    }
+    assertTrue(Object.keys(colors).length >= 4, 'grain uses several dedicated wood tones');
+});
+
+test('render: procedural wood stays inside wide boutique cards', () => {
+    const calls = [];
+    const c = { fillStyle: '', fillRect: function(x, y, w, h) { calls.push([x, y, w, h]); } };
+    R.bake_wood_texture(c, R.make_rng(100), 496, 46);
+    assertDeepEqual(calls[0], [2, 2, 492, 42], 'card face starts inside the frame');
+    assertTrue(calls.length > 100, 'wide card receives grain and speckle');
+    assertTrue(calls.every(function(call) {
+        return call[0] >= 0 && call[1] >= 0 && call[0] + call[2] <= 496 && call[1] + call[3] <= 46;
+    }), 'every mark stays inside the 496x46 card');
+});
+
+test('render: wood buttons blit their seeded procedural canvas without a sprite atlas', () => {
+    const draws = [], seeds = [], fills = [];
+    const texture = { width: 76, height: 56 };
+    const ctx = {
+        drawImage: function() { draws.push(Array.prototype.slice.call(arguments)); },
+        fillRect: function() { fills.push(Array.prototype.slice.call(arguments)); },
+        strokeRect: function() {}
+    };
+    const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return ctx; } });
+    r.atlas = null;
+    r.frames = {};
+    r.wood_texture = function(w, h, seed) { seeds.push([w, h, seed]); return texture; };
+    r.draw_button({ x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 7 });
+    assertDeepEqual(seeds, [[76, 56, 7]], 'level seed reaches the texture cache');
+    assertEqual(draws.length, 1, 'one cached-canvas blit');
+    assertDeepEqual(draws[0], [texture, 24, 140], 'native-size texture at the button origin');
+    assertEqual(fills.length, 0, 'no sprite fallback or cream face');
+});
 
 test('render: a multi-event batch marks the board dirty — ONE rebuild per flush', () => {
     const r = new R.Renderer(fake_canvas());
@@ -113,10 +204,14 @@ test('render: M11 one-shots expire after their ANIMS-derived duration, even with
     r.update_toudou_anim(500);
     assertEqual(r.toudou.anim, 'toudou_win', 'eat expired into its animThen');
     assertEqual(r.toudou.animThen, null, 'animThen consumed');
-    // the poof visual clears after the poof anim's duration (3 @ 10 fps = 300)
+    // the poof visual clears after the poof anim's duration — derived from
+    // ANIMS so frame-count changes (M12 slice 10 interpolated shrink) cannot drift it
+    const poofMs = R.anim_duration('toudou_poof');
     r.toudou.poof = { x: 10, y: 10, t: 0 };
-    r.update_toudou_anim(400);
-    assertEqual(r.toudou.poof, null, 'poof visual cleared after 300ms');
+    r.update_toudou_anim(poofMs - 1);
+    assertTrue(!!r.toudou.poof, 'poof visual still alive just before its duration');
+    r.update_toudou_anim(2);
+    assertEqual(r.toudou.poof, null, 'poof visual cleared after its ANIMS duration (' + poofMs + 'ms)');
     // dizzy/win are NOT one-shots (ANIMS loop === true): they loop until an
     // event resets them
     r.toudou_anim('toudou_dizzy');
@@ -243,6 +338,7 @@ test('render: M11b slice 4 wiring — toggle throw owns its cell, arrow shrink i
     assertEqual(throwFx.layer, 'under', 'throw is a ground FX (ANIMS layer metadata)');
     assertDeepEqual(throwFx.cell, { x: 1, y: 1 }, 'throw carries its grid cell (baked-sprite suppression)');
     assertTrue(r.texts.some(function(t) { return t.text === 'Murs basculés !'; }), 'text kept');
+    assertEqual(r.shakeT, 0, 'no screen shake when the switch is toggled');
     // arrow consumed: shrink anim entity-clocked (arrowFx) at the consumed
     // cell, direction kept for the draw-time rotation — NOT a play_fx entry
     r.fxAnims = [];
@@ -329,15 +425,18 @@ test('render: M11 event wiring — move anim priority, final-carrot eat chains i
     assertEqual(calls.text.length, 1, 'one float text');
     assertEqual(calls.text[0][0], 80, 'float text at the last drawn x');
     assertEqual(calls.text[0][1], 36 - r.cell * 0.6, 'float text above the last drawn y');
-    // fallback when nothing was ever drawn: the event cell, for all effects
+    // fallback when nothing was ever drawn: the event cell RAISED by the
+    // static lift, for all effects (thermos review 2026-12-22: the raw cell
+    // center sat one TOUDOU_LIFT below his drawn sprite) — 7 pinned literally
     r.toudou.lastX = null; r.toudou.lastY = null; r.toudou.poof = null;
     calls.burst = []; calls.text = [];
     r.apply_events([{ kind: 'poof', reason: 'stop', x: 5, y: 5 }]);
-    assertEqual(r.toudou.poof.x, 160, 'poof falls back to the event cell (5*32)');
-    assertEqual(r.toudou.poof.y, 160, 'poof falls back to the event cell (5*32)');
-    assertDeepEqual(calls.burst, [[160, 160]], 'burst falls back to the event cell too');
+    assertEqual(r.toudou.poof.x, 160, 'poof falls back to the event cell x (5*32)');
+    assertEqual(r.toudou.poof.y, 160 - 7, 'poof fallback y raised by the literal lift');
+    assertDeepEqual(calls.burst, [[160, 160 - 7]], 'burst on the lifted fallback too');
     assertEqual(calls.text.length, 1, 'one float text on the fallback path');
-    assertEqual(calls.text[0][0], 160, 'float text falls back to the event cell');
+    assertEqual(calls.text[0][0], 160, 'float text falls back to the event cell x');
+    assertEqual(calls.text[0][1], 160 - 7 - r.cell * 0.6, 'float text above the lifted fallback y');
 });
 
 test('render: M11b FX created between frames are drawn at t=0, not pre-aged (thermos review 2026-12-21)', () => {

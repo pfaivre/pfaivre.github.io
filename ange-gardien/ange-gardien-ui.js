@@ -167,7 +167,14 @@
         renderer.menu_bg = (name !== 'game'); // menu screens: plain water+sky, no deck
         renderer.build_bg();
         focus_action = null;
-        AGAUDIO.set_level(name === 'game'); // menu piece on menus, calm game piece in a level (SPEC §10)
+        // Music (SPEC §10): three 64-beat (16-bar) looping contexts share one
+        // motif — navigation, placing, running — with lead/arp/bass/perc layers
+        // (perc only in running). Events switch context (launch/auto_launch ->
+        // running, poof -> placing, won/lost -> navigation); menus rest on
+        // navigation, a level starts on placing. The AudioContext is created at
+        // title boot or first gesture; autoplay policy may keep it suspended
+        // until pointer/key handlers retry resume().
+        AGAUDIO.set_level(name === 'game');
     }
 
     function esc_back() {
@@ -765,6 +772,17 @@
         }
     }
 
+    // One shadow treatment for every text drawn on procedural wood.
+    var WOOD_TEXT_SHADOW = { color: '#2e2118', blur: 1, opacity: 0.65 };
+    function draw_wood_text(r, cx, y, text, color, scale) {
+        r.draw_text_sh(cx, y, text, color, scale, WOOD_TEXT_SHADOW.color,
+            WOOD_TEXT_SHADOW.blur, WOOD_TEXT_SHADOW.opacity);
+    }
+    function draw_wood_text_left(r, x, y, text, color, scale) {
+        r.draw_text_left_sh(x, y, text, color, scale, WOOD_TEXT_SHADOW.color,
+            WOOD_TEXT_SHADOW.blur, WOOD_TEXT_SHADOW.opacity);
+    }
+
     function draw_ui(r, dt) {
         build_widgets();
         if (screen === 'intro') { draw_intro(r); }
@@ -825,14 +843,14 @@
             var locked = n > save.unlocked_level;
             var stars = save.stars[n] || 0;
             var best = save.best[n];
-            r.draw_button({ x: w.x, y: w.y, w: w.w, h: w.h, disabled: locked, focused: w.focused, pressed: w.pressed, hover: w.hover });
+            r.draw_button({ x: w.x, y: w.y, w: w.w, h: w.h, disabled: locked, focused: w.focused, pressed: w.pressed, hover: w.hover, wood: true, wood_seed: n });
             if (locked) {
-                r.draw_text_sh(w.x + w.w / 2, w.y + 6, String(n), '#9a94a0', 2);
+                draw_wood_text(r, w.x + w.w / 2, w.y + 6, String(n), '#9a94a0', 2);
                 draw_stars(r, w.x + w.w / 2, w.y + 23, 0, 16);
             } else {
-                r.draw_text_sh(w.x + w.w / 2, w.y + 6, String(n), '#3a2f26', 2);
+                draw_wood_text(r, w.x + w.w / 2, w.y + 6, String(n), '#fff6e2', 2);
                 draw_stars(r, w.x + w.w / 2, w.y + 23, stars, 16);
-                if (best) { r.draw_text(w.x + w.w / 2, w.y + 43, String(best), '#8a8378', 1); }
+                if (best) { draw_wood_text(r, w.x + w.w / 2, w.y + 43, String(best), '#f2ead8', 1); }
             }
         }
         // bottom buttons
@@ -843,8 +861,10 @@
     }
 
     function draw_game_chrome(r) {
-        // sky strip labels: level + score
-        r.draw_text_left_sh(8, 10, 'NIVEAU ' + (tier + 1), '#ffffff', 2, '#2f6ea8');
+        // sky strip labels: level + score — the level label's left edge sits on
+        // the board's left side (r.ox), mirroring the score right-aligned to the
+        // board's right edge (owner decision 2026-12-22)
+        r.draw_text_left_sh(r.ox, 10, 'NIVEAU ' + (tier + 1), '#ffffff', 2, '#2f6ea8');
         var coins = 0;
         for (var i = 0; i < run.coins_collected.length; i++) { coins += run.coins_collected[i].value; }
         var st = 'SCORE ' + coins;
@@ -948,22 +968,22 @@
         r.draw_text_left_sh(x0 + 20, 64, wtxt, '#ffd166', 1, '#2f6ea8');
         r.draw_text_sh(272, 80, els.status.textContent, '#eaf6ff', 1, '#2f6ea8');
         for (var i = 0; i < BUYABLES.length; i++) {
-            (function(b, row) {
+            (function(b, row, seed) {
                 var lvl = option_level(save.options[b.id]);
                 var maxed = lvl >= b.max;
                 var price = maxed ? null : b.prices[lvl];
-                r.draw_panel(24, row, 496, 46);
+                r.draw_wood_face(24, row, 496, 46, false, seed);
                 r.sprite(b.icon, 36, row + 11, 24, 24);
-                r.draw_text_left_sh(68, row + 6, b.name, '#3a2f26', 1, '#8a7a68', 1);
+                draw_wood_text_left(r, 68, row + 6, b.name, '#fff6e2', 1);
                 var pips = '●'.repeat(lvl) + '○'.repeat(b.max - lvl);
-                r.draw_text_left(68 + r.text_width(b.name, 1) + 8, row + 6, pips, '#e8a812', 1);
+                draw_wood_text_left(r, 68 + r.text_width(b.name, 1) + 8, row + 6, pips, '#ffd166', 1);
                 var lines = wrap_text(b.desc, 360);
                 for (var li = 0; li < lines.length && li < 2; li++) {
-                    r.draw_text_left(68, row + 19 + li * 10, lines[li], '#6b5d4f', 1);
+                    draw_wood_text_left(r, 68, row + 19 + li * 10, lines[li], '#f2ead8', 1);
                 }
                 var w = widget_by_action('buy_' + b.id);
                 if (w) { r.draw_button(w); }
-            })(BUYABLES[i], 98 + i * 51);
+            })(BUYABLES[i], 98 + i * 51, 100 + i);
         }
         var back = widget_by_action('back');
         if (back) { r.draw_button(back); }
@@ -1099,6 +1119,8 @@
         renderer.load(function() {
             slice_header_logo();
             show_screen('intro');
+            // Attempt title autoplay when enabled; pointer/key retry if suspended.
+            if (save.settings.music) { AGAUDIO.unlock(); }
             requestAnimationFrame(loop);
         });
 

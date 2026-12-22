@@ -125,20 +125,11 @@ Renderer.prototype.redraw_board = function() {
     }
     // soft blurred ground shadow (radial gradient, squashed vertically) — baked
     // in this row-major pass so tall sprites one row below (bushes overflow
-    // 12 px, walls 8 px) are drawn after and stay in front of it
+    // 12 px, walls 8 px) are drawn after and stay in front of it. The blob
+    // itself is the shared Renderer.ground_shadow (render.js) — the one tone
+    // family, also used per-frame for Toudou's shadow (M12 slice 7)
     function ground_shadow(cx, cy, rx, ry) {
-        c.save();
-        c.translate(cx, cy);
-        c.scale(1, ry / rx);
-        var g = c.createRadialGradient(0, 0, 1, 0, 0, rx);
-        g.addColorStop(0, 'rgba(25, 45, 18, 0.30)');
-        g.addColorStop(0.6, 'rgba(25, 45, 18, 0.13)');
-        g.addColorStop(1, 'rgba(25, 45, 18, 0)');
-        c.fillStyle = g;
-        c.beginPath();
-        c.arc(0, 0, rx, 0, Math.PI * 2);
-        c.fill();
-        c.restore();
+        self.ground_shadow(c, cx, cy, rx, ry);
     }
     // pixel sprite at native size, centered in the cell; tall sprites (dh > cell)
     // are bottom-anchored so they overflow into the tile above. Missing sprite ->

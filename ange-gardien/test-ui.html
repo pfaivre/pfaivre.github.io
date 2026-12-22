@@ -38,6 +38,7 @@
   <script src="ange-gardien-gen.js"></script>
   <script src="ange-gardien-save.js"></script>
   <script src="ange-gardien-render.js"></script>
+  <script src="ange-gardien-render-toudou.js"></script>
   <script src="ange-gardien-render-particles.js"></script>
   <script src="ange-gardien-render-text.js"></script>
   <script src="ange-gardien-render-ui.js"></script>
@@ -89,7 +90,11 @@
     function drive() {
       try {
         var A = window.__AG;
-        var line = 'screen0=' + A.state().screen + ' widgets0=' + A.widgets().map(function(w){return w.action;}).join(',');
+        var musicPath = [];
+        function mark_music(tag) { musicPath.push(tag + ':' + AGAUDIO.current_context()); }
+        mark_music('intro');
+        var line = 'screen0=' + A.state().screen + ' widgets0=' + A.widgets().map(function(w){return w.action;}).join(',') +
+          ' audio0=' + AGAUDIO._dev.state() + '/' + AGAUDIO._dev.running() + '/' + AGAUDIO._dev.music_beat();
         // M11: every ANIMS frame is present in the packed sprite table
         var animsOk = Object.keys(ANIMS).every(function(name) {
           var a = ANIMS[name];
@@ -115,6 +120,7 @@
         // start level 1 via a canvas hit on its level button
         line += ' tap_level1=' + A.tap_action('level_1') + ' screen=' + A.state().screen +
           ' state=' + A.state().state;
+        mark_music('level1');
         // hover over the deck LANCER button (HUD row y 352-383; buttons
         // right-aligned since 2026-12-20: LANCER/STOP x440-484, NIVEAUX x488-536)
         A.move(462, 368);
@@ -134,6 +140,7 @@
         });
         // also exercise a keyboard placement: key '2' + cursor + Enter on a free cell
         A.tap_action('launch_stop');
+        mark_music('launch');
         var ts = 0, i;
         // M11: sample the animator states seen during the solution run
         // (anticipate at launch, turn on arrows, eat on carrots)
@@ -159,11 +166,13 @@
           ' map_veg=' + (f.map.vegetable ? f.map.vegetable.id : 'none') +
           ' veg_taken=' + f.run.vegetable_taken +
           ' mirror_len=' + document.getElementById('board-mirror').textContent.length;
+        mark_music('won');
         if (f.state !== 'won') { finish(line); return; }
         // win modal: tap the primary button ("SUIVANT") as a canvas hit
         line += ' modal_widgets=' + A.widgets().map(function(w){return w.action;}).join(',');
         A.tap_action('modal_0');
         var g = A.state();
+        mark_music('next');
         var raw = null;
         try { raw = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) {}
         line += ' next_label=' + g.level_label + ' next_state=' + g.state +
@@ -181,7 +190,8 @@
         ts = 0;
         for (i = 0; i < 3000 && A.state().state === 'running'; i++) { ts += 16.7; A.frame(ts); }
         var h = A.state(); // capture the failure state BEFORE any extra pumping
-        // M11: the poof cloud visual plays where Toudou was last drawn (300 ms)
+        mark_music('poof');
+        // M11: the poof cloud visual plays where Toudou was last drawn (500 ms)
         // — the poof event lands on the last running frame, so pump a few
         // frames AFTER capturing h (the timer drain must not alter the sample)
         var poofSeen = false;
@@ -195,6 +205,7 @@
           ' fail_modal=' + (h.modal_hidden ? 'hidden' : h.modal_title);
         // M9 deck: back to levels through the canvas NIVEAUX button
         line += ' tap_levels=' + A.tap_action('levels') + ' screen=' + A.state().screen;
+        mark_music('levels');
         // M6 boutique e2e through canvas hits: open the shop, buy Flèche+ (50 pièces)
         var w0 = A.state().save.coin_wallet;
         line += ' tap_shop=' + A.tap_action('shop') + ' shop_screen=' + A.state().screen +
@@ -253,6 +264,7 @@
         line += ' forfeit_state=' + g5.state + ' forfeit_reason=' + g5.reason +
           ' forfeit_flag=' + !!g5.run.stop_forfeit +
           ' forfeit_modal=' + (g5.modal_hidden ? 'hidden' : g5.modal_title);
+        mark_music('forfeit');
         if (g5.state === 'lost') {
             // tap "NIVEAU 1" in the forfeit modal -> fresh level 1, placing
             A.tap_action('modal_0');
@@ -280,6 +292,7 @@
         var g6 = A.state();
         line += ' timeout_state=' + g6.state + ' timeout_reason=' + g6.reason +
           ' timeout_modal=' + (g6.modal_hidden ? 'hidden' : g6.modal_title);
+        mark_music('timeout');
         if (g6.state === 'lost') {
             // tap "NIVEAU 1" in the fail modal -> level 1 restarts; progression
             // is NOT reset (deliberate departure: levels stay unlocked)
@@ -290,7 +303,9 @@
             line += ' after_fail_screen=' + g7.screen + ' after_fail_label=' + g7.level_label +
               ' after_fail_state=' + g7.state +
               ' saved_unlocked_after_fail=' + (rawF ? rawF.unlocked_level : 'none');
+            mark_music('after_fail');
         }
+        line += ' music_path=' + musicPath.join(',');
         finish(line);
       } catch (e) {
         finish('UIERR ' + e.message + ' | ' + (e.stack || '').split('\n')[1]);

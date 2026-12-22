@@ -1,11 +1,12 @@
 # Ange gardien — project specification
 
-Status: v1.13 (2026-12-21) — implemented: M1–M10 + M11 + M11b pickups/FX + M12 slice 1
+Status: v1.14 (2026-12-22) — implemented: M1–M10 + M11 + M11b pickups/FX + M12 slice 1
 ambient frames & wall dust + slice 2 calm pond water + slice 3 bush hit + slice 4
 plunge into the water + slice 5 procedural grass field (§9.3) + slice 6 map cast
-shadows (§9.4); planned: rest of
-M12–M13 (§13). The dated
-development history lives in `devlog.html`.
+shadows (§9.4) + slice 7 Toudou ground shadow (§9.5) + slice 7b static lift
+(§9.5) + slice 8 deeper landing squash (§9.3) + slice 7c–7e lift 3→7 px (§9.5) + slice 7f coins lift 3→7 px (§9.1) + slice 9 lighter grass darks (§9.3) + slice 10 interpolated poof shrink + reduced runtime smoke (§9.3);
+planned: rest of
+M12–M13 (§13).
 Change from v1.0: technical departure from the sibling games — canvas-rendered, sprite-based,
 fully animated (see §8–§9).
 
@@ -781,6 +782,10 @@ console games: colorful, detailed, cartoonish — and *sharp*.
   but the shadow hugged its bottom edge, so the pair read as sitting low in the
   tile; lifting both by the same amount re-centers the pair (static positioning,
   applies under reduced motion too — only the bob is skipped there).
+  Revision 2026-12-22 (owner, M12 slice 7f): `COIN_LIFT` 3 → 7 px to match
+  `TOUDOU_LIFT` (« raise also the coins ») — both pairs were centered at
+  +2.5 px at lift 0, so equal lifts keep coins and Toudou at the same height.
+  The pickup sparkle/`coin_fx` stays cell-centered (unchanged).
   Review 2026-12-20: **Toudou is occluded by the same overflow-strip re-blit**
   (owner request) — the re-blit moved after his draw in `draw()`, so a bush or
   wall in the tile below him covers his feet pixel-precisely, like the arrows.
@@ -1006,7 +1011,7 @@ replaced by pre-made frames, keeping pixels sharp; §9.1).
 module (`ange-gardien-anims.js` — `ANIMS = { name: { frames, fps, loop, dirs? } }`
 + `anim_frames` / `anim_frame` / `anim_duration` pure helpers; it did not exist
 before, the ad-hoc animator was migrated onto it) and the full Toudou set
-(24 new frames; 36 ANIMS frame slots — the land one-shot aliases the hop
+(26 new frames; 38 ANIMS frame slots — the land one-shot aliases the hop
 landing frame `toudou-air-f4`):
 
 - **Toudou:** idle ×2 (breathing), blink, anticipation lean, **running/hop cycle ×4**
@@ -1016,18 +1021,44 @@ landing frame `toudou-air-f4`):
   cycle's landing frame `toudou-air-f4`, no duplicate file) + dust-puff
   particles, turn tick (arrow turns and bush bounces), eat ×2, dizzy ×3
   (X / plus / ring eyes), win/celebrate ×3 (jump stretch + land squash over the
-  kept procedural win pulse), poof ×3 (surprised → big cloud → dissipating
-  cloud; the cloud plays where Toudou stood while the engine has already moved
-  him back to the start).
+  kept procedural win pulse), poof ×5 (surprised → big cloud → two
+  interpolated shrinking poses → small dissipating cloud; slice 10 inserted
+  f3/f4 between the original cloud endpoints, extending the shrink rather than
+  adding a tail; the cloud plays where Toudou stood while the engine has already
+  moved him back to the start).
 - **Directions (owner decision 2026-12-20):** the new one-shots (anticipate,
   turn, eat, poof) and the idle/dizzy/win extra frames are FRONT-view only;
   the hop cycle keeps its per-direction frames (`-up` back view, `-right`/
   `-left` 3/4 views, left = mirror of right).
 - **Frame naming:** the unsuffixed sprite is frame 1 of its family, extra
-  frames take `-f2`/`-f3`/`-f4`; dir suffix comes before the frame suffix
+  frames take `-f2`/`-f3`/`-f4`/`-f5`; dir suffix comes before the frame suffix
   (`toudou-air-up-f2`). Authoring source of truth: `graphics-lab/gen_toudou.gjs`
-  (35 unique frames, seal-checked; 36 ANIMS frame slots — the land one-shot
+  (37 unique frames, seal-checked; 38 ANIMS frame slots — the land one-shot
   aliases `toudou-air-f4`; `TOUDOU_EMIT=1` emits).
+- **Revision 2026-12-22 (owner, M12 slice 8): the landing squash is deepened.**
+  `toudou-air-f4` (all 4 directions, aliased by `toudou_land`) and
+  `toudou-win-f3` now use a dedicated `land` body mode in `gen_toudou.gjs` —
+  wider + one row flatter than the old `squash` (white rows 18-20, legs
+  splayed wider, back-view tail tucked 1 row higher to keep peeking through
+  the bottom outline) — and the `flop` ears are pressed flat: a single wide
+  splayed row (3 cells, spread 1px further out) instead of the old 2-row
+  droop, pink kept on the right column of both ears (M7 quirk). The
+  anticipate crouch keeps the old `squash` mode (unchanged). Re-emitted via
+  `TOUDOU_EMIT=1` + `tools/px_pack.js`; pinned semantically in
+  `ange-gardien.test-anims.js` (ears pressed down, body wider, front views
+  overall flatter vs idle) + zoomed headless before/after probes.
+- **Revision 2026-12-22 (owner, M12 slice 10): two interpolated poof shrink
+  frames.** `toudou_poof` grows from 3 to 5 frames — `toudou-poof-f3` and
+  `toudou-poof-f4` are generated at `t=1/3` and `t=2/3` between the original
+  big cloud (f2) and small dissipating cloud (now f5), with lobe centers and
+  radii linearly interpolated by `dPoofCloud(t)` in `gen_toudou.gjs`
+  (seal-checked). The wisp/specks tail is removed: at the kept 10 fps,
+  **duration 300 → 500 ms** now extends the round-blob shrink itself. The
+  endpoint pixels are preserved (f2 unchanged; original f3 moved to f5).
+  Re-emitted + re-packed (255 sprites); `ange-gardien.test-anims.js` pins the
+  frame order and monotonically decreasing cloud area, and the poof-clear test
+  derives its timing from `anim_duration`; verified with a ×6 headless probe
+  of all five frames (`probe-poof.png`, temporary).
 - **Done (2026-12-21, M11b, owner scope: pickups/FX):** world-FX animator
   backbone (`play_fx` one-shots driven by ANIMS, expiry via `anim_duration`,
   two-pass z-order — ground FX under Toudou, energy bursts over, the layer
@@ -1137,11 +1168,11 @@ landing frame `toudou-air-f4`):
   alpha-mask invariant; the sprite generators share `graphics-lab/gen_shared.js`
   and ONE `fxManifest` (contact sheet + emission + test), with bounds-checked
   blits and wrapped true-size strips; the audio mixer uses per-voice gain
-  buses (solo/mute apply immediately, even to already-scheduled notes) and one
-  shared `note_voices` emission for the scheduler and the dev motif pump;
-  debug-audio.html's `refresh()` is scoped to the player rows (the voice
-  mixer M buttons are no longer overwritten) and both piano-roll strips share
-  one builder.
+  buses (solo/mute apply immediately, even to already-sounding notes).
+  debug-audio.html draws each context as a fixed pixels-per-beat piano roll
+  (160 px/beat) inside a horizontal scroller, so the shortest notes keep
+  usable width and unclipped labels, with self-checks that measure rendered
+  note widths (thermos review 2026-12-22).
 - **Post-review 2026-12-21 (thermos follow-up):** one-shot expiry now derives
   from the ANIMS `loop` flag itself (the `TOUDOU_ONESHOTS` registry is gone);
   `td.anim` holds full ANIMS keys (no `'toudou_' + state` reconstruction);
@@ -1214,10 +1245,12 @@ landing frame `toudou-air-f4`):
   blade dashes on a sparse jittered 5px grid (kept sparse so they don't
   fight the M7 checkerboard counting aid) and tiny baked tuft fans (3px
   center blade + two 2px side blades, jittered 11px grid). Palette: nine
-  greens (`GRASS_LADDER` dark→light `#3f8132 #479237 #4fa23b #55ab40 #5cb544
-  #65bd4c #6ec653 #79ce5a #85d561`, compressed 25 % toward the base green —
-  authored sprites (.px rims, fringe, decor) keep their original hex values,
-  only the procedural field uses the ladder), patch thresholds ±0.55 with
+  greens (`GRASS_LADDER` dark→light `#438935 #4a9739 #51a53c #56ad41 #5cb544
+  #65bd4c #6ec653 #79ce5a #85d561`, compressed 25 % toward the base green,
+  the four dark tones a further 15 % — revision slice 9 below; authored
+  sprites (.px fringe, decor) keep their original hex values, the grass rims
+  share the field's dark tones via `gen_grass.gjs` `TONES`, only the
+  procedural field uses the ladder), patch thresholds ±0.55 with
   the dither probability capped at 0.75 (patch centers keep ≥25 % base
   pixels), and a per-pixel tonal-jitter grain along the ladder (stateless
   `grass_hash2`, mixed one/two-step jumps: 6 % two + 12 % one each way,
@@ -1240,7 +1273,17 @@ landing frame `toudou-air-f4`):
   variants, wall-down blend tone + corner radius, gen_grass.gjs output
   correspondence). Technique references: Slynyrd Pixelblog « Top Down
   Tiles » parts 1–2, Stardew-style tileset guides, 80.lv « Building
-  procedural 2D grass ». Development history: devlog.html entry 24.
+  procedural 2D grass ».
+  Revision 2026-12-22 (owner, M12 slice 9, « lighten a bit the dark grass
+  blobs » — confirmed to mean the fbm shade patches): the four dark ladder
+  tones compressed a further 0.85 toward `GRASS_BASE` (`#3f8132`→`#438935`,
+  `#479237`→`#4a9739`, `#4fa23b`→`#51a53c`, `#55ab40`→`#56ad41`, Math.round
+  per channel) — shade patches, clump-shadow dashes, dark speckle, dark
+  blade dashes and dark grain steps all read from these; the grass rims
+  follow via `gen_grass.gjs` `TONES` (re-emitted `GRASS_EMIT=1` + re-pack,
+  correspondence test green). Chosen from a ×4 headless probe comparing
+  k=1.00/0.85/0.70 on the same region (`probe-grass.png`, temporary);
+  0.85 = « a bit », 0.70 available if the owner wants more.
 - **M12 slice 3 — bush hit: shake + ejected leaves (owner request
   2026-12-21):** when Toudou bounces on a bush, the HIT bush shakes and
   ejects leaves that flutter slowly down to the tile ground, rest, then fade
@@ -1347,6 +1390,10 @@ landing frame `toudou-air-f4`):
   first version had buoyancy (grav −0.00001, rise capped at 0.06 px/ms)
   and floated 30–50px away. Reduced motion: 6 puffs, no sway. The poof
   cloud sprite anim (`toudou_poof`) is unchanged.
+  **Poof smoke count revision 2026-12-22 (owner):** runtime smoke is reduced
+  from 26 to 12 puffs per poof (reduced motion 6 → 3), keeping the cloud
+  readable without changing its physics. The four baked cloud dots and the
+  slice-10 five-frame, 500 ms interpolated sprite animation are untouched.
   **Float texts 1x (owner request 2026-12-21):** `float_text` defaults to
   scale 1 (was 2) and the explicit 3x on « Miam ! » / « BOUM ! » is
   removed — all floating texts (« Miam ! », « Poof ! », « BOUM ! »,
@@ -1390,7 +1437,8 @@ landing frame `toudou-air-f4`):
 - **Casters.** Raised walls (their autotile variant sprite, 32×40,
   bottom-anchored), bushes (24×36 with the 1/4-cell lift), mines
   (`mine`/`mine-armed`), the toggle (mirrored when thrown), the start pad
-  (24×24 centered) and **carrots** (plain and
+  (28×28 centered — M12 rework, source of truth `graphics-lab/gen_start.gjs`)
+  and **carrots** (plain and
   on-cut-grass, mirrored per cell like the sprite, present only while
   uncollected: a collected carrot is deleted from `this.carrots` and the
   re-bake drops its shadow with it, the pop FX playing separately). Each
@@ -1398,7 +1446,8 @@ landing frame `toudou-air-f4`):
   bushes' shadows land on their OWN cell's bottom band and follow their round
   base. Lowered walls, cut grass, coins, the Jackpotager vegetable and placed
   items cast nothing (items keep their centered `ground_shadow` blobs);
-  **Toudou casts nothing**.
+  **Toudou** casts no §9.4 band either (he moves per-frame, nothing is baked
+  for him) — he gets a per-frame ground blob instead (§9.5).
 - **Bake integration.** `redraw_board` carries each caster's shadow through
   the single row-major pass — one `cell_object_at`
   selector owns presence, FX suppression, flip, lift and shake offset for
@@ -1435,28 +1484,115 @@ landing frame `toudou-air-f4`):
   `t`/`b`/`bot` against its `.px`) + chromium smokes (`test-render.html`
   checksum, `index.html`, `test-ui.html#debug`) + zoomed visual probes.
 
+### 9.5 Toudou's ground shadow — M12 slice 7
+
+- **Owner request 2026-12-22.** Toudou gets a soft contact shadow under him —
+  the missing piece that made him read as pasted on the grass next to the
+  items (which all keep baked `ground_shadow` blobs) and the §9.4 casters.
+- **Technique.** The shared `Renderer.ground_shadow` blob (radial gradient,
+  squashed vertically — the ONE tone family, extracted from `redraw_board`
+  where the baked item shadows live, which now delegate to it) painted
+  **per-frame in `draw()`** on the **ground point**: the glide interpolation
+  WITHOUT the hop-arc / win-pulse lift, centered at his drawn feet
+  (`py + lift + ts2/2`, rounded to the §8.4 integer grid). Drawn under him
+  and before the overflow-strip re-blit, so a tall sprite one row below
+  occludes the blob like it occludes him. No board clip needed: the blob
+  (`rx ≤ TOUDOU_SHADOW_RX` < cell/2, bottom rim one `TOUDOU_LIFT` above the
+  cell's bottom edge, where the gradient is fully transparent) never inks
+  outside the board — pinned on a corner cell.
+- **Height response.** The blob stays on the ground while Toudou rises and
+  shrinks + fades with height: `shK = min(1, lift / hopPeak)` (lift = hop +
+  win pulse; `hopPeak` = the arc's peak `cell * 0.38`, hoisted to ONE shared
+  local in `draw_toudou()` (render-toudou.js) so the arc and the shadow cannot drift apart), radii ×
+  `(1 − TOUDOU_SHADOW_SHRINK·shK)`, alpha × `(1 − TOUDOU_SHADOW_FADE·shK)`.
+  Reduced motion: lift is always 0 → full-size static blob (the standing
+  invariant).
+- **Skips.** No blob during the poof visual (he is a cloud), the plunge (he
+  leaves the ground, over water) or when hidden after a final plunge.
+- **Tuning knobs.** `TOUDOU_SHADOW_RX` (10), `TOUDOU_SHADOW_RY` (4),
+  `TOUDOU_SHADOW_SHRINK` (0.4), `TOUDOU_SHADOW_FADE` (0.5) at the top of
+  render.js — subtle, like the §9.4 shadows, to protect grid readability.
+- **Revision 2026-12-22 (owner, M12 slice 7b): the whole pair is raised
+  `TOUDOU_LIFT`** — same pattern as `COIN_LIFT` for the coins: his
+  feet + the shadow rim used to hug the tile's bottom edge, which read as
+  sitting low. The static lift is subtracted once from the drawn `py`
+  (`py -= hop + winPulse + TOUDOU_LIFT`), so the sprite, the shadow (its
+  ground-point formula carries the lift through `py`), the halo (positioned
+  relative to `py`) and the derived positions (poof cloud, plunge takeoff via
+  `last_drawn_px`) all rise together; the win-landing dust burst keeps its
+  feet offset minus the lift. Static positioning, not motion: applies under
+  reduced motion too and to every anim frame. At the owner-tuned lift 7 the
+  pair (figure top to shadow bottom rim) sits 5 px ABOVE the tile center
+  (drawn bounds cp−19 .. cp+9; exact centering would need lift 2 — the owner
+  kept raising past center; thermos review 2026-12-22 corrected the old
+  "centers on the tile" claim); the halo straddles the tile's top edge
+  like the game's other tall sprites. Pinned by the slice-7b test (sprite,
+  shadow and halo raised by exactly the knob, shadow still at his drawn feet)
+  + a zoomed headless probe (temporary page, deleted after).
+- **Revision 2026-12-22 (owner, M12 slice 7c/7d/7e): `TOUDOU_LIFT` 3 → 5 → 6 → 7 px**
+  ("raise his sprite a bit more", then "one pixel more" twice). A ×6 headless
+  probe compared 3/4/5/6 side by side on the same fixed cell region
+  (`probe-lifts.png`, temporary); the owner kept stepping up. The knob is one
+  line if they want another value; most slice-7/7b expectations still derive
+  from the knob, but the owner-tuned 7 is pinned LITERALLY in dedicated
+  assertions (slice-7b pair test, corner invariant, coin sprite, poof
+  fallbacks) so a retune fails deliberately (thermos review 2026-12-22).
+- **Revision 2026-12-22 (thermos review follow-up).** (a) Every derived
+  position that starts from a grid cell now goes through the ONE canonical
+  `toudou_rest_px` helper (cell center − `TOUDOU_LIFT`): the poof fallback in
+  `last_drawn_px`, the deferred plunge reappear (`update_plunge`) and the
+  plunge takeoff fallback sat one lift LOW — cloud/smoke/text below his drawn
+  sprite; expectations updated in test-render.js / test-render-fx.js.
+  (b) The ground blob is skipped when no frame is decoded: the cell×1.28
+  placeholder size pushed its bottom rim past the board's bottom edge on the
+  south row (no-clip invariant broken) — pinned by a no-atlas corner test.
+  (c) render.js crossed 1k lines → Toudou's knobs, animator, geometry and
+  drawing moved verbatim to `ange-gardien-render-toudou.js` (`draw_toudou`);
+  every script list + gjs loader updated, pixel checksum unchanged.
+  (d) `test-render.html` seeds a deterministic PRNG (blink/shake/particles
+  draw from `Math.random`) — the pixel checksum is now reproducible run-to-run.
+- **Acceptance criteria.** gjs suite green
+  (`ange-gardien.test-render-toudou-shadow.js` through the transform-aware
+  fake DOM — the recording context now also logs arc/fill/radial gradients
+  with effective transform-applied geometry, and save/restore stacks
+  globalAlpha/fillStyle faithfully so a blob cannot leak state into the
+  calls that follow it; a runtime mutation check confirmed the pins bite) +
+  chromium smokes (`test-render.html` checksum, `index.html`,
+  `test-ui.html#debug`) + zoomed visual probes.
+
 ## 10. Audio
 
-- WebAudio synth only, no audio files. SFX: place (soft pop), remove (blip), launch (whoosh;
-  also when the timer auto-launches the run, A15), hop tick, bounce (boing), collect carrot
-  (crunch + sparkle chime), collect coin (coin chime, pitch by tier), collect vegetable
-  (brighter chime + jingle, A18), wall toggle (mechanical clunk, A17), turn (tick), win
-  (little arpeggio), fail (descending slide), button click, boutique buy (cha-ching).
-- Optional **music box**, two generative pieces (both loop seamlessly — all position
-  counters wrap together):
-  - **menu piece** (level-select screen): a through-composed ~3-minute piece (~620 notes,
-    ~687 beats at ~0.26 s/beat ≈ 180 s) built from five hand-written motifs (A main, B high,
-    C minor, D rhythmic, E bridge) played as 24 sections with transpositions (A A B A′ C D
-    B′ E E′ … then a return to A so the loop point is natural), plus a bass note on every
-    bar, a soft harmony voice a major third below the lead, and a faint tick on each beat.
-  - **game piece** (during a level): a soothing, calm piece (~160 s, slow ~0.83 s/beat ≈
-    72 bpm) — three 8-bar motifs in C major / A minor with long legato notes (≥ 1 beat,
-    no short notes), bass every two bars, soft harmony a fifth below, no tick, lower
-    volume than the menu piece.
-  WebAudio triangle lead + sine harmony/bass on a lookahead scheduler, toggleable in
-  settings. The piece follows the screen: `AGAudio.set_level(true/false)` switches
-  game/menu (music keeps playing across the switch); music starts on the first user
-  gesture when enabled (`AGAudio.unlock()` — autoplay policy allows nothing earlier).
+- WebAudio synth only, no audio files. SFX (all synthesized — `AGAudio.sfx(kind, ev)` for
+  game events + the UI one-shots click/place/remove/launch/cut/buy): hop tick + turn tick,
+  carrot crunch + sparkle chime, coin chime pitched by tier (+ the aimant's swept coins),
+  vegetable jingle (A18), katana cut, bounce (boing), wall toggle (clunk, A17),
+  launch/auto-launch whoosh (A15), poof slide, wall/off-grid/loop slide, mine boom,
+  win arpeggio, fail descending slide, button click, boutique buy (cha-ching).
+- Optional **generative score**: THREE looping contexts sharing ONE 16-bar harmonic
+  score — an 8-bar statement (C / Am / F / G / C / Am / Dm–G / C) then its varied
+  repeat — 4 beats per bar, 64 beats per loop, all position counters wrapping
+  together (seamless loops):
+  - **navigation** (menus / level select): 0.88 s/beat (~68 bpm), 56.32 s loop — full
+    theme lead (triangle), slow root–fifth–third–fifth arpeggio (sine), held bass
+    per chord segment.
+  - **placing** (arrow placement in a level): same tempo, sparser lead (rests between
+    phrases), arpeggio only at the head of each 4-bar phrase, held bass.
+  - **running** (during a run): double tempo 0.44 s/beat (~136 bpm), 28.16 s loop —
+    the running eighth note is 220 ms, exactly the simulation's one-cell step
+    (SIM_STEP_MS); eighth-note lead over rests, eighth-note arpeggio (square),
+    bass every two beats, discreet kick (beats 1/3) + hat (offbeats) percussion.
+  Contexts are selected by game events (`AGAudio.event`: launch/auto_launch → running,
+  poof → placing, won/lost → navigation; `set_level(true/false)` → placing/navigation);
+  switching stops and restarts the score from the top of the new context. Four
+  per-voice gain buses (lead / harmony / tick / bass) feed the music gain — the dev
+  mixer applies immediately, even to already-sounding notes.
+- Lookahead scheduler: a 100 ms timer emits score events up to a 0.7 s horizon; after a
+  suspended context resumes, late events are skipped instead of bursting into the
+  present, and whole expired loops are discarded arithmetically on large clock jumps
+  (thermos review 2026-12-22 — previously catch-up advanced one event at a time and
+  stayed silent for several pumps). The AudioContext is created at title boot or on
+  the first user gesture (`AGAudio.unlock()` — autoplay policy allows nothing earlier;
+  pointer/key handlers retry `resume()`); music starts only once the context is running.
 - Settings (sound, music) persisted in the save (§6); `M` mutes.
 
 ## 11. Technical architecture
@@ -1468,7 +1604,6 @@ UI, headless-safe engine (UI boot only when `document` exists), gjs-runnable tes
 ```
 ange-gardien/
 ├── SPEC.md                       this file
-├── devlog.html                   development log (same article layout as ataxx/devlog.html)
 ├── index.html                    single page; loads ../storage.js, engine, sprites-pixel-data.js,
 │                                 render, audio, ui; SW registration inline
 ├── ange-gardien.css              page chrome only (canvas frame + footer); in-canvas UI is drawn, not styled
@@ -1486,11 +1621,14 @@ ange-gardien/
 │                                 to the SPRITES_ATLAS payload — inspection/external tooling only,
 │                                 the game never loads it (file:// would taint the canvas, §8.2)
 ├── ange-gardien-render.js        canvas renderer: atlas loader, layers, rAF loop, fixed-timestep
-│                                 quantized motion, tweens, floating texts, pixel font, Toudou animator
+│                                 quantized motion, tweens, floating texts, pixel font
+├── ange-gardien-render-toudou.js  Toudou's module (thermos review 2026-12-22): shadow knobs +
+│                                 TOUDOU_LIFT, facing, M11 animator state machine, per-frame
+│                                 drawing (draw_toudou) — extracted verbatim from render.js
 ├── ange-gardien-render-particles.js  the particle system (constructors + per-shape update/draw
 │                                 lifecycles) — extracted from render.js / render-fx.js (thermos
 │                                 review 2026-12-21)
-├── ange-gardien-audio.js         WebAudio SFX + music box
+├── ange-gardien-audio.js         WebAudio SFX + the three-context generative score (§10)
 ├── ange-gardien-ui.js            M9: in-canvas screen state machine (intro/levels/game/shop/
 │                                 settings/help + modals) drawn via renderer.ui_draw, widget hit
 │                                 rects, pointer+keyboard input (pick()), sr-only aria mirror,
@@ -1513,7 +1651,7 @@ ange-gardien/
 ├── debug.html                    dev-only debug index (linked from the game's top bar)
 ├── debug-sprites.html            dev-only sprite + tile gallery (§12)
 ├── debug-autotile.html           dev-only autotiling showcase + 47-variant situations (§12)
-└── debug-audio.html              dev-only SFX board + music/motif players (§12)
+└── debug-audio.html              dev-only SFX board + context piano-roll + voice mixer (§12)
 ange-gardien/sprites-pixel/toudou-idle.px   header logo source (frame sliced from the SPRITES_ATLAS atlas at runtime)
 index.html (root)                 link-button in the "Jeux" section
 ```
@@ -1548,6 +1686,9 @@ tween system; `../storage.js` is still used.
   fixed seed, solves the map, draws frames, then writes into the DOM: loaded sprite count, atlas
   size, final run state, and a pixel checksum of the canvas readback; verified with
   `chromium-browser --headless --disable-gpu --dump-dom file://…/ange-gardien/test-render.html`.
+  The harness seeds a deterministic PRNG (thermos review 2026-12-22 — blink, shake and
+  particle randomness all draw from `Math.random`), so the checksum is reproducible
+  run-to-run.
 - End-to-end smoke: `test-ui.html#debug` boots the real page scripts, then drives everything through
   canvas hits / keyboard via `window.__AG` (exposed only with `#debug` in the URL): intro→levels
   (Tab+Enter), level start by tapping the level button, the recorded solution placed by tapping
@@ -1569,8 +1710,7 @@ tween system; `../storage.js` is still used.
 
 Build increments in delivery order — the scope each one adds and where it is specified in
 this document. **Done** = implemented and covered by the §12 suite; **specified** = specced
-here but not started; **planned** = roadmap only. The dated history (verification runs,
-iteration notes) lives in `devlog.html`, not in this file.
+here but not started; **planned** = roadmap only.
 
 - **M1 — Engine + procedural generator** (done). Headless pure-logic engine and the
   seeded, solvable-by-construction map generator (§3, §4, §11); gjs suite.
@@ -1602,7 +1742,7 @@ iteration notes) lives in `devlog.html`, not in this file.
   with multi-row layouts). Measured results in §8.2 (pack file −79.5%);
   `.px` authoring unchanged.
 - **M11 — Complete animations** (Toudou portion done 2026-12-20, §9.3). The
-  `ANIMS` data module + player, the full Toudou frame set (24 new frames,
+  `ANIMS` data module + player, the full Toudou frame set (26 new frames,
   4-frame hop cycle per direction) and the animator migration; pickups/FX +
   ambient frames deferred (owner decision).
 - **M11b — pickups/FX animations** (done 2026-12-21, §9.3). World-FX animator
@@ -1627,7 +1767,10 @@ iteration notes) lives in `devlog.html`, not in this file.
 - **M12 — Polish + PWA + accessibility** (in progress: slice 1 ambient frames +
   wall dust + slice 2 calm pond water + slice 3 bush hit + slice 4 plunge
   done 2026-12-21, §9.3 + slice 5 procedural grass field + slice 6 map cast
-  shadows done 2026-12-21, §9.4; rest planned). Manifest/SW/icons, home-page entry,
+  shadows done 2026-12-21, §9.4 + slice 7 Toudou ground shadow done
+  2026-12-22, §9.5 + slice 7b static lift done 2026-12-22, §9.5 + slice 8
+  deeper landing squash done 2026-12-22, §9.3 + slice 7c–7e lift 3→7 px done
+  2026-12-22, §9.5 + slice 7f coins lift 3→7 px done 2026-12-22, §9.1 + slice 9 lighter grass darks done 2026-12-22, §9.3 + slice 10 interpolated poof shrink + reduced runtime smoke done 2026-12-22, §9.3; rest planned). Manifest/SW/icons, home-page entry,
   accessibility pass, touch support, help/rules content.
   - **Mobile full screen (owner decision 2026-12-19)**: true immersive full screen via the
     PWA — `manifest.webmanifest` with `display: "standalone"` + icons, iOS

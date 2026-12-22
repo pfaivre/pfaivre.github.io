@@ -67,14 +67,16 @@ Renderer.prototype.draw_text_left = function(x, y, text, color, scale) {
 
 // shadow pass for draw_text_sh / draw_text_left_sh: an optional blur (px)
 // softens the shadow via ctx.filter (browsers without canvas filter support
-// ignore the assignment and draw the plain shadow) and halves its opacity,
-// so the shadow reads as a soft halo instead of a dark duplicate of the text
-Renderer.prototype.text_shadow_pass = function(blur, draw) {
+// ignore the assignment and draw the plain shadow). Opacity defaults to 0.5
+// when a blur is requested; an EXPLICIT opacity applies with or without blur
+// (thermos review 2026-12-22: it was previously ignored when blur was 0).
+// The context's filter and alpha are restored after the shadow pass.
+Renderer.prototype.text_shadow_pass = function(blur, draw, opacity) {
     var ctx = this.ctx;
     var prevFilter = ctx.filter, prevAlpha = ctx.globalAlpha;
-    if (blur) {
-        ctx.filter = 'blur(' + blur + 'px)';
-        ctx.globalAlpha = prevAlpha * 0.5;
+    if (blur) { ctx.filter = 'blur(' + blur + 'px)'; }
+    if (blur || opacity !== undefined) {
+        ctx.globalAlpha = prevAlpha * (opacity === undefined ? 0.5 : opacity);
     }
     draw();
     ctx.filter = prevFilter;
@@ -82,21 +84,21 @@ Renderer.prototype.text_shadow_pass = function(blur, draw) {
 };
 
 // centered text with an offset shadow (HUD/screen labels)
-Renderer.prototype.draw_text_sh = function(cx, y, text, color, scale, shadow, blur) {
+Renderer.prototype.draw_text_sh = function(cx, y, text, color, scale, shadow, blur, opacity) {
     var off = Math.max(1, (scale || 2) - 1);
     var self = this;
     this.text_shadow_pass(blur, function() {
         self.draw_text(cx + off, y + off, text, shadow || '#5b4636', scale);
-    });
+    }, opacity);
     return this.draw_text(cx, y, text, color, scale);
 };
 
-Renderer.prototype.draw_text_left_sh = function(x, y, text, color, scale, shadow, blur) {
+Renderer.prototype.draw_text_left_sh = function(x, y, text, color, scale, shadow, blur, opacity) {
     var off = Math.max(1, (scale || 2) - 1);
     var self = this;
     this.text_shadow_pass(blur, function() {
         self.draw_text_left(x + off, y + off, text, shadow || '#5b4636', scale);
-    });
+    }, opacity);
     return this.draw_text_left(x, y, text, color, scale);
 };
 
