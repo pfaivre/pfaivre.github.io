@@ -484,3 +484,32 @@ test('render: M12 slice 6 — a received shadow paints ON the cut soil', () => {
     assertTrue(r.board.calls.indexOf(wallOwn) < wallVariantIdx,
         'caster\'s own shadow portion painted under its own variant (shows through the border curve)');
 });
+
+test('render: a bush on cut grass (CELL_BUSH_CUT) draws cut soil + shadow ON the soil + bush sprite', () => {
+    // 2x2: bush on cut grass (0,0), start (1,1). Board origin (32,32), cell 32.
+    const cells = R.fresh_grid(2, 2, R.CELL_EMPTY);
+    cells[0][0] = R.CELL_BUSH_CUT;
+    cells[1][1] = R.CELL_START;
+    const r = shadow_renderer(cells, 1, 1);
+    const bushName = R.BUSH_SPRITES[R.bush_sprite_index(42, 0, 0)];
+    const blits = shadow_blits(r);
+    let expected = 0;
+    expected += assertCasterBlits(r, blits, bushName, 48, 48, 8, 64, true);  // bush (0,0), lift 8
+    expected += assertCasterBlits(r, blits, 'start', 80, 80, 0, 96, false);  // start (1,1), below clipped
+    assertEqual(blits.length, expected, 'exactly the expected shadow blits');
+    // the ground under the bush is the OPAQUE cut soil variant (is_cut_cell
+    // via autotile_kind), the bush sprite sits over it (is_bush_cell in
+    // cell_object_at), and its shadow paints between the two — visible on
+    // the soil, same ordering as a carrot on cut grass
+    const cutName = R.autotile_sprite_name('cut', R.autotile_cell_mask(2, 2, cells, 0, 0));
+    const cutIdx = sprite_blit_index(r, cutName);
+    assertTrue(cutIdx >= 0, 'cut soil variant blitted under the bush');
+    const f = SHADOW_SPRITES[bushName];
+    const dx = Math.round(48 - f.w / 2);
+    const ownShadow = blits.find((b) => b[6] === dx && b[7] < 64);
+    assertTrue(!!ownShadow, 'bush own-cell shadow blit present');
+    const shadowIdx = r.board.calls.indexOf(ownShadow);
+    assertTrue(shadowIdx > cutIdx, 'bush shadow painted AFTER the opaque soil (visible on the soil)');
+    const bushIdx = sprite_blit_index(r, bushName, cutIdx + 1);
+    assertTrue(bushIdx > shadowIdx, 'bush sprite drawn after its shadow');
+});

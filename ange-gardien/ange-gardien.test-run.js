@@ -156,9 +156,10 @@ test('katana is a placed object: stock, cell rules, refund, lock while running',
     assertTrue(!E.remove_katana(run2, 1, 0), 'no removal while running');
 });
 
-test('landing on a katana consumes it and cuts the 3 bushes in front', () => {
-    // 5x3: start (0,1) facing right, katana placed at (1,1), bushes at the
-    // front (2,1), front-left (2,0) and front-right (2,2) of the katana cell
+test('landing on a katana consumes it and cuts the bush directly in front', () => {
+    // 5x3: start (0,1) facing right, katana placed at (1,1), bush at the
+    // front (2,1) of the katana cell; diagonal cells (2,0) and (2,2) also
+    // have bushes that must NOT be cut
     const map = hand_map(5, 3, (x, y) => {
         if (x === 0 && y === 1) { return E.CELL_START; }
         if (x === 2) { return E.CELL_BUSH; }
@@ -171,21 +172,25 @@ test('landing on a katana consumes it and cuts the 3 bushes in front', () => {
     assertEqual(run.x, 1); assertEqual(run.y, 1);
     const move = evs.find(e => e.kind === 'move');
     assertTrue(move && move.katana, 'katana event on landing');
-    assertEqual(move.katana.cut.length, 3, 'cut front + both diagonals');
+    assertEqual(move.katana.cut.length, 1, 'only the front cell is cut');
     assertEqual(map.cells[1][2], E.CELL_EMPTY, 'front bush cut');
-    assertEqual(map.cells[0][2], E.CELL_EMPTY, 'front-left bush cut');
-    assertEqual(map.cells[2][2], E.CELL_EMPTY, 'front-right bush cut');
+    assertEqual(map.cells[0][2], E.CELL_BUSH, 'front-left bush NOT cut');
+    assertEqual(map.cells[2][2], E.CELL_BUSH, 'front-right bush NOT cut');
     assertTrue(!run.katanas[1][1], 'katana consumed');
     const evs2 = E.step_run(run); // now walks through the cut front cell
     assertEqual(evs2[0].kind, 'move');
     assertEqual(run.x, 2);
 });
 
-test('katana_front_cells: front, front-left, front-right relative to facing', () => {
-    // facing right (dir 1) at (3,3): front (4,3), front-left (4,2), front-right (4,4)
-    assertDeepEqual(E.katana_front_cells(3, 3, 1), [[4, 3], [4, 2], [4, 4]]);
-    // facing up (dir 0) at (3,3): front (3,2), front-left (2,2), front-right (4,2)
-    assertDeepEqual(E.katana_front_cells(3, 3, 0), [[3, 2], [2, 2], [4, 2]]);
+test('katana_front_cell: the cell directly in front relative to facing', () => {
+    // facing right (dir 1) at (3,3): front (4,3)
+    assertDeepEqual(E.katana_front_cell(3, 3, 1), { x: 4, y: 3 });
+    // facing up (dir 0) at (3,3): front (3,2)
+    assertDeepEqual(E.katana_front_cell(3, 3, 0), { x: 3, y: 2 });
+    // facing left (dir 3) at (3,3): front (2,3)
+    assertDeepEqual(E.katana_front_cell(3, 3, 3), { x: 2, y: 3 });
+    // facing down (dir 2) at (3,3): front (3,4)
+    assertDeepEqual(E.katana_front_cell(3, 3, 2), { x: 3, y: 4 });
 });
 
 test('mine arms on first adjacent pass, explodes on the second', () => {

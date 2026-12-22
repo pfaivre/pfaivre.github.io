@@ -115,7 +115,7 @@ const fake_document = { createElement: function(tag) {
 // the real engine + render sources loaded into one Function scope with the
 // fake document injected — same private scope as ange-gardien.test-render.js
 function load_render_scope(read_src) {
-    const renderSrc = ['ange-gardien-engine.js', 'ange-gardien-autotile.js', 'ange-gardien-anims.js', 'ange-gardien-render.js', 'ange-gardien-render-toudou.js', 'ange-gardien-render-particles.js', 'ange-gardien-render-text.js', 'ange-gardien-render-fx.js', 'ange-gardien-render-grass.js', 'ange-gardien-render-bg.js', 'ange-gardien-render-board.js']
+    const renderSrc = ['ange-gardien-engine.js', 'ange-gardien-autotile.js', 'ange-gardien-anims.js', 'ange-gardien-render.js', 'ange-gardien-render-toudou.js', 'ange-gardien-render-butterfly.js', 'ange-gardien-render-particles.js', 'ange-gardien-render-text.js', 'ange-gardien-render-fx.js', 'ange-gardien-render-grass.js', 'ange-gardien-render-bg.js', 'ange-gardien-render-board.js']
         .map(read_src).join('\n');
     return new Function('document', renderSrc + '\n;return { Renderer: Renderer, anim_duration: anim_duration, ANIMS: ANIMS,'
         + ' anim_frame: anim_frame, anim_frame_phase: anim_frame_phase,'
@@ -151,11 +151,31 @@ function load_render_scope(read_src) {
         + ' INTRO_PAUSE_MS: INTRO_PAUSE_MS, INTRO_PAUSE_RAND_MS: INTRO_PAUSE_RAND_MS,'
         + ' INTRO_BURST_STEPS: INTRO_BURST_STEPS, INTRO_BURST_RAND: INTRO_BURST_RAND,'
         + ' INTRO_TURN_CHANCE: INTRO_TURN_CHANCE,'
+        + ' butterfly_target: butterfly_target, butterfly_leg_pos: butterfly_leg_pos,'
+        + ' butterfly_roam_bounds: butterfly_roam_bounds,'
+        + ' butterfly_landing_bounds: butterfly_landing_bounds,'
+        + ' BUTTERFLY_LEFT: BUTTERFLY_LEFT, BUTTERFLY_RIGHT: BUTTERFLY_RIGHT,'
+        + ' BUTTERFLY_TOP: BUTTERFLY_TOP, BUTTERFLY_BOTTOM: BUTTERFLY_BOTTOM,'
+        + ' BUTTERFLY_SPEED: BUTTERFLY_SPEED,'
+        + ' BUTTERFLY_MIN_LEG: BUTTERFLY_MIN_LEG, BUTTERFLY_MAX_LEG: BUTTERFLY_MAX_LEG,'
+        + ' BUTTERFLY_LEG_MIN_MS: BUTTERFLY_LEG_MIN_MS,'
+        + ' BUTTERFLY_WOBBLE_PX: BUTTERFLY_WOBBLE_PX,'
+        + ' BUTTERFLY_WOBBLE_LAMBDA: BUTTERFLY_WOBBLE_LAMBDA,'
+        + ' BUTTERFLY_REST_CHANCE: BUTTERFLY_REST_CHANCE,'
+        + ' BUTTERFLY_REST_MS: BUTTERFLY_REST_MS,'
+        + ' BUTTERFLY_REST_RAND_MS: BUTTERFLY_REST_RAND_MS,'
+        + ' BUTTERFLY_HOME_X: BUTTERFLY_HOME_X, BUTTERFLY_HOME_Y: BUTTERFLY_HOME_Y,'
+        + ' BUTTERFLY_LAND_INSET: BUTTERFLY_LAND_INSET,'
+        + ' BUTTERFLY_LAND_LEFT: BUTTERFLY_LAND_LEFT,'
+        + ' BUTTERFLY_LAND_RIGHT: BUTTERFLY_LAND_RIGHT,'
+        + ' BUTTERFLY_LAND_TOP: BUTTERFLY_LAND_TOP,'
+        + ' BUTTERFLY_LAND_BOTTOM: BUTTERFLY_LAND_BOTTOM,'
         + ' fresh_grid: fresh_grid, new_run: new_run,'
         + ' CELL_EMPTY: CELL_EMPTY, CELL_WALL: CELL_WALL, CELL_WALL_DOWN: CELL_WALL_DOWN,'
-        + ' CELL_BUSH: CELL_BUSH, CELL_START: CELL_START, CELL_MINE: CELL_MINE,'
+        + ' CELL_BUSH: CELL_BUSH, CELL_BUSH_CUT: CELL_BUSH_CUT, CELL_START: CELL_START, CELL_MINE: CELL_MINE,'
         + ' CELL_TOGGLE: CELL_TOGGLE, CELL_CARROT: CELL_CARROT, CELL_CARROT_CUT: CELL_CARROT_CUT,'
         + ' CELL_CUT_GRASS: CELL_CUT_GRASS,'
+        + ' is_bush_cell: is_bush_cell, is_cut_cell: is_cut_cell, is_carrot_cell: is_carrot_cell,'
         + ' SHADOW_LEN: SHADOW_LEN, SHADOW_COLOR: SHADOW_COLOR,'
         + ' autotile_sprite_name: autotile_sprite_name, autotile_cell_mask: autotile_cell_mask,'
         + ' BUSH_SPRITES: BUSH_SPRITES, bush_sprite_index: bush_sprite_index,'

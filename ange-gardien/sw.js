@@ -19,7 +19,7 @@
  * they are not needed to play and would bloat the cache.
  */
 
-var CACHE = 'ange-gardien-v2';
+var CACHE = 'ange-gardien-v3';
 
 var APP_SHELL = [
     './',
@@ -34,6 +34,7 @@ var APP_SHELL = [
     './ange-gardien-save.js',
     './ange-gardien-render.js',
     './ange-gardien-render-toudou.js',
+    './ange-gardien-render-butterfly.js',
     './ange-gardien-render-particles.js',
     './ange-gardien-render-text.js',
     './ange-gardien-render-ui.js',

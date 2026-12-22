@@ -309,6 +309,23 @@
                     e.name + ' cloud silhouette hygiene (support + no isolated pixels)');
             }
         }
+        /* ---- Butterfly family (M12 slice 13): gen_butterfly.gjs — BOTH
+           frames authored in the generator (ASCII rows); ONE flap cycle
+           shared by the ambient_butterfly_fly (14 fps) and
+           ambient_butterfly_rest (1 fps) anims. Outline-less -> no seal
+           check; the generator's own hygiene (one 4-connected component +
+           exact horizontal symmetry) runs here too, like the clouds. ---- */
+        const BF = new Function(read_src('graphics-lab/gen_shared.js') +
+            read_src('graphics-lab/gen_butterfly.gjs') +
+            '\n;return { butterflyManifest: butterflyManifest, butterflyProblems: butterflyProblems };')();
+        for (const e of BF.butterflyManifest()) {
+            generated[e.name] = true;
+            assertTrue(!!slots[e.name], e.name + ' is referenced by ANIMS');
+            const committed = px_of('sprites-pixel/' + e.name + '.px');
+            assertDeepEqual(committed.colors, e.grid, e.name + ': generated grid == committed .px');
+            assertDeepEqual(BF.butterflyProblems(e.grid, e.name), [],
+                e.name + ' silhouette hygiene (connectivity + symmetry)');
+        }
         /* ---- mine blink aliases (M11b): mine/mine-armed are declared
            originals (gen_mine2.gjs, not loaded here); the blink overlay
            relies on IDENTICAL alpha geometry — assert that invariant ---- */        for (const name of ['mine', 'mine-armed']) {

@@ -39,6 +39,7 @@
   <script src="ange-gardien-save.js"></script>
   <script src="ange-gardien-render.js"></script>
   <script src="ange-gardien-render-toudou.js"></script>
+  <script src="ange-gardien-render-butterfly.js"></script>
   <script src="ange-gardien-render-particles.js"></script>
   <script src="ange-gardien-render-text.js"></script>
   <script src="ange-gardien-render-ui.js"></script>
@@ -136,6 +137,17 @@
         line += ' tap_level1=' + A.tap_action('level_1') + ' screen=' + A.state().screen +
           ' state=' + A.state().state;
         mark_music('level1');
+        // M12 slice 13: the butterfly roams on the game screen — state created
+        // and advanced from the frame clock through the REAL controller
+        // (continue the intro segment's clock so dt stays positive)
+        tsIntro += 16.7; A.frame(tsIntro); // the roam state initializes (perched)
+        var b0 = A.state();
+        tsIntro += 16.7; A.frame(tsIntro);
+        tsIntro += 16.7; A.frame(tsIntro);
+        var b1 = A.state();
+        line += ' butterfly_init=' + b0.butterfly +
+          ' butterfly_advances=' + (b1.butterfly && b1.butterfly_phaseT > b0.butterfly_phaseT) +
+          ' butterfly_mode=' + b1.butterfly_mode;
         // hover over the deck LANCER button (HUD row y 352-383; buttons
         // right-aligned since 2026-12-20: LANCER/STOP x440-484, NIVEAUX x488-536)
         A.move(462, 368);
@@ -156,7 +168,11 @@
         // also exercise a keyboard placement: key '2' + cursor + Enter on a free cell
         A.tap_action('launch_stop');
         mark_music('launch');
-        var ts = 0, i;
+        // thermos review 2026-12-22: continue the SAME monotonic clock — the
+        // butterfly frames above advanced the renderer to tsIntro and do_launch
+        // does not reset it (only set_map does), so restarting at 0 here would
+        // feed a negative dt to the frame clock (butterfly phaseT included).
+        var ts = tsIntro, i;
         // M11: sample the animator states seen during the solution run
         // (anticipate at launch, turn on arrows, eat on carrots)
         var seenAnims = {};

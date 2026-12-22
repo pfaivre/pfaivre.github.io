@@ -238,13 +238,16 @@ Renderer.prototype.redraw_board = function() {
             if (self.fx_active_at('fx_toggle_throw', x, y)) { return null; }
             return { name: 'toggle', lift: 0, flip: self.toggleFlipped, dxOff: 0, castsShadow: true };
         }
-        if (t === CELL_BUSH) {
+        if (is_bush_cell(t)) {
             // M12 slice 3: a shaking bush is drawn HERE, in the row-major
             // bake, at its current integer shake offset — drawing it per-frame
             // in draw() broke the row-major occlusion invariant. The descriptor
             // feeds both the sprite and its shadow (same dx), and
             // update_fx_anims re-marks the board dirty whenever the offset
-            // changes, so the bake stays current.
+            // changes, so the bake stays current. A bush on cut grass
+            // (CELL_BUSH_CUT) draws the same sprite over the opaque cut soil
+            // (the ground layer below already picked the 'cut' kind via
+            // is_cut_cell).
             var bfx = self.bush_fx_at(x, y);
             return { name: bfx ? bfx.sprite : BUSH_SPRITES[bush_sprite_index(m.seed, x, y)],
                 lift: self.cell / 4, flip: false, dxOff: bfx ? bfx.dx : 0, castsShadow: true };

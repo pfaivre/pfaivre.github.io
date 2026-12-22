@@ -24,14 +24,16 @@
      matches the generator, which keeps solution items off cut grass). Carrots
      CAN grow on cut grass (CELL_CARROT_CUT, owner request 2026-12-20): the
      cell is walkable, the carrot is eaten like on plain grass, and the cut
+     rule still refuses player items there. Bushes CAN grow on cut grass too
+     (CELL_BUSH_CUT, owner request 2026-12-21): the bush bounces Toudou like
+     on plain grass, a katana cut leaves CELL_CUT_GRASS behind, and the cut
      rule still refuses player items there.
    - Mine: a mine is triggered by walking NEXT TO it (4-neighborhood): the first
      adjacent pass arms it, a second adjacent pass makes it explode (poof).
      Stepping on the mine cell itself also explodes (poof).
    - Katana: a placed object (own stock). When Toudou lands on a katana cell, the
-     katana is consumed and cuts the bushes on the 3 cells in front of him
-     (front, front-left diagonal, front-right diagonal, relative to his facing
-     after any arrow turn on that cell).
+     katana is consumed and cuts the bush on the cell directly in front of him
+     (relative to his facing after any arrow turn on that cell).
    - Collecting the last carrot wins the level immediately. Coins are bonus.
    - Vegetable (A18, Jackpotager): at most one per map, on the solution path
      before the last carrot; stepping on it collects it once per attempt (event
@@ -77,14 +79,18 @@ var CELL_WALL_DOWN = 7; // lowered wall: walkable (A17)
 var CELL_TOGGLE = 8;    // stepping on it flips all walls raised <-> lowered (A17)
 var CELL_VEGETABLE = 9; // Jackpotager vegetable (A18): walkable, collected on entry, item placement allowed (like carrots)
 var CELL_CARROT_CUT = 10; // carrot growing on cut grass (owner request 2026-12-20): walkable, eaten like a carrot; the A16 cut rule still refuses player items on the cell
+var CELL_BUSH_CUT = 11; // bush growing on cut grass (owner request 2026-12-21): bounces like a bush, cuttable by a katana (leaves CELL_CUT_GRASS); the A16 cut rule still refuses player items on the cell
 
 // Canonical cell-class predicates (owner request 2026-12-20, thermos review):
 // a carrot growing on cut grass (CELL_CARROT_CUT) is BOTH a carrot (eaten,
-// counted, drawn) and cut terrain (autotiled as cut, refuses placed items).
-// Every consumer uses these instead of hand-rolled CELL_X || CELL_CARROT_CUT
+// counted, drawn) and cut terrain (autotiled as cut, refuses placed items);
+// a bush growing on cut grass (CELL_BUSH_CUT, owner request 2026-12-21) is
+// BOTH a bush (bounces, katana-cuttable, drawn) and cut terrain.
+// Every consumer uses these instead of hand-rolled CELL_X || CELL_X_CUT
 // pairs, which already drifted once (a test matched only CELL_CARROT).
 function is_carrot_cell(c) { return c === CELL_CARROT || c === CELL_CARROT_CUT; }
-function is_cut_cell(c) { return c === CELL_CUT_GRASS || c === CELL_CARROT_CUT; }
+function is_bush_cell(c) { return c === CELL_BUSH || c === CELL_BUSH_CUT; }
+function is_cut_cell(c) { return c === CELL_CUT_GRASS || c === CELL_CARROT_CUT || c === CELL_BUSH_CUT; }
 
 var COIN_VALUES = [0, 10, 25, 50]; // indexed by coin tier 1..3
 
@@ -256,15 +262,10 @@ function total_coins(map) {
 
 function in_grid(w, h, x, y) { return x >= 0 && y >= 0 && x < w && y < h; }
 
-// the 3 cells a katana cuts when Toudou lands on (x, y) facing dir:
-// front, front-left diagonal, front-right diagonal
-function katana_front_cells(x, y, dir) {
-    var f = dir, l = (dir + 3) % 4, r = (dir + 1) % 4;
-    return [
-        [x + DX[f], y + DY[f]],
-        [x + DX[f] + DX[l], y + DY[f] + DY[l]],
-        [x + DX[f] + DX[r], y + DY[f] + DY[r]]
-    ];
+// the cell a katana cuts when Toudou lands on (x, y) facing dir:
+// the cell directly in front (A12 amended 2026-12-21: ONE cell, not three)
+function katana_front_cell(x, y, dir) {
+    return { x: x + DX[dir], y: y + DY[dir] };
 }
 
 /* ---------- core step simulation ----------
@@ -299,7 +300,7 @@ function advance_core(st, world) {
     if (c === CELL_MINE) {
         return { kind: 'mine', x: st.x, y: st.y, dir: st.dir, mine: { x: nx, y: ny } };
     }
-    if (c === CELL_BUSH) {
+    if (is_bush_cell(c)) {
         var bd = OPP[st.dir];
         var bk = skey(st.x, st.y, bd);
         if (st.visited[bk]) {
@@ -395,18 +396,16 @@ function advance_core(st, world) {
         // A18 invariant: a CELL_VEGETABLE always has map.vegetable (pinned by tests)
         ev.vegetable = world.vegetable.id;
     }
-    // katana: landing on it consumes it and cuts the bushes on the 3 cells in
-    // front of Toudou: front, front-left diagonal, front-right diagonal
+    // katana: landing on it consumes it and cuts the bush on the cell directly
+    // in front of Toudou. A bush on cut grass (CELL_BUSH_CUT) leaves the cut
+    // grass behind (CELL_CUT_GRASS), a plain bush leaves CELL_EMPTY.
     if (world.katanas[ny][nx]) {
         world.katanas[ny][nx] = false;
-        var cutCells = katana_front_cells(nx, ny, facing);
+        var fc = katana_front_cell(nx, ny, facing);
         var cut = [];
-        for (var fi = 0; fi < cutCells.length; fi++) {
-            var fx = cutCells[fi][0], fy = cutCells[fi][1];
-            if (in_grid(world.w, world.h, fx, fy) && world.cells[fy][fx] === CELL_BUSH) {
-                world.cells[fy][fx] = CELL_EMPTY;
-                cut.push({ x: fx, y: fy });
-            }
+        if (in_grid(world.w, world.h, fc.x, fc.y) && is_bush_cell(world.cells[fc.y][fc.x])) {
+            world.cells[fc.y][fc.x] = world.cells[fc.y][fc.x] === CELL_BUSH_CUT ? CELL_CUT_GRASS : CELL_EMPTY;
+            cut.push({ x: fc.x, y: fc.y });
         }
         ev.katana = { x: nx, y: ny, cut: cut };
     }
@@ -491,7 +490,8 @@ function new_run(map, options) {
 // cut grass);
 // A17: both wall kinds and the toggle still included;
 // A18: the vegetable cell takes items like a carrot cell;
-// a carrot on cut grass (CELL_CARROT_CUT) also refuses items — the cut rule wins)
+// a carrot or a bush on cut grass (CELL_CARROT_CUT, CELL_BUSH_CUT) also
+// refuses items — the cut rule wins)
 function cell_blocks_item(c) {
     return c !== CELL_EMPTY && c !== CELL_CARROT && c !== CELL_VEGETABLE;
 }

@@ -1,0 +1,16 @@
+# butterfly.px — 9x7. M12 slice 13 roaming butterfly frame 1/2 (wings open, full span — the flying pose) (graphics lab, gen_butterfly.gjs, BUTTERFLY_EMIT=1).
+# Authored in gen_butterfly.gjs (BUTTERFLY_OPEN_ROWS). Top-down 9x7: 3px body column, two wing blobs per side.
+# Outline-less sprite — no seal check; hygiene: one 4-connected component + exact horizontal symmetry (butterflyProblems).
+# ANIMS: ambient_butterfly_fly (14 fps) and ambient_butterfly_rest (1 fps) share the [butterfly, butterfly-f2] cycle.
+palette:
+  . = none
+  a = #c3a6ff
+  b = #5b4636
+rows:
+aa.....aa
+aaa...aaa
+.aaabaaa.
+....b....
+.aaabaaa.
+aaa...aaa
+aa.....aa

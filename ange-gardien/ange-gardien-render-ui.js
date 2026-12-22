@@ -146,6 +146,10 @@ Renderer.prototype.draw_button = function(b) {
     var total = (f && label) ? iw + 4 + tw : (f ? iw : tw);
     var cx0 = x + Math.round((w - total) / 2);
     var cy = y + dy + Math.round((h - (f ? ih : FONT_GH * scale)) / 2);
+    // the label centers on the icon's center line, not its top edge (the
+    // boutique buy buttons pair a 16px coin with 7px text: sharing cy put
+    // the price against the coin's top, riding high in the button)
+    var ty = f ? cy + Math.round((ih - FONT_GH * scale) / 2) : cy;
     if (f) {
         this.ctx.save();
         this.ctx.translate(cx0 + iw / 2, cy + ih / 2);
@@ -155,7 +159,7 @@ Renderer.prototype.draw_button = function(b) {
         cx0 += iw + 4;
     }
     if (label) {
-        this.draw_text_left(cx0, cy, label, b.disabled ? '#9a94a0' : (b.label_color || '#3a2f26'), scale);
+        this.draw_text_left(cx0, ty, label, b.disabled ? '#9a94a0' : (b.label_color || '#3a2f26'), scale);
     }
     if (b.focused) { // in-canvas focus ring (drawn on top, never clipped)
         ctx.strokeStyle = '#ffd166';

@@ -61,7 +61,7 @@
         'BUISSON : DEMI-TOUR. MUR LEVE, MINE, SORTIE OU BOUCLE : POOF,',
         'RETOUR AU DEPART — VOUS POUVEZ RETENTER, AUCUN ECHEC N\'EXISTE.',
         'MINE : S\'ARME EN PASSANT A COTE, EXPLOSE AU 2E PASSAGE.',
-        'KATANA : COUPE LES 3 BUISSONS DEVANT TOUDOU.',
+        'KATANA : COUPE LE BUISSON DEVANT TOUDOU.',
         'HERSE : BASCULE LES MURS LEVES/BAISSES (BAISSES = FRANCHISSABLES).',
         'HERBE COUPEE : FRANCHISSABLE, RIEN NE S\'Y POSE.',
         'TEMPS ECOULE : TOUDOU SE LANCE TOUT SEUL ; SI CETTE COURSE ECHOUE',
@@ -630,7 +630,7 @@
                     announce('Katana posé en ' + coord_label(x, y) + ' — la flèche est retirée (remboursée).');
                 } else {
                     AGAUDIO.place();
-                    announce('Katana posé en ' + coord_label(x, y) + ' — Toudou coupera les buissons devant lui en marchant dessus.');
+                    announce('Katana posé en ' + coord_label(x, y) + ' — Toudou coupera le buisson devant lui en marchant dessus.');
                 }
             }
             return;
@@ -985,12 +985,19 @@
                 var price = maxed ? null : b.prices[lvl];
                 r.draw_wood_face(24, row, 496, 46, false, seed);
                 r.sprite(b.icon, 36, row + 11, 24, 24);
-                draw_wood_text_left(r, 68, row + 6, b.name, '#fff6e2', 1);
-                var pips = '●'.repeat(lvl) + '○'.repeat(b.max - lvl);
-                draw_wood_text_left(r, 68 + r.text_width(b.name, 1) + 8, row + 6, pips, '#ffd166', 1);
                 var lines = wrap_text(b.desc, 360);
-                for (var li = 0; li < lines.length && li < 2; li++) {
-                    draw_wood_text_left(r, 68, row + 19 + li * 10, lines[li], '#f2ead8', 1);
+                var nlines = Math.min(lines.length, 2);
+                // the text block (name + up to 2 desc lines) centers vertically
+                // in the 46px card, like the buy button's label centers on its
+                // coin — block height: 7px name + 6px gap + n lines at a 10px
+                // pitch (was fixed at row+6, leaving 1-line cards top-heavy)
+                var blockH = nlines ? 10 * nlines + 10 : 7;
+                var top = row + Math.round((46 - blockH) / 2);
+                draw_wood_text_left(r, 68, top, b.name, '#fff6e2', 1);
+                var pips = '●'.repeat(lvl) + '○'.repeat(b.max - lvl);
+                draw_wood_text_left(r, 68 + r.text_width(b.name, 1) + 8, top, pips, '#ffd166', 1);
+                for (var li = 0; li < nlines; li++) {
+                    draw_wood_text_left(r, 68, top + 13 + li * 10, lines[li], '#f2ead8', 1);
                 }
                 var w = widget_by_action('buy_' + b.id);
                 if (w) { r.draw_button(w); }
@@ -1197,7 +1204,11 @@
                         // M12 slice 12: title-screen state for the test-ui harness
                         intro_stroll: !!(renderer && renderer.introToudou),
                         intro_phaseT: renderer && renderer.introToudou ? renderer.introToudou.phaseT : null,
-                        menu_glints: renderer ? renderer.waterGlints.length : -1
+                        menu_glints: renderer ? renderer.waterGlints.length : -1,
+                        // M12 slice 13: roaming butterfly state for the test-ui harness
+                        butterfly: !!(renderer && renderer.butterfly),
+                        butterfly_phaseT: renderer && renderer.butterfly ? renderer.butterfly.phaseT : null,
+                        butterfly_mode: renderer && renderer.butterfly ? renderer.butterfly.mode : null
                     };
                 }
             };

@@ -11,11 +11,12 @@
 // and draw sprite tile-<kind>-blob<NN> where NN = autotile_index(mask).
 //
 // Kinds (SPEC §9.2): 'grass' (the plain field: every cell that is not cut
-// grass or a raised wall — lowered walls, bushes, mines, toggles, pickups and
-// the start pad all sit ON grass), 'cut' (CELL_CUT_GRASS) and 'wall'
-// (CELL_WALL). Out-of-board neighbours count as same kind for grass (no
-// artificial border) and as different for cut and wall (they show their edge
-// at the board border).
+// terrain or a raised wall — lowered walls, plain bushes, mines, toggles,
+// pickups and the start pad all sit ON grass), 'cut' (cut terrain:
+// CELL_CUT_GRASS and the _CUT variants — a carrot or a bush growing on cut
+// grass) and 'wall' (CELL_WALL). Out-of-board neighbours count as same kind
+// for grass (no artificial border) and as different for cut and wall (they
+// show their edge at the board border).
 //
 // The 47 variant sprites per kind are composed by tools/px_pack.js from the
 // authored primitives in sprites-pixel/autotile/ and written as ordinary
@@ -122,9 +123,10 @@ function flip_h_bit(bit) {
 }
 
 // terrain kind of a cell value: 'wall' for a raised wall, 'cut' for cut
-// grass (including a carrot growing on cut grass), 'grass' for everything
-// else (lowered walls and all objects sit on the plain field). Uses the
-// engine's canonical predicates, read at call time (shared global scope).
+// grass (including a carrot or a bush growing on cut grass), 'grass' for
+// everything else (lowered walls and all objects sit on the plain field).
+// Uses the engine's canonical predicates, read at call time (shared global
+// scope).
 function autotile_kind(cell) {
     if (cell === CELL_WALL) { return 'wall'; }
     if (is_cut_cell(cell)) { return 'cut'; }

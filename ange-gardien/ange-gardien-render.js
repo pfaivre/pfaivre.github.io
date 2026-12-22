@@ -16,6 +16,9 @@
      the M11 animator state machine, per-frame drawing — extracted VERBATIM
      from this file, thermos review 2026-12-22; loaded AFTER this file: it
      extends Renderer.prototype at load)
+   - ange-gardien-render-butterfly.js (M12 slice 13: the roaming butterfly —
+     two-state fly/rest roam machine + draw; loaded AFTER this file, same
+     shared scope)
    Owns the <canvas>: layered drawing (background / board / dynamic), the
    rAF-driven fixed-timestep loop (the engine steps at SIM_STEP_MS per cell;
    rendering interpolates between cells for fluid motion), particles, floating
@@ -177,6 +180,8 @@ function Renderer(canvas) {
                             // meadow) — no island shore / HUD deck band
     this.introToudou = null; // M12 slice 12: title-screen stroll state, settled
                              // by update_intro_stroll from frame() (render-toudou.js)
+    this.butterfly = null;   // M12 slice 13: roaming butterfly state, settled
+                             // by update_butterfly from frame() (render-butterfly.js)
     this.ui_draw = null;     // fn(renderer, dt) set by ange-gardien-ui.js
     this.deck_flash = 0;    // elapsed timestamp until which the timer bar flashes (A15 auto-launch)
     this.waterGlints = [];  // M12 slice 2: animated pond sun glints (generated in render-bg.js)
@@ -356,6 +361,7 @@ Renderer.prototype.set_map = function(map, run) {
     this.plunge = null;
     this.pendingPoof = false;
     this.toudouHidden = false;
+    this.butterfly = null; // a fresh roam per level
     this.shakeT = 0;
     this.armedMines = {};
     this.toggleFlipped = false;
@@ -479,6 +485,9 @@ Renderer.prototype.frame = function(ts) {
     // M12 slice 12: the title stroll advances on the frame clock too (not
     // from the draw path) — drawing stays presentational.
     if (this.screen_name === 'intro') { this.update_intro_stroll(dt); }
+    // M12 slice 13: the butterfly roams on the game screen (ambient, like
+    // the decor — frame clock, not the draw path).
+    if (this.screen_name === 'game' && this.map) { this.update_butterfly(dt); }
     // the run only advances on the game screen — leaving a level mid-run freezes
     // the simulation (the UI's timer tick is guarded the same way); coming back
     // always goes through start_level -> new_attempt, so a frozen run is discarded
@@ -767,6 +776,9 @@ Renderer.prototype.draw = function(dt) {
     // M11b: energy-burst FX (sparkle, veg burst, slash, boom, confetti) draw
     // OVER Toudou — above the board and its overflow strips, under the particles
     if (in_game) { this.draw_fx_anims(false); }
+    // M12 slice 13: the roaming butterfly — an air entity, drawn over the
+    // whole board scene (render-butterfly.js), under the particles/texts
+    if (in_game && this.map) { this.draw_butterfly(); }
     // particles — drawn by the dedicated module (render-particles.js)
     this.draw_particles();
     // floating texts — M7 pixel font (5x7 sheet, tinted), chunky offset shadow.

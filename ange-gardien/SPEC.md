@@ -1,10 +1,10 @@
 # Ange gardien — project specification
 
-Status: v1.20 (2026-12-22) — implemented: M1–M10 + M11 + M11b pickups/FX + M12 slice 1
+Status: v1.21 (2026-12-22) — implemented: M1–M10 + M11 + M11b pickups/FX + M12 slice 1
 ambient frames & wall dust + slice 2 calm pond water + slice 3 bush hit + slice 4
 plunge into the water + slice 5 procedural grass field (§9.3) + slice 6 map cast
 shadows (§9.4) + slice 7 Toudou ground shadow (§9.5) + slice 7b static lift
-(§9.5) + slice 8 deeper landing squash (§9.3) + slice 7c–7e lift 3→7 px (§9.5) + slice 7f coins lift 3→7 px (§9.1) + slice 9 lighter grass darks (§9.3) + slice 10 interpolated poof shrink + reduced runtime smoke (§9.3) + slice 11 PWA (manifest, sw.js, icons, iOS metas, mobile full-screen §13) + slice 12 title meadow + Toudou stroll (§7.6, §9.1) + slice 12 rev 2–5 perspective blade meadow, denser, no horizon line, black blurred title shadow (§7.6, §9.1) + slice 12 rev 6 thermos review fixes (map-independent title clouds, frame-clock stroll with carried overshoot, render-grass.js extraction, sw cache v2) (§7.6, §9.1, §13);
+(§9.5) + slice 8 deeper landing squash (§9.3) + slice 7c–7e lift 3→7 px (§9.5) + slice 7f coins lift 3→7 px (§9.1) + slice 9 lighter grass darks (§9.3) + slice 10 interpolated poof shrink + reduced runtime smoke (§9.3) + slice 11 PWA (manifest, sw.js, icons, iOS metas, mobile full-screen §13) + slice 12 title meadow + Toudou stroll (§7.6, §9.1) + slice 12 rev 2–5 perspective blade meadow, denser, no horizon line, black blurred title shadow (§7.6, §9.1) + slice 12 rev 6 thermos review fixes (map-independent title clouds, frame-clock stroll with carried overshoot, render-grass.js extraction, sw cache v2) (§7.6, §9.1, §13) + slice 13 roaming butterfly (§9.3, sw cache v3) + slice 13 rev 2 slower flight (60 px/s), slower rest flap (1 fps), tile-only landings (§9.3) + slice 13 rev 3 resting time x4, 3.6–10.8 s (§9.3) + katana rule amended to the single front cell (A12) + bushes on cut grass (CELL_BUSH_CUT) (§2, §3.3, §4) + slice 13 rev 4 thermos review fixes (recorded solution katana anchored as a route katana+bush pair with a verify cut assertion, singular katana_front_cell, rules/help text, empty-cut FX gating, test-ui frame clock, butterfly 1 fps metadata) (§4, §9.3, §13);
 planned: M13 (§13).
 Change from v1.0: technical departure from the sibling games — canvas-rendered, sprite-based,
 fully animated (see §8–§9).
@@ -62,12 +62,11 @@ Assumptions from the fan sources, validated against the archives:
   6 walls, 6 mines. (owner feedback, 2026-12-14, ranges amended 2026-12-17)
 - A12. **Katana is a placed object**: the player puts it on a walkable cell (own stock,
   one per cell, like an arrow); when Toudou lands on it, the katana is consumed and cuts
-  the bushes on the 3 cells in front of him — front, front-left diagonal, front-right
-  diagonal relative to his facing after any arrow turn. Confirmed by fan sources
-  ("Toudou marche dessus… coupe les buissons devant lui sur trois cases", "une fois
-  utilisé, le katana disparaît"). The katana **first appears at level 11 with a stock of
-  1**; before that the player can only get katanas from the boutique (A19). (owner
-  decision 2026-12-17)
+  the bush on the cell directly in front of him, relative to his facing after any arrow
+  turn. Confirmed by fan sources ("Toudou marche dessus… coupe les buissons devant lui",
+  "une fois utilisé, le katana disparaît"). The katana **first appears at level 11 with
+  a stock of 1**; before that the player can only get katanas from the boutique (A19).
+  (owner decision 2026-12-17; amended 2026-12-21: single front cell, not 3)
 - A13. **Mine**: walking NEXT TO a mine (4-neighborhood — orthogonal vs diagonal not
   pinned down by sources, orthogonal chosen) arms it on the first pass; a second
   adjacent pass makes it explode (poof back to start, like off-grid — owner decision
@@ -92,8 +91,12 @@ Assumptions from the fan sources, validated against the archives:
   placing an arrow on cut grass was reported as a bug; the M8 review had briefly
   allowed items). **Carrots can grow on cut grass** (CELL_CARROT_CUT, owner
   request 2026-12-20): the cell stays walkable, the carrot is eaten like on
-  plain grass, and the no-item rule still applies there. It forms **one or several large
-  blocks** (not scattered cells), drawn recessed and darker than normal grass, lit from
+  plain grass, and the no-item rule still applies there. **Bushes can grow on
+  cut grass too** (CELL_BUSH_CUT, owner request 2026-12-21): the bush bounces
+  Toudou like on plain grass, a katana cut leaves the cut grass behind
+  (CELL_CUT_GRASS, not empty), and the no-item rule still applies there.
+  It forms **one or several large blocks** (not scattered cells), drawn
+  recessed and darker than normal grass, lit from
   the top with grass stems on the far rim. 24 cells on level 3; levels 1–2 have none;
   the §4 table fixes the other levels (owner decision 2026-12-17).
 - A17. **Walls are toggleable** ("case herse" in fan sources): each level defines a number
@@ -153,7 +156,10 @@ Assumptions from the fan sources, validated against the archives:
   (tier 1/2/3), mine, **vegetable** (Jackpotager, at most one per level, A18), **toggle
   cell** (present iff the level has lowered walls, A17), start cell (with facing),
   **carrot on cut grass** (CELL_CARROT_CUT — a carrot growing on a cut-grass cell,
-  walkable and eaten like a carrot; the cut rule still refuses items there, A16).
+  walkable and eaten like a carrot; the cut rule still refuses items there, A16),
+  **bush on cut grass** (CELL_BUSH_CUT — a bush growing on a cut-grass cell,
+  bounces like a bush; a katana cut leaves the cut grass behind; the cut rule
+  still refuses items there, A16, owner request 2026-12-21).
   Arrows and katanas placed by the player occupy walkable cells as two separate layers
   (an arrow and a katana cannot share a cell). Selecting one tool and clicking a cell
   that holds the **other** object **swaps** them: the previous object is removed and
@@ -173,7 +179,7 @@ Assumptions from the fan sources, validated against the archives:
   walls (raised or lowered),
   bushes, mines, toggle, start, cut grass — only plain empty, carrot and vegetable
   cells accept placed items (A16: cut grass takes no item, owner decision
-  2026-12-19; a carrot on cut grass refuses items too — the cut rule wins; A18).
+  2026-12-19; a carrot or a bush on cut grass refuses items too — the cut rule wins; A18).
 - Timer runs during placement (A6). **At 0 s the run auto-launches** with the current
   placement (A15) — "time up" is never itself a loss reason.
 - Boutique options owned (A19) modify the stocks/time at attempt start: Flèche+ adds
@@ -194,8 +200,8 @@ Assumptions from the fan sources, validated against the archives:
   - Otherwise enter the cell:
     - arrow present → direction changes to the arrow's and **the arrow is consumed**
       (removed from the board) (A14);
-    - katana present → the katana is consumed and cuts the bushes on the 3 cells in
-      front of Toudou's post-arrow facing (front + both front diagonals) (A12);
+    - katana present → the katana is consumed and cuts the bush on the cell directly
+      in front of Toudou's post-arrow facing (A12);
     - toggle cell → **all walls flip** raised↔lowered (A17); the flip applies from the
       next step on;
     - carrot → collected; if it was the last one → **won** immediately (A5);
@@ -245,8 +251,13 @@ structure** (owner decision):
   the **carrots (evenly spaced along the route in walk order) scatter over both axes**
   instead of aligning on a line. Checklists reject candidates whose carrots are collinear
   or whose solution has too few turns (≥ max(3, min(carrots, 5)) arrows). Then: a
-  **katana is placed on a route cell**
-  with bushes in front of it to cut; **mines** go on off-route cells adjacent to at most
+  **katana+bush pair is anchored on the route** (A12 amended 2026-12-21, thermos review
+  2026-12-22): the bush sits on the cell directly ahead of a route cell and the katana on
+  that route cell — landing on the katana consumes it and cuts the bush BEFORE Toudou
+  enters it, so without the katana he would bounce off that bush and the recorded
+  solution genuinely requires it (with the single-front-cell rule the front cell of a
+  route cell is always the next route cell, so the pair anchors at FIRST landings, the
+  bush cell never entered before the cut); **mines** go on off-route cells adjacent to at most
   one route entry (at least one mine sits next to the route so the path arms it exactly
   once — a second adjacency would explode); **walls are placed as two clusters** — one
   cluster of raised walls, one of lowered walls (A17) — on off-route cells, plus a
@@ -254,7 +265,9 @@ structure** (owner decision):
   solution steps on it and the replay accounts for the wall flips (a lowered-wall cell
   may be entered; a raised one would lose); **cut grass** is placed as **one or several
   large rectangular blocks** (largest-first search) on cells that never require a placed
-  item (off-route, or route cells the path crosses straight through) (A16);
+  item (off-route, or route cells the path crosses straight through) (A16) — a block
+  may cover carrot or bush cells, converting them to CELL_CARROT_CUT / CELL_BUSH_CUT
+  (owner requests 2026-12-20 / 2026-12-21);
   **the vegetable**, when this level carries one, is placed on a route cell **before the
   last carrot** in walk order (A18); remaining bushes are placed as **line segments**
   (length 1–4) on off-route cells — they form corridors around the path — with leftover
@@ -268,7 +281,9 @@ structure** (owner decision):
   last carrot — at least one of each object type is taken into account in the expected
   path — and the path must be complex (turn count + non-collinear carrots, see above).
 - Every accepted candidate is verified by simulating it (including mines, katana cuts and
-  toggle flips) with the shared `advance_core`; the test suite proves solvability for all
+  toggle flips) with the shared `advance_core` — a recorded solution katana only verifies
+  if the replay consumes it AND cuts at least one bush with it (thermos review 2026-12-22);
+  the test suite proves solvability for all
   18 tiers × 25 seeds by playing each map's recorded solution to a win, plus scatter and
   feature tests, and that vegetable levels have the vegetable on the solution path.
 
@@ -988,7 +1003,8 @@ blocks and wall clusters read as pasted squares instead of continuous ground/blo
   cells draw the grass variant underneath (`autotile_cell_mask(..., 'grass')`) so the
   chamfered corners show grass; the darkening overlay lands on the grass layer only.
 - **Generated tilesets and kind mapping:** `wall` = raised wall, `cut` = cut grass
-  (including a carrot growing on cut grass, CELL_CARROT_CUT — the engine's canonical
+  (including a carrot or a bush growing on cut grass, CELL_CARROT_CUT /
+  CELL_BUSH_CUT — the engine's canonical
   `is_cut_cell` predicate), `grass` = everything else (lowered walls and all objects sit on the field). Primitives
   live in `sprites-pixel/autotile/<kind>-{fill,n,e,s,w,oXX,iXX}.px` (32×32) plus
   `wall-front.px` (32×8 front-face middle strip, wrap-periodic in x) and
@@ -1133,6 +1149,36 @@ landing frame `toudou-air-f4`):
     pixels (no 1px antennas/notches).
   - **Sun 2-frame ray shimmer** (menu screens): the detached orthogonal ray
     tips blink out while diagonal tips light up (`ambient_sun`).
+  - **Roaming butterfly** (M12 slice 13, owner request 2026-12-22, rev 2 same
+    day: slower flight, slower rest flap, tile-only landings; rev 3 same day:
+    resting time x4): a small
+    minimalist butterfly (9x7, two frames authored in
+    `graphics-lab/gen_butterfly.gjs`, `BUTTERFLY_EMIT=1` — lavender wings,
+    dark body, outline-less with connectivity + horizontal-symmetry hygiene
+    checks) roams the game screen as a pure decoration —
+    `ange-gardien-render-butterfly.js` (`update_butterfly` advanced once per
+    frame from `Renderer.frame` on the game screen only, `draw_butterfly`
+    presentational, drawn over the board scene under the particles). Two
+    states on ONE phase accumulator with carried overshoot (the title-stroll
+    pattern, injectable rng): FLY darts to random targets at 60 px/s (rev 2:
+    slowed from 100; linear glide + perpendicular sine wobble running an
+    integer number of cycles per leg, so the path never jumps at leg
+    boundaries; a target is always at least 40 px away — an outward aim at
+    an edge retries the opposite direction), REST stops moving entirely
+    (3.6–10.8 s — rev 3: resting time x4, was 0.9–2.7 s). ONE shared flap cycle at two speeds — ANIMS
+    `ambient_butterfly_fly` (14 fps, fast flutter) /
+    `ambient_butterfly_rest` (1 fps, slow open/close — rev 2: slowed from
+    2). **Landing rule (rev 2, owner request: « butterflies can fly over the
+    water, but should only land in the tiles of the game »)**: the rest
+    decision is rolled at the leg START (`butterfly_start_leg` rolls
+    `legRests` first, 35 % chance) — a rest leg targets the LANDING bounds
+    (the board tiles inset 6 px, derived from the loaded map, clamped to the
+    roam bounds), a plain flight leg targets the whole roam area (water
+    allowed); the initial perch is on the tiles too. Roam bounds: the whole
+    framebuffer EXCEPT the HUD row. Reduced motion: no roam — it stands at
+    `BUTTERFLY_HOME` (on the tiles) on the flap cycle's first frame
+    (standing invariant). gjs coverage in `ange-gardien.test-butterfly.js`
+    plus the generator correspondence in `ange-gardien.test-anims.js`.
   - **Wall dust particles**: when the toggle is thrown, small soft dust motes
     (cream/tan circles, low speed, short life) spawn at every FLIPPING WALL
     CELL — walls only, nothing at the toggle plate, which keeps its throw
@@ -1788,7 +1834,7 @@ here but not started; **planned** = roadmap only.
   shadows done 2026-12-21, §9.4 + slice 7 Toudou ground shadow done
   2026-12-22, §9.5 + slice 7b static lift done 2026-12-22, §9.5 + slice 8
   deeper landing squash done 2026-12-22, §9.3 + slice 7c–7e lift 3→7 px done
-  2026-12-22, §9.5 + slice 7f coins lift 3→7 px done 2026-12-22, §9.1 + slice 9 lighter grass darks done 2026-12-22, §9.3 + slice 10 interpolated poof shrink + reduced runtime smoke done 2026-12-22, §9.3 + slice 11 PWA done 2026-12-22 — manifest.webmanifest, sw.js (network-first, versioned cache), icons 180/192/512/maskable (tools/gen_pwa_icons.gjs), iOS metas, SW registration, mobile full-screen dual @media (max-width: 480px)/(max-height: 500px) + safe-area insets; home-page entry, accessibility pass, touch support, help/rules content already in place from M9 + slice 12 title meadow + Toudou stroll done 2026-12-22, §7.6/§9.1).
+  2026-12-22, §9.5 + slice 7f coins lift 3→7 px done 2026-12-22, §9.1 + slice 9 lighter grass darks done 2026-12-22, §9.3 + slice 10 interpolated poof shrink + reduced runtime smoke done 2026-12-22, §9.3 + slice 11 PWA done 2026-12-22 — manifest.webmanifest, sw.js (network-first, versioned cache), icons 180/192/512/maskable (tools/gen_pwa_icons.gjs), iOS metas, SW registration, mobile full-screen dual @media (max-width: 480px)/(max-height: 500px) + safe-area insets; home-page entry, accessibility pass, touch support, help/rules content already in place from M9 + slice 12 title meadow + Toudou stroll done 2026-12-22, §7.6/§9.1 + slice 13 roaming butterfly done 2026-12-22, §9.3).
   - **M12 slice 12 — title meadow + Toudou stroll (owner request 2026-12-22):** the
     title screen trades the open water for a grass meadow and Toudou strolls on
     it instead of floating. Background: `build_bg`'s new `intro_grass` branch
@@ -1894,6 +1940,88 @@ here but not started; **planned** = roadmap only.
     fake-DOM `ctx.filter` recording, real-controller intro wiring in
     test-ui.html, and an APP_SHELL sync pin in ange-gardien.test-sw.js.
     Suite: 233 passed, 0 failed.
+  - **Katana rule amended + bushes on cut grass (owner requests 2026-12-21):** A12
+    narrowed to the single cell directly in front (was front + both front diagonals)
+    and CELL_BUSH_CUT (cell value 11) lets bushes grow on cut grass — the bush
+    bounces Toudou like on plain grass, a katana cut leaves CELL_CUT_GRASS behind
+    (plain bush leaves CELL_EMPTY), and the cut rule still refuses player items
+    there. Canonical `is_bush_cell` predicate alongside `is_carrot_cell` /
+    `is_cut_cell`, generator `cut_safe`/`cover_with_cut`, autotile 'cut' kind
+    mapping, render-board draws the bush sprite over the opaque cut soil, poof
+    restores the bush. Suite pins: bounce/placement/katana-cut/poof-restore tests
+    on hand-built maps, generated-map count exactness and solvability across the
+    cut-grass tiers.
+  - **M12 slice 13 — roaming butterfly (owner request 2026-12-22):** a small
+    minimalist butterfly roams the game screen as a pure decoration (§9.3) —
+    two states on one phase accumulator with carried overshoot (FLY: darting
+    legs to random in-bounds targets with a perpendicular sine wobble, integer
+    cycles per leg; REST: stops moving entirely, 0.9–2.7 s, 35 % chance at a
+    leg end), ONE shared two-frame flap cycle at two speeds (ANIMS
+    `ambient_butterfly_fly` 14 fps / `ambient_butterfly_rest` 2 fps),
+    advanced once per frame from `Renderer.frame` on the game screen with an
+    injectable rng; reduced motion stands it at `BUTTERFLY_HOME` on the first
+    frame. Sprites (9x7, lavender wings + dark body) authored in
+    `graphics-lab/gen_butterfly.gjs` with connectivity + horizontal-symmetry
+    hygiene checks; new module `ange-gardien-render-butterfly.js` wired into
+    render.js (constructor/set_map/frame/draw), the 4 HTML loaders, both gjs
+    test scope lists and sw.js (CACHE bumped to `ange-gardien-v3`, APP_SHELL
+    gained the module). gjs coverage: `ange-gardien.test-butterfly.js`
+    (target/leg helpers, scripted-rng state machine, overshoot carry with
+    non-multiple frames, long-run bounds sweep, frame()-vs-draw() wiring,
+    draw pins) + the generator correspondence in `ange-gardien.test-anims.js`
+    + real-controller wiring in test-ui.html (`butterfly_init` /
+    `butterfly_advances` / `butterfly_mode` via `__AG.state()`); two
+    pre-existing draw-sequence pins in `ange-gardien.test-render-fx.js`
+    stub the orthogonal butterfly draw out. Suite: 244 passed, 0 failed;
+    chromium smokes green (test-render.html checksum 125946, test-ui.html#debug
+    UIRESULT pass with butterfly_init=true butterfly_advances=true
+    butterfly_mode=rest, forced reduced-motion boot butterfly_init=false).
+  - **M12 slice 13 rev 2 — slower, tile-only landings (owner request
+    2026-12-22):** flight slowed to 60 px/s (was 100) and the rest flap to
+    1 fps (was 2); above all the landing rule — « butterflies can fly over
+    the water, but should only land in the tiles of the game » — implemented
+    by moving the rest decision to the leg START (`butterfly_start_leg`
+    rolls `legRests` first): a rest leg targets the landing bounds (the
+    board tiles inset 6 px, derived from the loaded map, clamped to the
+    roam bounds so landing ⊆ roam), a plain flight leg targets the whole
+    roam area (water allowed); the initial perch is on the tiles too.
+    Regression pins: landing-target sweeps from water and board origins,
+    `butterfly_landing_bounds` derivation/clamp pins, scripted-rng
+    state-machine scenarios with the new roll order, and a 320 s seeded run
+    asserting every rest sample inside the landing bounds AND flight samples
+    outside them (over the water). Suite: 245 passed, 0 failed; chromium
+    smokes green (test-render.html checksum 126131, test-ui.html#debug
+    UIRESULT pass with butterfly_init=true butterfly_advances=true
+    butterfly_mode=rest; visual check: flown then perched on the grass).
+  - **M12 slice 13 rev 3 — resting time x4 (owner request 2026-12-22):**
+    `BUTTERFLY_REST_MS` 900 → 3600 and `BUTTERFLY_REST_RAND_MS` 1800 → 7200,
+    so rests last 3.6–10.8 s (was 0.9–2.7 s); the wing flap at rest stays at
+    1 fps. Regression pins: a dedicated constants pin (rev 3 test) plus the
+    scripted-rng scenarios re-timed to the new rest durations (carry
+    assertions updated). Suite: 246 passed, 0 failed; chromium smokes green
+    (test-render.html checksum 126031, test-ui.html#debug UIRESULT pass with
+    butterfly_init=true butterfly_advances=true butterfly_mode=rest).
+  - **M12 slice 13 rev 4 — thermos review fixes (2026-12-22):** the double review
+    found the recorded solution katana was a systematic no-op under the one-cell
+    rule — the front cell of any route cell is always the next on-route cell, so
+    the old off-route diagonal placement never fired (verified 0/320 cuts on
+    tiers 10–17 while all 320 replays still won). Fixes: the generator anchors a
+    katana+bush pair on the route at FIRST landings (§4) and `verify_map` refuses
+    candidates whose replay does not consume the katana and cut ≥ 1 bush;
+    `katana_front_cells` collapsed to the singular `katana_front_cell` ({x, y});
+    the help text and screen-reader announcement no longer teach the removed
+    3-cell behavior; an empty cut no longer floats « Coupé ! » or shakes (gated
+    on `cut.length`, like the audio); the test-ui.html run segment continues the
+    monotonic frame clock (the new butterfly frames had made `var ts = 0` feed a
+    negative dt to the renderer and the butterfly phase accumulator); the
+    butterfly rest-flap metadata says 1 fps everywhere (generator, .px header,
+    test comment). Regression pins: a test-gen replay test asserting every
+    recorded solution katana on tiers 10–17 is consumed and cuts (verification
+    sweep: 320/320 maps with a solution katana, 320/320 cuts, 0 fallbacks), an
+    empty-cut render-fx test, singular front-cell pins. Suite: 252 passed,
+    0 failed; chromium smokes green (test-render.html checksum 125281,
+    test-ui.html#debug UIRESULT complete — no UIERR — with butterfly_init=true
+    butterfly_advances=true butterfly_mode=rest, state=won).
   - **Mobile full screen (owner decision 2026-12-19, done 2026-12-22)**: true immersive full screen via the
     PWA — `manifest.webmanifest` with `display: "standalone"` + icons, iOS
     `apple-mobile-web-app-capable` / `apple-mobile-web-app-status-bar-style:
@@ -1940,4 +2068,5 @@ achievement, A18), original Prizee art/assets, non-French locales.
 - The sprite inventory of §9 is complete: base set, Jackpotager vegetables (A18) and
   boutique icons (A19); palette is final. The Toudou frame set is final (M11);
   the pickups/FX frames landed in M11b; the ambient frames landed in M12
-  slice 1 (§9.3) — the frame set is now complete.
+  slice 1 (§9.3) — the frame set is now complete (the roaming butterfly
+  joined in M12 slice 13, §9.3).

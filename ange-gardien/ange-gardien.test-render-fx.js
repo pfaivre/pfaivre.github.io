@@ -330,6 +330,10 @@ test('render: M12 slice 2 sun glints draw — smooth fade through the palette st
     const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return ctx; } });
     r.screen_name = 'game';
     r.map = {}; // truthy: skips the menu sun; no run -> no board/entities
+    // M12 slice 13: the roaming butterfly draws on the game screen too — its
+    // init position rolls Math.random, so this glint pin stubs the orthogonal
+    // draw out (the butterfly has its own suite, ange-gardien.test-butterfly.js)
+    r.draw_butterfly = function() {};
     r.waterGlints = [
         { x: 10, y: 40, len: 2, ph: 0 },
         { x: 20, y: 40, len: 2, ph: Math.PI / 2 },
@@ -649,6 +653,9 @@ test('render: M12 slice 4 draw — the plunge clock drives Toudou position and t
     r.run = { dir: 0, state: 'placing', x: 7, y: 0, mine_state: {}, arrows: [], katanas: [] };
     r.cell_px = function(x, y) { return { x: x * 32 + 16, y: y * 32 + 16 }; };
     r.sprite = function() { spriteCalls++; };
+    // M12 slice 13: the butterfly draw is orthogonal to this plunge pin (it
+    // would add one standing sprite call) — stubbed out, its own suite pins it
+    r.draw_butterfly = function() {};
     r.frames = {};
     r.toudou.lastX = 240; r.toudou.lastY = 48;
     r.start_plunge(0, 7, 0); // impact at (240, 16-36=-20)
@@ -753,6 +760,23 @@ test('render: M12 slice 3 — a CUT bush ejects leaves too', () => {
         katana: { x: 2, y: 1, cut: [{ x: 3, y: 1 }] } }]);
     assertEqual(r2.particles.filter((p) => p.shape === 'leaf').length, 3,
         'reduced: three leaves per cut bush');
+});
+
+test('render: a katana consumed with an EMPTY cut — no "Coupé !" float, no shake, board still re-bakes', () => {
+    // thermos review 2026-12-22: with the one-cell rule a katana landed on
+    // with no bush directly ahead cuts nothing; the feedback must not claim
+    // a cut (the audio gates its cut sound on cut.length the same way)
+    const r = new R.Renderer(fake_canvas());
+    r.run = { dir: 1, state: 'running', x: 1, y: 1, mine_state: {}, arrows: [], katanas: [] };
+    r.cell_px = function(x, y) { return { x: x * 32 + 16, y: y * 32 + 16 }; };
+    r.apply_events([{ kind: 'move', x: 2, y: 1, dir: 1,
+        katana: { x: 2, y: 1, cut: [] } }]);
+    assertEqual(r.texts.filter((t) => t.text === 'Coupé !').length, 0,
+        'no "Coupé !" float on an empty cut');
+    assertEqual(r.shakeT, 0, 'no shake on an empty cut');
+    assertEqual(r.fxAnims.filter((f) => f.name === 'fx_slash').length, 0, 'no slash FX');
+    assertEqual(r.particles.filter((p) => p.shape === 'leaf').length, 0, 'no leaves');
+    assertTrue(r.boardDirty === true, 'the consumed katana still leaves the bake');
 });
 
 /* ---------- regression tests ----------

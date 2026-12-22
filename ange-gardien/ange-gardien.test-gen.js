@@ -75,11 +75,11 @@ test('generate_map: structure matches the tier, all tiers x seeds', () => {
                     if (E.is_carrot_cell(c)) { carrots++; }
                     if (c === E.CELL_WALL) { wallsUp++; }
                     if (c === E.CELL_WALL_DOWN) { wallsDown++; }
-                    if (c === E.CELL_BUSH) { bushes++; }
+                    if (E.is_bush_cell(c)) { bushes++; }
                     if (c === E.CELL_MINE) { mines++; }
                     if (E.is_cut_cell(c)) { cutGrass++; }
                     if (c === E.CELL_TOGGLE) { toggles++; }
-                    assertTrue(c >= E.CELL_EMPTY && c <= E.CELL_CARROT_CUT, 'cell code valid');
+                    assertTrue(c >= E.CELL_EMPTY && c <= E.CELL_BUSH_CUT, 'cell code valid');
                     assertTrue(map.coins[y][x] >= 0 && map.coins[y][x] <= 3, 'coin tier valid');
                 }
             }
@@ -224,6 +224,41 @@ test('generate_map: the expected path uses each object type present on the map',
     }
 });
 
+test('generate_map: the recorded solution katana is consumed AND cuts a bush (thermos review 2026-12-22)', () => {
+    // Regression pin: with the one-cell rule (A12 amended 2026-12-21) the old
+    // off-route diagonal placement was dead — every recorded katana cut
+    // nothing while the replay still won (verified 0/320 on tiers 10-17).
+    // The generator now anchors a katana+bush pair on the route and
+    // verify_map refuses candidates whose replay does not cut; this test
+    // replays the recorded solutions end to end.
+    for (let t = 10; t <= 17; t++) {
+        for (let s = 1; s <= 25; s++) {
+            const map = E.generate_map(t, s);
+            assertTrue(map.solution.katanas.length > 0,
+                'tier ' + t + ' seed ' + s + ': katana tier never falls back');
+            const run = E.new_run(map);
+            for (const a of map.solution.arrows) {
+                assertTrue(E.place_arrow(run, a.x, a.y, a.dir),
+                    'tier ' + t + ' seed ' + s + ': solution arrow placeable');
+            }
+            for (const k of map.solution.katanas) {
+                assertTrue(E.place_katana(run, k.x, k.y),
+                    'tier ' + t + ' seed ' + s + ': solution katana placeable');
+            }
+            assertTrue(E.launch_run(run), 'tier ' + t + ' seed ' + s + ': launch after placing solution');
+            let guard = map.w * map.h * 8 + 64, consumed = 0, cut = 0;
+            while (run.state === 'running' && guard-- > 0) {
+                for (const ev of E.step_run(run)) {
+                    if (ev.katana) { consumed++; cut += ev.katana.cut.length; }
+                }
+            }
+            assertEqual(run.state, 'won', 'tier ' + t + ' seed ' + s + ': recorded solution wins');
+            assertTrue(consumed > 0, 'tier ' + t + ' seed ' + s + ': the solution steps on the katana');
+            assertTrue(cut > 0, 'tier ' + t + ' seed ' + s + ': the katana cuts at least one bush');
+        }
+    }
+});
+
 
 /* ---------- cut grass (A16) and wall toggle (A17) on hand-built maps ---------- */
 
@@ -275,6 +310,56 @@ test('carrot on cut grass (CELL_CARROT_CUT): walkable, eaten like a carrot, no i
     assertEqual(run.state, 'won');
 });
 
+test('bush on cut grass (CELL_BUSH_CUT): bounces like a bush, no item placement (owner request 2026-12-21)', () => {
+    // 1x3 corridor: bush on cut grass above, plain bush below, start in the
+    // middle facing up
+    const map = hand_map(1, 3, (x, y) => {
+        if (y === 1) { return E.CELL_START; }
+        if (y === 0) { return E.CELL_BUSH_CUT; }
+        return E.CELL_BUSH;
+    }, { start: { x: 0, y: 1, dir: 0 } });
+    assertTrue(E.is_bush_cell(E.CELL_BUSH_CUT), 'BUSH_CUT is a bush');
+    assertTrue(E.is_cut_cell(E.CELL_BUSH_CUT), 'BUSH_CUT is cut terrain');
+    assertTrue(E.is_bush_cell(E.CELL_BUSH) && !E.is_cut_cell(E.CELL_BUSH), 'plain bush: bush, not cut');
+    const run = E.new_run(map);
+    assertTrue(!E.can_place(run, 0, 0), 'no arrow on a bush-on-cut-grass cell');
+    assertTrue(!E.can_place_katana(run, 0, 0), 'no katana either');
+    E.launch_run(run);
+    const ev1 = E.step_run(run);
+    assertEqual(ev1[0].kind, 'bounce', 'bounces like a plain bush');
+    assertEqual(ev1[0].bush.x, 0); assertEqual(ev1[0].bush.y, 0,
+        'the bounce carries the hit bush cell');
+    assertEqual(run.dir, 2, 'faced down after the bounce');
+    assertEqual(map.cells[0][0], E.CELL_BUSH_CUT, 'the bounce leaves the bush in place');
+});
+
+test('katana cut on a bush on cut grass leaves CUT grass behind, and a poof restores the bush (owner request 2026-12-21)', () => {
+    // 4x1: start (0,0) facing right; katana at (1,0); bush on cut grass
+    // (2,0); wall (3,0)
+    const map = hand_map(4, 1, (x) => {
+        if (x === 0) { return E.CELL_START; }
+        if (x === 2) { return E.CELL_BUSH_CUT; }
+        if (x === 3) { return E.CELL_WALL; }
+        return E.CELL_EMPTY;
+    }, { start: { x: 0, y: 0, dir: 1 }, carrots_total: 99, katana_stock: 1 });
+    const run = E.new_run(map);
+    assertTrue(E.place_katana(run, 1, 0));
+    E.launch_run(run);
+    let evs = E.step_run(run); // (1,0): katana consumed, cuts the bush at (2,0)
+    const move = evs.find(e => e.kind === 'move');
+    assertTrue(move && move.katana, 'katana fired');
+    assertEqual(move.katana.cut.length, 1, 'the bush on cut grass is cut');
+    assertEqual(map.cells[0][2], E.CELL_CUT_GRASS,
+        'cutting a bush on cut grass leaves CUT_GRASS, not EMPTY');
+    evs = E.step_run(run); // (2,0): the cut cell is walkable
+    assertEqual(evs[0].kind, 'move');
+    assertEqual(run.x, 2);
+    evs = E.step_run(run); // (3,0): wall -> poof (mur), time left > 0
+    assertTrue(evs.some(e => e.kind === 'poof' && e.reason === 'mur'), 'poof event');
+    assertEqual(map.cells[0][2], E.CELL_BUSH_CUT, 'bush on cut grass restored after the poof');
+    assertTrue(run.katanas[0][1], 'katana back on the board after the poof');
+});
+
 test('generate_map: carrots can grow on cut grass and maps stay solvable (owner request 2026-12-20)', () => {
     // tiers 3-7 (indices 2-6) are the cut-grass tiers
     let cutCarrots = 0, maps = 0;
@@ -297,6 +382,33 @@ test('generate_map: carrots can grow on cut grass and maps stay solvable (owner 
         }
     }
     assertTrue(cutCarrots > 0, 'carrots actually grow on cut grass across ' + maps + ' generated maps');
+});
+
+test('generate_map: bushes can grow on cut grass and maps stay solvable (owner request 2026-12-21)', () => {
+    // tiers 3-7 (indices 2-6) are the cut-grass tiers
+    let cutBushes = 0, maps = 0;
+    for (let t = 2; t <= 6; t++) {
+        for (let s = 1; s <= 25; s++) {
+            const map = E.generate_map(t, s);
+            maps++;
+            let bushes = 0, cutGrass = 0;
+            for (let y = 0; y < map.h; y++) {
+                for (let x = 0; x < map.w; x++) {
+                    const c = map.cells[y][x];
+                    if (E.is_bush_cell(c)) { bushes++; }
+                    if (E.is_cut_cell(c)) { cutGrass++; }
+                    if (c === E.CELL_BUSH_CUT) { cutBushes++; }
+                }
+            }
+            assertEqual(bushes, map.counts.bushes,
+                'tier ' + t + ' seed ' + s + ': every bush counted (plain + on cut grass)');
+            assertEqual(cutGrass, map.counts.cut_grass,
+                'tier ' + t + ' seed ' + s + ': cut count exact (covered bushes included)');
+            const run = solve_map(map);
+            assertEqual(run.state, 'won', 'tier ' + t + ' seed ' + s + ' still solvable');
+        }
+    }
+    assertTrue(cutBushes > 0, 'bushes actually grow on cut grass across ' + maps + ' generated maps');
 });
 
 test('wall toggle: stepping on it flips all walls raised<->lowered (A17)', () => {

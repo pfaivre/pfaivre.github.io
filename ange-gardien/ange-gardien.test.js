@@ -33,11 +33,11 @@ const src = ['ange-gardien-engine.js', 'ange-gardien-autotile.js', 'ange-gardien
 
 const E = new Function(src + '\n;return {' +
     'DIR_NAMES, DX, DY, OPP, CELL_EMPTY, CELL_WALL, CELL_BUSH, CELL_CARROT, CELL_START, CELL_MINE,' +
-    'CELL_CUT_GRASS, CELL_WALL_DOWN, CELL_TOGGLE, CELL_VEGETABLE, CELL_CARROT_CUT,' +
-    'is_carrot_cell, is_cut_cell,' +
+    'CELL_CUT_GRASS, CELL_WALL_DOWN, CELL_TOGGLE, CELL_VEGETABLE, CELL_CARROT_CUT, CELL_BUSH_CUT,' +
+    'is_carrot_cell, is_bush_cell, is_cut_cell,' +
     'COIN_VALUES, SAVE_VERSION, SAVE_KEY, LEVELS, VEGETABLES, VEGETABLE_BY_ID, roll_vegetable_levels,' +
     'BUYABLES, BUYABLE_BY_ID, OPTION_DEFAULTS, default_options, option_level, buy_option, apply_options, credit_coin_wallet,' +
-    'make_rng, fresh_grid, skey, dir_index, katana_front_cells, generate_map, new_run, can_place,' +
+    'make_rng, fresh_grid, skey, dir_index, katana_front_cell, generate_map, new_run, can_place,' +
     'BUSH_SPRITES, bush_sprite_index, cell_hash, carrot_flipped,' +
     'cell_blocks_item, occupied_at, placement_decision,' +
     'place_arrow, remove_arrow, can_place_katana, place_katana, remove_katana, launch_run, step_run, tick_timer,' +
@@ -156,6 +156,7 @@ const CASE_FILES = [
     'ange-gardien.test-render-shadows.js', // M12 slice 6 map cast shadows (SPEC §9.4)
     'ange-gardien.test-render-toudou-shadow.js', // M12 slice 7 Toudou ground shadow (SPEC §9.5)
     'ange-gardien.test-intro.js',     // M12 slice 12: title meadow + Toudou stroll
+    'ange-gardien.test-butterfly.js', // M12 slice 13: the roaming butterfly (fly/rest roam machine)
     'ange-gardien.test-anims.js',     // M11: ANIMS data + player (frame existence, sizes, semantics)
     'ange-gardien.test-start.js',    // M12: start.px <-> gen_start.gjs correspondence (pixel-exact + seal)
     'ange-gardien.test-png.js',      // direct .px -> PNG encoder + pack pixel-exactness

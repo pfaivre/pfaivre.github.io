@@ -290,8 +290,14 @@ Renderer.prototype.apply_events = function(evs) {
                 this.mark_board_dirty(); // baked ground shadows go with the coins
             }
             if (ev.katana) {
-                this.mark_board_dirty(); // cut bushes disappeared from the map
-                this.katana_fx(ev.x, ev.y);
+                // the consumed katana (and any cut bushes) leave the bake,
+                // even when the cut list is empty
+                this.mark_board_dirty();
+                // thermos review 2026-12-22: no "Coupé !" float or shake on an
+                // EMPTY cut — the narrowed one-cell rule makes this common
+                // (a katana landed on with no bush directly ahead). The audio
+                // gates its cut sound on cut.length the same way (audio.js).
+                if (ev.katana.cut.length > 0) { this.katana_fx(ev.x, ev.y); }
                 // M11b: the slash arc frame anim plays at each cut cell,
                 // replacing the green particle bursts
                 for (var ki = 0; ki < ev.katana.cut.length; ki++) {
@@ -300,7 +306,8 @@ Renderer.prototype.apply_events = function(evs) {
                     // Thermos review 2026-12-21: a CUT bush is GONE — cancel
                     // any shake still playing on its cell, otherwise the
                     // suppressed bake / shaking sprite ghosts a bush on a
-                    // now-empty cell until the shake expires
+                    // now-cleared cell (EMPTY, or CUT_GRASS for a bush that
+                    // grew on cut grass) until the shake expires
                     this.bushFx = this.bushFx.filter(function(f) {
                         return !(f.gx === kcut.x && f.gy === kcut.y);
                     });

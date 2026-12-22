@@ -51,7 +51,8 @@ function roll_vegetable_levels(saveSeed) {
 // toggleable walls (A17); when walls_down > 0 a toggle cell is placed on the map.
 // cut_grass cells are walkable but take no placed item (A16), placed as large
 // blocks. Carrots CAN grow on cut grass (CELL_CARROT_CUT, owner request
-// 2026-12-20): a block may cover carrot cells, converting them.
+// 2026-12-20) and so can bushes (CELL_BUSH_CUT, owner request 2026-12-21):
+// a block may cover carrot/bush cells, converting them.
 // time in seconds: 60 s up to level 11, then 75/90/105, 120 s at level 18.
 var LEVELS = [
     { w: 15, h: 10, carrots: [2, 2], bushes: [30, 32], walls_up: [0, 0], walls_down: [0, 0], mines: [0, 0], katanas: [0, 0], cut_grass: [0, 0],   time: 60 },
@@ -87,8 +88,10 @@ function roll_counts(L, rng) {
 /* ---------- map generation (solvable by construction) ----------
    The generator walks a valid route first (pre-placing a few bushes so the
    route runs alongside them), then lays carrots evenly spaced along the route
-   and coins on the rest, places a katana on the route with bushes in front of
-   it, places mines on cells adjacent to exactly one route entry (so the
+   and coins on the rest, anchors a katana+bush pair on the route (the bush on
+   the cell directly ahead, cut when Toudou lands on the katana — without it he
+   would bounce, so the recorded solution requires the katana), places mines on
+   cells adjacent to exactly one route entry (so the
    solution arms each mine exactly once), and fills the remaining budget with
    wall/bush segments on off-route cells. When the tier has lowered walls
    (A17), a toggle cell is placed on a straight-through route cell with one
@@ -335,31 +338,45 @@ function build_candidate(L, tierIndex, subSeed, vegetableId) {
         return in_grid(w, h, x, y) && !on_route(x, y) && cells[y][x] === CELL_EMPTY;
     }
 
-    // katana on a route cell, with bushes in front of it to cut (off-route)
+    // first walk-order index of each route cell (a cell can be entered twice
+    // with different facings) — the katana pair anchors at FIRST landings
+    var firstIdx = {};
+    for (i = 0; i < route.length; i++) {
+        var fik = route[i].x + ',' + route[i].y;
+        if (!(fik in firstIdx)) { firstIdx[fik] = i; }
+    }
+
+    // katana on a route cell with the bush it cuts ON the route (A12 amended
+    // 2026-12-21: ONE cell directly ahead — thermos review 2026-12-22: with the
+    // single-front-cell rule the front cell of any route cell is always the
+    // NEXT route cell, so the old off-route diagonal placement could never
+    // fire; the pair is anchored at the FIRST landing on the katana cell:
+    // landing there consumes the katana and cuts the bush directly ahead
+    // BEFORE Toudou enters it — without the katana he would bounce off that
+    // bush, so the recorded solution genuinely requires it)
     var solKatanas = [];
     var bushesLeft = C.bushes - preBushes;
-    if (C.katanas > 0 && route.length > 3) {
-        var kBest = null, kBestScore = -1;
+    var katanaCutBush = false;
+    if (C.katanas > 0 && route.length > 3 && bushesLeft > 0) {
+        var pairs = [];
         for (i = 1; i < route.length - 1; i++) {
-            var rc = route[i];
-            if (wa[rc.y][rc.x] >= 0) { continue; } // katana and arrow cannot share a cell
-            var front3 = katana_front_cells(rc.x, rc.y, rc.dir);
-            var sc = 0;
-            for (var f2 = 0; f2 < 3; f2++) {
-                if (free_cell(front3[f2][0], front3[f2][1])) { sc++; }
-            }
-            if (sc > kBestScore) { kBestScore = sc; kBest = rc; }
+            var rck = route[i].x + ',' + route[i].y;
+            if (firstIdx[rck] !== i) { continue; } // first landing on the katana cell
+            var rc = route[i], fn = route[i + 1]; // fn = the cell directly ahead (non-arrow rc)
+            if (firstIdx[fn.x + ',' + fn.y] !== i + 1) { continue; } // bush cell never entered before the cut
+            if (wa[rc.y][rc.x] >= 0 || wk[rc.y][rc.x]) { continue; } // katana and arrow cannot share a cell
+            if (cells[rc.y][rc.x] !== CELL_EMPTY || coins[rc.y][rc.x] > 0) { continue; } // plain katana cell
+            if (wa[fn.y][fn.x] >= 0) { continue; } // a bush cell takes no placed arrow
+            if (cells[fn.y][fn.x] !== CELL_EMPTY || coins[fn.y][fn.x] > 0) { continue; } // plain bush cell (no carrot/coin)
+            pairs.push({ kx: rc.x, ky: rc.y, fx: fn.x, fy: fn.y });
         }
-        if (kBest) {
-            wk[kBest.y][kBest.x] = true;
-            solKatanas.push({ x: kBest.x, y: kBest.y });
-            var front3b = katana_front_cells(kBest.x, kBest.y, kBest.dir);
-            for (i = 0; i < 3; i++) {
-                if (free_cell(front3b[i][0], front3b[i][1]) && bushesLeft > 0) {
-                    cells[front3b[i][1]][front3b[i][0]] = CELL_BUSH;
-                    bushesLeft--;
-                }
-            }
+        if (pairs.length > 0) {
+            var pr = pairs[rand_int(rng, pairs.length)];
+            wk[pr.ky][pr.kx] = true;
+            solKatanas.push({ x: pr.kx, y: pr.ky });
+            cells[pr.fy][pr.fx] = CELL_BUSH;
+            bushesLeft--;
+            katanaCutBush = true;
         }
     }
 
@@ -552,16 +569,29 @@ function build_candidate(L, tierIndex, subSeed, vegetableId) {
 
     // cut grass (A16): walkable, no item placement — placed as ONE OR SEVERAL
     // LARGE BLOCKS (not scattered). A cell is safe iff it is EMPTY or holds a
-    // CARROT (covered carrots become CELL_CARROT_CUT — carrots can grow on cut
-    // grass, owner request 2026-12-20) with no arrow and no katana (turn cells
-    // carry arrows; toggle/wall cells are already non-empty), on or off the route.
-    // NB: cut_safe accepts a plain CARROT but NOT a CELL_CARROT_CUT — an
-    // already-cut cell must refuse a new block, or place_block would count it
-    // twice against cutLeft (it returns the whole rectangle's area). This is
-    // deliberately NOT is_carrot_cell(): that predicate includes CARROT_CUT.
+    // CARROT or a BUSH (covered carrots become CELL_CARROT_CUT — carrots can
+    // grow on cut grass, owner request 2026-12-20; covered bushes become
+    // CELL_BUSH_CUT — bushes can too, owner request 2026-12-21) with no arrow
+    // and no katana (turn cells carry arrows; toggle/wall cells are already
+    // non-empty), on or off the route. Bushes are always off-route (the BFS
+    // walks only EMPTY cells), so covering one never breaks the solution.
+    // NB: cut_safe accepts a plain CARROT/BUSH but NOT a CELL_CARROT_CUT /
+    // CELL_BUSH_CUT — an already-cut cell must refuse a new block, or
+    // place_block would count it twice against cutLeft (it returns the whole
+    // rectangle's area). This is deliberately NOT is_carrot_cell() /
+    // is_bush_cell(): those predicates include the _CUT variants.
     function cut_safe(x, y) {
-        return (cells[y][x] === CELL_EMPTY || cells[y][x] === CELL_CARROT) &&
+        return (cells[y][x] === CELL_EMPTY || cells[y][x] === CELL_CARROT ||
+            cells[y][x] === CELL_BUSH) &&
             wa[y][x] < 0 && !wk[y][x];
+    }
+    // the cell value once cut grass covers it: carrots and bushes keep their
+    // object on the cut terrain (_CUT variants), anything else becomes plain
+    // CELL_CUT_GRASS
+    function cover_with_cut(c) {
+        if (c === CELL_CARROT) { return CELL_CARROT_CUT; }
+        if (c === CELL_BUSH) { return CELL_BUSH_CUT; }
+        return CELL_CUT_GRASS;
     }
     var cutLeft = C.cut_grass;
     if (cutLeft > 0) {
@@ -589,7 +619,7 @@ function build_candidate(L, tierIndex, subSeed, vegetableId) {
                         if (!ok) { continue; }
                         for (yy = by; yy < by + bh2; yy++) {
                             for (xx = bx; xx < bx + bw2; xx++) {
-                                cells[yy][xx] = cells[yy][xx] === CELL_CARROT ? CELL_CARROT_CUT : CELL_CUT_GRASS;
+                                cells[yy][xx] = cover_with_cut(cells[yy][xx]);
                             }
                         }
                         return bw2 * bh2;
@@ -610,7 +640,7 @@ function build_candidate(L, tierIndex, subSeed, vegetableId) {
     while (cutLeft > 0 && guard3++ < 800) {
         var gx = rand_int(rng, w), gy = rand_int(rng, h);
         if (!cut_safe(gx, gy)) { continue; }
-        cells[gy][gx] = cells[gy][gx] === CELL_CARROT ? CELL_CARROT_CUT : CELL_CUT_GRASS;
+        cells[gy][gx] = cover_with_cut(cells[gy][gx]);
         cutLeft--;
     }
 
@@ -621,13 +651,12 @@ function build_candidate(L, tierIndex, subSeed, vegetableId) {
             var wx = route[i].x + DX[dd3], wy = route[i].y + DY[dd3];
             if (in_grid(w, h, wx, wy)) {
                 if (cells[wy][wx] === CELL_WALL || cells[wy][wx] === CELL_WALL_DOWN) { wallAdj = true; }
-                if (cells[wy][wx] === CELL_BUSH) { bushAdj = true; }
+                if (is_bush_cell(cells[wy][wx])) { bushAdj = true; }
             }
         }
     }
     // feature checklist: the expected path must take into account at least one
     // of each object type present on the map
-    var katanaCutBush = solKatanas.length > 0 && kBestScore > 0;
     if (C.bushes > 0 && !katanaCutBush && !bushAdj){ return null; }
     if (C.walls_up + C.walls_down > 0 && !wallAdj){ return null; }
     if (C.mines > 0 && minesArming === 0){ return null; }
@@ -684,7 +713,10 @@ function build_candidate(L, tierIndex, subSeed, vegetableId) {
 // Simulate the candidate with its working layers; accept only if it wins.
 // Counts the toggle flips and records the vegetable pickup the solution
 // performs (stored in map.solution). A vegetable level only verifies if the
-// replay collects the vegetable BEFORE the last carrot (A18).
+// replay collects the vegetable BEFORE the last carrot (A18). A recorded
+// solution katana only verifies if the replay consumes it AND cuts at least
+// one bush with it (thermos review 2026-12-22 — the recording must not
+// promise a cut that never happens).
 function verify_map(map, wa, wk) {
     var cells2 = [];
     for (var y = 0; y < map.h; y++) { cells2.push(map.cells[y].slice()); }
@@ -696,17 +728,19 @@ function verify_map(map, wa, wk) {
     };
     st.visited[skey(st.x, st.y, st.dir)] = 1;
     arm_mines_around(st, map);
-    var toggles = 0;
+    var toggles = 0, katanaUsed = 0, katanaCut = 0;
     var cap = map.w * map.h * 4 + 16;
     for (var i = 0; i < cap; i++) {
         var ev = advance_core(st, world);
         if (ev.toggle) { toggles++; }
         if (ev.vegetable) { map.solution.vegetable_collected = true; }
+        if (ev.katana) { katanaUsed++; katanaCut += ev.katana.cut.length; }
         if (ev.kind === 'move' && ev.carrot && st.carrots_left === 0) {
             map.solution.toggles = toggles;
             // A18: on a vegetable level the vegetable must lie on the winning
             // path, before the last carrot — at the win it must be collected
             if (map.vegetable && !map.solution.vegetable_collected) { return false; }
+            if (map.solution.katanas.length > 0 && (katanaUsed === 0 || katanaCut === 0)) { return false; }
             return true;
         }
         if (ev.kind !== 'move' && ev.kind !== 'bounce') { return false; }

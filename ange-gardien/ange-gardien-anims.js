@@ -32,7 +32,10 @@
    - Ambient loops (M12 ambient_*): entity-clocked like the coin spins —
      drawn directly in draw() with per-decoration phase offsets (grass-cell
      tufts/flowers, the sun); owner decisions 2026-12-21, frames derived in
-     gen_ambient.gjs. The clouds are NOT anims (each cloud keeps one fixed
+     gen_ambient.gjs. The M12 slice 13 butterfly (ambient_butterfly_*) shares
+     ONE flap cycle between its fly/rest states at different fps — its clock
+     is the roaming state machine in render-butterfly.js, not a per-decoration
+     phase offset. The clouds are NOT anims (each cloud keeps one fixed
      sprite while drifting — CLOUD_SPRITES in render-bg.js, owner decision
      2026-12-21 clarified same day). */
 
@@ -167,6 +170,20 @@ var ANIMS = {
     },
     ambient_sun: {
         frames: ['sun', 'sun-f2'], fps: 0.8, loop: true
+    },
+    // M12 slice 13: the roaming butterfly (gen_butterfly.gjs; owner request
+    // 2026-12-22, rev 2 same day: slower rest flap) — ONE two-frame flap
+    // cycle shared by both behavioral states at different speeds: a fast
+    // flutter while flying, a slow open/close while resting (1 fps — rev 2,
+    // slowed from 2). Entity-clocked like the other ambient loops (drawn
+    // directly in draw() from the renderer's butterfly state —
+    // render-butterfly.js), never through play_fx. Reduced motion collapses
+    // both to the first frame (the standing invariant).
+    ambient_butterfly_fly: {
+        frames: ['butterfly', 'butterfly-f2'], fps: 14, loop: true
+    },
+    ambient_butterfly_rest: {
+        frames: ['butterfly', 'butterfly-f2'], fps: 1, loop: true
     }
 };
 

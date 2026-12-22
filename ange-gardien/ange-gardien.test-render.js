@@ -7,7 +7,7 @@
 // drift from the engine; the real engine source is loaded instead.)
 // Run by ange-gardien.test.js (gjs) — do not run standalone.
 
-const renderSrc = ['ange-gardien-engine.js', 'ange-gardien-anims.js', 'ange-gardien-render.js', 'ange-gardien-render-toudou.js', 'ange-gardien-render-particles.js', 'ange-gardien-render-fx.js', 'ange-gardien-render-grass.js', 'ange-gardien-render-bg.js', 'ange-gardien-render-text.js', 'ange-gardien-render-ui.js']
+const renderSrc = ['ange-gardien-engine.js', 'ange-gardien-anims.js', 'ange-gardien-render.js', 'ange-gardien-render-toudou.js', 'ange-gardien-render-butterfly.js', 'ange-gardien-render-particles.js', 'ange-gardien-render-fx.js', 'ange-gardien-render-grass.js', 'ange-gardien-render-bg.js', 'ange-gardien-render-text.js', 'ange-gardien-render-ui.js']
     .map(read_src).join('\n');
 const R = new Function(renderSrc + '\n;return { Renderer: Renderer, anim_duration: anim_duration, ANIMS: ANIMS,'
     + ' make_rng: make_rng, bake_wood_texture: bake_wood_texture, WOOD_TEXTURE_PALETTE: WOOD_TEXTURE_PALETTE, bake_pond_water: bake_pond_water,'
@@ -18,7 +18,8 @@ const R = new Function(renderSrc + '\n;return { Renderer: Renderer, anim_duratio
     + ' PLUNGE_SINK_MS: PLUNGE_SINK_MS, PLUNGE_BEAT_MS: PLUNGE_BEAT_MS,'
     + ' W_BASE: W_BASE, RENDER_W: RENDER_W, RENDER_H: RENDER_H,'
     + ' BUSH_SPRITES: BUSH_SPRITES, bush_sprite_index: bush_sprite_index,'
-    + ' DIR_NAMES: DIR_NAMES, CELL_WALL: CELL_WALL, CELL_WALL_DOWN: CELL_WALL_DOWN };')();
+    + ' DIR_NAMES: DIR_NAMES, CELL_WALL: CELL_WALL, CELL_WALL_DOWN: CELL_WALL_DOWN,'
+    + ' FONT_GH: FONT_GH, FONT_GW: FONT_GW };')();
 
 // minimal fake canvas: the Renderer constructor only needs getContext and
 // width/height (resize); every 2d-context method is a no-op property set
@@ -115,6 +116,39 @@ test('render: wood buttons blit their seeded procedural canvas without a sprite 
     assertEqual(draws.length, 1, 'one cached-canvas blit');
     assertDeepEqual(draws[0], [texture, 24, 140], 'native-size texture at the button origin');
     assertEqual(fills.length, 0, 'no sprite fallback or cream face');
+});
+
+test('render: button icon + label center as a group on both axes (boutique buy buttons)', () => {
+    const draws = [], translates = [];
+    const ctx = {
+        fillStyle: '', strokeStyle: '', lineWidth: 1, filter: 'none', globalAlpha: 1,
+        fillRect: function() {}, strokeRect: function() {},
+        save: function() {}, restore: function() {},
+        translate: function(x, y) { translates.push([x, y]); },
+        rotate: function() {},
+        drawImage: function() { draws.push(Array.prototype.slice.call(arguments)); }
+    };
+    const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return ctx; } });
+    r.atlas = { fake: true };
+    r.frames = { 'coin-1': { x: 442, y: 0, w: 16, h: 16 } };
+    r.font_tint = function() { return { fakeFont: true }; };
+    const GH = R.FONT_GH, GW = R.FONT_GW;
+
+    // the exact boutique buy widget (ui.js build_widgets): x 440, y row+7, 72x32
+    r.draw_button({ x: 440, y: 105, w: 72, h: 32, label: '15', icon: 'coin-1' });
+    // draws[0] is the icon blit (via translate to its center), then one blit per glyph
+    assertDeepEqual(translates, [[469, 121]], 'icon centered on the button center (476, 121)');
+    const g0 = draws[1].slice(5), gN = draws[draws.length - 1].slice(5);
+    const textTop = g0[1], textCy = textTop + GH / 2;
+    assertTrue(textTop > 121 - 8, 'label NOT top-aligned with the 16px icon (the old bug: price rode high)');
+    assertTrue(Math.abs(textCy - 121) <= 0.5, 'label vertically centered on the button');
+    const groupCx = (469 - 8 + gN[0] + GW) / 2;
+    assertTrue(Math.abs(groupCx - 476) <= 0.5, 'icon+label group horizontally centered');
+
+    // maxed variant (no icon): the label keeps the same centered line
+    translates.length = 0; draws.length = 0;
+    r.draw_button({ x: 440, y: 105, w: 72, h: 32, label: 'POSSÉDÉ', disabled: true });
+    assertEqual(draws[0].slice(5)[1], textTop, 'icon and no-icon labels share the same centered line');
 });
 
 test('render: a multi-event batch marks the board dirty — ONE rebuild per flush', () => {
