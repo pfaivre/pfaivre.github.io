@@ -173,28 +173,39 @@ var INTRO_BURST_STEPS = 2;
 var INTRO_BURST_RAND = 3;
 var INTRO_TURN_CHANCE = 0.25;
 
-function intro_step_target(x, dir) {
+function intro_step_target(x, dir, minX, maxX) {
+    if (minX === undefined) { minX = INTRO_MIN_X; }
+    if (maxX === undefined) { maxX = INTRO_MAX_X; }
     var to = x + dir * INTRO_STEP_PX;
-    if (to > INTRO_MAX_X) {
-        to = INTRO_MAX_X;
+    if (to > maxX) {
+        to = maxX;
         if (to <= x) { dir = -dir; to = x - INTRO_STEP_PX; }
-    } else if (to < INTRO_MIN_X) {
-        to = INTRO_MIN_X;
+    } else if (to < minX) {
+        to = minX;
         if (to >= x) { dir = -dir; to = x + INTRO_STEP_PX; }
     }
-    to = Math.max(INTRO_MIN_X, Math.min(INTRO_MAX_X, to));
+    to = Math.max(minX, Math.min(maxX, to));
     return { x: to, dir: dir };
 }
 
 Renderer.prototype.update_intro_stroll = function(dt, rng) {
     if (this.reduced) { return; }
     rng = rng || Math.random;
+    var minX = INTRO_MIN_X, maxX = INTRO_MAX_X;
+    if (this.introVisX0 !== undefined && this.introVisX1 !== undefined) {
+        var margin = 48;
+        minX = Math.max(INTRO_MIN_X, this.introVisX0 + margin);
+        maxX = Math.min(INTRO_MAX_X, this.introVisX1 - margin);
+        if (maxX <= minX) { minX = maxX = INTRO_CENTER_X; }
+    }
     var st = this.introToudou;
     if (!st) {
         st = this.introToudou = { x: INTRO_CENTER_X, dir: 1, mode: 'pause',
             phaseT: 0, phaseDur: INTRO_PAUSE_MS, stepsLeft: 0,
             stepFrom: INTRO_CENTER_X, stepTo: INTRO_CENTER_X, hop: 0, frame: null };
     }
+    if (st.x < minX) { st.x = minX; st.stepFrom = minX; st.stepTo = minX; }
+    if (st.x > maxX) { st.x = maxX; st.stepFrom = maxX; st.stepTo = maxX; }
     st.phaseT += dt;
     while (st.phaseT >= st.phaseDur) {
         st.phaseT -= st.phaseDur;
@@ -206,7 +217,7 @@ Renderer.prototype.update_intro_stroll = function(dt, rng) {
                 st.mode = 'pause';
                 st.phaseDur = INTRO_PAUSE_MS + rng() * INTRO_PAUSE_RAND_MS;
             } else {
-                var nx = intro_step_target(st.x, st.dir);
+                var nx = intro_step_target(st.x, st.dir, minX, maxX);
                 st.dir = nx.dir;
                 st.stepFrom = st.x; st.stepTo = nx.x;
                 st.phaseDur = INTRO_STEP_MS;
@@ -215,7 +226,7 @@ Renderer.prototype.update_intro_stroll = function(dt, rng) {
             st.mode = 'walk';
             st.stepsLeft = INTRO_BURST_STEPS + rand_int(rng, INTRO_BURST_RAND);
             if (rng() < INTRO_TURN_CHANCE) { st.dir = -st.dir; }
-            var nx2 = intro_step_target(st.x, st.dir);
+            var nx2 = intro_step_target(st.x, st.dir, minX, maxX);
             st.dir = nx2.dir;
             st.stepFrom = st.x; st.stepTo = nx2.x;
             st.phaseDur = INTRO_STEP_MS;

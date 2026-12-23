@@ -7,6 +7,9 @@ var SKY_H = 32;
 var BOARD_OX = 32;
 var BOARD_OY = 32;
 var DECK_TOP_Y = RENDER_H - 16;
+
+var MIN_ZOOM = 1;
+var TOUCH_MIN_ZOOM = 2;
 var W_BASE = '#3f8fd2', W_DEEP = '#3584c8', W_CREST = '#4f9cda', W_CREST_HI = '#5aa8e0';
 // Sun-glint fade steps, index 0 = hidden (never drawn). Each glint brightens
 // and dims on its OWN clock, one on-palette step at a time — the fade never
@@ -111,13 +114,144 @@ function Renderer(canvas) {
     this.grassField = null;
     this.reduced = (typeof matchMedia === 'function') &&
         matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    this.viewW = 0;
+    this.viewH = 0;
+    this.dpr = 1;
+    this.renderScale = 1;
+    this.zoom = 1;
+    this.camera = { x: 0, y: 0, targetX: 0, targetY: 0, mode: 'manual' };
+    this.hudLayout = null;
+    this.uiLayout = { scale: 1, topBarH: 0, bottomBarH: 0, worldY: 0, worldH: RENDER_H };
+    this.isTouch = (typeof matchMedia === 'function') &&
+        matchMedia('(pointer: coarse)').matches;
+
     this.resize();
 }
 
+Renderer.prototype.compute_ui_scale = function(w, h) {
+    var scale;
+    if (this.isTouch) {
+        scale = Math.max(1.5, Math.min(w / 360, h / 640));
+        scale = Math.min(scale, 3);
+    } else {
+        scale = Math.max(1, Math.min(Math.floor(w / 544), Math.floor(h / 384)));
+        scale = Math.min(scale, 4);
+    }
+    return scale;
+};
+
 Renderer.prototype.resize = function() {
-    this.canvas.width = RENDER_W;
-    this.canvas.height = RENDER_H;
+    var rect;
+    try {
+        rect = this.canvas.getBoundingClientRect();
+    } catch (e) {
+        rect = { width: RENDER_W, height: RENDER_H };
+    }
+    if (!rect || !rect.width || !rect.height) {
+        rect = { width: RENDER_W, height: RENDER_H };
+    }
+    var dpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
+    var w = Math.max(1, Math.round(rect.width));
+    var h = Math.max(1, Math.round(rect.height));
+
+    var fitZoom = Math.min(w / RENDER_W, h / RENDER_H);
+    var z = Math.floor(fitZoom);
+    var minZoom = this.isTouch ? TOUCH_MIN_ZOOM : MIN_ZOOM;
+    var zoom = Math.max(minZoom, z);
+
+    var uiScale = this.compute_ui_scale(w, h);
+
+    var renderScale = 1;
+    if (typeof window !== 'undefined') {
+        var target = Math.max(1, Math.round(zoom * dpr));
+        var maxRS = Math.max(1, Math.floor(uiScale * dpr));
+        for (var rs = maxRS; rs >= 1; rs--) {
+            if (target % rs === 0) { renderScale = rs; break; }
+        }
+    }
+
+    if (w === this.viewW && h === this.viewH && dpr === this.dpr &&
+        renderScale === this.renderScale && zoom === this.zoom) { return; }
+    this.viewW = w;
+    this.viewH = h;
+    this.dpr = dpr;
+    this.renderScale = renderScale;
+    this.zoom = zoom;
+    this.canvas.width = Math.max(1, Math.round(w * dpr / renderScale));
+    this.canvas.height = Math.max(1, Math.round(h * dpr / renderScale));
     this.ctx.imageSmoothingEnabled = false;
+    this.compute_ui_layout();
+    this.clamp_camera();
+};
+
+Renderer.prototype.compute_ui_layout = function() {
+    var W = this.viewW;
+    var H = this.viewH;
+    var scale = this.compute_ui_scale(W, H);
+    var topBarH = 0;
+    this.hudLayout = this.screen_name === 'game' ? AGLayout.game(W, H, scale) : null;
+    var bottomBarH = this.hudLayout ? this.hudLayout.barH : 0;
+
+    this.uiLayout = {
+        scale: scale,
+        narrow: AGLayout.narrow(W, H, scale),
+        topBarH: topBarH,
+        bottomBarH: bottomBarH,
+        worldY: topBarH,
+        worldH: H - topBarH - bottomBarH
+    };
+};
+
+Renderer.prototype.visible_world_w = function() {
+    return this.viewW / this.zoom;
+};
+
+Renderer.prototype.visible_world_h = function() {
+    return this.uiLayout.worldH / this.zoom;
+};
+
+Renderer.prototype.clamp_camera = function() {
+    var visW = this.visible_world_w();
+    var visH = this.visible_world_h();
+    var minX, maxX, minY, maxY;
+    if (visW >= RENDER_W) {
+        minX = maxX = (RENDER_W - visW) / 2;
+    } else {
+        minX = 0; maxX = RENDER_W - visW;
+    }
+    if (visH >= RENDER_H) {
+        minY = maxY = (RENDER_H - visH) / 2;
+    } else {
+        minY = 0; maxY = RENDER_H - visH;
+    }
+    this.camera.x = Math.max(minX, Math.min(maxX, this.camera.x));
+    this.camera.y = Math.max(minY, Math.min(maxY, this.camera.y));
+    this.camera.targetX = Math.max(minX, Math.min(maxX, this.camera.targetX));
+    this.camera.targetY = Math.max(minY, Math.min(maxY, this.camera.targetY));
+};
+
+Renderer.prototype.update_camera = function(dt) {
+    if (this.camera.mode === 'follow' && this.run) {
+        var td = this.toudou;
+        var t01 = this.reduced ? 1 : Math.max(0, Math.min(1, this.acc / SIM_STEP_MS));
+        var e = ease_in_out(t01);
+        var px = td.fx + (td.tx - td.fx) * e;
+        var py = td.fy + (td.ty - td.fy) * e;
+        this.camera.targetX = px - this.visible_world_w() / 2;
+        this.camera.targetY = py - this.visible_world_h() / 2;
+    }
+    var k = Math.min(1, dt / 120);
+    this.camera.x += (this.camera.targetX - this.camera.x) * k;
+    this.camera.y += (this.camera.targetY - this.camera.y) * k;
+    this.clamp_camera();
+};
+
+Renderer.prototype.screen_to_world = function(sx, sy) {
+    return {
+        x: sx / this.zoom + this.camera.x,
+        y: (sy - this.uiLayout.worldY) / this.zoom + this.camera.y
+    };
 };
 
 Renderer.prototype.load = function(on_done) {
@@ -191,17 +325,30 @@ Renderer.prototype.filters_supported = function() {
     return this._filtersOk;
 };
 
-Renderer.prototype.sprite_glow = function(name, dx, dy, dw, dh) {
+Renderer.prototype.sprite_glow = function(name, dx, dy, dw, dh, effScale) {
     var f = this.frames && this.frames[name];
-    if (!f || !this.atlas || !this.filters_supported()) { return; }
+    if (!f || !this.atlas) { return; }
     var ctx = this.ctx;
-    ctx.save();
-    ctx.filter = 'blur(2px) brightness(1.8) saturate(1.3)';
-    ctx.globalAlpha = 0.85;
-    ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(this.atlas, f.x, f.y, f.w, f.h,
-        Math.round(dx), Math.round(dy), Math.round(dw), Math.round(dh));
-    ctx.restore();
+    if (!ctx.drawImage) { return; }
+    if (effScale === undefined) { effScale = this.zoom * (this.dpr / this.renderScale); }
+    var canSave = !!ctx.save && !!ctx.restore;
+    if (canSave) { ctx.save(); }
+    if ('shadowBlur' in ctx) {
+        ctx.shadowColor = 'rgba(255, 210, 80, 0.95)';
+        ctx.shadowBlur = Math.max(2, Math.round(5 * effScale));
+        ctx.shadowOffsetX = 0;
+        ctx.shadowOffsetY = 0;
+        ctx.globalAlpha = 0.9;
+        ctx.drawImage(this.atlas, f.x, f.y, f.w, f.h,
+            Math.round(dx), Math.round(dy), Math.round(dw), Math.round(dh));
+    } else if (this.filters_supported()) {
+        ctx.filter = 'blur(' + Math.max(1, Math.round(2 * effScale)) + 'px) brightness(1.8) saturate(1.3)';
+        ctx.globalAlpha = 0.85;
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(this.atlas, f.x, f.y, f.w, f.h,
+            Math.round(dx), Math.round(dy), Math.round(dw), Math.round(dh));
+    }
+    if (canSave) { ctx.restore(); }
 };
 
 Renderer.prototype.ground_shadow = function(c, cx, cy, rx, ry, alpha) {
@@ -223,11 +370,10 @@ Renderer.prototype.ground_shadow = function(c, cx, cy, rx, ry, alpha) {
 Renderer.prototype.set_map = function(map, run) {
     this.map = map;
     this.run = run;
-    this.layout();
-    this.build_bg();
-    this.build_grass_field();
     this.resync_pickups();
     this.build_decor();
+    this.build_bg();
+    this.build_grass_field();
     var p = this.cell_px(map.start.x, map.start.y);
     this.toudou.fx = this.toudou.tx = p.x;
     this.toudou.fy = this.toudou.ty = p.y;
@@ -258,23 +404,28 @@ Renderer.prototype.set_map = function(map, run) {
     this.hover_cell = null;
     this.redraw_board();
     this.boardDirty = false;
-};
 
-Renderer.prototype.layout = function() {
-    this.cell = CELL;
-    this.ox = BOARD_OX;
-    this.oy = BOARD_OY;
+    this.camera.mode = 'manual';
+    this.camera.x = this.camera.targetX = p.x - this.visible_world_w() / 2;
+    this.camera.y = this.camera.targetY = p.y - this.visible_world_h() / 2;
+    this.clamp_camera();
 };
 
 Renderer.prototype.cell_px = function(x, y) {
     return { x: this.ox + (x + 0.5) * this.cell, y: this.oy + (y + 0.5) * this.cell };
 };
 Renderer.prototype.pick = function(clientX, clientY) {
-    var r = this.canvas.getBoundingClientRect();
-    var px = (clientX - r.left) * RENDER_W / r.width;
-    var py = (clientY - r.top) * RENDER_H / r.height;
-    var x = Math.floor((px - this.ox) / this.cell);
-    var y = Math.floor((py - this.oy) / this.cell);
+    var r;
+    try {
+        r = this.canvas.getBoundingClientRect();
+    } catch (e) {
+        r = { left: 0, top: 0, width: this.viewW, height: this.viewH };
+    }
+    var sx = clientX - r.left;
+    var sy = clientY - r.top;
+    var w = this.screen_to_world(sx, sy);
+    var x = Math.floor((w.x - this.ox) / this.cell);
+    var y = Math.floor((w.y - this.oy) / this.cell);
     if (!this.map || x < 0 || y < 0 || x >= this.map.w || y >= this.map.h) { return null; }
     return { x: x, y: y };
 };
@@ -369,8 +520,144 @@ Renderer.prototype.frame = function(ts) {
         this.acc = 0;
     }
     this.check_toudou_landing();
+    this.update_camera(dt);
     this.draw(dt);
     this.update_fx_anims(dt);
+};
+
+Renderer.prototype.compute_intro_box = function() {
+    var W = this.viewW, H = this.viewH;
+    var narrow = this.uiLayout && this.uiLayout.narrow;
+    var boxW, boxH;
+    if (narrow) {
+        boxW = W * 0.94;
+        boxH = H * 0.58;
+    } else {
+        var availW = W * 0.88, availH = H * 0.88;
+        var worldAspect = RENDER_W / RENDER_H;
+        boxW = availW;
+        boxH = boxW / worldAspect;
+        if (boxH > availH) { boxH = availH; boxW = boxH * worldAspect; }
+    }
+    return {
+        x: Math.round((W - boxW) / 2),
+        y: Math.round((H - boxH) / 2),
+        w: Math.round(boxW),
+        h: Math.round(boxH)
+    };
+};
+
+Renderer.prototype.draw_intro_screen = function(ctx, dt) {
+    var baseScale = this.dpr / this.renderScale;
+    var W = this.viewW, H = this.viewH;
+    var i;
+
+    ctx.save();
+    if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }
+
+    if (ctx.fillRect) {
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, W, H);
+    }
+
+    var box = this.compute_intro_box();
+    this.introBox = box;
+
+    if (ctx.beginPath && ctx.rect && ctx.clip) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(box.x, box.y, box.w, box.h);
+        ctx.clip();
+
+        var scaleX = box.w / RENDER_W;
+        var scaleY = box.h / RENDER_H;
+        var scale = Math.max(scaleX, scaleY);
+        var scaledW = RENDER_W * scale;
+        var scaledH = RENDER_H * scale;
+        var offsetX = box.x + (box.w - scaledW) / 2;
+        var offsetY = box.y + (box.h - scaledH) / 2;
+
+        this.introVisX0 = (box.x - offsetX) / scale;
+        this.introVisX1 = (box.x + box.w - offsetX) / scale;
+
+        if (ctx.translate) { ctx.translate(offsetX, offsetY); }
+        if (ctx.scale) { ctx.scale(scale, scale); }
+
+        if (this.bg && ctx.drawImage) { ctx.drawImage(this.bg, 0, 0); }
+
+        var sunName = anim_frame('ambient_sun', null, this.elapsed, this.reduced) || 'sun';
+        var sf = this.frames && this.frames[sunName];
+        var sw = sf ? sf.w : 16;
+        this.sprite(sunName, RENDER_W - 8 - sw, Math.max(2, SKY_H - 6 - sw), sw, sw);
+
+        for (i = 0; i < this.clouds.length; i++) {
+            var cl = this.clouds[i];
+            var cf = this.frames && this.frames[cl.sprite];
+            this.sprite(cl.sprite, cl.x, cl.y, cf ? cf.w : 44, cf ? cf.h : 18);
+        }
+
+        this.draw_intro_toudou(ctx);
+
+        ctx.restore();
+    }
+
+    if (ctx.strokeRect) {
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(box.x - 1, box.y - 1, box.w + 2, box.h + 2);
+    }
+
+    ctx.restore();
+};
+
+Renderer.prototype.draw_menu_screen = function(ctx, dt) {
+    var baseScale = this.dpr / this.renderScale;
+    var W = this.viewW, H = this.viewH;
+    var i;
+
+    ctx.save();
+    if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }
+
+    if (this.bg && ctx.drawImage) {
+        var scaleX = W / RENDER_W;
+        var scaleY = H / RENDER_H;
+        var scale = Math.max(scaleX, scaleY);
+        var scaledW = RENDER_W * scale;
+        var offsetX = W - scaledW;
+        ctx.save();
+        if (ctx.translate) { ctx.translate(offsetX, 0); }
+        if (ctx.scale) { ctx.scale(scale, scale); }
+        ctx.drawImage(this.bg, 0, 0);
+
+        if (this.waterGlints.length && ctx.fillRect) {
+            var wt = this.reduced ? 0 : this.elapsed;
+            for (i = 0; i < this.waterGlints.length; i++) {
+                var wg = this.waterGlints[i];
+                var wlvl = water_glint_level(wt, wg.ph);
+                if (wlvl === 0) { continue; }
+                var wgx = this.reduced ? 0 : Math.round(Math.sin(this.elapsed / 900 + wg.ph));
+                wgx = Math.max(-wg.x, Math.min(RENDER_W - wg.x - wg.len, wgx));
+                ctx.fillStyle = W_GLINT_STEPS[wlvl];
+                ctx.fillRect(wg.x + wgx, wg.y, wg.len, 1);
+            }
+        }
+
+        var sunName = anim_frame('ambient_sun', null, this.elapsed, this.reduced) || 'sun';
+        var sf = this.frames && this.frames[sunName];
+        var sw = sf ? sf.w : 16;
+        this.sprite(sunName, RENDER_W - 8 - sw, Math.max(2, SKY_H - 6 - sw), sw, sw);
+
+        for (i = 0; i < this.clouds.length; i++) {
+            var cl = this.clouds[i];
+            var cx = ((cl.x + cl.speed * this.elapsed / 1000) % (RENDER_W + 80)) - 40;
+            var cf = this.frames && this.frames[cl.sprite];
+            this.sprite(cl.sprite, cx, cl.y, cf ? cf.w : 44, cf ? cf.h : 18);
+        }
+
+        ctx.restore();
+    }
+
+    ctx.restore();
 };
 
 Renderer.prototype.draw = function(dt) {
@@ -386,8 +673,40 @@ Renderer.prototype.draw = function(dt) {
     var da = shortest_angle_delta(td.angle, td.targetAngle);
     td.angle += da * Math.min(1, dt / 90);
 
-    ctx.clearRect(0, 0, RENDER_W, RENDER_H);
+    ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    var baseScale = this.dpr / this.renderScale;
+
+    if (this.screen_name === 'intro') {
+        this.draw_intro_screen(ctx, dt);
+        if (this.ui_draw) {
+            ctx.save();
+            if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }
+            this.ui_draw(this, dt);
+            ctx.restore();
+        }
+        return;
+    }
+
+    if (this.screen_name !== 'game') {
+        this.draw_menu_screen(ctx, dt);
+        if (this.ui_draw) {
+            ctx.save();
+            if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }
+            this.ui_draw(this, dt);
+            ctx.restore();
+        }
+        return;
+    }
+
     ctx.save();
+    if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }
+    if (this.uiLayout.worldY !== 0 && ctx.translate) {
+        ctx.translate(0, this.uiLayout.worldY);
+    }
+    if (this.zoom !== 1 && ctx.scale) { ctx.scale(this.zoom, this.zoom); }
+    if ((this.camera.x !== 0 || this.camera.y !== 0) && ctx.translate) {
+        ctx.translate(-Math.round(this.camera.x), -Math.round(this.camera.y));
+    }
     if (this.shakeT > 0) {
         this.shakeT -= dt;
         var m = this.shakeMag * (this.shakeT > 0 ? 1 : 0);
@@ -512,7 +831,7 @@ Renderer.prototype.draw = function(dt) {
                 : Math.round(Math.sin(this.elapsed / 380 + vgx * 4 + vgy * 6) * 2);
             var vlift = hover_lift(6, vbob, vp.y - vh / 2 - this.oy);
             var vx0 = Math.round(vp.x - vw / 2), vy0 = Math.round(vp.y - vh / 2 - vlift);
-            this.sprite_glow(vname, vx0 - 2, vy0 - 2, vw + 4, vh + 4);
+            this.sprite_glow(vname, vx0, vy0, vw, vh);
             this.sprite(vname, vx0, vy0, vw, vh);
         }
     }
@@ -557,5 +876,10 @@ Renderer.prototype.draw = function(dt) {
             this.cell - 6, this.cell - 6);
     }
     ctx.restore();
-    if (this.ui_draw) { this.ui_draw(this, dt); }
+    if (this.ui_draw) {
+        ctx.save();
+        if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }
+        this.ui_draw(this, dt);
+        ctx.restore();
+    }
 };

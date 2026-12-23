@@ -91,10 +91,16 @@ Renderer.prototype.draw_wood_face = function(x, y, w, h, hover, seed) {
     }
 };
 
+Renderer.prototype.upx = function(n) {
+    var s = this.uiLayout ? this.uiLayout.scale : 1;
+    return Math.max(1, Math.round(n * s));
+};
+
 Renderer.prototype.draw_button = function(b) {
     var ctx = this.ctx;
     var x = Math.round(b.x), y = Math.round(b.y), w = Math.round(b.w), h = Math.round(b.h);
-    var dy = b.pressed ? 1 : 0;
+    var u2 = this.upx(2), u1 = this.upx(1), u3 = this.upx(3), u5 = this.upx(5);
+    var dy = b.pressed ? u1 : 0;
     var hover = b.hover && !b.disabled;
     var wood = b.wood && w >= 16 && h >= 12;
     if (wood) {
@@ -104,29 +110,31 @@ Renderer.prototype.draw_button = function(b) {
         ctx.fillStyle = '#5b4636';
         ctx.fillRect(x, y + dy, w, h);
         ctx.fillStyle = face;
-        ctx.fillRect(x + 2, y + dy + 2, w - 4, h - 4);
+        ctx.fillRect(x + u2, y + dy + u2, w - u2 * 2, h - u2 * 2);
         ctx.fillStyle = hover ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.5)';
-        ctx.fillRect(x + 2, y + dy + 2, w - 4, hover ? 3 : 2);
+        ctx.fillRect(x + u2, y + dy + u2, w - u2 * 2, hover ? u3 : u2);
         if (hover) {
             ctx.fillStyle = 'rgba(255,255,255,0.35)';
-            ctx.fillRect(x + 2, y + dy + 5, w - 4, 1);
+            ctx.fillRect(x + u2, y + dy + u5, w - u2 * 2, u1);
         }
     }
     if (b.selected) {
         ctx.strokeStyle = '#f2c14e';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(x + 1, y + dy + 1, w - 2, h - 2);
+        ctx.lineWidth = u2;
+        ctx.strokeRect(x + u1, y + dy + u1, w - u2, h - u2);
     }
     if (b.disabled) {
         ctx.fillStyle = 'rgba(16,26,38,0.5)';
         ctx.fillRect(x, y + dy, w, h);
     }
-    var scale = b.text_scale || 1;
+    var uiScale = this.uiLayout ? this.uiLayout.scale : 1;
+    var scale = Math.max(1, Math.round((b.text_scale || 1) * uiScale));
     var label = b.label || '';
     var tw = label ? this.text_width(label, scale) : 0;
     var f = b.icon && this.frames && this.atlas ? this.frames[b.icon] : null;
     var iw = f ? f.w : 0, ih = f ? f.h : 0;
-    var total = (f && label) ? iw + 4 + tw : (f ? iw : tw);
+    var iconGap = this.upx(4);
+    var total = (f && label) ? iw + iconGap + tw : (f ? iw : tw);
     var cx0 = x + Math.round((w - total) / 2);
     var cy = y + dy + Math.round((h - (f ? ih : FONT_GH * scale)) / 2);
     var ty = f ? cy + Math.round((ih - FONT_GH * scale) / 2) : cy;
@@ -136,45 +144,51 @@ Renderer.prototype.draw_button = function(b) {
         if (b.rot) { this.ctx.rotate(b.rot * Math.PI / 180); }
         this.ctx.drawImage(this.atlas, f.x, f.y, f.w, f.h, -iw / 2, -ih / 2, iw, ih);
         this.ctx.restore();
-        cx0 += iw + 4;
+        cx0 += iw + iconGap;
     }
     if (label) {
         this.draw_text_left(cx0, ty, label, b.disabled ? '#9a94a0' : (b.label_color || '#3a2f26'), scale);
     }
     if (b.focused) { // in-canvas focus ring (drawn on top, never clipped)
         ctx.strokeStyle = '#ffd166';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(x - 3, y - 3, w + 6, h + 6);
+        ctx.lineWidth = u2;
+        ctx.strokeRect(x - u3, y - u3, w + u3 * 2, h + u3 * 2);
         ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(x - 5, y - 5, w + 10, h + 10);
+        ctx.lineWidth = u1;
+        ctx.strokeRect(x - u5, y - u5, w + u5 * 2, h + u5 * 2);
     }
 };
 
 Renderer.prototype.draw_panel = function(x, y, w, h) {
     var ctx = this.ctx;
+    var u2 = this.upx(2);
     ctx.fillStyle = '#5b4636';
     ctx.fillRect(x, y, w, h);
     ctx.fillStyle = '#f2ead8';
-    ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
+    ctx.fillRect(x + u2, y + u2, w - u2 * 2, h - u2 * 2);
     ctx.fillStyle = 'rgba(255,255,255,0.55)';
-    ctx.fillRect(x + 2, y + 2, w - 4, 2);
+    ctx.fillRect(x + u2, y + u2, w - u2 * 2, u2);
 };
 
-Renderer.prototype.draw_checkbox = function(x, y, on) {
+Renderer.prototype.draw_checkbox = function(x, y, on, size) {
+    size = size || 14;
     var ctx = this.ctx;
+    var p2 = Math.max(1, Math.round(size * 2 / 14));
+    var p4 = Math.max(2, Math.round(size * 4 / 14));
+    var inner = size - p2 * 2;
+    var dot = Math.max(2, size - p4 * 2);
     ctx.fillStyle = '#5b4636';
-    ctx.fillRect(x, y, 14, 14);
+    ctx.fillRect(x, y, size, size);
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(x + 2, y + 2, 10, 10);
+    ctx.fillRect(x + p2, y + p2, inner, inner);
     if (on) {
         ctx.fillStyle = '#2e9e4f';
-        ctx.fillRect(x + 4, y + 4, 6, 6);
+        ctx.fillRect(x + p4, y + p4, dot, dot);
     }
 };
 
 Renderer.prototype.dim = function(alpha) {
     this.ctx.fillStyle = 'rgba(8,14,26,' + alpha + ')';
-    this.ctx.fillRect(0, 0, RENDER_W, RENDER_H);
+    this.ctx.fillRect(0, 0, this.viewW, this.viewH);
 };
 
