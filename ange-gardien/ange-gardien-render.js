@@ -130,6 +130,18 @@ function Renderer(canvas) {
     this.resize();
 }
 
+Renderer.prototype.compute_ui_scale = function(w, h) {
+    var scale;
+    if (this.isTouch) {
+        scale = Math.max(1.5, Math.min(w / 360, h / 640));
+        scale = Math.min(scale, 3);
+    } else {
+        scale = Math.max(1, Math.min(Math.floor(w / 544), Math.floor(h / 384)));
+        scale = Math.min(scale, 4);
+    }
+    return scale;
+};
+
 Renderer.prototype.resize = function() {
     var rect;
     try {
@@ -149,10 +161,12 @@ Renderer.prototype.resize = function() {
     var minZoom = this.isTouch ? TOUCH_MIN_ZOOM : MIN_ZOOM;
     var zoom = Math.max(minZoom, z);
 
+    var uiScale = this.compute_ui_scale(w, h);
+
     var renderScale = 1;
     if (typeof window !== 'undefined') {
         var target = Math.max(1, Math.round(zoom * dpr));
-        var maxRS = Math.max(2, Math.round(dpr));
+        var maxRS = Math.max(1, Math.floor(uiScale * dpr));
         for (var rs = maxRS; rs >= 1; rs--) {
             if (target % rs === 0) { renderScale = rs; break; }
         }
@@ -179,15 +193,7 @@ Renderer.prototype.compute_zoom = function() {
 Renderer.prototype.compute_ui_layout = function() {
     var W = this.viewW;
     var H = this.viewH;
-    var scale;
-
-    if (this.isTouch) {
-        scale = Math.max(1.5, Math.min(W / 360, H / 640));
-        scale = Math.min(scale, 3);
-    } else {
-        scale = Math.max(1, Math.min(Math.floor(W / 544), Math.floor(H / 384)));
-        scale = Math.min(scale, 4);
-    }
+    var scale = this.compute_ui_scale(W, H);
 
     var topBarH = Math.round(30 * scale);
     var narrow = W < 560 * scale && H > W;
