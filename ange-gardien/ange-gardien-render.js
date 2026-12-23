@@ -120,7 +120,7 @@ function Renderer(canvas) {
     this.dpr = 1;
     this.renderScale = 1;
     this.zoom = 1;
-    this.camera = { x: 0, y: 0, targetX: 0, targetY: 0, mode: 'manual' };
+    this.camera = { x: 0, y: 0, targetX: 0, targetY: 0, mode: 'manual', free: false };
     this.hudLayout = null;
     this.uiLayout = { scale: 1, topBarH: 0, bottomBarH: 0, worldY: 0, worldH: RENDER_H };
     this.isTouch = (typeof matchMedia === 'function') &&
@@ -211,7 +211,7 @@ Renderer.prototype.visible_world_h = function() {
     return this.uiLayout.worldH / this.zoom;
 };
 
-Renderer.prototype.clamp_camera = function() {
+Renderer.prototype.camera_bounds = function() {
     var visW = this.visible_world_w();
     var visH = this.visible_world_h();
     var minX, maxX, minY, maxY;
@@ -225,10 +225,17 @@ Renderer.prototype.clamp_camera = function() {
     } else {
         minY = 0; maxY = RENDER_H - visH;
     }
-    this.camera.x = Math.max(minX, Math.min(maxX, this.camera.x));
-    this.camera.y = Math.max(minY, Math.min(maxY, this.camera.y));
-    this.camera.targetX = Math.max(minX, Math.min(maxX, this.camera.targetX));
-    this.camera.targetY = Math.max(minY, Math.min(maxY, this.camera.targetY));
+    return { minX: minX, maxX: maxX, minY: minY, maxY: maxY };
+};
+
+Renderer.prototype.clamp_camera = function() {
+    // free: a pan drag or its snap-back owns the camera (rubber band overscroll)
+    if (this.camera.free) { return; }
+    var b = this.camera_bounds();
+    this.camera.x = Math.max(b.minX, Math.min(b.maxX, this.camera.x));
+    this.camera.y = Math.max(b.minY, Math.min(b.maxY, this.camera.y));
+    this.camera.targetX = Math.max(b.minX, Math.min(b.maxX, this.camera.targetX));
+    this.camera.targetY = Math.max(b.minY, Math.min(b.maxY, this.camera.targetY));
 };
 
 Renderer.prototype.update_camera = function(dt) {
@@ -406,6 +413,7 @@ Renderer.prototype.set_map = function(map, run) {
     this.boardDirty = false;
 
     this.camera.mode = 'manual';
+    this.camera.free = false;
     this.camera.x = this.camera.targetX = p.x - this.visible_world_w() / 2;
     this.camera.y = this.camera.targetY = p.y - this.visible_world_h() / 2;
     this.clamp_camera();

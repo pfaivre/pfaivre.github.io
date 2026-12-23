@@ -547,3 +547,42 @@ test('render: float texts default to 1x (owner request 2026-12-21)', () => {
     r.float_text(10, 20, 'Big !', '#fff', 3);
     assertEqual(r.texts[1].scale, 3, 'an explicit scale is still honored');
 });
+
+
+function camera_canvas(w, h) {
+    return { width: 0, height: 0, getContext: function() { return {}; },
+        getBoundingClientRect: function() { return { left: 0, top: 0, width: w, height: h }; } };
+}
+
+test('render: camera bounds pan when the world overflows and center when it fits', () => {
+    const r = new R.Renderer(camera_canvas(500, 300));
+    assertEqual(r.zoom, 1, 'small viewport zooms 1x');
+    const b = r.camera_bounds();
+    assertEqual(b.minX, 0, 'x pan starts at 0');
+    assertEqual(b.maxX, 44, 'x pan reaches RENDER_W - viewW (544 - 500)');
+    assertEqual(b.minY, 0, 'y pan starts at 0');
+    assertEqual(b.maxY, 132, 'y pan reaches RENDER_H - visible world height (384 - 252)');
+
+    const big = new R.Renderer(camera_canvas(390, 844));
+    const bb = big.camera_bounds();
+    assertTrue(bb.maxX > bb.minX, 'portrait still pans horizontally');
+    assertEqual(bb.minY, bb.maxY, 'world shorter than the viewport is centered vertically');
+    assertEqual(bb.minY, (R.RENDER_H - big.visible_world_h()) / 2, 'centered on the world middle');
+});
+
+test('render: clamp_camera suspends while free and re-clamps on release', () => {
+    const r = new R.Renderer(camera_canvas(500, 300));
+    const b = r.camera_bounds();
+    r.camera.free = true;
+    r.camera.x = r.camera.targetX = -80;
+    r.camera.y = r.camera.targetY = 999;
+    r.clamp_camera();
+    assertEqual(r.camera.x, -80, 'free camera keeps its overscroll (rubber band)');
+    assertEqual(r.camera.y, 999, 'free camera keeps its overscroll on y too');
+    r.camera.free = false;
+    r.clamp_camera();
+    assertEqual(r.camera.x, b.minX, 'release clamps x back into bounds');
+    assertEqual(r.camera.y, b.maxY, 'release clamps y back into bounds');
+    assertEqual(r.camera.targetX, b.minX, 'target x clamped too');
+    assertEqual(r.camera.targetY, b.maxY, 'target y clamped too');
+});

@@ -36,6 +36,16 @@
     var FLING_STOP_VELOCITY = 0.02;
     var FLING_DECAY = 0.95;
     var DRAG_VELOCITY_WINDOW_MS = 100;
+    var pan_vel_x = 0;
+    var pan_vel_y = 0;
+    var pan_last_x = 0;
+    var pan_last_y = 0;
+    var pan_last_t = 0;
+    var pan_fling_vx = 0;
+    var pan_fling_vy = 0;
+    var pan_snap_back = false;
+    var pan_start_cam_x = 0;
+    var pan_start_cam_y = 0;
     var layout_cache_key = null;
     var layout_cache = null;
     var help_return = 'levels';
@@ -45,8 +55,6 @@
     var pointer_down = false;
     var pointer_start_x = 0;
     var pointer_start_y = 0;
-    var pointer_last_x = 0;
-    var pointer_last_y = 0;
     var is_panning = false;
 
     var DIR_LABEL = ['haut', 'droite', 'bas', 'gauche'];
@@ -179,6 +187,86 @@
             scroll_targets[screen] = clamped;
         }
     }
+    function end_pan_drag(e, allow_fling) {
+        if (!is_panning) { return; }
+        is_panning = false;
+        els.canvas.style.cursor = '';
+        var camera = renderer.camera;
+        var b = renderer.camera_bounds();
+        var fx = 0, fy = 0;
+        if (allow_fling && !renderer.reduced &&
+            event_time(e) - pan_last_t <= DRAG_VELOCITY_WINDOW_MS) {
+            fx = -pan_vel_x;
+            fy = -pan_vel_y;
+        }
+        pan_vel_x = pan_vel_y = 0;
+        var clampedX = Math.max(b.minX, Math.min(b.maxX, camera.x));
+        var clampedY = Math.max(b.minY, Math.min(b.maxY, camera.y));
+        if (clampedX !== camera.x || clampedY !== camera.y) {
+            pan_fling_vx = pan_fling_vy = 0;
+            if (renderer.reduced) {
+                camera.free = false;
+                renderer.clamp_camera();
+            } else {
+                // overscrolled: the camera's own lerp animates the snap back
+                pan_snap_back = true;
+                camera.targetX = clampedX;
+                camera.targetY = clampedY;
+            }
+        } else if (camera.mode === 'manual' &&
+                (Math.abs(fx) >= FLING_MIN_VELOCITY || Math.abs(fy) >= FLING_MIN_VELOCITY)) {
+            pan_fling_vx = fx;
+            pan_fling_vy = fy;
+            camera.targetX = camera.x;
+            camera.targetY = camera.y;
+            camera.free = false;
+        } else {
+            pan_fling_vx = pan_fling_vy = 0;
+            camera.free = false;
+            renderer.clamp_camera();
+        }
+    }
+    function animate_pan_fling(dt) {
+        if (pan_fling_vx === 0 && pan_fling_vy === 0) { return; }
+        var camera = renderer.camera;
+        if (renderer.reduced || screen !== 'game' || camera.mode !== 'manual') {
+            pan_fling_vx = pan_fling_vy = 0;
+            camera.free = false;
+            return;
+        }
+        var b = renderer.camera_bounds();
+        var nx = camera.x + pan_fling_vx / renderer.zoom * dt;
+        var ny = camera.y + pan_fling_vy / renderer.zoom * dt;
+        var cx = Math.max(b.minX, Math.min(b.maxX, nx));
+        var cy = Math.max(b.minY, Math.min(b.maxY, ny));
+        camera.x = camera.targetX = cx;
+        camera.y = camera.targetY = cy;
+        if (cx !== nx) { pan_fling_vx = 0; }
+        if (cy !== ny) { pan_fling_vy = 0; }
+        var decay = Math.pow(FLING_DECAY, dt / 16.667);
+        pan_fling_vx *= decay;
+        pan_fling_vy *= decay;
+        if (Math.abs(pan_fling_vx) < FLING_STOP_VELOCITY) { pan_fling_vx = 0; }
+        if (Math.abs(pan_fling_vy) < FLING_STOP_VELOCITY) { pan_fling_vy = 0; }
+    }
+    function animate_pan_snap_back() {
+        if (!pan_snap_back) { return; }
+        var camera = renderer.camera;
+        if (renderer.reduced || screen !== 'game' || camera.mode !== 'manual') {
+            pan_snap_back = false;
+            camera.free = false;
+            renderer.clamp_camera();
+            return;
+        }
+        if (Math.abs(camera.targetX - camera.x) < 0.5 &&
+            Math.abs(camera.targetY - camera.y) < 0.5) {
+            camera.x = camera.targetX;
+            camera.y = camera.targetY;
+            pan_snap_back = false;
+            camera.free = false;
+            renderer.clamp_camera();
+        }
+    }
     function clamp_current_scroll() {
         var layout = current_layout();
         if (!layout || layout.maxScroll === undefined) { return 0; }
@@ -292,6 +380,11 @@
         scroll_snap_back = false;
         fling_velocity = 0;
         drag_velocity = 0;
+        is_panning = false;
+        pan_snap_back = false;
+        pan_fling_vx = pan_fling_vy = 0;
+        pan_vel_x = pan_vel_y = 0;
+        renderer.camera.free = false;
         els.canvas.style.cursor = '';
         layout_cache_key = null;
         renderer.screen_name = name;
@@ -505,8 +598,9 @@
         pointer_down = true;
         is_panning = false;
         fling_velocity = 0;
-        pointer_start_x = pointer_last_x = e.clientX;
-        pointer_start_y = pointer_last_y = e.clientY;
+        pan_fling_vx = pan_fling_vy = 0;
+        pointer_start_x = e.clientX;
+        pointer_start_y = e.clientY;
         els.canvas.setPointerCapture(e.pointerId);
     }
 
@@ -514,26 +608,40 @@
         last_pointer = { clientX: e.clientX, clientY: e.clientY };
 
         if (pointer_down && screen === 'game') {
-            var dx = e.clientX - pointer_last_x;
-            var dy = e.clientY - pointer_last_y;
             var totalDx = e.clientX - pointer_start_x;
             var totalDy = e.clientY - pointer_start_y;
             if (!is_panning && (totalDx * totalDx + totalDy * totalDy) > PAN_THRESHOLD_PX * PAN_THRESHOLD_PX) {
                 is_panning = true;
                 renderer.camera.mode = 'manual';
+                renderer.camera.free = true;
+                pan_snap_back = false;
+                pan_fling_vx = pan_fling_vy = 0;
+                pan_vel_x = pan_vel_y = 0;
+                pan_start_cam_x = renderer.camera.x;
+                pan_start_cam_y = renderer.camera.y;
+                pan_last_x = e.clientX;
+                pan_last_y = e.clientY;
+                pan_last_t = event_time(e);
                 hover_action = null;
                 renderer.hover_cell = null;
             }
             if (is_panning) {
-                var worldDx = dx / renderer.zoom;
-                var worldDy = dy / renderer.zoom;
-                renderer.camera.targetX -= worldDx;
-                renderer.camera.targetY -= worldDy;
-                renderer.camera.x -= worldDx;
-                renderer.camera.y -= worldDy;
-                renderer.clamp_camera();
-                pointer_last_x = e.clientX;
-                pointer_last_y = e.clientY;
+                var b = renderer.camera_bounds();
+                var rawX = pan_start_cam_x - totalDx / renderer.zoom;
+                var rawY = pan_start_cam_y - totalDy / renderer.zoom;
+                renderer.camera.x = renderer.camera.targetX = b.minX +
+                    AGLayout.rubber_band(rawX - b.minX, b.maxX - b.minX, RUBBER_BAND_FACTOR);
+                renderer.camera.y = renderer.camera.targetY = b.minY +
+                    AGLayout.rubber_band(rawY - b.minY, b.maxY - b.minY, RUBBER_BAND_FACTOR);
+                var panNow = event_time(e);
+                var panDt = panNow - pan_last_t;
+                if (panDt > 0) {
+                    pan_vel_x = pan_vel_x * 0.6 + ((e.clientX - pan_last_x) / panDt) * 0.4;
+                    pan_vel_y = pan_vel_y * 0.6 + ((e.clientY - pan_last_y) / panDt) * 0.4;
+                }
+                pan_last_x = e.clientX;
+                pan_last_y = e.clientY;
+                pan_last_t = panNow;
                 els.canvas.style.cursor = 'grabbing';
                 return;
             }
@@ -594,8 +702,7 @@
         pointer_down = false;
         try { els.canvas.releasePointerCapture(e.pointerId); } catch (err) {}
         if (is_panning) {
-            is_panning = false;
-            els.canvas.style.cursor = '';
+            end_pan_drag(e, true);
             return;
         }
         if (is_scrolling) {
@@ -612,7 +719,7 @@
 
     function on_pointer_leave() {
         pointer_down = false;
-        is_panning = false;
+        end_pan_drag(null, false);
         end_scroll_drag(null, false);
         hover_action = null;
         renderer.hover_cell = null;
@@ -1345,6 +1452,8 @@
         last_ts = ts;
         animate_fling(dt);
         animate_scroll(dt);
+        animate_pan_fling(dt);
+        animate_pan_snap_back();
         if (run && screen === 'game') {
             // the run only advances on the game screen (never in a menu behind)
             var tick_evs = tick_timer(run, dt / 1000);
