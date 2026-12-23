@@ -302,6 +302,9 @@ function reset_ai_trace() {
 }
 
 function on_toggle_trace() {
+    if (ataxx_tour_active) {
+        return;
+    }
     ai_trace_on = !ai_trace_on;
     try {
         localStorage.setItem('ataxx-ai-trace', ai_trace_on ? '1' : '0');

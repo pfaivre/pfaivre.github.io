@@ -33,7 +33,8 @@ function player_label(p) {
 }
 
 function is_human_turn() {
-    return !!state && !state.over && (settings.mode !== 'ai' || state.turn === RED);
+    return !ataxx_tour_active && !!state && !state.over &&
+        (settings.mode !== 'ai' || state.turn === RED);
 }
 
 function set_status(msg) {
@@ -126,7 +127,7 @@ function render() {
         // a re-render always shows the final position; the move animation
         // re-adds 'landing' on the destination cell while the flyer is in flight
         b.classList.remove('landing');
-        b.disabled = state.over;
+        b.disabled = state.over || ataxx_tour_active;
         b.innerHTML = (v === EMPTY || v === BLOCKED) ? '' :
             '<span class="disc ' + (v === RED ? 'red' : 'blue') + '" aria-hidden="true">' +
             PLAYER_LETTERS[v] + '</span>';
@@ -151,11 +152,15 @@ function render() {
     document.getElementById('chip-blue-name').textContent =
         settings.mode === 'ai' ? 'Bleu (IA)' : 'Bleu';
     document.getElementById('status').classList.toggle('thinking', ai_thinking);
-    document.getElementById('btn-undo').disabled = state.history.length === 0 || ai_thinking;
+    document.getElementById('btn-undo').disabled =
+        ataxx_tour_active || state.history.length === 0 || ai_thinking;
+    document.getElementById('btn-new-game').disabled = ataxx_tour_active || ai_thinking;
+    document.getElementById('btn-ataxx-tour').disabled = ataxx_tour_active || ai_thinking;
     // AI search trace: panel + toggle button, only in vs-AI mode
     var trace_btn = document.getElementById('btn-trace');
     if (trace_btn) {
         trace_btn.classList.toggle('hidden', settings.mode !== 'ai');
+        trace_btn.disabled = ataxx_tour_active || ai_thinking;
         trace_btn.setAttribute('aria-pressed', ai_trace_on ? 'true' : 'false');
     }
     var trace_panel = document.getElementById('ai-trace');
@@ -264,7 +269,7 @@ function after_move(move) {
 /* ---------- controls ---------- */
 
 function on_undo() {
-    if (!state || ai_thinking || state.history.length === 0) {
+    if (ataxx_tour_active || !state || ai_thinking || state.history.length === 0) {
         return;
     }
     // in vs-AI mode, revert until it is the human's turn again
@@ -306,6 +311,9 @@ function modal_focusables() {
 }
 
 function open_new_game_modal() {
+    if (ataxx_tour_active || ai_thinking) {
+        return;
+    }
     var diff_radio = document.querySelector('input[name="game-difficulty"][value="' + settings.difficulty + '"]');
     if (diff_radio) {
         diff_radio.checked = true;
@@ -335,6 +343,9 @@ function close_new_game_modal() {
 }
 
 function on_start_new_game() {
+    if (ataxx_tour_active) {
+        return;
+    }
     var mode = document.querySelector('input[name="game-mode"]:checked');
     settings.mode = mode && mode.value === 'local' ? 'local' : 'ai';
     var diff_radio = document.querySelector('input[name="game-difficulty"]:checked');
@@ -414,11 +425,15 @@ if (typeof document !== 'undefined') {
         return s;
     };
     // resume the game saved before the page was left, if any; otherwise fresh
-    if (!load_saved_game()) {
+    var ataxx_restored_game = load_saved_game();
+    if (!ataxx_restored_game) {
         new_game();
     }
     reset_ai_trace();
     // sets the status line, renders, and kicks maybe_ai_turn() when the
     // restored game is waiting on the AI
     after_move(null);
+    if (!ataxx_restored_game) {
+        ataxx_tour_maybe_open();
+    }
 }
