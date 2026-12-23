@@ -402,4 +402,4 @@ function main() {
     print('done');
 }
 
-if (imports.system.programInvocationName.endsWith('gen_toudou.gjs')) { main(); }
+if (typeof imports !== 'undefined' && imports.system.programInvocationName.endsWith('gen_toudou.gjs')) { main(); }

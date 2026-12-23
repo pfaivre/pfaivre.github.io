@@ -481,4 +481,4 @@ function main() {
     print('done');
 }
 
-if (imports.system.programInvocationName.endsWith('gen_fx.gjs')) { main(); }
+if (typeof imports !== 'undefined' && imports.system.programInvocationName.endsWith('gen_fx.gjs')) { main(); }

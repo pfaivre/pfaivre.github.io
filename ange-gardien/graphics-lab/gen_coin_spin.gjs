@@ -142,4 +142,4 @@ function main() {
     print('done');
 }
 
-if (imports.system.programInvocationName.endsWith('gen_coin_spin.gjs')) { main(); }
+if (typeof imports !== 'undefined' && imports.system.programInvocationName.endsWith('gen_coin_spin.gjs')) { main(); }

@@ -1,16 +1,11 @@
 
-const GLib = imports.gi.GLib;
-const byteArray = imports.byteArray;
-
-const scriptPath = imports.system.programInvocationName;
-const dir = GLib.path_get_dirname(scriptPath);
+const fs = require('node:fs');
+const path = require('node:path');
+const { test: node_test } = require('node:test');
+const assert = require('node:assert/strict');
 
 function read_src(name) {
-    const [ok, bytes] = GLib.file_get_contents(GLib.build_filenamev([dir, name]));
-    if (!ok) {
-        throw new Error('cannot read ' + name + ' next to ' + scriptPath);
-    }
-    return byteArray.toString(bytes);
+    return fs.readFileSync(path.join(__dirname, name), 'utf8');
 }
 
 const src = ['ange-gardien-engine.js', 'ange-gardien-autotile.js', 'ange-gardien-gen.js',
@@ -35,39 +30,23 @@ const E = new Function(src + '\n;return {' +
     '};')();
 
 
-let passed = 0;
-let failed = 0;
-
 function test(name, fn) {
-    try {
-        fn();
-        passed++;
-        print('ok   - ' + name);
-    } catch (e) {
-        failed++;
-        print('FAIL - ' + name + ': ' + e.message);
-    }
+    node_test(name, fn);
 }
 
 function assertEqual(actual, expected, msg) {
     if (actual !== expected) {
-        throw new Error((msg ? msg + ': ' : '') + 'expected ' + JSON.stringify(expected) +
+        assert.fail((msg ? msg + ': ' : '') + 'expected ' + JSON.stringify(expected) +
             ', got ' + JSON.stringify(actual));
     }
 }
 
 function assertTrue(cond, msg) {
-    if (!cond) {
-        throw new Error(msg || 'assertion failed');
-    }
+    assert.ok(cond, msg);
 }
 
 function assertDeepEqual(actual, expected, msg) {
-    const a = JSON.stringify(actual);
-    const b = JSON.stringify(expected);
-    if (a !== b) {
-        throw new Error((msg ? msg + ': ' : '') + 'expected ' + b + ', got ' + a);
-    }
+    assert.deepStrictEqual(actual, expected, msg);
 }
 
 
@@ -134,6 +113,7 @@ const CASE_FILES = [
     'ange-gardien.test-carrot.js',
     'ange-gardien.test-placement.js',
     'ange-gardien.test-layout.js',
+    'ange-gardien.test-gestures.js',
     'ange-gardien.test-render.js',
     'ange-gardien.test-render-fx.js',
     'ange-gardien.test-render-shadows.js',
@@ -148,15 +128,8 @@ const CASE_FILES = [
 for (const name of CASE_FILES) {
     const run_cases = new Function(
         'E', 'test', 'assertEqual', 'assertTrue', 'assertDeepEqual', 'hand_map', 'solve_map',
-        'SPRITES_SRC', 'read_src',
+        'SPRITES_SRC', 'read_src', 'require',
         read_src(name));
     run_cases(E, test, assertEqual, assertTrue, assertDeepEqual, hand_map, solve_map,
-        read_src('sprites-pixel-data.js'), read_src);
-}
-
-
-print('');
-print(passed + ' passed, ' + failed + ' failed');
-if (failed > 0) {
-    throw new Error(failed + ' test(s) failed');
+        read_src('sprites-pixel-data.js'), read_src, require);
 }

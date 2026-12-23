@@ -6,6 +6,12 @@ var AGLayout = (function() {
     function clamp_offset(layout, offset) {
         return Math.max(0, Math.min(layout.maxScroll || 0, offset));
     }
+    function rubber_band(raw, maxScroll, factor) {
+        if (maxScroll <= 0) { return 0; }
+        if (raw < 0) { return raw * factor; }
+        if (raw > maxScroll) { return maxScroll + (raw - maxScroll) * factor; }
+        return raw;
+    }
     function scroll_metrics(layout, top, viewportH, contentH) {
         layout.viewportTop = top;
         layout.viewportH = Math.max(0, viewportH);
@@ -219,6 +225,7 @@ var AGLayout = (function() {
 
     return {
         narrow: narrow, game: game, levels: levels, shop: shop,
-        settings: settings, help: help, clamp_offset: clamp_offset, reveal: reveal
+        settings: settings, help: help, clamp_offset: clamp_offset, reveal: reveal,
+        rubber_band: rubber_band
     };
 })();

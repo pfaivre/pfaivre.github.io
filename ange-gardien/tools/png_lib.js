@@ -1,7 +1,5 @@
 
 var PX_PNG_LIB = (function() {
-    const Gio = imports.gi.Gio;
-
     const CRC_TABLE = (function() {
         const t = new Uint32Array(256);
         for (let n = 0; n < 256; n++) {
@@ -31,6 +29,10 @@ var PX_PNG_LIB = (function() {
     }
 
     function zlib_deflate(bytes) {
+        if (typeof PX_ZLIB_DEFLATE === 'function') {
+            return PX_ZLIB_DEFLATE(bytes);
+        }
+        const Gio = imports.gi.Gio;
         const comp = new Gio.ZlibCompressor({ format: Gio.ZlibCompressorFormat.ZLIB, level: 9 });
         const mem = Gio.MemoryOutputStream.new_resizable();
         const conv = new Gio.ConverterOutputStream({ base_stream: mem, converter: comp });

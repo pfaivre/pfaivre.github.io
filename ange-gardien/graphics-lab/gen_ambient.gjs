@@ -339,4 +339,4 @@ function main() {
     print('done');
 }
 
-if (imports.system.programInvocationName.endsWith('gen_ambient.gjs')) { main(); }
+if (typeof imports !== 'undefined' && imports.system.programInvocationName.endsWith('gen_ambient.gjs')) { main(); }

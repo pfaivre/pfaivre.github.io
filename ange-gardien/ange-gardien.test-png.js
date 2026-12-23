@@ -1,18 +1,16 @@
 
 (function() {
-    const Gio = imports.gi.Gio;
-    const GLib = imports.gi.GLib;
+    const zlib = require('node:zlib');
+    const Buffer = require('node:buffer').Buffer;
 
     const PX = new Function(read_src('tools/px_lib.js') + '\n;return PX_LIB;')();
-    const PNG = new Function(read_src('tools/png_lib.js') + '\n;return PX_PNG_LIB;')();
+    const PNG = new Function('PX_ZLIB_DEFLATE',
+        read_src('tools/png_lib.js') + '\n;return PX_PNG_LIB;')(function(bytes) {
+            return Array.from(zlib.deflateSync(Buffer.from(bytes), { level: 9 }));
+        });
 
     function inflate(bytes) {
-        const dec = new Gio.ZlibDecompressor({ format: Gio.ZlibCompressorFormat.ZLIB });
-        const mem = Gio.MemoryOutputStream.new_resizable();
-        const conv = new Gio.ConverterOutputStream({ base_stream: mem, converter: dec });
-        conv.write_all(new Uint8Array(bytes), null);
-        conv.close(null);
-        return Array.from(mem.steal_as_bytes().toArray());
+        return Array.from(zlib.inflateSync(Buffer.from(bytes)));
     }
 
     function paeth(a, b, c) {
@@ -187,8 +185,8 @@
         const pack = new Function(SPRITES_SRC + '\n;return { atlas: SPRITES_ATLAS, frames: SPRITES };')();
         assertTrue(typeof pack.atlas === 'string' && pack.atlas.indexOf('data:image/png;base64,') === 0,
             'SPRITES_ATLAS is a PNG data URI');
-        const decoded = GLib.base64_decode(pack.atlas.slice('data:image/png;base64,'.length));
-        const bytes = Array.from(typeof decoded.toArray === 'function' ? decoded.toArray() : decoded);
+        const decoded = Buffer.from(pack.atlas.slice('data:image/png;base64,'.length), 'base64');
+        const bytes = Array.from(decoded);
         const atlas = decode_png(bytes);
         const names = Object.keys(pack.frames);
         assertTrue(names.length >= 189, 'all sprites in the frames table (' + names.length + ')');
