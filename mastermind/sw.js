@@ -11,7 +11,7 @@
  * changes and old caches are dropped on activate.
  */
 
-var CACHE = 'mastermind-v8';
+var CACHE = 'mastermind-v9';
 
 var APP_SHELL = [
     './',
@@ -20,6 +20,7 @@ var APP_SHELL = [
     './mastermind.css',
     './game.css',
     './mastermind.js',
+    './game-tour.js',
     './game.js',
     './manifest.webmanifest',
     '../index.css',

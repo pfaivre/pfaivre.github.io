@@ -35,10 +35,28 @@
   <main id="main-content" tabindex="-1">
     <div class="section" id="game-section">
       <div class="section-head">
-        <button id="btn-new-game" class="control-button subtle" type="button" title="Recommencer une partie">Nouvelle partie</button>
+        <div class="section-actions">
+          <button id="btn-new-game" class="control-button subtle" type="button" title="Recommencer une partie">Nouvelle partie</button>
+          <button id="btn-mastermind-tour" class="control-button subtle" type="button" title="Découvrir les règles avec une démonstration guidée">Guide</button>
+        </div>
         <h2 class="title">Partie de Mastermind</h2>
       </div>
       <div class="mode-switch"><a href="index.html">&#8592; Mode solveur</a></div>
+
+      <section id="mastermind-tour-panel" class="mastermind-tour-panel hidden" aria-labelledby="mastermind-tour-title" aria-describedby="mastermind-tour-text" tabindex="-1">
+        <div class="mastermind-tour-meta">
+          <span id="mastermind-tour-progress" class="mastermind-tour-progress"></span>
+          <button id="btn-mastermind-tour-exit" class="control-button subtle" type="button">Fermer</button>
+        </div>
+        <div class="mastermind-tour-copy" aria-live="polite" aria-atomic="true">
+          <h2 id="mastermind-tour-title"></h2>
+          <p id="mastermind-tour-text"></p>
+        </div>
+        <div class="mastermind-tour-actions">
+          <button id="btn-mastermind-tour-previous" class="control-button subtle" type="button">Précédent</button>
+          <button id="btn-mastermind-tour-next" class="control-button primary" type="button">Suivant</button>
+        </div>
+      </section>
 
       <div id="game-status" aria-live="polite" aria-atomic="true" tabindex="-1"></div>
       <div id="kbd-help" class="sr-only">Raccourcis clavier : A à F pour placer un pion, Retour arrière pour retirer le dernier pion, Entrée pour valider l'essai.</div>
@@ -67,6 +85,7 @@
   <script src="../storage.js"></script>
   <script src="../fx.js"></script>
   <script src="mastermind.js"></script>
+  <script src="game-tour.js"></script>
   <script src="game.js"></script>
   <script>
     if ('serviceWorker' in navigator) {
