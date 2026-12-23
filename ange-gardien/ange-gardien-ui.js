@@ -272,10 +272,10 @@
                 nx += b.w + ux(8);
             });
         } else if (screen === 'game' && run) {
-            var toolSize = ux(36);
+            var narrow = renderer.uiLayout.narrow;
+            var toolSize = narrow ? ux(32) : ux(36);
             var toolGap = ux(4);
             var toolsW = 5 * toolSize + 4 * toolGap;
-            var narrow = W < ux(560);
 
             if (narrow) {
                 var tx0 = Math.round((W - toolsW) / 2);
@@ -289,14 +289,20 @@
                     }));
                 }
                 var actionY = botY + toolSize + ux(12);
-                var lw = ux(88), nw = ux(80);
+                var btnH = toolSize;
+                var tw2 = ux(72), lw = ux(72), nw = ux(64);
+                var gap2 = ux(6);
+                var totalW = tw2 + lw + nw + gap2 * 2;
+                var ax0 = Math.round((W - totalW) / 2);
                 widgets.push(base_widget({ action: 'launch_stop',
-                    x: Math.round((W - lw - nw - ux(8)) / 2), y: actionY, w: lw, h: ux(36),
+                    x: ax0 + tw2 + gap2, y: actionY, w: lw, h: btnH,
                     label: run.state === 'running' ? 'STOP' : 'LANCER', accent: true,
                     disabled: run.state !== 'running' && run.state !== 'placing' }));
                 widgets.push(base_widget({ action: 'levels',
-                    x: Math.round((W - lw - nw - ux(8)) / 2) + lw + ux(8), y: actionY, w: nw, h: ux(36),
+                    x: ax0 + tw2 + gap2 + lw + gap2, y: actionY, w: nw, h: btnH,
                     label: 'NIVEAUX' }));
+                widgets.push(base_widget({ action: 'timer',
+                    x: ax0, y: actionY, w: tw2, h: btnH, disabled: true }));
             } else {
                 var lx = ux(8);
                 var ly = botY + Math.round((bot_bar_h() - toolSize) / 2);
@@ -893,7 +899,7 @@
         var W = vw(), H = vh(), s = ui_s();
         var botY = H - bot_bar_h();
         var bbH = bot_bar_h();
-        var narrow = W < ux(560);
+        var narrow = renderer.uiLayout.narrow;
 
         ctx.fillStyle = 'rgba(14, 26, 38, 0.82)';
         ctx.fillRect(0, botY, W, bbH);
@@ -949,12 +955,20 @@
 
         var total = run.time_total || map.time;
         var pct = Math.max(0, Math.min(1, run.time_left / total));
-        var bw = ux(88), bh = ux(18);
-        var bx, by;
+        var bx, by, bw, bh;
         if (narrow) {
-            bx = Math.round((W - bw) / 2);
-            by = botY + ux(4) + ux(36) + ux(4);
+            var tw = widget_by_action('timer');
+            if (tw) {
+                bw = tw.w - ux(8);
+                bh = ux(18);
+                bx = tw.x + ux(4);
+                by = tw.y + Math.round((tw.h - bh) / 2);
+            } else {
+                bw = ux(72); bh = ux(18);
+                bx = ux(8); by = botY + ux(4) + ux(32) + ux(12);
+            }
         } else {
+            bw = ux(88); bh = ux(18);
             var toolsEnd = ux(8) + 5 * ux(36) + 4 * ux(4);
             var actionsStart = W - ux(8) - ux(72) - ux(8) - ux(88);
             bx = Math.round((toolsEnd + actionsStart - bw) / 2);

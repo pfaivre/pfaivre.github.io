@@ -144,13 +144,10 @@ Renderer.prototype.build_island_bg = function() {
     c.imageSmoothingEnabled = false;
     var bx = BOARD_OX, by = BOARD_OY;
     var bw = map.w * CELL, bh = map.h * CELL;
-    var deckTop = RENDER_H - 32;
     var x, y, i;
 
     var rng = make_rng(seed);
     bake_pond_water(c, rng, 0, 0, RENDER_W, RENDER_H);
-    c.fillStyle = W_DEEP;
-    c.fillRect(0, deckTop, RENDER_W, 16);
 
     var rngB = make_rng(seed ^ 0xbeef);
     function fringeProfile(rngF, len, maxD) {
@@ -209,55 +206,9 @@ Renderer.prototype.build_island_bg = function() {
         }
     }
 
-    var dy0 = deckTop + 16;
-    var rngD = make_rng(seed ^ 0xd3c4);
-    function wset(wpx, wpy, col) { c.fillStyle = col; c.fillRect(wpx, dy0 + wpy, 1, 1); }
-    function wfill(wpx, wpy, ww, wh, col) { c.fillStyle = col; c.fillRect(wpx, dy0 + wpy, ww, wh); }
-    wfill(0, 0, RENDER_W, 16, D_MID);
-    for (var wpy = 1; wpy < 15; wpy++) {
-        for (var wpx = 0; wpx < RENDER_W; wpx++) {
-            var tv = Math.sin(wpx / 70 + wpy * 0.15) + 0.5 * Math.sin(wpx / 23 + 1.7);
-            if (tv > 0.9 && rngD() < 0.35) { wset(wpx, wpy, '#7d5c3c'); }
-            else if (tv < -0.9 && rngD() < 0.35) { wset(wpx, wpy, '#775638'); }
-        }
-    }
-    for (i = 0; i < 4; i++) {
-        var stY = 2 + ((rngD() * 12) | 0), stX = (rngD() * 200) | 0;
-        var stLen = 100 + ((rngD() * 200) | 0), stH = 1 + ((rngD() * 2) | 0);
-        wfill(stX, stY, Math.min(stLen, RENDER_W - stX), stH, '#846240');
-    }
-    for (i = 0; i < 11; i++) {
-        var grY = 1 + ((rngD() * 14) | 0);
-        var grCol = rngD() < 0.5 ? '#6b4c30' : D_LIT;
-        var grX = (rngD() * 30) | 0;
-        while (grX < RENDER_W) {
-            var segLen = 20 + ((rngD() * 60) | 0);
-            var gapLen = rngD() < 0.25 ? 4 + ((rngD() * 20) | 0) : 0;
-            for (var k2 = 0; k2 < segLen && grX + k2 < RENDER_W; k2++) {
-                if (rngD() < 0.08) { grY = Math.max(1, Math.min(14, grY + (rngD() < 0.5 ? -1 : 1))); }
-                wset(grX + k2, grY, grCol);
-            }
-            grX += segLen + gapLen;
-        }
-    }
-    for (i = 0; i < 260; i++) {
-        var spX = (rngD() * RENDER_W) | 0, spY = 1 + ((rngD() * 14) | 0);
-        var spC = rngD() < 0.5 ? '#6b4c30' : (rngD() < 0.5 ? D_LIT : D_HI);
-        wset(spX, spY, spC);
-    }
-    var knX = 130 + ((rngD() * 280) | 0), knY = 4 + ((rngD() * 8) | 0);
-    for (var knDy = -1; knDy <= 1; knDy++) {
-        for (var knDx = -2; knDx <= 2; knDx++) {
-            var knD = (knDx * knDx) / 4 + knDy * knDy;
-            if (knD <= 1) { wset(knX + knDx, knY + knDy, knD < 0.45 ? '#3a281a' : '#5f4228'); }
-        }
-    }
-    wfill(0, 0, RENDER_W, 1, D_DARK);
-    wfill(0, 15, RENDER_W, 1, D_DARK);
-
     this.waterGlints = [];
     var rngG = make_rng(seed ^ 0x6a17);
-    gen_ambient_glints(rngG, 0, 2, RENDER_W, deckTop - 2, 5, 0.06,
+    gen_ambient_glints(rngG, 0, 2, RENDER_W, RENDER_H - 2, 5, 0.06,
         { x0: bx - 4, y0: by - 4, x1: bx + bw + 4, y1: by + bh + 13 },
         this.waterGlints);
 

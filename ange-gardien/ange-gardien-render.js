@@ -176,10 +176,11 @@ Renderer.prototype.compute_ui_layout = function() {
     }
 
     var topBarH = Math.round(30 * scale);
-    var bottomBarH = Math.round(48 * scale);
+    var narrow = W < 560 * scale && H > W;
+    var bottomBarH = narrow ? Math.round(92 * scale) : Math.round(48 * scale);
 
     topBarH = Math.min(topBarH, Math.round(H * 0.10));
-    bottomBarH = Math.min(bottomBarH, Math.round(H * 0.22));
+    bottomBarH = Math.min(bottomBarH, Math.round(H * (narrow ? 0.28 : 0.22)));
 
     if (this.screen_name !== 'game') {
         topBarH = 0;
@@ -188,6 +189,7 @@ Renderer.prototype.compute_ui_layout = function() {
 
     this.uiLayout = {
         scale: scale,
+        narrow: narrow,
         topBarH: topBarH,
         bottomBarH: bottomBarH,
         worldY: topBarH,
