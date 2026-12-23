@@ -1,5 +1,5 @@
 // Unit tests for the Ataxx engine, run with Node's built-in test runner:
-//   node --test ataxx/
+//   node --test ataxx/*.test.js
 // The engine is headless-safe (its UI boot only runs when `document`
 // exists) and exports its internals via module.exports when loaded in Node.
 

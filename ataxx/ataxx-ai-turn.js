@@ -160,7 +160,7 @@ function finish_ai_move(from, to, gid) {
 }
 
 function maybe_ai_turn() {
-    if (settings.mode !== 'ai' || !state || state.over || state.turn !== BLUE || ai_thinking) {
+    if (ataxx_tour_active || settings.mode !== 'ai' || !state || state.over || state.turn !== BLUE || ai_thinking) {
         return;
     }
     ai_thinking = true;

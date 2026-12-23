@@ -31,6 +31,7 @@
   <script src="ataxx-anim.js" defer></script>
   <script src="ataxx-trace.js" defer></script>
   <script src="ataxx-ai-turn.js" defer></script>
+  <script src="ataxx-tour.js" defer></script>
   <script src="ataxx-ui.js" defer></script>
 </head>
 
@@ -48,7 +49,10 @@
   <main id="main-content" tabindex="-1">
     <section class="section" id="game-section" aria-labelledby="game-title">
       <div class="section-head">
-        <button id="btn-new-game" class="control-button subtle" type="button" title="Recommencer une partie">Nouvelle partie</button>
+        <div class="section-actions">
+          <button id="btn-new-game" class="control-button subtle" type="button" title="Recommencer une partie">Nouvelle partie</button>
+          <button id="btn-ataxx-tour" class="control-button subtle" type="button" title="Découvrir les règles avec une démonstration animée sur le plateau">Guide</button>
+        </div>
         <h2 class="title" id="game-title">Ataxx</h2>
       </div>
 
@@ -62,6 +66,21 @@
       <div class="info-label">
         <a class="text-link" href="./devlog.html">Devlog : la fabrication de l'adversaire IA &#8594;</a>
       </div>
+
+      <section id="ataxx-tour-panel" class="ataxx-tour-panel hidden" aria-labelledby="ataxx-tour-title" aria-describedby="ataxx-tour-text" tabindex="-1">
+        <div class="ataxx-tour-meta">
+          <span id="ataxx-tour-progress" class="ataxx-tour-progress"></span>
+          <button id="btn-ataxx-tour-exit" class="control-button subtle" type="button">Fermer</button>
+        </div>
+        <div class="ataxx-tour-copy" aria-live="polite" aria-atomic="true">
+          <h2 id="ataxx-tour-title"></h2>
+          <p id="ataxx-tour-text"></p>
+        </div>
+        <div class="ataxx-tour-actions">
+          <button id="btn-ataxx-tour-previous" class="control-button subtle" type="button">Précédent</button>
+          <button id="btn-ataxx-tour-next" class="control-button primary" type="button">Suivant</button>
+        </div>
+      </section>
 
       <div id="scoreboard" role="group" aria-label="Score">
         <div class="score-chip" id="chip-red">

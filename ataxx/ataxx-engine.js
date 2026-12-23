@@ -429,6 +429,7 @@ function over_on(board) {
    simply play without persistence. */
 
 var ATAXX_STORAGE_KEY = 'ataxx-game';
+var save_suspended = false;
 
 function valid_cell(i) {
     return Number.isInteger(i) && i >= 0 && i < CELL_COUNT;
@@ -465,7 +466,7 @@ function valid_history_entry(e, log_len_max) {
 }
 
 function save_game() {
-    if (!state) {
+    if (!state || save_suspended) {
         return;
     }
     save_json(ATAXX_STORAGE_KEY, {

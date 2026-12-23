@@ -28,6 +28,13 @@ header .header-back {
     min-height: 44px;
 }
 
+#game-section .section-actions {
+    grid-column: 1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
 #main-content {
     justify-content: center;
 }
@@ -111,6 +118,62 @@ header .header-back {
         radial-gradient(circle at 32% 26%, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0.3) 20%, rgba(255, 255, 255, 0) 42%),
         radial-gradient(circle at 70% 85%, rgba(170, 205, 240, 0.4) 0%, rgba(170, 205, 240, 0) 45%),
         radial-gradient(circle at 50% 48%, rgba(107, 155, 209, 0.8) 0%, rgba(46, 109, 164, 0.72) 55%, rgba(31, 78, 120, 0.92) 100%);
+}
+
+.ataxx-tour-panel {
+    margin: 12px 0;
+    padding: 12px 14px;
+    border: 2px solid #3fa64a;
+    border-radius: 10px;
+    background-color: rgb(var(--section-background-color));
+    box-shadow: 0 4px 14px rgba(var(--ink-color), 0.12);
+}
+
+.ataxx-tour-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.ataxx-tour-progress {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    opacity: 0.75;
+}
+
+#ataxx-tour-title {
+    margin: 6px 0 4px;
+    font-size: 17px;
+}
+
+#ataxx-tour-text {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+.ataxx-tour-actions {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+.ataxx-tour-actions .control-button,
+.ataxx-tour-meta .control-button {
+    min-height: 44px;
+}
+
+.ataxx-tour-spotlight {
+    outline: 3px solid #d4a017;
+    outline-offset: 2px;
+}
+
+#game-section.ataxx-tour-active .cell {
+    cursor: default;
 }
 
 /* ---------- board ---------- */
