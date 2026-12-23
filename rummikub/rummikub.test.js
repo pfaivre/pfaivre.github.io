@@ -1879,6 +1879,13 @@ test('board tour: completion keeps text stable and previous replays the step', a
     assert.equal(R.getState(), real);
 });
 
+test('board tour: close button is labeled Fermer', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    assert.match(html, /<button id="btn-board-tour-exit"[^>]*>Fermer<\/button>/);
+});
+
 test('board tour: reorganization borrows a run tile to complete a set', async () => {
     R.settings.mode = 'training';
     R.new_game();
