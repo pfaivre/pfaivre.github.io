@@ -1,0 +1,119 @@
+
+const L = new Function(read_src('ange-gardien-layout.js') + '\n;return AGLayout;')();
+
+function layout_text_width(text, scale) {
+    const s = String(text).toUpperCase();
+    return (s.length - 1) * 6 * scale + 5 * scale;
+}
+
+function layout_wrap(scale) {
+    return function(text, maxW) {
+        const words = String(text).toUpperCase().split(/\s+/);
+        const lines = [];
+        let cur = '';
+        words.forEach(function(word) {
+            const candidate = cur ? cur + ' ' + word : word;
+            if (!cur || layout_text_width(candidate, scale) <= maxW) { cur = candidate; }
+            else { lines.push(cur); cur = word; }
+        });
+        if (cur) { lines.push(cur); }
+        return lines;
+    };
+}
+
+function layout_overlap(a, b) {
+    const x = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
+    const y = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+    return x * y;
+}
+
+test('layout: game HUD controls stay in bounds and never overlap', function() {
+    const viewports = [
+        [320, 568, 1.5], [390, 844, 1.5], [400, 300, 1], [480, 320, 1.5],
+        [667, 375, 1.5], [844, 390, 1.5], [1920, 1080, 2]
+    ];
+    viewports.forEach(function(vp) {
+        const w = vp[0], h = vp[1], layout = L.game(w, h, vp[2]);
+        const rects = layout.tools.concat([layout.timer, layout.launch, layout.levels]);
+        rects.forEach(function(r, i) {
+            assertTrue(r.x >= 0 && r.x + r.w <= w, 'horizontal bounds at ' + w + 'x' + h);
+            assertTrue(r.y >= layout.botY && r.y + r.h <= h, 'vertical bounds at ' + w + 'x' + h);
+            for (let j = i + 1; j < rects.length; j++) {
+                assertEqual(layout_overlap(r, rects[j]), 0, 'overlap at ' + w + 'x' + h);
+            }
+        });
+    });
+});
+
+test('layout: HUD switches to two rows only when the single row does not fit', function() {
+    assertEqual(L.game(480, 320, 1.5).mode, 'stacked');
+    assertEqual(L.game(667, 375, 1.5).mode, 'stacked');
+    assertEqual(L.game(844, 390, 1.5).mode, 'single');
+    assertEqual(L.game(400, 300, 1).mode, 'stacked');
+});
+
+test('layout: help wraps every line and exposes overflow through scrolling', function() {
+    const source = [
+        'GUIDEZ TOUDOU LE LAPIN SUR TOUTES LES CAROTTES AVANT LA FIN DU TEMPS.',
+        'CLIC SUR UNE CASE : POSE LA FLECHE CHOISIE (1-4) OU LE KATANA (5).',
+        'TEMPS ECOULE : TOUDOU SE LANCE TOUT SEUL ; SI CETTE COURSE ECHOUE',
+        'OU SI VOUS L\'ARRATEZ (STOP) : PERDU, RETOUR AU NIVEAU 1 (NIVEAUX'
+    ];
+    for (let i = 0; i < 20; i++) { source.push('ESPACE : LANCER / ARRETER. N : NOUVELLE CARTE. M : SON. ESC : RETOUR.'); }
+    [[390, 844, 1.5], [844, 390, 1.5], [400, 300, 1]].forEach(function(vp) {
+        const w = vp[0], h = vp[1], scale = vp[2];
+        const layout = L.help(w, h, scale, source, layout_wrap(Math.max(1, Math.round(scale))));
+        assertTrue(layout.viewportH > 0, 'help has a visible viewport');
+        assertTrue(layout.maxScroll > 0, 'help overflow is scrollable at ' + w + 'x' + h);
+        assertTrue(layout.back.y >= layout.viewportTop + layout.viewportH, 'back button stays outside the scroll viewport');
+        layout.lines.forEach(function(line) {
+            assertTrue(!line.text || layout_text_width(line.text, Math.max(1, Math.round(scale))) <= layout.textW,
+                'wrapped help line fits');
+        });
+        const last = layout.lines[layout.lines.length - 1];
+        const offset = L.reveal(layout, 0, last);
+        assertEqual(offset, layout.maxScroll, 'last help line can be revealed');
+        assertTrue(last.y - offset + last.h <= layout.viewportTop + layout.viewportH, 'last help line is visible after scrolling');
+    });
+});
+
+test('layout: shop preserves every description line and wraps status messages', function() {
+    const w = 390, h = 844, scale = 1.5, textScale = 2;
+    const status = 'Pas assez de pièces : il en faut 1000 pièces, vous en avez 0.';
+    const layout = L.shop(w, h, scale, E.BUYABLES, status, layout_wrap(textScale));
+    assertTrue(layout.compact, 'portrait uses compact cards');
+    assertTrue(layout.statusRows.length > 1, 'long status wraps');
+    layout.statusRows.forEach(function(line) {
+        assertTrue(layout_text_width(line.text, textScale) <= w - Math.round(32 * scale), 'status line fits');
+    });
+    layout.rows.forEach(function(row) {
+        assertTrue(row.lines.length > 0, 'description is present');
+        row.lines.forEach(function(line) {
+            assertTrue(layout_text_width(line.text, textScale) <= row.textW, 'description line fits');
+        });
+        assertTrue(row.buttonY >= row.descY + row.lines.length * row.lineH,
+            'purchase button starts below the full description: ' + row.item.id);
+        assertTrue(row.h >= row.buttonY + row.buttonH, 'purchase button fits inside its card');
+    });
+    assertTrue(layout.rows[0].lines.length > 2, 'long portrait description is not capped at two lines');
+});
+
+test('layout: focus reveal scrolls offscreen widgets in both directions', function() {
+    const layout = L.levels(390, 844, 1.5, 18);
+    const first = layout.cells[0], last = layout.cells[layout.cells.length - 1];
+    const bottom = layout.viewportTop + layout.viewportH;
+    assertTrue(last.y + last.h > bottom, 'last level starts offscreen');
+    const lastOffset = L.reveal(layout, 0, last);
+    assertTrue(last.y - lastOffset >= layout.viewportTop && last.y - lastOffset + last.h <= bottom,
+        'last level is fully visible');
+    const firstScrolled = { x: first.x, y: first.y - lastOffset, w: first.w, h: first.h };
+    const firstOffset = L.reveal(layout, lastOffset, firstScrolled);
+    assertEqual(firstOffset, 0, 'first level reveals the top of the list');
+    assertTrue(first.y - firstOffset >= layout.viewportTop, 'first level is visible again');
+});
+
+test('layout: settings scroll height includes the panel offset', function() {
+    const layout = L.settings(844, 390, 1.5);
+    assertEqual(layout.contentH, layout.panel.y + layout.panel.h - layout.viewportTop);
+    assertEqual(layout.maxScroll, Math.max(0, layout.contentH - layout.viewportH));
+});

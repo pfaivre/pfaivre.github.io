@@ -1,5 +1,5 @@
 
-var CACHE = 'ange-gardien-v3';
+var CACHE = 'ange-gardien-v4';
 
 var APP_SHELL = [
     './',
@@ -12,6 +12,7 @@ var APP_SHELL = [
     './ange-gardien-autotile.js',
     './ange-gardien-gen.js',
     './ange-gardien-save.js',
+    './ange-gardien-layout.js',
     './ange-gardien-render.js',
     './ange-gardien-render-toudou.js',
     './ange-gardien-render-butterfly.js',

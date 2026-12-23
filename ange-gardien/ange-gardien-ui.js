@@ -20,20 +20,12 @@
     var pressed_at = 0;
     var modal = null;
     var win_pending = null;
-    var levels_scroll = 0;
+    var scroll_offsets = { levels: 0, shop: 0, settings: 0, help: 0 };
     var is_scrolling = false;
     var scroll_start_offset = 0;
-    var levels_grid_top = 0;
-    var levels_grid_viewport_h = 0;
-    var levels_grid_content_h = 0;
-    var shop_scroll = 0;
-    var shop_list_top = 0;
-    var shop_list_viewport_h = 0;
-    var shop_list_content_h = 0;
-    var settings_scroll = 0;
-    var settings_list_top = 0;
-    var settings_list_viewport_h = 0;
-    var settings_list_content_h = 0;
+    var layout_cache_key = null;
+    var layout_cache = null;
+    var help_return = 'levels';
 
     var WIN_MODAL_DELAY_MS = 1200;
     var PAN_THRESHOLD_PX = 8;
@@ -85,8 +77,42 @@
     function ts(n) { return Math.max(1, Math.round(n * renderer.uiLayout.scale)); }
     function vw() { return renderer.viewW; }
     function vh() { return renderer.viewH; }
-    function top_bar_h() { return renderer.uiLayout.topBarH; }
-    function bot_bar_h() { return renderer.uiLayout.bottomBarH; }
+    function current_layout() {
+        var status = screen === 'shop' && els.status ? els.status.textContent : '';
+        var key = [screen, vw(), vh(), ui_s(), status].join('|');
+        if (key === layout_cache_key) { return layout_cache; }
+        var w = vw(), h = vh(), s = ui_s();
+        if (screen === 'levels') { layout_cache = AGLayout.levels(w, h, s, LEVELS.length); }
+        else if (screen === 'game') { layout_cache = renderer.hudLayout || AGLayout.game(w, h, s); }
+        else if (screen === 'shop') { layout_cache = AGLayout.shop(w, h, s, BUYABLES, status, wrap_text); }
+        else if (screen === 'settings') { layout_cache = AGLayout.settings(w, h, s); }
+        else if (screen === 'help') { layout_cache = AGLayout.help(w, h, s, HELP_LINES, wrap_text); }
+        else { layout_cache = null; }
+        layout_cache_key = key;
+        return layout_cache;
+    }
+    function scroll_offset() { return scroll_offsets[screen] || 0; }
+    function clamp_current_scroll() {
+        var layout = current_layout();
+        if (!layout || layout.maxScroll === undefined) { return 0; }
+        var offset = AGLayout.clamp_offset(layout, scroll_offset());
+        scroll_offsets[screen] = offset;
+        return offset;
+    }
+    function scrollable_widget(w) {
+        if (modal) { return false; }
+        if (screen === 'levels') { return w.action.indexOf('level_') === 0; }
+        if (screen === 'shop') { return w.action.indexOf('buy_') === 0; }
+        if (screen === 'settings') { return w.action !== 'back'; }
+        return false;
+    }
+    function make_widget(action, r, offset, props) {
+        var w = { action: action, x: r.x, y: r.y - (offset || 0), w: r.w, h: r.h };
+        if (props) {
+            for (var k in props) { w[k] = props[k]; }
+        }
+        return base_widget(w);
+    }
     function rand_seed() { return (Math.random() * 0x7fffffff) >>> 0; }
     function seed_from_hash() {
         var m = /[#&]s=(\d+)/.exec(location.hash || '');
@@ -169,9 +195,8 @@
         }
         screen = name;
         modal = null;
-        if (name === 'levels') { levels_scroll = 0; }
-        if (name === 'shop') { shop_scroll = 0; }
-        if (name === 'settings') { settings_scroll = 0; }
+        if (scroll_offsets[name] !== undefined) { scroll_offsets[name] = 0; }
+        layout_cache_key = null;
         renderer.screen_name = name;
         renderer.menu_bg = (name !== 'game');
         renderer.compute_ui_layout();
@@ -183,6 +208,7 @@
 
     function esc_back() {
         if (screen === 'levels') { show_screen('intro'); }
+        else if (screen === 'help') { show_screen(help_return); }
         else if (screen !== 'intro') { show_screen('levels'); }
     }
 
@@ -254,9 +280,9 @@
 
     function build_widgets() {
         widgets = [];
+        var layout = current_layout();
+        var offset = clamp_current_scroll();
         var i, n;
-        var W = vw(), H = vh(), s = ui_s();
-        var botY = H - bot_bar_h();
 
         if (screen === 'intro') {
             var ibox = renderer.introBox || renderer.compute_intro_box();
@@ -266,177 +292,50 @@
                 y: ibox.y + Math.round(ibox.h * 0.66),
                 w: bw, h: bh, label: 'JOUER', accent: true, text_scale: 2 }));
         } else if (screen === 'levels') {
-            var narrow = renderer.uiLayout.narrow;
-            var cols = narrow ? 2 : (W < ux(500) ? 3 : 6);
-            var cellW = ux(76), cellH = ux(56), gapX = ux(12), gapY = ux(12);
-            var gridW = cols * cellW + (cols - 1) * gapX;
-            var gx0 = Math.round((W - gridW) / 2);
-
-            var headerH = narrow ? ux(68) : ux(60);
-            var navH = narrow ? ux(44) : ux(50);
-            var gridY0 = headerH;
-            var gridViewportH = H - headerH - navH - ux(8);
-            var rows = Math.ceil(LEVELS.length / cols);
-            var gridContentH = rows * cellH + (rows - 1) * gapY;
-            var maxScroll = Math.max(0, gridContentH - gridViewportH);
-            levels_scroll = Math.max(0, Math.min(maxScroll, levels_scroll));
-            levels_grid_top = gridY0;
-            levels_grid_viewport_h = gridViewportH;
-            levels_grid_content_h = gridContentH;
-
             for (n = 1; n <= LEVELS.length; n++) {
-                var col = (n - 1) % cols, row = Math.floor((n - 1) / cols);
-                widgets.push(base_widget({
-                    action: 'level_' + n, x: gx0 + col * (cellW + gapX),
-                    y: gridY0 + row * (cellH + gapY) - levels_scroll,
-                    w: cellW, h: cellH,
+                widgets.push(make_widget('level_' + n, layout.cells[n - 1], offset, {
                     disabled: n > save.unlocked_level, data: { n: n }
                 }));
             }
-
-            if (narrow) {
-                var nbW = Math.round((W - ux(24)) / 2);
-                var nbH = ux(32);
-                var navBtns2 = [
-                    { action: 'settings', label: 'RÉGLAGES' },
-                    { action: 'shop',     label: 'BOUTIQUE' }
-                ];
-                var navY2 = H - navH + ux(4);
-                navBtns2.forEach(function(b, bi) {
-                    widgets.push(base_widget({
-                        action: b.action,
-                        x: ux(8) + bi * (nbW + ux(8)),
-                        y: navY2,
-                        w: nbW, h: nbH, label: b.label
-                    }));
-                });
-            } else {
-                var navY = H - ux(50);
-                var navBtns = [
-                    { action: 'settings', label: 'RÉGLAGES', w: ux(100) },
-                    { action: 'shop',     label: 'BOUTIQUE', w: ux(104) }
-                ];
-                var navTotal = navBtns.reduce(function(a, b) { return a + b.w; }, 0) + ux(8) * (navBtns.length - 1);
-                var nx = Math.round((W - navTotal) / 2);
-                navBtns.forEach(function(b) {
-                    widgets.push(base_widget({ action: b.action, x: nx, y: navY, w: b.w, h: ux(32), label: b.label }));
-                    nx += b.w + ux(8);
-                });
-            }
+            widgets.push(make_widget('settings', layout.settings, 0, { label: 'RÉGLAGES' }));
+            widgets.push(make_widget('shop', layout.shop, 0, { label: 'BOUTIQUE' }));
         } else if (screen === 'game' && run) {
-            var narrow = renderer.uiLayout.narrow;
-            var toolSize = narrow ? ux(32) : ux(36);
-            var toolGap = ux(4);
-            var toolsW = 5 * toolSize + 4 * toolGap;
-
-            if (narrow) {
-                var tx0 = Math.round((W - toolsW) / 2);
-                var ty0 = botY + ux(4);
-                for (i = 0; i < 5; i++) {
-                    var dis = run.state !== 'placing' || (i === 4 ? run.katana_stock <= 0 : run.stock[i] + run.stock_wild <= 0);
-                    widgets.push(base_widget({
-                        action: 'tool_' + i, x: tx0 + i * (toolSize + toolGap), y: ty0,
-                        w: toolSize, h: toolSize,
-                        disabled: dis, data: { slot: i }
-                    }));
-                }
-                var actionY = botY + toolSize + ux(12);
-                var btnH = toolSize;
-                var tw2 = ux(72), lw = ux(72), nw = ux(64);
-                var gap2 = ux(6);
-                var totalW = tw2 + lw + nw + gap2 * 2;
-                var ax0 = Math.round((W - totalW) / 2);
-                widgets.push(base_widget({ action: 'launch_stop',
-                    x: ax0 + tw2 + gap2, y: actionY, w: lw, h: btnH,
-                    label: run.state === 'running' ? 'STOP' : 'LANCER', accent: true,
-                    disabled: run.state !== 'running' && run.state !== 'placing' }));
-                widgets.push(base_widget({ action: 'levels',
-                    x: ax0 + tw2 + gap2 + lw + gap2, y: actionY, w: nw, h: btnH,
-                    label: 'NIVEAUX' }));
-                widgets.push(base_widget({ action: 'timer',
-                    x: ax0, y: actionY, w: tw2, h: btnH, disabled: true }));
-            } else {
-                var lx = ux(8);
-                var ly = botY + Math.round((bot_bar_h() - toolSize) / 2);
-                for (i = 0; i < 5; i++) {
-                    var dis2 = run.state !== 'placing' || (i === 4 ? run.katana_stock <= 0 : run.stock[i] + run.stock_wild <= 0);
-                    widgets.push(base_widget({
-                        action: 'tool_' + i, x: lx + i * (toolSize + toolGap), y: ly,
-                        w: toolSize, h: toolSize,
-                        disabled: dis2, data: { slot: i }
-                    }));
-                }
-                var rx = W - ux(8);
-                var nw2 = ux(72), lw2 = ux(88);
-                rx -= nw2;
-                widgets.push(base_widget({ action: 'levels', x: rx, y: ly, w: nw2, h: toolSize, label: 'NIVEAUX' }));
-                rx -= ux(8) + lw2;
-                widgets.push(base_widget({ action: 'launch_stop', x: rx, y: ly, w: lw2, h: toolSize,
-                    label: run.state === 'running' ? 'STOP' : 'LANCER', accent: true,
-                    disabled: run.state !== 'running' && run.state !== 'placing' }));
+            for (i = 0; i < 5; i++) {
+                var dis = run.state !== 'placing' ||
+                    (i === 4 ? run.katana_stock <= 0 : run.stock[i] + run.stock_wild <= 0);
+                widgets.push(make_widget('tool_' + i, layout.tools[i], 0, {
+                    disabled: dis, data: { slot: i }
+                }));
             }
+            widgets.push(make_widget('launch_stop', layout.launch, 0, {
+                label: run.state === 'running' ? 'STOP' : 'LANCER', accent: true,
+                disabled: run.state !== 'running' && run.state !== 'placing'
+            }));
+            widgets.push(make_widget('levels', layout.levels, 0, { label: 'NIVEAUX' }));
+            widgets.push(make_widget('timer', layout.timer, 0, { disabled: true }));
         } else if (screen === 'shop') {
-            var narrow = renderer.uiLayout.narrow;
-            var headerH = narrow ? ux(104) : ux(80);
-            var backY = narrow ? ux(56) : ux(8);
-            var backX = narrow ? Math.round((W - ux(88)) / 2) : W - ux(96) - ux(8);
-            widgets.push(base_widget({ action: 'back', x: backX, y: backY, w: ux(88), h: ux(28), label: 'RETOUR' }));
-
-            var rowH = narrow ? ux(72) : ux(56);
-            var listY = headerH;
-            var listViewportH = H - headerH - ux(8);
-            var contentH = BUYABLES.length * rowH;
-            var maxScroll = Math.max(0, contentH - listViewportH);
-            shop_scroll = Math.max(0, Math.min(maxScroll, shop_scroll));
-            shop_list_top = listY;
-            shop_list_viewport_h = listViewportH;
-            shop_list_content_h = contentH;
-
-            var cardX = ux(8);
-            var cardW = W - ux(16);
-            var btnW = ux(72);
-            var btnH = ux(32);
-            for (i = 0; i < BUYABLES.length; i++) {
-                (function(b, row) {
-                    var lvl = option_level(save.options[b.id]);
-                    var maxed = lvl >= b.max;
-                    var price = maxed ? null : b.prices[lvl];
-                    var ry = listY + row * rowH - shop_scroll;
-                    var btnX = cardX + cardW - btnW - ux(8);
-                    var btnY = ry + Math.round((rowH - btnH) / 2);
-                    widgets.push(base_widget({
-                        action: 'buy_' + b.id, x: btnX, y: btnY,
-                        w: btnW, h: btnH,
-                        label: maxed ? 'POSSÉDÉ' : String(price),
-                        icon: maxed ? null : 'coin-1',
-                        disabled: maxed || save.coin_wallet < price
-                    }));
-                })(BUYABLES[i], i);
-            }
+            widgets.push(make_widget('back', layout.back, 0, { label: 'RETOUR' }));
+            layout.rows.forEach(function(row) {
+                var b = row.item;
+                var lvl = option_level(save.options[b.id]);
+                var maxed = lvl >= b.max;
+                var price = maxed ? null : b.prices[lvl];
+                var r = { x: row.buttonX, y: row.y + row.buttonY, w: row.buttonW, h: row.buttonH };
+                widgets.push(make_widget('buy_' + b.id, r, offset, {
+                    label: maxed ? 'POSSÉDÉ' : String(price),
+                    icon: maxed ? null : 'coin-1',
+                    disabled: maxed || save.coin_wallet < price
+                }));
+            });
         } else if (screen === 'settings') {
-            var pw = Math.min(ux(360), W - ux(32));
-            var px = Math.round((W - pw) / 2);
-            var titleH = ux(56);
-            var backH = ux(52);
-            var listTop = titleH;
-            var listViewportH = H - titleH - backH;
-            var contentH = ux(200);
-            var maxScroll = Math.max(0, contentH - listViewportH);
-            settings_scroll = Math.max(0, Math.min(maxScroll, settings_scroll));
-            settings_list_top = listTop;
-            settings_list_viewport_h = listViewportH;
-            settings_list_content_h = contentH;
-
-            var py = listTop + ux(8) - settings_scroll;
-            widgets.push(base_widget({ action: 'toggle_sound', x: px, y: py + ux(29), w: pw, h: ux(40) }));
-            widgets.push(base_widget({ action: 'toggle_music', x: px, y: py + ux(29) + ux(48), w: pw, h: ux(40) }));
-            var extraY = py + ux(29) + ux(96);
-            var halfW = Math.round((pw - ux(8)) / 2);
-            widgets.push(base_widget({ action: 'rules', x: px, y: extraY, w: halfW, h: ux(36), label: 'RÈGLES' }));
-            widgets.push(base_widget({ action: 'reset', x: px + halfW + ux(8), y: extraY, w: halfW, h: ux(36), label: 'RÉINIT.' }));
-            widgets.push(base_widget({ action: 'back', x: Math.round((W - ux(120)) / 2), y: H - ux(60), w: ux(120), h: ux(36), label: 'RETOUR' }));
+            layout.rows.forEach(function(row) {
+                widgets.push(make_widget(row.action, row.rect, offset));
+            });
+            widgets.push(make_widget('rules', layout.rules, offset, { label: 'RÈGLES' }));
+            widgets.push(make_widget('reset', layout.reset, offset, { label: 'RÉINIT.' }));
+            widgets.push(make_widget('back', layout.back, 0, { label: 'RETOUR' }));
         } else if (screen === 'help') {
-            widgets.push(base_widget({ action: 'back', x: Math.round((W - ux(120)) / 2), y: H - ux(56), w: ux(120), h: ux(36), label: 'RETOUR' }));
+            widgets.push(make_widget('back', layout.back, 0, { label: 'RETOUR' }));
         }
         return widgets;
     }
@@ -459,6 +358,14 @@
         for (var i = 0; i < list.length; i++) { if (list[i].action === focus_action) { idx = i; break; } }
         idx = (idx + dir + list.length) % list.length;
         focus_action = list[idx].action;
+        if (scrollable_widget(list[idx])) {
+            var layout = current_layout();
+            var offset = AGLayout.reveal(layout, scroll_offset(), list[idx]);
+            if (offset !== scroll_offset()) {
+                scroll_offsets[screen] = offset;
+                build_widgets();
+            }
+        }
     }
 
     function activate_focused() {
@@ -477,14 +384,9 @@
         for (var i = 0; i < list.length; i++) {
             var w = list[i];
             if (w.disabled) { continue; }
-            if (screen === 'levels' && w.action.indexOf('level_') === 0) {
-                if (p.y < levels_grid_top || p.y >= levels_grid_top + levels_grid_viewport_h) { continue; }
-            }
-            if (screen === 'shop' && w.action.indexOf('buy_') === 0) {
-                if (p.y < shop_list_top || p.y >= shop_list_top + shop_list_viewport_h) { continue; }
-            }
-            if (screen === 'settings' && w.action !== 'back') {
-                if (p.y < settings_list_top || p.y >= settings_list_top + settings_list_viewport_h) { continue; }
+            if (scrollable_widget(w)) {
+                var layout = current_layout();
+                if (p.y < layout.viewportTop || p.y >= layout.viewportTop + layout.viewportH) { continue; }
             }
             if (p.x >= w.x && p.x < w.x + w.w && p.y >= w.y && p.y < w.y + w.h) {
                 return { type: 'ui', action: w.action, widget: w };
@@ -539,32 +441,24 @@
             }
         }
 
-        if (pointer_down && (screen === 'levels' || screen === 'shop' || screen === 'settings') && !modal) {
-            var sTotalDy = e.clientY - pointer_start_y;
-            var listTop = screen === 'levels' ? levels_grid_top
-                : screen === 'shop' ? shop_list_top
-                : settings_list_top;
-            var listViewportH = screen === 'levels' ? levels_grid_viewport_h
-                : screen === 'shop' ? shop_list_viewport_h
-                : settings_list_viewport_h;
-            if (!is_scrolling && Math.abs(sTotalDy) > PAN_THRESHOLD_PX) {
-                var fp = fb_coords(pointer_start_x, pointer_start_y);
-                if (fp.y >= listTop && fp.y < listTop + listViewportH) {
-                    is_scrolling = true;
-                    scroll_start_offset = screen === 'levels' ? levels_scroll
-                        : screen === 'shop' ? shop_scroll
-                        : settings_scroll;
-                    hover_action = null;
+        if (pointer_down && !modal) {
+            var layout = current_layout();
+            if (layout && layout.viewportH !== undefined && layout.viewportH > 0) {
+                var sTotalDy = e.clientY - pointer_start_y;
+                if (!is_scrolling && Math.abs(sTotalDy) > PAN_THRESHOLD_PX) {
+                    var fp = fb_coords(pointer_start_x, pointer_start_y);
+                    if (fp.y >= layout.viewportTop && fp.y < layout.viewportTop + layout.viewportH) {
+                        is_scrolling = true;
+                        scroll_start_offset = scroll_offset();
+                        hover_action = null;
+                    }
                 }
-            }
-            if (is_scrolling) {
-                var newScroll = scroll_start_offset - sTotalDy;
-                if (screen === 'levels') { levels_scroll = newScroll; }
-                else if (screen === 'shop') { shop_scroll = newScroll; }
-                else { settings_scroll = newScroll; }
-                build_widgets();
-                els.canvas.style.cursor = 'grabbing';
-                return;
+                if (is_scrolling) {
+                    scroll_offsets[screen] = AGLayout.clamp_offset(layout, scroll_start_offset - sTotalDy);
+                    build_widgets();
+                    els.canvas.style.cursor = 'grabbing';
+                    return;
+                }
             }
         }
 
@@ -665,6 +559,22 @@
             if (k === 'Enter' || k === ' ') { activate_focused(); e.preventDefault(); return; }
             return;
         }
+        if (screen === 'help' && (k === 'ArrowUp' || k === 'ArrowDown' ||
+            k === 'PageUp' || k === 'PageDown' || k === 'Home' || k === 'End')) {
+            var helpLayout = current_layout();
+            var helpOffset = scroll_offset();
+            if (k === 'Home') { helpOffset = 0; }
+            else if (k === 'End') { helpOffset = helpLayout.maxScroll; }
+            else {
+                var helpDirection = (k === 'ArrowDown' || k === 'PageDown') ? 1 : -1;
+                var helpAmount = (k === 'PageUp' || k === 'PageDown') ? helpLayout.viewportH : ux(44);
+                helpOffset += helpDirection * helpAmount;
+            }
+            scroll_offsets.help = AGLayout.clamp_offset(helpLayout, helpOffset);
+            build_widgets();
+            e.preventDefault();
+            return;
+        }
         if (screen === 'game' && run) {
             if (k >= '1' && k <= '4') { selected = { type: 'arrow', dir: parseInt(k, 10) - 1 }; refresh_hover(); e.preventDefault(); }
             else if (k === '5') { selected = { type: 'katana' }; refresh_hover(); e.preventDefault(); }
@@ -701,10 +611,14 @@
             return;
         }
         if (action === 'jouer') { AGAUDIO.click(); show_screen('levels'); return; }
-        if (action === 'rules') { AGAUDIO.click(); show_screen('help'); return; }
+        if (action === 'rules') { AGAUDIO.click(); help_return = screen; show_screen('help'); return; }
         if (action === 'settings') { AGAUDIO.click(); show_screen('settings'); return; }
         if (action === 'shop') { AGAUDIO.click(); show_screen('shop'); return; }
-        if (action === 'back') { AGAUDIO.click(); show_screen('levels'); return; }
+        if (action === 'back') {
+            AGAUDIO.click();
+            show_screen(screen === 'help' ? help_return : 'levels');
+            return;
+        }
         if (action === 'reset') {
             AGAUDIO.click();
             open_modal({
@@ -993,11 +907,29 @@
         }
     }
 
-    function draw_levels(r) {
-        var W = vw(), H = vh();
-        var cx = Math.round(W / 2);
-        var narrow = renderer.uiLayout.narrow;
+    function clip_scroll(r, layout) {
         var ctx = r.ctx;
+        if (!ctx.save || !ctx.beginPath || !ctx.rect || !ctx.clip) { return false; }
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, layout.viewportTop, vw(), layout.viewportH);
+        ctx.clip();
+        return true;
+    }
+    function restore_scroll_clip(r, clipped) {
+        if (clipped) { r.ctx.restore(); }
+    }
+    function draw_current_scroll_fade(r, layout) {
+        var offset = scroll_offset();
+        draw_scroll_fade(r, 0, layout.viewportTop, vw(), layout.viewportH,
+            offset > 0, offset < layout.maxScroll);
+    }
+
+    function draw_levels(r) {
+        var W = vw();
+        var cx = Math.round(W / 2);
+        var layout = current_layout();
+        var narrow = layout.narrow;
 
         if (narrow) {
             r.draw_text_sh(cx, ux(8), 'NIVEAUX', '#ffffff', ts(2), '#000000', 2, 0.6);
@@ -1046,16 +978,11 @@
             }
         }
 
-        if (ctx.save && ctx.beginPath && ctx.rect && ctx.clip) {
-            ctx.save();
-            ctx.beginPath();
-            ctx.rect(0, levels_grid_top, W, levels_grid_viewport_h);
-            ctx.clip();
-        }
+        var clipped = clip_scroll(r, layout);
         for (var i = 0; i < widgets.length; i++) {
             var w = widgets[i];
             if (w.action.indexOf('level_') !== 0) { continue; }
-            if (w.y + w.h < levels_grid_top || w.y > levels_grid_top + levels_grid_viewport_h) { continue; }
+            if (w.y + w.h < layout.viewportTop || w.y > layout.viewportTop + layout.viewportH) { continue; }
             var n = w.data.n;
             var locked = n > save.unlocked_level;
             var stars = save.stars[n] || 0;
@@ -1070,11 +997,8 @@
                 if (best) { draw_wood_text(r, w.x + w.w / 2, w.y + ux(43), String(best), '#f2ead8', 1); }
             }
         }
-        if (ctx.restore) { ctx.restore(); }
-
-        var levelsMaxScroll = Math.max(0, levels_grid_content_h - levels_grid_viewport_h);
-        draw_scroll_fade(r, 0, levels_grid_top, W, levels_grid_viewport_h,
-            levels_scroll > 0, levels_scroll < levelsMaxScroll);
+        restore_scroll_clip(r, clipped);
+        draw_current_scroll_fade(r, layout);
 
         ['settings', 'shop'].forEach(function(a) {
             var w = widget_by_action(a);
@@ -1083,25 +1007,18 @@
     }
 
     function draw_game_chrome(r) {
-        var W = vw(), H = vh(), s = ui_s();
-        var botY = H - bot_bar_h();
-        var bbH = bot_bar_h();
+        var layout = current_layout();
         var ctx = r.ctx;
-
         ctx.fillStyle = 'rgba(14, 26, 38, 0.68)';
-        ctx.fillRect(0, botY, W, bbH);
+        ctx.fillRect(0, layout.botY, vw(), layout.barH);
         ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
-        ctx.fillRect(0, botY, W, 1);
-
+        ctx.fillRect(0, layout.botY, vw(), 1);
         draw_deck(r);
     }
 
     function draw_deck(r) {
         var ctx = r.ctx, i;
-        var W = vw(), H = vh(), s = ui_s();
-        var botY = H - bot_bar_h();
-        var bbH = bot_bar_h();
-        var narrow = renderer.uiLayout.narrow;
+        var layout = current_layout();
 
         for (i = 0; i < 5; i++) {
             var w = widget_by_action('tool_' + i);
@@ -1147,38 +1064,19 @@
 
         var total = run.time_total || map.time;
         var pct = Math.max(0, Math.min(1, run.time_left / total));
-        var bx, by, bw, bh;
-        if (narrow) {
-            var tw = widget_by_action('timer');
-            if (tw) {
-                bw = tw.w - ux(8);
-                bh = ux(18);
-                bx = tw.x + ux(4);
-                by = tw.y + Math.round((tw.h - bh) / 2);
-            } else {
-                bw = ux(72); bh = ux(18);
-                bx = ux(8); by = botY + ux(4) + ux(32) + ux(12);
-            }
-        } else {
-            bw = ux(88); bh = ux(18);
-            var toolsEnd = ux(8) + 5 * ux(36) + 4 * ux(4);
-            var actionsStart = W - ux(8) - ux(72) - ux(8) - ux(88);
-            bx = Math.round((toolsEnd + actionsStart - bw) / 2);
-            by = botY + Math.round((bbH - bh) / 2);
-        }
+        var tb = layout.timerBar;
         ctx.fillStyle = '#0f3350';
-        ctx.fillRect(bx, by, bw, bh);
+        ctx.fillRect(tb.x, tb.y, tb.w, tb.h);
         ctx.fillStyle = run.time_left < 10 ? '#d84b3b' : '#6cc47a';
-        ctx.fillRect(bx + 1, by + 1, Math.round((bw - 2) * pct), bh - 2);
-        r.draw_text_sh(bx + bw / 2, by + ux(5), Math.ceil(run.time_left) + ' S', '#ffffff', ts(1), '#0f3350');
+        ctx.fillRect(tb.x + 1, tb.y + 1, Math.round((tb.w - 2) * pct), tb.h - 2);
+        r.draw_text_sh(tb.x + tb.w / 2, tb.y + ux(5), Math.ceil(run.time_left) + ' S', '#ffffff', ts(1), '#0f3350');
         if (r.elapsed < r.deck_flash && (((r.elapsed / 120) | 0) % 2 === 0)) {
             ctx.strokeStyle = '#ffd166';
             ctx.lineWidth = Math.max(1, ux(2));
-            ctx.strokeRect(bx - ux(2), by - ux(2), bw + ux(4), bh + ux(4));
+            ctx.strokeRect(tb.x - ux(2), tb.y - ux(2), tb.w + ux(4), tb.h + ux(4));
         }
         if (run.stock_wild > 0) {
-            var wx = narrow ? ux(8) : bx + bw + ux(8);
-            var wy = narrow ? ux(8) : by - ux(2);
+            var wx = layout.wild.x, wy = layout.wild.y;
             r.sprite('arrow-small', wx, wy, ux(20), ux(20));
             r.draw_text_left_sh(wx + ux(22), wy + ux(6), '+' + run.stock_wild, '#ffd166', ts(1), '#000000', 2, 0.6);
         }
@@ -1189,12 +1087,12 @@
     }
 
     function draw_shop(r) {
-        var W = vw(), H = vh();
+        var W = vw();
         var cx = Math.round(W / 2);
-        var narrow = renderer.uiLayout.narrow;
-        var ctx = r.ctx;
+        var layout = current_layout();
+        var offset = clamp_current_scroll();
 
-        if (narrow) {
+        if (layout.narrow) {
             r.draw_text_sh(cx, ux(12), 'BOUTIQUE', '#ffffff', ts(2), '#000000', 2, 0.6);
             var wtxt2 = 'PIÈCES : ' + save.coin_wallet;
             var tw2 = r.text_width(wtxt2, ts(1));
@@ -1209,124 +1107,87 @@
             r.sprite('coin-1', x0, ux(44), ux(16), ux(16));
             r.draw_text_left_sh(x0 + ux(20), ux(46), wtxt, '#ffd166', ts(1), '#000000', 2, 0.6);
         }
-        if (els.status.textContent) {
-            r.draw_text_sh(cx, narrow ? ux(92) : ux(64), els.status.textContent, '#eaf6ff', ts(1), '#000000', 2, 0.6);
-        }
+        layout.statusRows.forEach(function(line) {
+            r.draw_text_sh(cx, line.y, line.text, '#eaf6ff', ts(1), '#000000', 2, 0.6);
+        });
 
-        var rowH = narrow ? ux(72) : ux(56);
-        var cardX = ux(8);
-        var cardW = W - ux(16);
-        var btnW = ux(72);
-
-        if (ctx.save && ctx.beginPath && ctx.rect && ctx.clip) {
-            ctx.save();
-            ctx.beginPath();
-            ctx.rect(0, shop_list_top, W, shop_list_viewport_h);
-            ctx.clip();
-        }
-
-        for (var i = 0; i < BUYABLES.length; i++) {
-            (function(b, row, seed) {
-                var lvl = option_level(save.options[b.id]);
-                var ry = shop_list_top + row * rowH - shop_scroll;
-                if (ry + rowH < shop_list_top || ry > shop_list_top + shop_list_viewport_h) { return; }
-
-                var cardH = rowH - ux(4);
-                r.draw_wood_face(cardX, ry, cardW, cardH, false, seed);
-                r.sprite(b.icon, cardX + ux(10), ry + ux(8), ux(24), ux(24));
-
-                var textX = cardX + ux(42);
-                var textW = cardW - ux(42) - btnW - ux(16);
-                var nameY = ry + ux(6);
-                draw_wood_text_left(r, textX, nameY, b.name, '#fff6e2', 1);
-
-                var pips = '●'.repeat(lvl) + '○'.repeat(b.max - lvl);
-                draw_wood_text_left(r, textX, nameY + ux(11), pips, '#ffd166', 1);
-
-                var lines = wrap_text(b.desc, textW);
-                var nlines = Math.min(lines.length, narrow ? 2 : 2);
-                for (var li = 0; li < nlines; li++) {
-                    draw_wood_text_left(r, textX, nameY + ux(24) + li * ux(10), lines[li], '#f2ead8', 1);
-                }
-
-                var w = widget_by_action('buy_' + b.id);
-                if (w) { r.draw_button(w); }
-            })(BUYABLES[i], i, 100 + i);
-        }
-
-        if (ctx.restore) { ctx.restore(); }
-
-        var shopMaxScroll = Math.max(0, shop_list_content_h - shop_list_viewport_h);
-        draw_scroll_fade(r, 0, shop_list_top, W, shop_list_viewport_h,
-            shop_scroll > 0, shop_scroll < shopMaxScroll);
+        var clipped = clip_scroll(r, layout);
+        layout.rows.forEach(function(row, rowIndex) {
+            var b = row.item;
+            var ry = row.y - offset;
+            if (ry + row.h < layout.viewportTop || ry > layout.viewportTop + layout.viewportH) { return; }
+            var lvl = option_level(save.options[b.id]);
+            r.draw_wood_face(layout.cardX, ry, layout.cardW, row.h - ux(4), false, 100 + rowIndex);
+            r.sprite(b.icon, row.iconX, ry + row.iconY, row.iconSize, row.iconSize);
+            var nameY = ry + row.nameY;
+            draw_wood_text_left(r, row.textX, nameY, b.name, '#fff6e2', 1);
+            var pips = '●'.repeat(lvl) + '○'.repeat(b.max - lvl);
+            draw_wood_text_left(r, row.textX, ry + row.pipsY, pips, '#ffd166', 1);
+            row.lines.forEach(function(line, li) {
+                draw_wood_text_left(r, row.textX, ry + row.descY + li * row.lineH, line, '#f2ead8', 1);
+            });
+            var w = widget_by_action('buy_' + b.id);
+            if (w) { r.draw_button(w); }
+        });
+        restore_scroll_clip(r, clipped);
+        draw_current_scroll_fade(r, layout);
 
         var back = widget_by_action('back');
         if (back) { r.draw_button(back); }
     }
 
     function draw_settings(r) {
-        var W = vw(), H = vh();
-        var cx = Math.round(W / 2);
+        var cx = Math.round(vw() / 2);
+        var layout = current_layout();
+        var offset = clamp_current_scroll();
         var ctx = r.ctx;
         r.draw_text_sh(cx, ux(32), 'RÉGLAGES', '#ffffff', ts(3), '#000000', 2, 0.6);
-        var pw = Math.min(ux(360), W - ux(32));
-        var px = Math.round((W - pw) / 2);
-        var py = settings_list_top + ux(8) - settings_scroll;
-        var ph = ux(200);
 
-        if (ctx.save && ctx.beginPath && ctx.rect && ctx.clip) {
-            ctx.save();
-            ctx.beginPath();
-            ctx.rect(0, settings_list_top, W, settings_list_viewport_h);
-            ctx.clip();
-        }
-
-        r.draw_panel(px, py, pw, ph);
-        var rows = [
-            { action: 'toggle_sound', label: 'SON', on: save.settings.sound },
-            { action: 'toggle_music', label: 'MUSIQUE', on: save.settings.music }
-        ];
-        rows.forEach(function(row, idx) {
+        var clipped = clip_scroll(r, layout);
+        var panel = layout.panel;
+        r.draw_panel(panel.x, panel.y - offset, panel.w, panel.h);
+        layout.rows.forEach(function(row) {
             var w = widget_by_action(row.action);
-            var ry = py + ux(29) + idx * ux(48);
-            r.draw_checkbox(px + ux(44), ry, row.on, ux(14));
-            r.draw_text_left(px + ux(68), ry - ux(1), row.label, '#3a2f26', ts(2));
+            var ry = row.rect.y - offset;
+            var on = row.action === 'toggle_sound' ? save.settings.sound : save.settings.music;
+            r.draw_checkbox(panel.x + ux(44), ry, on, ux(14));
+            r.draw_text_left(panel.x + ux(68), ry - ux(1), row.label, '#3a2f26', ts(2));
             if (w && w.focused) {
-                r.ctx.strokeStyle = '#ffd166';
-                r.ctx.lineWidth = Math.max(1, ux(2));
-                r.ctx.strokeRect(px + ux(36), ry - ux(8), pw - ux(72), ux(30));
-                r.ctx.strokeStyle = '#ffffff';
-                r.ctx.lineWidth = 1;
-                r.ctx.strokeRect(px + ux(34), ry - ux(10), pw - ux(68), ux(34));
+                ctx.strokeStyle = '#ffd166';
+                ctx.lineWidth = Math.max(1, ux(2));
+                ctx.strokeRect(panel.x + ux(36), ry - ux(8), panel.w - ux(72), ux(30));
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 1;
+                ctx.strokeRect(panel.x + ux(34), ry - ux(10), panel.w - ux(68), ux(34));
             }
         });
         ['rules', 'reset'].forEach(function(a) {
             var w = widget_by_action(a);
             if (w) { r.draw_button(w); }
         });
-
-        if (ctx.restore) { ctx.restore(); }
-
-        var settingsMaxScroll = Math.max(0, settings_list_content_h - settings_list_viewport_h);
-        draw_scroll_fade(r, 0, settings_list_top, W, settings_list_viewport_h,
-            settings_scroll > 0, settings_scroll < settingsMaxScroll);
+        restore_scroll_clip(r, clipped);
+        draw_current_scroll_fade(r, layout);
 
         var back = widget_by_action('back');
         if (back) { r.draw_button(back); }
     }
 
     function draw_help(r) {
-        var W = vw(), H = vh();
-        var cx = Math.round(W / 2);
-        var pw = W - ux(16);
-        var px = ux(8);
-        var py = ux(16);
-        var ph = H - ux(80);
-        r.draw_panel(px, py, pw, ph);
-        r.draw_text(cx, py + ux(12), 'RÈGLES', '#3a2f26', ts(3));
-        for (var i = 0; i < HELP_LINES.length; i++) {
-            if (HELP_LINES[i]) { r.draw_text_left(px + ux(16), py + ux(52) + i * ux(11), HELP_LINES[i], '#3a2f26', ts(1)); }
-        }
+        var layout = current_layout();
+        var offset = clamp_current_scroll();
+        var panel = layout.panel;
+        r.draw_panel(panel.x, panel.y, panel.w, panel.h);
+        r.draw_text(Math.round(vw() / 2), layout.titleY, 'RÈGLES', '#3a2f26', ts(3));
+
+        var clipped = clip_scroll(r, layout);
+        layout.lines.forEach(function(line) {
+            if (line.text) {
+                r.draw_text_left(layout.textX, line.y - offset, line.text, '#3a2f26', ts(1));
+            }
+        });
+        restore_scroll_clip(r, clipped);
+        draw_current_scroll_fade(r, layout);
+
         var back = widget_by_action('back');
         if (back) { r.draw_button(back); }
     }

@@ -99,7 +99,7 @@ Renderer.prototype.upx = function(n) {
 Renderer.prototype.draw_button = function(b) {
     var ctx = this.ctx;
     var x = Math.round(b.x), y = Math.round(b.y), w = Math.round(b.w), h = Math.round(b.h);
-    var u2 = this.upx(2), u1 = this.upx(1), u3 = this.upx(3), u4 = this.upx(4), u5 = this.upx(5);
+    var u2 = this.upx(2), u1 = this.upx(1), u3 = this.upx(3), u5 = this.upx(5);
     var dy = b.pressed ? u1 : 0;
     var hover = b.hover && !b.disabled;
     var wood = b.wood && w >= 16 && h >= 12;

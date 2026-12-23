@@ -8,8 +8,6 @@ var BOARD_OX = 32;
 var BOARD_OY = 32;
 var DECK_TOP_Y = RENDER_H - 16;
 
-var DESIGN_W = 544;
-var DESIGN_H = 384;
 var MIN_ZOOM = 1;
 var TOUCH_MIN_ZOOM = 2;
 var W_BASE = '#3f8fd2', W_DEEP = '#3584c8', W_CREST = '#4f9cda', W_CREST_HI = '#5aa8e0';
@@ -117,13 +115,14 @@ function Renderer(canvas) {
     this.reduced = (typeof matchMedia === 'function') &&
         matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    this.viewW = DESIGN_W;
-    this.viewH = DESIGN_H;
+    this.viewW = 0;
+    this.viewH = 0;
     this.dpr = 1;
     this.renderScale = 1;
     this.zoom = 1;
     this.camera = { x: 0, y: 0, targetX: 0, targetY: 0, mode: 'manual' };
-    this.uiLayout = { scale: 1, topBarH: 0, bottomBarH: 0, worldY: 0, worldH: DESIGN_H };
+    this.hudLayout = null;
+    this.uiLayout = { scale: 1, topBarH: 0, bottomBarH: 0, worldY: 0, worldH: RENDER_H };
     this.isTouch = (typeof matchMedia === 'function') &&
         matchMedia('(pointer: coarse)').matches;
 
@@ -147,10 +146,10 @@ Renderer.prototype.resize = function() {
     try {
         rect = this.canvas.getBoundingClientRect();
     } catch (e) {
-        rect = { width: DESIGN_W, height: DESIGN_H };
+        rect = { width: RENDER_W, height: RENDER_H };
     }
     if (!rect || !rect.width || !rect.height) {
-        rect = { width: DESIGN_W, height: DESIGN_H };
+        rect = { width: RENDER_W, height: RENDER_H };
     }
     var dpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
     var w = Math.max(1, Math.round(rect.width));
@@ -186,28 +185,17 @@ Renderer.prototype.resize = function() {
     this.clamp_camera();
 };
 
-Renderer.prototype.compute_zoom = function() {
-    this.compute_ui_layout();
-};
-
 Renderer.prototype.compute_ui_layout = function() {
     var W = this.viewW;
     var H = this.viewH;
     var scale = this.compute_ui_scale(W, H);
-
     var topBarH = 0;
-    var narrow = W < 560 * scale && H > W;
-    var bottomBarH = narrow ? Math.round(92 * scale) : Math.round(48 * scale);
-
-    bottomBarH = Math.min(bottomBarH, Math.round(H * (narrow ? 0.28 : 0.22)));
-
-    if (this.screen_name !== 'game') {
-        bottomBarH = 0;
-    }
+    this.hudLayout = this.screen_name === 'game' ? AGLayout.game(W, H, scale) : null;
+    var bottomBarH = this.hudLayout ? this.hudLayout.barH : 0;
 
     this.uiLayout = {
         scale: scale,
-        narrow: narrow,
+        narrow: AGLayout.narrow(W, H, scale),
         topBarH: topBarH,
         bottomBarH: bottomBarH,
         worldY: topBarH,
@@ -264,10 +252,6 @@ Renderer.prototype.screen_to_world = function(sx, sy) {
         x: sx / this.zoom + this.camera.x,
         y: (sy - this.uiLayout.worldY) / this.zoom + this.camera.y
     };
-};
-
-Renderer.prototype.screen_to_ui = function(sx, sy) {
-    return { x: sx, y: sy };
 };
 
 Renderer.prototype.load = function(on_done) {

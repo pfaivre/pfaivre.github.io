@@ -1,0 +1,224 @@
+
+var AGLayout = (function() {
+    function ux(scale, n) { return Math.round(n * scale); }
+    function rect(x, y, w, h) { return { x: x, y: y, w: w, h: h }; }
+    function narrow(w, h, scale) { return w < 560 * scale && h > w; }
+    function clamp_offset(layout, offset) {
+        return Math.max(0, Math.min(layout.maxScroll || 0, offset));
+    }
+    function scroll_metrics(layout, top, viewportH, contentH) {
+        layout.viewportTop = top;
+        layout.viewportH = Math.max(0, viewportH);
+        layout.contentH = Math.max(0, contentH);
+        layout.maxScroll = Math.max(0, layout.contentH - layout.viewportH);
+        return layout;
+    }
+    function reveal(layout, offset, r) {
+        var bottom = layout.viewportTop + layout.viewportH;
+        if (r.y < layout.viewportTop) {
+            offset -= layout.viewportTop - r.y;
+        } else if (r.y + r.h > bottom) {
+            offset += r.y + r.h - bottom;
+        }
+        return clamp_offset(layout, offset);
+    }
+
+    function game(w, h, scale) {
+        var margin = ux(scale, 8), gap = ux(scale, 12), actionGap = ux(scale, 8);
+        var singleTool = ux(scale, 36), singleGap = ux(scale, 4);
+        var singleToolsW = 5 * singleTool + 4 * singleGap;
+        var singleTimerW = ux(scale, 88), singleLaunchW = ux(scale, 88);
+        var singleLevelsW = ux(scale, 72);
+        var required = 2 * margin + singleToolsW + 2 * gap + singleTimerW +
+            singleLaunchW + actionGap + singleLevelsW;
+        var stacked = narrow(w, h, scale) || required > w;
+        var tools = [], i;
+
+        if (!stacked) {
+            var singleBarH = Math.min(ux(scale, 48), Math.round(h * 0.22));
+            var singleBotY = h - singleBarH;
+            var singleY = singleBotY + Math.round((singleBarH - singleTool) / 2);
+            var extra = Math.max(0, w - required);
+            for (i = 0; i < 5; i++) {
+                tools.push(rect(margin + i * (singleTool + singleGap), singleY, singleTool, singleTool));
+            }
+            var singleToolsEnd = margin + singleToolsW;
+            var extraBeforeTimer = Math.floor(extra / 2);
+            var extraBeforeLaunch = extra - extraBeforeTimer;
+            var singleTimerX = singleToolsEnd + gap + extraBeforeTimer;
+            var singleLaunchX = singleTimerX + singleTimerW + gap + extraBeforeLaunch;
+            var singleLevelsX = singleLaunchX + singleLaunchW + actionGap;
+            var singleTimerBarH = Math.min(ux(scale, 18), singleTool);
+            return {
+                mode: 'single', barH: singleBarH, botY: singleBotY, toolSize: singleTool,
+                tools: tools,
+                timer: rect(singleTimerX, singleY, singleTimerW, singleTool),
+                timerBar: rect(singleTimerX, singleBotY + Math.round((singleBarH - singleTimerBarH) / 2),
+                    singleTimerW, singleTimerBarH),
+                launch: rect(singleLaunchX, singleY, singleLaunchW, singleTool),
+                levels: rect(singleLevelsX, singleY, singleLevelsW, singleTool),
+                wild: { x: margin, y: Math.max(0, singleBotY - ux(scale, 24)) }
+            };
+        }
+
+        var toolSize = ux(scale, 32), toolGap = ux(scale, 4);
+        var topPad = ux(scale, 4), rowGap = ux(scale, 8), bottomPad = ux(scale, 8);
+        var desiredBarH = topPad + 2 * toolSize + rowGap + bottomPad;
+        var maxBarH = Math.round(h * (narrow(w, h, scale) ? 0.28 : 0.42));
+        var barH = Math.max(2 * toolSize + ux(scale, 4), Math.min(desiredBarH, maxBarH));
+        var botY = h - barH;
+        var toolsW = 5 * toolSize + 4 * toolGap;
+        var toolsX = Math.round((w - toolsW) / 2);
+        var toolsY = botY + topPad;
+        for (i = 0; i < 5; i++) {
+            tools.push(rect(toolsX + i * (toolSize + toolGap), toolsY, toolSize, toolSize));
+        }
+        var actionY = toolsY + toolSize + rowGap;
+        var actionGapStacked = ux(scale, 6);
+        var available = Math.max(1, w - 2 * margin - 2 * actionGapStacked);
+        var timerW = Math.round(available * 72 / 208);
+        var launchW = Math.round(available * 72 / 208);
+        var levelsW = Math.max(1, available - timerW - launchW);
+        var timerX = margin;
+        var launchX = timerX + timerW + actionGapStacked;
+        var levelsX = launchX + launchW + actionGapStacked;
+        var timerPad = ux(scale, 4);
+        var timerBarH = Math.max(1, Math.min(ux(scale, 18), toolSize - 2 * timerPad));
+        return {
+            mode: 'stacked', barH: barH, botY: botY, toolSize: toolSize,
+            tools: tools,
+            timer: rect(timerX, actionY, timerW, toolSize),
+            timerBar: rect(timerX + timerPad,
+                actionY + Math.round((toolSize - timerBarH) / 2),
+                Math.max(1, timerW - 2 * timerPad), timerBarH),
+            launch: rect(launchX, actionY, launchW, toolSize),
+            levels: rect(levelsX, actionY, levelsW, toolSize),
+            wild: { x: margin, y: margin }
+        };
+    }
+
+    function levels(w, h, scale, count) {
+        var isNarrow = narrow(w, h, scale);
+        var cols = isNarrow ? 2 : (w < ux(scale, 500) ? 3 : 6);
+        var cellW = ux(scale, 76), cellH = ux(scale, 56);
+        var gapX = ux(scale, 12), gapY = ux(scale, 12);
+        var gridW = cols * cellW + (cols - 1) * gapX;
+        var gx0 = Math.round((w - gridW) / 2);
+        var headerH = isNarrow ? ux(scale, 68) : ux(scale, 60);
+        var navH = isNarrow ? ux(scale, 44) : ux(scale, 50);
+        var rows = Math.ceil(count / cols);
+        var contentH = rows * cellH + Math.max(0, rows - 1) * gapY;
+        var cells = [], n;
+        for (n = 0; n < count; n++) {
+            var col = n % cols, row = Math.floor(n / cols);
+            cells.push(rect(gx0 + col * (cellW + gapX), headerH + row * (cellH + gapY), cellW, cellH));
+        }
+        var settings, shop;
+        if (isNarrow) {
+            var nbW = Math.round((w - ux(scale, 24)) / 2);
+            var navY = h - navH + ux(scale, 4);
+            settings = rect(ux(scale, 8), navY, nbW, ux(scale, 32));
+            shop = rect(ux(scale, 8) + nbW + ux(scale, 8), navY, nbW, ux(scale, 32));
+        } else {
+            var settingsW = ux(scale, 100), shopW = ux(scale, 104), navGap = ux(scale, 8);
+            var nx = Math.round((w - settingsW - shopW - navGap) / 2);
+            var wideY = h - ux(scale, 50);
+            settings = rect(nx, wideY, settingsW, ux(scale, 32));
+            shop = rect(nx + settingsW + navGap, wideY, shopW, ux(scale, 32));
+        }
+        return scroll_metrics({
+            narrow: isNarrow, cols: cols, cells: cells, settings: settings, shop: shop
+        }, headerH, h - headerH - navH - ux(scale, 8), contentH);
+    }
+
+    function shop(w, h, scale, items, status, wrap) {
+        var isNarrow = narrow(w, h, scale);
+        var compact = isNarrow || w < ux(scale, 560);
+        var cardX = ux(scale, 8), cardW = w - 2 * cardX;
+        var buttonW = ux(scale, 72), buttonH = ux(scale, 32);
+        var lineH = ux(scale, 10);
+        var statusY = isNarrow ? ux(scale, 92) : ux(scale, 64);
+        var statusLines = status ? wrap(status, Math.max(1, w - ux(scale, 32))) : [];
+        var baseHeaderH = isNarrow ? ux(scale, 104) : ux(scale, 80);
+        var headerH = baseHeaderH + Math.max(0, statusLines.length - 1) * lineH;
+        var textX = cardX + ux(scale, 42);
+        var textW = Math.max(1, cardW - ux(scale, 42) - (compact ? ux(scale, 16) : buttonW + ux(scale, 16)));
+        var rows = [], y = headerH;
+        items.forEach(function(item) {
+            var lines = wrap(item.desc, textW);
+            var nameY = ux(scale, 6), pipsY = ux(scale, 17), descY = ux(scale, 24);
+            var textH = descY + Math.max(1, lines.length) * lineH;
+            var rowH = compact ? Math.max(ux(scale, 72), textH + buttonH + ux(scale, 12))
+                : Math.max(ux(scale, 56), textH + ux(scale, 8));
+            var buttonY = compact ? rowH - buttonH - ux(scale, 6) : Math.round((rowH - buttonH) / 2);
+            rows.push({
+                item: item, y: y, h: rowH, lines: lines,
+                textX: textX, textW: textW, nameY: nameY, pipsY: pipsY, descY: descY, lineH: lineH,
+                iconX: cardX + ux(scale, 10), iconY: ux(scale, 8), iconSize: ux(scale, 24),
+                buttonX: cardX + cardW - buttonW - ux(scale, 8), buttonY: buttonY,
+                buttonW: buttonW, buttonH: buttonH
+            });
+            y += rowH;
+        });
+        var back = isNarrow
+            ? rect(Math.round((w - ux(scale, 88)) / 2), ux(scale, 56), ux(scale, 88), ux(scale, 28))
+            : rect(w - ux(scale, 96) - ux(scale, 8), ux(scale, 8), ux(scale, 88), ux(scale, 28));
+        var statusRows = statusLines.map(function(text, i) {
+            return { text: text, y: statusY + i * lineH };
+        });
+        return scroll_metrics({
+            narrow: isNarrow, compact: compact, cardX: cardX, cardW: cardW,
+            rows: rows, back: back, statusRows: statusRows
+        }, headerH, h - headerH - ux(scale, 8), y - headerH);
+    }
+
+    function settings(w, h, scale) {
+        var pw = Math.min(ux(scale, 360), w - ux(scale, 32));
+        var px = Math.round((w - pw) / 2);
+        var titleH = ux(scale, 56);
+        var panel = rect(px, titleH + ux(scale, 8), pw, ux(scale, 200));
+        var soundY = panel.y + ux(scale, 29);
+        var musicY = soundY + ux(scale, 48);
+        var extraY = soundY + ux(scale, 96);
+        var halfW = Math.round((pw - ux(scale, 8)) / 2);
+        var rows = [
+            { action: 'toggle_sound', label: 'SON', rect: rect(px, soundY, pw, ux(scale, 40)) },
+            { action: 'toggle_music', label: 'MUSIQUE', rect: rect(px, musicY, pw, ux(scale, 40)) }
+        ];
+        var back = rect(Math.round((w - ux(scale, 120)) / 2), h - ux(scale, 60), ux(scale, 120), ux(scale, 36));
+        return scroll_metrics({
+            panel: panel, rows: rows,
+            rules: rect(px, extraY, halfW, ux(scale, 36)),
+            reset: rect(px + halfW + ux(scale, 8), extraY, halfW, ux(scale, 36)),
+            back: back
+        }, titleH, back.y - ux(scale, 8) - titleH, ux(scale, 208));
+    }
+
+    function help(w, h, scale, sourceLines, wrap) {
+        var px = ux(scale, 8), py = ux(scale, 16);
+        var pw = w - 2 * px;
+        var back = rect(Math.round((w - ux(scale, 120)) / 2), h - ux(scale, 56), ux(scale, 120), ux(scale, 36));
+        var panel = rect(px, py, pw, Math.max(0, back.y - ux(scale, 8) - py));
+        var textX = px + ux(scale, 16);
+        var textW = Math.max(1, pw - 2 * ux(scale, 16));
+        var top = py + ux(scale, 52);
+        var bottom = back.y - ux(scale, 16);
+        var lineH = ux(scale, 11), y = top, lines = [];
+        sourceLines.forEach(function(source) {
+            var wrapped = source ? wrap(source, textW) : [''];
+            wrapped.forEach(function(text) {
+                lines.push({ text: text, y: y, h: lineH });
+                y += lineH;
+            });
+        });
+        return scroll_metrics({
+            panel: panel, back: back, textX: textX, textW: textW,
+            titleY: py + ux(scale, 12), lines: lines, lineH: lineH
+        }, top, bottom - top, y - top);
+    }
+
+    return {
+        narrow: narrow, game: game, levels: levels, shop: shop,
+        settings: settings, help: help, clamp_offset: clamp_offset, reveal: reveal
+    };
+})();
