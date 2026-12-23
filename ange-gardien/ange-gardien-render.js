@@ -143,7 +143,7 @@ Renderer.prototype.resize = function() {
     var dpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
     var w = Math.max(1, Math.round(rect.width));
     var h = Math.max(1, Math.round(rect.height));
-    var renderScale = Math.max(1, Math.round(dpr));
+    var renderScale = typeof window !== 'undefined' ? Math.max(2, Math.round(dpr)) : 1;
     if (w === this.viewW && h === this.viewH && dpr === this.dpr && renderScale === this.renderScale) { return; }
     this.viewW = w;
     this.viewH = h;
