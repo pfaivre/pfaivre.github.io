@@ -268,7 +268,7 @@
             var gx0 = Math.round((W - gridW) / 2);
 
             var headerH = narrow ? ux(68) : ux(60);
-            var navH = narrow ? ux(76) : ux(50);
+            var navH = narrow ? ux(44) : ux(50);
             var gridY0 = headerH;
             var gridViewportH = H - headerH - navH - ux(8);
             var rows = Math.ceil(LEVELS.length / cols);
@@ -293,28 +293,23 @@
                 var nbW = Math.round((W - ux(24)) / 2);
                 var nbH = ux(32);
                 var navBtns2 = [
-                    { action: 'rules',    label: 'RÈGLES' },
                     { action: 'settings', label: 'RÉGLAGES' },
-                    { action: 'shop',     label: 'BOUTIQUE' },
-                    { action: 'reset',    label: 'RÉINIT.' }
+                    { action: 'shop',     label: 'BOUTIQUE' }
                 ];
                 var navY2 = H - navH + ux(4);
                 navBtns2.forEach(function(b, bi) {
-                    var bcol = bi % 2, brow = Math.floor(bi / 2);
                     widgets.push(base_widget({
                         action: b.action,
-                        x: ux(8) + bcol * (nbW + ux(8)),
-                        y: navY2 + brow * (nbH + ux(6)),
+                        x: ux(8) + bi * (nbW + ux(8)),
+                        y: navY2,
                         w: nbW, h: nbH, label: b.label
                     }));
                 });
             } else {
                 var navY = H - ux(50);
                 var navBtns = [
-                    { action: 'rules',    label: 'RÈGLES',   w: ux(88) },
                     { action: 'settings', label: 'RÉGLAGES', w: ux(100) },
-                    { action: 'shop',     label: 'BOUTIQUE', w: ux(104) },
-                    { action: 'reset',    label: 'RÉINIT.',  w: ux(96) }
+                    { action: 'shop',     label: 'BOUTIQUE', w: ux(104) }
                 ];
                 var navTotal = navBtns.reduce(function(a, b) { return a + b.w; }, 0) + ux(8) * (navBtns.length - 1);
                 var nx = Math.round((W - navTotal) / 2);
@@ -402,12 +397,8 @@
                     var maxed = lvl >= b.max;
                     var price = maxed ? null : b.prices[lvl];
                     var ry = listY + row * rowH - shop_scroll;
-                    var btnX = narrow
-                        ? cardX + Math.round((cardW - btnW) / 2)
-                        : cardX + cardW - btnW - ux(8);
-                    var btnY = narrow
-                        ? ry + rowH - btnH - ux(6)
-                        : ry + Math.round((rowH - btnH) / 2);
+                    var btnX = cardX + cardW - btnW - ux(8);
+                    var btnY = ry + Math.round((rowH - btnH) / 2);
                     widgets.push(base_widget({
                         action: 'buy_' + b.id, x: btnX, y: btnY,
                         w: btnW, h: btnH,
@@ -418,10 +409,15 @@
                 })(BUYABLES[i], i);
             }
         } else if (screen === 'settings') {
-            var pw = Math.min(ux(280), W - ux(32));
+            var pw = Math.min(ux(360), W - ux(32));
             var px = Math.round((W - pw) / 2);
-            widgets.push(base_widget({ action: 'toggle_sound', x: px, y: Math.round(H * 0.28), w: pw, h: ux(40) }));
-            widgets.push(base_widget({ action: 'toggle_music', x: px, y: Math.round(H * 0.28) + ux(48), w: pw, h: ux(40) }));
+            var py = Math.round(H * 0.22);
+            widgets.push(base_widget({ action: 'toggle_sound', x: px, y: py + ux(29), w: pw, h: ux(40) }));
+            widgets.push(base_widget({ action: 'toggle_music', x: px, y: py + ux(29) + ux(48), w: pw, h: ux(40) }));
+            var extraY = py + ux(29) + ux(96);
+            var halfW = Math.round((pw - ux(8)) / 2);
+            widgets.push(base_widget({ action: 'rules', x: px, y: extraY, w: halfW, h: ux(36), label: 'RÈGLES' }));
+            widgets.push(base_widget({ action: 'reset', x: px + halfW + ux(8), y: extraY, w: halfW, h: ux(36), label: 'RÉINIT.' }));
             widgets.push(base_widget({ action: 'back', x: Math.round((W - ux(120)) / 2), y: H - ux(60), w: ux(120), h: ux(36), label: 'RETOUR' }));
         } else if (screen === 'help') {
             widgets.push(base_widget({ action: 'back', x: Math.round((W - ux(120)) / 2), y: H - ux(56), w: ux(120), h: ux(36), label: 'RETOUR' }));
@@ -1054,7 +1050,7 @@
         draw_scroll_fade(r, 0, levels_grid_top, W, levels_grid_viewport_h,
             levels_scroll > 0, levels_scroll < levelsMaxScroll);
 
-        ['rules', 'settings', 'shop', 'reset'].forEach(function(a) {
+        ['settings', 'shop'].forEach(function(a) {
             var w = widget_by_action(a);
             if (w) { r.draw_button(w); }
         });
@@ -1156,9 +1152,9 @@
         }
         if (run.stock_wild > 0) {
             var wx = narrow ? ux(8) : bx + bw + ux(8);
-            var wy = narrow ? by : by - ux(2);
+            var wy = narrow ? ux(8) : by - ux(2);
             r.sprite('arrow-small', wx, wy, ux(20), ux(20));
-            r.draw_text_left_sh(wx + ux(22), wy + ux(6), '+' + run.stock_wild, '#ffd166', ts(1), '#2e2118');
+            r.draw_text_left_sh(wx + ux(22), wy + ux(6), '+' + run.stock_wild, '#ffd166', ts(1), '#000000', 2, 0.6);
         }
         ['launch_stop', 'levels'].forEach(function(a) {
             var w = widget_by_action(a);
@@ -1249,7 +1245,7 @@
         var pw = Math.min(ux(360), W - ux(32));
         var px = Math.round((W - pw) / 2);
         var py = Math.round(H * 0.22);
-        var ph = ux(130);
+        var ph = ux(200);
         r.draw_panel(px, py, pw, ph);
         var rows = [
             { action: 'toggle_sound', label: 'SON', on: save.settings.sound },
@@ -1269,8 +1265,10 @@
                 r.ctx.strokeRect(px + ux(34), ry - ux(10), pw - ux(68), ux(34));
             }
         });
-        var back = widget_by_action('back');
-        if (back) { r.draw_button(back); }
+        ['rules', 'reset', 'back'].forEach(function(a) {
+            var w = widget_by_action(a);
+            if (w) { r.draw_button(w); }
+        });
     }
 
     function draw_help(r) {
