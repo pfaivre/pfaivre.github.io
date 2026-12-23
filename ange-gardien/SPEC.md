@@ -197,6 +197,60 @@ A hover or focus indicator shows whether the current cell can accept the selecte
 
 All controls have a visible focus indicator and a keyboard-equivalent action.
 
+### 4.3 Menu scrolling
+
+Level select, shop, settings, and help use a clipped vertical viewport when their content
+overflows. Each screen has a current offset and a target offset. The target is clamped to
+`[0, maxScroll]`; the current offset may temporarily overscroll during direct manipulation.
+Entering a screen resets its scroll state.
+
+- **Wheel:** scrolling over an overflowing viewport updates its target. Line-based deltas
+  are multiplied by 16 px and page-based deltas by the viewport height. Wheel input outside
+  the viewport, in a modal, on the introduction or game screen, or when content does not
+  overflow is not captured.
+- **Help keyboard:** Up/Down move by 44 scaled pixels, PageUp/PageDown by one viewport,
+  and Home/End jump to the first/last position.
+- **Focus reveal:** Tab navigation brings an offscreen focused widget into view. Reveal is
+  calculated in target-offset coordinates, including while an earlier scroll animation is
+  still running. Focus movement on scrollable widgets cancels a fling even when no target
+  change is needed.
+- **Animated targets:** the offset approaches its target by 25% of the remaining distance
+  per 60 Hz frame, with exponential adjustment for the actual frame duration. A remaining
+  distance below 0.5 px is snapped to the target.
+- **Direct dragging:** vertical movement greater than 8 px from a press inside the viewport
+  starts a drag. In-bounds movement is 1:1. Overscroll uses 0.35 resistance beyond either
+  edge; content with `maxScroll = 0` remains fixed. Releasing an overscrolled view animates
+  back to the clamped edge instead of starting a fling.
+- **Fling:** pointer velocity is an exponential moving average (0.6 previous + 0.4 current
+  sample). Release starts a fling when speed is at least 0.3 px/ms and the last movement
+  was within 100 ms. Velocity decays by 0.95 per 60 Hz frame, adjusted for frame duration,
+  and stops below 0.02 px/ms or when further movement would cross an edge.
+
+A new pointer gesture or `pointercancel` stops active dragging, fling, or snap-back and
+clamps overscroll. Wheel input, help scrolling keys, and focus movement on scrollable
+widgets cancel fling; changing screens resets scroll state. Reduced motion makes target
+changes and snap-back immediate and suppresses fling.
+
+### 4.4 Game camera pan
+
+A pointer drag greater than 8 px on the game screen enters manual camera pan. Movement is
+absolute from the drag start, with screen deltas divided by the renderer zoom. In-bounds
+dragging is 1:1. Each axis uses `Renderer.camera_bounds()` independently; an axis where
+the world fits the viewport remains fixed and centered.
+
+Overscroll uses 0.35 resistance independently per axis. Releasing an overscrolled camera
+animates both targets back through `update_camera` and finishes when both axes are within
+0.5 world unit of their targets. Reduced motion snaps back immediately.
+
+An in-bounds release can fling when either axis reaches 0.3 px/ms, using the same 100 ms
+window, velocity averaging, 0.95 decay, and 0.02 px/ms stop threshold as menu scrolling.
+Screen velocity is converted to world units using the zoom. An axis that reaches its edge
+stops while the other axis can continue.
+
+Follow mode, screen changes, new maps, new pointer gestures, and `pointercancel` cancel
+active pan motion and restore clamped camera bounds. Reduced motion suppresses fling while
+leaving direct dragging available.
+
 ## 5. Score, rewards, and persistence
 
 ### 5.1 Score and stars
@@ -305,11 +359,14 @@ Animation communicates game state:
 - Bush hits shake the bush and eject leaves; cut bushes also eject leaves.
 - Leaving the grid produces a jump: water edges end in a plunge and splash, while the
   south edge disappears behind the HUD.
+- Menu scrolling and camera panning provide direct manipulation, animated target tracking,
+  fling inertia, and rubber-band edge feedback as specified in sections 4.3–4.4.
 - Floating text, particles, confetti, and screen shake reinforce pickups and outcomes.
 
 Reduced-motion mode removes travel and ambient animation, uses static frames and instant
 movement, and suppresses or reduces shaking, particles, and other nonessential motion.
-Gameplay and feedback remain available.
+Menu target changes and snap-back are immediate, fling is disabled, and direct dragging
+remains available with rubber-band feedback. Gameplay and feedback remain available.
 
 ### 7.3 Audio
 
