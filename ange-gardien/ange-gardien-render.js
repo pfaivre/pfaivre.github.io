@@ -345,15 +345,28 @@ Renderer.prototype.filters_supported = function() {
 
 Renderer.prototype.sprite_glow = function(name, dx, dy, dw, dh) {
     var f = this.frames && this.frames[name];
-    if (!f || !this.atlas || !this.filters_supported()) { return; }
+    if (!f || !this.atlas) { return; }
     var ctx = this.ctx;
-    ctx.save();
-    ctx.filter = 'blur(2px) brightness(1.8) saturate(1.3)';
-    ctx.globalAlpha = 0.85;
-    ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(this.atlas, f.x, f.y, f.w, f.h,
-        Math.round(dx), Math.round(dy), Math.round(dw), Math.round(dh));
-    ctx.restore();
+    if (!ctx.drawImage) { return; }
+    var effScale = this.zoom * (this.dpr / this.renderScale);
+    var canSave = !!ctx.save && !!ctx.restore;
+    if (canSave) { ctx.save(); }
+    if ('shadowBlur' in ctx) {
+        ctx.shadowColor = 'rgba(255, 210, 80, 0.95)';
+        ctx.shadowBlur = Math.max(2, Math.round(5 * effScale));
+        ctx.shadowOffsetX = 0;
+        ctx.shadowOffsetY = 0;
+        ctx.globalAlpha = 0.9;
+        ctx.drawImage(this.atlas, f.x, f.y, f.w, f.h,
+            Math.round(dx), Math.round(dy), Math.round(dw), Math.round(dh));
+    } else if (this.filters_supported()) {
+        ctx.filter = 'blur(' + Math.max(1, Math.round(2 * effScale)) + 'px) brightness(1.8) saturate(1.3)';
+        ctx.globalAlpha = 0.85;
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(this.atlas, f.x, f.y, f.w, f.h,
+            Math.round(dx), Math.round(dy), Math.round(dw), Math.round(dh));
+    }
+    if (canSave) { ctx.restore(); }
 };
 
 Renderer.prototype.ground_shadow = function(c, cx, cy, rx, ry, alpha) {
@@ -532,14 +545,17 @@ Renderer.prototype.frame = function(ts) {
 
 Renderer.prototype.compute_intro_box = function() {
     var W = this.viewW, H = this.viewH;
-    var availW = W * 0.84;
-    var availH = H * 0.84;
-    var worldAspect = RENDER_W / RENDER_H;
-    var boxW = availW;
-    var boxH = boxW / worldAspect;
-    if (boxH > availH) {
-        boxH = availH;
-        boxW = boxH * worldAspect;
+    var narrow = this.uiLayout && this.uiLayout.narrow;
+    var boxW, boxH;
+    if (narrow) {
+        boxW = W * 0.94;
+        boxH = H * 0.58;
+    } else {
+        var availW = W * 0.88, availH = H * 0.88;
+        var worldAspect = RENDER_W / RENDER_H;
+        boxW = availW;
+        boxH = boxW / worldAspect;
+        if (boxH > availH) { boxH = availH; boxW = boxH * worldAspect; }
     }
     return {
         x: Math.round((W - boxW) / 2),
@@ -562,15 +578,6 @@ Renderer.prototype.draw_intro_screen = function(ctx, dt) {
         ctx.fillRect(0, 0, W, H);
     }
 
-    for (i = 0; i < this.clouds.length; i++) {
-        var cl = this.clouds[i];
-        var cx = ((cl.x + cl.speed * this.elapsed / 1000) % (W + 80)) - 40;
-        var cy = Math.round(((i * 0.37 + cl.y / SKY_H * 0.5) % 1) * (H - 40));
-        var cf = this.frames && this.frames[cl.sprite];
-        var cw = cf ? cf.w * 2 : 88, chh = cf ? cf.h * 2 : 36;
-        this.sprite(cl.sprite, cx, cy, cw, chh);
-    }
-
     var box = this.compute_intro_box();
     this.introBox = box;
 
@@ -579,8 +586,20 @@ Renderer.prototype.draw_intro_screen = function(ctx, dt) {
         ctx.beginPath();
         ctx.rect(box.x, box.y, box.w, box.h);
         ctx.clip();
-        if (ctx.translate) { ctx.translate(box.x, box.y); }
-        if (ctx.scale) { ctx.scale(box.w / RENDER_W, box.h / RENDER_H); }
+
+        var scaleX = box.w / RENDER_W;
+        var scaleY = box.h / RENDER_H;
+        var scale = Math.max(scaleX, scaleY);
+        var scaledW = RENDER_W * scale;
+        var scaledH = RENDER_H * scale;
+        var offsetX = box.x + (box.w - scaledW) / 2;
+        var offsetY = box.y + (box.h - scaledH) / 2;
+
+        this.introVisX0 = (box.x - offsetX) / scale;
+        this.introVisX1 = (box.x + box.w - offsetX) / scale;
+
+        if (ctx.translate) { ctx.translate(offsetX, offsetY); }
+        if (ctx.scale) { ctx.scale(scale, scale); }
 
         if (this.bg && ctx.drawImage) { ctx.drawImage(this.bg, 0, 0); }
 
@@ -588,6 +607,12 @@ Renderer.prototype.draw_intro_screen = function(ctx, dt) {
         var sf = this.frames && this.frames[sunName];
         var sw = sf ? sf.w : 16;
         this.sprite(sunName, RENDER_W - 8 - sw, Math.max(2, SKY_H - 6 - sw), sw, sw);
+
+        for (i = 0; i < this.clouds.length; i++) {
+            var cl = this.clouds[i];
+            var cf = this.frames && this.frames[cl.sprite];
+            this.sprite(cl.sprite, cl.x, cl.y, cf ? cf.w : 44, cf ? cf.h : 18);
+        }
 
         this.draw_intro_toudou(ctx);
 
@@ -763,7 +788,7 @@ Renderer.prototype.draw = function(dt) {
                 : Math.round(Math.sin(this.elapsed / 380 + vgx * 4 + vgy * 6) * 2);
             var vlift = hover_lift(6, vbob, vp.y - vh / 2 - this.oy);
             var vx0 = Math.round(vp.x - vw / 2), vy0 = Math.round(vp.y - vh / 2 - vlift);
-            this.sprite_glow(vname, vx0 - 2, vy0 - 2, vw + 4, vh + 4);
+            this.sprite_glow(vname, vx0, vy0, vw, vh);
             this.sprite(vname, vx0, vy0, vw, vh);
         }
     }

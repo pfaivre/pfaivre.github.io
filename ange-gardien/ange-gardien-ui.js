@@ -811,10 +811,6 @@
     }
 
     var INTRO_TEXT_SHADOW = { color: '#000000', opacity: 0.7 };
-    function draw_intro_text(r, cx, y, text, color, scale, blur) {
-        r.draw_text_sh(cx, y, text, color, ts(scale), INTRO_TEXT_SHADOW.color, blur,
-            INTRO_TEXT_SHADOW.opacity);
-    }
 
     function draw_ui(r, dt) {
         build_widgets();
@@ -827,13 +823,26 @@
         if (modal) { draw_modal(r); }
     }
 
+    function fit_intro_scale(r, text, maxW, desired) {
+        var w = r.text_width(text, desired);
+        if (w <= maxW) { return desired; }
+        return Math.max(1, Math.floor(desired * maxW / w));
+    }
+
     function draw_intro(r) {
         var box = r.introBox || r.compute_intro_box();
         var cx = box.x + Math.round(box.w / 2);
-        draw_intro_text(r, cx, box.y + ux(24), 'ANGE GARDIEN', '#ffffff', 4, 3);
+        var maxTextW = box.w - ux(24);
+        var title = 'ANGE GARDIEN';
+        var titleScale = fit_intro_scale(r, title, maxTextW, ts(4));
+        r.draw_text_sh(cx, box.y + ux(20), title, '#ffffff', titleScale,
+            INTRO_TEXT_SHADOW.color, 3, INTRO_TEXT_SHADOW.opacity);
         var w = widget_by_action('jouer');
         if (w) { r.draw_button(w); }
-        draw_intro_text(r, cx, box.y + box.h - ux(20), 'HOMMAGE NON OFFICIEL AU JEU ANGE GARDIEN DE PRIZEE', '#eaf6ff', 1, 1);
+        var footer = 'HOMMAGE NON OFFICIEL AU JEU ANGE GARDIEN DE PRIZEE';
+        var footerScale = fit_intro_scale(r, footer, maxTextW, ts(1));
+        r.draw_text_sh(cx, box.y + box.h - ux(18), footer, '#eaf6ff', footerScale,
+            INTRO_TEXT_SHADOW.color, 1, INTRO_TEXT_SHADOW.opacity);
     }
 
     function draw_levels(r) {
