@@ -1,5 +1,5 @@
 // Unit tests for the Rummikub engine, run with Node's built-in test runner:
-//   node --test rummikub/
+//   node --test rummikub/rummikub.test.js
 // The engine file is headless-safe (its UI code only runs when `document`
 // exists) and exports its internals via module.exports when loaded in Node.
 
@@ -1847,4 +1847,280 @@ test('board tour: reorganization borrows a run tile to complete a set', async ()
 
     R.board_tour_restore();
     assert.equal(R.getState(), real);
+});
+
+test('persistence: restored turn baselines share live tile identity across undo and draw', () => {
+    setup({
+        rack: [T(1, 0, 12), T(2, 1, 12), T(3, 2, 12)],
+        table: [[T(4, 0, 5), T(5, 0, 6), T(6, 0, 7)]],
+        pool: [T(7, 3, 9)],
+        initial_done: true
+    });
+    const payload = JSON.parse(JSON.stringify(R.save_payload()));
+    assert.equal(R.restore_saved_payload(payload), true);
+    let s = R.getState();
+    const cachedRack = s.rack.slice();
+    const cachedTable = s.table.map(meld => meld.slice());
+    cachedRack.forEach((tile, i) => assert.equal(tile, s.turn_start.rack[i]));
+    cachedTable[0].forEach((tile, i) => assert.equal(tile, s.turn_start.table[0][i]));
+
+    R.create_meld([cachedRack[0]]);
+    R.undo_turn();
+    s = R.getState();
+    cachedRack.forEach(tile => assert.ok(s.rack.includes(tile), 'undo keeps the restored tile object'));
+    cachedTable[0].forEach(tile => assert.ok(s.table[0].includes(tile), 'undo keeps the restored table object'));
+
+    R.draw_tile();
+    s = R.getState();
+    cachedRack.forEach(tile => assert.ok(s.rack.includes(tile), 'draw keeps the restored tile object'));
+    const drawn = s.rack[s.rack.length - 1];
+    const beforeIds = s.rack.map(tile => tile.id).sort((a, b) => a - b);
+    R.move_tiles_to_rack([Object.assign({}, cachedRack[0])]);
+    const afterIds = s.rack.map(tile => tile.id).sort((a, b) => a - b);
+    assert.deepEqual(afterIds, beforeIds, 'an equal-ID copy cannot duplicate or delete tiles');
+    assert.ok(s.rack.includes(drawn), 'the drawn tile survives a stale-copy move');
+});
+
+test('tile moves: atomic status and equal-id copies resolve live without partial mutations', () => {
+    const s = setup({ rack: [T(1, 0, 1), T(2, 0, 2), T(3, 0, 3)], table: [] });
+    const before = s.rack.slice();
+    assert.equal(R.detach(T(99, 0, 9)), false);
+    assert.equal(R.create_meld([]), false);
+    assert.equal(R.move_tiles_to_rack([]), false);
+    assert.equal(R.move_tiles_to_rack([s.rack[0], T(99, 0, 9)]), false);
+    assert.equal(R.create_meld([s.rack[0], s.rack[0]]), false);
+    assert.equal(R.move_tiles_to_meld([s.rack[0], T(99, 0, 9)], []), false);
+    assert.deepEqual(s.rack, before);
+    assert.equal(s.table.length, 0);
+    before.forEach((tile, i) => assert.equal(s.rack[i], tile));
+
+    assert.equal(R.create_meld([Object.assign({}, before[0])]), true);
+    assert.equal(s.rack.length, 2);
+    assert.equal(s.table.length, 1);
+    assert.equal(s.table[0][0], before[0], 'the live object is inserted, not the stale copy');
+    const meld = s.table[0];
+    assert.equal(R.move_tiles_to_meld([], meld), false);
+    assert.equal(R.move_tiles_to_meld([s.rack[0], T(99, 0, 9)], meld), false);
+    assert.equal(s.rack.length, 2);
+    assert.equal(meld.length, 1);
+    assert.equal(R.move_tiles_to_meld([Object.assign({}, s.rack[0])], meld), true);
+    assert.equal(s.rack.length, 1);
+    assert.equal(meld.length, 2);
+    assert.equal(R.move_tiles_to_rack([Object.assign({}, meld[0])]), true);
+    assert.equal(s.rack.length, 2);
+    assert.equal(meld.length, 1);
+    assert.equal(R.split_meld(null, []), false);
+});
+
+test('hint plans: failed steps and exceptions restore the live position', () => {
+    const s = setup({ rack: [T(1, 0, 1), T(2, 0, 2), T(3, 0, 3)], table: [] });
+    const before = s.rack.slice();
+    const boom = { get op() { throw new Error('boom'); } };
+    assert.equal(R.apply_plan_step({ op: 'create', tiles: [s.rack[0], s.rack[0]] }), false);
+    assert.equal(R.apply_plan_step({ op: 'move', tiles: [s.rack[0]], meld: null }), false);
+    assert.throws(() => R.plan_is_safe([{ op: 'create', tiles: [s.rack[0]] }, boom]), /boom/);
+    assert.deepEqual(s.rack, before);
+    assert.equal(s.table.length, 0);
+    assert.equal(R.plan_is_safe([]), false);
+    assert.equal(R.plan_is_safe([{ op: 'create', tiles: [] }]), false);
+    assert.equal(R.plan_is_safe([{ op: 'create', tiles: [s.rack[0], s.rack[0]] }]), false);
+    assert.deepEqual(s.rack, before);
+    assert.equal(s.table.length, 0);
+});
+
+test('position transactions: restoration preserves live containers and selection', () => {
+    const s = setup({
+        rack: [T(1, 0, 1), T(2, 1, 2), T(3, 2, 3)],
+        table: [[T(4, 0, 4), T(5, 0, 5), T(6, 0, 6)]]
+    });
+    const selection = R.backup_position().selected;
+    selection.push(s.rack[0]);
+    const backup = R.backup_position();
+    const rack = s.rack;
+    const table = s.table;
+    const meld = s.table[0];
+    const rackContents = s.rack.slice();
+    const tableContents = s.table.map(part => part.slice());
+    R.create_meld([s.rack[0]]);
+    assert.equal(selection.length, 0);
+    R.restore_position(backup);
+    assert.equal(R.getState().rack, rack);
+    assert.equal(R.getState().table, table);
+    assert.equal(R.getState().table[0], meld);
+    assert.equal(backup.selected, selection);
+    assert.deepEqual(R.getState().rack, rackContents);
+    assert.deepEqual(R.getState().table, tableContents);
+    assert.deepEqual(selection, [rackContents[0]]);
+});
+
+test('AI rack swapping: exceptions roll back the complete human and opponent views', () => {
+    R.settings.mode = 'ai';
+    R.settings.ai_opponents = 1;
+    R.new_game();
+    const s = R.getState();
+    const humanRack = s.rack;
+    const humanInitial = s.initial_done;
+    const humanTurnStart = s.turn_start;
+    const humanTable = s.table;
+    const humanPool = s.pool;
+    const poolContents = s.pool.slice();
+    const humanHistory = s.history;
+    const opp = s.opponents[0];
+    const opponentRack = opp.rack;
+    const opponentContents = opp.rack.slice();
+    assert.throws(() => R.run_as(opp, () => {
+        const active = R.getState();
+        R.create_meld([active.rack[0]]);
+        active.pool.pop();
+        active.history.push({ type: 'draw', tiles: [], points: 0, turn: 1 });
+        active.initial_done = true;
+        active.over = true;
+        active.won = true;
+        active.win_by = 'rack';
+        active.winner = opp.name;
+        throw new Error('boom');
+    }), /boom/);
+    assert.equal(R.getState().rack, humanRack);
+    assert.equal(R.getState().initial_done, humanInitial);
+    assert.equal(R.getState().turn_start, humanTurnStart);
+    assert.equal(R.getState().table, humanTable);
+    assert.equal(R.getState().table.length, 0);
+    assert.equal(R.getState().pool, humanPool);
+    assert.deepEqual(R.getState().pool, poolContents);
+    assert.equal(R.getState().history, humanHistory);
+    assert.equal(R.getState().history.length, 0);
+    assert.equal(R.getState().over, false);
+    assert.equal(R.getState().won, false);
+    assert.equal(R.getState().win_by, null);
+    assert.equal(R.getState().winner, null);
+    assert.equal(opp.rack, opponentRack);
+    assert.deepEqual(opp.rack, opponentContents);
+    assert.equal(opp.initial_done, false);
+    R.settings.mode = 'training';
+    R.new_game();
+});
+
+test('re-meld partition: jokers and other entries are never reused', () => {
+    const entries = [
+        { tile: T(1, 0, 4), from_rack: false, meld: 0, pos: 0 },
+        { tile: T(2, 0, 6), from_rack: false, meld: 0, pos: 1 },
+        { tile: J(3), from_rack: true, meld: -1, pos: -1 }
+    ];
+    const parts = R.partition_pool(entries, { count: 2500 });
+    assert.ok(parts, 'the valid N4-J-N6 partition is found');
+    const indices = parts.flatMap(part => part.map(entry => entries.indexOf(entry)));
+    assert.deepEqual(indices.slice().sort((a, b) => a - b), [0, 1, 2]);
+    assert.equal(new Set(indices).size, indices.length, 'every entry appears at most once');
+    parts.forEach(part => assert.equal(R.is_valid_meld(part.map(entry => entry.tile)), true));
+});
+
+test('re-meld partition: successful candidates unwind the full backtracking stack', () => {
+    const entries = [
+        { tile: T(1, 0, 8), from_rack: true },
+        { tile: T(3, 2, 10), from_rack: true },
+        { tile: J(4), from_rack: true },
+        { tile: T(5, 2, 9), from_rack: true },
+        { tile: J(6), from_rack: true },
+        { tile: T(7, 3, 9), from_rack: false },
+        { tile: J(8), from_rack: false }
+    ];
+    const parts = R.partition_pool(entries, { count: 500 });
+    assert.ok(parts);
+    const indices = parts.flatMap(part => part.map(entry => entries.indexOf(entry)));
+    assert.equal(new Set(indices).size, indices.length, 'no entry leaks into a later candidate');
+    entries.forEach((entry, i) => {
+        if (!entry.from_rack) {
+            assert.ok(indices.includes(i), 'every freed table entry remains placed');
+        }
+    });
+    parts.forEach(part => assert.equal(R.is_valid_meld(part.map(entry => entry.tile)), true));
+});
+
+test('hint status: invalid pending turns do not advise an unavailable draw', () => {
+    setup({
+        rack: [T(1, 0, 1), T(2, 0, 2), T(3, 0, 3)],
+        table: [],
+        pool: [T(4, 0, 4)],
+        initial_done: false
+    });
+    R.create_meld(R.getState().rack.slice());
+    const message = R.hint_status_message(null);
+    assert.match(message, /6 points/);
+    assert.doesNotMatch(message, /piochez/);
+    R.undo_turn();
+    assert.match(R.hint_status_message(null), /piochez/);
+});
+
+test('browser scripts: solver modules load in dependency order and belong to the offline shell', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    const sw = fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8');
+    const files = ['rummikub-engine.js', 'rummikub-remeld.js', 'rummikub-hint.js', 'rummikub-ai.js', 'rummikub-auto.js'];
+    let htmlPrevious = -1;
+    let swPrevious = -1;
+    files.forEach(file => {
+        const htmlIndex = html.indexOf('<script src="' + file + '">');
+        const swIndex = sw.indexOf("'./" + file + "'");
+        assert.ok(htmlIndex > htmlPrevious, file + ' follows its browser dependencies');
+        assert.ok(swIndex > swPrevious, file + ' follows its offline-shell dependencies');
+        htmlPrevious = htmlIndex;
+        swPrevious = swIndex;
+    });
+});
+
+test('tile elements: locked games and tours expose disabled controls and refresh tile identity', () => {
+    const previousDocument = globalThis.document;
+    let tourActive = false;
+    globalThis.document = {
+        createElement: () => ({
+            attributes: {},
+            children: [],
+            listeners: {},
+            className: '',
+            textContent: '',
+            title: '',
+            tabIndex: 0,
+            setAttribute(name, value) { this.attributes[name] = String(value); },
+            getAttribute(name) { return this.attributes[name] === undefined ? null : this.attributes[name]; },
+            addEventListener(type, listener) { this.listeners[type] = listener; },
+            appendChild(child) { this.children.push(child); }
+        })
+    };
+    try {
+        const s = setup({ rack: [T(1, 0, 1)], table: [] });
+        const tile = s.rack[0];
+        assert.match(R.tile_aria_label(T(99, 0, 9)), /dans votre rack/, 'the AI view can label the displayed human rack');
+        let el = R.make_tile_element(tile);
+        assert.equal(el.tabIndex, 0);
+        assert.equal(el.getAttribute('aria-disabled'), 'false');
+        s.over = true;
+        el = R.make_tile_element(tile);
+        assert.equal(el.tabIndex, -1);
+        assert.equal(el.getAttribute('aria-disabled'), 'true');
+        s.over = false;
+        assert.equal(R.board_tour_begin(), true);
+        tourActive = true;
+        el = R.make_tile_element(tile);
+        assert.equal(el.tabIndex, -1);
+        assert.equal(el.getAttribute('aria-disabled'), 'true');
+        R.board_tour_restore();
+        tourActive = false;
+        el = R.make_tile_element(tile);
+        assert.equal(el.tabIndex, 0);
+        assert.equal(el.getAttribute('aria-disabled'), 'false');
+        const replacement = Object.assign({}, tile);
+        s.rack[0] = replacement;
+        el = R.make_tile_element(replacement);
+        assert.equal(R.tile_by_id[tile.id], replacement, 'the cached element resolves the current tile object');
+    } finally {
+        if (tourActive) {
+            R.board_tour_restore();
+        }
+        if (previousDocument === undefined) {
+            delete globalThis.document;
+        } else {
+            globalThis.document = previousDocument;
+        }
+    }
 });

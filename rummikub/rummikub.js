@@ -1,5 +1,5 @@
 /**
- * CommonJS entry point for the unit tests only (`node --test rummikub/`).
+ * CommonJS entry point for the unit tests only (`node --test rummikub/rummikub.test.js`).
  *
  * The browser loads the split files with ordered <script> tags, so all
  * top-level declarations share one global scope. Under Node there is no such

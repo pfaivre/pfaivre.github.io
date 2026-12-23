@@ -22,6 +22,90 @@ function snapshot() {
     };
 }
 
+function restore_array(target, backup) {
+    target.length = 0;
+    backup.forEach(function(value) { target.push(value); });
+}
+
+function backup_position() {
+    return {
+        rack: state.rack,
+        rack_contents: state.rack.slice(),
+        table: state.table,
+        meld_arrays: state.table.slice(),
+        table_contents: state.table.map(function(meld) { return meld.slice(); }),
+        selected: selected,
+        selected_contents: selected.slice()
+    };
+}
+
+function restore_position(backup) {
+    state.rack = backup.rack;
+    restore_array(state.rack, backup.rack_contents);
+    state.table = backup.table;
+    restore_array(state.table, backup.meld_arrays);
+    for (var i = 0; i < backup.meld_arrays.length; i++) {
+        restore_array(backup.meld_arrays[i], backup.table_contents[i]);
+    }
+    selected = backup.selected;
+    restore_array(selected, backup.selected_contents);
+}
+
+function run_as(opp, fn) {
+    var position = backup_position();
+    var saved_initial = state.initial_done;
+    var saved_turn_start = state.turn_start;
+    var saved_save_suspended = save_suspended;
+    var saved_pool = state.pool;
+    var saved_pool_contents = state.pool.slice();
+    var saved_history = state.history;
+    var saved_history_contents = state.history.slice();
+    var saved_over = state.over;
+    var saved_won = state.won;
+    var saved_win_by = state.win_by;
+    var saved_winner = state.winner;
+    var saved_opp_rack = opp.rack;
+    var saved_opp_rack_contents = opp.rack.slice();
+    var saved_opp_initial = opp.initial_done;
+    var completed = false;
+    state.rack = opp.rack;
+    state.initial_done = opp.initial_done;
+    state.turn_start = {
+        rack: opp.rack.slice(),
+        table: state.table.map(function(m) { return m.slice(); })
+    };
+    selected = [];
+    save_suspended = true;
+    try {
+        var result = fn();
+        opp.rack = state.rack;
+        opp.initial_done = state.initial_done;
+        completed = true;
+        return result;
+    } finally {
+        if (!completed) {
+            restore_position(position);
+            state.pool = saved_pool;
+            restore_array(state.pool, saved_pool_contents);
+            state.history = saved_history;
+            restore_array(state.history, saved_history_contents);
+            state.over = saved_over;
+            state.won = saved_won;
+            state.win_by = saved_win_by;
+            state.winner = saved_winner;
+            opp.rack = saved_opp_rack;
+            restore_array(opp.rack, saved_opp_rack_contents);
+            opp.initial_done = saved_opp_initial;
+        } else {
+            state.rack = position.rack;
+            selected = position.selected;
+        }
+        state.initial_done = saved_initial;
+        state.turn_start = saved_turn_start;
+        save_suspended = saved_save_suspended;
+    }
+}
+
 function new_game() {
     var pool = shuffle(build_pool());
     var n_opp = settings.mode === 'ai' ? ai_opponent_count() : 0;
@@ -61,31 +145,71 @@ function record_history(entry) {
     state.history.push(entry);
 }
 
+function tile_index_by_id(tiles, tile) {
+    for (var i = 0; i < tiles.length; i++) {
+        if (tiles[i].id === tile.id) {
+            return i;
+        }
+    }
+    return -1;
+}
+
 function container_of(tile) {
-    // Returns { zone: 'rack' } or { zone: 'table', meld: index }
+    // Returns { zone: 'rack' } or { zone: 'table', meld: index }.
+    if (!tile) {
+        return null;
+    }
     for (var i = 0; i < state.table.length; i++) {
-        if (state.table[i].indexOf(tile) !== -1) {
+        if (tile_index_by_id(state.table[i], tile) !== -1) {
             return { zone: 'table', meld: i };
         }
     }
     return { zone: 'rack' };
 }
 
-function detach(tile) {
+function live_tile_list(tiles) {
+    var live = [];
+    var seen = [];
+    for (var i = 0; i < tiles.length; i++) {
+        var c = container_of(tiles[i]);
+        if (!c || seen.indexOf(tiles[i].id) !== -1) {
+            return null;
+        }
+        var list = c.zone === 'rack' ? state.rack : state.table[c.meld];
+        var index = tile_index_by_id(list, tiles[i]);
+        if (index === -1) {
+            return null;
+        }
+        seen.push(tiles[i].id);
+        live.push(list[index]);
+    }
+    return live;
+}
+
+function detach_live(tile) {
     var c = container_of(tile);
     if (c.zone === 'rack') {
-        state.rack.splice(state.rack.indexOf(tile), 1);
+        state.rack.splice(tile_index_by_id(state.rack, tile), 1);
     } else {
         var meld = state.table[c.meld];
-        meld.splice(meld.indexOf(tile), 1);
+        meld.splice(tile_index_by_id(meld, tile), 1);
         if (meld.length === 0) {
             state.table.splice(c.meld, 1);
         }
     }
-    var s = selected.indexOf(tile);
+    var s = tile_index_by_id(selected, tile);
     if (s !== -1) {
         selected.splice(s, 1);
     }
+}
+
+function detach(tile) {
+    var live = live_tile_list([tile]);
+    if (!live) {
+        return false;
+    }
+    detach_live(live[0]);
+    return true;
 }
 
 // If the meld is run-like (all non-joker tiles share one color), reorder it
@@ -147,17 +271,19 @@ function normalize_meld(meld) {
 // anchor_tile is null). The meld is passed as an object because detaching
 // the moved tiles can empty and remove it from the table.
 function move_tiles_to_meld(tiles, meld, anchor_tile) {
-    if (!meld) {
-        return;
+    var live = live_tile_list(tiles);
+    if (!meld || !live || live.length === 0) {
+        return false;
     }
+    tiles = live;
     for (var i = 0; i < tiles.length; i++) {
-        detach(tiles[i]);
+        detach_live(tiles[i]);
     }
     if (state.table.indexOf(meld) === -1) {
         // the meld was emptied by the moves and auto-removed: put it back
         state.table.push(meld);
     }
-    var index = anchor_tile ? meld.indexOf(anchor_tile) : meld.length;
+    var index = anchor_tile ? tile_index_by_id(meld, anchor_tile) : meld.length;
     if (index === -1 || index > meld.length) {
         index = meld.length;
     }
@@ -167,34 +293,44 @@ function move_tiles_to_meld(tiles, meld, anchor_tile) {
     if (!defer_normalize) {
         normalize_meld(meld);
     }
+    return true;
 }
 
 function move_tiles_to_rack(tiles) {
+    var live = live_tile_list(tiles);
+    if (!live || live.length === 0) {
+        return false;
+    }
+    tiles = live;
     for (var i = 0; i < tiles.length; i++) {
-        detach(tiles[i]);
+        detach_live(tiles[i]);
         state.rack.push(tiles[i]);
     }
+    return true;
 }
 
 function create_meld(tiles) {
-    if (tiles.length === 0) {
-        return;
+    var live = live_tile_list(tiles);
+    if (tiles.length === 0 || !live) {
+        return false;
     }
+    tiles = live;
     for (var i = 0; i < tiles.length; i++) {
-        detach(tiles[i]);
+        detach_live(tiles[i]);
     }
     var meld = tiles.slice();
     if (!defer_normalize) {
         normalize_meld(meld);
     }
     state.table.push(meld);
+    return true;
 }
 
 // Replace `meld` in the table by the given parts (each a tile array).
 function split_meld(meld, parts) {
     var idx = state.table.indexOf(meld);
     if (idx === -1) {
-        return;
+        return false;
     }
     var new_melds = parts.map(function(p) {
         var m = p.slice();
@@ -204,6 +340,7 @@ function split_meld(meld, parts) {
         return m;
     });
     state.table.splice.apply(state.table, [idx, 1].concat(new_melds));
+    return true;
 }
 
 // Tiles moved from the rack to the table since the turn started
@@ -551,8 +688,9 @@ function restore_saved_payload(data) {
         }
     }
     // every tile in play (pool + racks + table) must be unique; turn_start
-    // references the same tiles, so it is validated but not scanned
+    // entries are matched to these same live objects below
     var seen = {};
+    var live_by_id = {};
     var max_id = 0;
     function scan(tiles) {
         for (var k = 0; k < tiles.length; k++) {
@@ -560,6 +698,7 @@ function restore_saved_payload(data) {
                 return false;
             }
             seen[tiles[k].id] = true;
+            live_by_id[tiles[k].id] = tiles[k];
             if (tiles[k].id > max_id) {
                 max_id = tiles[k].id;
             }
@@ -578,6 +717,31 @@ function restore_saved_payload(data) {
         if (!scan(g.opponents[i].rack)) {
             return false;
         }
+    }
+    var start_seen = {};
+    function canonical_tiles(tiles) {
+        var canonical = [];
+        for (var k = 0; k < tiles.length; k++) {
+            var id = tiles[k].id;
+            if (start_seen[id] || !live_by_id[id]) {
+                return null;
+            }
+            start_seen[id] = true;
+            canonical.push(live_by_id[id]);
+        }
+        return canonical;
+    }
+    var start_rack = canonical_tiles(g.turn_start.rack);
+    if (!start_rack) {
+        return false;
+    }
+    var start_table = [];
+    for (i = 0; i < g.turn_start.table.length; i++) {
+        var start_meld = canonical_tiles(g.turn_start.table[i]);
+        if (!start_meld) {
+            return false;
+        }
+        start_table.push(start_meld);
     }
     // settings: fall back to the defaults for anything unknown
     var s = data.settings || {};
@@ -598,7 +762,7 @@ function restore_saved_payload(data) {
         rack: g.rack,
         table: g.table,
         initial_done: g.initial_done,
-        turn_start: g.turn_start,
+        turn_start: { rack: start_rack, table: start_table },
         over: g.over,
         won: g.won,
         win_by: g.win_by,

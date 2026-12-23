@@ -49,17 +49,22 @@ function make_tile_element(tile) {
         // the whole game stays playable from the keyboard
         el.setAttribute('role', 'button');
         el.tabIndex = 0;
-        el.addEventListener('click', function() { on_tile_click(tile); });
+        el.addEventListener('click', function() { on_tile_click(tile_by_id[el.tileId] || tile); });
         el.addEventListener('keydown', function(event) {
             if (event.key === 'Enter' || event.key === ' ') {
                 event.preventDefault();
-                on_tile_click(tile);
+                on_tile_click(tile_by_id[el.tileId] || tile);
             }
         });
-        el.addEventListener('pointerdown', function(event) { on_tile_pointer_down(event, tile); });
+        el.addEventListener('pointerdown', function(event) {
+            on_tile_pointer_down(event, tile_by_id[el.tileId] || tile);
+        });
         tile_elements[tile.id] = el;
-        tile_by_id[tile.id] = tile;
     }
+    tile_by_id[tile.id] = tile;
+    var locked = state.over || auto_playing;
+    el.tabIndex = locked ? -1 : 0;
+    el.setAttribute('aria-disabled', locked ? 'true' : 'false');
     el.className = 'tile' + (tile.color === 'joker' ? ' joker' : ' color-' + COLORS[tile.color]) +
         (is_selected(tile) ? ' selected' : '') +
         (hint && hint.tiles.indexOf(tile) !== -1 ? ' hint' : '');
@@ -355,13 +360,18 @@ function render() {
     document.getElementById('pool-note').textContent = settings.include_jokers ? '' : ' · sans jokers';
     // restore focus on the tile the user was on before the rebuild
     if (active_tile && document.contains(active_tile)) {
-        active_tile.focus();
+        if (active_tile.getAttribute('aria-disabled') === 'true') {
+            document.getElementById('status').focus();
+        } else {
+            active_tile.focus();
+        }
     }
     // A focused control that just became disabled (game over, mid-autoplay)
     // would lose focus to <body>: move focus to the status line (tabindex=-1,
     // live region) so keyboard users land on the announcement.
     var active_el = document.activeElement;
-    if (active_el && active_el !== document.body && active_el.disabled) {
+    if (active_el && active_el !== document.body &&
+        (active_el.disabled || active_el.getAttribute('aria-disabled') === 'true')) {
         document.getElementById('status').focus();
     }
 
@@ -453,25 +463,29 @@ function hint_message(h) {
     return 'Indice : ' + labels + where + '.';
 }
 
+function hint_status_message(h) {
+    var pending = has_pending_changes();
+    var check = pending ? can_validate_now() : null;
+    if (pending && check.ok) {
+        return h ? hint_message(h) + ' Puis validez le tour.' :
+            'Votre pose est valide : validez le tour.';
+    }
+    if (h) {
+        return hint_message(h);
+    }
+    if (pending) {
+        return check.reason;
+    }
+    return 'Aucune tuile jouable pour le moment : piochez.';
+}
+
 function on_hint() {
     if (state.over || !settings.allow_hint) {
         return;
     }
     // same depth as on_auto, so Indice and Jouer le coup always agree
     hint = find_hint(hint_mode, AI_LEVELS.hard);
-    if (has_pending_changes() && can_validate_now().ok) {
-        // The pending placement is valid: keep suggesting the best
-        // additional move for this same turn, and remind to validate.
-        if (hint) {
-            set_status(hint_message(hint) + ' Puis validez le tour.', 'hint');
-        } else {
-            set_status('Votre pose est valide : validez le tour.', 'hint');
-        }
-    } else if (hint) {
-        set_status(hint_message(hint), 'hint');
-    } else {
-        set_status('Aucune tuile jouable pour le moment : piochez.', 'hint');
-    }
+    set_status(hint_status_message(hint), 'hint');
     render();
 }
 
