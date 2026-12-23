@@ -262,7 +262,7 @@
             var gridW = cols * cellW + (cols - 1) * gapX;
             var gx0 = Math.round((W - gridW) / 2);
 
-            var headerH = narrow ? ux(96) : ux(96);
+            var headerH = narrow ? ux(68) : ux(60);
             var navH = narrow ? ux(76) : ux(50);
             var gridY0 = headerH;
             var gridViewportH = H - headerH - navH - ux(8);
@@ -922,16 +922,16 @@
         var ctx = r.ctx;
 
         if (narrow) {
-            r.draw_text_sh(cx, ux(28), 'NIVEAUX', '#ffffff', ts(2), '#2f6ea8');
+            r.draw_text_sh(cx, ux(8), 'NIVEAUX', '#ffffff', ts(2), '#000000', 2, 0.6);
             var jtxt2 = 'JACKPOTAGER : ' + save.vegetables.length + '/' + VEGETABLES.length;
-            r.draw_text_sh(cx, ux(52), jtxt2, '#ffffff', ts(1), '#2f6ea8');
+            r.draw_text_sh(cx, ux(30), jtxt2, '#ffffff', ts(1), '#000000', 2, 0.6);
             var vegSize2 = ux(20);
             var vegGap2 = ux(3);
             var vegTotal2 = VEGETABLES.length * vegSize2 + (VEGETABLES.length - 1) * vegGap2;
             var vx02 = Math.round((W - vegTotal2) / 2);
             for (var vi2 = 0; vi2 < VEGETABLES.length; vi2++) {
                 var v2 = VEGETABLES[vi2];
-                var ix2 = vx02 + vi2 * (vegSize2 + vegGap2), iy2 = ux(64);
+                var ix2 = vx02 + vi2 * (vegSize2 + vegGap2), iy2 = ux(40);
                 var collected2 = save.vegetables.indexOf(v2.id) >= 0;
                 if (collected2) {
                     r.sprite_glow(v2.sprite, ix2, iy2, vegSize2, vegSize2, r.dpr / r.renderScale);
@@ -941,8 +941,8 @@
                 }
             }
         } else {
-            var titleY = ux(36);
-            r.draw_text_left_sh(ux(24), titleY, 'NIVEAUX', '#ffffff', ts(3), '#2f6ea8');
+            var titleY = ux(12);
+            r.draw_text_left_sh(ux(24), titleY, 'NIVEAUX', '#ffffff', ts(3), '#000000', 2, 0.6);
             var jtxt = 'JACKPOTAGER : ' + save.vegetables.length + '/' + VEGETABLES.length + ' LÉGUMES';
             var jw = r.text_width(jtxt, ts(1));
             var vegSize = ux(24);
@@ -950,14 +950,14 @@
             var vegTotal = VEGETABLES.length * vegSize + (VEGETABLES.length - 1) * vegGap;
             var blockW = Math.max(jw, vegTotal);
             var blockX = W - ux(24) - blockW;
-            r.draw_text_left_sh(blockX, titleY + ux(4), jtxt, '#ffffff', ts(1), '#2f6ea8');
+            r.draw_text_left_sh(blockX, titleY + ux(4), jtxt, '#ffffff', ts(1), '#000000', 2, 0.6);
             if (save.jackpotager) {
                 r.sprite('ui-star', blockX + jw + ux(4), titleY + ux(2), ux(16), ux(16));
             }
             var vx0 = blockX + Math.round((blockW - vegTotal) / 2);
             for (var vi = 0; vi < VEGETABLES.length; vi++) {
                 var v = VEGETABLES[vi];
-                var ix = vx0 + vi * (vegSize + vegGap), iy = titleY + ux(20);
+                var ix = vx0 + vi * (vegSize + vegGap), iy = titleY + ux(16);
                 var collected = save.vegetables.indexOf(v.id) >= 0;
                 if (collected) {
                     r.sprite_glow(v.sprite, ix, iy, vegSize, vegSize, r.dpr / r.renderScale);
