@@ -470,29 +470,25 @@ function apply_plan_step(step) {
         return false;
     }
     if (step.op === 'create') {
-        if (!step.tiles || step.tiles.length === 0 || !tiles_are_detachable(step.tiles)) {
+        if (!step.tiles || step.tiles.length === 0) {
             return false;
         }
-        create_meld(step.tiles);
-        return true;
+        return create_meld(step.tiles);
     }
     if (step.op === 'move') {
-        if (!step.meld || !step.tiles || step.tiles.length === 0 || !tiles_are_detachable(step.tiles)) {
+        if (!step.meld || !step.tiles || step.tiles.length === 0) {
             return false;
         }
-        move_tiles_to_meld(step.tiles, step.meld, null);
-        return true;
+        return move_tiles_to_meld(step.tiles, step.meld, null);
     }
     if (step.op === 'split') {
-        if (state.table.indexOf(step.meld) === -1 || !Array.isArray(step.parts) || step.parts.length < 2 ||
-            (step.extra && !tiles_are_detachable([step.extra]))) {
+        if (state.table.indexOf(step.meld) === -1 || !Array.isArray(step.parts) || step.parts.length < 2) {
             return false;
         }
-        if (step.extra) {
-            detach(step.extra);
+        if (step.extra && !detach(step.extra)) {
+            return false;
         }
-        split_meld(step.meld, step.parts);
-        return true;
+        return split_meld(step.meld, step.parts);
     }
     return false;
 }

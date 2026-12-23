@@ -186,16 +186,7 @@ function live_tile_list(tiles) {
     return live;
 }
 
-function tiles_are_detachable(tiles) {
-    return live_tile_list(tiles) !== null;
-}
-
-function detach(tile) {
-    var live = live_tile_list([tile]);
-    if (!live) {
-        return false;
-    }
-    tile = live[0];
+function detach_live(tile) {
     var c = container_of(tile);
     if (c.zone === 'rack') {
         state.rack.splice(tile_index_by_id(state.rack, tile), 1);
@@ -210,6 +201,14 @@ function detach(tile) {
     if (s !== -1) {
         selected.splice(s, 1);
     }
+}
+
+function detach(tile) {
+    var live = live_tile_list([tile]);
+    if (!live) {
+        return false;
+    }
+    detach_live(live[0]);
     return true;
 }
 
@@ -273,12 +272,12 @@ function normalize_meld(meld) {
 // the moved tiles can empty and remove it from the table.
 function move_tiles_to_meld(tiles, meld, anchor_tile) {
     var live = live_tile_list(tiles);
-    if (!meld || !live) {
-        return;
+    if (!meld || !live || live.length === 0) {
+        return false;
     }
     tiles = live;
     for (var i = 0; i < tiles.length; i++) {
-        detach(tiles[i]);
+        detach_live(tiles[i]);
     }
     if (state.table.indexOf(meld) === -1) {
         // the meld was emptied by the moves and auto-removed: put it back
@@ -294,41 +293,44 @@ function move_tiles_to_meld(tiles, meld, anchor_tile) {
     if (!defer_normalize) {
         normalize_meld(meld);
     }
+    return true;
 }
 
 function move_tiles_to_rack(tiles) {
     var live = live_tile_list(tiles);
-    if (!live) {
-        return;
+    if (!live || live.length === 0) {
+        return false;
     }
     tiles = live;
     for (var i = 0; i < tiles.length; i++) {
-        detach(tiles[i]);
+        detach_live(tiles[i]);
         state.rack.push(tiles[i]);
     }
+    return true;
 }
 
 function create_meld(tiles) {
     var live = live_tile_list(tiles);
     if (tiles.length === 0 || !live) {
-        return;
+        return false;
     }
     tiles = live;
     for (var i = 0; i < tiles.length; i++) {
-        detach(tiles[i]);
+        detach_live(tiles[i]);
     }
     var meld = tiles.slice();
     if (!defer_normalize) {
         normalize_meld(meld);
     }
     state.table.push(meld);
+    return true;
 }
 
 // Replace `meld` in the table by the given parts (each a tile array).
 function split_meld(meld, parts) {
     var idx = state.table.indexOf(meld);
     if (idx === -1) {
-        return;
+        return false;
     }
     var new_melds = parts.map(function(p) {
         var m = p.slice();
@@ -338,6 +340,7 @@ function split_meld(meld, parts) {
         return m;
     });
     state.table.splice.apply(state.table, [idx, 1].concat(new_melds));
+    return true;
 }
 
 // Tiles moved from the rack to the table since the turn started

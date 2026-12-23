@@ -1881,26 +1881,43 @@ test('persistence: restored turn baselines share live tile identity across undo 
     assert.ok(s.rack.includes(drawn), 'the drawn tile survives a stale-copy move');
 });
 
-test('tile moves: unknown and duplicate ids are atomic no-ops and equal-id copies resolve live', () => {
+test('tile moves: atomic status and equal-id copies resolve live without partial mutations', () => {
     const s = setup({ rack: [T(1, 0, 1), T(2, 0, 2), T(3, 0, 3)], table: [] });
     const before = s.rack.slice();
     assert.equal(R.detach(T(99, 0, 9)), false);
-    R.move_tiles_to_rack([s.rack[0], T(99, 0, 9)]);
-    R.create_meld([s.rack[0], s.rack[0]]);
+    assert.equal(R.create_meld([]), false);
+    assert.equal(R.move_tiles_to_rack([]), false);
+    assert.equal(R.move_tiles_to_rack([s.rack[0], T(99, 0, 9)]), false);
+    assert.equal(R.create_meld([s.rack[0], s.rack[0]]), false);
+    assert.equal(R.move_tiles_to_meld([s.rack[0], T(99, 0, 9)], []), false);
     assert.deepEqual(s.rack, before);
     assert.equal(s.table.length, 0);
     before.forEach((tile, i) => assert.equal(s.rack[i], tile));
 
-    R.create_meld([Object.assign({}, before[0])]);
+    assert.equal(R.create_meld([Object.assign({}, before[0])]), true);
     assert.equal(s.rack.length, 2);
     assert.equal(s.table.length, 1);
     assert.equal(s.table[0][0], before[0], 'the live object is inserted, not the stale copy');
+    const meld = s.table[0];
+    assert.equal(R.move_tiles_to_meld([], meld), false);
+    assert.equal(R.move_tiles_to_meld([s.rack[0], T(99, 0, 9)], meld), false);
+    assert.equal(s.rack.length, 2);
+    assert.equal(meld.length, 1);
+    assert.equal(R.move_tiles_to_meld([Object.assign({}, s.rack[0])], meld), true);
+    assert.equal(s.rack.length, 1);
+    assert.equal(meld.length, 2);
+    assert.equal(R.move_tiles_to_rack([Object.assign({}, meld[0])]), true);
+    assert.equal(s.rack.length, 2);
+    assert.equal(meld.length, 1);
+    assert.equal(R.split_meld(null, []), false);
 });
 
 test('hint plans: failed steps and exceptions restore the live position', () => {
     const s = setup({ rack: [T(1, 0, 1), T(2, 0, 2), T(3, 0, 3)], table: [] });
     const before = s.rack.slice();
     const boom = { get op() { throw new Error('boom'); } };
+    assert.equal(R.apply_plan_step({ op: 'create', tiles: [s.rack[0], s.rack[0]] }), false);
+    assert.equal(R.apply_plan_step({ op: 'move', tiles: [s.rack[0]], meld: null }), false);
     assert.throws(() => R.plan_is_safe([{ op: 'create', tiles: [s.rack[0]] }, boom]), /boom/);
     assert.deepEqual(s.rack, before);
     assert.equal(s.table.length, 0);
@@ -1909,6 +1926,31 @@ test('hint plans: failed steps and exceptions restore the live position', () => 
     assert.equal(R.plan_is_safe([{ op: 'create', tiles: [s.rack[0], s.rack[0]] }]), false);
     assert.deepEqual(s.rack, before);
     assert.equal(s.table.length, 0);
+});
+
+test('position transactions: restoration preserves live containers and selection', () => {
+    const s = setup({
+        rack: [T(1, 0, 1), T(2, 1, 2), T(3, 2, 3)],
+        table: [[T(4, 0, 4), T(5, 0, 5), T(6, 0, 6)]]
+    });
+    const selection = R.backup_position().selected;
+    selection.push(s.rack[0]);
+    const backup = R.backup_position();
+    const rack = s.rack;
+    const table = s.table;
+    const meld = s.table[0];
+    const rackContents = s.rack.slice();
+    const tableContents = s.table.map(part => part.slice());
+    R.create_meld([s.rack[0]]);
+    assert.equal(selection.length, 0);
+    R.restore_position(backup);
+    assert.equal(R.getState().rack, rack);
+    assert.equal(R.getState().table, table);
+    assert.equal(R.getState().table[0], meld);
+    assert.equal(backup.selected, selection);
+    assert.deepEqual(R.getState().rack, rackContents);
+    assert.deepEqual(R.getState().table, tableContents);
+    assert.deepEqual(selection, [rackContents[0]]);
 });
 
 test('AI rack swapping: exceptions roll back the complete human and opponent views', () => {
