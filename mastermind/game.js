@@ -53,6 +53,7 @@ var game_flyer_anim = null;
    storage blocked simply play without persistence. */
 
 var GAME_STORAGE_KEY = 'mastermind-game';
+var game_save_suspended = false;
 
 function save_game() {
     if (!secret_code) {
@@ -74,6 +75,9 @@ function clear_saved_game() {
 // peg. Playing and won games are saved (a won board is worth resuming);
 // a lost game is dropped, so the next visit starts fresh.
 function persist_game() {
+    if (game_save_suspended) {
+        return;
+    }
     if (game_phase === PHASE_LOST) {
         clear_saved_game();
     } else {
@@ -320,7 +324,7 @@ function render_rows() {
                 // Clicking a placed peg lifts it (and the ones after it) out
                 (function(pos, h) {
                     h.addEventListener('click', function() {
-                        if (pos < current_guess.length) {
+                        if (!mastermind_tour_active && pos < current_guess.length) {
                             tap_feedback();
                             remove_peg_at(pos);
                         }
@@ -412,13 +416,15 @@ function render_status() {
 }
 
 function update_controls() {
-    var playing = game_phase === PHASE_PLAYING;
+    var playing = game_phase === PHASE_PLAYING && !mastermind_tour_active;
     var active = document.activeElement;
     for (var i = 0; i < palette_buttons.length; i++) {
         palette_buttons[i].disabled = !playing;
     }
-    document.getElementById('btn-submit').disabled = !can_submit();
+    document.getElementById('btn-submit').disabled = !playing || !can_submit();
     document.getElementById('btn-back').disabled = !playing || current_guess.length === 0;
+    document.getElementById('btn-new-game').disabled = mastermind_tour_active;
+    document.getElementById('btn-mastermind-tour').disabled = mastermind_tour_active;
     // A focused control that just became disabled (game over, or backspace
     // emptied the row) loses focus to <body>: move focus to the status line
     // (tabindex=-1, live region) so keyboard users land on the message.
@@ -463,9 +469,18 @@ function build_palette() {
             palette.appendChild(button);
         })(i);
     }
-    on_press(document.getElementById('btn-back'), remove_last_peg);
+    on_press(document.getElementById('btn-back'), function() {
+        if (!mastermind_tour_active) {
+            remove_last_peg();
+        }
+    });
     on_press(document.getElementById('btn-submit'), submit_current_animated);
-    document.getElementById('btn-new-game').onclick = function() { tap_feedback(); new_game(); };
+    document.getElementById('btn-new-game').onclick = function() {
+        if (!mastermind_tour_active) {
+            tap_feedback();
+            new_game();
+        }
+    };
 }
 
 /* ---------- Animations (same gates as the solver keypad) ---------- */
@@ -520,6 +535,9 @@ function shake_button(button) {
 // button to its hole. A rejected tap (row full or game over) just shakes
 // the button.
 function place_color_animated(index, button) {
+    if (mastermind_tour_active) {
+        return;
+    }
     if (!can_place()) {
         shake_button(button);
         return;
@@ -603,6 +621,9 @@ function place_color_animated(index, button) {
 
 // Validate the active row, then pop the feedback pegs in one by one
 function submit_current_animated() {
+    if (mastermind_tour_active) {
+        return;
+    }
     if (!can_submit()) {
         shake_button(document.getElementById('btn-submit'));
         return;
@@ -635,6 +656,12 @@ if (typeof document !== 'undefined' && document.getElementById('board')) {
         if (e.ctrlKey || e.metaKey || e.altKey) {
             return;
         }
+        if (mastermind_tour_active) {
+            if (e.key === 'Backspace') {
+                e.preventDefault();
+            }
+            return;
+        }
         if (e.key === 'Backspace') {
             remove_last_peg();
             e.preventDefault();
@@ -659,4 +686,5 @@ if (typeof document !== 'undefined' && document.getElementById('board')) {
     } else {
         render_game();
     }
+    mastermind_tour_maybe_open();
 }
