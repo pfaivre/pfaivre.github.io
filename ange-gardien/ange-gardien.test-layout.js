@@ -117,3 +117,16 @@ test('layout: settings scroll height includes the panel offset', function() {
     assertEqual(layout.contentH, layout.panel.y + layout.panel.h - layout.viewportTop);
     assertEqual(layout.maxScroll, Math.max(0, layout.contentH - layout.viewportH));
 });
+
+test('layout: rubber band resists overscroll and stays exact in bounds', function() {
+    const factor = 0.35, maxScroll = 200;
+    assertEqual(L.rubber_band(0, maxScroll, factor), 0, 'top edge is exact');
+    assertEqual(L.rubber_band(100, maxScroll, factor), 100, 'in-bounds offset is untouched');
+    assertEqual(L.rubber_band(200, maxScroll, factor), 200, 'bottom edge is exact');
+    assertEqual(L.rubber_band(-100, maxScroll, factor), -35, 'overscroll above the top is resisted');
+    assertEqual(L.rubber_band(300, maxScroll, factor), 235, 'overscroll below the bottom is resisted');
+    assertTrue(L.rubber_band(-100, maxScroll, factor) > -100, 'resistance reduces travel above the top');
+    assertTrue(L.rubber_band(300, maxScroll, factor) < 300, 'resistance reduces travel below the bottom');
+    assertEqual(L.rubber_band(50, 0, factor), 0, 'non-scrollable content does not move');
+    assertEqual(L.rubber_band(-50, 0, factor), 0, 'non-scrollable content does not overscroll');
+});

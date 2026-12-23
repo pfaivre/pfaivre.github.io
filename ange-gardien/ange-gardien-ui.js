@@ -24,8 +24,18 @@
     var scroll_targets = { levels: 0, shop: 0, settings: 0, help: 0 };
     var is_scrolling = false;
     var scroll_start_offset = 0;
+    var scroll_snap_back = false;
+    var fling_velocity = 0;
+    var drag_velocity = 0;
+    var drag_last_y = 0;
+    var drag_last_t = 0;
     var SCROLL_LERP = 0.25;
     var SCROLL_EPSILON = 0.5;
+    var RUBBER_BAND_FACTOR = 0.35;
+    var FLING_MIN_VELOCITY = 0.3;
+    var FLING_STOP_VELOCITY = 0.02;
+    var FLING_DECAY = 0.95;
+    var DRAG_VELOCITY_WINDOW_MS = 100;
     var layout_cache_key = null;
     var layout_cache = null;
     var help_return = 'levels';
@@ -98,6 +108,7 @@
     function scroll_target() { return scroll_targets[screen] || 0; }
     function set_scroll_target(name, offset, immediate) {
         if (scroll_targets[name] === undefined) { return; }
+        fling_velocity = 0;
         var layout = current_layout();
         var clamped = layout ? AGLayout.clamp_offset(layout, offset) : offset;
         scroll_targets[name] = clamped;
@@ -105,9 +116,29 @@
             scroll_offsets[name] = clamped;
         }
     }
+    function event_time(e) {
+        return e && typeof e.timeStamp === 'number' && e.timeStamp > 0 ? e.timeStamp : Date.now();
+    }
+    function animate_fling(dt) {
+        if (fling_velocity === 0) { return; }
+        if (renderer && renderer.reduced) { fling_velocity = 0; return; }
+        var layout = current_layout();
+        if (!layout || layout.maxScroll === undefined || scroll_targets[screen] === undefined) {
+            fling_velocity = 0;
+            return;
+        }
+        var next = (scroll_offsets[screen] || 0) + fling_velocity * dt;
+        var clamped = AGLayout.clamp_offset(layout, next);
+        scroll_offsets[screen] = clamped;
+        scroll_targets[screen] = clamped;
+        if (clamped !== next) { fling_velocity = 0; return; }
+        fling_velocity *= Math.pow(FLING_DECAY, dt / 16.667);
+        if (Math.abs(fling_velocity) < FLING_STOP_VELOCITY) { fling_velocity = 0; }
+    }
     function animate_scroll(dt) {
         if (renderer && renderer.reduced) {
             for (var k in scroll_targets) { scroll_offsets[k] = scroll_targets[k]; }
+            scroll_snap_back = false;
             return;
         }
         var name = screen;
@@ -117,14 +148,41 @@
         var diff = target - current;
         if (Math.abs(diff) < SCROLL_EPSILON) {
             scroll_offsets[name] = target;
+            scroll_snap_back = false;
             return;
         }
         var factor = 1 - Math.pow(1 - SCROLL_LERP, dt / 16.667);
         scroll_offsets[name] = current + diff * factor;
     }
+    function end_scroll_drag(e, allow_fling) {
+        if (!is_scrolling) { return; }
+        is_scrolling = false;
+        els.canvas.style.cursor = '';
+        var v = 0;
+        if (allow_fling && !(renderer && renderer.reduced) &&
+            event_time(e) - drag_last_t <= DRAG_VELOCITY_WINDOW_MS) {
+            v = -drag_velocity;
+        }
+        drag_velocity = 0;
+        var layout = current_layout();
+        if (!layout || layout.maxScroll === undefined) { return; }
+        var current = scroll_offset();
+        var clamped = AGLayout.clamp_offset(layout, current);
+        if (clamped !== current) {
+            scroll_snap_back = true;
+            scroll_targets[screen] = clamped;
+            fling_velocity = 0;
+        } else if (Math.abs(v) >= FLING_MIN_VELOCITY && layout.maxScroll > 0) {
+            fling_velocity = v;
+            scroll_targets[screen] = current;
+        } else {
+            scroll_targets[screen] = clamped;
+        }
+    }
     function clamp_current_scroll() {
         var layout = current_layout();
         if (!layout || layout.maxScroll === undefined) { return 0; }
+        if (is_scrolling || scroll_snap_back) { return scroll_offset(); }
         var offset = AGLayout.clamp_offset(layout, scroll_offset());
         scroll_offsets[screen] = offset;
         scroll_targets[screen] = AGLayout.clamp_offset(layout, scroll_target());
@@ -230,6 +288,11 @@
             scroll_offsets[name] = 0;
             scroll_targets[name] = 0;
         }
+        is_scrolling = false;
+        scroll_snap_back = false;
+        fling_velocity = 0;
+        drag_velocity = 0;
+        els.canvas.style.cursor = '';
         layout_cache_key = null;
         renderer.screen_name = name;
         renderer.menu_bg = (name !== 'game');
@@ -441,6 +504,7 @@
         AGAUDIO.unlock();
         pointer_down = true;
         is_panning = false;
+        fling_velocity = 0;
         pointer_start_x = pointer_last_x = e.clientX;
         pointer_start_y = pointer_last_y = e.clientY;
         els.canvas.setPointerCapture(e.pointerId);
@@ -485,13 +549,27 @@
                         is_scrolling = true;
                         scroll_start_offset = scroll_offset();
                         scroll_targets[screen] = scroll_start_offset;
+                        scroll_snap_back = false;
+                        fling_velocity = 0;
+                        drag_velocity = 0;
+                        drag_last_y = e.clientY;
+                        drag_last_t = event_time(e);
                         hover_action = null;
                     }
                 }
                 if (is_scrolling) {
-                    var newOffset = AGLayout.clamp_offset(layout, scroll_start_offset - sTotalDy);
+                    var newOffset = AGLayout.rubber_band(scroll_start_offset - sTotalDy,
+                        layout.maxScroll || 0, RUBBER_BAND_FACTOR);
                     scroll_offsets[screen] = newOffset;
                     scroll_targets[screen] = newOffset;
+                    var now = event_time(e);
+                    var dtms = now - drag_last_t;
+                    if (dtms > 0) {
+                        var inst = (e.clientY - drag_last_y) / dtms;
+                        drag_velocity = drag_velocity * 0.6 + inst * 0.4;
+                    }
+                    drag_last_y = e.clientY;
+                    drag_last_t = now;
                     build_widgets();
                     els.canvas.style.cursor = 'grabbing';
                     return;
@@ -521,8 +599,7 @@
             return;
         }
         if (is_scrolling) {
-            is_scrolling = false;
-            els.canvas.style.cursor = '';
+            end_scroll_drag(e, true);
             return;
         }
         var p = pick(e.clientX, e.clientY);
@@ -536,7 +613,7 @@
     function on_pointer_leave() {
         pointer_down = false;
         is_panning = false;
-        is_scrolling = false;
+        end_scroll_drag(null, false);
         hover_action = null;
         renderer.hover_cell = null;
         last_pointer = null;
@@ -1266,6 +1343,7 @@
     function tick_once(ts) {
         var dt = last_ts < 0 ? 0 : Math.min(ts - last_ts, 100);
         last_ts = ts;
+        animate_fling(dt);
         animate_scroll(dt);
         if (run && screen === 'game') {
             // the run only advances on the game screen (never in a menu behind)
