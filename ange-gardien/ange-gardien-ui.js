@@ -21,8 +21,11 @@
     var modal = null;
     var win_pending = null;
     var scroll_offsets = { levels: 0, shop: 0, settings: 0, help: 0 };
+    var scroll_targets = { levels: 0, shop: 0, settings: 0, help: 0 };
     var is_scrolling = false;
     var scroll_start_offset = 0;
+    var SCROLL_LERP = 0.25;
+    var SCROLL_EPSILON = 0.5;
     var layout_cache_key = null;
     var layout_cache = null;
     var help_return = 'levels';
@@ -92,11 +95,39 @@
         return layout_cache;
     }
     function scroll_offset() { return scroll_offsets[screen] || 0; }
+    function scroll_target() { return scroll_targets[screen] || 0; }
+    function set_scroll_target(name, offset, immediate) {
+        if (scroll_targets[name] === undefined) { return; }
+        var layout = current_layout();
+        var clamped = layout ? AGLayout.clamp_offset(layout, offset) : offset;
+        scroll_targets[name] = clamped;
+        if (immediate || (renderer && renderer.reduced)) {
+            scroll_offsets[name] = clamped;
+        }
+    }
+    function animate_scroll(dt) {
+        if (renderer && renderer.reduced) {
+            for (var k in scroll_targets) { scroll_offsets[k] = scroll_targets[k]; }
+            return;
+        }
+        var name = screen;
+        if (scroll_targets[name] === undefined) { return; }
+        var current = scroll_offsets[name] || 0;
+        var target = scroll_targets[name];
+        var diff = target - current;
+        if (Math.abs(diff) < SCROLL_EPSILON) {
+            scroll_offsets[name] = target;
+            return;
+        }
+        var factor = 1 - Math.pow(1 - SCROLL_LERP, dt / 16.667);
+        scroll_offsets[name] = current + diff * factor;
+    }
     function clamp_current_scroll() {
         var layout = current_layout();
         if (!layout || layout.maxScroll === undefined) { return 0; }
         var offset = AGLayout.clamp_offset(layout, scroll_offset());
         scroll_offsets[screen] = offset;
+        scroll_targets[screen] = AGLayout.clamp_offset(layout, scroll_target());
         return offset;
     }
     function scrollable_widget(w) {
@@ -195,7 +226,10 @@
         }
         screen = name;
         modal = null;
-        if (scroll_offsets[name] !== undefined) { scroll_offsets[name] = 0; }
+        if (scroll_offsets[name] !== undefined) {
+            scroll_offsets[name] = 0;
+            scroll_targets[name] = 0;
+        }
         layout_cache_key = null;
         renderer.screen_name = name;
         renderer.menu_bg = (name !== 'game');
@@ -360,9 +394,9 @@
         focus_action = list[idx].action;
         if (scrollable_widget(list[idx])) {
             var layout = current_layout();
-            var offset = AGLayout.reveal(layout, scroll_offset(), list[idx]);
-            if (offset !== scroll_offset()) {
-                scroll_offsets[screen] = offset;
+            var offset = AGLayout.reveal(layout, scroll_target(), list[idx]);
+            if (offset !== scroll_target()) {
+                set_scroll_target(screen, offset, false);
                 build_widgets();
             }
         }
@@ -450,11 +484,14 @@
                     if (fp.y >= layout.viewportTop && fp.y < layout.viewportTop + layout.viewportH) {
                         is_scrolling = true;
                         scroll_start_offset = scroll_offset();
+                        scroll_targets[screen] = scroll_start_offset;
                         hover_action = null;
                     }
                 }
                 if (is_scrolling) {
-                    scroll_offsets[screen] = AGLayout.clamp_offset(layout, scroll_start_offset - sTotalDy);
+                    var newOffset = AGLayout.clamp_offset(layout, scroll_start_offset - sTotalDy);
+                    scroll_offsets[screen] = newOffset;
+                    scroll_targets[screen] = newOffset;
                     build_widgets();
                     els.canvas.style.cursor = 'grabbing';
                     return;
@@ -532,6 +569,19 @@
         }
     }
 
+    function on_wheel(e) {
+        if (modal || screen === 'game' || screen === 'intro') { return; }
+        var layout = current_layout();
+        if (!layout || layout.maxScroll === undefined || layout.maxScroll <= 0) { return; }
+        var fp = fb_coords(e.clientX, e.clientY);
+        if (fp.y < layout.viewportTop || fp.y >= layout.viewportTop + layout.viewportH) { return; }
+        e.preventDefault();
+        var delta = e.deltaY;
+        if (e.deltaMode === 1) { delta *= 16; }
+        else if (e.deltaMode === 2) { delta *= layout.viewportH; }
+        set_scroll_target(screen, scroll_target() + delta, false);
+    }
+
     function move_cursor(dx, dy) {
         if (!map) { return; }
         var c = renderer.cursor || { x: map.start.x, y: map.start.y };
@@ -562,7 +612,7 @@
         if (screen === 'help' && (k === 'ArrowUp' || k === 'ArrowDown' ||
             k === 'PageUp' || k === 'PageDown' || k === 'Home' || k === 'End')) {
             var helpLayout = current_layout();
-            var helpOffset = scroll_offset();
+            var helpOffset = scroll_target();
             if (k === 'Home') { helpOffset = 0; }
             else if (k === 'End') { helpOffset = helpLayout.maxScroll; }
             else {
@@ -570,7 +620,7 @@
                 var helpAmount = (k === 'PageUp' || k === 'PageDown') ? helpLayout.viewportH : ux(44);
                 helpOffset += helpDirection * helpAmount;
             }
-            scroll_offsets.help = AGLayout.clamp_offset(helpLayout, helpOffset);
+            set_scroll_target('help', helpOffset, false);
             build_widgets();
             e.preventDefault();
             return;
@@ -1216,6 +1266,7 @@
     function tick_once(ts) {
         var dt = last_ts < 0 ? 0 : Math.min(ts - last_ts, 100);
         last_ts = ts;
+        animate_scroll(dt);
         if (run && screen === 'game') {
             // the run only advances on the game screen (never in a menu behind)
             var tick_evs = tick_timer(run, dt / 1000);
@@ -1277,6 +1328,7 @@
         els.canvas.addEventListener('pointerup', on_pointer_up);
         els.canvas.addEventListener('pointerleave', on_pointer_leave);
         els.canvas.addEventListener('contextmenu', on_context);
+        els.canvas.addEventListener('wheel', on_wheel, { passive: false });
         document.addEventListener('keydown', on_key);
         document.addEventListener('pointerdown', function() { AGAUDIO.unlock(); });
 
