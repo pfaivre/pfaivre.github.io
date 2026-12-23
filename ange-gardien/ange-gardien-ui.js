@@ -26,6 +26,10 @@
     var levels_grid_top = 0;
     var levels_grid_viewport_h = 0;
     var levels_grid_content_h = 0;
+    var shop_scroll = 0;
+    var shop_list_top = 0;
+    var shop_list_viewport_h = 0;
+    var shop_list_content_h = 0;
 
     var WIN_MODAL_DELAY_MS = 1200;
     var PAN_THRESHOLD_PX = 8;
@@ -162,6 +166,7 @@
         screen = name;
         modal = null;
         if (name === 'levels') { levels_scroll = 0; }
+        if (name === 'shop') { shop_scroll = 0; }
         renderer.screen_name = name;
         renderer.menu_bg = (name !== 'game');
         renderer.compute_ui_layout();
@@ -371,17 +376,41 @@
                     disabled: run.state !== 'running' && run.state !== 'placing' }));
             }
         } else if (screen === 'shop') {
-            widgets.push(base_widget({ action: 'back', x: W - ux(96) - ux(8), y: ux(8), w: ux(88), h: ux(28), label: 'RETOUR' }));
-            var rowH = ux(51);
-            var listY = ux(80);
+            var narrow = renderer.uiLayout.narrow;
+            var headerH = narrow ? ux(96) : ux(80);
+            var backY = narrow ? ux(64) : ux(8);
+            var backX = narrow ? Math.round((W - ux(88)) / 2) : W - ux(96) - ux(8);
+            widgets.push(base_widget({ action: 'back', x: backX, y: backY, w: ux(88), h: ux(28), label: 'RETOUR' }));
+
+            var rowH = narrow ? ux(72) : ux(56);
+            var listY = headerH;
+            var listViewportH = H - headerH - ux(8);
+            var contentH = BUYABLES.length * rowH;
+            var maxScroll = Math.max(0, contentH - listViewportH);
+            shop_scroll = Math.max(0, Math.min(maxScroll, shop_scroll));
+            shop_list_top = listY;
+            shop_list_viewport_h = listViewportH;
+            shop_list_content_h = contentH;
+
+            var cardX = ux(8);
+            var cardW = W - ux(16);
+            var btnW = ux(72);
+            var btnH = ux(32);
             for (i = 0; i < BUYABLES.length; i++) {
                 (function(b, row) {
                     var lvl = option_level(save.options[b.id]);
                     var maxed = lvl >= b.max;
                     var price = maxed ? null : b.prices[lvl];
+                    var ry = listY + row * rowH - shop_scroll;
+                    var btnX = narrow
+                        ? cardX + cardW - btnW - ux(8)
+                        : cardX + cardW - btnW - ux(8);
+                    var btnY = narrow
+                        ? ry + rowH - btnH - ux(6)
+                        : ry + Math.round((rowH - btnH) / 2);
                     widgets.push(base_widget({
-                        action: 'buy_' + b.id, x: W - ux(80) - ux(8), y: listY + row * rowH + ux(7),
-                        w: ux(72), h: ux(32),
+                        action: 'buy_' + b.id, x: btnX, y: btnY,
+                        w: btnW, h: btnH,
                         label: maxed ? 'POSSÉDÉ' : String(price),
                         icon: maxed ? null : 'coin-1',
                         disabled: maxed || save.coin_wallet < price
@@ -439,6 +468,9 @@
             if (screen === 'levels' && w.action.indexOf('level_') === 0) {
                 if (p.y < levels_grid_top || p.y >= levels_grid_top + levels_grid_viewport_h) { continue; }
             }
+            if (screen === 'shop' && w.action.indexOf('buy_') === 0) {
+                if (p.y < shop_list_top || p.y >= shop_list_top + shop_list_viewport_h) { continue; }
+            }
             if (p.x >= w.x && p.x < w.x + w.w && p.y >= w.y && p.y < w.y + w.h) {
                 return { type: 'ui', action: w.action, widget: w };
             }
@@ -492,18 +524,22 @@
             }
         }
 
-        if (pointer_down && screen === 'levels' && !modal) {
+        if (pointer_down && (screen === 'levels' || screen === 'shop') && !modal) {
             var sTotalDy = e.clientY - pointer_start_y;
+            var listTop = screen === 'levels' ? levels_grid_top : shop_list_top;
+            var listViewportH = screen === 'levels' ? levels_grid_viewport_h : shop_list_viewport_h;
             if (!is_scrolling && Math.abs(sTotalDy) > PAN_THRESHOLD_PX) {
                 var fp = fb_coords(pointer_start_x, pointer_start_y);
-                if (fp.y >= levels_grid_top && fp.y < levels_grid_top + levels_grid_viewport_h) {
+                if (fp.y >= listTop && fp.y < listTop + listViewportH) {
                     is_scrolling = true;
-                    scroll_start_offset = levels_scroll;
+                    scroll_start_offset = screen === 'levels' ? levels_scroll : shop_scroll;
                     hover_action = null;
                 }
             }
             if (is_scrolling) {
-                levels_scroll = scroll_start_offset - sTotalDy;
+                var newScroll = scroll_start_offset - sTotalDy;
+                if (screen === 'levels') { levels_scroll = newScroll; }
+                else { shop_scroll = newScroll; }
                 build_widgets();
                 els.canvas.style.cursor = 'grabbing';
                 return;
@@ -1121,39 +1157,71 @@
     function draw_shop(r) {
         var W = vw(), H = vh();
         var cx = Math.round(W / 2);
-        r.draw_text_sh(cx, ux(24), 'BOUTIQUE', '#ffffff', ts(3), '#2f6ea8');
-        var wtxt = 'PIÈCES : ' + save.coin_wallet;
-        var tw = r.text_width(wtxt, ts(1));
-        var x0 = Math.round(cx - (ux(16) + ux(4) + tw) / 2);
-        r.sprite('coin-1', x0, ux(50), ux(16), ux(16));
-        r.draw_text_left_sh(x0 + ux(20), ux(52), wtxt, '#ffd166', ts(1), '#2f6ea8');
-        r.draw_text_sh(cx, ux(68), els.status.textContent, '#eaf6ff', ts(1), '#2f6ea8');
-        var rowH = ux(51);
-        var listY = ux(80);
-        var rowW = W - ux(16);
-        var rowX = ux(8);
+        var narrow = renderer.uiLayout.narrow;
+        var ctx = r.ctx;
+
+        if (narrow) {
+            r.draw_text_sh(cx, ux(12), 'BOUTIQUE', '#ffffff', ts(2), '#000000', 2, 0.6);
+            var wtxt2 = 'PIÈCES : ' + save.coin_wallet;
+            var tw2 = r.text_width(wtxt2, ts(1));
+            var x02 = Math.round(cx - (ux(16) + ux(4) + tw2) / 2);
+            r.sprite('coin-1', x02, ux(34), ux(16), ux(16));
+            r.draw_text_left_sh(x02 + ux(20), ux(36), wtxt2, '#ffd166', ts(1), '#000000', 2, 0.6);
+        } else {
+            r.draw_text_sh(cx, ux(16), 'BOUTIQUE', '#ffffff', ts(3), '#000000', 2, 0.6);
+            var wtxt = 'PIÈCES : ' + save.coin_wallet;
+            var tw = r.text_width(wtxt, ts(1));
+            var x0 = Math.round(cx - (ux(16) + ux(4) + tw) / 2);
+            r.sprite('coin-1', x0, ux(44), ux(16), ux(16));
+            r.draw_text_left_sh(x0 + ux(20), ux(46), wtxt, '#ffd166', ts(1), '#000000', 2, 0.6);
+        }
+        if (els.status.textContent) {
+            r.draw_text_sh(cx, narrow ? ux(88) : ux(64), els.status.textContent, '#eaf6ff', ts(1), '#000000', 2, 0.6);
+        }
+
+        var rowH = narrow ? ux(72) : ux(56);
+        var cardX = ux(8);
+        var cardW = W - ux(16);
+        var btnW = ux(72);
+
+        if (ctx.save && ctx.beginPath && ctx.rect && ctx.clip) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(0, shop_list_top, W, shop_list_viewport_h);
+            ctx.clip();
+        }
+
         for (var i = 0; i < BUYABLES.length; i++) {
             (function(b, row, seed) {
                 var lvl = option_level(save.options[b.id]);
-                var maxed = lvl >= b.max;
-                var price = maxed ? null : b.prices[lvl];
-                var ry = listY + row * rowH;
-                r.draw_wood_face(rowX, ry, rowW - ux(80), ux(46), false, seed);
-                r.sprite(b.icon, rowX + ux(12), ry + ux(11), ux(24), ux(24));
-                var lines = wrap_text(b.desc, rowW - ux(200));
-                var nlines = Math.min(lines.length, 2);
-                var blockH = nlines ? ux(10) * nlines + ux(10) : ux(7);
-                var top = ry + Math.round((ux(46) - blockH) / 2);
-                draw_wood_text_left(r, rowX + ux(44), top, b.name, '#fff6e2', 1);
+                var ry = shop_list_top + row * rowH - shop_scroll;
+                if (ry + rowH < shop_list_top || ry > shop_list_top + shop_list_viewport_h) { return; }
+
+                var cardH = rowH - ux(4);
+                r.draw_wood_face(cardX, ry, cardW, cardH, false, seed);
+                r.sprite(b.icon, cardX + ux(10), ry + ux(8), ux(24), ux(24));
+
+                var textX = cardX + ux(42);
+                var textW = cardW - ux(42) - btnW - ux(16);
+                var nameY = ry + ux(6);
+                draw_wood_text_left(r, textX, nameY, b.name, '#fff6e2', 1);
+
                 var pips = '●'.repeat(lvl) + '○'.repeat(b.max - lvl);
-                draw_wood_text_left(r, rowX + ux(44) + r.text_width(b.name, 1) + ux(8), top, pips, '#ffd166', 1);
+                draw_wood_text_left(r, textX, nameY + ux(11), pips, '#ffd166', 1);
+
+                var lines = wrap_text(b.desc, textW);
+                var nlines = Math.min(lines.length, narrow ? 2 : 2);
                 for (var li = 0; li < nlines; li++) {
-                    draw_wood_text_left(r, rowX + ux(44), top + ux(13) + li * ux(10), lines[li], '#f2ead8', 1);
+                    draw_wood_text_left(r, textX, nameY + ux(24) + li * ux(10), lines[li], '#f2ead8', 1);
                 }
+
                 var w = widget_by_action('buy_' + b.id);
                 if (w) { r.draw_button(w); }
             })(BUYABLES[i], i, 100 + i);
         }
+
+        if (ctx.restore) { ctx.restore(); }
+
         var back = widget_by_action('back');
         if (back) { r.draw_button(back); }
     }
