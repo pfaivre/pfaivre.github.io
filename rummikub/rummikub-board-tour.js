@@ -301,10 +301,10 @@ function board_tour_render_panel() {
         'À vous de jouer !' : step.title;
     document.getElementById('board-tour-text').textContent = board_tour_completed ?
         'La démonstration est terminée. Cliquez sur « Terminer » pour retrouver votre partie réelle.' :
-        step.text + (board_tour_action_complete ?
-            ' Action terminée : observez le résultat, puis cliquez sur « Continuer ».' : '');
+        step.text;
     document.getElementById('btn-board-tour-previous').disabled =
-        board_tour_busy || board_tour_completed || board_tour_step_index === 0;
+        board_tour_busy || board_tour_completed ||
+        (!board_tour_action_complete && board_tour_step_index === 0);
     document.getElementById('btn-board-tour-exit').disabled = board_tour_busy;
     var next = document.getElementById('btn-board-tour-next');
     next.disabled = board_tour_busy;
@@ -550,10 +550,11 @@ async function on_board_tour_next() {
 }
 
 function on_board_tour_previous() {
-    if (!board_tour_active || board_tour_busy || board_tour_completed || board_tour_step_index === 0) {
+    if (!board_tour_active || board_tour_busy || board_tour_completed ||
+        (!board_tour_action_complete && board_tour_step_index === 0)) {
         return;
     }
-    board_tour_install_step(board_tour_step_index - 1);
+    board_tour_install_step(board_tour_action_complete ? board_tour_step_index : board_tour_step_index - 1);
 }
 
 if (typeof document !== 'undefined') {
