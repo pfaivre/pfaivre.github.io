@@ -30,6 +30,10 @@
     var shop_list_top = 0;
     var shop_list_viewport_h = 0;
     var shop_list_content_h = 0;
+    var settings_scroll = 0;
+    var settings_list_top = 0;
+    var settings_list_viewport_h = 0;
+    var settings_list_content_h = 0;
 
     var WIN_MODAL_DELAY_MS = 1200;
     var PAN_THRESHOLD_PX = 8;
@@ -167,6 +171,7 @@
         modal = null;
         if (name === 'levels') { levels_scroll = 0; }
         if (name === 'shop') { shop_scroll = 0; }
+        if (name === 'settings') { settings_scroll = 0; }
         renderer.screen_name = name;
         renderer.menu_bg = (name !== 'game');
         renderer.compute_ui_layout();
@@ -411,7 +416,18 @@
         } else if (screen === 'settings') {
             var pw = Math.min(ux(360), W - ux(32));
             var px = Math.round((W - pw) / 2);
-            var py = Math.round(H * 0.22);
+            var titleH = ux(56);
+            var backH = ux(52);
+            var listTop = titleH;
+            var listViewportH = H - titleH - backH;
+            var contentH = ux(200);
+            var maxScroll = Math.max(0, contentH - listViewportH);
+            settings_scroll = Math.max(0, Math.min(maxScroll, settings_scroll));
+            settings_list_top = listTop;
+            settings_list_viewport_h = listViewportH;
+            settings_list_content_h = contentH;
+
+            var py = listTop + ux(8) - settings_scroll;
             widgets.push(base_widget({ action: 'toggle_sound', x: px, y: py + ux(29), w: pw, h: ux(40) }));
             widgets.push(base_widget({ action: 'toggle_music', x: px, y: py + ux(29) + ux(48), w: pw, h: ux(40) }));
             var extraY = py + ux(29) + ux(96);
@@ -467,6 +483,9 @@
             if (screen === 'shop' && w.action.indexOf('buy_') === 0) {
                 if (p.y < shop_list_top || p.y >= shop_list_top + shop_list_viewport_h) { continue; }
             }
+            if (screen === 'settings' && w.action !== 'back') {
+                if (p.y < settings_list_top || p.y >= settings_list_top + settings_list_viewport_h) { continue; }
+            }
             if (p.x >= w.x && p.x < w.x + w.w && p.y >= w.y && p.y < w.y + w.h) {
                 return { type: 'ui', action: w.action, widget: w };
             }
@@ -520,22 +539,29 @@
             }
         }
 
-        if (pointer_down && (screen === 'levels' || screen === 'shop') && !modal) {
+        if (pointer_down && (screen === 'levels' || screen === 'shop' || screen === 'settings') && !modal) {
             var sTotalDy = e.clientY - pointer_start_y;
-            var listTop = screen === 'levels' ? levels_grid_top : shop_list_top;
-            var listViewportH = screen === 'levels' ? levels_grid_viewport_h : shop_list_viewport_h;
+            var listTop = screen === 'levels' ? levels_grid_top
+                : screen === 'shop' ? shop_list_top
+                : settings_list_top;
+            var listViewportH = screen === 'levels' ? levels_grid_viewport_h
+                : screen === 'shop' ? shop_list_viewport_h
+                : settings_list_viewport_h;
             if (!is_scrolling && Math.abs(sTotalDy) > PAN_THRESHOLD_PX) {
                 var fp = fb_coords(pointer_start_x, pointer_start_y);
                 if (fp.y >= listTop && fp.y < listTop + listViewportH) {
                     is_scrolling = true;
-                    scroll_start_offset = screen === 'levels' ? levels_scroll : shop_scroll;
+                    scroll_start_offset = screen === 'levels' ? levels_scroll
+                        : screen === 'shop' ? shop_scroll
+                        : settings_scroll;
                     hover_action = null;
                 }
             }
             if (is_scrolling) {
                 var newScroll = scroll_start_offset - sTotalDy;
                 if (screen === 'levels') { levels_scroll = newScroll; }
-                else { shop_scroll = newScroll; }
+                else if (screen === 'shop') { shop_scroll = newScroll; }
+                else { settings_scroll = newScroll; }
                 build_widgets();
                 els.canvas.style.cursor = 'grabbing';
                 return;
@@ -1241,11 +1267,20 @@
     function draw_settings(r) {
         var W = vw(), H = vh();
         var cx = Math.round(W / 2);
+        var ctx = r.ctx;
         r.draw_text_sh(cx, ux(32), 'RÉGLAGES', '#ffffff', ts(3), '#000000', 2, 0.6);
         var pw = Math.min(ux(360), W - ux(32));
         var px = Math.round((W - pw) / 2);
-        var py = Math.round(H * 0.22);
+        var py = settings_list_top + ux(8) - settings_scroll;
         var ph = ux(200);
+
+        if (ctx.save && ctx.beginPath && ctx.rect && ctx.clip) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(0, settings_list_top, W, settings_list_viewport_h);
+            ctx.clip();
+        }
+
         r.draw_panel(px, py, pw, ph);
         var rows = [
             { action: 'toggle_sound', label: 'SON', on: save.settings.sound },
@@ -1265,10 +1300,19 @@
                 r.ctx.strokeRect(px + ux(34), ry - ux(10), pw - ux(68), ux(34));
             }
         });
-        ['rules', 'reset', 'back'].forEach(function(a) {
+        ['rules', 'reset'].forEach(function(a) {
             var w = widget_by_action(a);
             if (w) { r.draw_button(w); }
         });
+
+        if (ctx.restore) { ctx.restore(); }
+
+        var settingsMaxScroll = Math.max(0, settings_list_content_h - settings_list_viewport_h);
+        draw_scroll_fade(r, 0, settings_list_top, W, settings_list_viewport_h,
+            settings_scroll > 0, settings_scroll < settingsMaxScroll);
+
+        var back = widget_by_action('back');
+        if (back) { r.draw_button(back); }
     }
 
     function draw_help(r) {
