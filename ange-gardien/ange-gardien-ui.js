@@ -20,6 +20,12 @@
     var pressed_at = 0;
     var modal = null;
     var win_pending = null;
+    var levels_scroll = 0;
+    var is_scrolling = false;
+    var scroll_start_offset = 0;
+    var levels_grid_top = 0;
+    var levels_grid_viewport_h = 0;
+    var levels_grid_content_h = 0;
 
     var WIN_MODAL_DELAY_MS = 1200;
     var PAN_THRESHOLD_PX = 8;
@@ -155,6 +161,7 @@
         }
         screen = name;
         modal = null;
+        if (name === 'levels') { levels_scroll = 0; }
         renderer.screen_name = name;
         renderer.menu_bg = (name !== 'game');
         renderer.compute_ui_layout();
@@ -249,32 +256,68 @@
                 y: ibox.y + Math.round(ibox.h * 0.66),
                 w: bw, h: bh, label: 'JOUER', accent: true, text_scale: 2 }));
         } else if (screen === 'levels') {
-            var cols = W < ux(500) ? 3 : 6;
+            var narrow = renderer.uiLayout.narrow;
+            var cols = narrow ? 3 : (W < ux(500) ? 3 : 6);
             var cellW = ux(76), cellH = ux(56), gapX = ux(8), gapY = ux(8);
             var gridW = cols * cellW + (cols - 1) * gapX;
             var gx0 = Math.round((W - gridW) / 2);
-            var gy0 = ux(120);
+
+            var headerH = narrow ? ux(100) : ux(120);
+            var navH = narrow ? ux(76) : ux(50);
+            var gridY0 = headerH;
+            var gridViewportH = H - headerH - navH - ux(8);
+            var rows = Math.ceil(LEVELS.length / cols);
+            var gridContentH = rows * cellH + (rows - 1) * gapY;
+            var maxScroll = Math.max(0, gridContentH - gridViewportH);
+            levels_scroll = Math.max(0, Math.min(maxScroll, levels_scroll));
+            levels_grid_top = gridY0;
+            levels_grid_viewport_h = gridViewportH;
+            levels_grid_content_h = gridContentH;
+
             for (n = 1; n <= LEVELS.length; n++) {
                 var col = (n - 1) % cols, row = Math.floor((n - 1) / cols);
                 widgets.push(base_widget({
-                    action: 'level_' + n, x: gx0 + col * (cellW + gapX), y: gy0 + row * (cellH + gapY),
+                    action: 'level_' + n, x: gx0 + col * (cellW + gapX),
+                    y: gridY0 + row * (cellH + gapY) - levels_scroll,
                     w: cellW, h: cellH,
                     disabled: n > save.unlocked_level, data: { n: n }
                 }));
             }
-            var navY = H - ux(50);
-            var navBtns = [
-                { action: 'rules',    label: 'RÈGLES',   w: ux(88) },
-                { action: 'settings', label: 'RÉGLAGES', w: ux(100) },
-                { action: 'shop',     label: 'BOUTIQUE', w: ux(104) },
-                { action: 'reset',    label: 'RÉINIT.',  w: ux(96) }
-            ];
-            var navTotal = navBtns.reduce(function(a, b) { return a + b.w; }, 0) + ux(8) * (navBtns.length - 1);
-            var nx = Math.round((W - navTotal) / 2);
-            navBtns.forEach(function(b) {
-                widgets.push(base_widget({ action: b.action, x: nx, y: navY, w: b.w, h: ux(32), label: b.label }));
-                nx += b.w + ux(8);
-            });
+
+            if (narrow) {
+                var nbW = Math.round((W - ux(24)) / 2);
+                var nbH = ux(32);
+                var navBtns2 = [
+                    { action: 'rules',    label: 'RÈGLES' },
+                    { action: 'settings', label: 'RÉGLAGES' },
+                    { action: 'shop',     label: 'BOUTIQUE' },
+                    { action: 'reset',    label: 'RÉINIT.' }
+                ];
+                var navY2 = H - navH + ux(4);
+                navBtns2.forEach(function(b, bi) {
+                    var bcol = bi % 2, brow = Math.floor(bi / 2);
+                    widgets.push(base_widget({
+                        action: b.action,
+                        x: ux(8) + bcol * (nbW + ux(8)),
+                        y: navY2 + brow * (nbH + ux(6)),
+                        w: nbW, h: nbH, label: b.label
+                    }));
+                });
+            } else {
+                var navY = H - ux(50);
+                var navBtns = [
+                    { action: 'rules',    label: 'RÈGLES',   w: ux(88) },
+                    { action: 'settings', label: 'RÉGLAGES', w: ux(100) },
+                    { action: 'shop',     label: 'BOUTIQUE', w: ux(104) },
+                    { action: 'reset',    label: 'RÉINIT.',  w: ux(96) }
+                ];
+                var navTotal = navBtns.reduce(function(a, b) { return a + b.w; }, 0) + ux(8) * (navBtns.length - 1);
+                var nx = Math.round((W - navTotal) / 2);
+                navBtns.forEach(function(b) {
+                    widgets.push(base_widget({ action: b.action, x: nx, y: navY, w: b.w, h: ux(32), label: b.label }));
+                    nx += b.w + ux(8);
+                });
+            }
         } else if (screen === 'game' && run) {
             var narrow = renderer.uiLayout.narrow;
             var toolSize = narrow ? ux(32) : ux(36);
@@ -393,6 +436,9 @@
         for (var i = 0; i < list.length; i++) {
             var w = list[i];
             if (w.disabled) { continue; }
+            if (screen === 'levels' && w.action.indexOf('level_') === 0) {
+                if (p.y < levels_grid_top || p.y >= levels_grid_top + levels_grid_viewport_h) { continue; }
+            }
             if (p.x >= w.x && p.x < w.x + w.w && p.y >= w.y && p.y < w.y + w.h) {
                 return { type: 'ui', action: w.action, widget: w };
             }
@@ -420,7 +466,7 @@
     function on_pointer_move(e) {
         last_pointer = { clientX: e.clientX, clientY: e.clientY };
 
-        if (pointer_down) {
+        if (pointer_down && screen === 'game') {
             var dx = e.clientX - pointer_last_x;
             var dy = e.clientY - pointer_last_y;
             var totalDx = e.clientX - pointer_start_x;
@@ -441,6 +487,24 @@
                 renderer.clamp_camera();
                 pointer_last_x = e.clientX;
                 pointer_last_y = e.clientY;
+                els.canvas.style.cursor = 'grabbing';
+                return;
+            }
+        }
+
+        if (pointer_down && screen === 'levels' && !modal) {
+            var sTotalDy = e.clientY - pointer_start_y;
+            if (!is_scrolling && Math.abs(sTotalDy) > PAN_THRESHOLD_PX) {
+                var fp = fb_coords(pointer_start_x, pointer_start_y);
+                if (fp.y >= levels_grid_top && fp.y < levels_grid_top + levels_grid_viewport_h) {
+                    is_scrolling = true;
+                    scroll_start_offset = levels_scroll;
+                    hover_action = null;
+                }
+            }
+            if (is_scrolling) {
+                levels_scroll = scroll_start_offset - sTotalDy;
+                build_widgets();
                 els.canvas.style.cursor = 'grabbing';
                 return;
             }
@@ -467,6 +531,11 @@
             els.canvas.style.cursor = '';
             return;
         }
+        if (is_scrolling) {
+            is_scrolling = false;
+            els.canvas.style.cursor = '';
+            return;
+        }
         var p = pick(e.clientX, e.clientY);
         if (!p) { return; }
         if (p.type === 'cell') { try_place(p.x, p.y); return; }
@@ -478,6 +547,7 @@
     function on_pointer_leave() {
         pointer_down = false;
         is_panning = false;
+        is_scrolling = false;
         hover_action = null;
         renderer.hover_cell = null;
         last_pointer = null;
@@ -848,36 +918,69 @@
     function draw_levels(r) {
         var W = vw(), H = vh();
         var cx = Math.round(W / 2);
-        r.draw_text_sh(cx, ux(24), 'NIVEAUX', '#ffffff', ts(3), '#2f6ea8');
-        r.draw_text_sh(cx, ux(52), 'SCORE TOTAL : ' + save.total_score, '#ffffff', ts(1), '#2f6ea8');
-        var wtxt = 'PIÈCES : ' + save.coin_wallet;
-        var tw = r.text_width(wtxt, ts(1));
-        var x0 = Math.round(cx - (ux(16) + ux(4) + tw) / 2);
-        r.sprite('coin-1', x0, ux(64), ux(16), ux(16));
-        r.draw_text_left_sh(x0 + ux(20), ux(66), wtxt, '#ffd166', ts(1), '#2f6ea8');
-        var jtxt = 'JACKPOTAGER : ' + save.vegetables.length + '/' + VEGETABLES.length + ' LÉGUMES';
-        r.draw_text_sh(cx, ux(82), jtxt, '#ffffff', ts(1), '#2f6ea8');
-        if (save.jackpotager) {
-            r.sprite('ui-star', Math.round(cx + r.text_width(jtxt, ts(1)) / 2 + ux(4)), ux(80), ux(16), ux(16));
-        }
-        var vegSize = ux(24);
-        var vegGap = ux(4);
-        var vegTotal = VEGETABLES.length * vegSize + (VEGETABLES.length - 1) * vegGap;
-        var vx0 = Math.round((W - vegTotal) / 2);
-        for (var vi = 0; vi < VEGETABLES.length; vi++) {
-            var v = VEGETABLES[vi];
-            var ix = vx0 + vi * (vegSize + vegGap), iy = ux(96);
-            var collected = save.vegetables.indexOf(v.id) >= 0;
-            if (collected) {
-                r.sprite_glow(v.sprite, ix - ux(2), iy - ux(2), vegSize + ux(4), vegSize + ux(4));
-                r.sprite(v.sprite, ix, iy, vegSize, vegSize);
-            } else {
-                r.sprite_flat(v.sprite, 'rgba(0,0,0,0.35)', ix, iy, vegSize, vegSize);
+        var narrow = renderer.uiLayout.narrow;
+        var ctx = r.ctx;
+
+        if (narrow) {
+            r.draw_text_sh(cx, ux(12), 'NIVEAUX', '#ffffff', ts(2), '#2f6ea8');
+            r.draw_text_sh(cx, ux(34), 'SCORE : ' + save.total_score + '  PIÈCES : ' + save.coin_wallet, '#ffd166', ts(1), '#2f6ea8');
+            var jtxt2 = 'JACKPOTAGER : ' + save.vegetables.length + '/' + VEGETABLES.length;
+            r.draw_text_sh(cx, ux(50), jtxt2, '#ffffff', ts(1), '#2f6ea8');
+            var vegSize2 = ux(20);
+            var vegGap2 = ux(3);
+            var vegTotal2 = VEGETABLES.length * vegSize2 + (VEGETABLES.length - 1) * vegGap2;
+            var vx02 = Math.round((W - vegTotal2) / 2);
+            for (var vi2 = 0; vi2 < VEGETABLES.length; vi2++) {
+                var v2 = VEGETABLES[vi2];
+                var ix2 = vx02 + vi2 * (vegSize2 + vegGap2), iy2 = ux(66);
+                var collected2 = save.vegetables.indexOf(v2.id) >= 0;
+                if (collected2) {
+                    r.sprite_glow(v2.sprite, ix2, iy2, vegSize2, vegSize2, r.dpr / r.renderScale);
+                    r.sprite(v2.sprite, ix2, iy2, vegSize2, vegSize2);
+                } else {
+                    r.sprite_flat(v2.sprite, 'rgba(0,0,0,0.35)', ix2, iy2, vegSize2, vegSize2);
+                }
             }
+        } else {
+            r.draw_text_sh(cx, ux(24), 'NIVEAUX', '#ffffff', ts(3), '#2f6ea8');
+            r.draw_text_sh(cx, ux(52), 'SCORE TOTAL : ' + save.total_score, '#ffffff', ts(1), '#2f6ea8');
+            var wtxt = 'PIÈCES : ' + save.coin_wallet;
+            var tw = r.text_width(wtxt, ts(1));
+            var x0 = Math.round(cx - (ux(16) + ux(4) + tw) / 2);
+            r.sprite('coin-1', x0, ux(64), ux(16), ux(16));
+            r.draw_text_left_sh(x0 + ux(20), ux(66), wtxt, '#ffd166', ts(1), '#2f6ea8');
+            var jtxt = 'JACKPOTAGER : ' + save.vegetables.length + '/' + VEGETABLES.length + ' LÉGUMES';
+            r.draw_text_sh(cx, ux(82), jtxt, '#ffffff', ts(1), '#2f6ea8');
+            if (save.jackpotager) {
+                r.sprite('ui-star', Math.round(cx + r.text_width(jtxt, ts(1)) / 2 + ux(4)), ux(80), ux(16), ux(16));
+            }
+            var vegSize = ux(24);
+            var vegGap = ux(4);
+            var vegTotal = VEGETABLES.length * vegSize + (VEGETABLES.length - 1) * vegGap;
+            var vx0 = Math.round((W - vegTotal) / 2);
+            for (var vi = 0; vi < VEGETABLES.length; vi++) {
+                var v = VEGETABLES[vi];
+                var ix = vx0 + vi * (vegSize + vegGap), iy = ux(96);
+                var collected = save.vegetables.indexOf(v.id) >= 0;
+                if (collected) {
+                    r.sprite_glow(v.sprite, ix, iy, vegSize, vegSize, r.dpr / r.renderScale);
+                    r.sprite(v.sprite, ix, iy, vegSize, vegSize);
+                } else {
+                    r.sprite_flat(v.sprite, 'rgba(0,0,0,0.35)', ix, iy, vegSize, vegSize);
+                }
+            }
+        }
+
+        if (ctx.save && ctx.beginPath && ctx.rect && ctx.clip) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(0, levels_grid_top, W, levels_grid_viewport_h);
+            ctx.clip();
         }
         for (var i = 0; i < widgets.length; i++) {
             var w = widgets[i];
             if (w.action.indexOf('level_') !== 0) { continue; }
+            if (w.y + w.h < levels_grid_top || w.y > levels_grid_top + levels_grid_viewport_h) { continue; }
             var n = w.data.n;
             var locked = n > save.unlocked_level;
             var stars = save.stars[n] || 0;
@@ -892,6 +995,8 @@
                 if (best) { draw_wood_text(r, w.x + w.w / 2, w.y + ux(43), String(best), '#f2ead8', 1); }
             }
         }
+        if (ctx.restore) { ctx.restore(); }
+
         ['rules', 'settings', 'shop', 'reset'].forEach(function(a) {
             var w = widget_by_action(a);
             if (w) { r.draw_button(w); }

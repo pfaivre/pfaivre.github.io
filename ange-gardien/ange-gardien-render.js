@@ -343,12 +343,12 @@ Renderer.prototype.filters_supported = function() {
     return this._filtersOk;
 };
 
-Renderer.prototype.sprite_glow = function(name, dx, dy, dw, dh) {
+Renderer.prototype.sprite_glow = function(name, dx, dy, dw, dh, effScale) {
     var f = this.frames && this.frames[name];
     if (!f || !this.atlas) { return; }
     var ctx = this.ctx;
     if (!ctx.drawImage) { return; }
-    var effScale = this.zoom * (this.dpr / this.renderScale);
+    if (effScale === undefined) { effScale = this.zoom * (this.dpr / this.renderScale); }
     var canSave = !!ctx.save && !!ctx.restore;
     if (canSave) { ctx.save(); }
     if ('shadowBlur' in ctx) {
@@ -628,6 +628,29 @@ Renderer.prototype.draw_intro_screen = function(ctx, dt) {
     ctx.restore();
 };
 
+Renderer.prototype.draw_menu_screen = function(ctx, dt) {
+    var baseScale = this.dpr / this.renderScale;
+    var W = this.viewW, H = this.viewH;
+
+    ctx.save();
+    if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }
+
+    if (this.bg && ctx.drawImage) {
+        var scaleX = W / RENDER_W;
+        var scaleY = H / RENDER_H;
+        var scale = Math.max(scaleX, scaleY);
+        var scaledW = RENDER_W * scale;
+        var offsetX = (W - scaledW) / 2;
+        ctx.save();
+        if (ctx.translate) { ctx.translate(offsetX, 0); }
+        if (ctx.scale) { ctx.scale(scale, scale); }
+        ctx.drawImage(this.bg, 0, 0);
+        ctx.restore();
+    }
+
+    ctx.restore();
+};
+
 Renderer.prototype.draw = function(dt) {
     var ctx = this.ctx;
     this.update_particles(dt);
@@ -646,6 +669,17 @@ Renderer.prototype.draw = function(dt) {
 
     if (this.screen_name === 'intro') {
         this.draw_intro_screen(ctx, dt);
+        if (this.ui_draw) {
+            ctx.save();
+            if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }
+            this.ui_draw(this, dt);
+            ctx.restore();
+        }
+        return;
+    }
+
+    if (this.screen_name !== 'game') {
+        this.draw_menu_screen(ctx, dt);
         if (this.ui_draw) {
             ctx.save();
             if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }
