@@ -121,7 +121,8 @@ Renderer.prototype.draw_button = function(b) {
         ctx.fillStyle = 'rgba(16,26,38,0.5)';
         ctx.fillRect(x, y + dy, w, h);
     }
-    var scale = b.text_scale || 1;
+    var uiScale = this.uiLayout ? this.uiLayout.scale : 1;
+    var scale = Math.max(1, Math.round((b.text_scale || 1) * uiScale));
     var label = b.label || '';
     var tw = label ? this.text_width(label, scale) : 0;
     var f = b.icon && this.frames && this.atlas ? this.frames[b.icon] : null;
@@ -161,20 +162,25 @@ Renderer.prototype.draw_panel = function(x, y, w, h) {
     ctx.fillRect(x + 2, y + 2, w - 4, 2);
 };
 
-Renderer.prototype.draw_checkbox = function(x, y, on) {
+Renderer.prototype.draw_checkbox = function(x, y, on, size) {
+    size = size || 14;
     var ctx = this.ctx;
+    var p2 = Math.max(1, Math.round(size * 2 / 14));
+    var p4 = Math.max(2, Math.round(size * 4 / 14));
+    var inner = size - p2 * 2;
+    var dot = Math.max(2, size - p4 * 2);
     ctx.fillStyle = '#5b4636';
-    ctx.fillRect(x, y, 14, 14);
+    ctx.fillRect(x, y, size, size);
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(x + 2, y + 2, 10, 10);
+    ctx.fillRect(x + p2, y + p2, inner, inner);
     if (on) {
         ctx.fillStyle = '#2e9e4f';
-        ctx.fillRect(x + 4, y + 4, 6, 6);
+        ctx.fillRect(x + p4, y + p4, dot, dot);
     }
 };
 
 Renderer.prototype.dim = function(alpha) {
     this.ctx.fillStyle = 'rgba(8,14,26,' + alpha + ')';
-    this.ctx.fillRect(0, 0, RENDER_W, RENDER_H);
+    this.ctx.fillRect(0, 0, this.viewW, this.viewH);
 };
 

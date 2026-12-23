@@ -122,9 +122,7 @@ function Renderer(canvas) {
     this.dpr = 1;
     this.zoom = 1;
     this.camera = { x: 0, y: 0, targetX: 0, targetY: 0, mode: 'manual' };
-    this.uiScale = 1;
-    this.uiOffsetX = 0;
-    this.uiOffsetY = 0;
+    this.uiLayout = { scale: 1, topBarH: 0, bottomBarH: 0, worldY: 0, worldH: DESIGN_H };
     this.isTouch = (typeof matchMedia === 'function') &&
         matchMedia('(pointer: coarse)').matches;
 
@@ -161,12 +159,40 @@ Renderer.prototype.compute_zoom = function() {
     var minZoom = this.isTouch ? TOUCH_MIN_ZOOM : MIN_ZOOM;
     this.zoom = Math.max(minZoom, z);
 
-    var uiFit = Math.min(this.viewW / DESIGN_W, this.viewH / DESIGN_H);
-    var uiInt = Math.floor(uiFit);
-    this.uiScale = uiInt >= 1 ? uiInt : uiFit;
-    if (this.uiScale <= 0) { this.uiScale = 1; }
-    this.uiOffsetX = Math.round((this.viewW - DESIGN_W * this.uiScale) / 2);
-    this.uiOffsetY = Math.round((this.viewH - DESIGN_H * this.uiScale) / 2);
+    this.compute_ui_layout();
+};
+
+Renderer.prototype.compute_ui_layout = function() {
+    var W = this.viewW;
+    var H = this.viewH;
+    var scale;
+
+    if (this.isTouch) {
+        scale = Math.max(1.5, Math.min(W / 360, H / 640));
+        scale = Math.min(scale, 3);
+    } else {
+        scale = Math.max(1, Math.min(Math.floor(W / 544), Math.floor(H / 384)));
+        scale = Math.min(scale, 4);
+    }
+
+    var topBarH = Math.round(30 * scale);
+    var bottomBarH = Math.round(48 * scale);
+
+    topBarH = Math.min(topBarH, Math.round(H * 0.10));
+    bottomBarH = Math.min(bottomBarH, Math.round(H * 0.22));
+
+    if (this.screen_name !== 'game') {
+        topBarH = 0;
+        bottomBarH = 0;
+    }
+
+    this.uiLayout = {
+        scale: scale,
+        topBarH: topBarH,
+        bottomBarH: bottomBarH,
+        worldY: topBarH,
+        worldH: H - topBarH - bottomBarH
+    };
 };
 
 Renderer.prototype.visible_world_w = function() {
@@ -174,7 +200,7 @@ Renderer.prototype.visible_world_w = function() {
 };
 
 Renderer.prototype.visible_world_h = function() {
-    return this.viewH / this.zoom;
+    return this.uiLayout.worldH / this.zoom;
 };
 
 Renderer.prototype.clamp_camera = function() {
@@ -210,14 +236,14 @@ Renderer.prototype.update_camera = function(dt) {
 };
 
 Renderer.prototype.screen_to_world = function(sx, sy) {
-    return { x: sx / this.zoom + this.camera.x, y: sy / this.zoom + this.camera.y };
+    return {
+        x: sx / this.zoom + this.camera.x,
+        y: (sy - this.uiLayout.worldY) / this.zoom + this.camera.y
+    };
 };
 
 Renderer.prototype.screen_to_ui = function(sx, sy) {
-    return {
-        x: (sx - this.uiOffsetX) / this.uiScale,
-        y: (sy - this.uiOffsetY) / this.uiScale
-    };
+    return { x: sx, y: sy };
 };
 
 Renderer.prototype.load = function(on_done) {
@@ -493,10 +519,11 @@ Renderer.prototype.draw = function(dt) {
 
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     ctx.save();
-    var scaleX = this.dpr * this.zoom;
-    if (scaleX !== 1 && ctx.scale) {
-        ctx.scale(scaleX, scaleX);
+    if (this.dpr !== 1 && ctx.scale) { ctx.scale(this.dpr, this.dpr); }
+    if (this.uiLayout.worldY !== 0 && ctx.translate) {
+        ctx.translate(0, this.uiLayout.worldY);
     }
+    if (this.zoom !== 1 && ctx.scale) { ctx.scale(this.zoom, this.zoom); }
     if ((this.camera.x !== 0 || this.camera.y !== 0) && ctx.translate) {
         ctx.translate(-Math.round(this.camera.x), -Math.round(this.camera.y));
     }
@@ -530,6 +557,7 @@ Renderer.prototype.draw = function(dt) {
         var cf = this.frames && this.frames[cl.sprite];
         this.sprite(cl.sprite, cx, cl.y, cf ? cf.w : 44, cf ? cf.h : 18);
     }
+    if (this.screen_name === 'intro') { this.draw_intro_toudou(ctx); }
     var in_game = this.screen_name === 'game';
     if (in_game) { this.flush_board(); }
     if (in_game && this.board) { ctx.drawImage(this.board, 0, 0); }
@@ -672,10 +700,6 @@ Renderer.prototype.draw = function(dt) {
     if (this.ui_draw) {
         ctx.save();
         if (this.dpr !== 1 && ctx.scale) { ctx.scale(this.dpr, this.dpr); }
-        if ((this.uiOffsetX !== 0 || this.uiOffsetY !== 0) && ctx.translate) {
-            ctx.translate(this.uiOffsetX, this.uiOffsetY);
-        }
-        if (this.uiScale !== 1 && ctx.scale) { ctx.scale(this.uiScale, this.uiScale); }
         this.ui_draw(this, dt);
         ctx.restore();
     }
