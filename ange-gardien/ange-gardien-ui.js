@@ -394,6 +394,9 @@
             }
         }
         if (!modal && screen === 'game' && run) {
+            var wy = renderer.uiLayout.worldY;
+            var wh = renderer.uiLayout.worldH;
+            if (p.y < wy || p.y >= wy + wh) { return null; }
             var c = renderer.pick(clientX, clientY);
             if (c) { return { type: 'cell', x: c.x, y: c.y }; }
         }
@@ -883,8 +886,22 @@
     }
 
     function draw_game_chrome(r) {
-        var W = vw(), s = ui_s();
+        var W = vw(), H = vh(), s = ui_s();
         var tbH = top_bar_h();
+        var botY = H - bot_bar_h();
+        var bbH = bot_bar_h();
+        var ctx = r.ctx;
+
+        ctx.fillStyle = 'rgba(14, 26, 38, 0.82)';
+        ctx.fillRect(0, 0, W, tbH);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+        ctx.fillRect(0, tbH - 1, W, 1);
+
+        ctx.fillStyle = 'rgba(14, 26, 38, 0.82)';
+        ctx.fillRect(0, botY, W, bbH);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+        ctx.fillRect(0, botY, W, 1);
+
         var ty = Math.round((tbH - ux(14)) / 2);
         r.draw_text_left_sh(ux(8), ty, 'NIVEAU ' + (tier + 1), '#ffffff', ts(2), '#2f6ea8');
         var coins = 0;
@@ -901,16 +918,6 @@
         var bbH = bot_bar_h();
         var narrow = renderer.uiLayout.narrow;
 
-        ctx.fillStyle = 'rgba(14, 26, 38, 0.82)';
-        ctx.fillRect(0, botY, W, bbH);
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
-        ctx.fillRect(0, botY, W, 1);
-
-        ctx.fillStyle = 'rgba(14, 26, 38, 0.82)';
-        ctx.fillRect(0, 0, W, top_bar_h());
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
-        ctx.fillRect(0, top_bar_h() - 1, W, 1);
-
         for (i = 0; i < 5; i++) {
             var w = widget_by_action('tool_' + i);
             if (!w) { continue; }
@@ -924,7 +931,7 @@
             var iconSize = sz - ux(8);
             var iconOff = ux(4);
             if (i === 4) { r.sprite('katana', sx + iconOff, sy + iconOff, iconSize, iconSize); }
-            else { r.sprite_rot('arrow', sx + sz / 2, sy + sz / 2, arrow_angle_for(i)); }
+            else { r.sprite_rot('arrow', sx + sz / 2, sy + sz / 2, arrow_angle_for(i), iconSize, iconSize); }
             var badge = i === 4 ? (run.katana_stock === Infinity ? '∞' : String(run.katana_stock))
                                : String(run.stock[i]);
             r.draw_text_left_sh(sx + sz - ux(14), sy + sz - ux(12), badge, '#ffffff', ts(1), '#2e2118');

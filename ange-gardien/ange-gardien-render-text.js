@@ -83,18 +83,20 @@ Renderer.prototype.draw_text_left_sh = function(x, y, text, color, scale, shadow
     return this.draw_text_left(x, y, text, color, scale);
 };
 
-Renderer.prototype.sprite_rot = function(name, cx, cy, rot) {
+Renderer.prototype.sprite_rot = function(name, cx, cy, rot, dw, dh) {
     var f = this.frames && this.frames[name];
     cx = Math.round(cx); cy = Math.round(cy);
+    var w = dw || (f ? f.w : 16);
+    var h = dh || (f ? f.h : 16);
     if (f && this.atlas) {
         this.ctx.save();
         this.ctx.translate(cx, cy);
         if (rot) { this.ctx.rotate(rot * Math.PI / 180); }
-        this.ctx.drawImage(this.atlas, f.x, f.y, f.w, f.h, -f.w / 2, -f.h / 2, f.w, f.h);
+        this.ctx.drawImage(this.atlas, f.x, f.y, f.w, f.h, -w / 2, -h / 2, w, h);
         this.ctx.restore();
     } else {
         this.ctx.fillStyle = '#c0c';
-        this.ctx.fillRect(cx - 8, cy - 8, 16, 16);
+        this.ctx.fillRect(cx - w / 2, cy - h / 2, w, h);
     }
 };
 
