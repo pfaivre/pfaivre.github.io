@@ -120,7 +120,8 @@ function Renderer(canvas) {
     this.dpr = 1;
     this.renderScale = 1;
     this.zoom = 1;
-    this.camera = { x: 0, y: 0, targetX: 0, targetY: 0, mode: 'manual', free: false };
+    this.camera = { x: 0, y: 0, targetX: 0, targetY: 0, mode: 'manual' };
+    this.pan_gesture = AGGestures.create_pan();
     this.hudLayout = null;
     this.uiLayout = { scale: 1, topBarH: 0, bottomBarH: 0, worldY: 0, worldH: RENDER_H };
     this.isTouch = (typeof matchMedia === 'function') &&
@@ -228,9 +229,36 @@ Renderer.prototype.camera_bounds = function() {
     return { minX: minX, maxX: maxX, minY: minY, maxY: maxY };
 };
 
+Renderer.prototype.pan_mode = function() {
+    return this.pan_gesture.mode();
+};
+
+Renderer.prototype.is_panning = function() {
+    return this.pan_gesture.is_dragging();
+};
+
+Renderer.prototype.start_pan = function(pointer_start_x, pointer_start_y, current_x, current_y, time) {
+    this.camera.mode = 'manual';
+    this.pan_gesture.start(this.camera, pointer_start_x, pointer_start_y, current_x, current_y, time);
+};
+
+Renderer.prototype.move_pan = function(current_x, current_y, time) {
+    this.pan_gesture.move(this.camera, this.camera_bounds(), this.zoom, current_x, current_y, time);
+};
+
+Renderer.prototype.end_pan = function(time, allow_fling) {
+    var mode = this.pan_gesture.end(this.camera, this.camera_bounds(), time, allow_fling, this.reduced);
+    if (mode === 'idle') { this.clamp_camera(); }
+};
+
+Renderer.prototype.cancel_pan = function() {
+    this.pan_gesture.cancel();
+    this.clamp_camera();
+};
+
 Renderer.prototype.clamp_camera = function() {
-    // free: a pan drag or its snap-back owns the camera (rubber band overscroll)
-    if (this.camera.free) { return; }
+    var pan_mode = this.pan_mode();
+    if (pan_mode === 'dragging' || pan_mode === 'snapping') { return; }
     var b = this.camera_bounds();
     this.camera.x = Math.max(b.minX, Math.min(b.maxX, this.camera.x));
     this.camera.y = Math.max(b.minY, Math.min(b.maxY, this.camera.y));
@@ -239,6 +267,14 @@ Renderer.prototype.clamp_camera = function() {
 };
 
 Renderer.prototype.update_camera = function(dt) {
+    var pan_mode = this.pan_mode();
+    if (pan_mode !== 'idle' && (this.screen_name !== 'game' || this.camera.mode !== 'manual' ||
+            (this.reduced && pan_mode !== 'dragging'))) {
+        this.cancel_pan();
+    }
+    if (this.pan_mode() === 'flinging') {
+        this.pan_gesture.update_fling(this.camera, this.camera_bounds(), this.zoom, dt);
+    }
     if (this.camera.mode === 'follow' && this.run) {
         var td = this.toudou;
         var t01 = this.reduced ? 1 : Math.max(0, Math.min(1, this.acc / SIM_STEP_MS));
@@ -251,6 +287,7 @@ Renderer.prototype.update_camera = function(dt) {
     var k = Math.min(1, dt / 120);
     this.camera.x += (this.camera.targetX - this.camera.x) * k;
     this.camera.y += (this.camera.targetY - this.camera.y) * k;
+    this.pan_gesture.finish_snap(this.camera);
     this.clamp_camera();
 };
 
@@ -375,6 +412,7 @@ Renderer.prototype.ground_shadow = function(c, cx, cy, rx, ry, alpha) {
 };
 
 Renderer.prototype.set_map = function(map, run) {
+    this.pan_gesture.cancel();
     this.map = map;
     this.run = run;
     this.resync_pickups();
@@ -413,7 +451,6 @@ Renderer.prototype.set_map = function(map, run) {
     this.boardDirty = false;
 
     this.camera.mode = 'manual';
-    this.camera.free = false;
     this.camera.x = this.camera.targetX = p.x - this.visible_world_w() / 2;
     this.camera.y = this.camera.targetY = p.y - this.visible_world_h() / 2;
     this.clamp_camera();

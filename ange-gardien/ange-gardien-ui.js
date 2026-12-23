@@ -20,32 +20,7 @@
     var pressed_at = 0;
     var modal = null;
     var win_pending = null;
-    var scroll_offsets = { levels: 0, shop: 0, settings: 0, help: 0 };
-    var scroll_targets = { levels: 0, shop: 0, settings: 0, help: 0 };
-    var is_scrolling = false;
-    var scroll_start_offset = 0;
-    var scroll_snap_back = false;
-    var fling_velocity = 0;
-    var drag_velocity = 0;
-    var drag_last_y = 0;
-    var drag_last_t = 0;
-    var SCROLL_LERP = 0.25;
-    var SCROLL_EPSILON = 0.5;
-    var RUBBER_BAND_FACTOR = 0.35;
-    var FLING_MIN_VELOCITY = 0.3;
-    var FLING_STOP_VELOCITY = 0.02;
-    var FLING_DECAY = 0.95;
-    var DRAG_VELOCITY_WINDOW_MS = 100;
-    var pan_vel_x = 0;
-    var pan_vel_y = 0;
-    var pan_last_x = 0;
-    var pan_last_y = 0;
-    var pan_last_t = 0;
-    var pan_fling_vx = 0;
-    var pan_fling_vy = 0;
-    var pan_snap_back = false;
-    var pan_start_cam_x = 0;
-    var pan_start_cam_y = 0;
+    var scroll_gesture = AGGestures.create_scroll(['levels', 'shop', 'settings', 'help']);
     var layout_cache_key = null;
     var layout_cache = null;
     var help_return = 'levels';
@@ -55,7 +30,6 @@
     var pointer_down = false;
     var pointer_start_x = 0;
     var pointer_start_y = 0;
-    var is_panning = false;
 
     var DIR_LABEL = ['haut', 'droite', 'bas', 'gauche'];
     var LOST_LABEL = {
@@ -112,169 +86,18 @@
         layout_cache_key = key;
         return layout_cache;
     }
-    function scroll_offset() { return scroll_offsets[screen] || 0; }
-    function scroll_target() { return scroll_targets[screen] || 0; }
+    function scroll_offset() { return scroll_gesture.offset(screen); }
+    function scroll_target() { return scroll_gesture.target(screen); }
     function set_scroll_target(name, offset, immediate) {
-        if (scroll_targets[name] === undefined) { return; }
-        fling_velocity = 0;
-        var layout = current_layout();
-        var clamped = layout ? AGLayout.clamp_offset(layout, offset) : offset;
-        scroll_targets[name] = clamped;
-        if (immediate || (renderer && renderer.reduced)) {
-            scroll_offsets[name] = clamped;
-        }
+        scroll_gesture.set_target(name, current_layout(), offset, immediate, renderer && renderer.reduced);
     }
     function event_time(e) {
         return e && typeof e.timeStamp === 'number' && e.timeStamp > 0 ? e.timeStamp : Date.now();
     }
-    function animate_fling(dt) {
-        if (fling_velocity === 0) { return; }
-        if (renderer && renderer.reduced) { fling_velocity = 0; return; }
-        var layout = current_layout();
-        if (!layout || layout.maxScroll === undefined || scroll_targets[screen] === undefined) {
-            fling_velocity = 0;
-            return;
-        }
-        var next = (scroll_offsets[screen] || 0) + fling_velocity * dt;
-        var clamped = AGLayout.clamp_offset(layout, next);
-        scroll_offsets[screen] = clamped;
-        scroll_targets[screen] = clamped;
-        if (clamped !== next) { fling_velocity = 0; return; }
-        fling_velocity *= Math.pow(FLING_DECAY, dt / 16.667);
-        if (Math.abs(fling_velocity) < FLING_STOP_VELOCITY) { fling_velocity = 0; }
-    }
-    function animate_scroll(dt) {
-        if (renderer && renderer.reduced) {
-            for (var k in scroll_targets) { scroll_offsets[k] = scroll_targets[k]; }
-            scroll_snap_back = false;
-            return;
-        }
-        var name = screen;
-        if (scroll_targets[name] === undefined) { return; }
-        var current = scroll_offsets[name] || 0;
-        var target = scroll_targets[name];
-        var diff = target - current;
-        if (Math.abs(diff) < SCROLL_EPSILON) {
-            scroll_offsets[name] = target;
-            scroll_snap_back = false;
-            return;
-        }
-        var factor = 1 - Math.pow(1 - SCROLL_LERP, dt / 16.667);
-        scroll_offsets[name] = current + diff * factor;
-    }
-    function end_scroll_drag(e, allow_fling) {
-        if (!is_scrolling) { return; }
-        is_scrolling = false;
-        els.canvas.style.cursor = '';
-        var v = 0;
-        if (allow_fling && !(renderer && renderer.reduced) &&
-            event_time(e) - drag_last_t <= DRAG_VELOCITY_WINDOW_MS) {
-            v = -drag_velocity;
-        }
-        drag_velocity = 0;
-        var layout = current_layout();
-        if (!layout || layout.maxScroll === undefined) { return; }
-        var current = scroll_offset();
-        var clamped = AGLayout.clamp_offset(layout, current);
-        if (clamped !== current) {
-            scroll_snap_back = true;
-            scroll_targets[screen] = clamped;
-            fling_velocity = 0;
-        } else if (Math.abs(v) >= FLING_MIN_VELOCITY && layout.maxScroll > 0) {
-            fling_velocity = v;
-            scroll_targets[screen] = current;
-        } else {
-            scroll_targets[screen] = clamped;
-        }
-    }
-    function end_pan_drag(e, allow_fling) {
-        if (!is_panning) { return; }
-        is_panning = false;
-        els.canvas.style.cursor = '';
-        var camera = renderer.camera;
-        var b = renderer.camera_bounds();
-        var fx = 0, fy = 0;
-        if (allow_fling && !renderer.reduced &&
-            event_time(e) - pan_last_t <= DRAG_VELOCITY_WINDOW_MS) {
-            fx = -pan_vel_x;
-            fy = -pan_vel_y;
-        }
-        pan_vel_x = pan_vel_y = 0;
-        var clampedX = Math.max(b.minX, Math.min(b.maxX, camera.x));
-        var clampedY = Math.max(b.minY, Math.min(b.maxY, camera.y));
-        if (clampedX !== camera.x || clampedY !== camera.y) {
-            pan_fling_vx = pan_fling_vy = 0;
-            if (renderer.reduced) {
-                camera.free = false;
-                renderer.clamp_camera();
-            } else {
-                // overscrolled: the camera's own lerp animates the snap back
-                pan_snap_back = true;
-                camera.targetX = clampedX;
-                camera.targetY = clampedY;
-            }
-        } else if (camera.mode === 'manual' &&
-                (Math.abs(fx) >= FLING_MIN_VELOCITY || Math.abs(fy) >= FLING_MIN_VELOCITY)) {
-            pan_fling_vx = fx;
-            pan_fling_vy = fy;
-            camera.targetX = camera.x;
-            camera.targetY = camera.y;
-            camera.free = false;
-        } else {
-            pan_fling_vx = pan_fling_vy = 0;
-            camera.free = false;
-            renderer.clamp_camera();
-        }
-    }
-    function animate_pan_fling(dt) {
-        if (pan_fling_vx === 0 && pan_fling_vy === 0) { return; }
-        var camera = renderer.camera;
-        if (renderer.reduced || screen !== 'game' || camera.mode !== 'manual') {
-            pan_fling_vx = pan_fling_vy = 0;
-            camera.free = false;
-            return;
-        }
-        var b = renderer.camera_bounds();
-        var nx = camera.x + pan_fling_vx / renderer.zoom * dt;
-        var ny = camera.y + pan_fling_vy / renderer.zoom * dt;
-        var cx = Math.max(b.minX, Math.min(b.maxX, nx));
-        var cy = Math.max(b.minY, Math.min(b.maxY, ny));
-        camera.x = camera.targetX = cx;
-        camera.y = camera.targetY = cy;
-        if (cx !== nx) { pan_fling_vx = 0; }
-        if (cy !== ny) { pan_fling_vy = 0; }
-        var decay = Math.pow(FLING_DECAY, dt / 16.667);
-        pan_fling_vx *= decay;
-        pan_fling_vy *= decay;
-        if (Math.abs(pan_fling_vx) < FLING_STOP_VELOCITY) { pan_fling_vx = 0; }
-        if (Math.abs(pan_fling_vy) < FLING_STOP_VELOCITY) { pan_fling_vy = 0; }
-    }
-    function animate_pan_snap_back() {
-        if (!pan_snap_back) { return; }
-        var camera = renderer.camera;
-        if (renderer.reduced || screen !== 'game' || camera.mode !== 'manual') {
-            pan_snap_back = false;
-            camera.free = false;
-            renderer.clamp_camera();
-            return;
-        }
-        if (Math.abs(camera.targetX - camera.x) < 0.5 &&
-            Math.abs(camera.targetY - camera.y) < 0.5) {
-            camera.x = camera.targetX;
-            camera.y = camera.targetY;
-            pan_snap_back = false;
-            camera.free = false;
-            renderer.clamp_camera();
-        }
-    }
     function clamp_current_scroll() {
         var layout = current_layout();
         if (!layout || layout.maxScroll === undefined) { return 0; }
-        if (is_scrolling || scroll_snap_back) { return scroll_offset(); }
-        var offset = AGLayout.clamp_offset(layout, scroll_offset());
-        scroll_offsets[screen] = offset;
-        scroll_targets[screen] = AGLayout.clamp_offset(layout, scroll_target());
-        return offset;
+        return scroll_gesture.clamp(screen, layout);
     }
     function scrollable_widget(w) {
         if (modal) { return false; }
@@ -372,25 +195,14 @@
         }
         screen = name;
         modal = null;
-        if (scroll_offsets[name] !== undefined) {
-            scroll_offsets[name] = 0;
-            scroll_targets[name] = 0;
-        }
-        is_scrolling = false;
-        scroll_snap_back = false;
-        fling_velocity = 0;
-        drag_velocity = 0;
-        is_panning = false;
-        pan_snap_back = false;
-        pan_fling_vx = pan_fling_vy = 0;
-        pan_vel_x = pan_vel_y = 0;
-        renderer.camera.free = false;
+        scroll_gesture.cancel();
+        scroll_gesture.reset(name);
         els.canvas.style.cursor = '';
         layout_cache_key = null;
         renderer.screen_name = name;
         renderer.menu_bg = (name !== 'game');
         renderer.compute_ui_layout();
-        renderer.clamp_camera();
+        renderer.cancel_pan();
         renderer.build_bg();
         focus_action = null;
         AGAUDIO.set_level(name === 'game');
@@ -550,11 +362,9 @@
         focus_action = list[idx].action;
         if (scrollable_widget(list[idx])) {
             var layout = current_layout();
-            var offset = AGLayout.reveal(layout, scroll_target(), list[idx]);
-            if (offset !== scroll_target()) {
-                set_scroll_target(screen, offset, false);
-                build_widgets();
-            }
+            var offset = scroll_gesture.reveal(screen, layout, list[idx], scroll_offset());
+            set_scroll_target(screen, offset, false);
+            build_widgets();
         }
     }
 
@@ -595,10 +405,9 @@
     function on_pointer_down(e) {
         if (e.button === 2) { return; }
         AGAUDIO.unlock();
+        renderer.cancel_pan();
+        scroll_gesture.cancel(screen, current_layout());
         pointer_down = true;
-        is_panning = false;
-        fling_velocity = 0;
-        pan_fling_vx = pan_fling_vy = 0;
         pointer_start_x = e.clientX;
         pointer_start_y = e.clientY;
         els.canvas.setPointerCapture(e.pointerId);
@@ -610,38 +419,14 @@
         if (pointer_down && screen === 'game') {
             var totalDx = e.clientX - pointer_start_x;
             var totalDy = e.clientY - pointer_start_y;
-            if (!is_panning && (totalDx * totalDx + totalDy * totalDy) > PAN_THRESHOLD_PX * PAN_THRESHOLD_PX) {
-                is_panning = true;
-                renderer.camera.mode = 'manual';
-                renderer.camera.free = true;
-                pan_snap_back = false;
-                pan_fling_vx = pan_fling_vy = 0;
-                pan_vel_x = pan_vel_y = 0;
-                pan_start_cam_x = renderer.camera.x;
-                pan_start_cam_y = renderer.camera.y;
-                pan_last_x = e.clientX;
-                pan_last_y = e.clientY;
-                pan_last_t = event_time(e);
+            if (!renderer.is_panning() &&
+                    (totalDx * totalDx + totalDy * totalDy) > PAN_THRESHOLD_PX * PAN_THRESHOLD_PX) {
+                renderer.start_pan(pointer_start_x, pointer_start_y, e.clientX, e.clientY, event_time(e));
                 hover_action = null;
                 renderer.hover_cell = null;
             }
-            if (is_panning) {
-                var b = renderer.camera_bounds();
-                var rawX = pan_start_cam_x - totalDx / renderer.zoom;
-                var rawY = pan_start_cam_y - totalDy / renderer.zoom;
-                renderer.camera.x = renderer.camera.targetX = b.minX +
-                    AGLayout.rubber_band(rawX - b.minX, b.maxX - b.minX, RUBBER_BAND_FACTOR);
-                renderer.camera.y = renderer.camera.targetY = b.minY +
-                    AGLayout.rubber_band(rawY - b.minY, b.maxY - b.minY, RUBBER_BAND_FACTOR);
-                var panNow = event_time(e);
-                var panDt = panNow - pan_last_t;
-                if (panDt > 0) {
-                    pan_vel_x = pan_vel_x * 0.6 + ((e.clientX - pan_last_x) / panDt) * 0.4;
-                    pan_vel_y = pan_vel_y * 0.6 + ((e.clientY - pan_last_y) / panDt) * 0.4;
-                }
-                pan_last_x = e.clientX;
-                pan_last_y = e.clientY;
-                pan_last_t = panNow;
+            if (renderer.is_panning()) {
+                renderer.move_pan(e.clientX, e.clientY, event_time(e));
                 els.canvas.style.cursor = 'grabbing';
                 return;
             }
@@ -651,33 +436,15 @@
             var layout = current_layout();
             if (layout && layout.viewportH !== undefined && layout.viewportH > 0) {
                 var sTotalDy = e.clientY - pointer_start_y;
-                if (!is_scrolling && Math.abs(sTotalDy) > PAN_THRESHOLD_PX) {
+                if (!scroll_gesture.is_dragging(screen) && Math.abs(sTotalDy) > PAN_THRESHOLD_PX) {
                     var fp = fb_coords(pointer_start_x, pointer_start_y);
                     if (fp.y >= layout.viewportTop && fp.y < layout.viewportTop + layout.viewportH) {
-                        is_scrolling = true;
-                        scroll_start_offset = scroll_offset();
-                        scroll_targets[screen] = scroll_start_offset;
-                        scroll_snap_back = false;
-                        fling_velocity = 0;
-                        drag_velocity = 0;
-                        drag_last_y = e.clientY;
-                        drag_last_t = event_time(e);
+                        scroll_gesture.begin_drag(screen, pointer_start_y, e.clientY, event_time(e));
                         hover_action = null;
                     }
                 }
-                if (is_scrolling) {
-                    var newOffset = AGLayout.rubber_band(scroll_start_offset - sTotalDy,
-                        layout.maxScroll || 0, RUBBER_BAND_FACTOR);
-                    scroll_offsets[screen] = newOffset;
-                    scroll_targets[screen] = newOffset;
-                    var now = event_time(e);
-                    var dtms = now - drag_last_t;
-                    if (dtms > 0) {
-                        var inst = (e.clientY - drag_last_y) / dtms;
-                        drag_velocity = drag_velocity * 0.6 + inst * 0.4;
-                    }
-                    drag_last_y = e.clientY;
-                    drag_last_t = now;
+                if (scroll_gesture.is_dragging(screen)) {
+                    scroll_gesture.move_drag(screen, layout, e.clientY, event_time(e));
                     build_widgets();
                     els.canvas.style.cursor = 'grabbing';
                     return;
@@ -701,12 +468,14 @@
         if (!pointer_down) { return; }
         pointer_down = false;
         try { els.canvas.releasePointerCapture(e.pointerId); } catch (err) {}
-        if (is_panning) {
-            end_pan_drag(e, true);
+        if (renderer.is_panning()) {
+            renderer.end_pan(event_time(e), true);
+            els.canvas.style.cursor = '';
             return;
         }
-        if (is_scrolling) {
-            end_scroll_drag(e, true);
+        if (scroll_gesture.is_dragging(screen)) {
+            scroll_gesture.end_drag(screen, current_layout(), event_time(e), true, renderer.reduced);
+            els.canvas.style.cursor = '';
             return;
         }
         var p = pick(e.clientX, e.clientY);
@@ -717,14 +486,27 @@
         activate(p.action);
     }
 
-    function on_pointer_leave() {
+    function clear_pointer() {
         pointer_down = false;
-        end_pan_drag(null, false);
-        end_scroll_drag(null, false);
         hover_action = null;
         renderer.hover_cell = null;
         last_pointer = null;
         els.canvas.style.cursor = '';
+    }
+
+    function on_pointer_leave() {
+        if (renderer.is_panning()) { renderer.end_pan(event_time(null), false); }
+        if (scroll_gesture.is_dragging(screen)) {
+            scroll_gesture.end_drag(screen, current_layout(), event_time(null), false, renderer.reduced);
+        }
+        clear_pointer();
+    }
+
+    function on_pointer_cancel(e) {
+        try { els.canvas.releasePointerCapture(e.pointerId); } catch (err) {}
+        renderer.cancel_pan();
+        scroll_gesture.cancel(screen, current_layout());
+        clear_pointer();
     }
 
     // would a click on this cell place the selected object (or remove an
@@ -994,6 +776,7 @@
     function do_launch() {
         if (!run || run.state !== 'placing') { return; }
         if (launch_run(run)) {
+            renderer.cancel_pan();
             renderer.camera.mode = 'follow';
             renderer.apply_events([{ kind: 'launch' }]);
             AGAUDIO.launch_run();
@@ -1450,16 +1233,14 @@
     function tick_once(ts) {
         var dt = last_ts < 0 ? 0 : Math.min(ts - last_ts, 100);
         last_ts = ts;
-        animate_fling(dt);
-        animate_scroll(dt);
-        animate_pan_fling(dt);
-        animate_pan_snap_back();
+        scroll_gesture.update(screen, current_layout(), dt, renderer.reduced);
         if (run && screen === 'game') {
             // the run only advances on the game screen (never in a menu behind)
             var tick_evs = tick_timer(run, dt / 1000);
             if (tick_evs.length) {
                 renderer.apply_events(tick_evs);
                 if (tick_evs.some(function(e) { return e.kind === 'auto_launch'; })) {
+                    renderer.cancel_pan();
                     renderer.camera.mode = 'follow';
                     announce('Temps écoulé — Toudou se met à courir !');
                 }
@@ -1514,6 +1295,7 @@
         els.canvas.addEventListener('pointermove', on_pointer_move);
         els.canvas.addEventListener('pointerup', on_pointer_up);
         els.canvas.addEventListener('pointerleave', on_pointer_leave);
+        els.canvas.addEventListener('pointercancel', on_pointer_cancel);
         els.canvas.addEventListener('contextmenu', on_context);
         els.canvas.addEventListener('wheel', on_wheel, { passive: false });
         document.addEventListener('keydown', on_key);

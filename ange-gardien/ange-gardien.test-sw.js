@@ -237,6 +237,8 @@ test('sw shell: APP_SHELL carries the extracted ground module (loader sync pin)'
         'render-bg.js is still in the app shell');
     assertTrue(env.api.APP_SHELL.indexOf('./ange-gardien-layout.js') !== -1,
         'layout.js is in the app shell');
+    assertTrue(env.api.APP_SHELL.indexOf('./ange-gardien-gestures.js') !== -1,
+        'gestures.js is in the app shell');
 });
 
 

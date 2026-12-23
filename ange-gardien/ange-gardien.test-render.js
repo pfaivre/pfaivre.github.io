@@ -1,5 +1,5 @@
 
-const renderSrc = ['ange-gardien-engine.js', 'ange-gardien-anims.js', 'ange-gardien-layout.js', 'ange-gardien-render.js', 'ange-gardien-render-toudou.js', 'ange-gardien-render-butterfly.js', 'ange-gardien-render-particles.js', 'ange-gardien-render-fx.js', 'ange-gardien-render-grass.js', 'ange-gardien-render-bg.js', 'ange-gardien-render-text.js', 'ange-gardien-render-ui.js']
+const renderSrc = ['ange-gardien-engine.js', 'ange-gardien-anims.js', 'ange-gardien-layout.js', 'ange-gardien-gestures.js', 'ange-gardien-render.js', 'ange-gardien-render-toudou.js', 'ange-gardien-render-butterfly.js', 'ange-gardien-render-particles.js', 'ange-gardien-render-fx.js', 'ange-gardien-render-grass.js', 'ange-gardien-render-bg.js', 'ange-gardien-render-text.js', 'ange-gardien-render-ui.js']
     .map(read_src).join('\n');
 const R = new Function(renderSrc + '\n;return { Renderer: Renderer, anim_duration: anim_duration, ANIMS: ANIMS,'
     + ' make_rng: make_rng, bake_wood_texture: bake_wood_texture, WOOD_TEXTURE_PALETTE: WOOD_TEXTURE_PALETTE, bake_pond_water: bake_pond_water,'
@@ -570,19 +570,55 @@ test('render: camera bounds pan when the world overflows and center when it fits
     assertEqual(bb.minY, (R.RENDER_H - big.visible_world_h()) / 2, 'centered on the world middle');
 });
 
-test('render: clamp_camera suspends while free and re-clamps on release', () => {
+test('render: cancel_pan releases an owned drag and restores clamping', () => {
     const r = new R.Renderer(camera_canvas(500, 300));
     const b = r.camera_bounds();
-    r.camera.free = true;
-    r.camera.x = r.camera.targetX = -80;
-    r.camera.y = r.camera.targetY = 999;
+    r.start_pan(0, 0, 20, 0, 0);
+    r.move_pan(20, 0, 10);
+    assertEqual(r.pan_mode(), 'dragging');
+    assertEqual(r.camera.x, -7, 'owned drag keeps rubber-band overscroll');
     r.clamp_camera();
-    assertEqual(r.camera.x, -80, 'free camera keeps its overscroll (rubber band)');
-    assertEqual(r.camera.y, 999, 'free camera keeps its overscroll on y too');
-    r.camera.free = false;
-    r.clamp_camera();
-    assertEqual(r.camera.x, b.minX, 'release clamps x back into bounds');
-    assertEqual(r.camera.y, b.maxY, 'release clamps y back into bounds');
-    assertEqual(r.camera.targetX, b.minX, 'target x clamped too');
-    assertEqual(r.camera.targetY, b.maxY, 'target y clamped too');
+    assertEqual(r.camera.x, -7, 'ordinary clamp calls cannot steal the active drag');
+    r.cancel_pan();
+    assertEqual(r.pan_mode(), 'idle');
+    assertEqual(r.camera.x, b.minX, 'cancellation clamps x');
+    assertEqual(r.camera.targetX, b.minX, 'cancellation clamps target x');
+});
+
+test('render: cancel_pan releases snap-back and clamps both axes', () => {
+    const r = new R.Renderer(camera_canvas(500, 300));
+    const b = r.camera_bounds();
+    r.start_pan(0, 0, 20, 20, 0);
+    r.move_pan(20, 20, 10);
+    r.end_pan(20, false);
+    assertEqual(r.pan_mode(), 'snapping');
+    r.cancel_pan();
+    assertEqual(r.pan_mode(), 'idle');
+    assertEqual(r.camera.x, b.minX, 'snap cancellation clamps x');
+    assertEqual(r.camera.y, b.minY, 'snap cancellation clamps y');
+    assertEqual(r.camera.targetX, b.minX, 'snap cancellation clamps target x');
+    assertEqual(r.camera.targetY, b.minY, 'snap cancellation clamps target y');
+});
+
+test('render: set_map clears old pan fling before resetting the camera', () => {
+    const r = new R.Renderer(camera_canvas(500, 300));
+    r.camera.x = r.camera.targetX = 20;
+    r.camera.y = r.camera.targetY = 20;
+    r.start_pan(0, 0, 0, 0, 0);
+    r.move_pan(-10, 0, 10);
+    r.end_pan(20, true);
+    assertEqual(r.pan_mode(), 'flinging');
+    r.resync_pickups = function() {};
+    r.build_decor = function() {};
+    r.build_bg = function() {};
+    r.build_grass_field = function() {};
+    r.redraw_board = function() {};
+    r.cell_px = function() { return { x: 100, y: 80 }; };
+    r.set_map({ start: { x: 0, y: 0, dir: 1 } }, {});
+    assertEqual(r.pan_mode(), 'idle', 'new map owns no previous gesture');
+    const x = r.camera.x;
+    const y = r.camera.y;
+    r.update_camera(16.667);
+    assertEqual(r.camera.x, x, 'old horizontal velocity does not move the new map');
+    assertEqual(r.camera.y, y, 'old vertical velocity does not move the new map');
 });
