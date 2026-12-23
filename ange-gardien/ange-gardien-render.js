@@ -246,10 +246,14 @@ Renderer.prototype.clamp_camera = function() {
 };
 
 Renderer.prototype.update_camera = function(dt) {
-    if (this.camera.mode === 'follow' && this.run && this.run.state === 'running') {
-        var p = this.cell_px(this.run.x, this.run.y);
-        this.camera.targetX = p.x - this.visible_world_w() / 2;
-        this.camera.targetY = p.y - this.visible_world_h() / 2;
+    if (this.camera.mode === 'follow' && this.run) {
+        var td = this.toudou;
+        var t01 = this.reduced ? 1 : Math.max(0, Math.min(1, this.acc / SIM_STEP_MS));
+        var e = ease_in_out(t01);
+        var px = td.fx + (td.tx - td.fx) * e;
+        var py = td.fy + (td.ty - td.fy) * e;
+        this.camera.targetX = px - this.visible_world_w() / 2;
+        this.camera.targetY = py - this.visible_world_h() / 2;
     }
     var k = Math.min(1, dt / 120);
     this.camera.x += (this.camera.targetX - this.camera.x) * k;

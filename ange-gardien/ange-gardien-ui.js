@@ -892,12 +892,12 @@
         var bbH = bot_bar_h();
         var ctx = r.ctx;
 
-        ctx.fillStyle = 'rgba(14, 26, 38, 0.82)';
+        ctx.fillStyle = 'rgba(14, 26, 38, 0.68)';
         ctx.fillRect(0, 0, W, tbH);
         ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
         ctx.fillRect(0, tbH - 1, W, 1);
 
-        ctx.fillStyle = 'rgba(14, 26, 38, 0.82)';
+        ctx.fillStyle = 'rgba(14, 26, 38, 0.68)';
         ctx.fillRect(0, botY, W, bbH);
         ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
         ctx.fillRect(0, botY, W, 1);
