@@ -190,7 +190,7 @@
         modal.lines.forEach(function(ln) { h += ln.h + 2; });
         h += 8 + 32 + 12;
         modal.h = Math.min(h, 340);
-        modal.y = Math.max(20, Math.round((DESIGN_H - modal.h) / 2));
+        modal.y = Math.max(20, Math.round((RENDER_H - modal.h) / 2));
         var bw = 150, bh = 32, gap = 12;
         var total = modal.buttons.length * bw + (modal.buttons.length - 1) * gap;
         var x0 = Math.round(272 - total / 2);
@@ -349,10 +349,12 @@
                 renderer.hover_cell = null;
             }
             if (is_panning) {
-                renderer.camera.targetX -= dx;
-                renderer.camera.targetY -= dy;
-                renderer.camera.x -= dx;
-                renderer.camera.y -= dy;
+                var worldDx = dx / renderer.zoom;
+                var worldDy = dy / renderer.zoom;
+                renderer.camera.targetX -= worldDx;
+                renderer.camera.targetY -= worldDy;
+                renderer.camera.x -= worldDx;
+                renderer.camera.y -= worldDy;
                 renderer.clamp_camera();
                 pointer_last_x = e.clientX;
                 pointer_last_y = e.clientY;
@@ -797,11 +799,11 @@
     }
 
     function draw_game_chrome(r) {
-        r.draw_text_left_sh(32, 10, 'NIVEAU ' + (tier + 1), '#ffffff', 2, '#2f6ea8');
+        r.draw_text_left_sh(r.ox, 10, 'NIVEAU ' + (tier + 1), '#ffffff', 2, '#2f6ea8');
         var coins = 0;
         for (var i = 0; i < run.coins_collected.length; i++) { coins += run.coins_collected[i].value; }
         var st = 'SCORE ' + coins;
-        r.draw_text_left_sh(DESIGN_W - 32 - r.text_width(st, 2), 10, st, '#ffd166', 2, '#2f6ea8');
+        r.draw_text_left_sh(RENDER_W - 32 - r.text_width(st, 2), 10, st, '#ffd166', 2, '#2f6ea8');
         draw_deck(r);
     }
 
@@ -1048,8 +1050,8 @@
                 },
                 tap_world: function(wx, wy) {
                     var r = els.canvas.getBoundingClientRect();
-                    var sx = wx - renderer.camera.x;
-                    var sy = wy - renderer.camera.y;
+                    var sx = (wx - renderer.camera.x) * renderer.zoom;
+                    var sy = (wy - renderer.camera.y) * renderer.zoom;
                     on_pointer_down({ button: 0, clientX: r.left + sx, clientY: r.top + sy, pointerId: 1 });
                     on_pointer_up({ button: 0, clientX: r.left + sx, clientY: r.top + sy, pointerId: 1 });
                 },

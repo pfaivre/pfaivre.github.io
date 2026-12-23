@@ -56,7 +56,7 @@ Renderer.prototype.shadow_band = function(name, flip) {
 
 Renderer.prototype.redraw_board = function() {
     var m = this.map;
-    if (!this.board || this.board.width !== RENDER_W || this.board.height !== RENDER_H) {
+    if (!this.board) {
         this.board = document.createElement('canvas');
         this.board.width = RENDER_W;
         this.board.height = RENDER_H;

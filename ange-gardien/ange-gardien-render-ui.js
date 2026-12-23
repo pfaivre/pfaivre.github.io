@@ -175,6 +175,6 @@ Renderer.prototype.draw_checkbox = function(x, y, on) {
 
 Renderer.prototype.dim = function(alpha) {
     this.ctx.fillStyle = 'rgba(8,14,26,' + alpha + ')';
-    this.ctx.fillRect(0, 0, DESIGN_W, DESIGN_H);
+    this.ctx.fillRect(0, 0, RENDER_W, RENDER_H);
 };
 

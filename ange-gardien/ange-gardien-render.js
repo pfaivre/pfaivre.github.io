@@ -8,13 +8,10 @@ var BOARD_OX = 32;
 var BOARD_OY = 32;
 var DECK_TOP_Y = RENDER_H - 16;
 
-var MIN_CELL_PX = 44;
 var DESIGN_W = 544;
 var DESIGN_H = 384;
-var BOARD_COLS = 15;
-var BOARD_ROWS = 10;
-var SKY_CELLS = 1;
-var MARGIN_CELLS = 1;
+var MIN_ZOOM = 1;
+var TOUCH_MIN_ZOOM = 2;
 var W_BASE = '#3f8fd2', W_DEEP = '#3584c8', W_CREST = '#4f9cda', W_CREST_HI = '#5aa8e0';
 // Sun-glint fade steps, index 0 = hidden (never drawn). Each glint brightens
 // and dims on its OWN clock, one on-palette step at a time — the fade never
@@ -123,14 +120,13 @@ function Renderer(canvas) {
     this.viewW = DESIGN_W;
     this.viewH = DESIGN_H;
     this.dpr = 1;
-    this.worldW = DESIGN_W;
-    this.worldH = DESIGN_H;
+    this.zoom = 1;
     this.camera = { x: 0, y: 0, targetX: 0, targetY: 0, mode: 'manual' };
     this.uiScale = 1;
     this.uiOffsetX = 0;
     this.uiOffsetY = 0;
-    this.uiVirtualW = DESIGN_W;
-    this.uiVirtualH = DESIGN_H;
+    this.isTouch = (typeof matchMedia === 'function') &&
+        matchMedia('(pointer: coarse)').matches;
 
     this.resize();
 }
@@ -155,82 +151,57 @@ Renderer.prototype.resize = function() {
     this.canvas.width = Math.round(w * dpr);
     this.canvas.height = Math.round(h * dpr);
     this.ctx.imageSmoothingEnabled = false;
-    this.compute_layout();
-    this.rebuild_for_layout();
-};
-
-Renderer.prototype.compute_layout = function() {
-    var availW = this.viewW;
-    var availH = this.viewH;
-
-    var uiScale = Math.min(availW / DESIGN_W, availH / DESIGN_H);
-    if (uiScale <= 0) { uiScale = 1; }
-    this.uiScale = uiScale;
-    this.uiVirtualW = DESIGN_W;
-    this.uiVirtualH = DESIGN_H;
-    this.uiOffsetX = Math.round((availW - DESIGN_W * uiScale) / 2);
-    this.uiOffsetY = Math.round((availH - DESIGN_H * uiScale) / 2);
-
-    var uiBottomPx = DESIGN_H * uiScale;
-    var worldAvailH = availH;
-
-    var fitCellW = availW / (BOARD_COLS + 2 * MARGIN_CELLS);
-    var fitCellH = worldAvailH / (BOARD_ROWS + SKY_CELLS + 2 * MARGIN_CELLS);
-    var fitCell = Math.min(fitCellW, fitCellH);
-
-    var cell = Math.max(MIN_CELL_PX, Math.floor(fitCell));
-
-    var skyH = Math.round(SKY_CELLS * cell);
-    var marginX = Math.round(MARGIN_CELLS * cell);
-    var marginY = Math.round(MARGIN_CELLS * cell);
-
-    var worldW = marginX * 2 + BOARD_COLS * cell;
-    var worldH = skyH + marginY + BOARD_ROWS * cell + marginY;
-
-    CELL = cell;
-    SKY_H = skyH;
-    BOARD_OX = marginX;
-    BOARD_OY = skyH;
-    RENDER_W = worldW;
-    RENDER_H = worldH;
-    DECK_TOP_Y = worldH - Math.round(cell * 0.5);
-
-    this.cell = cell;
-    this.ox = marginX;
-    this.oy = skyH;
-    this.worldW = worldW;
-    this.worldH = worldH;
-
+    this.compute_zoom();
     this.clamp_camera();
 };
 
-Renderer.prototype.rebuild_for_layout = function() {
-    if (this.map) {
-        this.resync_pickups();
-        this.build_decor();
-        this.build_bg();
-        this.build_grass_field();
-        this.redraw_board();
-        this.boardDirty = false;
-    } else {
-        this.build_bg();
-    }
+Renderer.prototype.compute_zoom = function() {
+    var fitZoom = Math.min(this.viewW / RENDER_W, this.viewH / RENDER_H);
+    var z = Math.floor(fitZoom);
+    var minZoom = this.isTouch ? TOUCH_MIN_ZOOM : MIN_ZOOM;
+    this.zoom = Math.max(minZoom, z);
+
+    var uiFit = Math.min(this.viewW / DESIGN_W, this.viewH / DESIGN_H);
+    var uiInt = Math.floor(uiFit);
+    this.uiScale = uiInt >= 1 ? uiInt : uiFit;
+    if (this.uiScale <= 0) { this.uiScale = 1; }
+    this.uiOffsetX = Math.round((this.viewW - DESIGN_W * this.uiScale) / 2);
+    this.uiOffsetY = Math.round((this.viewH - DESIGN_H * this.uiScale) / 2);
+};
+
+Renderer.prototype.visible_world_w = function() {
+    return this.viewW / this.zoom;
+};
+
+Renderer.prototype.visible_world_h = function() {
+    return this.viewH / this.zoom;
 };
 
 Renderer.prototype.clamp_camera = function() {
-    var maxX = Math.max(0, this.worldW - this.viewW);
-    var maxY = Math.max(0, this.worldH - this.viewH);
-    this.camera.x = Math.max(0, Math.min(maxX, this.camera.x));
-    this.camera.y = Math.max(0, Math.min(maxY, this.camera.y));
-    this.camera.targetX = Math.max(0, Math.min(maxX, this.camera.targetX));
-    this.camera.targetY = Math.max(0, Math.min(maxY, this.camera.targetY));
+    var visW = this.visible_world_w();
+    var visH = this.visible_world_h();
+    var minX, maxX, minY, maxY;
+    if (visW >= RENDER_W) {
+        minX = maxX = (RENDER_W - visW) / 2;
+    } else {
+        minX = 0; maxX = RENDER_W - visW;
+    }
+    if (visH >= RENDER_H) {
+        minY = maxY = (RENDER_H - visH) / 2;
+    } else {
+        minY = 0; maxY = RENDER_H - visH;
+    }
+    this.camera.x = Math.max(minX, Math.min(maxX, this.camera.x));
+    this.camera.y = Math.max(minY, Math.min(maxY, this.camera.y));
+    this.camera.targetX = Math.max(minX, Math.min(maxX, this.camera.targetX));
+    this.camera.targetY = Math.max(minY, Math.min(maxY, this.camera.targetY));
 };
 
 Renderer.prototype.update_camera = function(dt) {
     if (this.camera.mode === 'follow' && this.run && this.run.state === 'running') {
         var p = this.cell_px(this.run.x, this.run.y);
-        this.camera.targetX = p.x - this.viewW / 2;
-        this.camera.targetY = p.y - this.viewH / 2;
+        this.camera.targetX = p.x - this.visible_world_w() / 2;
+        this.camera.targetY = p.y - this.visible_world_h() / 2;
     }
     var k = Math.min(1, dt / 120);
     this.camera.x += (this.camera.targetX - this.camera.x) * k;
@@ -239,7 +210,7 @@ Renderer.prototype.update_camera = function(dt) {
 };
 
 Renderer.prototype.screen_to_world = function(sx, sy) {
-    return { x: sx + this.camera.x, y: sy + this.camera.y };
+    return { x: sx / this.zoom + this.camera.x, y: sy / this.zoom + this.camera.y };
 };
 
 Renderer.prototype.screen_to_ui = function(sx, sy) {
@@ -352,7 +323,6 @@ Renderer.prototype.ground_shadow = function(c, cx, cy, rx, ry, alpha) {
 Renderer.prototype.set_map = function(map, run) {
     this.map = map;
     this.run = run;
-    this.compute_layout();
     this.resync_pickups();
     this.build_decor();
     this.build_bg();
@@ -387,6 +357,11 @@ Renderer.prototype.set_map = function(map, run) {
     this.hover_cell = null;
     this.redraw_board();
     this.boardDirty = false;
+
+    this.camera.mode = 'manual';
+    this.camera.x = this.camera.targetX = p.x - this.visible_world_w() / 2;
+    this.camera.y = this.camera.targetY = p.y - this.visible_world_h() / 2;
+    this.clamp_camera();
 };
 
 Renderer.prototype.cell_px = function(x, y) {
@@ -518,8 +493,13 @@ Renderer.prototype.draw = function(dt) {
 
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     ctx.save();
-    ctx.scale(this.dpr, this.dpr);
-    ctx.translate(-Math.round(this.camera.x), -Math.round(this.camera.y));
+    var scaleX = this.dpr * this.zoom;
+    if (scaleX !== 1 && ctx.scale) {
+        ctx.scale(scaleX, scaleX);
+    }
+    if ((this.camera.x !== 0 || this.camera.y !== 0) && ctx.translate) {
+        ctx.translate(-Math.round(this.camera.x), -Math.round(this.camera.y));
+    }
     if (this.shakeT > 0) {
         this.shakeT -= dt;
         var m = this.shakeMag * (this.shakeT > 0 ? 1 : 0);
@@ -691,9 +671,11 @@ Renderer.prototype.draw = function(dt) {
     ctx.restore();
     if (this.ui_draw) {
         ctx.save();
-        ctx.scale(this.dpr, this.dpr);
-        ctx.translate(this.uiOffsetX, this.uiOffsetY);
-        ctx.scale(this.uiScale, this.uiScale);
+        if (this.dpr !== 1 && ctx.scale) { ctx.scale(this.dpr, this.dpr); }
+        if ((this.uiOffsetX !== 0 || this.uiOffsetY !== 0) && ctx.translate) {
+            ctx.translate(this.uiOffsetX, this.uiOffsetY);
+        }
+        if (this.uiScale !== 1 && ctx.scale) { ctx.scale(this.uiScale, this.uiScale); }
         this.ui_draw(this, dt);
         ctx.restore();
     }

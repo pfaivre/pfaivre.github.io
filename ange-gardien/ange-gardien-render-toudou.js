@@ -161,30 +161,28 @@ Renderer.prototype.draw_toudou = function(ctx, in_game) {
 
 
 var INTRO_GROUND_Y = 214;
+var INTRO_CENTER_X = RENDER_W / 2;
 var INTRO_STEP_MS = 340;
 var INTRO_STEP_PX = 20;
 var INTRO_HOP_PX = 6;
 var INTRO_MIN_X = 72;
+var INTRO_MAX_X = RENDER_W - 72;
 var INTRO_PAUSE_MS = 1300;
 var INTRO_PAUSE_RAND_MS = 1500;
 var INTRO_BURST_STEPS = 2;
 var INTRO_BURST_RAND = 3;
 var INTRO_TURN_CHANCE = 0.25;
 
-function intro_center_x() { return RENDER_W / 2; }
-function intro_max_x() { return RENDER_W - 72; }
-
 function intro_step_target(x, dir) {
-    var maxX = intro_max_x();
     var to = x + dir * INTRO_STEP_PX;
-    if (to > maxX) {
-        to = maxX;
+    if (to > INTRO_MAX_X) {
+        to = INTRO_MAX_X;
         if (to <= x) { dir = -dir; to = x - INTRO_STEP_PX; }
     } else if (to < INTRO_MIN_X) {
         to = INTRO_MIN_X;
         if (to >= x) { dir = -dir; to = x + INTRO_STEP_PX; }
     }
-    to = Math.max(INTRO_MIN_X, Math.min(maxX, to));
+    to = Math.max(INTRO_MIN_X, Math.min(INTRO_MAX_X, to));
     return { x: to, dir: dir };
 }
 
@@ -193,10 +191,9 @@ Renderer.prototype.update_intro_stroll = function(dt, rng) {
     rng = rng || Math.random;
     var st = this.introToudou;
     if (!st) {
-        var cx = intro_center_x();
-        st = this.introToudou = { x: cx, dir: 1, mode: 'pause',
+        st = this.introToudou = { x: INTRO_CENTER_X, dir: 1, mode: 'pause',
             phaseT: 0, phaseDur: INTRO_PAUSE_MS, stepsLeft: 0,
-            stepFrom: cx, stepTo: cx, hop: 0, frame: null };
+            stepFrom: INTRO_CENTER_X, stepTo: INTRO_CENTER_X, hop: 0, frame: null };
     }
     st.phaseT += dt;
     while (st.phaseT >= st.phaseDur) {
@@ -241,7 +238,7 @@ Renderer.prototype.draw_intro_toudou = function(ctx) {
     var st = this.introToudou;
     var reduced = this.reduced;
     var standing = reduced || !st;
-    var x = standing ? intro_center_x() : st.x;
+    var x = standing ? INTRO_CENTER_X : st.x;
     var hop = standing ? 0 : st.hop;
     var frame;
     if (standing) {
