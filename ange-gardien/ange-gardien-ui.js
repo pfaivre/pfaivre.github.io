@@ -173,9 +173,10 @@
     function wrap_text(text, max_w) {
         var words = String(text).toUpperCase().split(/\s+/);
         var lines = [], cur = '';
+        var scale = ts(1);
         for (var i = 0; i < words.length; i++) {
             var t = cur ? cur + ' ' + words[i] : words[i];
-            if (!cur || renderer.text_width(t, 1) <= max_w) { cur = t; }
+            if (!cur || renderer.text_width(t, scale) <= max_w) { cur = t; }
             else { lines.push(cur); cur = words[i]; }
         }
         if (cur) { lines.push(cur); }
@@ -825,17 +826,17 @@
     function draw_levels(r) {
         var W = vw(), H = vh();
         var cx = Math.round(W / 2);
-        r.draw_text_sh(cx, ux(24), 'NIVEAUX', '#ffffff', 3, '#2f6ea8');
-        r.draw_text_sh(cx, ux(52), 'SCORE TOTAL : ' + save.total_score, '#ffffff', 1, '#2f6ea8');
+        r.draw_text_sh(cx, ux(24), 'NIVEAUX', '#ffffff', ts(3), '#2f6ea8');
+        r.draw_text_sh(cx, ux(52), 'SCORE TOTAL : ' + save.total_score, '#ffffff', ts(1), '#2f6ea8');
         var wtxt = 'PIÈCES : ' + save.coin_wallet;
-        var tw = r.text_width(wtxt, 1);
+        var tw = r.text_width(wtxt, ts(1));
         var x0 = Math.round(cx - (ux(16) + ux(4) + tw) / 2);
         r.sprite('coin-1', x0, ux(64), ux(16), ux(16));
-        r.draw_text_left_sh(x0 + ux(20), ux(66), wtxt, '#ffd166', 1, '#2f6ea8');
+        r.draw_text_left_sh(x0 + ux(20), ux(66), wtxt, '#ffd166', ts(1), '#2f6ea8');
         var jtxt = 'JACKPOTAGER : ' + save.vegetables.length + '/' + VEGETABLES.length + ' LÉGUMES';
-        r.draw_text_sh(cx, ux(82), jtxt, '#ffffff', 1, '#2f6ea8');
+        r.draw_text_sh(cx, ux(82), jtxt, '#ffffff', ts(1), '#2f6ea8');
         if (save.jackpotager) {
-            r.sprite('ui-star', Math.round(cx + r.text_width(jtxt, 1) / 2 + ux(4)), ux(80), ux(16), ux(16));
+            r.sprite('ui-star', Math.round(cx + r.text_width(jtxt, ts(1)) / 2 + ux(4)), ux(80), ux(16), ux(16));
         }
         var vegSize = ux(24);
         var vegGap = ux(4);
@@ -879,11 +880,11 @@
         var W = vw(), s = ui_s();
         var tbH = top_bar_h();
         var ty = Math.round((tbH - ux(14)) / 2);
-        r.draw_text_left_sh(ux(8), ty, 'NIVEAU ' + (tier + 1), '#ffffff', 2, '#2f6ea8');
+        r.draw_text_left_sh(ux(8), ty, 'NIVEAU ' + (tier + 1), '#ffffff', ts(2), '#2f6ea8');
         var coins = 0;
         for (var i = 0; i < run.coins_collected.length; i++) { coins += run.coins_collected[i].value; }
         var st = 'SCORE ' + coins;
-        r.draw_text_left_sh(W - ux(8) - r.text_width(st, 2), ty, st, '#ffd166', 2, '#2f6ea8');
+        r.draw_text_left_sh(W - ux(8) - r.text_width(st, ts(2)), ty, st, '#ffd166', ts(2), '#2f6ea8');
         draw_deck(r);
     }
 
@@ -920,7 +921,7 @@
             else { r.sprite_rot('arrow', sx + sz / 2, sy + sz / 2, arrow_angle_for(i)); }
             var badge = i === 4 ? (run.katana_stock === Infinity ? '∞' : String(run.katana_stock))
                                : String(run.stock[i]);
-            r.draw_text_left_sh(sx + sz - ux(14), sy + sz - ux(12), badge, '#ffffff', 1, '#2e2118');
+            r.draw_text_left_sh(sx + sz - ux(14), sy + sz - ux(12), badge, '#ffffff', ts(1), '#2e2118');
             if (w.disabled) {
                 ctx.fillStyle = 'rgba(8,14,26,0.55)';
                 ctx.fillRect(sx - pad, sy - pad, sz + pad * 2, sz + pad * 2);
@@ -963,7 +964,7 @@
         ctx.fillRect(bx, by, bw, bh);
         ctx.fillStyle = run.time_left < 10 ? '#d84b3b' : '#6cc47a';
         ctx.fillRect(bx + 1, by + 1, Math.round((bw - 2) * pct), bh - 2);
-        r.draw_text_sh(bx + bw / 2, by + ux(5), Math.ceil(run.time_left) + ' S', '#ffffff', 1, '#0f3350');
+        r.draw_text_sh(bx + bw / 2, by + ux(5), Math.ceil(run.time_left) + ' S', '#ffffff', ts(1), '#0f3350');
         if (r.elapsed < r.deck_flash && (((r.elapsed / 120) | 0) % 2 === 0)) {
             ctx.strokeStyle = '#ffd166';
             ctx.lineWidth = Math.max(1, ux(2));
@@ -973,7 +974,7 @@
             var wx = narrow ? ux(8) : bx + bw + ux(8);
             var wy = narrow ? by : by - ux(2);
             r.sprite('arrow-small', wx, wy, ux(20), ux(20));
-            r.draw_text_left_sh(wx + ux(22), wy + ux(6), '+' + run.stock_wild, '#ffd166', 1, '#2e2118');
+            r.draw_text_left_sh(wx + ux(22), wy + ux(6), '+' + run.stock_wild, '#ffd166', ts(1), '#2e2118');
         }
         ['launch_stop', 'levels'].forEach(function(a) {
             var w = widget_by_action(a);
@@ -984,13 +985,13 @@
     function draw_shop(r) {
         var W = vw(), H = vh();
         var cx = Math.round(W / 2);
-        r.draw_text_sh(cx, ux(24), 'BOUTIQUE', '#ffffff', 3, '#2f6ea8');
+        r.draw_text_sh(cx, ux(24), 'BOUTIQUE', '#ffffff', ts(3), '#2f6ea8');
         var wtxt = 'PIÈCES : ' + save.coin_wallet;
-        var tw = r.text_width(wtxt, 1);
+        var tw = r.text_width(wtxt, ts(1));
         var x0 = Math.round(cx - (ux(16) + ux(4) + tw) / 2);
         r.sprite('coin-1', x0, ux(50), ux(16), ux(16));
-        r.draw_text_left_sh(x0 + ux(20), ux(52), wtxt, '#ffd166', 1, '#2f6ea8');
-        r.draw_text_sh(cx, ux(68), els.status.textContent, '#eaf6ff', 1, '#2f6ea8');
+        r.draw_text_left_sh(x0 + ux(20), ux(52), wtxt, '#ffd166', ts(1), '#2f6ea8');
+        r.draw_text_sh(cx, ux(68), els.status.textContent, '#eaf6ff', ts(1), '#2f6ea8');
         var rowH = ux(51);
         var listY = ux(80);
         var rowW = W - ux(16);
@@ -1024,7 +1025,7 @@
     function draw_settings(r) {
         var W = vw(), H = vh();
         var cx = Math.round(W / 2);
-        r.draw_text_sh(cx, ux(32), 'RÉGLAGES', '#ffffff', 3, '#2f6ea8');
+        r.draw_text_sh(cx, ux(32), 'RÉGLAGES', '#ffffff', ts(3), '#2f6ea8');
         var pw = Math.min(ux(360), W - ux(32));
         var px = Math.round((W - pw) / 2);
         var py = Math.round(H * 0.22);
@@ -1038,7 +1039,7 @@
             var w = widget_by_action(row.action);
             var ry = py + ux(29) + idx * ux(48);
             r.draw_checkbox(px + ux(44), ry, row.on, ux(14));
-            r.draw_text_left(px + ux(68), ry - ux(1), row.label, '#3a2f26', 2);
+            r.draw_text_left(px + ux(68), ry - ux(1), row.label, '#3a2f26', ts(2));
             if (w && w.focused) {
                 r.ctx.strokeStyle = '#ffd166';
                 r.ctx.lineWidth = Math.max(1, ux(2));
@@ -1060,9 +1061,9 @@
         var py = ux(16);
         var ph = H - ux(80);
         r.draw_panel(px, py, pw, ph);
-        r.draw_text(cx, py + ux(12), 'RÈGLES', '#3a2f26', 3);
+        r.draw_text(cx, py + ux(12), 'RÈGLES', '#3a2f26', ts(3));
         for (var i = 0; i < HELP_LINES.length; i++) {
-            if (HELP_LINES[i]) { r.draw_text_left(px + ux(16), py + ux(52) + i * ux(11), HELP_LINES[i], '#3a2f26', 1); }
+            if (HELP_LINES[i]) { r.draw_text_left(px + ux(16), py + ux(52) + i * ux(11), HELP_LINES[i], '#3a2f26', ts(1)); }
         }
         var back = widget_by_action('back');
         if (back) { r.draw_button(back); }
@@ -1073,10 +1074,10 @@
         var cx = Math.round(W / 2);
         r.dim(0.55);
         r.draw_panel(modal.x, modal.y, modal.w, modal.h);
-        r.draw_text_sh(cx, modal.y + ux(10), modal.title, '#3a2f26', 2);
+        r.draw_text_sh(cx, modal.y + ux(10), modal.title, '#3a2f26', ts(2));
         modal.lines.forEach(function(ln) {
             if (ln.stars !== undefined) { draw_stars(r, cx, ln.y, ln.stars, ux(32)); }
-            else { r.draw_text(cx, ln.y, ln.text, ln.color, ln.scale); }
+            else { r.draw_text(cx, ln.y, ln.text, ln.color, ts(ln.scale)); }
         });
         modal.widgets.forEach(function(w) {
             r.draw_button({
