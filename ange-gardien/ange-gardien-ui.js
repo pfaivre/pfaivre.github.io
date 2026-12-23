@@ -257,12 +257,12 @@
                 w: bw, h: bh, label: 'JOUER', accent: true, text_scale: 2 }));
         } else if (screen === 'levels') {
             var narrow = renderer.uiLayout.narrow;
-            var cols = narrow ? 3 : (W < ux(500) ? 3 : 6);
+            var cols = narrow ? 2 : (W < ux(500) ? 3 : 6);
             var cellW = ux(76), cellH = ux(56), gapX = ux(12), gapY = ux(12);
             var gridW = cols * cellW + (cols - 1) * gapX;
             var gx0 = Math.round((W - gridW) / 2);
 
-            var headerH = ux(80);
+            var headerH = narrow ? ux(96) : ux(96);
             var navH = narrow ? ux(76) : ux(50);
             var gridY0 = headerH;
             var gridViewportH = H - headerH - navH - ux(8);
@@ -922,16 +922,16 @@
         var ctx = r.ctx;
 
         if (narrow) {
-            r.draw_text_sh(cx, ux(12), 'NIVEAUX', '#ffffff', ts(2), '#2f6ea8');
+            r.draw_text_sh(cx, ux(28), 'NIVEAUX', '#ffffff', ts(2), '#2f6ea8');
             var jtxt2 = 'JACKPOTAGER : ' + save.vegetables.length + '/' + VEGETABLES.length;
-            r.draw_text_sh(cx, ux(36), jtxt2, '#ffffff', ts(1), '#2f6ea8');
+            r.draw_text_sh(cx, ux(52), jtxt2, '#ffffff', ts(1), '#2f6ea8');
             var vegSize2 = ux(20);
             var vegGap2 = ux(3);
             var vegTotal2 = VEGETABLES.length * vegSize2 + (VEGETABLES.length - 1) * vegGap2;
             var vx02 = Math.round((W - vegTotal2) / 2);
             for (var vi2 = 0; vi2 < VEGETABLES.length; vi2++) {
                 var v2 = VEGETABLES[vi2];
-                var ix2 = vx02 + vi2 * (vegSize2 + vegGap2), iy2 = ux(52);
+                var ix2 = vx02 + vi2 * (vegSize2 + vegGap2), iy2 = ux(64);
                 var collected2 = save.vegetables.indexOf(v2.id) >= 0;
                 if (collected2) {
                     r.sprite_glow(v2.sprite, ix2, iy2, vegSize2, vegSize2, r.dpr / r.renderScale);
@@ -941,7 +941,7 @@
                 }
             }
         } else {
-            var titleY = ux(20);
+            var titleY = ux(36);
             r.draw_text_left_sh(ux(24), titleY, 'NIVEAUX', '#ffffff', ts(3), '#2f6ea8');
             var jtxt = 'JACKPOTAGER : ' + save.vegetables.length + '/' + VEGETABLES.length + ' LÉGUMES';
             var jw = r.text_width(jtxt, ts(1));
@@ -957,7 +957,7 @@
             var vx0 = blockX + Math.round((blockW - vegTotal) / 2);
             for (var vi = 0; vi < VEGETABLES.length; vi++) {
                 var v = VEGETABLES[vi];
-                var ix = vx0 + vi * (vegSize + vegGap), iy = titleY + ux(24);
+                var ix = vx0 + vi * (vegSize + vegGap), iy = titleY + ux(20);
                 var collected = save.vegetables.indexOf(v.id) >= 0;
                 if (collected) {
                     r.sprite_glow(v.sprite, ix, iy, vegSize, vegSize, r.dpr / r.renderScale);
