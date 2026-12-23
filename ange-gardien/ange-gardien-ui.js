@@ -22,6 +22,13 @@
     var win_pending = null;
 
     var WIN_MODAL_DELAY_MS = 1200;
+    var PAN_THRESHOLD_PX = 8;
+    var pointer_down = false;
+    var pointer_start_x = 0;
+    var pointer_start_y = 0;
+    var pointer_last_x = 0;
+    var pointer_last_y = 0;
+    var is_panning = false;
 
     var DIR_LABEL = ['haut', 'droite', 'bas', 'gauche'];
     var LOST_LABEL = {
@@ -183,7 +190,7 @@
         modal.lines.forEach(function(ln) { h += ln.h + 2; });
         h += 8 + 32 + 12;
         modal.h = Math.min(h, 340);
-        modal.y = Math.max(20, Math.round((RENDER_H - modal.h) / 2));
+        modal.y = Math.max(20, Math.round((DESIGN_H - modal.h) / 2));
         var bw = 150, bh = 32, gap = 12;
         var total = modal.buttons.length * bw + (modal.buttons.length - 1) * gap;
         var x0 = Math.round(272 - total / 2);
@@ -297,10 +304,7 @@
 
     function fb_coords(clientX, clientY) {
         var r = els.canvas.getBoundingClientRect();
-        return {
-            x: (clientX - r.left) * RENDER_W / r.width,
-            y: (clientY - r.top) * RENDER_H / r.height
-        };
+        return renderer.screen_to_ui(clientX - r.left, clientY - r.top);
     }
 
     function pick(clientX, clientY) {
@@ -320,27 +324,43 @@
         return null;
     }
 
-    function on_pointer(e) {
+    function on_pointer_down(e) {
         if (e.button === 2) { return; }
         AGAUDIO.unlock();
-        var p = pick(e.clientX, e.clientY);
-        if (!p) { return; }
-        if (p.type === 'cell') { try_place(p.x, p.y); return; }
-        pressed_action = p.action;
-        pressed_at = renderer.elapsed;
-        activate(p.action);
-    }
-
-    // would a click on this cell place the selected object (or remove an
-    // existing one)? Drives the mouse hover highlight on the board — the SAME
-    // canonical engine decision (placement_decision) that try_place mutates
-    // from, so hover and mutation can never disagree.
-    function placeable_at(x, y) {
-        return placement_decision(run, x, y, selected).action !== 'none';
+        pointer_down = true;
+        is_panning = false;
+        pointer_start_x = pointer_last_x = e.clientX;
+        pointer_start_y = pointer_last_y = e.clientY;
+        els.canvas.setPointerCapture(e.pointerId);
     }
 
     function on_pointer_move(e) {
         last_pointer = { clientX: e.clientX, clientY: e.clientY };
+
+        if (pointer_down) {
+            var dx = e.clientX - pointer_last_x;
+            var dy = e.clientY - pointer_last_y;
+            var totalDx = e.clientX - pointer_start_x;
+            var totalDy = e.clientY - pointer_start_y;
+            if (!is_panning && (totalDx * totalDx + totalDy * totalDy) > PAN_THRESHOLD_PX * PAN_THRESHOLD_PX) {
+                is_panning = true;
+                renderer.camera.mode = 'manual';
+                hover_action = null;
+                renderer.hover_cell = null;
+            }
+            if (is_panning) {
+                renderer.camera.targetX -= dx;
+                renderer.camera.targetY -= dy;
+                renderer.camera.x -= dx;
+                renderer.camera.y -= dy;
+                renderer.clamp_camera();
+                pointer_last_x = e.clientX;
+                pointer_last_y = e.clientY;
+                els.canvas.style.cursor = 'grabbing';
+                return;
+            }
+        }
+
         var p = pick(e.clientX, e.clientY);
         var h = null;
         if (p) {
@@ -353,11 +373,38 @@
         els.canvas.style.cursor = h ? 'pointer' : '';
     }
 
+    function on_pointer_up(e) {
+        if (!pointer_down) { return; }
+        pointer_down = false;
+        try { els.canvas.releasePointerCapture(e.pointerId); } catch (err) {}
+        if (is_panning) {
+            is_panning = false;
+            els.canvas.style.cursor = '';
+            return;
+        }
+        var p = pick(e.clientX, e.clientY);
+        if (!p) { return; }
+        if (p.type === 'cell') { try_place(p.x, p.y); return; }
+        pressed_action = p.action;
+        pressed_at = renderer.elapsed;
+        activate(p.action);
+    }
+
     function on_pointer_leave() {
+        pointer_down = false;
+        is_panning = false;
         hover_action = null;
         renderer.hover_cell = null;
         last_pointer = null;
         els.canvas.style.cursor = '';
+    }
+
+    // would a click on this cell place the selected object (or remove an
+    // existing one)? Drives the mouse hover highlight on the board — the SAME
+    // canonical engine decision (placement_decision) that try_place mutates
+    // from, so hover and mutation can never disagree.
+    function placeable_at(x, y) {
+        return placement_decision(run, x, y, selected).action !== 'none';
     }
 
     function refresh_hover() {
@@ -586,6 +633,7 @@
     function do_launch() {
         if (!run || run.state !== 'placing') { return; }
         if (launch_run(run)) {
+            renderer.camera.mode = 'follow';
             renderer.apply_events([{ kind: 'launch' }]);
             AGAUDIO.launch_run();
             announce('Toudou est parti !');
@@ -749,11 +797,11 @@
     }
 
     function draw_game_chrome(r) {
-        r.draw_text_left_sh(r.ox, 10, 'NIVEAU ' + (tier + 1), '#ffffff', 2, '#2f6ea8');
+        r.draw_text_left_sh(32, 10, 'NIVEAU ' + (tier + 1), '#ffffff', 2, '#2f6ea8');
         var coins = 0;
         for (var i = 0; i < run.coins_collected.length; i++) { coins += run.coins_collected[i].value; }
         var st = 'SCORE ' + coins;
-        r.draw_text_left_sh(RENDER_W - 32 - r.text_width(st, 2), 10, st, '#ffd166', 2, '#2f6ea8');
+        r.draw_text_left_sh(DESIGN_W - 32 - r.text_width(st, 2), 10, st, '#ffd166', 2, '#2f6ea8');
         draw_deck(r);
     }
 
@@ -961,12 +1009,20 @@
             if (kind === 'toggle' || kind === 'move' || kind === 'auto_launch') { update_mirror(); }
         };
 
-        els.canvas.addEventListener('pointerdown', on_pointer);
+        els.canvas.addEventListener('pointerdown', on_pointer_down);
         els.canvas.addEventListener('pointermove', on_pointer_move);
+        els.canvas.addEventListener('pointerup', on_pointer_up);
         els.canvas.addEventListener('pointerleave', on_pointer_leave);
         els.canvas.addEventListener('contextmenu', on_context);
         document.addEventListener('keydown', on_key);
         document.addEventListener('pointerdown', function() { AGAUDIO.unlock(); });
+
+        if (typeof ResizeObserver !== 'undefined') {
+            var ro = new ResizeObserver(function() { renderer.resize(); });
+            ro.observe(els.canvas);
+        } else {
+            window.addEventListener('resize', function() { renderer.resize(); });
+        }
 
         renderer.load(function() {
             slice_header_logo();
@@ -985,11 +1041,17 @@
                 start_level: start_level,
                 tap: function(fx, fy) {
                     var r = els.canvas.getBoundingClientRect();
-                    on_pointer({
-                        button: 0,
-                        clientX: r.left + fx * r.width / RENDER_W,
-                        clientY: r.top + fy * r.height / RENDER_H
-                    });
+                    var sx = fx * renderer.uiScale + renderer.uiOffsetX;
+                    var sy = fy * renderer.uiScale + renderer.uiOffsetY;
+                    on_pointer_down({ button: 0, clientX: r.left + sx, clientY: r.top + sy, pointerId: 1 });
+                    on_pointer_up({ button: 0, clientX: r.left + sx, clientY: r.top + sy, pointerId: 1 });
+                },
+                tap_world: function(wx, wy) {
+                    var r = els.canvas.getBoundingClientRect();
+                    var sx = wx - renderer.camera.x;
+                    var sy = wy - renderer.camera.y;
+                    on_pointer_down({ button: 0, clientX: r.left + sx, clientY: r.top + sy, pointerId: 1 });
+                    on_pointer_up({ button: 0, clientX: r.left + sx, clientY: r.top + sy, pointerId: 1 });
                 },
                 tap_action: function(action) {
                     var w = widget_by_action(action);
@@ -1000,14 +1062,18 @@
                 key: function(k, opts) { on_key({ key: k, repeat: !!(opts && opts.repeat), preventDefault: function() {} }); },
                 move: function(fx, fy) {
                     var r = els.canvas.getBoundingClientRect();
+                    var sx = fx * renderer.uiScale + renderer.uiOffsetX;
+                    var sy = fy * renderer.uiScale + renderer.uiOffsetY;
                     on_pointer_move({
-                        clientX: r.left + fx * r.width / RENDER_W,
-                        clientY: r.top + fy * r.height / RENDER_H
+                        clientX: r.left + sx,
+                        clientY: r.top + sy
                     });
                 },
                 pick_fb: function(fx, fy) {
                     var r = els.canvas.getBoundingClientRect();
-                    return pick(r.left + fx * r.width / RENDER_W, r.top + fy * r.height / RENDER_H);
+                    var sx = fx * renderer.uiScale + renderer.uiOffsetX;
+                    var sy = fy * renderer.uiScale + renderer.uiOffsetY;
+                    return pick(r.left + sx, r.top + sy);
                 },
                 widgets: function() {
                     return current_list().map(function(w) {

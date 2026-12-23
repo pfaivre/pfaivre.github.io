@@ -1,9 +1,4 @@
 
-var BUTTERFLY_LEFT = 8;
-var BUTTERFLY_RIGHT = RENDER_W - 8;
-var BUTTERFLY_TOP = 8;
-var BUTTERFLY_BOTTOM = RENDER_H - 32 - 8;
-
 var BUTTERFLY_SPEED = 60;
 var BUTTERFLY_MIN_LEG = 40;
 var BUTTERFLY_MAX_LEG = 200;
@@ -13,33 +8,27 @@ var BUTTERFLY_WOBBLE_LAMBDA = 48;
 var BUTTERFLY_REST_CHANCE = 0.35;
 var BUTTERFLY_REST_MS = 3600;
 var BUTTERFLY_REST_RAND_MS = 7200;
-var BUTTERFLY_HOME_X = RENDER_W - 96;
-var BUTTERFLY_HOME_Y = 96;
-
 var BUTTERFLY_LAND_INSET = 6;
-var BUTTERFLY_LAND_LEFT = BOARD_OX + BUTTERFLY_LAND_INSET;
-var BUTTERFLY_LAND_RIGHT = BOARD_OX + 15 * CELL - BUTTERFLY_LAND_INSET;
-var BUTTERFLY_LAND_TOP = BOARD_OY + BUTTERFLY_LAND_INSET;
-var BUTTERFLY_LAND_BOTTOM = BOARD_OY + 10 * CELL - BUTTERFLY_LAND_INSET;
 
 function butterfly_roam_bounds() {
-    return { left: BUTTERFLY_LEFT, right: BUTTERFLY_RIGHT,
-        top: BUTTERFLY_TOP, bottom: BUTTERFLY_BOTTOM };
+    return { left: 8, right: RENDER_W - 8,
+        top: 8, bottom: RENDER_H - 32 - 8 };
 }
 
 function butterfly_landing_bounds(r) {
-    var b = { left: BUTTERFLY_LAND_LEFT, right: BUTTERFLY_LAND_RIGHT,
-        top: BUTTERFLY_LAND_TOP, bottom: BUTTERFLY_LAND_BOTTOM };
+    var roam = butterfly_roam_bounds();
+    var b = { left: roam.left, right: roam.right,
+        top: roam.top, bottom: roam.bottom };
     if (r.map && r.map.w && r.map.h) {
         b.left = r.ox + BUTTERFLY_LAND_INSET;
         b.right = r.ox + r.map.w * r.cell - BUTTERFLY_LAND_INSET;
         b.top = r.oy + BUTTERFLY_LAND_INSET;
         b.bottom = r.oy + r.map.h * r.cell - BUTTERFLY_LAND_INSET;
     }
-    b.left = Math.max(b.left, BUTTERFLY_LEFT);
-    b.right = Math.min(b.right, BUTTERFLY_RIGHT);
-    b.top = Math.max(b.top, BUTTERFLY_TOP);
-    b.bottom = Math.min(b.bottom, BUTTERFLY_BOTTOM);
+    b.left = Math.max(b.left, roam.left);
+    b.right = Math.min(b.right, roam.right);
+    b.top = Math.max(b.top, roam.top);
+    b.bottom = Math.min(b.bottom, roam.bottom);
     return b;
 }
 
@@ -130,8 +119,8 @@ Renderer.prototype.update_butterfly = function(dt, rng) {
 Renderer.prototype.draw_butterfly = function() {
     var st = this.butterfly;
     var standing = this.reduced || !st;
-    var x = standing ? BUTTERFLY_HOME_X : st.x;
-    var y = standing ? BUTTERFLY_HOME_Y : st.y;
+    var x = standing ? RENDER_W - 96 : st.x;
+    var y = standing ? 96 : st.y;
     var anim = (!standing && st.mode === 'fly') ? 'ambient_butterfly_fly' : 'ambient_butterfly_rest';
     var frame = anim_frame(anim, null, standing ? 0 : this.elapsed, this.reduced);
     if (!frame) { return; }

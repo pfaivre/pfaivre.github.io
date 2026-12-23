@@ -1,6 +1,13 @@
+body.game-page #main-content {
+    align-content: stretch;
+    flex-direction: column;
+}
+
 .canvas-wrap {
+    flex: 1 1 auto;
     width: 100%;
-    max-width: min(1632px, calc((100dvh - 110px) * 544 / 384));
+    height: 100%;
+    min-height: 300px;
     margin: 0 auto;
     border-radius: 4px;
     overflow: hidden;
@@ -16,10 +23,9 @@
 #board-canvas {
     display: block;
     width: 100%;
-    height: auto;
-    aspect-ratio: 544 / 384;
+    height: 100%;
     image-rendering: pixelated;
-    touch-action: manipulation;
+    touch-action: none;
 
     background: #3f8fd2;
     outline-offset: 3px;
@@ -73,12 +79,10 @@ header img {
                  env(safe-area-inset-bottom) env(safe-area-inset-left);
         gap: 0;
 
-        align-content: center;
+        align-content: stretch;
     }
 
     body.game-page .canvas-wrap {
-        max-width: min(100%, calc((100dvh - env(safe-area-inset-top)
-                        - env(safe-area-inset-bottom)) * 544 / 384));
         border-radius: 0;
         box-shadow: none;
     }
