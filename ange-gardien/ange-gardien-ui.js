@@ -377,8 +377,8 @@
             }
         } else if (screen === 'shop') {
             var narrow = renderer.uiLayout.narrow;
-            var headerH = narrow ? ux(96) : ux(80);
-            var backY = narrow ? ux(64) : ux(8);
+            var headerH = narrow ? ux(104) : ux(80);
+            var backY = narrow ? ux(56) : ux(8);
             var backX = narrow ? Math.round((W - ux(88)) / 2) : W - ux(96) - ux(8);
             widgets.push(base_widget({ action: 'back', x: backX, y: backY, w: ux(88), h: ux(28), label: 'RETOUR' }));
 
@@ -403,7 +403,7 @@
                     var price = maxed ? null : b.prices[lvl];
                     var ry = listY + row * rowH - shop_scroll;
                     var btnX = narrow
-                        ? cardX + cardW - btnW - ux(8)
+                        ? cardX + Math.round((cardW - btnW) / 2)
                         : cardX + cardW - btnW - ux(8);
                     var btnY = narrow
                         ? ry + rowH - btnH - ux(6)
@@ -951,6 +951,26 @@
             INTRO_TEXT_SHADOW.color, 1, INTRO_TEXT_SHADOW.opacity);
     }
 
+    function draw_scroll_fade(r, x, y, w, h, fadeTop, fadeBottom) {
+        var ctx = r.ctx;
+        if (!ctx.createLinearGradient || !ctx.fillRect) { return; }
+        var fadeH = Math.min(ux(20), Math.round(h / 3));
+        if (fadeTop) {
+            var g = ctx.createLinearGradient(0, y, 0, y + fadeH);
+            g.addColorStop(0, 'rgba(0, 0, 0, 0.35)');
+            g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            ctx.fillStyle = g;
+            ctx.fillRect(x, y, w, fadeH);
+        }
+        if (fadeBottom) {
+            var g2 = ctx.createLinearGradient(0, y + h - fadeH, 0, y + h);
+            g2.addColorStop(0, 'rgba(0, 0, 0, 0)');
+            g2.addColorStop(1, 'rgba(0, 0, 0, 0.35)');
+            ctx.fillStyle = g2;
+            ctx.fillRect(x, y + h - fadeH, w, fadeH);
+        }
+    }
+
     function draw_levels(r) {
         var W = vw(), H = vh();
         var cx = Math.round(W / 2);
@@ -1030,6 +1050,10 @@
         }
         if (ctx.restore) { ctx.restore(); }
 
+        var levelsMaxScroll = Math.max(0, levels_grid_content_h - levels_grid_viewport_h);
+        draw_scroll_fade(r, 0, levels_grid_top, W, levels_grid_viewport_h,
+            levels_scroll > 0, levels_scroll < levelsMaxScroll);
+
         ['rules', 'settings', 'shop', 'reset'].forEach(function(a) {
             var w = widget_by_action(a);
             if (w) { r.draw_button(w); }
@@ -1038,27 +1062,15 @@
 
     function draw_game_chrome(r) {
         var W = vw(), H = vh(), s = ui_s();
-        var tbH = top_bar_h();
         var botY = H - bot_bar_h();
         var bbH = bot_bar_h();
         var ctx = r.ctx;
-
-        ctx.fillStyle = 'rgba(14, 26, 38, 0.68)';
-        ctx.fillRect(0, 0, W, tbH);
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
-        ctx.fillRect(0, tbH - 1, W, 1);
 
         ctx.fillStyle = 'rgba(14, 26, 38, 0.68)';
         ctx.fillRect(0, botY, W, bbH);
         ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
         ctx.fillRect(0, botY, W, 1);
 
-        var ty = Math.round((tbH - ux(14)) / 2);
-        r.draw_text_left_sh(ux(8), ty, 'NIVEAU ' + (tier + 1), '#ffffff', ts(2), '#2f6ea8');
-        var coins = 0;
-        for (var i = 0; i < run.coins_collected.length; i++) { coins += run.coins_collected[i].value; }
-        var st = 'SCORE ' + coins;
-        r.draw_text_left_sh(W - ux(8) - r.text_width(st, ts(2)), ty, st, '#ffd166', ts(2), '#2f6ea8');
         draw_deck(r);
     }
 
@@ -1176,7 +1188,7 @@
             r.draw_text_left_sh(x0 + ux(20), ux(46), wtxt, '#ffd166', ts(1), '#000000', 2, 0.6);
         }
         if (els.status.textContent) {
-            r.draw_text_sh(cx, narrow ? ux(88) : ux(64), els.status.textContent, '#eaf6ff', ts(1), '#000000', 2, 0.6);
+            r.draw_text_sh(cx, narrow ? ux(92) : ux(64), els.status.textContent, '#eaf6ff', ts(1), '#000000', 2, 0.6);
         }
 
         var rowH = narrow ? ux(72) : ux(56);
@@ -1222,6 +1234,10 @@
 
         if (ctx.restore) { ctx.restore(); }
 
+        var shopMaxScroll = Math.max(0, shop_list_content_h - shop_list_viewport_h);
+        draw_scroll_fade(r, 0, shop_list_top, W, shop_list_viewport_h,
+            shop_scroll > 0, shop_scroll < shopMaxScroll);
+
         var back = widget_by_action('back');
         if (back) { r.draw_button(back); }
     }
@@ -1229,7 +1245,7 @@
     function draw_settings(r) {
         var W = vw(), H = vh();
         var cx = Math.round(W / 2);
-        r.draw_text_sh(cx, ux(32), 'RÉGLAGES', '#ffffff', ts(3), '#2f6ea8');
+        r.draw_text_sh(cx, ux(32), 'RÉGLAGES', '#ffffff', ts(3), '#000000', 2, 0.6);
         var pw = Math.min(ux(360), W - ux(32));
         var px = Math.round((W - pw) / 2);
         var py = Math.round(H * 0.22);
@@ -1278,7 +1294,7 @@
         var cx = Math.round(W / 2);
         r.dim(0.55);
         r.draw_panel(modal.x, modal.y, modal.w, modal.h);
-        r.draw_text_sh(cx, modal.y + ux(10), modal.title, '#3a2f26', ts(2));
+        r.draw_text_sh(cx, modal.y + ux(10), modal.title, '#3a2f26', ts(2), '#000000', 2, 0.35);
         modal.lines.forEach(function(ln) {
             if (ln.stars !== undefined) { draw_stars(r, cx, ln.y, ln.stars, ux(32)); }
             else { r.draw_text(cx, ln.y, ln.text, ln.color, ts(ln.scale)); }
