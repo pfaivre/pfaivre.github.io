@@ -161,5 +161,11 @@ test('tour: HTML controls and offline shell are wired', () => {
     const uiScript = html.indexOf('<script src="ataxx-ui.js" defer></script>');
     assert.ok(tourScript >= 0 && tourScript < uiScript, 'the tour loads before the UI boot');
     assert.ok(sw.includes("'./ataxx-tour.js'"), 'the tour belongs to the offline shell');
-    assert.match(sw, /var CACHE = 'ataxx-v21';/);
+    assert.match(sw, /var CACHE = 'ataxx-v22';/);
+});
+
+test('tour: boot offers an unseen guide before starting the restored game', () => {
+    const ui = fs.readFileSync(path.join(__dirname, 'ataxx-ui.js'), 'utf8');
+    assert.match(ui, /if \(!ataxx_tour_maybe_open\(\)\) \{\s*after_move\(null\);\s*\}/);
+    assert.doesNotMatch(ui, /if \(!ataxx_restored_game\)\s*\{\s*ataxx_tour_maybe_open\(\);/);
 });

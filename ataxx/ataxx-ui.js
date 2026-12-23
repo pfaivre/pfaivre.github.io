@@ -430,10 +430,9 @@ if (typeof document !== 'undefined') {
         new_game();
     }
     reset_ai_trace();
-    // sets the status line, renders, and kicks maybe_ai_turn() when the
-    // restored game is waiting on the AI
-    after_move(null);
-    if (!ataxx_restored_game) {
-        ataxx_tour_maybe_open();
+    // Open an unseen tour before a restored AI turn starts; closing it
+    // restores the game and resumes that turn through after_move().
+    if (!ataxx_tour_maybe_open()) {
+        after_move(null);
     }
 }
