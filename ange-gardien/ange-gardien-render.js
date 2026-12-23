@@ -631,6 +631,7 @@ Renderer.prototype.draw_intro_screen = function(ctx, dt) {
 Renderer.prototype.draw_menu_screen = function(ctx, dt) {
     var baseScale = this.dpr / this.renderScale;
     var W = this.viewW, H = this.viewH;
+    var i;
 
     ctx.save();
     if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }
@@ -640,11 +641,37 @@ Renderer.prototype.draw_menu_screen = function(ctx, dt) {
         var scaleY = H / RENDER_H;
         var scale = Math.max(scaleX, scaleY);
         var scaledW = RENDER_W * scale;
-        var offsetX = (W - scaledW) / 2;
+        var offsetX = W - scaledW;
         ctx.save();
         if (ctx.translate) { ctx.translate(offsetX, 0); }
         if (ctx.scale) { ctx.scale(scale, scale); }
         ctx.drawImage(this.bg, 0, 0);
+
+        if (this.waterGlints.length && ctx.fillRect) {
+            var wt = this.reduced ? 0 : this.elapsed;
+            for (i = 0; i < this.waterGlints.length; i++) {
+                var wg = this.waterGlints[i];
+                var wlvl = water_glint_level(wt, wg.ph);
+                if (wlvl === 0) { continue; }
+                var wgx = this.reduced ? 0 : Math.round(Math.sin(this.elapsed / 900 + wg.ph));
+                wgx = Math.max(-wg.x, Math.min(RENDER_W - wg.x - wg.len, wgx));
+                ctx.fillStyle = W_GLINT_STEPS[wlvl];
+                ctx.fillRect(wg.x + wgx, wg.y, wg.len, 1);
+            }
+        }
+
+        var sunName = anim_frame('ambient_sun', null, this.elapsed, this.reduced) || 'sun';
+        var sf = this.frames && this.frames[sunName];
+        var sw = sf ? sf.w : 16;
+        this.sprite(sunName, RENDER_W - 8 - sw, Math.max(2, SKY_H - 6 - sw), sw, sw);
+
+        for (i = 0; i < this.clouds.length; i++) {
+            var cl = this.clouds[i];
+            var cx = ((cl.x + cl.speed * this.elapsed / 1000) % (RENDER_W + 80)) - 40;
+            var cf = this.frames && this.frames[cl.sprite];
+            this.sprite(cl.sprite, cx, cl.y, cf ? cf.w : 44, cf ? cf.h : 18);
+        }
+
         ctx.restore();
     }
 
