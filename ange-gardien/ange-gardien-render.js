@@ -530,6 +530,79 @@ Renderer.prototype.frame = function(ts) {
     this.update_fx_anims(dt);
 };
 
+Renderer.prototype.compute_intro_box = function() {
+    var W = this.viewW, H = this.viewH;
+    var availW = W * 0.84;
+    var availH = H * 0.84;
+    var worldAspect = RENDER_W / RENDER_H;
+    var boxW = availW;
+    var boxH = boxW / worldAspect;
+    if (boxH > availH) {
+        boxH = availH;
+        boxW = boxH * worldAspect;
+    }
+    return {
+        x: Math.round((W - boxW) / 2),
+        y: Math.round((H - boxH) / 2),
+        w: Math.round(boxW),
+        h: Math.round(boxH)
+    };
+};
+
+Renderer.prototype.draw_intro_screen = function(ctx, dt) {
+    var baseScale = this.dpr / this.renderScale;
+    var W = this.viewW, H = this.viewH;
+    var i;
+
+    ctx.save();
+    if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }
+
+    if (ctx.fillRect) {
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, W, H);
+    }
+
+    for (i = 0; i < this.clouds.length; i++) {
+        var cl = this.clouds[i];
+        var cx = ((cl.x + cl.speed * this.elapsed / 1000) % (W + 80)) - 40;
+        var cy = Math.round(((i * 0.37 + cl.y / SKY_H * 0.5) % 1) * (H - 40));
+        var cf = this.frames && this.frames[cl.sprite];
+        var cw = cf ? cf.w * 2 : 88, chh = cf ? cf.h * 2 : 36;
+        this.sprite(cl.sprite, cx, cy, cw, chh);
+    }
+
+    var box = this.compute_intro_box();
+    this.introBox = box;
+
+    if (ctx.beginPath && ctx.rect && ctx.clip) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(box.x, box.y, box.w, box.h);
+        ctx.clip();
+        if (ctx.translate) { ctx.translate(box.x, box.y); }
+        if (ctx.scale) { ctx.scale(box.w / RENDER_W, box.h / RENDER_H); }
+
+        if (this.bg && ctx.drawImage) { ctx.drawImage(this.bg, 0, 0); }
+
+        var sunName = anim_frame('ambient_sun', null, this.elapsed, this.reduced) || 'sun';
+        var sf = this.frames && this.frames[sunName];
+        var sw = sf ? sf.w : 16;
+        this.sprite(sunName, RENDER_W - 8 - sw, Math.max(2, SKY_H - 6 - sw), sw, sw);
+
+        this.draw_intro_toudou(ctx);
+
+        ctx.restore();
+    }
+
+    if (ctx.strokeRect) {
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(box.x - 1, box.y - 1, box.w + 2, box.h + 2);
+    }
+
+    ctx.restore();
+};
+
 Renderer.prototype.draw = function(dt) {
     var ctx = this.ctx;
     this.update_particles(dt);
@@ -544,8 +617,20 @@ Renderer.prototype.draw = function(dt) {
     td.angle += da * Math.min(1, dt / 90);
 
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
-    ctx.save();
     var baseScale = this.dpr / this.renderScale;
+
+    if (this.screen_name === 'intro') {
+        this.draw_intro_screen(ctx, dt);
+        if (this.ui_draw) {
+            ctx.save();
+            if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }
+            this.ui_draw(this, dt);
+            ctx.restore();
+        }
+        return;
+    }
+
+    ctx.save();
     if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }
     if (this.uiLayout.worldY !== 0 && ctx.translate) {
         ctx.translate(0, this.uiLayout.worldY);
@@ -584,7 +669,6 @@ Renderer.prototype.draw = function(dt) {
         var cf = this.frames && this.frames[cl.sprite];
         this.sprite(cl.sprite, cx, cl.y, cf ? cf.w : 44, cf ? cf.h : 18);
     }
-    if (this.screen_name === 'intro') { this.draw_intro_toudou(ctx); }
     var in_game = this.screen_name === 'game';
     if (in_game) { this.flush_board(); }
     if (in_game && this.board) { ctx.drawImage(this.board, 0, 0); }

@@ -242,8 +242,12 @@
         var botY = H - bot_bar_h();
 
         if (screen === 'intro') {
+            var ibox = renderer.introBox || renderer.compute_intro_box();
             var bw = ux(160), bh = ux(40);
-            widgets.push(base_widget({ action: 'jouer', x: Math.round((W - bw) / 2), y: Math.round(H * 0.72), w: bw, h: bh, label: 'JOUER', accent: true, text_scale: 2 }));
+            widgets.push(base_widget({ action: 'jouer',
+                x: ibox.x + Math.round((ibox.w - bw) / 2),
+                y: ibox.y + Math.round(ibox.h * 0.66),
+                w: bw, h: bh, label: 'JOUER', accent: true, text_scale: 2 }));
         } else if (screen === 'levels') {
             var cols = W < ux(500) ? 3 : 6;
             var cellW = ux(76), cellH = ux(56), gapX = ux(8), gapY = ux(8);
@@ -824,12 +828,12 @@
     }
 
     function draw_intro(r) {
-        var W = vw(), H = vh();
-        var cx = Math.round(W / 2);
-        draw_intro_text(r, cx, ux(50), 'ANGE GARDIEN', '#ffffff', 4, 3);
+        var box = r.introBox || r.compute_intro_box();
+        var cx = box.x + Math.round(box.w / 2);
+        draw_intro_text(r, cx, box.y + ux(24), 'ANGE GARDIEN', '#ffffff', 4, 3);
         var w = widget_by_action('jouer');
         if (w) { r.draw_button(w); }
-        draw_intro_text(r, cx, H - ux(28), 'HOMMAGE NON OFFICIEL AU JEU ANGE GARDIEN DE PRIZEE', '#eaf6ff', 1, 1);
+        draw_intro_text(r, cx, box.y + box.h - ux(20), 'HOMMAGE NON OFFICIEL AU JEU ANGE GARDIEN DE PRIZEE', '#eaf6ff', 1, 1);
     }
 
     function draw_levels(r) {
@@ -1120,6 +1124,7 @@
             if (tick_evs.length) {
                 renderer.apply_events(tick_evs);
                 if (tick_evs.some(function(e) { return e.kind === 'auto_launch'; })) {
+                    renderer.camera.mode = 'follow';
                     announce('Temps écoulé — Toudou se met à courir !');
                 }
             }
