@@ -143,25 +143,36 @@ Renderer.prototype.resize = function() {
     var dpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
     var w = Math.max(1, Math.round(rect.width));
     var h = Math.max(1, Math.round(rect.height));
-    var renderScale = typeof window !== 'undefined' ? Math.max(2, Math.round(dpr)) : 1;
-    if (w === this.viewW && h === this.viewH && dpr === this.dpr && renderScale === this.renderScale) { return; }
+
+    var fitZoom = Math.min(w / RENDER_W, h / RENDER_H);
+    var z = Math.floor(fitZoom);
+    var minZoom = this.isTouch ? TOUCH_MIN_ZOOM : MIN_ZOOM;
+    var zoom = Math.max(minZoom, z);
+
+    var renderScale = 1;
+    if (typeof window !== 'undefined') {
+        var target = Math.max(1, Math.round(zoom * dpr));
+        var maxRS = Math.max(2, Math.round(dpr));
+        for (var rs = maxRS; rs >= 1; rs--) {
+            if (target % rs === 0) { renderScale = rs; break; }
+        }
+    }
+
+    if (w === this.viewW && h === this.viewH && dpr === this.dpr &&
+        renderScale === this.renderScale && zoom === this.zoom) { return; }
     this.viewW = w;
     this.viewH = h;
     this.dpr = dpr;
     this.renderScale = renderScale;
+    this.zoom = zoom;
     this.canvas.width = Math.max(1, Math.round(w * dpr / renderScale));
     this.canvas.height = Math.max(1, Math.round(h * dpr / renderScale));
     this.ctx.imageSmoothingEnabled = false;
-    this.compute_zoom();
+    this.compute_ui_layout();
     this.clamp_camera();
 };
 
 Renderer.prototype.compute_zoom = function() {
-    var fitZoom = Math.min(this.viewW / RENDER_W, this.viewH / RENDER_H);
-    var z = Math.floor(fitZoom);
-    var minZoom = this.isTouch ? TOUCH_MIN_ZOOM : MIN_ZOOM;
-    this.zoom = Math.max(minZoom, z);
-
     this.compute_ui_layout();
 };
 
