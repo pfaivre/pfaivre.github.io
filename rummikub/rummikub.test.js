@@ -1827,6 +1827,65 @@ test('board tour: an action result waits for acknowledgment before advancing', a
     assert.equal(R.getState(), real);
 });
 
+test('board tour: completion keeps text stable and previous replays the step', async () => {
+    R.settings.mode = 'training';
+    R.new_game();
+    const real = R.getState();
+    const previousDocument = globalThis.document;
+    try {
+        R.board_tour_begin();
+        R.board_tour_install_step(1);
+        await R.on_board_tour_next();
+        assert.ok(R.BOARD_TOUR_STEPS[1].verify());
+
+        const elements = {};
+        [
+            'board-tour-panel', 'board-tour-progress', 'board-tour-title', 'board-tour-text',
+            'btn-board-tour-previous', 'btn-board-tour-exit', 'btn-board-tour-next'
+        ].forEach(id => {
+            elements[id] = {
+                attributes: {},
+                textContent: '',
+                disabled: false,
+                setAttribute(name, value) { this.attributes[name] = String(value); }
+            };
+        });
+        globalThis.document = { getElementById: id => elements[id] || null };
+        R.board_tour_render_panel();
+        assert.equal(elements['board-tour-text'].textContent, R.BOARD_TOUR_STEPS[1].text);
+        assert.match(elements['board-tour-progress'].textContent, /Action terminée/);
+        assert.equal(elements['btn-board-tour-next'].textContent, 'Continuer');
+        assert.equal(elements['btn-board-tour-previous'].disabled, false);
+
+        if (previousDocument === undefined) {
+            delete globalThis.document;
+        } else {
+            globalThis.document = previousDocument;
+        }
+        R.on_board_tour_previous();
+        assert.deepEqual(R.getState().rack.map(tile => tile.id).sort(), ['b2', 'r5', 'r6', 'r7']);
+        assert.equal(R.getState().table.length, 0);
+        R.on_board_tour_previous();
+        assert.equal(R.getState().rack.length, 14);
+        assert.equal(R.getState().table.length, 0);
+    } finally {
+        if (previousDocument === undefined) {
+            delete globalThis.document;
+        } else {
+            globalThis.document = previousDocument;
+        }
+        R.board_tour_restore();
+    }
+    assert.equal(R.getState(), real);
+});
+
+test('board tour: close button is labeled Fermer', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    assert.match(html, /<button id="btn-board-tour-exit"[^>]*>Fermer<\/button>/);
+});
+
 test('board tour: reorganization borrows a run tile to complete a set', async () => {
     R.settings.mode = 'training';
     R.new_game();
