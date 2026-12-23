@@ -14,10 +14,7 @@ function plan_is_safe(plan) {
     if (!Array.isArray(plan) || plan.length === 0) {
         return false;
     }
-    var rack_backup = state.rack.slice();
-    var table_backup = state.table.map(function(m) { return m.slice(); });
-    var meld_arrays = state.table.slice();
-    var sel_backup = selected.slice();
+    var position = backup_position();
     try {
         for (var i = 0; i < plan.length; i++) {
             if (!apply_plan_step(plan[i])) {
@@ -25,8 +22,8 @@ function plan_is_safe(plan) {
             }
         }
         var before_ids = [];
-        rack_backup.forEach(function(t) { before_ids.push(t.id); });
-        table_backup.forEach(function(m) { m.forEach(function(t) { before_ids.push(t.id); }); });
+        position.rack_contents.forEach(function(t) { before_ids.push(t.id); });
+        position.table_contents.forEach(function(m) { m.forEach(function(t) { before_ids.push(t.id); }); });
         var after_ids = [];
         state.rack.forEach(function(t) { after_ids.push(t.id); });
         state.table.forEach(function(m) { m.forEach(function(t) { after_ids.push(t.id); }); });
@@ -40,16 +37,7 @@ function plan_is_safe(plan) {
         }
         return same_tiles && validate_table(state.table).ok && table_tiles_removed().length === 0;
     } finally {
-        state.rack.length = 0;
-        rack_backup.forEach(function(t) { state.rack.push(t); });
-        state.table.length = 0;
-        meld_arrays.forEach(function(m) { state.table.push(m); });
-        for (var k = 0; k < meld_arrays.length; k++) {
-            meld_arrays[k].length = 0;
-            table_backup[k].forEach(function(t) { meld_arrays[k].push(t); });
-        }
-        selected.length = 0;
-        sel_backup.forEach(function(t) { selected.push(t); });
+        restore_position(position);
     }
 }
 

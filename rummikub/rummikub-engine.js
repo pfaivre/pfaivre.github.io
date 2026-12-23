@@ -22,6 +22,90 @@ function snapshot() {
     };
 }
 
+function restore_array(target, backup) {
+    target.length = 0;
+    backup.forEach(function(value) { target.push(value); });
+}
+
+function backup_position() {
+    return {
+        rack: state.rack,
+        rack_contents: state.rack.slice(),
+        table: state.table,
+        meld_arrays: state.table.slice(),
+        table_contents: state.table.map(function(meld) { return meld.slice(); }),
+        selected: selected,
+        selected_contents: selected.slice()
+    };
+}
+
+function restore_position(backup) {
+    state.rack = backup.rack;
+    restore_array(state.rack, backup.rack_contents);
+    state.table = backup.table;
+    restore_array(state.table, backup.meld_arrays);
+    for (var i = 0; i < backup.meld_arrays.length; i++) {
+        restore_array(backup.meld_arrays[i], backup.table_contents[i]);
+    }
+    selected = backup.selected;
+    restore_array(selected, backup.selected_contents);
+}
+
+function run_as(opp, fn) {
+    var position = backup_position();
+    var saved_initial = state.initial_done;
+    var saved_turn_start = state.turn_start;
+    var saved_save_suspended = save_suspended;
+    var saved_pool = state.pool;
+    var saved_pool_contents = state.pool.slice();
+    var saved_history = state.history;
+    var saved_history_contents = state.history.slice();
+    var saved_over = state.over;
+    var saved_won = state.won;
+    var saved_win_by = state.win_by;
+    var saved_winner = state.winner;
+    var saved_opp_rack = opp.rack;
+    var saved_opp_rack_contents = opp.rack.slice();
+    var saved_opp_initial = opp.initial_done;
+    var completed = false;
+    state.rack = opp.rack;
+    state.initial_done = opp.initial_done;
+    state.turn_start = {
+        rack: opp.rack.slice(),
+        table: state.table.map(function(m) { return m.slice(); })
+    };
+    selected = [];
+    save_suspended = true;
+    try {
+        var result = fn();
+        opp.rack = state.rack;
+        opp.initial_done = state.initial_done;
+        completed = true;
+        return result;
+    } finally {
+        if (!completed) {
+            restore_position(position);
+            state.pool = saved_pool;
+            restore_array(state.pool, saved_pool_contents);
+            state.history = saved_history;
+            restore_array(state.history, saved_history_contents);
+            state.over = saved_over;
+            state.won = saved_won;
+            state.win_by = saved_win_by;
+            state.winner = saved_winner;
+            opp.rack = saved_opp_rack;
+            restore_array(opp.rack, saved_opp_rack_contents);
+            opp.initial_done = saved_opp_initial;
+        } else {
+            state.rack = position.rack;
+            selected = position.selected;
+        }
+        state.initial_done = saved_initial;
+        state.turn_start = saved_turn_start;
+        save_suspended = saved_save_suspended;
+    }
+}
+
 function new_game() {
     var pool = shuffle(build_pool());
     var n_opp = settings.mode === 'ai' ? ai_opponent_count() : 0;

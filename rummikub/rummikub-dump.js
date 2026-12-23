@@ -41,8 +41,8 @@
    appended to a localStorage ring buffer (last 50, key 'rummikub-dumps')
    and echoed to the console. rummikub_dumps() returns the buffered texts.
 
-   Depends on rummikub-rules.js, rummikub-engine.js, rummikub-hint.js and
-   rummikub-ai.js (run_as for the opponent view). */
+   Depends on rummikub-rules.js and rummikub-engine.js (run_as for the
+   opponent view). */
 
 var DUMP_HEADER = 'rummikub/1';
 
