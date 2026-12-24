@@ -152,14 +152,14 @@ var AGLayout = (function() {
         var rows = [], y = headerH;
         items.forEach(function(item) {
             var lines = wrap(item.desc, textW);
-            var nameY = ux(scale, 6), pipsY = ux(scale, 17), descY = ux(scale, 24);
+            var nameY = ux(scale, 6), descY = ux(scale, 17);
             var textH = descY + Math.max(1, lines.length) * lineH;
             var rowH = compact ? Math.max(ux(scale, 72), textH + buttonH + ux(scale, 12))
                 : Math.max(ux(scale, 56), textH + ux(scale, 8));
             var buttonY = compact ? rowH - buttonH - ux(scale, 6) : Math.round((rowH - buttonH) / 2);
             rows.push({
                 item: item, y: y, h: rowH, lines: lines,
-                textX: textX, textW: textW, nameY: nameY, pipsY: pipsY, descY: descY, lineH: lineH,
+                textX: textX, textW: textW, nameY: nameY, descY: descY, lineH: lineH,
                 iconX: cardX + ux(scale, 10), iconY: ux(scale, 8), iconSize: ux(scale, 24),
                 buttonX: cardX + cardW - buttonW - ux(scale, 8), buttonY: buttonY,
                 buttonW: buttonW, buttonH: buttonH

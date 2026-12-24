@@ -132,5 +132,5 @@ atlas and the generated autotile files stay in sync with their sources.
   seen/dismissed state so it does not reopen unexpectedly.
 - [x] Add lowercase characters to the font and audit uppercase-only text transforms.
 - [x] Add a dedicated font for large text.
-- [ ] Fix the shop's purchased-item bullets overlapping the text below them; add a layout
+- [x] Fix the shop's purchased-item bullets overlapping the text below them; add a layout
   regression test.

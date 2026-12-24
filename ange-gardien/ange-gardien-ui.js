@@ -26,6 +26,7 @@
     var help_return = 'levels';
 
     var WIN_MODAL_DELAY_MS = 1200;
+    var MODAL_TITLE_LINE_H = 22;
     var PAN_THRESHOLD_PX = 8;
     var pointer_down = false;
     var pointer_start_x = 0;
@@ -244,9 +245,11 @@
         if (m.extra) {
             m.extra.forEach(function(ln) { modal.lines.push(ln); });
         }
-        var h = ux(14 + 20 + 6);
+        var titleLines = Array.isArray(m.title) ? m.title : [m.title];
+        var headerH = ux(10) + titleLines.length * ux(MODAL_TITLE_LINE_H) + ux(6);
+        var h = headerH + ux(2);
         modal.lines.forEach(function(ln) { h += ln.h + ux(2); });
-        h += ux(8 + 32 + 12);
+        h += ux(8 + 32 + 12 + 8);
         modal.h = Math.min(h, H - ux(40));
         modal.y = Math.max(ux(20), Math.round((H - modal.h) / 2));
         var bw = Math.min(ux(150), Math.round((mw - ux(24)) / modal.buttons.length) - ux(8));
@@ -259,7 +262,7 @@
                 w: bw, h: bh, label: b.label, accent: !!b.accent
             };
         });
-        var ly = modal.y + ux(38);
+        var ly = modal.y + headerH;
         modal.lines.forEach(function(ln) { ln.y = ly; ly += ln.h + ux(2); });
         focus_action = modal.buttons.length ? 'modal_0' : null;
     }
@@ -835,10 +838,10 @@
     function open_win_modal(wp) {
         var s = wp.s, stars = wp.stars, level = wp.level, last = wp.last;
         open_modal({
-            title: last ? 'Partie terminée !' : 'Niveau ' + level + ' réussi !',
+            title: last ? ['Partie', 'terminée !'] : ['Niveau ' + level, 'réussi !'],
             stars: stars,
             text: 'Pièces +' + s.coins + ' — temps +' + s.time_bonus + ' — niveau +' + s.completion,
-            extra: [{ text: 'Total : ' + s.total + ' points', color: '#8a5a1a', scale: 2, h: 18 }],
+            extra: [{ text: 'Total : ' + s.total + ' points', color: '#8a5a1a', scale: 1, h: ux(11) }],
             buttons: [
                 { label: last ? 'Niveaux' : 'Suivant', accent: true,
                   fn: function() { last ? show_screen('levels') : start_level(tier + 1); } },
@@ -1139,7 +1142,8 @@
             var nameY = ry + row.nameY;
             draw_wood_text_left(r, row.textX, nameY, b.name, '#fff6e2', 1);
             var pips = '●'.repeat(lvl) + '○'.repeat(b.max - lvl);
-            draw_wood_text_left(r, row.textX, ry + row.pipsY, pips, '#ffd166', 1);
+            var pipsW = r.text_width(pips, ts(1));
+            draw_wood_text_left(r, row.textX + row.textW - pipsW, nameY, pips, '#ffd166', 1);
             row.lines.forEach(function(line, li) {
                 draw_wood_text_left(r, row.textX, ry + row.descY + li * row.lineH, line, '#f2ead8', 1);
             });
@@ -1214,13 +1218,14 @@
         var cx = Math.round(W / 2);
         r.dim(0.55);
         r.draw_panel(modal.x, modal.y, modal.w, modal.h);
-        r.draw_text_sh(cx, modal.y + ux(10), modal.title, '#3a2f26', ts(1), '#000000', 2, 0.35, true);
+        var titleLines = Array.isArray(modal.title) ? modal.title : [modal.title];
+        titleLines.forEach(function(t, i) {
+            r.draw_text_sh(cx, modal.y + ux(10) + i * ux(MODAL_TITLE_LINE_H), t,
+                '#3a2f26', ts(1), '#000000', 2, 0.35, true);
+        });
         modal.lines.forEach(function(ln) {
             if (ln.stars !== undefined) { draw_stars(r, cx, ln.y, ln.stars, ux(32)); }
-            else {
-                var lineBig = ln.scale >= 2;
-                r.draw_text(cx, ln.y, ln.text, ln.color, lineBig ? ts(ln.scale - 1) : ts(ln.scale), lineBig);
-            }
+            else { r.draw_text(cx, ln.y, ln.text, ln.color, ts(ln.scale)); }
         });
         modal.widgets.forEach(function(w) {
             r.draw_button({

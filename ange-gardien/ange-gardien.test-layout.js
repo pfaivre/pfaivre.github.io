@@ -98,6 +98,19 @@ test('layout: shop preserves every description line and wraps status messages', 
     assertTrue(layout.rows[0].lines.length > 2, 'long portrait description is not capped at two lines');
 });
 
+test('layout: shop name/pips row never overlaps the description (backlog 8)', function() {
+    // The purchased bullets share the item-name row (right-aligned in the UI),
+    // so the description must start below a full text line under the name.
+    const viewports = [[320, 568, 1.5], [390, 844, 1.5], [844, 390, 1.5], [1920, 1080, 2]];
+    viewports.forEach(function(vp) {
+        const layout = L.shop(vp[0], vp[1], vp[2], E.BUYABLES, '', layout_wrap(2));
+        layout.rows.forEach(function(row) {
+            assertTrue(row.descY >= row.nameY + row.lineH,
+                'description starts below the name/pips row: ' + row.item.id + ' at ' + vp[0] + 'x' + vp[1]);
+        });
+    });
+});
+
 test('layout: focus reveal scrolls offscreen widgets in both directions', function() {
     const layout = L.levels(390, 844, 1.5, 18);
     const first = layout.cells[0], last = layout.cells[layout.cells.length - 1];
