@@ -265,8 +265,10 @@ grass texture, autotile edges, cell shading, sprite anchors, and ground/cast sha
 general pages cover the goal, arrows, and bushes; the arrow example places Toudou directly
 above a right-pointing arrow leading toward the carrot. The switch guide has separate
 **Les murs** and **L'interrupteur** pages, with the second showing the mirrored thrown
-switch and the raised/lowered walls swapped. The cut-grass page is **L'herbe coupée**.
-**Précédent** and **Suivant** navigate the pages, with **Compris** on the last page.
+switch and the raised/lowered walls swapped. The cut-grass page is **L'herbe coupée** and
+shows a Toudou-free 2×2 patch with coherent board autotile edges. The katana page uses the
+text « Il coupe le buisson devant Toudou ». **Précédent** and **Suivant** navigate the pages,
+with **Compris** on the last page.
 Left/Right change pages, Home/End jump to the first/last page, Enter/Space activates the
 focused button, and Escape dismisses the guide. The modal blocks board placement and camera
 panning while it is open, and pauses the placing timer and run simulation so reading never

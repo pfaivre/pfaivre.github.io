@@ -812,6 +812,29 @@ test('render: guide preview mirrors the thrown toggle and its shadow', () => {
         'the thrown toggle requests its mirrored shadow band');
 });
 
+test('render: guide cut grass patch uses coherent board autotile edges', () => {
+    const sprites = [];
+    const ctx = {
+        fillStyle: '', imageSmoothingEnabled: true, lineWidth: 1,
+        fillRect: function() {}, strokeRect: function() {}, save: function() {}, restore: function() {},
+        beginPath: function() {}, rect: function() {}, clip: function() {},
+        translate: function() {}, scale: function() {}, drawImage: function() {}
+    };
+    const r = new R.Renderer({ width: 544, height: 384, getContext: function() { return ctx; } });
+    r.uiLayout = { scale: 1 };
+    r.grassField = { width: 192, height: 96 };
+    r.sprite = function(name) { sprites.push(name); };
+    r.draw_guide_preview({ x: 0, y: 0, w: 192, h: 96 }, {
+        w: 6, h: 3, items: [], ground: [
+            { sprite: 'tile-cut-blob00', x: 2, y: 1 }, { sprite: 'tile-cut-blob00', x: 3, y: 1 },
+            { sprite: 'tile-cut-blob00', x: 2, y: 2 }, { sprite: 'tile-cut-blob00', x: 3, y: 2 }
+        ]
+    });
+    assertDeepEqual(sprites.filter(function(name) { return name.indexOf('tile-cut-') === 0; }),
+        ['tile-cut-blob10', 'tile-cut-blob26', 'tile-cut-blob04', 'tile-cut-blob34'],
+        'each patch cell uses the mask derived from its neighbors');
+});
+
 test('render: guide grass fallback is baked once without a map', () => {
     const originalDocument = globalThis.document;
     let created = 0;

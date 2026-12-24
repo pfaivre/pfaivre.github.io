@@ -86,12 +86,16 @@ test('guide: scenes contain only the requested aligned items', () => {
 
     assertDeepEqual(guide_sprites(guide_page('mine', 'mine')), ['mine']);
     const katana = guide_page('katana', 'katana');
+    assertEqual(katana.text, 'Il coupe le buisson devant Toudou');
     assertDeepEqual(guide_sprites(katana), ['toudou-air-right', 'katana', 'bush-a']);
     katana.scene.items.forEach(function(item) { assertEqual(item.y, 1, 'katana example is aligned'); });
 
     const grass = guide_page('cut_grass', 'cut_grass');
-    assertDeepEqual(guide_sprites(grass), ['toudou-air-right']);
-    assertDeepEqual(grass.scene.ground.map(function(item) { return item.sprite; }), ['tile-cut-blob00']);
+    assertDeepEqual(guide_sprites(grass), [], 'Toudou is absent from the cut grass page');
+    assertDeepEqual(grass.scene.ground.map(function(item) { return item.sprite; }),
+        ['tile-cut-blob10', 'tile-cut-blob26', 'tile-cut-blob04', 'tile-cut-blob34']);
+    assertDeepEqual(grass.scene.ground.map(function(item) { return [item.x, item.y]; }),
+        [[2, 1], [3, 1], [2, 2], [3, 2]], 'the cut grass forms a 2x2 patch');
 });
 
 test('guide: general and mechanic guides are independent and only due once', () => {

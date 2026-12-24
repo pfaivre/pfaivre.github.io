@@ -396,7 +396,11 @@ Renderer.prototype.draw_guide_preview = function(box, scene) {
                 ctx.fillRect(x * cell, y * cell, cell, cell);
             }
             var ground = grounds[cell_key(x, y)];
-            if (ground) { draw_sprite(ground.sprite, x, y, 0, 0, false, 0); }
+            if (ground) {
+                var groundName = canAutotile ? autotile_sprite_name('cut',
+                    autotile_cell_mask(cols, rows, cells, x, y)) : ground.sprite;
+                draw_sprite(groundName, x, y, 0, 0, false, 0);
+            }
             var received = rowShadowOps[x];
             if (received) {
                 for (var ri = 0; ri < received.length; ri++) {

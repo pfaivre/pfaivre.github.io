@@ -36,7 +36,10 @@ var AGGuide = (function() {
         cut_grass: [
             { id: 'cut_grass', title: 'L\'herbe coupée',
                 text: 'L\'herbe coupée se franchit, mais on ne peut rien y poser.',
-                scene: scene([item('toudou-air-right', 2, 1)], [item('tile-cut-blob00', 2, 1)]) }
+                scene: scene([], [
+                    item('tile-cut-blob10', 2, 1), item('tile-cut-blob26', 3, 1),
+                    item('tile-cut-blob04', 2, 2), item('tile-cut-blob34', 3, 2)
+                ]) }
         ],
         toggle: [
             { id: 'walls', title: 'Les murs', text: 'Un mur levé bloque Toudou. Un mur baissé se franchit.',
@@ -51,7 +54,7 @@ var AGGuide = (function() {
         ],
         katana: [
             { id: 'katana', title: 'Le katana',
-                text: 'Avec l\'outil 5, posez le katana : il coupe le buisson devant Toudou.',
+                text: 'Il coupe le buisson devant Toudou',
                 scene: scene([item('toudou-air-right', 1, 1), item('katana', 2, 1), item('bush-a', 3, 1)]) }
         ]
     };
