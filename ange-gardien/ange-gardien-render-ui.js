@@ -130,7 +130,7 @@ Renderer.prototype.draw_button = function(b) {
     var uiScale = this.uiLayout ? this.uiLayout.scale : 1;
     var scale = Math.max(1, Math.round((b.text_scale || 1) * uiScale));
     var label = b.label || '';
-    var gh = b.big ? FONT_BIG_GH : FONT_GH;
+    var gh = font_metrics(b.big).gh;
     var tw = label ? this.text_width(label, scale, b.big) : 0;
     var f = b.icon && this.frames && this.atlas ? this.frames[b.icon] : null;
     var iw = f ? f.w : 0, ih = f ? f.h : 0;
@@ -191,5 +191,65 @@ Renderer.prototype.draw_checkbox = function(x, y, on, size) {
 Renderer.prototype.dim = function(alpha) {
     this.ctx.fillStyle = 'rgba(8,14,26,' + alpha + ')';
     this.ctx.fillRect(0, 0, this.viewW, this.viewH);
+};
+
+// Stars row (0-3) centered on cx, top at y; level cells and modals.
+Renderer.prototype.draw_stars = function(cx, y, n, size) {
+    var gap = Math.max(1, Math.round(size / 8));
+    var total = 3 * size + 2 * gap;
+    var x0 = Math.round(cx - total / 2);
+    for (var i = 0; i < 3; i++) {
+        var name = i < n ? 'ui-star' : 'ui-star-off';
+        var x = x0 + i * (size + gap);
+        this.sprite(name, x, y, size, size);
+    }
+};
+
+var WOOD_TEXT_SHADOW = { color: '#2e2118', blur: 1, opacity: 0.65 };
+
+// Text on wood with the shared shadow. scale is in UI units (see upx);
+// big selects the dedicated large-text font. Both variants take the same
+// parameters so the pair stays symmetric.
+Renderer.prototype.draw_wood_text = function(cx, y, text, color, scale, big) {
+    this.draw_text_sh(cx, y, text, color, this.upx(scale), WOOD_TEXT_SHADOW.color,
+        WOOD_TEXT_SHADOW.blur, WOOD_TEXT_SHADOW.opacity, big);
+};
+Renderer.prototype.draw_wood_text_left = function(x, y, text, color, scale, big) {
+    this.draw_text_left_sh(x, y, text, color, this.upx(scale), WOOD_TEXT_SHADOW.color,
+        WOOD_TEXT_SHADOW.blur, WOOD_TEXT_SHADOW.opacity, big);
+};
+
+// Scroll-viewport helpers: fade the top/bottom edges and clip content to
+// the viewport rectangle of an AGLayout scroll layout.
+Renderer.prototype.draw_scroll_fade = function(x, y, w, h, fadeTop, fadeBottom) {
+    var ctx = this.ctx;
+    if (!ctx.createLinearGradient || !ctx.fillRect) { return; }
+    var fadeH = Math.min(this.upx(20), Math.round(h / 3));
+    if (fadeTop) {
+        var g = ctx.createLinearGradient(0, y, 0, y + fadeH);
+        g.addColorStop(0, 'rgba(0, 0, 0, 0.35)');
+        g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(x, y, w, fadeH);
+    }
+    if (fadeBottom) {
+        var g2 = ctx.createLinearGradient(0, y + h - fadeH, 0, y + h);
+        g2.addColorStop(0, 'rgba(0, 0, 0, 0)');
+        g2.addColorStop(1, 'rgba(0, 0, 0, 0.35)');
+        ctx.fillStyle = g2;
+        ctx.fillRect(x, y + h - fadeH, w, fadeH);
+    }
+};
+Renderer.prototype.clip_scroll = function(layout) {
+    var ctx = this.ctx;
+    if (!ctx.save || !ctx.beginPath || !ctx.rect || !ctx.clip) { return false; }
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, layout.viewportTop, this.viewW, layout.viewportH);
+    ctx.clip();
+    return true;
+};
+Renderer.prototype.restore_scroll_clip = function(clipped) {
+    if (clipped) { this.ctx.restore(); }
 };
 

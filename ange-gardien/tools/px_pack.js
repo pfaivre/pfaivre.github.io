@@ -18,17 +18,14 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const zlib = require('node:zlib');
 
 // Libs load lazily from <root>/tools so this file can also be evaluated
 // through new Function in the unit tests (no __dirname at module scope).
-// png_lib receives the Node zlib deflate, like the test shim does.
+// png_lib receives the Node zlib deflate via tools/png_node.js, like the
+// test shim does.
 function loadLibs(root) {
-    const PX = new Function(fs.readFileSync(path.join(root, 'tools/px_lib.js'), 'utf8') + '\n;return PX_LIB;')();
-    const PNG = new Function('PX_ZLIB_DEFLATE',
-        fs.readFileSync(path.join(root, 'tools/png_lib.js'), 'utf8') + '\n;return PX_PNG_LIB;')(
-        function(bytes) { return Array.from(zlib.deflateSync(Buffer.from(bytes), { level: 9 })); });
-    return { PX: PX, PNG: PNG };
+    const PNG_NODE = require(path.join(root, 'tools', 'png_node.js'));
+    return { PX: PNG_NODE.loadPx(root), PNG: PNG_NODE.loadPng(root) };
 }
 
 const WALL_DOWN_GRASS_TONE = '#5cb544';
@@ -36,7 +33,8 @@ const MAX_ATLAS_W = 4096;
 const MAX_ATLAS_H = 4096;
 
 // File access, rooted at the ange-gardien/ directory. readText/listNames are
-// relative to that root; writeFile creates parent directories as needed.
+// relative to that root; writeFile creates parent directories as needed;
+// rename/remove support atomic tmp+rename writes (see writeAtomic).
 function makeIo(root) {
     return {
         root: root,
@@ -50,6 +48,12 @@ function makeIo(root) {
             const target = path.join(root, rel);
             fs.mkdirSync(path.dirname(target), { recursive: true });
             fs.writeFileSync(target, data);
+        },
+        rename: function(relFrom, relTo) {
+            fs.renameSync(path.join(root, relFrom), path.join(root, relTo));
+        },
+        remove: function(rel) {
+            fs.unlinkSync(path.join(root, rel));
         }
     };
 }
@@ -249,20 +253,27 @@ function build(io) {
     if (candidates.length === 0) {
         throw new Error('no shelf width fits the atlas budget ' + MAX_ATLAS_W + 'x' + MAX_ATLAS_H);
     }
+    // Deterministic shelf choice, independent of zlib/deflate output sizes:
+    // among the layouts that fit the budget, keep the smallest uncompressed
+    // RGBA footprint (w * h); ties break toward the smaller shelf width.
+    // The PNG bytes themselves can still differ across Node/zlib versions
+    // (deflate output, and the indexed-vs-RGBA 'auto' choice) — see the note
+    // in ange-gardien.test-png.js — but frame positions no longer do.
     let best = null;
     for (const shelfW of candidates) {
         const layout = shelf_pack(keys, sprites, shelfW);
         if (layout.w > MAX_ATLAS_W || layout.h > MAX_ATLAS_H) { continue; }
-        const enc = encode_png(layout.w, layout.h, layout.pixels, { color_type: 'auto' });
-        if (!best || enc.bytes.length < best.enc.bytes.length) {
-            best = { shelfW: shelfW, layout: layout, enc: enc };
+        const area = layout.w * layout.h;
+        if (!best || area < best.area || (area === best.area && shelfW < best.shelfW)) {
+            best = { shelfW: shelfW, layout: layout, area: area };
         }
     }
     if (!best) {
         throw new Error('no atlas layout fits the ' + MAX_ATLAS_W + 'x' + MAX_ATLAS_H + ' budget');
     }
     const layout = best.layout;
-    const b64 = Buffer.from(best.enc.bytes).toString('base64');
+    const enc = encode_png(layout.w, layout.h, layout.pixels, { color_type: 'auto' });
+    const b64 = Buffer.from(enc.bytes).toString('base64');
 
     const frameParts = keys.map(function(key) {
         const f = layout.frames[key];
@@ -275,25 +286,37 @@ function build(io) {
         'var SPRITES = {\n' + frameParts.join(',\n') + '\n};\n';
     return {
         js: js,
-        pngBytes: best.enc.bytes,
+        pngBytes: enc.bytes,
         generated: generated,
         info: {
             sprites: keys.length, w: layout.w, h: layout.h, shelfW: best.shelfW,
-            colorType: best.enc.color_type, colors: best.enc.colors || 0,
-            pngBytes: best.enc.bytes.length, jsBytes: Buffer.byteLength(js)
+            colorType: enc.color_type, colors: enc.colors || 0,
+            pngBytes: enc.bytes.length, jsBytes: Buffer.byteLength(js)
         }
     };
 }
 
+// Atomic write through the io object only: write rel + '.tmp', then rename
+// over rel. On failure the tmp file is removed and a clear error is raised
+// so a crashed run never leaves a half-written output behind (re-run to
+// retry). Every file access goes through io so tests can run the whole
+// build in memory.
 function writeAtomic(io, rel, data) {
-    io.writeFile(rel + '.tmp', data);
-    fs.renameSync(path.join(io.root, rel + '.tmp'), path.join(io.root, rel));
+    const tmp = rel + '.tmp';
+    try {
+        io.writeFile(tmp, data);
+        io.rename(tmp, rel);
+    } catch (e) {
+        try { io.remove(tmp); } catch (e2) { /* tmp may not exist */ }
+        throw new Error('px_pack: atomic write of ' + rel + ' failed: ' + e.message +
+            ' (tmp file cleaned up — fix the cause and re-run)');
+    }
 }
 
 function main(io) {
     const built = build(io);
     for (const name of Object.keys(built.generated)) {
-        io.writeFile('sprites-pixel/' + name, built.generated[name]);
+        writeAtomic(io, 'sprites-pixel/' + name, built.generated[name]);
     }
     writeAtomic(io, 'sprites-pixel-data.js', built.js);
     writeAtomic(io, 'sprites-atlas.png', Buffer.from(built.pngBytes));
@@ -306,7 +329,7 @@ function main(io) {
         ' + sprites-atlas.png (' + i.pngBytes + ' bytes, dev artifact, gitignored)');
 }
 
-var PX_PACK = { makeIo: makeIo, loadLibs: loadLibs, build: build, generateAutotiles: generateAutotiles, main: main };
+var PX_PACK = { makeIo: makeIo, loadLibs: loadLibs, build: build, generateAutotiles: generateAutotiles, writeAtomic: writeAtomic, main: main };
 
 // CLI entry point — only when run directly (`node tools/px_pack.js`), never
 // when loaded through new Function in the unit tests.

@@ -1,15 +1,12 @@
 
-const fs = require('node:fs');
-const path = require('node:path');
-
-const dir = __dirname;
-const rootDir = path.join(dir, '..');
-
-function loadLib(file, name) {
-    return new Function(fs.readFileSync(file, 'utf8') + '\n;return ' + name + ';')();
-}
-const PX = loadLib(path.join(rootDir, 'tools', 'px_lib.js'), 'PX_LIB');
-const PD = loadLib(path.join(dir, 'pxdraw.js'), 'PXDRAW');
+var PD = (typeof PXDRAW !== 'undefined') ? PXDRAW : (function() {
+    if (typeof require !== 'function' || typeof __dirname === 'undefined') {
+        throw new Error('pxdraw.js must be loaded before gen_veg2.js');
+    }
+    const fs = require('node:fs');
+    const path = require('node:path');
+    return new Function(fs.readFileSync(path.join(__dirname, 'pxdraw.js'), 'utf8') + '\n;return PXDRAW;')();
+})();
 
 const W = 24, H = 24;
 const OUT = '#3f2d20';
@@ -406,33 +403,43 @@ function asciiOf(g) {
     }).join('\n');
 }
 
-let failures = 0;
-for (const v of VEGGIES) {
-    const name = v[0], label = v[1], fn = v[2];
-    const g = fn();
-    console.log('=== ' + name + ' — ' + label);
-    console.log(asciiOf(g));
-    const problems = PD.checkSeal(g, name, OUT);
-    if (problems.length > 0) {
-        failures += problems.length;
-        for (const p of problems) { console.log('SEAL BREACH: ' + p); }
-    } else {
-        console.log('seal: OK');
+function main() {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const rootDir = path.join(__dirname, '..');
+    const PNG_NODE = require(path.join(rootDir, 'tools', 'png_node.js'));
+    const PX = PNG_NODE.loadPx(rootDir);
+
+    let failures = 0;
+    for (const v of VEGGIES) {
+        const name = v[0], label = v[1], fn = v[2];
+        const g = fn();
+        console.log('=== ' + name + ' — ' + label);
+        console.log(asciiOf(g));
+        const problems = PD.checkSeal(g, name, OUT);
+        if (problems.length > 0) {
+            failures += problems.length;
+            for (const p of problems) { console.log('SEAL BREACH: ' + p); }
+        } else {
+            console.log('seal: OK');
+        }
+        console.log('');
     }
-    console.log('');
+
+    if (process.env.VEG2_EMIT) {
+        for (const v of VEGGIES) {
+            const name = v[0], fn = v[2], gameName = v[3];
+            const gameHeader = gameName + '.px — 24x24, redrawn in the graphics lab (gen_veg2.js, ' + name + ').\n' +
+                '# Jackpotager vegetable (A18); sprite name is "veg-"+id (ange-gardien-gen.js).';
+            fs.writeFileSync(path.join(rootDir, 'sprites-pixel', gameName + '.px'),
+                PX.serialize_px(gameHeader, fn().px));
+            console.log('emitted ' + gameName + '.px to sprites-pixel/ (' + name + ') — re-run tools/px_pack.js');
+        }
+    }
+    if (failures > 0) {
+        throw new Error(failures + ' seal breach(es) — fix before showing');
+    }
+    console.log('done');
 }
 
-if (process.env.VEG2_EMIT) {
-    for (const v of VEGGIES) {
-        const name = v[0], fn = v[2], gameName = v[3];
-        const gameHeader = gameName + '.px — 24x24, redrawn in the graphics lab (gen_veg2.gjs, ' + name + ').\n' +
-            '# Jackpotager vegetable (A18); sprite name is "veg-"+id (ange-gardien-gen.js).';
-        fs.writeFileSync(path.join(rootDir, 'sprites-pixel', gameName + '.px'),
-            PX.serialize_px(gameHeader, fn().px));
-        console.log('emitted ' + gameName + '.px to sprites-pixel/ (' + name + ') — re-run tools/px_pack.js');
-    }
-}
-if (failures > 0) {
-    throw new Error(failures + ' seal breach(es) — fix before showing');
-}
-console.log('done');
+if (typeof module !== 'undefined' && require.main === module) { main(); }

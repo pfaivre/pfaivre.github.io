@@ -185,22 +185,47 @@ test('font: text_width is monospace and case-independent', () => {
 });
 
 test('font: every display string literal is covered by the charset (audit)', () => {
-    // Static audit: any string literal that reaches the canvas must only use
-    // characters present in FONT_CHARSET, otherwise it renders as '?'.
-    // Non-display literals are skipped: colors (#rrggbb), action/save ids and
-    // reason codes (contains _), the layout cache separator '|', empty strings.
-    const files = ['ange-gardien-ui.js', 'ange-gardien-layout.js',
-        'ange-gardien-engine.js', 'ange-gardien-gen.js'];
+    // Static audit over EVERY runtime script (both quote styles): any string
+    // literal that can reach the canvas must only use FONT_CHARSET characters,
+    // otherwise it renders as '?'. The only pattern-based skip is hex colors;
+    // every other non-display literal (sprite/action/event ids, cache
+    // separators, audio note names) is allowlisted explicitly per file below,
+    // so a new display string can never escape the audit silently.
+    // sprites-pixel-data.js is excluded: generated atlas data, not text.
+    const files = ['ange-gardien-anims.js', 'ange-gardien-engine.js',
+        'ange-gardien-autotile.js', 'ange-gardien-gen.js', 'ange-gardien-save.js',
+        'ange-gardien-layout.js', 'ange-gardien-gestures.js', 'ange-gardien-render.js',
+        'ange-gardien-render-toudou.js', 'ange-gardien-render-butterfly.js',
+        'ange-gardien-render-particles.js', 'ange-gardien-render-text.js',
+        'ange-gardien-render-ui.js', 'ange-gardien-render-grass.js',
+        'ange-gardien-render-bg.js', 'ange-gardien-render-board.js',
+        'ange-gardien-render-fx.js', 'ange-gardien-audio.js', 'ange-gardien-ui.js',
+        'sw.js'];
+    // Non-display literals, per file. Add a literal here only when it provably
+    // never reaches the canvas; display strings must stay in FONT_CHARSET.
+    const ALLOWED = {
+        'ange-gardien-engine.js': ['fleche_plus', 'katana_plus', 'katana_infini', 'off_grid', 'mine_boom', 'auto_launch'],
+        'ange-gardien-layout.js': ['toggle_sound', 'toggle_music'],
+        'ange-gardien-render.js': ['toudou_idle', '|', 'ambient_tuft', 'ambient_flower_1', 'ambient_flower_2', 'ambient_sun', 'mine_blink', 'coin_spin_', 'fx_arrow_shrink'],
+        'ange-gardien-render-toudou.js': ['toudou_hop', 'toudou_poof', 'toudou_idle', 'toudou_blink', 'toudou_win', 'toudou_land'],
+        'ange-gardien-render-butterfly.js': ['ambient_butterfly_fly', 'ambient_butterfly_rest'],
+        'ange-gardien-render-board.js': ['|mirror', 'fx_toggle_throw'],
+        'ange-gardien-render-fx.js': ['fx_arrow_pop', 'fx_sparkle', 'toudou_eat', 'toudou_turn', 'fx_carrot_pop', 'fx_veg_burst', 'fx_slash', 'fx_arrow_shrink', 'fx_toggle_throw', 'auto_launch', 'toudou_anticipate', 'toudou_win', 'fx_confetti', 'mine_boom', 'fx_boom', 'toudou_dizzy', 'off_grid', 'toudou_idle'],
+        'ange-gardien-audio.js': ['C#', 'D#', 'F#', 'G#', 'A#', 'auto_launch', 'mine_boom', 'off_grid'],
+        'ange-gardien-ui.js': ['|', 'level_', 'buy_', 'modal_', 'modal_0', 'tool_', 'launch_stop', 'fx_arrow_shrink', 'modal_1', 'toggle_sound', 'toggle_music', 'fx_arrow_pop', 'auto_launch']
+    };
     const inCS = new Set([...CS]);
     const problems = [];
     for (const file of files) {
         let src = read_src(file);
         src = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
-        const re = /'((?:[^'\\\n]|\\.)*)'/g;
+        const re = /'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"/g;
         let m;
         while ((m = re.exec(src))) {
-            const lit = m[1].replace(/\\'/g, "'");
-            if (lit === '' || lit === '|' || lit[0] === '#' || lit.indexOf('_') >= 0) { continue; }
+            const lit = (m[1] !== undefined ? m[1] : m[2])
+                .replace(/\\'/g, "'").replace(/\\"/g, '"');
+            if (lit === '' || /^#[0-9a-fA-F]{3,8}$/.test(lit)) { continue; }
+            if ((ALLOWED[file] || []).indexOf(lit) >= 0) { continue; }
             const missing = [...new Set([...lit].filter(ch => !inCS.has(ch)))];
             if (missing.length) {
                 problems.push(file + ': ' + JSON.stringify(lit.slice(0, 50)) +

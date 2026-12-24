@@ -1,7 +1,7 @@
 
 var GEN_SHARED = (typeof GEN_SHARED !== 'undefined') ? GEN_SHARED : (function() {
     if (typeof require !== 'function' || typeof __dirname === 'undefined') {
-        throw new Error('gen_shared.js must be loaded before gen_fx.gjs');
+        throw new Error('gen_shared.js must be loaded before gen_fx.js');
     }
     const fs = require('node:fs');
     const path = require('node:path');
@@ -377,17 +377,11 @@ function fxManifest(starGrid, carrotGrid, toggleGrid, arrowGrid) {
 function main() {
     const fs = require('node:fs');
     const path = require('node:path');
-    const zlib = require('node:zlib');
     const dir = __dirname;
     const rootDir = path.join(dir, '..');
-
-    function loadLib(file, name) {
-        return new Function(fs.readFileSync(file, 'utf8') + '\n;return ' + name + ';')();
-    }
-    const PX = loadLib(path.join(rootDir, 'tools', 'px_lib.js'), 'PX_LIB');
-    const PNG = new Function('PX_ZLIB_DEFLATE',
-        fs.readFileSync(path.join(rootDir, 'tools', 'png_lib.js'), 'utf8') + '\n;return PX_PNG_LIB;')(
-        function(bytes) { return Array.from(zlib.deflateSync(Buffer.from(bytes), { level: 9 })); });
+    const PNG_NODE = require(path.join(rootDir, 'tools', 'png_node.js'));
+    const PX = PNG_NODE.loadPx(rootDir);
+    const PNG = PNG_NODE.loadPng(rootDir);
 
     function readPx(name) {
         return PX.px_colors(PX.parse_px(name,
@@ -458,14 +452,14 @@ function main() {
     const SHEET_H = ty + 24 + M;
     const sheet = GEN_SHARED.grassBg(SHEET_W, SHEET_H);
     for (const op of ops) { GEN_SHARED.blit(sheet, op.grid, op.x, op.y, op.scale); }
-    GEN_SHARED.encodeSheet(sheet, path.join(dir, '.sheet', 'fx.png'), PNG);
+    GEN_SHARED.encodeSheet(sheet, path.join(dir, '.sheet', 'fx.png'), PNG, PNG_NODE.sheetWriter);
 
     if (emit) {
         for (const e of manifest) {
             if (e.emit === false) { continue; }
             const dim = e.grid[0].length + 'x' + e.grid.length;
             const header = e.name + '.px — ' + dim + '. M11b FX ' + e.desc
-                + ' (graphics lab, gen_fx.gjs, FX_EMIT=1).'
+                + ' (graphics lab, gen_fx.js, FX_EMIT=1).'
                 + (e.long ? '\n# ' + e.long : '');
             fs.writeFileSync(path.join(rootDir, 'sprites-pixel', e.name + '.px'),
                 PX.serialize_px(header, e.grid));

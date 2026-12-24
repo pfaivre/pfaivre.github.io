@@ -173,7 +173,7 @@
             }
         }
         const generated = {}, declared = {}, staticFrames = {};
-        const GEN = new Function(read_src('graphics-lab/gen_toudou.gjs') +
+        const GEN = new Function(read_src('graphics-lab/gen_toudou.js') +
             '\n;return { GAME_FRAMES: GAME_FRAMES, checkSeal: checkSeal };')();
         for (const fr of GEN.GAME_FRAMES) {
             generated[fr.name] = true;
@@ -184,7 +184,7 @@
             assertDeepEqual(committed.colors, g, fr.name + ': generated grid == committed .px');
         }
         const COIN = new Function(read_src('graphics-lab/gen_shared.js') +
-            read_src('graphics-lab/gen_coin_spin.gjs') +
+            read_src('graphics-lab/gen_coin_spin.js') +
             '\n;return { spinFrames: spinFrames, checkSeal: GEN_SHARED.checkSeal, COMMON: COMMON };')();
         for (const tier of [1, 2, 3]) {
             declared['coin-' + tier] = true;
@@ -203,7 +203,7 @@
             }
         }
         const FX = new Function(read_src('graphics-lab/gen_shared.js') +
-            read_src('graphics-lab/gen_fx.gjs') +
+            read_src('graphics-lab/gen_fx.js') +
             '\n;return { fxManifest: fxManifest, checkSeal: GEN_SHARED.checkSeal };')();
         const manifest = FX.fxManifest(
             px_of('sprites-pixel/star.px').colors,
@@ -230,7 +230,7 @@
         const staticSprites = {};
         for (const s of BGSRC.CLOUD_SPRITES) { staticSprites[s] = true; }
         const AMB = new Function(read_src('graphics-lab/gen_shared.js') +
-            read_src('graphics-lab/gen_ambient.gjs') +
+            read_src('graphics-lab/gen_ambient.js') +
             '\n;return { ambientManifest: ambientManifest, cloudProblems: cloudProblems };')();
         const ambManifest = AMB.ambientManifest(
             px_of('sprites-pixel/tuft.px').colors,
@@ -258,7 +258,7 @@
             }
         }
         const BF = new Function(read_src('graphics-lab/gen_shared.js') +
-            read_src('graphics-lab/gen_butterfly.gjs') +
+            read_src('graphics-lab/gen_butterfly.js') +
             '\n;return { butterflyManifest: butterflyManifest, butterflyProblems: butterflyProblems };')();
         for (const e of BF.butterflyManifest()) {
             generated[e.name] = true;
@@ -390,6 +390,94 @@
                         'front-only ' + f + ' has no -' + d + ' variant');
                 }
             }
+        }
+    });
+
+    test('generators: static-sprite generators match their committed .px, pixel-exact', function() {
+        // gen_arrow.js — A is the authored 24x24 grid. (The committed
+        // arrow.px differs from ARROW_EMIT output only by stripped '#'
+        // header lines, which parse_px ignores — the grid comparison is
+        // the pixel equivalence.)
+        const ARROW = new Function(read_src('graphics-lab/gen_arrow.js') +
+            '\n;return { A: A };')();
+        assertDeepEqual(px_of('sprites-pixel/arrow.px').colors, ARROW.A,
+            'arrow: generated grid == committed .px');
+
+        // gen_katana.js — KATANA is the drawn 24x24 grid (same header-note
+        // as arrow.px for the committed katana.px).
+        const KAT = new Function(read_src('graphics-lab/gen_katana.js') +
+            '\n;return { KATANA: KATANA };')();
+        assertDeepEqual(px_of('sprites-pixel/katana.px').colors, KAT.KATANA,
+            'katana: generated grid == committed .px');
+
+        // gen_carrot.js
+        const CARROT = new Function(read_src('graphics-lab/pxdraw.js') +
+            read_src('graphics-lab/gen_carrot.js') +
+            '\n;return { carrot: carrot };')();
+        assertDeepEqual(px_of('sprites-pixel/carrot.px').colors, CARROT.carrot().px,
+            'carrot: generated grid == committed .px');
+
+        // gen_toggle2.js
+        const TOGGLE = new Function(read_src('graphics-lab/pxdraw.js') +
+            read_src('graphics-lab/gen_toggle2.js') +
+            '\n;return { toggle: toggle };')();
+        assertDeepEqual(px_of('sprites-pixel/toggle.px').colors, TOGGLE.toggle().px,
+            'toggle: generated grid == committed .px');
+
+        // gen_mine2.js — both blink states
+        const MINE = new Function(read_src('graphics-lab/pxdraw.js') +
+            read_src('graphics-lab/gen_mine2.js') +
+            '\n;return { makeMine: makeMine };')();
+        assertDeepEqual(px_of('sprites-pixel/mine.px').colors, MINE.makeMine('idle').px,
+            'mine: generated grid == committed .px');
+        assertDeepEqual(px_of('sprites-pixel/mine-armed.px').colors, MINE.makeMine('armed').px,
+            'mine-armed: generated grid == committed .px');
+
+        // gen_bush.js — the four variants
+        const BUSH = new Function(read_src('graphics-lab/pxdraw.js') +
+            read_src('graphics-lab/gen_bush.js') +
+            '\n;return { BUSHES: BUSHES };')();
+        for (const b of BUSH.BUSHES) {
+            assertDeepEqual(px_of('sprites-pixel/' + b[0] + '.px').colors, b[2]().px,
+                b[0] + ': generated grid == committed .px');
+        }
+
+        // gen_star.js — ui-star (filled/empty) + the star particle
+        const STAR = new Function(read_src('graphics-lab/pxdraw.js') +
+            read_src('graphics-lab/gen_star.js') +
+            '\n;return { uiStar: uiStar, starParticle: starParticle };')();
+        assertDeepEqual(px_of('sprites-pixel/ui-star.px').colors, STAR.uiStar(true).px,
+            'ui-star: generated grid == committed .px');
+        assertDeepEqual(px_of('sprites-pixel/ui-star-off.px').colors, STAR.uiStar(false).px,
+            'ui-star-off: generated grid == committed .px');
+        assertDeepEqual(px_of('sprites-pixel/star.px').colors, STAR.starParticle().px,
+            'star: generated grid == committed .px');
+
+        // gen_shop.js — the five shop icons, built from the committed
+        // arrow/katana bases exactly like main() does on the CLI
+        const SHOP = new Function(read_src('graphics-lab/gen_shop.js') +
+            '\n;return { keptItems: keptItems, ITEMS: ITEMS, FILE: FILE };')();
+        const kept = SHOP.keptItems(px_of('sprites-pixel/arrow.px').colors,
+            px_of('sprites-pixel/katana.px').colors);
+        for (const item of SHOP.ITEMS) {
+            assertDeepEqual(px_of('sprites-pixel/' + SHOP.FILE[item][0] + '.px').colors, kept[item],
+                'shop-' + item + ': generated grid == committed .px');
+        }
+
+        // gen_veg2.js — the eight vegetables. KNOWN PRE-EXISTING DRIFT
+        // (documented in the Node-port commit e86208f; reproduces with the
+        // original GJS generator too): the committed veg-aubergine.px and
+        // veg-poireau.px pixels differ from the current generator output.
+        // They are excluded here until the owner re-emits them or fixes the
+        // generator — everything else is pinned pixel-exact.
+        const VEG = new Function(read_src('graphics-lab/pxdraw.js') +
+            read_src('graphics-lab/gen_veg2.js') +
+            '\n;return { VEGGIES: VEGGIES };')();
+        const VEG_DRIFTED = { 'veg-aubergine': true, 'veg-poireau': true };
+        for (const v of VEG.VEGGIES) {
+            if (VEG_DRIFTED[v[3]]) { continue; }
+            assertDeepEqual(px_of('sprites-pixel/' + v[3] + '.px').colors, v[2]().px,
+                v[3] + ': generated grid == committed .px');
         }
     });
 })();

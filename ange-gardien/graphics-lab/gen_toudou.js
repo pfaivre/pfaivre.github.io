@@ -356,17 +356,18 @@ function main() {
     const fs = require('node:fs');
     const path = require('node:path');
     const rootDir = path.join(__dirname, '..');
-    const PX = new Function(fs.readFileSync(path.join(rootDir, 'tools', 'px_lib.js'), 'utf8') + '\n;return PX_LIB;')();
+    const PNG_NODE = require(path.join(rootDir, 'tools', 'png_node.js'));
+    const PX = PNG_NODE.loadPx(rootDir);
 
     const emit = !!process.env.TOUDOU_EMIT;
     const D_GAME_HEADER = function(frame) {
-        return frame + '.px — 24x24 Toudou, variant D « original+ » (graphics lab, gen_toudou.gjs, TOUDOU_EMIT=1).\n' +
+        return frame + '.px — 24x24 Toudou, variant D « original+ » (graphics lab, gen_toudou.js, TOUDOU_EMIT=1).\n' +
             '# Base frame = FRONT view (facing camera); idle/win/dizzy always use it, blink/air have\n' +
             '# -up (back view) / -right / -left (3/4 views, left = mirror of right) variants (SPEC §9).\n' +
             '# Keeps the M7 quirks: rounded-rectangle head, tiny straight ears shifted left. Halo is a separate sprite.';
     };
     const M11_GAME_HEADER = function(frame) {
-        return frame + '.px — 24x24 Toudou, M11 animation frame (graphics lab, gen_toudou.gjs, TOUDOU_EMIT=1).\n' +
+        return frame + '.px — 24x24 Toudou, M11 animation frame (graphics lab, gen_toudou.js, TOUDOU_EMIT=1).\n' +
             '# Family rule (SPEC §9.3): the unsuffixed sprite is frame 1, extra frames take -f2/-f3/-f4/-f5.\n' +
             '# FRONT view unless the name carries -up (back) / -right / -left (3/4, left = mirror of right).\n' +
             '# Same M7 quirks as the base set: rounded-rectangle head, tiny straight ears shifted left.';

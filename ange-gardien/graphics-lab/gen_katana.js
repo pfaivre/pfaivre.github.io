@@ -1,14 +1,7 @@
 
-const fs = require('node:fs');
-const path = require('node:path');
-const zlib = require('node:zlib');
-
-const dir = __dirname;
-const rootDir = path.join(dir, '..');
-
-const PNG = new Function('PX_ZLIB_DEFLATE',
-    fs.readFileSync(path.join(rootDir, 'tools', 'png_lib.js'), 'utf8') + '\n;return PX_PNG_LIB;')(
-    function(bytes) { return Array.from(zlib.deflateSync(Buffer.from(bytes), { level: 9 })); });
+// Top level is pure drawing code (no Node-only references): unit tests
+// evaluate it through new Function. All file access, preview-sheet writing
+// and *_EMIT reads live in main() at the bottom.
 
 const W = 24, H = 24;
 const COL = {
@@ -137,102 +130,60 @@ const KATANA = drawKatana({
     gRu: 1.1, gRn: 3.0, hwHandle: 1.1, glint: true
 });
 
-function blit(dst, src, ox, oy, scale) {
-    for (let y = 0; y < src.length; y++) {
-        for (let x = 0; x < src[0].length; x++) {
-            const c = src[y][x];
-            if (c === null) { continue; }
-            for (let dy = 0; dy < scale; dy++) {
-                for (let dx = 0; dx < scale; dx++) {
-                    dst[oy + y * scale + dy][ox + x * scale + dx] = c;
-                }
-            }
-        }
-    }
-}
-function newGrid(w, h, fill) {
-    const g = [];
-    for (let y = 0; y < h; y++) { g.push(new Array(w).fill(fill)); }
-    return g;
-}
-function grassBg(w, h) {
-    const g = newGrid(w, h, null);
-    for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-            const cell = (Math.floor(x / 32) + Math.floor(y / 32)) % 2;
-            g[y][x] = cell === 0 ? '#5cb544' : '#55aa3f';
-        }
-    }
-    return g;
-}
-function encodeSheet(grid, file) {
-    const h = grid.length, w = grid[0].length;
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    const CHARSET = ' abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-    const pal = { '.': null };
-    const rows = [];
-    for (let y = 0; y < h; y++) {
-        const row = [];
-        for (let x = 0; x < w; x++) {
-            const c = grid[y][x];
-            const key = c === null ? '.' : c;
-            if (!(key in pal)) {
-                const ch = CHARSET[Object.keys(pal).length - 1];
-                if (!ch) { throw new Error('palette overflow'); }
-                pal[key] = ch;
-            }
-            row.push(pal[key]);
-        }
-        rows.push(row);
-    }
-    const palette = {};
-    for (const k of Object.keys(pal)) { palette[pal[k]] = k === '.' ? null : k; }
-    const bytes = PNG.px_to_png_bytes({ w: w, h: h, palette: palette, rows: rows });
-    fs.writeFileSync(file, Buffer.from(bytes));
-    console.log('wrote ' + file + ' (' + w + 'x' + h + ')');
-}
-
 const M = 12, GAP = 10;
 const SHEET_W = M + 24 * 8 + M;
 const SHEET_H = M + 24 * 8 + GAP + 24 * 2 + GAP + 24 + M;
-const sheet = grassBg(SHEET_W, SHEET_H);
-blit(sheet, KATANA, M, M, 8);
-blit(sheet, KATANA, M, M + 24 * 8 + GAP, 2);
-blit(sheet, KATANA, M, M + 24 * 8 + GAP + 24 * 2 + GAP, 1);
-encodeSheet(sheet, path.join(dir, '.sheet', 'katana.png'));
 
-const emit = process.env.KATANA_EMIT;
-if (emit) {
-    const grid = KATANA;
-    const keyOf = {};
-    for (const k of Object.keys(COL)) { keyOf[COL[k]] = k; }
-    const paletteLines = [];
-    const rows = [];
-    const used = {};
-    for (let y = 0; y < H; y++) {
-        let row = '';
-        for (let x = 0; x < W; x++) {
-            const c = grid[y][x];
-            if (c === null) { row += '.'; continue; }
-            const ch = keyOf[c];
-            if (!ch) { throw new Error('color not in COL: ' + c); }
-            if (!used[ch]) { used[ch] = true; paletteLines.push('  ' + ch + ' = ' + c); }
-            row += ch;
+function main() {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const dir = __dirname;
+    const rootDir = path.join(dir, '..');
+    const PNG_NODE = require(path.join(rootDir, 'tools', 'png_node.js'));
+    const PNG = PNG_NODE.loadPng(rootDir);
+    const SH = PNG_NODE.loadLib(path.join(dir, 'gen_shared.js'), 'GEN_SHARED');
+
+    const sheet = SH.grassBg(SHEET_W, SHEET_H);
+    SH.blit(sheet, KATANA, M, M, 8);
+    SH.blit(sheet, KATANA, M, M + 24 * 8 + GAP, 2);
+    SH.blit(sheet, KATANA, M, M + 24 * 8 + GAP + 24 * 2 + GAP, 1);
+    SH.encodeSheet(sheet, path.join(dir, '.sheet', 'katana.png'), PNG, PNG_NODE.sheetWriter);
+
+    const emit = process.env.KATANA_EMIT;
+    if (emit) {
+        const grid = KATANA;
+        const keyOf = {};
+        for (const k of Object.keys(COL)) { keyOf[COL[k]] = k; }
+        const paletteLines = [];
+        const rows = [];
+        const used = {};
+        for (let y = 0; y < H; y++) {
+            let row = '';
+            for (let x = 0; x < W; x++) {
+                const c = grid[y][x];
+                if (c === null) { row += '.'; continue; }
+                const ch = keyOf[c];
+                if (!ch) { throw new Error('color not in COL: ' + c); }
+                if (!used[ch]) { used[ch] = true; paletteLines.push('  ' + ch + ' = ' + c); }
+                row += ch;
+            }
+            rows.push(row);
         }
-        rows.push(row);
+        const out = [
+            '# katana.px — 24x24 diagonal katana, variant B (graphics-lab gen_katana.js, 2026-12-20).',
+            '# Hovers above the ground like the arrows (baked ground shadow + per-frame',
+            '# bob in the renderer); single un-rotated sprite, centered in the 32x32 cell.',
+            'palette:',
+            '  . = none',
+            paletteLines.join('\n'),
+            'rows:',
+            rows.join('\n')
+        ];
+        const outPath = path.join(rootDir, 'sprites-pixel', 'katana.px');
+        fs.writeFileSync(outPath, out.join('\n') + '\n');
+        console.log('emitted katana to ' + outPath);
     }
-    const out = [
-        '# katana.px — 24x24 diagonal katana, variant B (graphics-lab gen_katana.gjs, 2026-12-20).',
-        '# Hovers above the ground like the arrows (baked ground shadow + per-frame',
-        '# bob in the renderer); single un-rotated sprite, centered in the 32x32 cell.',
-        'palette:',
-        '  . = none',
-        paletteLines.join('\n'),
-        'rows:',
-        rows.join('\n')
-    ];
-    const outPath = path.join(rootDir, 'sprites-pixel', 'katana.px');
-    fs.writeFileSync(outPath, out.join('\n') + '\n');
-    console.log('emitted katana to ' + outPath);
+    console.log('done — preview sheet in graphics-lab/.sheet/katana.png');
 }
-console.log('done — preview sheet in graphics-lab/.sheet/katana.png');
+
+if (typeof module !== 'undefined' && require.main === module) { main(); }

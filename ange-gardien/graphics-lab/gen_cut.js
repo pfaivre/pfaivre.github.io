@@ -1,17 +1,12 @@
 
-const fs = require('node:fs');
-const path = require('node:path');
-
-const dir = __dirname;
-const rootDir = path.join(dir, '..');
-
-function loadLib(file, name) {
-    return new Function(fs.readFileSync(file, 'utf8') + '\n;return ' + name + ';')();
-}
-const PX = loadLib(path.join(rootDir, 'tools', 'px_lib.js'), 'PX_LIB');
-const PD = loadLib(path.join(dir, 'pxdraw.js'), 'PXDRAW');
-
-const autoDir = path.join(rootDir, 'sprites-pixel', 'autotile');
+var PD = (typeof PXDRAW !== 'undefined') ? PXDRAW : (function() {
+    if (typeof require !== 'function' || typeof __dirname === 'undefined') {
+        throw new Error('pxdraw.js must be loaded before gen_cut.js');
+    }
+    const fs = require('node:fs');
+    const path = require('node:path');
+    return new Function(fs.readFileSync(path.join(__dirname, 'pxdraw.js'), 'utf8') + '\n;return PXDRAW;')();
+})();
 const W = 32, H = 32;
 
 // Cut corner regions (must match tools/px_pack.js compose_variant for 'cut').
@@ -169,9 +164,8 @@ const STYLES = [
 ];
 
 
-const emitStyle = process.env.CUT_EMIT;
 const EMIT_HEADERS = {
-    fill: 'Autotile primitive: cut fill — soil floor with pebbles/roots (graphics-lab gen_cut.gjs STYLE_LISSIERE); composes tile-cut-blob46',
+    fill: 'Autotile primitive: cut fill — soil floor with pebbles/roots (graphics-lab gen_cut.js STYLE_LISSIERE); composes tile-cut-blob46',
     n: 'Autotile primitive: cut N rim — jagged grass roots overhanging, soil shadow band (rows 0..4) « lisière »',
     s: 'Autotile primitive: cut S edge « lisière » — near rim: jagged grass blades at the outer rows, NO shadow strip (recessed look), rows 27..31',
     e: 'Autotile primitive: cut E edge « lisière » — grass blades + single 1px SOIL.dark shadow line (thin side rim), cols 27..31',
@@ -186,16 +180,28 @@ const EMIT_HEADERS = {
     isw: 'Autotile primitive: cut inner corner SW « lisière » — grass tuft',
 };
 
-for (const s of STYLES) {
-    const name = s[0], label = s[1];
-    const P = buildPrims(s[2]);
-    if (emitStyle === name) {
-        for (const pn of Object.keys(EMIT_HEADERS)) {
-            fs.writeFileSync(path.join(autoDir, 'cut-' + pn + '.px'),
-                PX.serialize_px(EMIT_HEADERS[pn], P[pn]));
+function main() {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const rootDir = path.join(__dirname, '..');
+    const PNG_NODE = require(path.join(rootDir, 'tools', 'png_node.js'));
+    const PX = PNG_NODE.loadPx(rootDir);
+    const autoDir = path.join(rootDir, 'sprites-pixel', 'autotile');
+    const emitStyle = process.env.CUT_EMIT;
+
+    for (const s of STYLES) {
+        const name = s[0], label = s[1];
+        const P = buildPrims(s[2]);
+        if (emitStyle === name) {
+            for (const pn of Object.keys(EMIT_HEADERS)) {
+                fs.writeFileSync(path.join(autoDir, 'cut-' + pn + '.px'),
+                    PX.serialize_px(EMIT_HEADERS[pn], P[pn]));
+            }
+            console.log('emitted « ' + name + ' » cut primitives to ' + autoDir);
         }
-        console.log('emitted « ' + name + ' » cut primitives to ' + autoDir);
+        console.log('=== style ' + name + ' — ' + label + ' (primitives built)');
     }
-    console.log('=== style ' + name + ' — ' + label + ' (primitives built)');
+    console.log('done');
 }
-console.log('done');
+
+if (typeof module !== 'undefined' && require.main === module) { main(); }

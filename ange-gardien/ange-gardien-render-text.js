@@ -6,10 +6,12 @@ var FONT_BIG_COLS = 16, FONT_BIG_CELL_W = 10, FONT_BIG_CELL_H = 16, FONT_BIG_GW 
 // Both fonts share FONT_CHARSET and the same sheet layout (16 columns);
 // the big font is the dedicated large-text face (backlog 7): cap height 12,
 // x-height rows 4-11, descenders rows 12-13, vs the small font's cap height 7.
+// Metric descriptors are hoisted and shared: no per-call allocation in the
+// render path. Callers must treat them as immutable.
+var FONT_SMALL_METRICS = { sheet: 'font', cols: FONT_COLS, cw: FONT_CELL_W, ch: FONT_CELL_H, gw: FONT_GW, gh: FONT_GH };
+var FONT_BIG_METRICS = { sheet: 'font-big', cols: FONT_BIG_COLS, cw: FONT_BIG_CELL_W, ch: FONT_BIG_CELL_H, gw: FONT_BIG_GW, gh: FONT_BIG_GH };
 function font_metrics(big) {
-    return big
-        ? { sheet: 'font-big', cols: FONT_BIG_COLS, cw: FONT_BIG_CELL_W, ch: FONT_BIG_CELL_H, gw: FONT_BIG_GW, gh: FONT_BIG_GH }
-        : { sheet: 'font', cols: FONT_COLS, cw: FONT_CELL_W, ch: FONT_CELL_H, gw: FONT_GW, gh: FONT_GH };
+    return big ? FONT_BIG_METRICS : FONT_SMALL_METRICS;
 }
 
 Renderer.prototype.font_tint = function(color, big) {
@@ -21,24 +23,12 @@ Renderer.prototype.font_tint = function(color, big) {
 // rendered as written (lowercase glyphs have their own sheet rows). big
 // selects the dedicated large-text font. Returns width.
 // Missing font sheet -> nothing drawn (never a crash).
+// Implemented as centering + draw_text_left so the glyph loop lives in one
+// place only (the two used to drift apart).
 Renderer.prototype.draw_text = function(cx, y, text, color, scale, big) {
     scale = scale || 2;
-    var m = font_metrics(big);
-    var s = String(text);
-    var w = (s.length - 1) * m.cw * scale + m.gw * scale;
-    var x = Math.round(cx - w / 2), yy = Math.round(y);
-    var sheet = this.font_tint(color, big);
-    if (!sheet) { return w; }
-    for (var i = 0; i < s.length; i++) {
-        var idx = FONT_CHARSET.indexOf(s.charAt(i));
-        if (idx < 0) { idx = FONT_CHARSET.indexOf('?'); }
-        var sx = (idx % m.cols) * m.cw;
-        var sy = Math.floor(idx / m.cols) * m.ch;
-        this.ctx.drawImage(sheet, sx, sy, m.gw, m.gh,
-            x, yy, m.gw * scale, m.gh * scale);
-        x += m.cw * scale;
-    }
-    return w;
+    var w = this.text_width(text, scale, big);
+    return this.draw_text_left(Math.round(cx - w / 2), y, text, color, scale, big);
 };
 
 Renderer.prototype.text_width = function(text, scale, big) {
@@ -46,6 +36,22 @@ Renderer.prototype.text_width = function(text, scale, big) {
     var m = font_metrics(big);
     var s = String(text);
     return (s.length - 1) * m.cw * scale + m.gw * scale;
+};
+
+// Vertical advance needed between two stacked shadowed text lines: glyph
+// height plus the shadow offset used by draw_text_sh/draw_text_left_sh, so
+// consecutive lines never overlap. Layout modules take this as minLineH.
+Renderer.prototype.text_line_height = function(scale, big) {
+    scale = scale || 2;
+    var m = font_metrics(big);
+    return m.gh * scale + Math.max(1, scale - 1);
+};
+
+// Largest integer scale <= desired at which text fits maxW (min 1).
+Renderer.prototype.fit_text_scale = function(text, maxW, desired, big) {
+    var w = this.text_width(text, desired, big);
+    if (w <= maxW) { return desired; }
+    return Math.max(1, Math.floor(desired * maxW / w));
 };
 
 Renderer.prototype.draw_text_left = function(x, y, text, color, scale, big) {

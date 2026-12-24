@@ -1,15 +1,12 @@
 
-const fs = require('node:fs');
-const path = require('node:path');
-
-const dir = __dirname;
-const rootDir = path.join(dir, '..');
-
-function loadLib(file, name) {
-    return new Function(fs.readFileSync(file, 'utf8') + '\n;return ' + name + ';')();
-}
-const PX = loadLib(path.join(rootDir, 'tools', 'px_lib.js'), 'PX_LIB');
-const PD = loadLib(path.join(dir, 'pxdraw.js'), 'PXDRAW');
+var PD = (typeof PXDRAW !== 'undefined') ? PXDRAW : (function() {
+    if (typeof require !== 'function' || typeof __dirname === 'undefined') {
+        throw new Error('pxdraw.js must be loaded before gen_carrot.js');
+    }
+    const fs = require('node:fs');
+    const path = require('node:path');
+    return new Function(fs.readFileSync(path.join(__dirname, 'pxdraw.js'), 'utf8') + '\n;return PXDRAW;')();
+})();
 
 const W = 24, H = 24;
 
@@ -140,26 +137,36 @@ function carrot() {
 }
 
 
-let failures = 0;
-const g = carrot();
-console.log('=== carrot — couchée (lying flat, tip right, tuft left)');
-console.log(PD.ascii(g, CHARS));
-const problems = PD.checkSeal(g, 'carrot', C.outline);
-if (problems.length > 0) {
-    failures += problems.length;
-    for (const p of problems) { console.log('SEAL BREACH: ' + p); }
-} else {
-    console.log('seal: OK');
+function main() {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const rootDir = path.join(__dirname, '..');
+    const PNG_NODE = require(path.join(rootDir, 'tools', 'png_node.js'));
+    const PX = PNG_NODE.loadPx(rootDir);
+
+    let failures = 0;
+    const g = carrot();
+    console.log('=== carrot — couchée (lying flat, tip right, tuft left)');
+    console.log(PD.ascii(g, CHARS));
+    const problems = PD.checkSeal(g, 'carrot', C.outline);
+    if (problems.length > 0) {
+        failures += problems.length;
+        for (const p of problems) { console.log('SEAL BREACH: ' + p); }
+    } else {
+        console.log('seal: OK');
+    }
+
+    if (process.env.CARROT_EMIT) {
+        const gameHeader = 'carrot.px — 24x24 carrot, redrawn in the graphics lab (gen_carrot.js, carrot-d).\n' +
+            '# Drawn centered in the 32px cell (cell_sprite). Mid orange #f7941e kept so the collect-particle burst still matches.';
+        fs.writeFileSync(path.join(rootDir, 'sprites-pixel', 'carrot.px'),
+            PX.serialize_px(gameHeader, g.px));
+        console.log('emitted carrot.px to sprites-pixel/ — re-run tools/px_pack.js');
+    }
+    if (failures > 0) {
+        throw new Error(failures + ' seal breach(es) — fix before showing');
+    }
+    console.log('done');
 }
 
-if (process.env.CARROT_EMIT) {
-    const gameHeader = 'carrot.px — 24x24 carrot, redrawn in the graphics lab (gen_carrot.gjs, carrot-d).\n' +
-        '# Drawn centered in the 32px cell (cell_sprite). Mid orange #f7941e kept so the collect-particle burst still matches.';
-    fs.writeFileSync(path.join(rootDir, 'sprites-pixel', 'carrot.px'),
-        PX.serialize_px(gameHeader, g.px));
-    console.log('emitted carrot.px to sprites-pixel/ — re-run tools/px_pack.js');
-}
-if (failures > 0) {
-    throw new Error(failures + ' seal breach(es) — fix before showing');
-}
-console.log('done');
+if (typeof module !== 'undefined' && require.main === module) { main(); }

@@ -1,7 +1,7 @@
 
 var PD = (typeof PXDRAW !== 'undefined') ? PXDRAW : (function() {
     if (typeof require !== 'function' || typeof __dirname === 'undefined') {
-        throw new Error('pxdraw.js must be loaded before gen_start.gjs');
+        throw new Error('pxdraw.js must be loaded before gen_start.js');
     }
     const fs = require('node:fs');
     const path = require('node:path');
@@ -156,19 +156,12 @@ const KEPT = { gridW: 28, gridH: 28, cx: 13.5, cy: 11, r: 10.5, skirt: 5,
 function main() {
     const fs = require('node:fs');
     const path = require('node:path');
-    const zlib = require('node:zlib');
     const dir = __dirname;
     const rootDir = path.join(dir, '..');
-
-    function loadLib(file, name) {
-        return new Function(fs.readFileSync(file, 'utf8') + '\n;return ' + name + ';')();
-    }
-    const PX = loadLib(path.join(rootDir, 'tools', 'px_lib.js'), 'PX_LIB');
-    const SH = new Function('require',
-        fs.readFileSync(path.join(dir, 'gen_shared.js'), 'utf8') + '\n;return GEN_SHARED;')(require);
-    const PNG = new Function('PX_ZLIB_DEFLATE',
-        fs.readFileSync(path.join(rootDir, 'tools', 'png_lib.js'), 'utf8') + '\n;return PX_PNG_LIB;')(
-        function(bytes) { return Array.from(zlib.deflateSync(Buffer.from(bytes), { level: 9 })); });
+    const PNG_NODE = require(path.join(rootDir, 'tools', 'png_node.js'));
+    const PX = PNG_NODE.loadPx(rootDir);
+    const SH = PNG_NODE.loadLib(path.join(dir, 'gen_shared.js'), 'GEN_SHARED');
+    const PNG = PNG_NODE.loadPng(rootDir);
 
     const g = build(KEPT);
     console.log('=== start.px — ' + g.w + 'x' + g.h + ' tree stump (kept draft variant A4)');
@@ -200,16 +193,16 @@ function main() {
         SH.blit(sheet, inCell(g.px, g.w, g.h, '#5cb544'), M + Math.floor((colW - 64) / 2), row2Y, 2);
         SH.blit(sheet, inCell(g.px, g.w, g.h, '#55aa3f'), M + Math.floor((colW - 32) / 2), row3Y, 1);
         const outPath = path.join(dir, '.sheet', 'start-preview.png');
-        SH.encodeSheet(sheet, outPath, PNG);
+        SH.encodeSheet(sheet, outPath, PNG, PNG_NODE.sheetWriter);
     }
     renderSheet();
 
 
     if (process.env.START_EMIT) {
         const header = 'start.px — ' + g.w + 'x' + g.h + '. Tree stump « souche basse », kept draft variant A4' +
-            ' (graphics-lab gen_start.gjs, 2026-12-22): true-circle cut face with growth rings over a' +
+            ' (graphics-lab gen_start.js, 2026-12-22): true-circle cut face with growth rings over a' +
             ' mine-exact cylinder skirt with a base sole. 28x28 — the renderer centers the frame in the' +
-            ' 32x32 cell. Regenerate with graphics-lab/gen_start.gjs (START_EMIT=1).';
+            ' 32x32 cell. Regenerate with graphics-lab/gen_start.js (START_EMIT=1).';
         const outPath = path.join(rootDir, 'sprites-pixel', 'start.px');
         fs.writeFileSync(outPath, PX.serialize_px(header, g.px));
         console.log('emitted start.px (' + g.w + 'x' + g.h + ') — re-run: node ange-gardien/tools/px_pack.js');

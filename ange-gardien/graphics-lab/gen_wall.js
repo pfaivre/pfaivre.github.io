@@ -1,17 +1,12 @@
 
-const fs = require('node:fs');
-const path = require('node:path');
-
-const dir = __dirname;
-const rootDir = path.join(dir, '..');
-
-function loadLib(file, name) {
-    return new Function(fs.readFileSync(file, 'utf8') + '\n;return ' + name + ';')();
-}
-const PX = loadLib(path.join(rootDir, 'tools', 'px_lib.js'), 'PX_LIB');
-const PD = loadLib(path.join(dir, 'pxdraw.js'), 'PXDRAW');
-
-const autoDir = path.join(rootDir, 'sprites-pixel', 'autotile');
+var PD = (typeof PXDRAW !== 'undefined') ? PXDRAW : (function() {
+    if (typeof require !== 'function' || typeof __dirname === 'undefined') {
+        throw new Error('pxdraw.js must be loaded before gen_wall.js');
+    }
+    const fs = require('node:fs');
+    const path = require('node:path');
+    return new Function(fs.readFileSync(path.join(__dirname, 'pxdraw.js'), 'utf8') + '\n;return PXDRAW;')();
+})();
 
 // deterministic hash -> [0,1)
 function hash2(x, y, salt) {
@@ -43,33 +38,34 @@ function vnoiseP(x, y, sx, sy, salt) {
 }
 
 const PRIM_NAMES = ['fill', 'n', 'e', 's', 'w', 'onw', 'one', 'ose', 'osw', 'inw', 'ine', 'ise', 'isw'];
-const foot = {};
-const innerCols = {};
-for (const pn of PRIM_NAMES) {
-    const px = PX.parse_px('wall-' + pn + '.px',
-        fs.readFileSync(path.join(autoDir, 'wall-' + pn + '.px'), 'utf8'));
-    if (px.w !== 32 || px.h !== 32) { throw new Error('wall-' + pn + ' must be 32x32'); }
-    const f = [], cols = [];
-    for (let y = 0; y < 32; y++) {
-        f.push([]); cols.push([]);
-        for (let x = 0; x < 32; x++) {
-            const c = px.palette[px.rows[y][x]];
-            f[y].push(c !== null);
-            cols[y].push(c);
+
+// Reads the committed wall-* primitives through the injected readText(name)
+// (Node CLI: fs reads of sprites-pixel/autotile/; unit tests: read_src) and
+// returns the footprint masks + inner-corner colors buildPrimitives needs.
+// Keeps every file access out of the top level so the generator stays
+// evaluable through new Function in the tests.
+function loadFootData(PX, readText) {
+    const foot = {};
+    const innerCols = {};
+    for (const pn of PRIM_NAMES) {
+        const px = PX.parse_px('wall-' + pn + '.px', readText('wall-' + pn + '.px'));
+        if (px.w !== 32 || px.h !== 32) { throw new Error('wall-' + pn + ' must be 32x32'); }
+        const f = [], cols = [];
+        for (let y = 0; y < 32; y++) {
+            f.push([]); cols.push([]);
+            for (let x = 0; x < 32; x++) {
+                const c = px.palette[px.rows[y][x]];
+                f[y].push(c !== null);
+                cols[y].push(c);
+            }
         }
+        foot[pn] = f;
+        if (pn[0] === 'i') { innerCols[pn] = cols; }
     }
-    foot[pn] = f;
-    if (pn[0] === 'i') { innerCols[pn] = cols; }
-}
-const frontPx = PX.parse_px('wall-front.px',
-    fs.readFileSync(path.join(autoDir, 'wall-front.px'), 'utf8'));
-const frontFoot = [];
-for (let y = 0; y < 8; y++) {
-    frontFoot.push([]);
-    for (let x = 0; x < 32; x++) { frontFoot[y].push(frontPx.palette[frontPx.rows[y][x]] !== null); }
+    return { foot: foot, innerCols: innerCols };
 }
 
-function edgePrimitive(name, style) {
+function edgePrimitive(name, style, foot) {
     const g = PD.newGrid(32, 32);
     const f = foot[name];
     let minX = 32, maxX = -1, minY = 32, maxY = -1;
@@ -94,7 +90,7 @@ const CORNERS = {
     onw: { x0: 0, y0: 0, edge: (x, y) => (y === 0 || x === 0) },
     one: { x0: 28, y0: 0, edge: (x, y) => (y === 0 || x === 31) },
 };
-function outerCorner(name, style) {
+function outerCorner(name, style, foot) {
     const g = PD.newGrid(32, 32);
     const f = foot[name];
     const c = CORNERS[name];
@@ -111,7 +107,8 @@ function outerCorner(name, style) {
 }
 
 
-function buildPrimitives(style) {
+function buildPrimitives(style, data) {
+    const foot = data.foot, innerCols = data.innerCols;
     const prims = {};
     const fill = PD.newGrid(32, 32);
     for (let y = 0; y < 32; y++) { for (let x = 0; x < 32; x++) {
@@ -140,9 +137,9 @@ function buildPrimitives(style) {
     }
     prims.frontw = frontw.px;
     prims.fronte = fronte.px;
-    for (const d of ['n', 'e', 's', 'w']) { prims[d] = edgePrimitive(d, style); }
-    prims.onw = outerCorner('onw', style);
-    prims.one = outerCorner('one', style);
+    for (const d of ['n', 'e', 's', 'w']) { prims[d] = edgePrimitive(d, style, foot); }
+    prims.onw = outerCorner('onw', style, foot);
+    prims.one = outerCorner('one', style, foot);
     prims.osw = southCorner('osw', style, arc);
     prims.ose = southCorner('ose', style, arc);
     for (const c of ['inw', 'ine', 'ise', 'isw']) { prims[c] = innerCols[c]; }
@@ -238,50 +235,62 @@ const STYLES = [
     ['mossy', STYLE_MOSSY],
 ];
 
-const CHARS = {};
+function main() {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const rootDir = path.join(__dirname, '..');
+    const PNG_NODE = require(path.join(rootDir, 'tools', 'png_node.js'));
+    const PX = PNG_NODE.loadPx(rootDir);
+    const autoDir = path.join(rootDir, 'sprites-pixel', 'autotile');
+    const data = loadFootData(PX, function(name) {
+        return fs.readFileSync(path.join(autoDir, name), 'utf8');
+    });
 
-let failures = 0;
-const emitStyle = process.env.WALL_EMIT;
-for (const s of STYLES) {
-    const styleName = s[0], style = s[1];
-    const prims = buildPrimitives(style);
-    if (emitStyle === styleName) {
-        const headers = {
-            fill: 'Autotile primitive: wall top-face fill, « ' + styleName + ' » style (graphics-lab gen_wall.gjs) — outline stripped, edges add it back',
-            front: 'Autotile primitive: wall front face MIDDLE texture 32x8, « ' + styleName + ' » style (wrap-periodic in x; end caps frontw/fronte add the rounded ends on open W/E sides)',
-        };
-        for (const d of ['n', 'e', 's', 'w']) {
-            headers[d] = 'Autotile primitive: wall top-face ' + d + ' edge (only vs non-wall), « ' + styleName + ' » style';
+    let failures = 0;
+    const emitStyle = process.env.WALL_EMIT;
+    for (const s of STYLES) {
+        const styleName = s[0], style = s[1];
+        const prims = buildPrimitives(style, data);
+        if (emitStyle === styleName) {
+            const headers = {
+                fill: 'Autotile primitive: wall top-face fill, « ' + styleName + ' » style (graphics-lab gen_wall.js) — outline stripped, edges add it back',
+                front: 'Autotile primitive: wall front face MIDDLE texture 32x8, « ' + styleName + ' » style (wrap-periodic in x; end caps frontw/fronte add the rounded ends on open W/E sides)',
+            };
+            for (const d of ['n', 'e', 's', 'w']) {
+                headers[d] = 'Autotile primitive: wall top-face ' + d + ' edge (only vs non-wall), « ' + styleName + ' » style';
+            }
+            for (const c of ['onw', 'one', 'ose', 'osw']) {
+                headers[c] = 'Autotile primitive: wall outer corner ' + c + ' — 2px chamfer (transparent, shows the grass under the wall) + outline/shade, « ' + styleName + ' » style';
+            }
+            headers.frontw = 'Autotile primitive: wall front face LEFT end cap (rounded vertical edge + bottom rim notches), « ' + styleName + ' » style — applied only when the W neighbour is not a wall';
+            headers.fronte = 'Autotile primitive: wall front face RIGHT end cap (mirror of frontw), « ' + styleName + ' » style — applied only when the E neighbour is not a wall';
+            for (const pn of ['fill', 'front', 'frontw', 'fronte', 'n', 'e', 's', 'w', 'onw', 'one', 'ose', 'osw']) {
+                fs.writeFileSync(path.join(autoDir, 'wall-' + pn + '.px'),
+                    PX.serialize_px(headers[pn], prims[pn]));
+            }
+            console.log('emitted « ' + styleName + ' » primitives to ' + autoDir);
         }
-        for (const c of ['onw', 'one', 'ose', 'osw']) {
-            headers[c] = 'Autotile primitive: wall outer corner ' + c + ' — 2px chamfer (transparent, shows the grass under the wall) + outline/shade, « ' + styleName + ' » style';
-        }
-        headers.frontw = 'Autotile primitive: wall front face LEFT end cap (rounded vertical edge + bottom rim notches), « ' + styleName + ' » style — applied only when the W neighbour is not a wall';
-        headers.fronte = 'Autotile primitive: wall front face RIGHT end cap (mirror of frontw), « ' + styleName + ' » style — applied only when the E neighbour is not a wall';
-        for (const pn of ['fill', 'front', 'frontw', 'fronte', 'n', 'e', 's', 'w', 'onw', 'one', 'ose', 'osw']) {
-            fs.writeFileSync(path.join(autoDir, 'wall-' + pn + '.px'),
-                PX.serialize_px(headers[pn], prims[pn]));
-        }
-        console.log('emitted « ' + styleName + ' » primitives to ' + autoDir);
+        const chars = { [style.outline]: 'o', [style.shade]: 's' };
+        console.log('=== wall style « ' + styleName + ' » — lone wall (mask 0) ascii:');
+        const lone = composeVariant(prims, 0);
+        const asciiRows = lone.map((row) => row.map((c) => {
+            if (c === null) { return '.'; }
+            if (!chars[c]) { chars[c] = String.fromCharCode(97 + Object.keys(chars).length - 2); }
+            return chars[c];
+        }).join('')).join('\n');
+        console.log(asciiRows);
+        const topGrid = { w: 32, h: 32, px: lone.slice(0, 32) };
+        const frontGrid = { w: 32, h: 8, px: lone.slice(32, 40) };
+        const problems = PD.checkSeal(topGrid, styleName + ' top', style.outline)
+            .concat(PD.checkSeal(frontGrid, styleName + ' front', style.outline));
+        if (problems.length > 0) {
+            failures += problems.length;
+            for (const p of problems.slice(0, 5)) { console.log('SEAL BREACH: ' + p); }
+        } else { console.log('seal: OK'); }
+        console.log('');
     }
-    const chars = { [style.outline]: 'o', [style.shade]: 's' };
-    console.log('=== wall style « ' + styleName + ' » — lone wall (mask 0) ascii:');
-    const lone = composeVariant(prims, 0);
-    const asciiRows = lone.map((row) => row.map((c) => {
-        if (c === null) { return '.'; }
-        if (!chars[c]) { chars[c] = String.fromCharCode(97 + Object.keys(chars).length - 2); }
-        return chars[c];
-    }).join('')).join('\n');
-    console.log(asciiRows);
-    const topGrid = { w: 32, h: 32, px: lone.slice(0, 32) };
-    const frontGrid = { w: 32, h: 8, px: lone.slice(32, 40) };
-    const problems = PD.checkSeal(topGrid, styleName + ' top', style.outline)
-        .concat(PD.checkSeal(frontGrid, styleName + ' front', style.outline));
-    if (problems.length > 0) {
-        failures += problems.length;
-        for (const p of problems.slice(0, 5)) { console.log('SEAL BREACH: ' + p); }
-    } else { console.log('seal: OK'); }
-    console.log('');
+    if (failures > 0) { throw new Error(failures + ' seal breach(es)'); }
+    console.log('done');
 }
-if (failures > 0) { throw new Error(failures + ' seal breach(es)'); }
-console.log('done');
+
+if (typeof module !== 'undefined' && require.main === module) { main(); }

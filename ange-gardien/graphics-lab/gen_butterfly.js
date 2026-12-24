@@ -1,7 +1,7 @@
 
 var GEN_SHARED = (typeof GEN_SHARED !== 'undefined') ? GEN_SHARED : (function() {
     if (typeof require !== 'function' || typeof __dirname === 'undefined') {
-        throw new Error('gen_shared.js must be loaded before gen_butterfly.gjs');
+        throw new Error('gen_shared.js must be loaded before gen_butterfly.js');
     }
     const fs = require('node:fs');
     const path = require('node:path');
@@ -39,7 +39,7 @@ const BUTTERFLY_FOLDED_ROWS = [
 ];
 
 // Silhouette hygiene (run against the frames while tuning, and again by
-// the gjs correspondence test — the pixel correspondence alone cannot
+// the generator correspondence test — the pixel correspondence alone cannot
 // catch a silhouette regression when generator and committed data agree):
 // 1. ONE 4-connected component — no detached wing tips or floating pixels.
 // 2. Exact horizontal symmetry — the in-game draw never flips the sprite.
@@ -95,11 +95,11 @@ function butterflyManifest() {
     return [
         { name: 'butterfly', grid: open, row: ROW,
           desc: 'frame 1/2 (wings open, full span — the flying pose)',
-          long: 'Authored in gen_butterfly.gjs (BUTTERFLY_OPEN_ROWS). Top-down 9x7: 3px body column, two wing blobs per side.\n# Outline-less sprite — no seal check; hygiene: one 4-connected component + exact horizontal symmetry (butterflyProblems).\n# ANIMS: ambient_butterfly_fly (14 fps) and ambient_butterfly_rest (1 fps) share the [butterfly, butterfly-f2] cycle.',
+          long: 'Authored in gen_butterfly.js (BUTTERFLY_OPEN_ROWS). Top-down 9x7: 3px body column, two wing blobs per side.\n# Outline-less sprite — no seal check; hygiene: one 4-connected component + exact horizontal symmetry (butterflyProblems).\n# ANIMS: ambient_butterfly_fly (14 fps) and ambient_butterfly_rest (1 fps) share the [butterfly, butterfly-f2] cycle.',
           seal: null },
         { name: 'butterfly-f2', grid: folded, row: ROW,
           desc: 'frame 2/2 (wings folded, raised — narrow span)',
-          long: 'Authored in gen_butterfly.gjs (BUTTERFLY_FOLDED_ROWS). Same body, wings narrowed toward it.\n# Outline-less sprite — no seal check; hygiene: one 4-connected component + exact horizontal symmetry (butterflyProblems).',
+          long: 'Authored in gen_butterfly.js (BUTTERFLY_FOLDED_ROWS). Same body, wings narrowed toward it.\n# Outline-less sprite — no seal check; hygiene: one 4-connected component + exact horizontal symmetry (butterflyProblems).',
           seal: null }
     ];
 }
@@ -107,17 +107,11 @@ function butterflyManifest() {
 function main() {
     const fs = require('node:fs');
     const path = require('node:path');
-    const zlib = require('node:zlib');
     const dir = __dirname;
     const rootDir = path.join(dir, '..');
-
-    function loadLib(file, name) {
-        return new Function(fs.readFileSync(file, 'utf8') + '\n;return ' + name + ';')();
-    }
-    const PX = loadLib(path.join(rootDir, 'tools', 'px_lib.js'), 'PX_LIB');
-    const PNG = new Function('PX_ZLIB_DEFLATE',
-        fs.readFileSync(path.join(rootDir, 'tools', 'png_lib.js'), 'utf8') + '\n;return PX_PNG_LIB;')(
-        function(bytes) { return Array.from(zlib.deflateSync(Buffer.from(bytes), { level: 9 })); });
+    const PNG_NODE = require(path.join(rootDir, 'tools', 'png_node.js'));
+    const PX = PNG_NODE.loadPx(rootDir);
+    const PNG = PNG_NODE.loadPng(rootDir);
 
     const emit = !!process.env.BUTTERFLY_EMIT;
     const manifest = butterflyManifest();
@@ -165,13 +159,13 @@ function main() {
     const SHEET_H = ty + fh + M;
     const sheet = GEN_SHARED.grassBg(SHEET_W, SHEET_H);
     for (const op of ops) { GEN_SHARED.blit(sheet, op.grid, op.x, op.y, op.scale); }
-    GEN_SHARED.encodeSheet(sheet, path.join(dir, '.sheet', 'butterfly.png'), PNG);
+    GEN_SHARED.encodeSheet(sheet, path.join(dir, '.sheet', 'butterfly.png'), PNG, PNG_NODE.sheetWriter);
 
     if (emit) {
         for (const e of manifest) {
             const dim = e.grid[0].length + 'x' + e.grid.length;
             const header = e.name + '.px — ' + dim + '. M12 slice 13 roaming butterfly ' + e.desc
-                + ' (graphics lab, gen_butterfly.gjs, BUTTERFLY_EMIT=1).'
+                + ' (graphics lab, gen_butterfly.js, BUTTERFLY_EMIT=1).'
                 + (e.long ? '\n# ' + e.long : '');
             fs.writeFileSync(path.join(rootDir, 'sprites-pixel', e.name + '.px'),
                 PX.serialize_px(header, e.grid));

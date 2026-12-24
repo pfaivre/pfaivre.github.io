@@ -1,7 +1,7 @@
 
 var GEN_SHARED = (typeof GEN_SHARED !== 'undefined') ? GEN_SHARED : (function() {
     if (typeof require !== 'function' || typeof __dirname === 'undefined') {
-        throw new Error('gen_shared.js must be loaded before gen_ambient.gjs');
+        throw new Error('gen_shared.js must be loaded before gen_ambient.js');
     }
     const fs = require('node:fs');
     const path = require('node:path');
@@ -213,7 +213,7 @@ function ambientManifest(tuftGrid, flower1Grid, flower2Grid, sunGrid) {
           seal: null },
         { name: 'cloud-1', grid: big.f1, row: ROW_CLOUD, baseline: CLOUD_BIG.baseline, static: true,
           desc: 'big cloud, fixed sprite 1/4 (procedural circle union, flat bottom)',
-          long: 'PROCEDURAL (owner requests 2026-12-21, web research): union of overlapping circles cut flat at the baseline; shading = upper-left light, shadow under each bump + lower-right, dithered transition, deep base row. Authoring source of truth: gen_ambient.gjs (CLOUD_BIG).\n# In-game each cloud KEEPS this sprite (no frame anim) while drifting (owner decision 2026-12-21, clarified: one cloud per sprite — CLOUD_SPRITES in render-bg.js); referenced by the correspondence test through that list.\n# Outline-less floating sprite — no seal check.',
+          long: 'PROCEDURAL (owner requests 2026-12-21, web research): union of overlapping circles cut flat at the baseline; shading = upper-left light, shadow under each bump + lower-right, dithered transition, deep base row. Authoring source of truth: gen_ambient.js (CLOUD_BIG).\n# In-game each cloud KEEPS this sprite (no frame anim) while drifting (owner decision 2026-12-21, clarified: one cloud per sprite — CLOUD_SPRITES in render-bg.js); referenced by the correspondence test through that list.\n# Outline-less floating sprite — no seal check.',
           seal: null },
         { name: 'cloud-1-f2', grid: big.f2, row: ROW_CLOUD, baseline: CLOUD_BIG.baseline, static: true,
           desc: 'big cloud, fixed sprite 2/4 (top lobes grown 1px — a puffier cloud)',
@@ -221,7 +221,7 @@ function ambientManifest(tuftGrid, flower1Grid, flower2Grid, sunGrid) {
           seal: null },
         { name: 'cloud-2', grid: small.f1, row: ROW_CLOUD, baseline: CLOUD_SMALL.baseline, static: true,
           desc: 'small cloud, fixed sprite 3/4 (procedural circle union, flat bottom)',
-          long: 'PROCEDURAL (owner requests 2026-12-21, web research): union of overlapping circles cut flat at the baseline; shading = upper-left light, shadow under each bump + lower-right, dithered transition, deep base row. Authoring source of truth: gen_ambient.gjs (CLOUD_SMALL).\n# In-game each cloud KEEPS this sprite while drifting (owner decision 2026-12-21, clarified); referenced by the correspondence test through CLOUD_SPRITES.\n# Outline-less floating sprite — no seal check.',
+          long: 'PROCEDURAL (owner requests 2026-12-21, web research): union of overlapping circles cut flat at the baseline; shading = upper-left light, shadow under each bump + lower-right, dithered transition, deep base row. Authoring source of truth: gen_ambient.js (CLOUD_SMALL).\n# In-game each cloud KEEPS this sprite while drifting (owner decision 2026-12-21, clarified); referenced by the correspondence test through CLOUD_SPRITES.\n# Outline-less floating sprite — no seal check.',
           seal: null },
         { name: 'cloud-2-f2', grid: small.f2, row: ROW_CLOUD, baseline: CLOUD_SMALL.baseline, static: true,
           desc: 'small cloud, fixed sprite 4/4 (top lobes grown 1px — a puffier cloud)',
@@ -238,17 +238,11 @@ function ambientManifest(tuftGrid, flower1Grid, flower2Grid, sunGrid) {
 function main() {
     const fs = require('node:fs');
     const path = require('node:path');
-    const zlib = require('node:zlib');
     const dir = __dirname;
     const rootDir = path.join(dir, '..');
-
-    function loadLib(file, name) {
-        return new Function(fs.readFileSync(file, 'utf8') + '\n;return ' + name + ';')();
-    }
-    const PX = loadLib(path.join(rootDir, 'tools', 'px_lib.js'), 'PX_LIB');
-    const PNG = new Function('PX_ZLIB_DEFLATE',
-        fs.readFileSync(path.join(rootDir, 'tools', 'png_lib.js'), 'utf8') + '\n;return PX_PNG_LIB;')(
-        function(bytes) { return Array.from(zlib.deflateSync(Buffer.from(bytes), { level: 9 })); });
+    const PNG_NODE = require(path.join(rootDir, 'tools', 'png_node.js'));
+    const PX = PNG_NODE.loadPx(rootDir);
+    const PNG = PNG_NODE.loadPng(rootDir);
 
     function readPx(name) {
         return PX.px_colors(PX.parse_px(name,
@@ -319,14 +313,14 @@ function main() {
     const SHEET_H = ty + 24 + M;
     const sheet = GEN_SHARED.grassBg(SHEET_W, SHEET_H);
     for (const op of ops) { GEN_SHARED.blit(sheet, op.grid, op.x, op.y, op.scale); }
-    GEN_SHARED.encodeSheet(sheet, path.join(dir, '.sheet', 'ambient.png'), PNG);
+    GEN_SHARED.encodeSheet(sheet, path.join(dir, '.sheet', 'ambient.png'), PNG, PNG_NODE.sheetWriter);
 
     if (emit) {
         for (const e of manifest) {
             if (e.emit === false) { continue; }
             const dim = e.grid[0].length + 'x' + e.grid.length;
             const header = e.name + '.px — ' + dim + '. M12 ambient ' + e.desc
-                + ' (graphics lab, gen_ambient.gjs, AMBIENT_EMIT=1).'
+                + ' (graphics lab, gen_ambient.js, AMBIENT_EMIT=1).'
                 + (e.long ? '\n# ' + e.long : '');
             fs.writeFileSync(path.join(rootDir, 'sprites-pixel', e.name + '.px'),
                 PX.serialize_px(header, e.grid));

@@ -1,7 +1,7 @@
 
 var GEN_SHARED = (typeof GEN_SHARED !== 'undefined') ? GEN_SHARED : (function() {
     if (typeof require !== 'function' || typeof __dirname === 'undefined') {
-        throw new Error('gen_shared.js must be loaded before gen_coin_spin.gjs');
+        throw new Error('gen_shared.js must be loaded before gen_coin_spin.js');
     }
     const fs = require('node:fs');
     const path = require('node:path');
@@ -71,17 +71,11 @@ function spinFrames(tier, f1Grid) {
 function main() {
     const fs = require('node:fs');
     const path = require('node:path');
-    const zlib = require('node:zlib');
     const dir = __dirname;
     const rootDir = path.join(dir, '..');
-
-    function loadLib(file, name) {
-        return new Function(fs.readFileSync(file, 'utf8') + '\n;return ' + name + ';')();
-    }
-    const PX = loadLib(path.join(rootDir, 'tools', 'px_lib.js'), 'PX_LIB');
-    const PNG = new Function('PX_ZLIB_DEFLATE',
-        fs.readFileSync(path.join(rootDir, 'tools', 'png_lib.js'), 'utf8') + '\n;return PX_PNG_LIB;')(
-        function(bytes) { return Array.from(zlib.deflateSync(Buffer.from(bytes), { level: 9 })); });
+    const PNG_NODE = require(path.join(rootDir, 'tools', 'png_node.js'));
+    const PX = PNG_NODE.loadPx(rootDir);
+    const PNG = PNG_NODE.loadPng(rootDir);
 
     const emit = !!process.env.COIN_SPIN_EMIT;
     let failures = 0;
@@ -122,7 +116,7 @@ function main() {
             for (let i = 1; i < 4; i++) {
                 const name = 'coin-' + tier + '-f' + (i + 1);
                 const header = name + '.px — 16x16. M11b coin spin frame ' + (i + 1) + '/4'
-                    + ' (graphics lab, gen_coin_spin.gjs, COIN_SPIN_EMIT=1).\n'
+                    + ' (graphics lab, gen_coin_spin.js, COIN_SPIN_EMIT=1).\n'
                     + '# Cycle: f1 full face (coin-' + tier + '.px) -> f2 3/4 view -> f3 edge-on -> f4 mirror of f2.\n'
                     + '# Tier palette matches coin-' + tier + '.px; geometry shared across tiers.';
                 fs.writeFileSync(path.join(rootDir, 'sprites-pixel', name + '.px'),
@@ -131,7 +125,7 @@ function main() {
             }
         }
     }
-    GEN_SHARED.encodeSheet(sheet, path.join(dir, '.sheet', 'coin-spin.png'), PNG);
+    GEN_SHARED.encodeSheet(sheet, path.join(dir, '.sheet', 'coin-spin.png'), PNG, PNG_NODE.sheetWriter);
     if (failures > 0) {
         throw new Error(failures + ' seal breach(es) — fix before showing');
     }

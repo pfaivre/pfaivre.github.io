@@ -1,5 +1,5 @@
 
-var CACHE = 'ange-gardien-v8';
+var CACHE = 'ange-gardien-v9';
 
 var APP_SHELL = [
     './',

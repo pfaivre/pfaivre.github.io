@@ -59,7 +59,7 @@ tapping, keyboard input, widget inspection, and state inspection helpers.
 | `ange-gardien-engine.js` | Canonical game rules, run state, placement, scoring, and levels |
 | `ange-gardien-gen.js` | Seeded, solvable map generation |
 | `ange-gardien-save.js` | Save validation, migration, and persistence |
-| `ange-gardien-layout.js` | Responsive widget geometry and scroll metrics |
+| `ange-gardien-layout.js` | Responsive widget geometry, scroll metrics, and modal fitting |
 | `ange-gardien-gestures.js` | Explicit scroll/pan state machines and motion physics |
 | `ange-gardien-render.js` | Renderer, camera, frame loop, and board composition |
 | `ange-gardien-render-*.js` | Focused drawing, animation, background, and effect modules |
@@ -90,7 +90,9 @@ or `ange-gardien-render.js`, which are already large.
   `font-big` for titles and prominent text (pass `big` to the draw helpers; button
   widgets take `big: true`). Glyphs live in `sprites-pixel/font.px` and
   `sprites-pixel/font-big.px`. Keep every display string inside the charset — the font
-  tests audit all UI string literals and fail on any missing glyph.
+  tests audit the string literals of every runtime script (both quote styles) against
+  FONT_CHARSET and fail on any missing glyph; non-display literals (ids, colors,
+  separators) sit in an explicit per-file allowlist in `ange-gardien.test-font.js`.
 - If the save shape changes, update validation and migration in `ange-gardien-save.js` and
   test compatible older saves. Do not discard valid progress.
 
@@ -107,17 +109,22 @@ gitignored.
 
 The unit tests evaluate generator logic in Node through `new Function`, which provides
 neither `require` nor `module`: generator top levels must stay free of Node-only
-references, and `.gjs` entrypoint guards must remain safe there (guard on
-`typeof module !== 'undefined' && require.main === module`). Guarded generators load
+references, and `.js` entrypoint guards must remain safe there (guard on
+`typeof module !== 'undefined' && require.main === module`). Generators load
 `gen_shared.js`/`pxdraw.js` through a short-circuiting idiom that only touches `require`
-when the lib global is not already defined. `tools/png_lib.js` accepts a
-`PX_ZLIB_DEFLATE` implementation, which every Node caller injects (zlib level 9, matching
-the legacy GJS fallback that is now unused).
+when the lib global is not already defined; all side effects (file writes, previews,
+`*_EMIT` reads) live inside `main()`. Node-only code paths load `tools/png_lib.js`
+through `tools/png_node.js` (`loadPng`), which injects the `PX_ZLIB_DEFLATE`
+implementation (zlib level 9). `gen_shared.js` stays platform-free: its `encodeSheet`
+takes the writer as an injected parameter. Deflate bytes can vary across Node/zlib
+versions, but the packer chooses shelf layouts from uncompressed sizes only, so frame
+positions are deterministic and pinned exactly by the tests.
 
 The sprite packer runs in Node, from `ange-gardien/` or the repository root:
 
 ```bash
-node tools/px_pack.js
+node tools/px_pack.js                    # from ange-gardien/
+node ange-gardien/tools/px_pack.js       # from the repository root
 ```
 
 The graphics-lab sprite generators and the icon generators run in Node the same way.
@@ -126,16 +133,18 @@ set the `*_EMIT` environment variable documented in each script to also write th
 `sprites-pixel/*.px` sources, then re-run the packer:
 
 ```bash
-node graphics-lab/gen_fx.gjs                 # preview only
-FX_EMIT=1 node graphics-lab/gen_fx.gjs       # also emit sprites-pixel/*.px
-node tools/gen_home_icon.gjs                 # writes images/ange-gardien.png
-node tools/gen_pwa_icons.gjs                 # writes ange-gardien/icons/icon-*.png
+node graphics-lab/gen_fx.js                 # preview only
+FX_EMIT=1 node graphics-lab/gen_fx.js       # also emit sprites-pixel/*.px
+node tools/gen_home_icon.js                 # writes images/ange-gardien.png
+node tools/gen_pwa_icons.js                 # writes ange-gardien/icons/icon-*.png
 ```
 
 It regenerates the autotile `.px` variants, then packs every top-level
 `sprites-pixel/*.px` into the atlas. `PX_PACK.build(PX_PACK.makeIo(root))` runs the whole
 build in memory without writing files; the unit tests use it to verify that the checked-in
-atlas and the generated autotile files stay in sync with their sources.
+atlas and the generated autotile files stay in sync with their sources. Every output is
+written atomically (tmp file + rename, cleaned up on failure) through the injectable
+`io` object, so a crashed run never leaves a half-regenerated `sprites-pixel/` behind.
 
 ## Backlog
 
