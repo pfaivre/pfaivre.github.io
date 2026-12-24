@@ -712,3 +712,46 @@ test('render: set_map clears old pan fling before resetting the camera', () => {
     assertEqual(r.camera.x, x, 'old horizontal velocity does not move the new map');
     assertEqual(r.camera.y, y, 'old vertical velocity does not move the new map');
 });
+
+test('render: guide preview crops the board and overlays the example marker', () => {
+    const calls = [];
+    const ctx = {
+        fillStyle: '', imageSmoothingEnabled: true, lineWidth: 1,
+        fillRect: function() { calls.push(['fillRect'].concat(Array.prototype.slice.call(arguments))); },
+        drawImage: function() { calls.push(['drawImage'].concat(Array.prototype.slice.call(arguments))); },
+        strokeRect: function() { calls.push(['strokeRect'].concat(Array.prototype.slice.call(arguments))); },
+        save: function() {}, restore: function() {}, beginPath: function() {}, rect: function() {}, clip: function() {}
+    };
+    const r = new R.Renderer({ width: 544, height: 384, getContext: function() { return ctx; } });
+    r.uiLayout = { scale: 1 };
+    r.board = { board: true };
+    r.sprite_rot = function(name, cx, cy, rot, dw, dh) {
+        calls.push(['marker', name, cx, cy, rot, dw, dh]);
+    };
+    r.draw_guide_preview({ x: 10, y: 20, w: 192, h: 96 }, {
+        x: 2, y: 3, w: 6, h: 3,
+        markers: [{ x: 4, y: 4, sprite: 'arrow', dir: 2, highlight: true }]
+    });
+    const crop = calls.filter(function(call) { return call[0] === 'drawImage' && call[1] === r.board; })[0];
+    assertTrue(crop !== undefined, 'the baked board is drawn');
+    assertDeepEqual(crop.slice(2, 10), [96, 128, 192, 96, 10, 20, 192, 96]);
+    const marker = calls.filter(function(call) { return call[0] === 'marker'; })[0];
+    assertDeepEqual(marker.slice(1), ['arrow', 90, 68, 180, 23, 23]);
+});
+
+test('render: guide_open pauses run simulation without stopping drawing', () => {
+    const r = new R.Renderer(fake_canvas());
+    let draws = 0;
+    r.screen_name = 'game';
+    r.run = { state: 'running' };
+    r.guide_open = true;
+    r.update_toudou_anim = function() {};
+    r.check_toudou_landing = function() {};
+    r.update_camera = function() {};
+    r.draw = function() { draws++; };
+    r.update_fx_anims = function() {};
+    r.frame(0);
+    r.frame(500);
+    assertEqual(r.acc, 0, 'no simulation time accumulates behind the guide');
+    assertEqual(draws, 2, 'the guide and board still render');
+});

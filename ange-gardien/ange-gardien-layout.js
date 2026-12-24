@@ -202,48 +202,98 @@ var AGLayout = (function() {
         }, titleH, back.y - ux(scale, 8) - titleH, ux(scale, 208));
     }
 
-    function help(w, h, scale, rows, wrap) {
-        var px = ux(scale, 8), py = ux(scale, 16);
-        var pw = w - 2 * px;
-        var back = rect(Math.round((w - ux(scale, 120)) / 2), h - ux(scale, 56), ux(scale, 120), ux(scale, 36));
-        var panel = rect(px, py, pw, Math.max(0, back.y - ux(scale, 8) - py));
-        var textX = px + ux(scale, 16);
-        var textW = Math.max(1, pw - 2 * ux(scale, 16));
-        var top = py + ux(scale, 52);
-        var bottom = back.y - ux(scale, 16);
-        var lineH = ux(scale, 11), y = top, lines = [];
-        var iconSize = ux(scale, 20), iconGap = ux(scale, 6), rowGap = ux(scale, 6);
-        var bottomY = top;
-        rows.forEach(function(row) {
-            var icon = row && row.icon ? row.icon : null;
-            var text = row && row.text ? row.text : '';
-            if (!icon && !text) { y += lineH; bottomY = Math.max(bottomY, y); return; }
-            var indent = icon ? iconSize + iconGap : 0;
-            var wrapped = text ? wrap(text, Math.max(1, textW - indent)) : [];
-            var textH = wrapped.length * lineH;
-            var rowH = Math.max(textH, icon ? iconSize : 0);
-            var textY = y + Math.round((rowH - textH) / 2);
-            var iconY = textY + Math.round((lineH - iconSize) / 2);
-            if (!wrapped.length) {
-                lines.push({ text: '', y: y, h: rowH, textX: textX + indent,
-                    icon: icon, iconX: textX, iconY: y + Math.round((rowH - iconSize) / 2) });
-                bottomY = Math.max(bottomY, y + rowH);
+    function guide(W, H, scale, spec, wrap, minLineH) {
+        var margin = ux(scale, 10);
+        var w = Math.min(ux(scale, 460), Math.max(1, W - 2 * margin));
+        var x = Math.round((W - w) / 2);
+        var maxH = Math.max(1, H - 2 * margin);
+        var lineH = Math.max(ux(scale, 11), minLineH || 0);
+        var chosen = null;
+        for (var si = 0; si < 2 && !chosen; si++) {
+            var compact = si === 1;
+            var pad = ux(scale, compact ? 8 : 14);
+            var gap = ux(scale, compact ? 4 : 8);
+            var titleH = ux(scale, compact ? 24 : 30);
+            var subtitleH = Math.max(lineH, spec.subtitleLineH || 0, ux(scale, compact ? 14 : 18));
+            var pageH = lineH;
+            var buttonH = ux(scale, compact ? 26 : 32);
+            var maxPreview = ux(scale, compact ? 80 : 150);
+            var minPreview = ux(scale, compact ? 36 : 64);
+            var textW = Math.max(1, w - 2 * pad);
+            var wrapped = wrap(spec.text || '', textW);
+            if (!wrapped.length) { wrapped = ['']; }
+            var lines = wrapped.map(function(text) { return { text: text, h: lineH }; });
+            var textH = lines.length * lineH;
+            var gapCount = spec.preview ? 5 : 4;
+            var fixed = 2 * pad + titleH + subtitleH + pageH + buttonH + gap * gapCount;
+            var available = Math.max(0, maxH - fixed);
+            var previewH = 0;
+            if (spec.preview) {
+                previewH = Math.max(0, Math.min(maxPreview, available - textH, Math.floor(textW / 2)));
             }
-            wrapped.forEach(function(t, i) {
-                lines.push({ text: t, y: textY + i * lineH, h: lineH, textX: textX + indent,
-                    icon: i === 0 ? icon : null, iconX: textX, iconY: iconY });
+            var total = fixed + textH + previewH;
+            var fits = total <= maxH && (!spec.preview || previewH >= minPreview);
+            if (fits || si === 1) {
+                chosen = { pad: pad, gap: gap, titleH: titleH, subtitleH: subtitleH,
+                    pageH: pageH, buttonH: buttonH, textW: textW, lines: lines,
+                    textH: textH, fixed: fixed, previewH: previewH, total: total,
+                    previewRequested: !!spec.preview };
+            }
+        }
+        var excess = chosen.total - maxH;
+        if (excess > 0 && chosen.previewH > 0) {
+            var reduction = Math.min(chosen.previewH, excess);
+            chosen.previewH -= reduction;
+            excess -= reduction;
+        }
+        if (excess > 0 && chosen.textH > 0) {
+            var availableText = Math.max(0, maxH - chosen.fixed - chosen.previewH);
+            var factor = availableText / chosen.textH;
+            chosen.textH = 0;
+            chosen.lines.forEach(function(line) {
+                line.h = Math.max(1, Math.floor(line.h * factor));
+                chosen.textH += line.h;
             });
-            if (wrapped.length) {
-                bottomY = Math.max(bottomY, textY + textH,
-                    icon ? iconY + iconSize : 0);
-            }
-            y += rowH + rowGap;
+        }
+        var hasPreview = chosen.previewRequested && chosen.previewH > 0;
+        var fixed = chosen.fixed - (chosen.previewRequested && !hasPreview ? chosen.gap : 0);
+        var h = Math.min(maxH, fixed + chosen.textH + chosen.previewH);
+        var y = Math.max(Math.round(margin / 2), Math.round((H - h) / 2));
+        var cursor = y + chosen.pad;
+        var titleY = cursor;
+        cursor += chosen.titleH + chosen.gap;
+        var subtitleY = cursor;
+        cursor += chosen.subtitleH + chosen.gap;
+        var preview = null;
+        if (hasPreview) {
+            var pw = Math.min(chosen.textW, chosen.previewH * 2);
+            var ph = Math.round(pw / 2);
+            preview = rect(x + Math.round((w - pw) / 2), cursor, pw, ph);
+            cursor += ph + chosen.gap;
+        }
+        chosen.lines.forEach(function(line) {
+            line.y = cursor;
+            cursor += line.h;
         });
-        return scroll_metrics({
-            panel: panel, back: back, textX: textX, textW: textW,
-            titleY: py + ux(scale, 12), lines: lines, lineH: lineH,
-            iconSize: iconSize
-        }, top, bottom - top, bottomY - top);
+        var pageY = cursor + chosen.gap;
+        cursor = pageY + chosen.pageH + chosen.gap;
+        var buttons = [];
+        var count = (spec.buttons || []).length;
+        if (count) {
+            var buttonGap = ux(scale, 10);
+            var bw = Math.max(1, Math.min(ux(scale, 150),
+                Math.floor((w - 2 * chosen.pad - buttonGap * (count - 1)) / count)));
+            var totalB = count * bw + (count - 1) * buttonGap;
+            var bx = x + Math.round((w - totalB) / 2);
+            for (var bi = 0; bi < count; bi++) {
+                buttons.push(rect(bx + bi * (bw + buttonGap), cursor, bw, chosen.buttonH));
+            }
+        }
+        return {
+            x: x, y: y, w: w, h: h, titleY: titleY, subtitleY: subtitleY,
+            preview: preview, textX: x + chosen.pad, textW: chosen.textW,
+            lines: chosen.lines, pageY: pageY, buttons: buttons, lineH: lineH
+        };
     }
 
     // Modal geometry: title lines, content lines and buttons fitted into the
@@ -344,7 +394,7 @@ var AGLayout = (function() {
 
     return {
         narrow: narrow, game: game, levels: levels, shop: shop,
-        settings: settings, help: help, modal: modal,
+        settings: settings, guide: guide, modal: modal,
         clamp_offset: clamp_offset, reveal: reveal,
         rubber_band: rubber_band
     };

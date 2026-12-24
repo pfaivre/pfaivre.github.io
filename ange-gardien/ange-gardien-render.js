@@ -108,6 +108,7 @@ function Renderer(canvas) {
     this.introToudou = null;
     this.butterfly = null;
     this.ui_draw = null;
+    this.guide_open = false;
     this.deck_flash = 0;
     this.waterGlints = [];
     this.decor = [];
@@ -613,7 +614,7 @@ Renderer.prototype.frame = function(ts) {
     this.update_toudou_anim(dt, this.toudou_dir_name());
     if (this.screen_name === 'intro') { this.update_intro_stroll(dt); }
     if (this.screen_name === 'game' && this.map) { this.update_butterfly(dt); }
-    if (this.run && this.screen_name === 'game') {
+    if (this.run && this.screen_name === 'game' && !this.guide_open) {
         var was_running = this.run.state === 'running';
         if (was_running) {
             this.acc += dt;

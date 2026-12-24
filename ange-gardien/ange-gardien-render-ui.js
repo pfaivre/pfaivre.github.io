@@ -250,3 +250,60 @@ Renderer.prototype.restore_scroll_clip = function(clipped) {
     if (clipped) { this.ctx.restore(); }
 };
 
+Renderer.prototype.draw_guide_preview = function(box, excerpt) {
+    var ctx = this.ctx;
+    var border = Math.max(1, this.upx(2));
+    ctx.fillStyle = '#5b4636';
+    ctx.fillRect(box.x - border, box.y - border, box.w + 2 * border, box.h + 2 * border);
+    ctx.fillStyle = '#79ce5a';
+    ctx.fillRect(box.x, box.y, box.w, box.h);
+    if (!excerpt) { return; }
+    var cell = this.cell || 32;
+    var sx = this.ox + excerpt.x * cell;
+    var sy = this.oy + excerpt.y * cell;
+    var sw = excerpt.w * cell;
+    var sh = excerpt.h * cell;
+    var canClip = ctx.save && ctx.restore;
+    if (canClip) { ctx.save(); }
+    if (ctx.beginPath && ctx.rect && ctx.clip) {
+        ctx.beginPath();
+        ctx.rect(box.x, box.y, box.w, box.h);
+        ctx.clip();
+    }
+    ctx.imageSmoothingEnabled = false;
+    if (this.board && ctx.drawImage) {
+        ctx.drawImage(this.board, sx, sy, sw, sh, box.x, box.y, box.w, box.h);
+    }
+    var cw = box.w / excerpt.w;
+    var ch = box.h / excerpt.h;
+    excerpt.markers.forEach(function(m) {
+        var mx = box.x + (m.x - excerpt.x) * cw;
+        var my = box.y + (m.y - excerpt.y) * ch;
+        if (m.highlight) {
+            ctx.fillStyle = 'rgba(255,209,102,0.22)';
+            ctx.fillRect(mx + 1, my + 1, Math.max(1, cw - 2), Math.max(1, ch - 2));
+            if (ctx.strokeRect) {
+                ctx.strokeStyle = '#ffd166';
+                ctx.lineWidth = border;
+                ctx.strokeRect(mx + 1, my + 1, Math.max(1, cw - 2), Math.max(1, ch - 2));
+            }
+        }
+        if (m.sprite) {
+            var size = Math.max(8, Math.round(Math.min(cw, ch) * 0.72));
+            var cx = mx + cw / 2;
+            var cy = my + ch / 2;
+            if (m.sprite === 'arrow' && this.sprite_rot) {
+                this.sprite_rot(m.sprite, cx, cy, (m.dir || 0) * 90, size, size);
+            } else {
+                this.sprite(m.sprite, cx - size / 2, cy - size / 2, size, size);
+            }
+        }
+    }, this);
+    if (canClip) { ctx.restore(); }
+    if (ctx.strokeRect) {
+        ctx.strokeStyle = '#5b4636';
+        ctx.lineWidth = border;
+        ctx.strokeRect(box.x, box.y, box.w, box.h);
+    }
+};
+

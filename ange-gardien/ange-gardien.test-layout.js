@@ -59,44 +59,46 @@ test('layout: HUD switches to two rows only when the single row does not fit', f
     assertEqual(L.game(400, 300, 1).mode, 'stacked');
 });
 
-test('layout: help wraps every row, places icons, and exposes overflow through scrolling', function() {
-    const source = [
-        { icon: 'toudou-idle', text: 'GUIDEZ TOUDOU SUR TOUTES LES CAROTTES AVANT LA FIN DU TEMPS !' },
-        { icon: 'arrow', text: 'CLIC SUR UNE CASE : POSE LA FLECHE CHOISIE (1-4) OU LE KATANA (5).' },
-        { icon: 'carrot', text: 'TOUTES LES CAROTTES = NIVEAU REUSSI.' },
-        { text: 'ESPACE : LANCER / ARRETER. N : NOUVELLE CARTE. M : SON. ESC : RETOUR.' },
-        null
-    ];
-    for (let i = 0; i < 20; i++) {
-        source.push({ icon: i % 2 ? 'coin-1' : null, text: 'ESPACE : LANCER / ARRETER. N : NOUVELLE CARTE. M : SON. ESC : RETOUR.' });
-    }
-    source.push({ text: 'DERNIERE LIGNE SANS ICONE POUR TERMINER LE CONTENU.' });
-    [[390, 844, 1.5], [844, 390, 1.5], [400, 300, 1]].forEach(function(vp) {
+test('layout: guide pages keep text, map excerpt, page counter, and buttons legible', function() {
+    const viewports = [[320, 568, 1.5], [390, 844, 1.5], [400, 300, 1], [844, 390, 1.5], [1920, 1080, 2]];
+    const groups = ['general', 'katana', 'mine', 'toggle'];
+    viewports.forEach(function(vp) {
         const w = vp[0], h = vp[1], scale = vp[2];
         const textScale = Math.max(1, Math.round(scale));
-        const layout = L.help(w, h, scale, source, layout_wrap(textScale));
-        assertTrue(layout.viewportH > 0, 'help has a visible viewport');
-        assertTrue(layout.maxScroll > 0, 'help overflow is scrollable at ' + w + 'x' + h);
-        assertTrue(layout.back.y >= layout.viewportTop + layout.viewportH, 'back button stays outside the scroll viewport');
-        assertTrue(layout.iconSize > 0, 'icon size is exposed for the renderer');
-        let iconRows = 0;
-        layout.lines.forEach(function(line) {
-            assertTrue(line.textX >= layout.textX, 'text stays inside the panel padding');
-            assertTrue(!line.text || line.textX + layout_text_width(line.text, textScale) <= layout.textX + layout.textW,
-                'wrapped help line fits');
-            if (line.icon) {
-                iconRows++;
-                assertEqual(line.iconX, layout.textX, 'icon sits at the row start');
-                assertTrue(line.iconX + layout.iconSize <= line.textX, 'icon never overlaps its row text');
-                assertTrue(Math.abs(line.iconY + layout.iconSize / 2 - (line.y + line.h / 2)) <= 1,
-                    'icon is vertically centered on its first line');
-            }
+        groups.forEach(function(group) {
+            E.AGGuide.pages(group).forEach(function(page) {
+                [false, true].forEach(function(preview) {
+                    const layout = L.guide(w, h, scale, {
+                        title: E.AGGuide.TITLE, subtitle: page.title, text: page.text,
+                        subtitleLineH: 14 * textScale + 2,
+                        pageLabel: '1 / 8', preview: preview, buttons: [{}, {}]
+                    }, layout_wrap(textScale), text_line_h(textScale));
+                    assertTrue(layout.x >= 0 && layout.x + layout.w <= w, 'guide panel fits horizontally');
+                    assertTrue(layout.y >= 0 && layout.y + layout.h <= h, 'guide panel fits vertically');
+                    assertEqual(layout.buttons.length, 2, 'previous and next buttons are present');
+                    layout.lines.forEach(function(line) {
+                        assertTrue(layout.textX + layout_text_width(line.text, textScale) <= layout.textX + layout.textW,
+                            'guide text wraps inside the panel: ' + page.id);
+                    });
+                    const first = layout.lines[0];
+                    const last = layout.lines[layout.lines.length - 1];
+                    assertTrue(last.y + last.h <= layout.pageY, 'text stays above the page counter');
+                    assertTrue(layout.pageY + layout.lineH <= layout.buttons[0].y,
+                        'page counter stays above the buttons');
+                    layout.buttons.forEach(function(button) {
+                        assertTrue(button.y + button.h <= layout.y + layout.h, 'buttons stay inside the panel');
+                    });
+                    if (preview) {
+                        assertTrue(layout.preview !== null, 'map excerpt has a viewport: ' + page.id);
+                        assertTrue(layout.preview.y + layout.preview.h <= first.y, 'map excerpt stays above the text');
+                        assertTrue(Math.abs(layout.preview.w - 2 * layout.preview.h) <= 1,
+                            'map excerpt keeps its 2:1 aspect ratio');
+                    } else {
+                        assertEqual(layout.preview, null, 'text-only pages have no map excerpt');
+                    }
+                });
+            });
         });
-        assertTrue(iconRows > 0, 'illustrated rows produce icon lines');
-        const last = layout.lines[layout.lines.length - 1];
-        const offset = L.reveal(layout, 0, last);
-        assertEqual(offset, layout.maxScroll, 'last help line can be revealed');
-        assertTrue(last.y - offset + last.h <= layout.viewportTop + layout.viewportH, 'last help line is visible after scrolling');
     });
 });
 
