@@ -59,24 +59,40 @@ test('layout: HUD switches to two rows only when the single row does not fit', f
     assertEqual(L.game(400, 300, 1).mode, 'stacked');
 });
 
-test('layout: help wraps every line and exposes overflow through scrolling', function() {
+test('layout: help wraps every row, places icons, and exposes overflow through scrolling', function() {
     const source = [
-        'GUIDEZ TOUDOU LE LAPIN SUR TOUTES LES CAROTTES AVANT LA FIN DU TEMPS.',
-        'CLIC SUR UNE CASE : POSE LA FLECHE CHOISIE (1-4) OU LE KATANA (5).',
-        'TEMPS ECOULE : TOUDOU SE LANCE TOUT SEUL ; SI CETTE COURSE ECHOUE',
-        'OU SI VOUS L\'ARRATEZ (STOP) : PERDU, RETOUR AU NIVEAU 1 (NIVEAUX'
+        { icon: 'toudou-idle', text: 'GUIDEZ TOUDOU SUR TOUTES LES CAROTTES AVANT LA FIN DU TEMPS !' },
+        { icon: 'arrow', text: 'CLIC SUR UNE CASE : POSE LA FLECHE CHOISIE (1-4) OU LE KATANA (5).' },
+        { icon: 'carrot', text: 'TOUTES LES CAROTTES = NIVEAU REUSSI.' },
+        { text: 'ESPACE : LANCER / ARRETER. N : NOUVELLE CARTE. M : SON. ESC : RETOUR.' },
+        null
     ];
-    for (let i = 0; i < 20; i++) { source.push('ESPACE : LANCER / ARRETER. N : NOUVELLE CARTE. M : SON. ESC : RETOUR.'); }
+    for (let i = 0; i < 20; i++) {
+        source.push({ icon: i % 2 ? 'coin-1' : null, text: 'ESPACE : LANCER / ARRETER. N : NOUVELLE CARTE. M : SON. ESC : RETOUR.' });
+    }
+    source.push({ text: 'DERNIERE LIGNE SANS ICONE POUR TERMINER LE CONTENU.' });
     [[390, 844, 1.5], [844, 390, 1.5], [400, 300, 1]].forEach(function(vp) {
         const w = vp[0], h = vp[1], scale = vp[2];
-        const layout = L.help(w, h, scale, source, layout_wrap(Math.max(1, Math.round(scale))));
+        const textScale = Math.max(1, Math.round(scale));
+        const layout = L.help(w, h, scale, source, layout_wrap(textScale));
         assertTrue(layout.viewportH > 0, 'help has a visible viewport');
         assertTrue(layout.maxScroll > 0, 'help overflow is scrollable at ' + w + 'x' + h);
         assertTrue(layout.back.y >= layout.viewportTop + layout.viewportH, 'back button stays outside the scroll viewport');
+        assertTrue(layout.iconSize > 0, 'icon size is exposed for the renderer');
+        let iconRows = 0;
         layout.lines.forEach(function(line) {
-            assertTrue(!line.text || layout_text_width(line.text, Math.max(1, Math.round(scale))) <= layout.textW,
+            assertTrue(line.textX >= layout.textX, 'text stays inside the panel padding');
+            assertTrue(!line.text || line.textX + layout_text_width(line.text, textScale) <= layout.textX + layout.textW,
                 'wrapped help line fits');
+            if (line.icon) {
+                iconRows++;
+                assertEqual(line.iconX, layout.textX, 'icon sits at the row start');
+                assertTrue(line.iconX + layout.iconSize <= line.textX, 'icon never overlaps its row text');
+                assertTrue(Math.abs(line.iconY + layout.iconSize / 2 - (line.y + line.h / 2)) <= 1,
+                    'icon is vertically centered on its first line');
+            }
         });
+        assertTrue(iconRows > 0, 'illustrated rows produce icon lines');
         const last = layout.lines[layout.lines.length - 1];
         const offset = L.reveal(layout, 0, last);
         assertEqual(offset, layout.maxScroll, 'last help line can be revealed');

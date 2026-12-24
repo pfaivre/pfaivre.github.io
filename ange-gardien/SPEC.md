@@ -304,11 +304,13 @@ The game persists locally:
 - total accumulated score;
 - coin wallet and owned upgrades;
 - Jackpotager level assignments, collected vegetables, and achievement state;
-- sound and music settings.
+- sound and music settings;
+- rules (help) seen state.
 
 Compatible older saves are migrated without discarding valid progress. Invalid or
 incompatible save data starts a fresh game rather than breaking the page. Resetting the
-save requires confirmation.
+save requires confirmation. Saves from older versions migrate with the rules seen state
+unset, so the illustrated help opens once for existing players too.
 
 ## 6. Screens and user interface
 
@@ -325,7 +327,10 @@ outside it.
 4. **Boutique:** wallet balance and one row per upgrade with its icon, level, price, and
    purchase state.
 5. **Settings and rules:** sound and music toggles, game rules, keyboard help, navigation,
-   and save-reset confirmation.
+   and save-reset confirmation. Rules are short illustrated rows (sprite icon plus text)
+   in the same clipped, scrollable viewport as the other menus. The rules screen opens
+   automatically on first start, before the introduction; leaving it via **Retour** or
+   Esc persists the seen state so it never reopens on its own.
 
 The win modal shows the score breakdown and stars. The fail modal announces time-out and
 offers level 1 or level select.

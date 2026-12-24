@@ -202,7 +202,7 @@ var AGLayout = (function() {
         }, titleH, back.y - ux(scale, 8) - titleH, ux(scale, 208));
     }
 
-    function help(w, h, scale, sourceLines, wrap) {
+    function help(w, h, scale, rows, wrap) {
         var px = ux(scale, 8), py = ux(scale, 16);
         var pw = w - 2 * px;
         var back = rect(Math.round((w - ux(scale, 120)) / 2), h - ux(scale, 56), ux(scale, 120), ux(scale, 36));
@@ -212,17 +212,38 @@ var AGLayout = (function() {
         var top = py + ux(scale, 52);
         var bottom = back.y - ux(scale, 16);
         var lineH = ux(scale, 11), y = top, lines = [];
-        sourceLines.forEach(function(source) {
-            var wrapped = source ? wrap(source, textW) : [''];
-            wrapped.forEach(function(text) {
-                lines.push({ text: text, y: y, h: lineH });
-                y += lineH;
+        var iconSize = ux(scale, 20), iconGap = ux(scale, 6), rowGap = ux(scale, 6);
+        var bottomY = top;
+        rows.forEach(function(row) {
+            var icon = row && row.icon ? row.icon : null;
+            var text = row && row.text ? row.text : '';
+            if (!icon && !text) { y += lineH; bottomY = Math.max(bottomY, y); return; }
+            var indent = icon ? iconSize + iconGap : 0;
+            var wrapped = text ? wrap(text, Math.max(1, textW - indent)) : [];
+            var textH = wrapped.length * lineH;
+            var rowH = Math.max(textH, icon ? iconSize : 0);
+            var textY = y + Math.round((rowH - textH) / 2);
+            var iconY = textY + Math.round((lineH - iconSize) / 2);
+            if (!wrapped.length) {
+                lines.push({ text: '', y: y, h: rowH, textX: textX + indent,
+                    icon: icon, iconX: textX, iconY: y + Math.round((rowH - iconSize) / 2) });
+                bottomY = Math.max(bottomY, y + rowH);
+            }
+            wrapped.forEach(function(t, i) {
+                lines.push({ text: t, y: textY + i * lineH, h: lineH, textX: textX + indent,
+                    icon: i === 0 ? icon : null, iconX: textX, iconY: iconY });
             });
+            if (wrapped.length) {
+                bottomY = Math.max(bottomY, textY + textH,
+                    icon ? iconY + iconSize : 0);
+            }
+            y += rowH + rowGap;
         });
         return scroll_metrics({
             panel: panel, back: back, textX: textX, textW: textW,
-            titleY: py + ux(scale, 12), lines: lines, lineH: lineH
-        }, top, bottom - top, y - top);
+            titleY: py + ux(scale, 12), lines: lines, lineH: lineH,
+            iconSize: iconSize
+        }, top, bottom - top, bottomY - top);
     }
 
     // Modal geometry: title lines, content lines and buttons fitted into the

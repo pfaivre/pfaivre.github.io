@@ -77,7 +77,7 @@ test('validate_save: Jackpotager fields (vegetable_levels / vegetables / jackpot
     assertEqual(ok.jackpotager, true);
 });
 
-test('validate_save: v1 -> v3 migration chain keeps everything and defaults wallet/options', () => {
+test('validate_save: v1 -> v4 migration chain keeps everything and defaults wallet/options', () => {
     const v1 = {
         version: 1, unlocked_level: 3, total_score: 4000,
         stars: { '1': 3 }, best: { '1': 1520 },
@@ -87,7 +87,7 @@ test('validate_save: v1 -> v3 migration chain keeps everything and defaults wall
     };
     const v = E.validate_save(v1);
     assertTrue(v !== null, 'v1 save migrates instead of resetting');
-    assertEqual(v.version, 3, 'migrated to the current version');
+    assertEqual(v.version, 4, 'migrated to the current version');
     assertEqual(v.unlocked_level, 3);
     assertEqual(v.stars['1'], 3);
     assertEqual(v.best['1'], 1520);
@@ -105,7 +105,7 @@ test('validate_save: v1 -> v3 migration chain keeps everything and defaults wall
     assertTrue(v1c !== null && v1c.coin_wallet === 0);
 });
 
-test('validate_save: v2 -> v3 migration — wallet + options normalized, sablier bool -> level', () => {
+test('validate_save: v2 -> v4 migration — wallet + options normalized, sablier bool -> level', () => {
     const good = {
         version: 2, unlocked_level: 2, total_score: 10, coin_wallet: 120,
         options: { fleche_plus: 2, katana_plus: 0, katana_infini: true, sablier: false, aimant: true },
@@ -113,7 +113,7 @@ test('validate_save: v2 -> v3 migration — wallet + options normalized, sablier
     };
     const v = E.validate_save(good);
     assertTrue(v !== null);
-    assertEqual(v.version, 3, 'migrated to the current version');
+    assertEqual(v.version, 4, 'migrated to the current version');
     assertEqual(v.coin_wallet, 120);
     assertDeepEqual(v.options,
         { fleche_plus: 2, katana_plus: 0, katana_infini: true, sablier: 0, aimant: true });
@@ -146,23 +146,58 @@ test('validate_save: v2 -> v3 migration — wallet + options normalized, sablier
     assertEqual(m.options.aimant, false, 'non-bool -> default');
 });
 
-test('validate_save: v3 schema — sablier is a leveled option 0..4', () => {
+test('validate_save: v4 schema — sablier is a leveled option 0..4', () => {
     const good = E.validate_save({
-        version: 3, unlocked_level: 2, total_score: 10, coin_wallet: 120,
+        version: 4, unlocked_level: 2, total_score: 10, coin_wallet: 120,
         options: { fleche_plus: 2, katana_plus: 0, katana_infini: true, sablier: 4, aimant: true }
     });
     assertTrue(good !== null);
-    assertEqual(good.version, 3);
+    assertEqual(good.version, 4);
     assertEqual(good.options.sablier, 4, 'max sablier level kept');
     const over = E.validate_save({
-        version: 3, unlocked_level: 1, total_score: 0, coin_wallet: 0,
+        version: 4, unlocked_level: 1, total_score: 0, coin_wallet: 0,
         options: { sablier: 5 }
     });
     assertEqual(over.options.sablier, 0, 'level 5 > max 4 -> default');
     const bool = E.validate_save({
-        version: 3, unlocked_level: 1, total_score: 0, coin_wallet: 0,
+        version: 4, unlocked_level: 1, total_score: 0, coin_wallet: 0,
         options: { sablier: true }
     });
-    assertEqual(bool.options.sablier, 0, 'boolean in a v3 save -> default (leveled options are ints)');
+    assertEqual(bool.options.sablier, 0, 'boolean in a v4 save -> default (leveled options are ints)');
+});
+
+test('validate_save: v3 -> v4 migration — help_seen starts false so old saves see the help once', () => {
+    const v3 = {
+        version: 3, unlocked_level: 5, total_score: 3000, coin_wallet: 40,
+        stars: { '1': 3 }, best: { '1': 800 },
+        options: { fleche_plus: 1, katana_plus: 0, katana_infini: false, sablier: 2, aimant: false },
+        settings: { sound: false, music: true }
+    };
+    const v = E.validate_save(v3);
+    assertTrue(v !== null, 'v3 save migrates instead of resetting');
+    assertEqual(v.version, 4);
+    assertEqual(v.help_seen, false, 'old save has not seen the illustrated help yet');
+    assertEqual(v.unlocked_level, 5, 'progress kept');
+    assertEqual(v.coin_wallet, 40);
+    assertDeepEqual(v.options, v3.options, 'options kept');
+    assertEqual(v.settings.sound, false);
+    const v1 = E.validate_save({ version: 1, unlocked_level: 2, total_score: 10 });
+    assertEqual(v1.help_seen, false, 'v1 save also gets help_seen false through the chain');
+    const v2 = E.validate_save({ version: 2, unlocked_level: 2, total_score: 10, coin_wallet: 0 });
+    assertEqual(v2.help_seen, false, 'v2 save also gets help_seen false through the chain');
+});
+
+test('validate_save: v4 schema — help_seen is a boolean, default false', () => {
+    const seen = E.validate_save({
+        version: 4, unlocked_level: 1, total_score: 0, coin_wallet: 0, help_seen: true
+    });
+    assertTrue(seen !== null);
+    assertEqual(seen.help_seen, true, 'true kept');
+    const missing = E.validate_save({ version: 4, unlocked_level: 1, total_score: 0, coin_wallet: 0 });
+    assertEqual(missing.help_seen, false, 'missing -> false');
+    const junk = E.validate_save({
+        version: 4, unlocked_level: 1, total_score: 0, coin_wallet: 0, help_seen: 'yes'
+    });
+    assertEqual(junk.help_seen, false, 'non-boolean -> false');
 });
 

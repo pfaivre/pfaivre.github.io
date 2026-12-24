@@ -153,8 +153,9 @@ written atomically (tmp file + rename, cleaned up on failure) through the inject
 - [ ] Zoom out the game board so the whole grid fits on small screens while preserving
   readability and correct camera bounds.
 - [ ] Improve the settings page layout, including margins, colors, and spacing.
-- [ ] Make help less verbose and add illustrations; open it on first start and persist the
-  seen/dismissed state so it does not reopen unexpectedly.
+- [x] Make help less verbose and add illustrations; open it on first start and persist the
+  seen/dismissed state so it does not reopen unexpectedly (also opens once for existing
+  old-version saves, via the v3 → v4 save migration).
 - [x] Add lowercase characters to the font and audit uppercase-only text transforms.
 - [x] Add a dedicated font for large text.
 - [x] Fix the shop's purchased-item bullets overlapping the text below them; add a layout

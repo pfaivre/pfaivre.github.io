@@ -1,5 +1,5 @@
 
-var SAVE_VERSION = 3;
+var SAVE_VERSION = 4;
 var SAVE_KEY = 'ange-gardien-save-v1';
 
 
@@ -35,6 +35,16 @@ function migrate_save_v2(obj) {
     return v3;
 }
 
+function migrate_save_v3(obj) {
+    var v4 = {};
+    for (var k in obj) {
+        if (Object.prototype.hasOwnProperty.call(obj, k)) { v4[k] = obj[k]; }
+    }
+    v4.version = SAVE_VERSION;
+    v4.help_seen = false;
+    return v4;
+}
+
 
 function is_int(n) {
     return typeof n === 'number' && isFinite(n) && Math.floor(n) === n;
@@ -44,6 +54,7 @@ function validate_save(obj) {
     if (!obj || typeof obj !== 'object' || Array.isArray(obj)) { return null; }
     if (obj.version === 1) { obj = migrate_save_v1(obj); }
     if (obj.version === 2) { obj = migrate_save_v2(obj); }
+    if (obj.version === 3) { obj = migrate_save_v3(obj); }
     if (obj.version !== SAVE_VERSION) { return null; }
     if (!is_int(obj.unlocked_level) || obj.unlocked_level < 1 || obj.unlocked_level > LEVELS.length) {
         return null;
@@ -123,7 +134,8 @@ function validate_save(obj) {
         vegetables: vegetables,
         jackpotager: obj.jackpotager === true,
         options: options,
-        settings: settings
+        settings: settings,
+        help_seen: obj.help_seen === true
     };
 }
 

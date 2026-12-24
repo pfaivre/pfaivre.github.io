@@ -80,8 +80,17 @@
         var A = window.__AG;
         var musicPath = [];
         function mark_music(tag) { musicPath.push(tag + ':' + AGAUDIO.current_context()); }
+        var line = 'boot_screen=' + A.state().screen;
+        if (A.state().screen === 'help') {
+            line += ' help_widgets=' + A.widgets().map(function(w){return w.action;}).join(',');
+            A.tap_action('back');
+            var rawHelp = null;
+            try { rawHelp = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) {}
+            line += ' help_dismissed_screen=' + A.state().screen +
+              ' help_seen_saved=' + (rawHelp ? rawHelp.help_seen : 'none');
+        }
         mark_music('intro');
-        var line = 'screen0=' + A.state().screen + ' widgets0=' + A.widgets().map(function(w){return w.action;}).join(',') +
+        line += ' screen0=' + A.state().screen + ' widgets0=' + A.widgets().map(function(w){return w.action;}).join(',') +
           ' audio0=' + AGAUDIO._dev.state() + '/' + AGAUDIO._dev.running() + '/' + AGAUDIO._dev.music_beat();
         var animsOk = Object.keys(ANIMS).every(function(name) {
           var a = ANIMS[name];

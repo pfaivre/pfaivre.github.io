@@ -42,28 +42,18 @@
         temps: 'Temps écoulé !'
     };
 
-    var HELP_LINES = [
-        'Guidez Toudou le lapin sur toutes les carottes avant la fin du temps.',
-        '',
-        'Clic sur une case : pose la flèche choisie (1-4) ou le katana (5).',
-        'Clic sur un objet posé (ou clic droit) : le retire ;',
-        'avec l\'autre outil sélectionné : échange (ancien rendu).',
-        'Espace lance Toudou ; il avance case par case dans sa direction.',
-        'Flèche posée : change la direction de Toudou qui marche dessus,',
-        'puis elle est consommée.',
-        'Buisson : demi-tour. Mur levé, mine, sortie ou boucle : poof,',
-        'retour au départ — vous pouvez retenter, aucun échec n\'existe.',
-        'Mine : s\'arme en passant à côté, explose au 2e passage.',
-        'Katana : coupe le buisson devant Toudou.',
-        'Herse : bascule les murs levés/baissés (baissés = franchissables).',
-        'Herbe coupée : franchissable, rien ne s\'y pose.',
-        'Temps écoulé : Toudou se lance tout seul ; si cette course échoue',
-        'ou si vous l\'arrêtez (Stop) : perdu, retour au niveau 1 (niveaux',
-        'débloqués conservés).',
-        'Toutes les carottes = niveau réussi. Pièces V/B/R = points.',
-        '8 niveaux portent un légume (Jackpotager) : les 8 = succès spécial.',
-        'Boutique : options permanentes achetées en pièces.',
-        'Espace : lancer / arrêter. N : nouvelle carte. M : son. Esc : retour.'
+    var HELP_ROWS = [
+        { icon: 'toudou-idle', text: 'Guidez Toudou sur toutes les carottes avant la fin du temps !' },
+        { icon: 'arrow', text: 'Clic sur une case : pose la flèche choisie (1-4) ou le katana (5). Clic sur un objet posé (ou clic droit) : le retire.' },
+        { icon: 'carrot', text: 'Une flèche change la direction de Toudou qui marche dessus, puis elle est consommée. Toutes les carottes = niveau réussi.' },
+        { icon: 'katana', text: 'Katana : coupe le buisson devant Toudou. Buisson : demi-tour.' },
+        { icon: 'mine', text: 'Mine : s\'arme en passant à côté, explose au 2e passage.' },
+        { icon: 'toggle', text: 'Herse : bascule les murs levés/baissés (baissés = franchissables). Herbe coupée : franchissable, rien ne s\'y pose.' },
+        { icon: 'coin-1', text: 'Pièces V/B/R = points. Boutique : options permanentes achetées en pièces.' },
+        { icon: 'veg-radis', text: '8 niveaux portent un légume : les 8 = succès Jackpotager.' },
+        { icon: 'toudou-poof', text: 'Mur levé, mine, sortie ou boucle : poof, retour au départ — vous pouvez retenter.' },
+        { text: 'Temps écoulé : Toudou se lance tout seul ; si cette course échoue ou si vous l\'arrêtez (Stop) : perdu, retour au niveau 1 (niveaux débloqués conservés).' },
+        { text: 'Espace : lancer / arrêter. N : nouvelle carte. M : son. Esc : retour.' }
     ];
 
     function $(id) { return document.getElementById(id); }
@@ -82,7 +72,7 @@
         else if (screen === 'game') { layout_cache = renderer.hudLayout || AGLayout.game(w, h, s); }
         else if (screen === 'shop') { layout_cache = AGLayout.shop(w, h, s, BUYABLES, status, wrap_text, renderer.text_line_height(ts(1))); }
         else if (screen === 'settings') { layout_cache = AGLayout.settings(w, h, s); }
-        else if (screen === 'help') { layout_cache = AGLayout.help(w, h, s, HELP_LINES, wrap_text); }
+        else if (screen === 'help') { layout_cache = AGLayout.help(w, h, s, HELP_ROWS, wrap_text); }
         else { layout_cache = null; }
         layout_cache_key = key;
         return layout_cache;
@@ -133,7 +123,8 @@
             vegetables: [],
             jackpotager: false,
             options: default_options(),
-            settings: { sound: true, music: true }
+            settings: { sound: true, music: true },
+            help_seen: false
         };
     }
 
@@ -210,9 +201,14 @@
         AGAUDIO.set_level(name === 'game');
     }
 
+    function dismiss_help() {
+        if (!save.help_seen) { save.help_seen = true; persist(); }
+        show_screen(help_return);
+    }
+
     function esc_back() {
         if (screen === 'levels') { show_screen('intro'); }
-        else if (screen === 'help') { show_screen(help_return); }
+        else if (screen === 'help') { dismiss_help(); }
         else if (screen !== 'intro') { show_screen('levels'); }
     }
 
@@ -655,7 +651,8 @@
         if (action === 'shop') { AGAUDIO.click(); show_screen('shop'); return; }
         if (action === 'back') {
             AGAUDIO.click();
-            show_screen(screen === 'help' ? help_return : 'levels');
+            if (screen === 'help') { dismiss_help(); return; }
+            show_screen('levels');
             return;
         }
         if (action === 'reset') {
@@ -1163,8 +1160,11 @@
 
         var clipped = r.clip_scroll(layout);
         layout.lines.forEach(function(line) {
+            if (line.icon) {
+                r.sprite(line.icon, line.iconX, line.iconY - offset, layout.iconSize, layout.iconSize);
+            }
             if (line.text) {
-                r.draw_text_left(layout.textX, line.y - offset, line.text, '#3a2f26', ts(1));
+                r.draw_text_left(line.textX, line.y - offset, line.text, '#3a2f26', ts(1));
             }
         });
         r.restore_scroll_clip(clipped);
@@ -1278,7 +1278,8 @@
 
         renderer.load(function() {
             slice_header_logo();
-            show_screen('intro');
+            if (!save.help_seen) { help_return = 'intro'; show_screen('help'); }
+            else { show_screen('intro'); }
             // Attempt title autoplay when enabled; pointer/key retry if suspended.
             if (save.settings.music) { AGAUDIO.unlock(); }
             requestAnimationFrame(loop);
