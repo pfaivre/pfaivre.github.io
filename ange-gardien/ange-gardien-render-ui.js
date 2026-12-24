@@ -205,18 +205,15 @@ Renderer.prototype.draw_stars = function(cx, y, n, size) {
     }
 };
 
-var WOOD_TEXT_SHADOW = { color: '#2e2118', blur: 1, opacity: 0.65 };
-
-// Text on wood with the shared shadow. scale is in UI units (see upx);
-// big selects the dedicated large-text font. Both variants take the same
-// parameters so the pair stays symmetric.
+// Text on wood with the unified per-font shadow (see TEXT_SHADOW_SMALL /
+// TEXT_SHADOW_BIG in ange-gardien-render-text.js). scale is in UI units
+// (see upx); big selects the dedicated large-text font. Both variants take
+// the same parameters so the pair stays symmetric.
 Renderer.prototype.draw_wood_text = function(cx, y, text, color, scale, big) {
-    this.draw_text_sh(cx, y, text, color, this.upx(scale), WOOD_TEXT_SHADOW.color,
-        WOOD_TEXT_SHADOW.blur, WOOD_TEXT_SHADOW.opacity, big);
+    this.draw_text_sh(cx, y, text, color, this.upx(scale), big);
 };
 Renderer.prototype.draw_wood_text_left = function(x, y, text, color, scale, big) {
-    this.draw_text_left_sh(x, y, text, color, this.upx(scale), WOOD_TEXT_SHADOW.color,
-        WOOD_TEXT_SHADOW.blur, WOOD_TEXT_SHADOW.opacity, big);
+    this.draw_text_left_sh(x, y, text, color, this.upx(scale), big);
 };
 
 // Scroll-viewport helpers: fade the top/bottom edges and clip content to

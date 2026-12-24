@@ -271,18 +271,23 @@ test('render: M12 slice 2 sun glints draw — smooth fade through the palette st
         { x: 20, y: 40, len: 2, ph: Math.PI / 2 },
         { x: 30, y: 40, len: 2, ph: Math.PI }
     ];
+    // Glints are drawn batched by brightness level (1→4), not in array order:
+    // level-2 glints first, then level-4. Within a level, array order holds.
     const advance = (to) => { for (let t = 100; t <= to; t += 100) { rects.length = 0; r.frame(t); } };
     r.frame(0);
-    assertDeepEqual(rects, [[10, 40, 2, 1, '#a5d8f2'], [21, 40, 2, 1, '#ffffff'], [30, 40, 2, 1, '#a5d8f2']],
-        't=0: each glint at its own phase level');
+    // t=0: A,C at level 2 (#a5d8f2), B at level 4 (#ffffff, x+1 from drift).
+    assertDeepEqual(rects, [[10, 40, 2, 1, '#a5d8f2'], [30, 40, 2, 1, '#a5d8f2'], [21, 40, 2, 1, '#ffffff']],
+        't=0: level-2 glints batched first, then level-4');
     rects.length = 0;
     advance(800);
-    assertDeepEqual(rects, [[11, 40, 2, 1, '#ffffff'], [21, 40, 2, 1, '#a5d8f2']],
+    // t=800: B dropped to level 2, A rose to level 4, C hidden (level 0).
+    assertDeepEqual(rects, [[21, 40, 2, 1, '#a5d8f2'], [11, 40, 2, 1, '#ffffff']],
         't=800: levels moved one step each, C resting (hidden)');
     r.reduced = true;
     rects.length = 0;
     advance(2400);
-    const held = [[10, 40, 2, 1, '#a5d8f2'], [20, 40, 2, 1, '#ffffff'], [30, 40, 2, 1, '#a5d8f2']];
+    // Reduced motion: wt=0 and no x drift, so same levels as t=0 but x unchanged.
+    const held = [[10, 40, 2, 1, '#a5d8f2'], [30, 40, 2, 1, '#a5d8f2'], [20, 40, 2, 1, '#ffffff']];
     assertDeepEqual(rects, held, 'reduced motion holds the first frame, no drift');
     rects.length = 0;
     advance(3200);

@@ -56,10 +56,26 @@ function glyph(ch) {
 }
 function ink(row) { return row.indexOf('#') >= 0; }
 
+// text_canvas renders glyphs into an offscreen canvas via the global
+// `document`. Install a fake document once for this file; the "current"
+// calls array is swapped per fake_text_renderer() so each test captures
+// its own glyph draws.
+let _currentTextCalls = null;
+if (typeof globalThis.document === 'undefined') {
+    globalThis.document = { createElement: function() {
+        return { width: 0, height: 0, getContext: function() {
+            return { imageSmoothingEnabled: true, filter: 'none', globalAlpha: 1,
+                drawImage: function() {
+                    if (_currentTextCalls) { _currentTextCalls.push(Array.prototype.slice.call(arguments)); }
+                } };
+        } };
+    } };
+}
 function fake_text_renderer() {
     const r = new T.Renderer();
     const calls = [];
-    r.ctx = { drawImage: function() { calls.push(Array.prototype.slice.call(arguments)); } };
+    _currentTextCalls = calls;
+    r.ctx = { drawImage: function() {} };
     r.font_tint = function() { return { fake: true }; };
     return { r: r, calls: calls };
 }
@@ -207,6 +223,7 @@ test('font: every display string literal is covered by the charset (audit)', () 
         'ange-gardien-engine.js': ['fleche_plus', 'katana_plus', 'katana_infini', 'off_grid', 'mine_boom', 'auto_launch'],
         'ange-gardien-layout.js': ['toggle_sound', 'toggle_music'],
         'ange-gardien-render.js': ['toudou_idle', '|', 'ambient_tuft', 'ambient_flower_1', 'ambient_flower_2', 'ambient_sun', 'mine_blink', 'coin_spin_', 'fx_arrow_shrink'],
+        'ange-gardien-render-text.js': ['|', '|sh'],
         'ange-gardien-render-toudou.js': ['toudou_hop', 'toudou_poof', 'toudou_idle', 'toudou_blink', 'toudou_win', 'toudou_land'],
         'ange-gardien-render-butterfly.js': ['ambient_butterfly_fly', 'ambient_butterfly_rest'],
         'ange-gardien-render-board.js': ['|mirror', 'fx_toggle_throw'],
@@ -282,26 +299,42 @@ test('font-big: accented glyphs keep the base letter body', () => {
 });
 
 test('font-big: draw_text with big=true uses the big sheet cells and tint', () => {
-    // real font_tint (prototype) + a tinted_frame spy, so the sheet choice is observed
+    // real font_tint (prototype) + a tinted_frame spy, so the sheet choice is observed.
+    // The glyph loop now lives in text_canvas (offscreen); provide a fake document
+    // and spy on the offscreen context's drawImage.
     const r = new T.Renderer();
-    const calls = [], tinted = [];
-    r.ctx = { drawImage: function() { calls.push(Array.prototype.slice.call(arguments)); } };
+    const tinted = [];
     r.tinted_frame = function(name) { tinted.push(name); return { fake: true }; };
-    r.draw_text(100, 50, 'aA', '#fff', 1, true);
-    assertDeepEqual(tinted, ['font-big'], 'big text tints the font-big sheet');
-    assertEqual(calls.length, 2, 'two big glyphs drawn');
-    for (let i = 0; i < 2; i++) {
-        const ch = 'aA'[i];
-        const idx = CS.indexOf(ch);
-        const wantSx = (idx % T.FONT_BIG_COLS) * T.FONT_BIG_CELL_W;
-        const wantSy = Math.floor(idx / T.FONT_BIG_COLS) * T.FONT_BIG_CELL_H;
-        assertDeepEqual([calls[i][1], calls[i][2]], [wantSx, wantSy],
-            'big glyph ' + ch + ' uses the big sheet cell');
-        assertDeepEqual([calls[i][3], calls[i][4]], [T.FONT_BIG_GW, T.FONT_BIG_GH],
-            'big glyph source rect uses the big metrics');
+    const offscreenCalls = [];
+    const mainCalls = [];
+    r.ctx = { drawImage: function() { mainCalls.push(Array.prototype.slice.call(arguments)); } };
+    const origDocument = globalThis.document;
+    globalThis.document = { createElement: function() {
+        return { width: 0, height: 0, getContext: function() {
+            return { imageSmoothingEnabled: true, filter: 'none', globalAlpha: 1,
+                drawImage: function() { offscreenCalls.push(Array.prototype.slice.call(arguments)); } };
+        } };
+    } };
+    try {
+        r.draw_text(100, 50, 'aA', '#fff', 1, true);
+        assertDeepEqual(tinted, ['font-big'], 'big text tints the font-big sheet');
+        assertEqual(offscreenCalls.length, 2, 'two big glyphs drawn offscreen');
+        assertEqual(mainCalls.length, 1, 'one blit on the main ctx');
+        for (let i = 0; i < 2; i++) {
+            const ch = 'aA'[i];
+            const idx = CS.indexOf(ch);
+            const wantSx = (idx % T.FONT_BIG_COLS) * T.FONT_BIG_CELL_W;
+            const wantSy = Math.floor(idx / T.FONT_BIG_COLS) * T.FONT_BIG_CELL_H;
+            assertDeepEqual([offscreenCalls[i][1], offscreenCalls[i][2]], [wantSx, wantSy],
+                'big glyph ' + ch + ' uses the big sheet cell');
+            assertDeepEqual([offscreenCalls[i][3], offscreenCalls[i][4]], [T.FONT_BIG_GW, T.FONT_BIG_GH],
+                'big glyph source rect uses the big metrics');
+        }
+        r.draw_text(0, 0, 'a', '#fff', 1);
+        assertEqual(tinted[1], 'font', 'small text still tints the font sheet');
+    } finally {
+        globalThis.document = origDocument;
     }
-    r.draw_text(0, 0, 'a', '#fff', 1);
-    assertEqual(tinted[1], 'font', 'small text still tints the font sheet');
 });
 
 test('font-big: text_width uses the big advance', () => {

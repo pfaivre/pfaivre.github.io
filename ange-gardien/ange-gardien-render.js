@@ -354,61 +354,133 @@ Renderer.prototype.sprite_flat = function(name, color, dx, dy, dw, dh) {
     }
 };
 
-Renderer.prototype.filters_supported = function() {
-    if (this._filtersOk === undefined) {
-        var ctx = this.ctx;
-        var ok = ('filter' in ctx);
-        if (ok) {
-            var prev = ctx.filter;
-            ctx.filter = 'blur(1px)';
-            ok = ctx.filter === 'blur(1px)';
-            ctx.filter = prev;
-        }
-        this._filtersOk = ok;
-    }
-    return this._filtersOk;
+// Glow effect behind collectible vegetables: a blurred halo in a shared
+// warm yellow, baked once per (sprite, size, blur radius) into a cached
+// offscreen canvas; per-call cost is a single drawImage. Uses shadowBlur
+// only (supported in every modern browser) — the old ctx.filter path was
+// removed along with filters_supported(). The direct path is kept as a
+// fallback for DOM-less environments.
+var GLOW_CACHE_MAX = 64;
+var GLOW_SHADOW_COLOR = 'rgba(255, 230, 130, 1.0)';
+var GLOW_SHADOW_BLUR_BASE = 7;   // px per effScale unit
+var GLOW_SHADOW_BLUR_MIN = 3;
+var GLOW_SHADOW_ALPHA = 1.0;
+
+Renderer.prototype._sprite_glow_direct = function(name, dx, dy, dw, dh, effScale) {
+    var f = this.frames && this.frames[name];
+    if (!f || !this.atlas) { return; }
+    var ctx = this.ctx;
+    if (!ctx.drawImage || !('shadowBlur' in ctx)) { return; }
+    ctx.save();
+    ctx.shadowColor = GLOW_SHADOW_COLOR;
+    ctx.shadowBlur = Math.max(GLOW_SHADOW_BLUR_MIN, Math.round(GLOW_SHADOW_BLUR_BASE * effScale));
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.globalAlpha = GLOW_SHADOW_ALPHA;
+    ctx.drawImage(this.atlas, f.x, f.y, f.w, f.h,
+        Math.round(dx), Math.round(dy), Math.round(dw), Math.round(dh));
+    ctx.restore();
 };
 
 Renderer.prototype.sprite_glow = function(name, dx, dy, dw, dh, effScale) {
     var f = this.frames && this.frames[name];
     if (!f || !this.atlas) { return; }
     var ctx = this.ctx;
-    if (!ctx.drawImage) { return; }
+    if (!ctx.drawImage || !('shadowBlur' in ctx)) { return; }
     if (effScale === undefined) { effScale = this.zoom * (this.dpr / this.renderScale); }
-    var canSave = !!ctx.save && !!ctx.restore;
-    if (canSave) { ctx.save(); }
-    if ('shadowBlur' in ctx) {
-        ctx.shadowColor = 'rgba(255, 210, 80, 0.95)';
-        ctx.shadowBlur = Math.max(2, Math.round(5 * effScale));
-        ctx.shadowOffsetX = 0;
-        ctx.shadowOffsetY = 0;
-        ctx.globalAlpha = 0.9;
-        ctx.drawImage(this.atlas, f.x, f.y, f.w, f.h,
-            Math.round(dx), Math.round(dy), Math.round(dw), Math.round(dh));
-    } else if (this.filters_supported()) {
-        ctx.filter = 'blur(' + Math.max(1, Math.round(2 * effScale)) + 'px) brightness(1.8) saturate(1.3)';
-        ctx.globalAlpha = 0.85;
-        ctx.imageSmoothingEnabled = true;
-        ctx.drawImage(this.atlas, f.x, f.y, f.w, f.h,
-            Math.round(dx), Math.round(dy), Math.round(dw), Math.round(dh));
+    if (typeof document === 'undefined' || !document.createElement) {
+        this._sprite_glow_direct(name, dx, dy, dw, dh, effScale);
+        return;
     }
-    if (canSave) { ctx.restore(); }
+    var rdw = Math.round(dw), rdh = Math.round(dh);
+    if (rdw <= 0 || rdh <= 0) { return; }
+    var blur = Math.max(GLOW_SHADOW_BLUR_MIN, Math.round(GLOW_SHADOW_BLUR_BASE * effScale));
+    var pad = blur * 2 + 2;
+    var key = name + '|' + rdw + 'x' + rdh + '|' + blur;
+    if (!this._glowCache) { this._glowCache = {}; }
+    var entry = this._glowCache[key];
+    if (!entry) {
+        var cv = document.createElement('canvas');
+        cv.width = rdw + pad * 2;
+        cv.height = rdh + pad * 2;
+        var c = cv.getContext('2d');
+        c.shadowColor = GLOW_SHADOW_COLOR;
+        c.shadowBlur = blur;
+        c.shadowOffsetX = 0;
+        c.shadowOffsetY = 0;
+        c.globalAlpha = GLOW_SHADOW_ALPHA;
+        c.drawImage(this.atlas, f.x, f.y, f.w, f.h, pad, pad, rdw, rdh);
+        entry = { canvas: cv, pad: pad };
+        if (Object.keys(this._glowCache).length >= GLOW_CACHE_MAX) { this._glowCache = {}; }
+        this._glowCache[key] = entry;
+    }
+    ctx.drawImage(entry.canvas, Math.round(dx) - entry.pad, Math.round(dy) - entry.pad);
 };
 
-Renderer.prototype.ground_shadow = function(c, cx, cy, rx, ry, alpha) {
+// Ground shadow blob: an elliptical radial gradient (dark centre fading to
+// transparent). The gradient + arc + fill are baked ONCE per (rx, ry) pair
+// into a cached offscreen canvas; per-call cost is a single drawImage with
+// an optional globalAlpha fade. Previously every call re-created the
+// gradient (createRadialGradient + 3 addColorStop) and re-rasterized the
+// arc fill — pure waste since the blob only ever changes size and alpha.
+// A direct gradient path is kept as a fallback for DOM-less environments.
+var GROUND_SHADOW_COLOR_STOPS = [
+    [0, 'rgba(25, 45, 18, 0.30)'],
+    [0.6, 'rgba(25, 45, 18, 0.13)'],
+    [1, 'rgba(25, 45, 18, 0)']
+];
+
+Renderer.prototype._ground_shadow_direct = function(c, cx, cy, rx, ry, alpha) {
     c.save();
     if (alpha !== undefined && alpha < 1) { c.globalAlpha *= alpha; }
     c.translate(cx, cy);
     c.scale(1, ry / rx);
     var g = c.createRadialGradient(0, 0, 1, 0, 0, rx);
-    g.addColorStop(0, 'rgba(25, 45, 18, 0.30)');
-    g.addColorStop(0.6, 'rgba(25, 45, 18, 0.13)');
-    g.addColorStop(1, 'rgba(25, 45, 18, 0)');
+    for (var i = 0; i < GROUND_SHADOW_COLOR_STOPS.length; i++) {
+        g.addColorStop(GROUND_SHADOW_COLOR_STOPS[i][0], GROUND_SHADOW_COLOR_STOPS[i][1]);
+    }
     c.fillStyle = g;
     c.beginPath();
     c.arc(0, 0, rx, 0, Math.PI * 2);
     c.fill();
     c.restore();
+};
+
+Renderer.prototype._ground_shadow_canvas = function(rx, ry) {
+    var key = rx + 'x' + ry;
+    if (!this._groundShadowCache) { this._groundShadowCache = {}; }
+    var cv = this._groundShadowCache[key];
+    if (cv) { return cv; }
+    cv = document.createElement('canvas');
+    cv.width = rx * 2;
+    cv.height = ry * 2;
+    var cc = cv.getContext('2d');
+    cc.imageSmoothingEnabled = false;
+    cc.translate(rx, ry);
+    cc.scale(1, ry / rx);
+    var g = cc.createRadialGradient(0, 0, 1, 0, 0, rx);
+    for (var i = 0; i < GROUND_SHADOW_COLOR_STOPS.length; i++) {
+        g.addColorStop(GROUND_SHADOW_COLOR_STOPS[i][0], GROUND_SHADOW_COLOR_STOPS[i][1]);
+    }
+    cc.fillStyle = g;
+    cc.beginPath();
+    cc.arc(0, 0, rx, 0, Math.PI * 2);
+    cc.fill();
+    this._groundShadowCache[key] = cv;
+    return cv;
+};
+
+Renderer.prototype.ground_shadow = function(c, cx, cy, rx, ry, alpha) {
+    if (rx <= 0 || ry <= 0) { return; }
+    if (typeof document === 'undefined' || !document.createElement) {
+        this._ground_shadow_direct(c, cx, cy, rx, ry, alpha);
+        return;
+    }
+    var cv = this._ground_shadow_canvas(rx, ry);
+    var prevAlpha = c.globalAlpha;
+    if (alpha !== undefined && alpha < 1) { c.globalAlpha = prevAlpha * alpha; }
+    c.drawImage(cv, Math.round(cx - rx), Math.round(cy - ry), rx * 2, ry * 2);
+    c.globalAlpha = prevAlpha;
 };
 
 Renderer.prototype.set_map = function(map, run) {
@@ -655,6 +727,40 @@ Renderer.prototype.draw_intro_screen = function(ctx, dt) {
     ctx.restore();
 };
 
+// Draw the animated water glints, batched by brightness level. The naive
+// loop set ctx.fillStyle once per glint (~110 state changes/frame); here we
+// compute every glint's level in one pass, then draw level by level so
+// fillStyle is set at most 4 times (levels 1-4; level 0 is hidden). Draw
+// order within a level is irrelevant: glints are 1px rows at distinct y and
+// never overlap. The per-level Int8Array is reused across frames.
+Renderer.prototype.draw_water_glints = function(ctx) {
+    var glints = this.waterGlints;
+    var n = glints.length;
+    if (!n || !ctx.fillRect) { return; }
+    if (!this._glintLevels || this._glintLevels.length < n) {
+        this._glintLevels = new Int8Array(n);
+    }
+    var levels = this._glintLevels;
+    var wt = this.reduced ? 0 : this.elapsed;
+    var xoffT = this.elapsed / 900;
+    var i, wg, lvl;
+    for (i = 0; i < n; i++) {
+        levels[i] = water_glint_level(wt, glints[i].ph);
+    }
+    for (lvl = 1; lvl <= 4; lvl++) {
+        var style = W_GLINT_STEPS[lvl];
+        var styleSet = false;
+        for (i = 0; i < n; i++) {
+            if (levels[i] !== lvl) { continue; }
+            wg = glints[i];
+            if (!styleSet) { ctx.fillStyle = style; styleSet = true; }
+            var wgx = this.reduced ? 0 : Math.round(Math.sin(xoffT + wg.ph));
+            wgx = Math.max(-wg.x, Math.min(RENDER_W - wg.x - wg.len, wgx));
+            ctx.fillRect(wg.x + wgx, wg.y, wg.len, 1);
+        }
+    }
+};
+
 Renderer.prototype.draw_menu_screen = function(ctx, dt) {
     var baseScale = this.dpr / this.renderScale;
     var W = this.viewW, H = this.viewH;
@@ -674,18 +780,7 @@ Renderer.prototype.draw_menu_screen = function(ctx, dt) {
         if (ctx.scale) { ctx.scale(scale, scale); }
         ctx.drawImage(this.bg, 0, 0);
 
-        if (this.waterGlints.length && ctx.fillRect) {
-            var wt = this.reduced ? 0 : this.elapsed;
-            for (i = 0; i < this.waterGlints.length; i++) {
-                var wg = this.waterGlints[i];
-                var wlvl = water_glint_level(wt, wg.ph);
-                if (wlvl === 0) { continue; }
-                var wgx = this.reduced ? 0 : Math.round(Math.sin(this.elapsed / 900 + wg.ph));
-                wgx = Math.max(-wg.x, Math.min(RENDER_W - wg.x - wg.len, wgx));
-                ctx.fillStyle = W_GLINT_STEPS[wlvl];
-                ctx.fillRect(wg.x + wgx, wg.y, wg.len, 1);
-            }
-        }
+        this.draw_water_glints(ctx);
 
         var sunName = anim_frame('ambient_sun', null, this.elapsed, this.reduced) || 'sun';
         var sf = this.frames && this.frames[sunName];
@@ -758,18 +853,7 @@ Renderer.prototype.draw = function(dt) {
         ctx.translate(Math.round((Math.random() - 0.5) * 2 * m), Math.round((Math.random() - 0.5) * 2 * m));
     }
     if (this.bg) { ctx.drawImage(this.bg, 0, 0); }
-    if (this.waterGlints.length) {
-        var wt = this.reduced ? 0 : this.elapsed;
-        for (i = 0; i < this.waterGlints.length; i++) {
-            var wg = this.waterGlints[i];
-            var wlvl = water_glint_level(wt, wg.ph);
-            if (wlvl === 0) { continue; }
-            var wgx = this.reduced ? 0 : Math.round(Math.sin(this.elapsed / 900 + wg.ph));
-            wgx = Math.max(-wg.x, Math.min(RENDER_W - wg.x - wg.len, wgx));
-            ctx.fillStyle = W_GLINT_STEPS[wlvl];
-            ctx.fillRect(wg.x + wgx, wg.y, wg.len, 1);
-        }
-    }
+    this.draw_water_glints(ctx);
     if (this.menu_bg || !this.map) {
         var sunName = anim_frame('ambient_sun', null, this.elapsed, this.reduced) || 'sun';
         var sf = this.frames && this.frames[sunName];
