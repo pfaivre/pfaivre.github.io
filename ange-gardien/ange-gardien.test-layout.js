@@ -6,6 +6,12 @@ function layout_text_width(text, scale) {
     return (s.length - 1) * 6 * scale + 5 * scale;
 }
 
+// Height of one small-font text line including the shadow offset: mirrors
+// Renderer.text_line_height (FONT_GH = 8, ange-gardien-render-text.js).
+function text_line_h(textScale) {
+    return 8 * textScale + Math.max(1, textScale - 1);
+}
+
 function layout_wrap(scale) {
     return function(text, maxW) {
         const words = String(text).toUpperCase().split(/\s+/);
@@ -79,15 +85,23 @@ test('layout: help wraps every line and exposes overflow through scrolling', fun
 
 test('layout: shop preserves every description line and wraps status messages', function() {
     const w = 390, h = 844, scale = 1.5, textScale = 2;
+    const lineH = text_line_h(textScale);
     const status = 'Pas assez de pièces : il en faut 1000 pièces, vous en avez 0.';
-    const layout = L.shop(w, h, scale, E.BUYABLES, status, layout_wrap(textScale));
+    const layout = L.shop(w, h, scale, E.BUYABLES, status, layout_wrap(textScale), lineH);
     assertTrue(layout.compact, 'portrait uses compact cards');
     assertTrue(layout.statusRows.length > 1, 'long status wraps');
-    layout.statusRows.forEach(function(line) {
+    layout.statusRows.forEach(function(line, i) {
         assertTrue(layout_text_width(line.text, textScale) <= w - Math.round(32 * scale), 'status line fits');
+        if (i > 0) {
+            assertTrue(line.y - layout.statusRows[i - 1].y >= lineH,
+                'status lines never overlap (glyphs + shadow) at ' + w + 'x' + h);
+        }
     });
     layout.rows.forEach(function(row) {
         assertTrue(row.lines.length > 0, 'description is present');
+        assertTrue(row.lineH >= lineH, 'line height fits the glyphs plus shadow: ' + row.item.id);
+        assertTrue(row.descY >= row.nameY + lineH,
+            'description starts below the full name line: ' + row.item.id);
         row.lines.forEach(function(line) {
             assertTrue(layout_text_width(line.text, textScale) <= row.textW, 'description line fits');
         });
@@ -96,6 +110,87 @@ test('layout: shop preserves every description line and wraps status messages', 
         assertTrue(row.h >= row.buttonY + row.buttonH, 'purchase button fits inside its card');
     });
     assertTrue(layout.rows[0].lines.length > 2, 'long portrait description is not capped at two lines');
+});
+
+test('layout: shop name/pips row never overlaps the description (backlog 8)', function() {
+    // The purchased bullets share the item-name row (right-aligned in the UI),
+    // so the description must start below a full text line under the name.
+    // The assertion uses the REAL text-line height (glyphs + shadow offset),
+    // not the layout line height, so a font-metric change cannot silently
+    // reintroduce an overlap.
+    const viewports = [[320, 568, 1.5], [390, 844, 1.5], [844, 390, 1.5], [1920, 1080, 2], [400, 300, 1]];
+    viewports.forEach(function(vp) {
+        const textScale = Math.max(1, Math.round(vp[2]));
+        const layout = L.shop(vp[0], vp[1], vp[2], E.BUYABLES, '',
+            layout_wrap(textScale), text_line_h(textScale));
+        layout.rows.forEach(function(row) {
+            assertTrue(row.descY >= row.nameY + text_line_h(textScale),
+                'description starts below the name/pips row: ' + row.item.id + ' at ' + vp[0] + 'x' + vp[1]);
+        });
+    });
+});
+
+test('layout: shop name and purchase pips never overlap horizontally', function() {
+    // Name is left-aligned and pips right-aligned on the same row: their
+    // widths must fit the text column together (worst case: every pip filled).
+    const viewports = [[320, 568, 1.5], [390, 844, 1.5], [844, 390, 1.5], [1920, 1080, 2], [400, 300, 1]];
+    viewports.forEach(function(vp) {
+        const textScale = Math.max(1, Math.round(vp[2]));
+        const layout = L.shop(vp[0], vp[1], vp[2], E.BUYABLES, '',
+            layout_wrap(textScale), text_line_h(textScale));
+        layout.rows.forEach(function(row) {
+            const nameW = layout_text_width(row.item.name, textScale);
+            const pipsW = layout_text_width('●'.repeat(row.item.max), textScale);
+            assertTrue(nameW + pipsW <= row.textW,
+                'name + pips fit the text column: ' + row.item.id + ' at ' + vp[0] + 'x' + vp[1]);
+        });
+    });
+});
+
+test('layout: modal content never overlaps the button row, even on short screens', function() {
+    // Regression: the two-line win title used to push the content lines into
+    // the buttons at 480x320@1.5 (small landscape touch viewports).
+    const specs = [
+        { title: ['Niveau 3', 'réussi !'], stars: 2,
+          text: 'Pièces +5 — temps +10 — niveau +20',
+          extra: [{ text: 'Total : 130 points', color: '#8a5a1a', scale: 1 }],
+          buttons: [{ label: 'Suivant' }, { label: 'Niveaux' }] },
+        { title: ['Toudou a heurté un mur !'],
+          text: 'Le temps est écoulé et la dernière course a échoué : on retourne au niveau 1 (les niveaux restent débloqués).',
+          buttons: [{ label: 'Niveau 1' }, { label: 'Niveaux' }] },
+        { title: ['Réinitialiser ?'],
+          text: 'Tout sera effacé : niveaux, étoiles, records, pièces, légumes.',
+          buttons: [{ label: 'Confirmer' }, { label: 'Annuler' }] }
+    ];
+    const viewports = [[480, 320, 1.5], [568, 320, 1.5], [480, 280, 1.5], [400, 300, 1],
+        [320, 568, 1.5], [390, 844, 1.5], [844, 390, 1.5], [1920, 1080, 2]];
+    viewports.forEach(function(vp) {
+        const w = vp[0], h = vp[1], scale = vp[2];
+        const textScale = Math.max(1, Math.round(scale));
+        specs.forEach(function(spec, si) {
+            const geo = L.modal(w, h, scale, spec, layout_wrap(textScale), text_line_h(textScale));
+            const at = 'spec ' + si + ' at ' + w + 'x' + h;
+            assertTrue(geo.x >= 0 && geo.x + geo.w <= w, 'modal fits horizontally: ' + at);
+            assertTrue(geo.y >= 0 && geo.y + geo.h <= h, 'modal fits the viewport: ' + at);
+            const buttonsTop = geo.buttons.length
+                ? Math.min.apply(null, geo.buttons.map(function(b) { return b.y; }))
+                : geo.y + geo.h;
+            geo.buttons.forEach(function(b) {
+                assertTrue(b.y >= geo.y && b.y + b.h <= geo.y + geo.h, 'button inside the modal: ' + at);
+            });
+            geo.lines.forEach(function(ln, li) {
+                assertTrue(ln.y + ln.h <= buttonsTop, 'content line stays above the buttons: ' + at);
+                if (li > 0) {
+                    assertTrue(ln.y >= geo.lines[li - 1].y + geo.lines[li - 1].h,
+                        'content lines never overlap each other: ' + at);
+                }
+            });
+            if (geo.lines.length) {
+                assertTrue(geo.titleY0 + spec.title.length * geo.titleLineH <= geo.lines[0].y,
+                    'title stays above the content: ' + at);
+            }
+        });
+    });
 });
 
 test('layout: focus reveal scrolls offscreen widgets in both directions', function() {

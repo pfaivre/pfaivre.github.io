@@ -6,9 +6,9 @@
         return { w: px.w, h: px.h, colors: PX.px_colors(px) };
     }
 
-    test('start: gen_start.gjs correspondence — generated grid == committed start.px, pixel-exact', function() {
+    test('start: gen_start.js correspondence — generated grid == committed start.px, pixel-exact', function() {
         const GEN = new Function(read_src('graphics-lab/pxdraw.js') +
-            read_src('graphics-lab/gen_start.gjs') +
+            read_src('graphics-lab/gen_start.js') +
             '\n;return { build: build, KEPT: KEPT, P: P, checkSeal: PD.checkSeal };')();
         const g = GEN.build(GEN.KEPT);
         assertDeepEqual(GEN.checkSeal(g, 'start', GEN.P.outline), [], 'start seal');

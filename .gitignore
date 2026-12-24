@@ -1,10 +1,9 @@
 # Firefox profiler captures must never be committed
 *.ff-profile.json
 
-# graphics-lab: keep the generator sources (*.gjs, *.js), ignore regenerated
+# graphics-lab: keep the generator sources (*.js), ignore regenerated
 # outputs (draft .px/.svg, .sheet/ comparison sheets, preview.html)
 ange-gardien/graphics-lab/*
-!ange-gardien/graphics-lab/*.gjs
 !ange-gardien/graphics-lab/*.js
 
 # M10 dev artifact: raw atlas PNG emitted by tools/px_pack.js next to the pack
@@ -15,3 +14,4 @@ ange-gardien/sprites-atlas.png
 # px_pack tmp files (cleaned up on failure, but never commit them)
 ange-gardien/sprites-pixel-data.js.tmp
 ange-gardien/sprites-atlas.png.tmp
+ange-gardien/sprites-pixel/*.px.tmp

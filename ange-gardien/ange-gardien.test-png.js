@@ -227,4 +227,46 @@
         }
         assertEqual(checked, names.length, 'every frame checked');
     });
+
+    test('png pack: tools/px_pack.js builds in Node — same sprite set, EXACT frame positions, pixel-exact frames, generators in sync', () => {
+        // Runs the real Node packer end to end (no files written) and checks
+        // its output against the sources and the checked-in atlas.
+        //
+        // Frame positions are deflate-INDEPENDENT since the deterministic
+        // shelf choice (smallest uncompressed footprint, not deflate output
+        // size), so the whole frames table must match the checked-in
+        // sprites-pixel-data.js EXACTLY on any Node/zlib version.
+        //
+        // PNG BYTES may still differ across Node/zlib versions: the deflate
+        // stream itself, and the indexed-vs-RGBA 'auto' color-type choice
+        // (which compares the two deflate lengths), both depend on the zlib
+        // bundled with Node. The atlas data-URI is therefore NOT compared
+        // byte-for-byte; pixels are compared per sprite against the .px
+        // sources instead.
+        const PX_PACK = new Function('require', read_src('tools/px_pack.js') + '\n;return PX_PACK;')(require);
+        const built = PX_PACK.build(PX_PACK.makeIo(base_dir));
+        const builtPack = new Function(built.js + '\n;return { atlas: SPRITES_ATLAS, frames: SPRITES };')();
+        const checkedIn = new Function(SPRITES_SRC + '\n;return { atlas: SPRITES_ATLAS, frames: SPRITES };')();
+        assertDeepEqual(Object.keys(builtPack.frames).sort(), Object.keys(checkedIn.frames).sort(),
+            'Node packer sees the same sprite set as the checked-in atlas');
+        assertDeepEqual(builtPack.frames, checkedIn.frames,
+            'frame positions (x/y/w/h/t/b/bot) match the checked-in atlas EXACTLY');
+        const atlas = decode_png(built.pngBytes);
+        const checkedAtlas = decode_png(Array.from(Buffer.from(
+            checkedIn.atlas.slice('data:image/png;base64,'.length), 'base64')));
+        assertEqual(atlas.w, checkedAtlas.w, 'atlas width matches the checked-in atlas');
+        assertEqual(atlas.h, checkedAtlas.h, 'atlas height matches the checked-in atlas');
+        for (const key of Object.keys(builtPack.frames)) {
+            const f = builtPack.frames[key];
+            const px = PX.parse_px(key + '.px', read_src('sprites-pixel/' + key + '.px'));
+            assertDeepEqual(slice_frame(atlas, f), expected_rgba(px),
+                key + ' pixels match the .px source (Node packer)');
+        }
+        const generated = Object.keys(built.generated);
+        assertEqual(generated.length, 142, 'autotile outputs generated (47 x grass/cut/wall + wall-down)');
+        for (const name of generated) {
+            assertEqual(built.generated[name], read_src('sprites-pixel/' + name),
+                name + ' matches its generator output');
+        }
+    });
 })();

@@ -1,18 +1,12 @@
 
-const GLib = imports.gi.GLib;
-const byteArray = imports.byteArray;
-
-const scriptPath = imports.system.programInvocationName;
-const dir = GLib.path_get_dirname(scriptPath);
-const rootDir = GLib.path_get_dirname(dir);
-
-function loadLib(path, name) {
-    const [ok, bytes] = GLib.file_get_contents(path);
-    if (!ok) { throw new Error('cannot read ' + path); }
-    return new Function(byteArray.toString(bytes) + '\n;return ' + name + ';')();
-}
-const PX = loadLib(GLib.build_filenamev([rootDir, 'tools', 'px_lib.js']), 'PX_LIB');
-const PD = loadLib(GLib.build_filenamev([dir, 'pxdraw.js']), 'PXDRAW');
+var PD = (typeof PXDRAW !== 'undefined') ? PXDRAW : (function() {
+    if (typeof require !== 'function' || typeof __dirname === 'undefined') {
+        throw new Error('pxdraw.js must be loaded before gen_bush.js');
+    }
+    const fs = require('node:fs');
+    const path = require('node:path');
+    return new Function(fs.readFileSync(path.join(__dirname, 'pxdraw.js'), 'utf8') + '\n;return PXDRAW;')();
+})();
 
 const W = 24, H = 36;
 
@@ -142,8 +136,6 @@ const BUSHES = [
     ['bush-d', 'bush D — dôme (tall single-peak clump dome + edge leaves)', bushD],
 ];
 
-let failures = 0;
-const emit = !!GLib.getenv('BUSH_EMIT');
 const GAME_HEADERS = {
     'bush-a': 'bush-a.px — 24x36 bush variant A « touffes » (big round clumps), circular base.\n' +
         '# Picked per bush cell by bush_sprite_index(map.seed, x, y) — ange-gardien-engine.js. Drawn with a renderer lift (cell_sprite, 1/4 cell) so the base sits a quarter cell above the bottom edge; M7 palette.',
@@ -154,26 +146,39 @@ const GAME_HEADERS = {
     'bush-d': 'bush-d.px — 24x36 bush variant D « dôme » (tall single-peak clump dome + edge leaves), circular base.\n' +
         '# Picked per bush cell by bush_sprite_index(map.seed, x, y) — ange-gardien-engine.js. Drawn with a renderer lift (cell_sprite, 1/4 cell) so the base sits a quarter cell above the bottom edge; M7 palette.',
 };
-for (const b of BUSHES) {
-    const name = b[0], label = b[1], fn = b[2];
-    const g = fn();
-    print('=== ' + name + ' — ' + label);
-    print(PD.ascii(g, CHARS));
-    const problems = PD.checkSeal(g, name, C.outline);
-    if (problems.length > 0) {
-        failures += problems.length;
-        for (const p of problems) { print('SEAL BREACH: ' + p); }
-    } else {
-        print('seal: OK');
+
+function main() {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const rootDir = path.join(__dirname, '..');
+    const PNG_NODE = require(path.join(rootDir, 'tools', 'png_node.js'));
+    const PX = PNG_NODE.loadPx(rootDir);
+
+    let failures = 0;
+    const emit = !!process.env.BUSH_EMIT;
+    for (const b of BUSHES) {
+        const name = b[0], label = b[1], fn = b[2];
+        const g = fn();
+        console.log('=== ' + name + ' — ' + label);
+        console.log(PD.ascii(g, CHARS));
+        const problems = PD.checkSeal(g, name, C.outline);
+        if (problems.length > 0) {
+            failures += problems.length;
+            for (const p of problems) { console.log('SEAL BREACH: ' + p); }
+        } else {
+            console.log('seal: OK');
+        }
+        if (emit && GAME_HEADERS[name]) {
+            fs.writeFileSync(path.join(rootDir, 'sprites-pixel', name + '.px'),
+                PX.serialize_px(GAME_HEADERS[name], g.px));
+            console.log('emitted ' + name + '.px to sprites-pixel/');
+        }
+        console.log('');
     }
-    if (emit && GAME_HEADERS[name]) {
-        GLib.file_set_contents(GLib.build_filenamev([rootDir, 'sprites-pixel', name + '.px']),
-            PX.serialize_px(GAME_HEADERS[name], g.px));
-        print('emitted ' + name + '.px to sprites-pixel/');
+    if (failures > 0) {
+        throw new Error(failures + ' seal breach(es) — fix before showing');
     }
-    print('');
+    console.log('done');
 }
-if (failures > 0) {
-    throw new Error(failures + ' seal breach(es) — fix before showing');
-}
-print('done');
+
+if (typeof module !== 'undefined' && require.main === module) { main(); }

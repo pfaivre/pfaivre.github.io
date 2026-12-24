@@ -1,25 +1,7 @@
 
-const GLib = imports.gi.GLib;
-const byteArray = imports.byteArray;
-
-const scriptPath = imports.system.programInvocationName;
-const dir = GLib.path_get_dirname(scriptPath);
-const rootDir = GLib.path_get_dirname(dir);
-
-function loadLib(path, name) {
-    const [ok, bytes] = GLib.file_get_contents(path);
-    if (!ok) { throw new Error('cannot read ' + path); }
-    return new Function(byteArray.toString(bytes) + '\n;return ' + name + ';')();
-}
-const PX = loadLib(GLib.build_filenamev([rootDir, 'tools', 'px_lib.js']), 'PX_LIB');
-const PNG = loadLib(GLib.build_filenamev([rootDir, 'tools', 'png_lib.js']), 'PX_PNG_LIB');
-
-function loadPx(name) {
-    const [ok, bytes] = GLib.file_get_contents(
-        GLib.build_filenamev([rootDir, 'sprites-pixel', name + '.px']));
-    if (!ok) { throw new Error('cannot read ' + name); }
-    return PX.px_colors(PX.parse_px(name, byteArray.toString(bytes)));
-}
+// Top level is pure drawing code (no Node-only references): unit tests
+// evaluate it through new Function. All file access, preview-sheet writing
+// and *_EMIT reads live in main() at the bottom.
 
 const W = 24, H = 24;
 const COL = {
@@ -150,56 +132,33 @@ function roundedMagnet() {
     return outline(g);
 }
 
-const ARROW = loadPx('arrow');
-const KATANA = loadPx('katana');
 function withBadge(base, badge) {
     const g = base.map((row) => row.slice());
     blit(g, badge, 0, 0);
     return g;
 }
 
-const KEPT = {
-    fleche: withBadge(ARROW, badgeBarePlus()),
-    katana: withBadge(KATANA, badgeBarePlus()),
-    infini: withBadge(KATANA, badgeInfinity()),
-    sablier: hourglass(),
-    aimant: roundedMagnet()
-};
+// Pure: the kept shop icons built from the arrow/katana base grids (colors
+// arrays, as parsed from sprites-pixel/arrow.px / katana.px — read by main()
+// on the CLI and by read_src in the unit tests).
+function keptItems(arrowGrid, katanaGrid) {
+    return {
+        fleche: withBadge(arrowGrid, badgeBarePlus()),
+        katana: withBadge(katanaGrid, badgeBarePlus()),
+        infini: withBadge(katanaGrid, badgeInfinity()),
+        sablier: hourglass(),
+        aimant: roundedMagnet()
+    };
+}
 const ITEMS = ['fleche', 'katana', 'infini', 'sablier', 'aimant'];
 const FILE = {
-    fleche: ['shop-fleche', 'shop-fleche.px — 24x24 boutique icon, variant B (graphics-lab gen_shop.gjs, 2026-12-20). Drawn at 24x24 in draw_shop.'],
-    katana: ['shop-katana', 'shop-katana.px — 24x24 boutique icon, variant B (graphics-lab gen_shop.gjs, 2026-12-20). Drawn at 24x24 in draw_shop.'],
-    infini: ['shop-katana-infini', 'shop-katana-infini.px — 24x24 boutique icon, variant B (graphics-lab gen_shop.gjs, 2026-12-20). Drawn at 24x24 in draw_shop.'],
-    sablier: ['shop-sablier', 'shop-sablier.px — 24x24 boutique icon, variant A (graphics-lab gen_shop.gjs, 2026-12-20). Drawn at 24x24 in draw_shop.'],
-    aimant: ['shop-aimant', 'shop-aimant.px — 24x24 boutique icon, variant A (graphics-lab gen_shop.gjs, 2026-12-20). Drawn at 24x24 in draw_shop.']
+    fleche: ['shop-fleche', 'shop-fleche.px — 24x24 boutique icon, variant B (graphics-lab gen_shop.js, 2026-12-20). Drawn at 24x24 in draw_shop.'],
+    katana: ['shop-katana', 'shop-katana.px — 24x24 boutique icon, variant B (graphics-lab gen_shop.js, 2026-12-20). Drawn at 24x24 in draw_shop.'],
+    infini: ['shop-katana-infini', 'shop-katana-infini.px — 24x24 boutique icon, variant B (graphics-lab gen_shop.js, 2026-12-20). Drawn at 24x24 in draw_shop.'],
+    sablier: ['shop-sablier', 'shop-sablier.px — 24x24 boutique icon, variant A (graphics-lab gen_shop.js, 2026-12-20). Drawn at 24x24 in draw_shop.'],
+    aimant: ['shop-aimant', 'shop-aimant.px — 24x24 boutique icon, variant A (graphics-lab gen_shop.js, 2026-12-20). Drawn at 24x24 in draw_shop.']
 };
 
-function encodeSheet(grid, path) {
-    const h = grid.length, w = grid[0].length;
-    GLib.mkdir_with_parents(GLib.path_get_dirname(path), 0o755);
-    const CHARSET = ' abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-    const pal = { '.': null };
-    const rows = [];
-    for (let y = 0; y < h; y++) {
-        const row = [];
-        for (let x = 0; x < w; x++) {
-            const c = grid[y][x];
-            const key = c === null ? '.' : c;
-            if (!(key in pal)) {
-                const ch = CHARSET[Object.keys(pal).length - 1];
-                if (!ch) { throw new Error('palette overflow'); }
-                pal[key] = ch;
-            }
-            row.push(pal[key]);
-        }
-        rows.push(row);
-    }
-    const palette = {};
-    for (const k of Object.keys(pal)) { palette[pal[k]] = k === '.' ? null : k; }
-    const bytes = PNG.px_to_png_bytes({ w: w, h: h, palette: palette, rows: rows });
-    GLib.file_set_contents(path, new Uint8Array(bytes));
-    print('wrote ' + path + ' (' + w + 'x' + h + ')');
-}
 function blitScaled(dst, src, ox, oy, scale) {
     for (let y = 0; y < src.length; y++) {
         for (let x = 0; x < src[0].length; x++) {
@@ -217,26 +176,46 @@ function blitScaled(dst, src, ox, oy, scale) {
 const M = 10, CW = 24 * 4, CH = 24 * 4 + 6 + 24 * 2, RP = CH + 14;
 const SHEET_W = M + CW + M;
 const SHEET_H = M + ITEMS.length * RP + M;
-const sheet = newGrid(SHEET_W, SHEET_H);
-for (let y = 0; y < SHEET_H; y++) {
-    for (let x = 0; x < SHEET_W; x++) { sheet[y][x] = '#f2ead8'; }
-}
-ITEMS.forEach((item, ri) => {
-    const ox = M, oy = M + ri * RP;
-    blitScaled(sheet, KEPT[item], ox, oy, 4);
-    blitScaled(sheet, KEPT[item], ox, oy + 24 * 4 + 6, 2);
-    blitScaled(sheet, KEPT[item], ox + 24 * 2 + 6, oy + 24 * 4 + 6, 1);
-});
-encodeSheet(sheet, GLib.build_filenamev([dir, '.sheet', 'shop.png']));
 
-const emit = GLib.getenv('SHOP_EMIT');
-if (emit) {
-    for (const item of ITEMS) {
-        const [file, header] = FILE[item];
-        const text = PX.serialize_px(header, KEPT[item]);
-        const path = GLib.build_filenamev([rootDir, 'sprites-pixel', file + '.px']);
-        GLib.file_set_contents(path, text);
-        print('emitted ' + item + ' -> ' + path);
+function main() {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const dir = __dirname;
+    const rootDir = path.join(dir, '..');
+    const PNG_NODE = require(path.join(rootDir, 'tools', 'png_node.js'));
+    const PX = PNG_NODE.loadPx(rootDir);
+    const PNG = PNG_NODE.loadPng(rootDir);
+    const SH = PNG_NODE.loadLib(path.join(dir, 'gen_shared.js'), 'GEN_SHARED');
+
+    function loadPx(name) {
+        return PX.px_colors(PX.parse_px(name,
+            fs.readFileSync(path.join(rootDir, 'sprites-pixel', name + '.px'), 'utf8')));
     }
+    const KEPT = keptItems(loadPx('arrow'), loadPx('katana'));
+
+    const sheet = newGrid(SHEET_W, SHEET_H);
+    for (let y = 0; y < SHEET_H; y++) {
+        for (let x = 0; x < SHEET_W; x++) { sheet[y][x] = '#f2ead8'; }
+    }
+    ITEMS.forEach((item, ri) => {
+        const ox = M, oy = M + ri * RP;
+        blitScaled(sheet, KEPT[item], ox, oy, 4);
+        blitScaled(sheet, KEPT[item], ox, oy + 24 * 4 + 6, 2);
+        blitScaled(sheet, KEPT[item], ox + 24 * 2 + 6, oy + 24 * 4 + 6, 1);
+    });
+    SH.encodeSheet(sheet, path.join(dir, '.sheet', 'shop.png'), PNG, PNG_NODE.sheetWriter);
+
+    const emit = process.env.SHOP_EMIT;
+    if (emit) {
+        for (const item of ITEMS) {
+            const [file, header] = FILE[item];
+            const text = PX.serialize_px(header, KEPT[item]);
+            const outPath = path.join(rootDir, 'sprites-pixel', file + '.px');
+            fs.writeFileSync(outPath, text);
+            console.log('emitted ' + item + ' -> ' + outPath);
+        }
+    }
+    console.log('done — sheet: graphics-lab/.sheet/shop.png (rows ' + ITEMS.join(', ') + ')');
 }
-print('done — sheet: graphics-lab/.sheet/shop.png (rows ' + ITEMS.join(', ') + ')');
+
+if (typeof module !== 'undefined' && require.main === module) { main(); }

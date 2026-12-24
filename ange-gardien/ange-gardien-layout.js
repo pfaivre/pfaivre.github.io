@@ -137,12 +137,14 @@ var AGLayout = (function() {
         }, headerH, h - headerH - navH - ux(scale, 8), contentH);
     }
 
-    function shop(w, h, scale, items, status, wrap) {
+    function shop(w, h, scale, items, status, wrap, minLineH) {
         var isNarrow = narrow(w, h, scale);
         var compact = isNarrow || w < ux(scale, 560);
         var cardX = ux(scale, 8), cardW = w - 2 * cardX;
         var buttonW = ux(scale, 72), buttonH = ux(scale, 32);
-        var lineH = ux(scale, 10);
+        // minLineH is the real height of one text line (glyphs + shadow
+        // offset); stacked lines must never overlap, whatever the font metrics.
+        var lineH = Math.max(ux(scale, 10), minLineH || 0);
         var statusY = isNarrow ? ux(scale, 92) : ux(scale, 64);
         var statusLines = status ? wrap(status, Math.max(1, w - ux(scale, 32))) : [];
         var baseHeaderH = isNarrow ? ux(scale, 104) : ux(scale, 80);
@@ -152,14 +154,14 @@ var AGLayout = (function() {
         var rows = [], y = headerH;
         items.forEach(function(item) {
             var lines = wrap(item.desc, textW);
-            var nameY = ux(scale, 6), pipsY = ux(scale, 17), descY = ux(scale, 24);
+            var nameY = ux(scale, 6), descY = Math.max(ux(scale, 17), nameY + (minLineH || 0));
             var textH = descY + Math.max(1, lines.length) * lineH;
             var rowH = compact ? Math.max(ux(scale, 72), textH + buttonH + ux(scale, 12))
                 : Math.max(ux(scale, 56), textH + ux(scale, 8));
             var buttonY = compact ? rowH - buttonH - ux(scale, 6) : Math.round((rowH - buttonH) / 2);
             rows.push({
                 item: item, y: y, h: rowH, lines: lines,
-                textX: textX, textW: textW, nameY: nameY, pipsY: pipsY, descY: descY, lineH: lineH,
+                textX: textX, textW: textW, nameY: nameY, descY: descY, lineH: lineH,
                 iconX: cardX + ux(scale, 10), iconY: ux(scale, 8), iconSize: ux(scale, 24),
                 buttonX: cardX + cardW - buttonW - ux(scale, 8), buttonY: buttonY,
                 buttonW: buttonW, buttonH: buttonH
@@ -188,8 +190,8 @@ var AGLayout = (function() {
         var extraY = soundY + ux(scale, 96);
         var halfW = Math.round((pw - ux(scale, 8)) / 2);
         var rows = [
-            { action: 'toggle_sound', label: 'SON', rect: rect(px, soundY, pw, ux(scale, 40)) },
-            { action: 'toggle_music', label: 'MUSIQUE', rect: rect(px, musicY, pw, ux(scale, 40)) }
+            { action: 'toggle_sound', label: 'Son', rect: rect(px, soundY, pw, ux(scale, 40)) },
+            { action: 'toggle_music', label: 'Musique', rect: rect(px, musicY, pw, ux(scale, 40)) }
         ];
         var back = rect(Math.round((w - ux(scale, 120)) / 2), h - ux(scale, 60), ux(scale, 120), ux(scale, 36));
         return scroll_metrics({
@@ -223,9 +225,106 @@ var AGLayout = (function() {
         }, top, bottom - top, y - top);
     }
 
+    // Modal geometry: title lines, content lines and buttons fitted into the
+    // viewport. Two metric sets are tried in order — standard, then compact
+    // for short screens — and content lines are guaranteed to stay above the
+    // button row (in pathological cases gaps drop to zero and line heights
+    // are squeezed proportionally rather than overlap the buttons).
+    // minLineH is the real height of one text line (glyphs + shadow offset).
+    function modal(W, H, scale, spec, wrap, minLineH) {
+        var minTextH = minLineH || 0;
+        var titleLines = spec.title || [];
+        var buttonCount = (spec.buttons || []).length;
+        function metrics(compact) {
+            return compact ? {
+                titleLineH: ux(scale, 20), padTop: ux(scale, 6), padBot: ux(scale, 4),
+                gap: ux(scale, 1), textH: Math.max(ux(scale, 11), minTextH),
+                starsH: ux(scale, 30), starsSize: ux(scale, 26),
+                footerH: ux(scale, 50), buttonH: ux(scale, 28), buttonOff: ux(scale, 40),
+                margin: ux(scale, 16)
+            } : {
+                titleLineH: ux(scale, 22), padTop: ux(scale, 10), padBot: ux(scale, 6),
+                gap: ux(scale, 2), textH: Math.max(ux(scale, 11), minTextH),
+                starsH: ux(scale, 36), starsSize: ux(scale, 32),
+                footerH: ux(scale, 60), buttonH: ux(scale, 32), buttonOff: ux(scale, 46),
+                margin: ux(scale, 40)
+            };
+        }
+        var chosen = null, si, M, mw, headerH, lines, h, maxH;
+        for (si = 0; si < 2 && !chosen; si++) {
+            M = metrics(si === 1);
+            mw = Math.min(ux(scale, 380), W - ux(scale, 24));
+            headerH = M.padTop + titleLines.length * M.titleLineH + M.padBot;
+            lines = [];
+            if (spec.stars) {
+                lines.push({ stars: spec.stars, h: M.starsH, size: M.starsSize });
+            }
+            if (spec.text) {
+                wrap(spec.text, Math.max(1, mw - ux(scale, 40))).forEach(function(ln) {
+                    lines.push({ text: ln, color: '#3a2f26', scale: 1, h: M.textH });
+                });
+            }
+            if (spec.extra) {
+                spec.extra.forEach(function(ln) {
+                    lines.push({ text: ln.text, color: ln.color, scale: ln.scale || 1,
+                        h: Math.round(M.textH * (ln.scale || 1)) });
+                });
+            }
+            h = headerH + ux(scale, 2);
+            lines.forEach(function(ln) { h += ln.h + M.gap; });
+            h += M.footerH;
+            maxH = H - M.margin;
+            if (h <= maxH || si === 1) {
+                chosen = { M: M, mw: mw, headerH: headerH, lines: lines,
+                    h: Math.min(h, maxH) };
+            }
+        }
+        M = chosen.M;
+        var modalH = chosen.h;
+        var x = Math.round((W - chosen.mw) / 2);
+        var y = Math.max(Math.round(M.margin / 2), Math.round((H - modalH) / 2));
+        var buttons = [], i;
+        if (buttonCount) {
+            var bw = Math.min(ux(scale, 150),
+                Math.round((chosen.mw - ux(scale, 24)) / buttonCount) - ux(scale, 8));
+            var gapB = ux(scale, 12);
+            var total = buttonCount * bw + (buttonCount - 1) * gapB;
+            var x0 = Math.round((W - total) / 2);
+            for (i = 0; i < buttonCount; i++) {
+                buttons.push({ x: x0 + i * (bw + gapB), y: y + modalH - M.buttonOff,
+                    w: bw, h: M.buttonH });
+            }
+        }
+        // Hard guarantee: content lines never run into the button row.
+        var gap = M.gap;
+        if (buttonCount && lines.length) {
+            var avail = (y + modalH - M.buttonOff) - (y + chosen.headerH);
+            var need = 0, sumH = 0;
+            lines.forEach(function(ln) { need += ln.h + gap; sumH += ln.h; });
+            if (need > avail) {
+                gap = 0;
+                if (sumH > avail && sumH > 0) {
+                    var factor = Math.max(0, avail) / sumH;
+                    lines.forEach(function(ln) {
+                        ln.h = Math.max(1, Math.floor(ln.h * factor));
+                        if (ln.size !== undefined) { ln.size = Math.min(ln.size, ln.h); }
+                    });
+                }
+            }
+        }
+        var ly = y + chosen.headerH;
+        lines.forEach(function(ln) { ln.y = ly; ly += ln.h + gap; });
+        return {
+            x: x, y: y, w: chosen.mw, h: modalH, headerH: chosen.headerH,
+            titleY0: y + M.padTop, titleLineH: M.titleLineH,
+            lines: lines, buttons: buttons
+        };
+    }
+
     return {
         narrow: narrow, game: game, levels: levels, shop: shop,
-        settings: settings, help: help, clamp_offset: clamp_offset, reveal: reveal,
+        settings: settings, help: help, modal: modal,
+        clamp_offset: clamp_offset, reveal: reveal,
         rubber_band: rubber_band
     };
 })();

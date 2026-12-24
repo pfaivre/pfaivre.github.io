@@ -131,7 +131,7 @@ test('render: button icon + label center as a group on both axes (boutique buy b
     assertTrue(Math.abs(groupCx - 476) <= 0.5, 'icon+label group horizontally centered');
 
     translates.length = 0; draws.length = 0;
-    r.draw_button({ x: 440, y: 105, w: 72, h: 32, label: 'POSSÉDÉ', disabled: true });
+    r.draw_button({ x: 440, y: 105, w: 72, h: 32, label: 'Possédé', disabled: true });
     assertEqual(draws[0].slice(5)[1], textTop, 'icon and no-icon labels share the same centered line');
 });
 

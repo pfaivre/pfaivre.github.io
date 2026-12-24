@@ -115,6 +115,7 @@ const CASE_FILES = [
     'ange-gardien.test-layout.js',
     'ange-gardien.test-gestures.js',
     'ange-gardien.test-render.js',
+    'ange-gardien.test-font.js',
     'ange-gardien.test-render-fx.js',
     'ange-gardien.test-render-shadows.js',
     'ange-gardien.test-render-toudou-shadow.js',
@@ -128,8 +129,8 @@ const CASE_FILES = [
 for (const name of CASE_FILES) {
     const run_cases = new Function(
         'E', 'test', 'assertEqual', 'assertTrue', 'assertDeepEqual', 'hand_map', 'solve_map',
-        'SPRITES_SRC', 'read_src', 'require',
+        'SPRITES_SRC', 'read_src', 'require', 'base_dir',
         read_src(name));
     run_cases(E, test, assertEqual, assertTrue, assertDeepEqual, hand_map, solve_map,
-        read_src('sprites-pixel-data.js'), read_src, require);
+        read_src('sprites-pixel-data.js'), read_src, require, __dirname);
 }

@@ -21,8 +21,8 @@ Then open <http://127.0.0.1:8000/ange-gardien/>.
 
 ## Test
 
-Node 18 or newer is required. GJS is not required for the unit tests, and `npm install`
-is not needed.
+Node 18 or newer is required for the unit tests and for every generator/packer script
+(GJS is not required anywhere), and `npm install` is not needed.
 
 ```bash
 # From the repository root
@@ -59,7 +59,7 @@ tapping, keyboard input, widget inspection, and state inspection helpers.
 | `ange-gardien-engine.js` | Canonical game rules, run state, placement, scoring, and levels |
 | `ange-gardien-gen.js` | Seeded, solvable map generation |
 | `ange-gardien-save.js` | Save validation, migration, and persistence |
-| `ange-gardien-layout.js` | Responsive widget geometry and scroll metrics |
+| `ange-gardien-layout.js` | Responsive widget geometry, scroll metrics, and modal fitting |
 | `ange-gardien-gestures.js` | Explicit scroll/pan state machines and motion physics |
 | `ange-gardien-render.js` | Renderer, camera, frame loop, and board composition |
 | `ange-gardien-render-*.js` | Focused drawing, animation, background, and effect modules |
@@ -85,6 +85,14 @@ or `ange-gardien-render.js`, which are already large.
   regression tests for interrupted drags, flings, and snap-back.
 - Preserve keyboard operation, visible focus, the screen-reader board mirror, polite live
   announcements, touch targets, safe-area handling, and `prefers-reduced-motion` behavior.
+- Text uses two pixel fonts that share one charset (`FONT_CHARSET` in
+  `ange-gardien-render-text.js`): the small `font` for body text and the dedicated
+  `font-big` for titles and prominent text (pass `big` to the draw helpers; button
+  widgets take `big: true`). Glyphs live in `sprites-pixel/font.px` and
+  `sprites-pixel/font-big.px`. Keep every display string inside the charset — the font
+  tests audit the string literals of every runtime script (both quote styles) against
+  FONT_CHARSET and fail on any missing glyph; non-display literals (ids, colors,
+  separators) sit in an explicit per-file allowlist in `ange-gardien.test-font.js`.
 - If the save shape changes, update validation and migration in `ange-gardien-save.js` and
   test compatible older saves. Do not discard valid progress.
 
@@ -99,15 +107,44 @@ hand. Edit the `.px` sources or their generators and regenerate instead. The raw
 `sprites-atlas.png` and graphics-lab preview outputs are development artifacts and are
 gitignored.
 
-The unit tests evaluate generator logic in Node. Generator `.gjs` entrypoint guards must
-remain safe when `imports` is undefined. `tools/png_lib.js` accepts a `PX_ZLIB_DEFLATE`
-implementation for Node tests and retains its GJS fallback for artifact tooling.
+The unit tests evaluate generator logic in Node through `new Function`, which provides
+neither `require` nor `module`: generator top levels must stay free of Node-only
+references, and `.js` entrypoint guards must remain safe there (guard on
+`typeof module !== 'undefined' && require.main === module`). Generators load
+`gen_shared.js`/`pxdraw.js` through a short-circuiting idiom that only touches `require`
+when the lib global is not already defined; all side effects (file writes, previews,
+`*_EMIT` reads) live inside `main()`. Node-only code paths load `tools/png_lib.js`
+through `tools/png_node.js` (`loadPng`), which injects the `PX_ZLIB_DEFLATE`
+implementation (zlib level 9). `gen_shared.js` stays platform-free: its `encodeSheet`
+takes the writer as an injected parameter. Deflate bytes can vary across Node/zlib
+versions, but the packer chooses shelf layouts from uncompressed sizes only, so frame
+positions are deterministic and pinned exactly by the tests.
 
-Artifact regeneration still uses GJS. From `ange-gardien/`, the sprite pack command is:
+The sprite packer runs in Node, from `ange-gardien/` or the repository root:
 
 ```bash
-gjs tools/px_pack.js
+node tools/px_pack.js                    # from ange-gardien/
+node ange-gardien/tools/px_pack.js       # from the repository root
 ```
+
+The graphics-lab sprite generators and the icon generators run in Node the same way.
+A plain run prints ASCII previews and writes the gitignored `graphics-lab/.sheet/` PNGs;
+set the `*_EMIT` environment variable documented in each script to also write the
+`sprites-pixel/*.px` sources, then re-run the packer:
+
+```bash
+node graphics-lab/gen_fx.js                 # preview only
+FX_EMIT=1 node graphics-lab/gen_fx.js       # also emit sprites-pixel/*.px
+node tools/gen_home_icon.js                 # writes images/ange-gardien.png
+node tools/gen_pwa_icons.js                 # writes ange-gardien/icons/icon-*.png
+```
+
+It regenerates the autotile `.px` variants, then packs every top-level
+`sprites-pixel/*.px` into the atlas. `PX_PACK.build(PX_PACK.makeIo(root))` runs the whole
+build in memory without writing files; the unit tests use it to verify that the checked-in
+atlas and the generated autotile files stay in sync with their sources. Every output is
+written atomically (tmp file + rename, cleaned up on failure) through the injectable
+`io` object, so a crashed run never leaves a half-regenerated `sprites-pixel/` behind.
 
 ## Backlog
 
@@ -118,7 +155,7 @@ gjs tools/px_pack.js
 - [ ] Improve the settings page layout, including margins, colors, and spacing.
 - [ ] Make help less verbose and add illustrations; open it on first start and persist the
   seen/dismissed state so it does not reopen unexpectedly.
-- [ ] Add lowercase characters to the font and audit uppercase-only text transforms.
-- [ ] Add a dedicated font for large text.
-- [ ] Fix the shop's purchased-item bullets overlapping the text below them; add a layout
+- [x] Add lowercase characters to the font and audit uppercase-only text transforms.
+- [x] Add a dedicated font for large text.
+- [x] Fix the shop's purchased-item bullets overlapping the text below them; add a layout
   regression test.

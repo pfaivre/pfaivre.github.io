@@ -153,13 +153,13 @@
             'wall fill still opaque (untouched by M12 slice 5)');
     });
 
-    test('autotile: gen_grass.gjs correspondence — committed primitives are the generator fixed point', function() {
-        const GEN = new Function(read_src('graphics-lab/gen_grass.gjs') +
+    test('autotile: gen_grass.js correspondence — committed primitives are the generator fixed point', function() {
+        const GEN = new Function(read_src('graphics-lab/gen_grass.js') +
             '\n;return { repaint: repaint, NAMES: NAMES, TONES: TONES };')();
         const BG = new Function(read_src('ange-gardien-render-grass.js')
             + '\n;return { GRASS_LADDER: GRASS_LADDER };')();
         assertDeepEqual(BG.GRASS_LADDER.slice(0, GEN.TONES.length), GEN.TONES,
-            'render-grass.js GRASS_LADDER dark end == gen_grass.gjs TONES, in order');
+            'render-grass.js GRASS_LADDER dark end == gen_grass.js TONES, in order');
         for (const name of GEN.NAMES) {
             const committed = px_of('sprites-pixel/autotile/grass-' + name + '.px').colors;
             const once = GEN.repaint(name, committed);
@@ -167,6 +167,35 @@
                 'grass-' + name + '.px matches the generator output (fixed point)');
             assertDeepEqual(GEN.repaint(name, once), once,
                 'grass-' + name + ' repaint is idempotent (re-run rewrites identical content)');
+        }
+    });
+
+    test('autotile: gen_cut.js correspondence — generated primitives == committed cut-*.px, pixel-exact', function() {
+        const GEN = new Function(read_src('graphics-lab/pxdraw.js') +
+            read_src('graphics-lab/gen_cut.js') +
+            '\n;return { buildPrims: buildPrims, STYLE_LISSIERE: STYLE_LISSIERE };')();
+        const prims = GEN.buildPrims(GEN.STYLE_LISSIERE);
+        for (const pn of Object.keys(prims)) {
+            const committed = px_of('sprites-pixel/autotile/cut-' + pn + '.px');
+            assertDeepEqual(committed.colors, prims[pn],
+                'cut-' + pn + ': generated grid == committed .px');
+        }
+    });
+
+    test('autotile: gen_wall.js correspondence — generated primitives == committed wall-*.px, pixel-exact', function() {
+        const GEN = new Function(read_src('graphics-lab/pxdraw.js') +
+            read_src('graphics-lab/gen_wall.js') +
+            '\n;return { buildPrimitives: buildPrimitives, loadFootData: loadFootData, STYLE_MOSSY: STYLE_MOSSY };')();
+        // Same input main() reads on the CLI, injected through read_src.
+        const data = GEN.loadFootData(PX, function(name) {
+            return read_src('sprites-pixel/autotile/' + name);
+        });
+        const prims = GEN.buildPrimitives(GEN.STYLE_MOSSY, data);
+        for (const pn of ['fill', 'front', 'frontw', 'fronte', 'n', 'e', 's', 'w',
+                          'onw', 'one', 'ose', 'osw', 'inw', 'ine', 'ise', 'isw']) {
+            const committed = px_of('sprites-pixel/autotile/wall-' + pn + '.px');
+            assertDeepEqual(committed.colors, prims[pn],
+                'wall-' + pn + ': generated grid == committed .px');
         }
     });
 
@@ -235,7 +264,7 @@
         const inner = px_of('sprites-pixel/tile-cut-blob' + pad2(A.index(65)) + '.px');
         assertTrue(isGrass(inner.colors[0][0]), 'cut inner corner: tuft at (0,0) is grass');
         // Regression guard: the NE/SE/SW inner-corner primitives must not
-        // be empty — a coordinate-mirroring bug in gen_cut.gjs innerBuild made
+        // be empty — a coordinate-mirroring bug in gen_cut.js innerBuild made
         // them paint nothing, collapsing 27 cut variants into identical art
         for (const pn of ['ine', 'ise', 'isw']) {
             const prim = px_of('sprites-pixel/autotile/cut-' + pn + '.px');

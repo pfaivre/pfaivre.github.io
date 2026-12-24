@@ -1,18 +1,12 @@
 
-const GLib = imports.gi.GLib;
-const byteArray = imports.byteArray;
-
-const scriptPath = imports.system.programInvocationName;
-const dir = GLib.path_get_dirname(scriptPath);
-const rootDir = GLib.path_get_dirname(dir);
-
-function loadLib(path, name) {
-    const [ok, bytes] = GLib.file_get_contents(path);
-    if (!ok) { throw new Error('cannot read ' + path); }
-    return new Function(byteArray.toString(bytes) + '\n;return ' + name + ';')();
-}
-const PX = loadLib(GLib.build_filenamev([rootDir, 'tools', 'px_lib.js']), 'PX_LIB');
-const PD = loadLib(GLib.build_filenamev([dir, 'pxdraw.js']), 'PXDRAW');
+var PD = (typeof PXDRAW !== 'undefined') ? PXDRAW : (function() {
+    if (typeof require !== 'function' || typeof __dirname === 'undefined') {
+        throw new Error('pxdraw.js must be loaded before gen_star.js');
+    }
+    const fs = require('node:fs');
+    const path = require('node:path');
+    return new Function(fs.readFileSync(path.join(__dirname, 'pxdraw.js'), 'utf8') + '\n;return PXDRAW;')();
+})();
 
 const W = 16, H = 16;
 
@@ -183,51 +177,61 @@ function starParticle() {
 }
 
 
-let failures = 0;
-for (const f of [[true, 'filled'], [false, 'empty']]) {
-    const g = uiStar(f[0]);
-    print('=== ui-star-' + f[1]);
-    print(PD.ascii(g, CHARS));
-    if (f[0]) {
-        const problems = PD.checkSeal(g, 'ui-star-filled', UI_OUTLINE);
-        if (problems.length > 0) {
-            failures += problems.length;
-            for (const p of problems) { print('SEAL BREACH: ' + p); }
-        } else {
-            print('seal: OK');
+function main() {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const rootDir = path.join(__dirname, '..');
+    const PNG_NODE = require(path.join(rootDir, 'tools', 'png_node.js'));
+    const PX = PNG_NODE.loadPx(rootDir);
+
+    let failures = 0;
+    for (const f of [[true, 'filled'], [false, 'empty']]) {
+        const g = uiStar(f[0]);
+        console.log('=== ui-star-' + f[1]);
+        console.log(PD.ascii(g, CHARS));
+        if (f[0]) {
+            const problems = PD.checkSeal(g, 'ui-star-filled', UI_OUTLINE);
+            if (problems.length > 0) {
+                failures += problems.length;
+                for (const p of problems) { console.log('SEAL BREACH: ' + p); }
+            } else {
+                console.log('seal: OK');
+            }
+        }
+        console.log('');
+    }
+    const particle = starParticle();
+    console.log('=== star (particle)');
+    console.log(PD.ascii(particle, CHARS));
+    console.log('');
+
+    if (process.env.UISTAR_EMIT) {
+        const pair = [
+            ['ui-star', uiStar(true),
+             'ui-star.px — 16x16. UI rating star, FILLED gold (level buttons, win modal, Jackpotager).\n' +
+             '# Round-2 redraw « uistar-a » — regenerate with graphics-lab/gen_star.js (UISTAR_EMIT=uistar-a).'],
+            ['ui-star-off', uiStar(false),
+             'ui-star-off.px — 16x16. UI rating star, EMPTY (unearned ratings).\n' +
+             '# Round-2 redraw « uistar-a » — regenerate with graphics-lab/gen_star.js (UISTAR_EMIT=uistar-a).']
+        ];
+        for (const [sprite, g, header] of pair) {
+            fs.writeFileSync(path.join(rootDir, 'sprites-pixel', sprite + '.px'),
+                PX.serialize_px(header, g.px));
+            console.log('emitted ' + sprite + ' to sprites-pixel/' + sprite + '.px');
         }
     }
-    print('');
-}
-const particle = starParticle();
-print('=== star (particle)');
-print(PD.ascii(particle, CHARS));
-print('');
-
-if (GLib.getenv('UISTAR_EMIT')) {
-    const pair = [
-        ['ui-star', uiStar(true),
-         'ui-star.px — 16x16. UI rating star, FILLED gold (level buttons, win modal, Jackpotager).\n' +
-         '# Round-2 redraw « uistar-a » — regenerate with graphics-lab/gen_star.gjs (UISTAR_EMIT=uistar-a).'],
-        ['ui-star-off', uiStar(false),
-         'ui-star-off.px — 16x16. UI rating star, EMPTY (unearned ratings).\n' +
-         '# Round-2 redraw « uistar-a » — regenerate with graphics-lab/gen_star.gjs (UISTAR_EMIT=uistar-a).']
-    ];
-    for (const [sprite, g, header] of pair) {
-        GLib.file_set_contents(GLib.build_filenamev([rootDir, 'sprites-pixel', sprite + '.px']),
-            PX.serialize_px(header, g.px));
-        print('emitted ' + sprite + ' to sprites-pixel/' + sprite + '.px');
+    if (process.env.STAR_EMIT) {
+        const header = 'star.px — 16x16. Burst particle « sparkle (symmetric 4-point, 2px arms, white core, orange tips) ».\n' +
+            '# Round-2 redraw — regenerate with graphics-lab/gen_star.js (STAR_EMIT=star-a).';
+        fs.writeFileSync(path.join(rootDir, 'sprites-pixel', 'star.px'),
+            PX.serialize_px(header, particle.px));
+        console.log('emitted star to sprites-pixel/star.px');
     }
-}
-if (GLib.getenv('STAR_EMIT')) {
-    const header = 'star.px — 16x16. Burst particle « sparkle (symmetric 4-point, 2px arms, white core, orange tips) ».\n' +
-        '# Round-2 redraw — regenerate with graphics-lab/gen_star.gjs (STAR_EMIT=star-a).';
-    GLib.file_set_contents(GLib.build_filenamev([rootDir, 'sprites-pixel', 'star.px']),
-        PX.serialize_px(header, particle.px));
-    print('emitted star to sprites-pixel/star.px');
+
+    if (failures > 0) {
+        throw new Error(failures + ' seal breach(es) — fix before showing');
+    }
+    console.log('done');
 }
 
-if (failures > 0) {
-    throw new Error(failures + ' seal breach(es) — fix before showing');
-}
-print('done');
+if (typeof module !== 'undefined' && require.main === module) { main(); }
