@@ -148,7 +148,7 @@ written atomically (tmp file + rename, cleaned up on failure) through the inject
 
 ## Backlog
 
-- [ ] Increase the glow radius of the vegetables.
+- [x] Increase the glow radius of the vegetables.
 - [ ] Make the title screen a full-screen meadow.
 - [ ] Zoom out the game board so the whole grid fits on small screens while preserving
   readability and correct camera bounds.

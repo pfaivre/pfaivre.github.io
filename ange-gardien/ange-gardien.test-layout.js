@@ -6,10 +6,11 @@ function layout_text_width(text, scale) {
     return (s.length - 1) * 6 * scale + 5 * scale;
 }
 
-// Height of one small-font text line including the shadow offset: mirrors
-// Renderer.text_line_height (FONT_GH = 8, ange-gardien-render-text.js).
+// Height of one small-font text line including the unified shadow offset:
+// mirrors Renderer.text_line_height (FONT_GH = 8, TEXT_SHADOW_SMALL.offset = 1,
+// ange-gardien-render-text.js).
 function text_line_h(textScale) {
-    return 8 * textScale + Math.max(1, textScale - 1);
+    return 8 * textScale + 1;
 }
 
 function layout_wrap(scale) {

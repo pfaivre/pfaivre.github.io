@@ -13,6 +13,7 @@
     var prev_state = 'placing';
     var screen = 'intro';
     var widgets = [];
+    var widgets_cache_key = null;
     var focus_action = null;
     var hover_action = null;
     var last_pointer = null;
@@ -111,7 +112,7 @@
         if (props) {
             for (var k in props) { w[k] = props[k]; }
         }
-        return base_widget(w);
+        return w;
     }
     function rand_seed() { return (Math.random() * 0x7fffffff) >>> 0; }
     function seed_from_hash() {
@@ -199,6 +200,7 @@
         scroll_gesture.reset(name);
         els.canvas.style.cursor = '';
         layout_cache_key = null;
+        widgets_cache_key = null;
         renderer.screen_name = name;
         renderer.menu_bg = (name !== 'game');
         renderer.compute_ui_layout();
@@ -267,50 +269,69 @@
         return w;
     }
 
-    function build_widgets() {
-        widgets = [];
-        var layout = current_layout();
-        var offset = clamp_current_scroll();
+    // Cache key for the structural widget list: captures every input that
+    // affects widget geometry or static properties (disabled, label, data).
+    // Dynamic state (focused/hover/pressed) is NOT in the key — it is
+    // re-applied to every widget on every build_widgets() call.
+    function widget_cache_key(offset) {
+        var parts = [screen, vw(), vh(), ui_s(), offset];
+        if (screen === 'shop' && els.status) { parts.push(els.status.textContent); }
+        if (screen === 'levels') {
+            parts.push(save.unlocked_level);
+        } else if (screen === 'game' && run) {
+            parts.push(run.state, run.stock.join(','), run.stock_wild, run.katana_stock);
+        } else if (screen === 'shop') {
+            parts.push(save.coin_wallet);
+            for (var id in save.options) { parts.push(save.options[id]); }
+        }
+        return parts.join('|');
+    }
+
+    // Structural widget build: pure geometry + static properties, no dynamic
+    // state. Called only when the cache key changes (screen/resize/scroll/
+    // game-state change), not every frame.
+    function build_widgets_structural(layout, offset) {
+        var list = [];
         var i, n;
 
         if (screen === 'intro') {
             var ibox = renderer.introBox || renderer.compute_intro_box();
             var bw = ux(160), bh = ux(40);
-            widgets.push(base_widget({ action: 'jouer',
+            list.push({ action: 'jouer',
                 x: ibox.x + Math.round((ibox.w - bw) / 2),
                 y: ibox.y + Math.round(ibox.h * 0.66),
-                w: bw, h: bh, label: 'Jouer', accent: true, text_scale: 1, big: true }));
+                w: bw, h: bh, label: 'Jouer', accent: true, text_scale: 1, big: true });
         } else if (screen === 'levels') {
             for (n = 1; n <= LEVELS.length; n++) {
-                widgets.push(make_widget('level_' + n, layout.cells[n - 1], offset, {
+                list.push(make_widget('level_' + n, layout.cells[n - 1], offset, {
                     disabled: n > save.unlocked_level, data: { n: n }
                 }));
             }
-            widgets.push(make_widget('settings', layout.settings, 0, { label: 'Réglages' }));
-            widgets.push(make_widget('shop', layout.shop, 0, { label: 'Boutique' }));
+            list.push(make_widget('settings', layout.settings, 0, { label: 'Réglages' }));
+            list.push(make_widget('shop', layout.shop, 0, { label: 'Boutique' }));
         } else if (screen === 'game' && run) {
             for (i = 0; i < 5; i++) {
                 var dis = run.state !== 'placing' ||
                     (i === 4 ? run.katana_stock <= 0 : run.stock[i] + run.stock_wild <= 0);
-                widgets.push(make_widget('tool_' + i, layout.tools[i], 0, {
+                list.push(make_widget('tool_' + i, layout.tools[i], 0, {
                     disabled: dis, data: { slot: i }
                 }));
             }
-            widgets.push(make_widget('launch_stop', layout.launch, 0, {
+            list.push(make_widget('launch_stop', layout.launch, 0, {
                 label: run.state === 'running' ? 'Stop' : 'Lancer', accent: true,
                 disabled: run.state !== 'running' && run.state !== 'placing'
             }));
-            widgets.push(make_widget('levels', layout.levels, 0, { label: 'Niveaux' }));
-            widgets.push(make_widget('timer', layout.timer, 0, { disabled: true }));
+            list.push(make_widget('levels', layout.levels, 0, { label: 'Niveaux' }));
+            list.push(make_widget('timer', layout.timer, 0, { disabled: true }));
         } else if (screen === 'shop') {
-            widgets.push(make_widget('back', layout.back, 0, { label: 'Retour' }));
+            list.push(make_widget('back', layout.back, 0, { label: 'Retour' }));
             layout.rows.forEach(function(row) {
                 var b = row.item;
                 var lvl = option_level(save.options[b.id]);
                 var maxed = lvl >= b.max;
                 var price = maxed ? null : b.prices[lvl];
                 var r = { x: row.buttonX, y: row.y + row.buttonY, w: row.buttonW, h: row.buttonH };
-                widgets.push(make_widget('buy_' + b.id, r, offset, {
+                list.push(make_widget('buy_' + b.id, r, offset, {
                     label: maxed ? 'Possédé' : String(price),
                     icon: maxed ? null : 'coin-1',
                     disabled: maxed || save.coin_wallet < price
@@ -318,14 +339,29 @@
             });
         } else if (screen === 'settings') {
             layout.rows.forEach(function(row) {
-                widgets.push(make_widget(row.action, row.rect, offset));
+                list.push(make_widget(row.action, row.rect, offset));
             });
-            widgets.push(make_widget('rules', layout.rules, offset, { label: 'Règles' }));
-            widgets.push(make_widget('reset', layout.reset, offset, { label: 'Réinit.' }));
-            widgets.push(make_widget('back', layout.back, 0, { label: 'Retour' }));
+            list.push(make_widget('rules', layout.rules, offset, { label: 'Règles' }));
+            list.push(make_widget('reset', layout.reset, offset, { label: 'Réinit.' }));
+            list.push(make_widget('back', layout.back, 0, { label: 'Retour' }));
         } else if (screen === 'help') {
-            widgets.push(make_widget('back', layout.back, 0, { label: 'Retour' }));
+            list.push(make_widget('back', layout.back, 0, { label: 'Retour' }));
         }
+        return list;
+    }
+
+    function build_widgets() {
+        var layout = current_layout();
+        var offset = clamp_current_scroll();
+        var key = widget_cache_key(offset);
+        if (key !== widgets_cache_key) {
+            widgets = build_widgets_structural(layout, offset);
+            widgets_cache_key = key;
+        }
+        // Dynamic state (focused/hover/pressed) is refreshed every call —
+        // it changes on pointer/keyboard events and on the 150ms pressed
+        // window, independently of the structural cache key.
+        for (var i = 0; i < widgets.length; i++) { base_widget(widgets[i]); }
         return widgets;
     }
 
@@ -839,8 +875,6 @@
     // (ange-gardien-render-ui.js); text-scale fitting on Renderer too
     // (ange-gardien-render-text.js).
 
-    var INTRO_TEXT_SHADOW = { color: '#000000', opacity: 0.7 };
-
     function draw_ui(r, dt) {
         build_widgets();
         if (screen === 'intro') { draw_intro(r); }
@@ -858,14 +892,12 @@
         var maxTextW = box.w - ux(24);
         var title = 'Ange gardien';
         var titleScale = r.fit_text_scale(title, maxTextW, ts(2), true);
-        r.draw_text_sh(cx, box.y + ux(20), title, '#ffffff', titleScale,
-            INTRO_TEXT_SHADOW.color, 3, INTRO_TEXT_SHADOW.opacity, true);
+        r.draw_text_sh(cx, box.y + ux(20), title, '#ffffff', titleScale, true);
         var w = widget_by_action('jouer');
         if (w) { r.draw_button(w); }
         var footer = 'Hommage non officiel au jeu Ange gardien de Prizee';
         var footerScale = r.fit_text_scale(footer, maxTextW, ts(1));
-        r.draw_text_sh(cx, box.y + box.h - ux(18), footer, '#eaf6ff', footerScale,
-            INTRO_TEXT_SHADOW.color, 1, INTRO_TEXT_SHADOW.opacity);
+        r.draw_text_sh(cx, box.y + box.h - ux(18), footer, '#eaf6ff', footerScale);
     }
 
     function draw_current_scroll_fade(r, layout) {
@@ -881,9 +913,9 @@
         var narrow = layout.narrow;
 
         if (narrow) {
-            r.draw_text_sh(cx, ux(8), 'Niveaux', '#ffffff', ts(1), '#000000', 2, 0.6, true);
+            r.draw_text_sh(cx, ux(8), 'Niveaux', '#ffffff', ts(1), true);
             var jtxt2 = 'Jackpotager : ' + save.vegetables.length + '/' + VEGETABLES.length;
-            r.draw_text_sh(cx, ux(30), jtxt2, '#ffffff', ts(1), '#000000', 2, 0.6);
+            r.draw_text_sh(cx, ux(30), jtxt2, '#ffffff', ts(1));
             var vegSize2 = ux(20);
             var vegGap2 = ux(3);
             var vegTotal2 = VEGETABLES.length * vegSize2 + (VEGETABLES.length - 1) * vegGap2;
@@ -901,7 +933,7 @@
             }
         } else {
             var titleY = ux(12);
-            r.draw_text_left_sh(ux(24), titleY, 'Niveaux', '#ffffff', ts(2), '#000000', 2, 0.6, true);
+            r.draw_text_left_sh(ux(24), titleY, 'Niveaux', '#ffffff', ts(2), true);
             var jtxt = 'Jackpotager : ' + save.vegetables.length + '/' + VEGETABLES.length + ' légumes';
             var jw = r.text_width(jtxt, ts(1));
             var vegSize = ux(24);
@@ -909,7 +941,7 @@
             var vegTotal = VEGETABLES.length * vegSize + (VEGETABLES.length - 1) * vegGap;
             var blockW = Math.max(jw, vegTotal);
             var blockX = W - ux(24) - blockW;
-            r.draw_text_left_sh(blockX, titleY + ux(4), jtxt, '#ffffff', ts(1), '#000000', 2, 0.6);
+            r.draw_text_left_sh(blockX, titleY + ux(4), jtxt, '#ffffff', ts(1));
             if (save.jackpotager) {
                 r.sprite('ui-star', blockX + jw + ux(4), titleY + ux(2), ux(16), ux(16));
             }
@@ -985,7 +1017,7 @@
             else { r.sprite_rot('arrow', sx + sz / 2, sy + sz / 2, arrow_angle_for(i), iconSize, iconSize); }
             var badge = i === 4 ? (run.katana_stock === Infinity ? '∞' : String(run.katana_stock))
                                : String(run.stock[i]);
-            r.draw_text_left_sh(sx + sz - ux(14), sy + sz - ux(12), badge, '#ffffff', ts(1), '#2e2118');
+            r.draw_text_left_sh(sx + sz - ux(14), sy + sz - ux(12), badge, '#ffffff', ts(1));
             if (w.disabled) {
                 ctx.fillStyle = 'rgba(8,14,26,0.55)';
                 ctx.fillRect(sx - pad, sy - pad, sz + pad * 2, sz + pad * 2);
@@ -1018,7 +1050,7 @@
         ctx.fillRect(tb.x, tb.y, tb.w, tb.h);
         ctx.fillStyle = run.time_left < 10 ? '#d84b3b' : '#6cc47a';
         ctx.fillRect(tb.x + 1, tb.y + 1, Math.round((tb.w - 2) * pct), tb.h - 2);
-        r.draw_text_sh(tb.x + tb.w / 2, tb.y + ux(5), Math.ceil(run.time_left) + ' s', '#ffffff', ts(1), '#0f3350');
+        r.draw_text_sh(tb.x + tb.w / 2, tb.y + ux(5), Math.ceil(run.time_left) + ' s', '#ffffff', ts(1));
         if (r.elapsed < r.deck_flash && (((r.elapsed / 120) | 0) % 2 === 0)) {
             ctx.strokeStyle = '#ffd166';
             ctx.lineWidth = Math.max(1, ux(2));
@@ -1027,7 +1059,7 @@
         if (run.stock_wild > 0) {
             var wx = layout.wild.x, wy = layout.wild.y;
             r.sprite('arrow-small', wx, wy, ux(20), ux(20));
-            r.draw_text_left_sh(wx + ux(22), wy + ux(6), '+' + run.stock_wild, '#ffd166', ts(1), '#000000', 2, 0.6);
+            r.draw_text_left_sh(wx + ux(22), wy + ux(6), '+' + run.stock_wild, '#ffd166', ts(1));
         }
         ['launch_stop', 'levels'].forEach(function(a) {
             var w = widget_by_action(a);
@@ -1042,22 +1074,22 @@
         var offset = clamp_current_scroll();
 
         if (layout.narrow) {
-            r.draw_text_sh(cx, ux(12), 'Boutique', '#ffffff', ts(1), '#000000', 2, 0.6, true);
+            r.draw_text_sh(cx, ux(12), 'Boutique', '#ffffff', ts(1), true);
             var wtxt2 = 'Pièces : ' + save.coin_wallet;
             var tw2 = r.text_width(wtxt2, ts(1));
             var x02 = Math.round(cx - (ux(16) + ux(4) + tw2) / 2);
             r.sprite('coin-1', x02, ux(34), ux(16), ux(16));
-            r.draw_text_left_sh(x02 + ux(20), ux(36), wtxt2, '#ffd166', ts(1), '#000000', 2, 0.6);
+            r.draw_text_left_sh(x02 + ux(20), ux(36), wtxt2, '#ffd166', ts(1));
         } else {
-            r.draw_text_sh(cx, ux(16), 'Boutique', '#ffffff', ts(2), '#000000', 2, 0.6, true);
+            r.draw_text_sh(cx, ux(16), 'Boutique', '#ffffff', ts(2), true);
             var wtxt = 'Pièces : ' + save.coin_wallet;
             var tw = r.text_width(wtxt, ts(1));
             var x0 = Math.round(cx - (ux(16) + ux(4) + tw) / 2);
             r.sprite('coin-1', x0, ux(44), ux(16), ux(16));
-            r.draw_text_left_sh(x0 + ux(20), ux(46), wtxt, '#ffd166', ts(1), '#000000', 2, 0.6);
+            r.draw_text_left_sh(x0 + ux(20), ux(46), wtxt, '#ffd166', ts(1));
         }
         layout.statusRows.forEach(function(line) {
-            r.draw_text_sh(cx, line.y, line.text, '#eaf6ff', ts(1), '#000000', 2, 0.6);
+            r.draw_text_sh(cx, line.y, line.text, '#eaf6ff', ts(1));
         });
 
         var clipped = r.clip_scroll(layout);
@@ -1091,7 +1123,7 @@
         var layout = current_layout();
         var offset = clamp_current_scroll();
         var ctx = r.ctx;
-        r.draw_text_sh(cx, ux(32), 'Réglages', '#ffffff', ts(2), '#000000', 2, 0.6, true);
+        r.draw_text_sh(cx, ux(32), 'Réglages', '#ffffff', ts(2), true);
 
         var clipped = r.clip_scroll(layout);
         var panel = layout.panel;
@@ -1149,7 +1181,7 @@
         r.draw_panel(modal.x, modal.y, modal.w, modal.h);
         modal.titleLines.forEach(function(t, i) {
             r.draw_text_sh(cx, modal.titleY0 + i * modal.titleLineH, t,
-                '#3a2f26', ts(1), '#000000', 2, 0.35, true);
+                '#3a2f26', ts(1), true);
         });
         modal.lines.forEach(function(ln) {
             if (ln.stars !== undefined) { r.draw_stars(cx, ln.y, ln.stars, ln.size); }

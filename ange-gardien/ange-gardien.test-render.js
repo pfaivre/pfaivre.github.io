@@ -11,36 +11,119 @@ const R = new Function(renderSrc + '\n;return { Renderer: Renderer, anim_duratio
     + ' W_BASE: W_BASE, RENDER_W: RENDER_W, RENDER_H: RENDER_H,'
     + ' BUSH_SPRITES: BUSH_SPRITES, bush_sprite_index: bush_sprite_index,'
     + ' DIR_NAMES: DIR_NAMES, CELL_WALL: CELL_WALL, CELL_WALL_DOWN: CELL_WALL_DOWN,'
-    + ' FONT_GH: FONT_GH, FONT_GW: FONT_GW };')();
+    + ' FONT_GH: FONT_GH, FONT_GW: FONT_GW, FONT_INDEX: FONT_INDEX,'
+    + ' TEXT_SHADOW_SMALL: TEXT_SHADOW_SMALL, TEXT_SHADOW_BIG: TEXT_SHADOW_BIG,'
+    + ' text_shadow_style: text_shadow_style };')();
 
 function fake_canvas() {
     return { width: 0, height: 0, getContext: function() { return {}; } };
 }
 
-test('render: text shadows accept custom opacity without changing the default', () => {
-    const ctx = { filter: 'none', globalAlpha: 1 };
-    const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return ctx; } });
-    const calls = [];
-    r.draw_text = function(cx, y, text, color) {
-        calls.push(['center', text, color, ctx.filter, ctx.globalAlpha]);
+test('render: text shadow style is unified per font', () => {
+    assertDeepEqual(R.TEXT_SHADOW_SMALL, { color: '#000000', blur: 1, opacity: 0.5, offset: 1 },
+        'small font shadow: black, blur 1, opacity 0.5, offset 1');
+    assertDeepEqual(R.TEXT_SHADOW_BIG, { color: '#000000', blur: 2, opacity: 0.5, offset: 2 },
+        'big font shadow: black, blur 2, opacity 0.5, offset 2');
+    assertEqual(R.text_shadow_style(false), R.TEXT_SHADOW_SMALL, 'small font style');
+    assertEqual(R.text_shadow_style(true), R.TEXT_SHADOW_BIG, 'big font style');
+    assertEqual(R.text_shadow_style(undefined), R.TEXT_SHADOW_SMALL, 'undefined -> small');
+});
+
+test('render: FONT_INDEX gives O(1) charset lookup with ? fallback', () => {
+    assertEqual(R.FONT_INDEX['A'], 0, 'A is first');
+    assertEqual(R.FONT_INDEX['?'] !== undefined, true, '? has an index');
+    assertEqual(R.FONT_INDEX['\u0001'], undefined, 'unknown char -> undefined (caller falls back)');
+});
+
+test('render: text_line_height uses the unified shadow offset per font', () => {
+    const r = new R.Renderer(fake_canvas());
+    // small font: gh=8, shadow offset=1
+    assertEqual(r.text_line_height(1, false), 8 * 1 + 1, 'small scale 1');
+    assertEqual(r.text_line_height(2, false), 8 * 2 + 1, 'small scale 2');
+    assertEqual(r.text_line_height(3, false), 8 * 3 + 1, 'small scale 3');
+    // big font: gh=14, shadow offset=2
+    assertEqual(r.text_line_height(1, true), 14 * 1 + 2, 'big scale 1');
+    assertEqual(r.text_line_height(2, true), 14 * 2 + 2, 'big scale 2');
+});
+
+test('render: draw_text_sh blits a single pre-rendered canvas (no per-glyph drawImage, no ctx.filter)', () => {
+    const mainCalls = [];
+    const mainCtx = {
+        filter: 'none', globalAlpha: 1, imageSmoothingEnabled: true,
+        drawImage: function() { mainCalls.push(['drawImage'].concat(Array.prototype.slice.call(arguments))); },
     };
-    r.draw_text_left = function(x, y, text, color) {
-        calls.push(['left', text, color, ctx.filter, ctx.globalAlpha]);
+    const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return mainCtx; } });
+    // Stub font_tint so text_canvas can render without a real atlas.
+    const fakeSheet = { width: 96, height: 48 };
+    r.font_tint = function() { return fakeSheet; };
+    // Stub document.createElement for the offscreen canvas.
+    const offscreenContexts = [];
+    const origCreateElement = document.createElement;
+    document.createElement = function(tag) {
+        const offCalls = [];
+        const offCtx = {
+            filter: 'none', globalAlpha: 1, imageSmoothingEnabled: true,
+            drawImage: function() { offCalls.push(['drawImage'].concat(Array.prototype.slice.call(arguments))); },
+        };
+        offscreenContexts.push({ calls: offCalls, ctx: offCtx });
+        return { width: 0, height: 0, getContext: function() { return offCtx; } };
     };
-    r.draw_text_sh(10, 20, 'A', '#fff', 1, '#000', 1);
-    r.draw_text_left_sh(30, 40, 'B', '#fff', 1, '#000', 1, 0.65);
-    r.draw_text_sh(50, 60, 'C', '#fff', 1, '#000', 0, 0.65);
-    r.draw_text_sh(70, 80, 'D', '#fff', 1, '#000', 0);
-    assertDeepEqual(calls, [
-        ['center', 'A', '#000', 'blur(1px)', 0.5],
-        ['center', 'A', '#fff', 'none', 1],
-        ['left', 'B', '#000', 'blur(1px)', 0.65],
-        ['left', 'B', '#fff', 'none', 1],
-        ['center', 'C', '#000', 'none', 0.65],
-        ['center', 'C', '#fff', 'none', 1],
-        ['center', 'D', '#000', 'none', 1],
-        ['center', 'D', '#fff', 'none', 1]
-    ], 'custom alpha applies only to the shadow (with or without blur) and both context states are restored');
+    try {
+        r.draw_text_sh(100, 50, 'AB', '#fff', 1, false);
+        // Main context: exactly ONE drawImage (the cached canvas blit), no filter set.
+        assertEqual(mainCalls.length, 1, 'one drawImage on main ctx');
+        assertEqual(mainCalls[0][0], 'drawImage', 'it is a drawImage');
+        assertEqual(mainCtx.filter, 'none', 'no filter leaked onto main ctx');
+        // Offscreen: shadow glyphs (2) + main glyphs (2) = 4 drawImage calls,
+        // with the blur filter set once for the shadow pass.
+        assertEqual(offscreenContexts.length, 1, 'one offscreen canvas created');
+        const off = offscreenContexts[0];
+        assertEqual(off.calls.length, 4, 'shadow(2) + main(2) glyph draws offscreen');
+        // Second call with same params: cache hit, no new offscreen canvas.
+        r.draw_text_sh(100, 50, 'AB', '#fff', 1, false);
+        assertEqual(offscreenContexts.length, 1, 'cache hit: no second offscreen canvas');
+        assertEqual(mainCalls.length, 2, 'second blit on main ctx');
+        // Different text -> cache miss -> new offscreen canvas.
+        r.draw_text_sh(100, 50, 'CD', '#fff', 1, false);
+        assertEqual(offscreenContexts.length, 2, 'different text: new offscreen canvas');
+    } finally {
+        document.createElement = origCreateElement;
+    }
+});
+
+test('render: draw_text_left (no shadow) also caches and blits once', () => {
+    const mainCalls = [];
+    const mainCtx = {
+        filter: 'none', globalAlpha: 1, imageSmoothingEnabled: true,
+        drawImage: function() { mainCalls.push(['drawImage'].concat(Array.prototype.slice.call(arguments))); },
+    };
+    const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return mainCtx; } });
+    r.font_tint = function() { return { width: 96, height: 48 }; };
+    const offscreenContexts = [];
+    const origCreateElement = document.createElement;
+    document.createElement = function(tag) {
+        const offCalls = [];
+        const offCtx = {
+            filter: 'none', globalAlpha: 1, imageSmoothingEnabled: true,
+            drawImage: function() { offCalls.push(['drawImage'].concat(Array.prototype.slice.call(arguments))); },
+        };
+        offscreenContexts.push({ calls: offCalls, ctx: offCtx });
+        return { width: 0, height: 0, getContext: function() { return offCtx; } };
+    };
+    try {
+        r.draw_text_left(10, 20, 'Hi', '#fff', 2, false);
+        assertEqual(mainCalls.length, 1, 'one blit on main ctx');
+        assertEqual(offscreenContexts.length, 1, 'one offscreen canvas');
+        // No shadow -> only main glyphs (2), no filter set offscreen.
+        assertEqual(offscreenContexts[0].calls.length, 2, 'two glyph draws, no shadow pass');
+        assertEqual(offscreenContexts[0].ctx.filter, 'none', 'filter never touched offscreen');
+        // Cache hit on repeat.
+        r.draw_text_left(10, 20, 'Hi', '#fff', 2, false);
+        assertEqual(offscreenContexts.length, 1, 'cache hit');
+        assertEqual(mainCalls.length, 2, 'second blit');
+    } finally {
+        document.createElement = origCreateElement;
+    }
 });
 
 function wood_raster(seed) {
@@ -119,20 +202,39 @@ test('render: button icon + label center as a group on both axes (boutique buy b
     r.atlas = { fake: true };
     r.frames = { 'coin-1': { x: 442, y: 0, w: 16, h: 16 } };
     r.font_tint = function() { return { fakeFont: true }; };
+    // text_canvas needs a document; provide a fake one whose offscreen
+    // context accepts drawImage (glyph rendering) without recording.
+    const origDocument = globalThis.document;
+    globalThis.document = { createElement: function() {
+        return { width: 0, height: 0, getContext: function() {
+            return { imageSmoothingEnabled: true, filter: 'none', globalAlpha: 1,
+                drawImage: function() {} };
+        } };
+    } };
     const GH = R.FONT_GH, GW = R.FONT_GW;
+    try {
+        r.draw_button({ x: 440, y: 105, w: 72, h: 32, label: '15', icon: 'coin-1' });
+        assertDeepEqual(translates, [[469, 121]], 'icon centered on the button center (476, 121)');
+        // draws[0] = icon (9-arg), draws[1] = text canvas blit (3-arg: canvas, dx, dy).
+        // The whole label is one blit now; its top-left is the text origin.
+        const textBlit = draws[1];
+        assertEqual(textBlit.length, 3, 'text is a single 3-arg canvas blit');
+        const textX = textBlit[1], textTop = textBlit[2];
+        const textCy = textTop + GH / 2;
+        assertTrue(textTop > 121 - 8, 'label NOT top-aligned with the 16px icon (the old bug: price rode high)');
+        assertTrue(Math.abs(textCy - 121) <= 0.5, 'label vertically centered on the button');
+        // Group centering: icon left edge (469 - 8) to text right edge (textX + textWidth).
+        const textW = r.text_width('15', 1, false);
+        const groupCx = (469 - 8 + textX + textW) / 2;
+        assertTrue(Math.abs(groupCx - 476) <= 0.5, 'icon+label group horizontally centered');
 
-    r.draw_button({ x: 440, y: 105, w: 72, h: 32, label: '15', icon: 'coin-1' });
-    assertDeepEqual(translates, [[469, 121]], 'icon centered on the button center (476, 121)');
-    const g0 = draws[1].slice(5), gN = draws[draws.length - 1].slice(5);
-    const textTop = g0[1], textCy = textTop + GH / 2;
-    assertTrue(textTop > 121 - 8, 'label NOT top-aligned with the 16px icon (the old bug: price rode high)');
-    assertTrue(Math.abs(textCy - 121) <= 0.5, 'label vertically centered on the button');
-    const groupCx = (469 - 8 + gN[0] + GW) / 2;
-    assertTrue(Math.abs(groupCx - 476) <= 0.5, 'icon+label group horizontally centered');
-
-    translates.length = 0; draws.length = 0;
-    r.draw_button({ x: 440, y: 105, w: 72, h: 32, label: 'Possédé', disabled: true });
-    assertEqual(draws[0].slice(5)[1], textTop, 'icon and no-icon labels share the same centered line');
+        translates.length = 0; draws.length = 0;
+        r.draw_button({ x: 440, y: 105, w: 72, h: 32, label: 'Possédé', disabled: true });
+        // No icon: draws[0] is the text blit; same vertical line as with icon.
+        assertEqual(draws[0][2], textTop, 'icon and no-icon labels share the same centered line');
+    } finally {
+        globalThis.document = origDocument;
+    }
 });
 
 test('render: a multi-event batch marks the board dirty — ONE rebuild per flush', () => {
@@ -176,26 +278,14 @@ test('render: a bounce collapses the interpolation pair — no stale-glide repla
     assertEqual(r.toudou.targetAngle, 180, 'targetAngle follows the reversed dir (3 -> 180 deg)');
 });
 
-test('render: filters_supported detects canvas filter support once and caches it', () => {
+test('render: sprite_glow is a no-op without shadowBlur (never draws the ghost duplicate)', () => {
     const r = new R.Renderer(fake_canvas());
-    assertEqual(r.filters_supported(), false, 'plain-object ctx: no filter support');
-    assertEqual(r._filtersOk, false, 'result cached');
-    const r2 = new R.Renderer({ width: 0, height: 0, getContext: function() {
-        const ctx = {};
-        Object.defineProperty(ctx, 'filter', {
-            get: function() { return this._f === undefined ? 'none' : this._f; },
-            set: function(v) { this._f = v; }
-        });
-        return ctx;
-    } });
-    assertEqual(r2.filters_supported(), true, 'working filter property: supported');
-    // sprite_glow is a no-op without support (never draws the ghost duplicate)
     r.frames = { veg: { x: 0, y: 0, w: 8, h: 8 } };
     r.atlas = {};
     let drew = false;
     r.ctx.drawImage = function() { drew = true; };
     r.sprite_glow('veg', 0, 0, 8, 8);
-    assertEqual(drew, false, 'no glow drawn when filters are unsupported');
+    assertEqual(drew, false, 'no glow drawn when shadowBlur is unsupported');
 });
 
 test('render: M11 one-shots expire after their ANIMS-derived duration, even with a large dt', () => {

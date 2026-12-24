@@ -152,6 +152,32 @@ Renderer.prototype.update_particles = function(dt) {
 };
 
 
+// Pre-rendered filled circle, cached per color. Circle and smoke particles
+// are simple filled arcs whose radius changes continuously over their
+// lifetime; instead of beginPath+arc+fill per particle per frame, we bake
+// one 32x32 circle per color and scale it at draw time. Returns null when
+// the DOM is unavailable (callers fall back to direct arc rendering).
+var PARTICLE_CIRCLE_SIZE = 32;
+
+Renderer.prototype._particle_circle = function(color) {
+    if (!this.ctx || !this.ctx.drawImage) { return null; }
+    if (!this._particleCircles) { this._particleCircles = {}; }
+    var cv = this._particleCircles[color];
+    if (cv) { return cv; }
+    if (typeof document === 'undefined' || !document.createElement) { return null; }
+    cv = document.createElement('canvas');
+    cv.width = PARTICLE_CIRCLE_SIZE;
+    cv.height = PARTICLE_CIRCLE_SIZE;
+    var c = cv.getContext('2d');
+    c.fillStyle = color;
+    c.beginPath();
+    c.arc(PARTICLE_CIRCLE_SIZE / 2, PARTICLE_CIRCLE_SIZE / 2,
+        PARTICLE_CIRCLE_SIZE / 2, 0, Math.PI * 2);
+    c.fill();
+    this._particleCircles[color] = cv;
+    return cv;
+};
+
 Renderer.prototype.draw_particles = function() {
     var ctx = this.ctx;
     for (var i = 0; i < this.particles.length; i++) {
@@ -184,10 +210,16 @@ Renderer.prototype.draw_particles = function() {
         if (p.shape === 'smoke') {
             var sm = p.life / p.max;
             ctx.globalAlpha = 1 - sm;
-            ctx.fillStyle = p.color;
-            ctx.beginPath();
-            ctx.arc(p.x, p.y, p.size * (0.7 + 0.5 * sm), 0, Math.PI * 2);
-            ctx.fill();
+            var sr = p.size * (0.7 + 0.5 * sm);
+            var scv = this._particle_circle(p.color);
+            if (scv) {
+                ctx.drawImage(scv, p.x - sr, p.y - sr, sr * 2, sr * 2);
+            } else {
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, sr, 0, Math.PI * 2);
+                ctx.fill();
+            }
             continue;
         }
         var a = 1 - p.life / p.max;
@@ -199,10 +231,16 @@ Renderer.prototype.draw_particles = function() {
             this.sprite('star', -p.size / 2, -p.size / 2, p.size, p.size);
             ctx.restore();
         } else {
-            ctx.fillStyle = p.color;
-            ctx.beginPath();
-            ctx.arc(p.x, p.y, p.size * a * 0.8 + (p.radd === undefined ? 1 : p.radd), 0, Math.PI * 2);
-            ctx.fill();
+            var cr = p.size * a * 0.8 + (p.radd === undefined ? 1 : p.radd);
+            var ccv = this._particle_circle(p.color);
+            if (ccv) {
+                ctx.drawImage(ccv, p.x - cr, p.y - cr, cr * 2, cr * 2);
+            } else {
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, cr, 0, Math.PI * 2);
+                ctx.fill();
+            }
         }
     }
     ctx.globalAlpha = 1;

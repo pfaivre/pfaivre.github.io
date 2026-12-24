@@ -384,15 +384,9 @@ test('intro: bake_sky_strip — clipped mode (title): sky-region marks only, nul
         'clipped bake == spill bake minus the spilled columns');
 });
 
-test('intro: fake DOM records ctx.filter — text_shadow_pass blurs, draws, restores', () => {
+test('intro: fake DOM save/restore stacks the ctx.filter state', () => {
     const canvas = recording_canvas();
     const r = new R.Renderer(canvas);
-    r.text_shadow_pass(3, function() { r.ctx.fillRect(10, 10, 5, 1); }, 0.7);
-    const log = canvas.calls;
-    assertDeepEqual(log[0], ['filter', 'blur(3px)'], 'blur set before the shadow mark');
-    assertDeepEqual(log[1], ['fillRect', 10, 10, 5, 1, ''], 'shadow mark drawn under the blur');
-    assertDeepEqual(log[2], ['filter', 'none'], 'filter restored after the pass');
-    assertEqual(r.ctx.globalAlpha, 1, 'alpha restored after the pass');
     r.ctx.filter = 'blur(2px)';
     r.ctx.save();
     r.ctx.filter = 'blur(5px)';

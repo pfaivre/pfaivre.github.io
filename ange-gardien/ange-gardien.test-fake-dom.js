@@ -39,6 +39,7 @@ function recording_ctx(log) {
             var r = args.length >= 9 ? eff_rect(args[5], args[6], args[7], args[8])
                 : (args.length >= 5 ? eff_rect(args[1], args[2], args[3], args[4]) : null);
             if (r) { entry.push('eff', r[0], r[1], r[2], r[3]); }
+            entry.push('ga', this.globalAlpha);
             log.push(entry);
         },
         save: function() { save_state.call(this); },
