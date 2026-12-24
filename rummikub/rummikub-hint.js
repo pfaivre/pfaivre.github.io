@@ -47,26 +47,49 @@ function plan_is_safe(plan) {
 var REORG_CREATE_MAX = MIN_MELD + 2;
 var REORG_ADD_MAX = MIN_MELD + 1;
 
+// Cap for the bitmask DP in max_meld_points. JavaScript bitwise operators
+// are 32-bit and the DP is exponential in the tile count, so the input is
+// limited to the MAX_DP_TILES highest-point tiles. The result is a lower
+// bound of the true maximum — the safe direction: it may under-estimate
+// (occasionally denying a hint on very large racks) but never over-estimates
+// (never suggesting a move when the threshold is unreachable). Racks can
+// grow beyond RACK_SIZE through draws before the initial meld.
+var MAX_DP_TILES = 20;
+
 // Maximum points achievable from disjoint valid melds formed from `tiles`
-// (each tile used at most once). Exhaustive bitmask DP over subsets: a rack
-// holds at most RACK_SIZE tiles, so 2^14 states worst case — fast enough for
-// the hint button. Used before the initial meld to check whether the
-// INITIAL_MIN_POINTS threshold is reachable at all from the remaining rack.
+// (each tile used at most once). Bitmask DP over subsets, capped at
+// MAX_DP_TILES tiles (see the constant above). Used before the initial meld
+// to check whether the INITIAL_MIN_POINTS threshold is reachable at all from
+// the remaining rack.
 function max_meld_points(tiles) {
     var n = tiles.length;
     if (n < MIN_MELD) {
         return 0;
     }
-    // enumerate every valid meld as { mask, points }, grouped by lowest bit
+    if (n > MAX_DP_TILES) {
+        tiles = tiles.slice().sort(function(a, b) { return tile_points(b) - tile_points(a); })
+            .slice(0, MAX_DP_TILES);
+        n = MAX_DP_TILES;
+    }
+    // enumerate every valid meld as { mask, points }, grouped by lowest bit;
+    // masks with fewer than MIN_MELD bits are skipped before building the
+    // subset array (popcount via Brian Kernighan's loop)
     var melds_by_lowbit = {};
     for (var mask = 1; mask < (1 << n); mask++) {
+        var popcount = 0;
+        for (var m2 = mask; m2; m2 &= m2 - 1) {
+            popcount++;
+        }
+        if (popcount < MIN_MELD) {
+            continue;
+        }
         var subset = [];
         for (var b = 0; b < n; b++) {
             if (mask & (1 << b)) {
                 subset.push(tiles[b]);
             }
         }
-        if (subset.length < MIN_MELD || !is_valid_meld(subset)) {
+        if (!is_valid_meld(subset)) {
             continue;
         }
         var pts = 0;
@@ -159,8 +182,11 @@ function find_hint(mode, profile) {
 
     // True when playing these rack tiles keeps the initial-meld threshold
     // reachable (pending + these tiles + best remaining rack melds >= 30).
+    // Skipped for racks larger than RACK_SIZE: the per-candidate DP calls
+    // would multiply the exponential cost by the number of candidates, and
+    // the global check above already prevents the reported dead-end bug.
     function initial_still_reachable(tiles) {
-        if (initial_ok) {
+        if (initial_ok || rack.length > RACK_SIZE) {
             return true;
         }
         var used = {};

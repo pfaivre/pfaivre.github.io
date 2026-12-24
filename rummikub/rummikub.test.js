@@ -279,6 +279,28 @@ test('regression: find_hint returns null on the first turn when only a sub-30 me
     assert.equal(R.find_hint('any'), null, 'any mode agrees: nothing playable');
 });
 
+test('regression: find_hint works on racks larger than RACK_SIZE (draws before first meld)', () => {
+    // The rack grows by one tile per draw before the initial meld. The
+    // reachability check must stay correct and fast well beyond RACK_SIZE:
+    // a 34-tile rack holding three 13s (39 pts) must still produce a hint.
+    const rack = [T('a', 0, 13), T('b', 1, 13), T('c', 2, 13)];
+    for (let i = 0; i < 31; i++) {
+        rack.push(T('f' + i, i % 4, (i % 12) + 1));
+    }
+    setup({ rack: rack, table: [], initial_done: false });
+    const h = R.find_hint('best');
+    assert.ok(h && h.plan, 'a 39-point meld must be found in a 34-tile rack');
+    assert.ok(h.points >= R.INITIAL_MIN_POINTS);
+
+    // A large rack whose top tiles cannot reach 30 must still return null.
+    const lowRack = [T('a', 0, 2), T('b', 1, 2), T('c', 2, 2)];
+    for (let i = 0; i < 31; i++) {
+        lowRack.push(T('g' + i, i % 4, (i % 2) + 1)); // only 1s and 2s
+    }
+    setup({ rack: lowRack, table: [], initial_done: false });
+    assert.equal(R.find_hint('best'), null, 'no hint when even a large rack cannot reach 30');
+});
+
 test('find_hint: reorganization — 13 taken from a set of four 13s', () => {
     setup({
         rack: [T('r11', 1, 11), T('r12', 1, 12)],
