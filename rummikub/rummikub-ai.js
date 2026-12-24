@@ -23,7 +23,11 @@ function ai_play_turn(opp, difficulty, on_step) {
         var points = 0;
         var h;
         var moves = 0;
-        while (moves < level.max_moves && (h = find_hint(level.mode, level)) && h.plan && h.tiles.length > 0) {
+        // max_moves does not apply during the initial meld: the 30-point
+        // threshold often requires several melds in the same turn, and
+        // limiting the AI to one move (easy mode) would make it play a
+        // sub-30 meld, fail validation, and draw forever.
+        while ((moves < level.max_moves || !state.initial_done) && (h = find_hint(level.mode, level)) && h.plan && h.tiles.length > 0) {
             moves++;
             for (var s = 0; s < h.plan.length; s++) {
                 if (on_step) {
