@@ -3,6 +3,7 @@ var AGLayout = (function() {
     function ux(scale, n) { return Math.round(n * scale); }
     function rect(x, y, w, h) { return { x: x, y: y, w: w, h: h }; }
     function narrow(w, h, scale) { return w < 560 * scale && h > w; }
+    function guide_scale(h, scale) { return Math.min(scale, Math.max(1, h / 240)); }
     function clamp_offset(layout, offset) {
         return Math.max(0, Math.min(layout.maxScroll || 0, offset));
     }
@@ -203,22 +204,100 @@ var AGLayout = (function() {
     }
 
     function guide(W, H, scale, spec, wrap, minLineH) {
+        scale = guide_scale(H, scale);
+        var lineH = Math.max(ux(scale, 11), minLineH || 0);
+        if (spec.preview && W >= 320 && H < 180) {
+            var shortMargin = ux(scale, 4);
+            var shortW = Math.min(ux(scale, 460), Math.max(1, W - 2 * shortMargin));
+            var shortX = Math.round((W - shortW) / 2);
+            var shortMaxH = Math.max(1, H - 2 * shortMargin);
+            var shortPad = ux(scale, 4);
+            var shortGap = ux(scale, 2);
+            var shortTitleH = Math.max(ux(scale, 16), spec.titleLineH || 0);
+            var shortSubtitleH = Math.max(lineH, spec.subtitleLineH || 0, ux(scale, 10));
+            var shortTextH = Math.max(1, minLineH || lineH);
+            var shortPageH = shortTextH;
+            var shortButtonH = ux(scale, 20);
+            var shortInnerW = Math.max(1, shortW - 2 * shortPad);
+            var shortPreviewColW = Math.min(ux(scale, 140), Math.floor(shortInnerW * 0.42));
+            var shortColumnGap = ux(scale, 8);
+            var shortTextW = Math.max(1, shortInnerW - shortPreviewColW - shortColumnGap);
+            var shortWrapped = wrap(spec.text || '', shortTextW);
+            if (!shortWrapped.length) { shortWrapped = ['']; }
+            var shortLines = shortWrapped.map(function(text) {
+                return { text: text, h: shortTextH };
+            });
+            var shortTextHeight = shortLines.length * shortTextH;
+            var shortFixed = 2 * shortPad + shortTitleH + shortSubtitleH + shortPageH +
+                shortButtonH + shortGap * 4;
+            var shortAvailable = Math.max(0, shortMaxH - shortFixed);
+            var shortPreviewH = Math.max(0, Math.min(ux(scale, 48),
+                shortAvailable, Math.floor(shortPreviewColW / 2)));
+            var shortContentH = Math.max(shortPreviewH, shortTextHeight);
+            if (shortContentH <= shortAvailable) {
+                var shortTotal = shortFixed + shortContentH;
+                var shortY = Math.max(Math.round(shortMargin / 2),
+                    Math.round((H - shortTotal) / 2));
+                var shortCursor = shortY + shortPad;
+                var shortTitleY = shortCursor;
+                shortCursor += shortTitleH + shortGap;
+                var shortSubtitleY = shortCursor;
+                shortCursor += shortSubtitleH + shortGap;
+                var shortContentY = shortCursor;
+                var shortPreviewW = shortPreviewH * 2;
+                var shortPreview = shortPreviewH > 0 ? rect(
+                    shortX + shortPad + Math.floor((shortPreviewColW - shortPreviewW) / 2),
+                    shortContentY + Math.floor((shortContentH - shortPreviewH) / 2),
+                    shortPreviewW, shortPreviewH) : null;
+                var shortTextX = shortX + shortPad + shortPreviewColW + shortColumnGap;
+                var shortLineY = shortContentY;
+                shortLines.forEach(function(line) {
+                    line.y = shortLineY;
+                    shortLineY += line.h;
+                });
+                var shortPageY = shortContentY + shortContentH + shortGap;
+                var shortButtonsY = shortPageY + shortPageH + shortGap;
+                var shortButtons = [];
+                var shortCount = (spec.buttons || []).length;
+                if (shortCount) {
+                    var shortButtonGap = ux(scale, 10);
+                    var shortButtonW = Math.max(1, Math.min(ux(scale, 150),
+                        Math.floor((shortW - 2 * shortPad - shortButtonGap * (shortCount - 1)) / shortCount)));
+                    var shortButtonsW = shortCount * shortButtonW +
+                        (shortCount - 1) * shortButtonGap;
+                    var shortButtonsX = shortX + Math.round((shortW - shortButtonsW) / 2);
+                    for (var shortI = 0; shortI < shortCount; shortI++) {
+                        shortButtons.push(rect(shortButtonsX + shortI * (shortButtonW + shortButtonGap),
+                            shortButtonsY, shortButtonW, shortButtonH));
+                    }
+                }
+                return {
+                    x: shortX, y: shortY, w: shortW, h: shortTotal,
+                    titleY: shortTitleY, subtitleY: shortSubtitleY,
+                    preview: shortPreview, textX: shortTextX, textW: shortTextW,
+                    headerW: shortInnerW, lines: shortLines, pageY: shortPageY,
+                    buttons: shortButtons, lineH: shortTextH, sideBySide: true,
+                    titleH: shortTitleH, subtitleH: shortSubtitleH
+                };
+            }
+        }
         var margin = ux(scale, 10);
         var w = Math.min(ux(scale, 460), Math.max(1, W - 2 * margin));
         var x = Math.round((W - w) / 2);
         var maxH = Math.max(1, H - 2 * margin);
-        var lineH = Math.max(ux(scale, 11), minLineH || 0);
         var chosen = null;
-        for (var si = 0; si < 2 && !chosen; si++) {
-            var compact = si === 1;
-            var pad = ux(scale, compact ? 8 : 14);
-            var gap = ux(scale, compact ? 4 : 8);
-            var titleH = ux(scale, compact ? 24 : 30);
-            var subtitleH = Math.max(lineH, spec.subtitleLineH || 0, ux(scale, compact ? 14 : 18));
+        for (var si = 0; si < 3 && !chosen; si++) {
+            var compact = si === 1, minimal = si === 2;
+            var pad = ux(scale, minimal ? 4 : (compact ? 8 : 14));
+            var gap = ux(scale, minimal ? 2 : (compact ? 4 : 8));
+            var titleH = Math.max(ux(scale, minimal ? 16 : (compact ? 24 : 30)),
+                spec.titleLineH || 0);
+            var subtitleH = Math.max(lineH, spec.subtitleLineH || 0,
+                ux(scale, minimal ? 10 : (compact ? 14 : 18)));
             var pageH = lineH;
-            var buttonH = ux(scale, compact ? 26 : 32);
-            var maxPreview = ux(scale, compact ? 80 : 150);
-            var minPreview = ux(scale, compact ? 36 : 64);
+            var buttonH = ux(scale, minimal ? 20 : (compact ? 26 : 32));
+            var maxPreview = ux(scale, minimal ? 48 : (compact ? 80 : 150));
+            var minPreview = ux(scale, minimal ? 24 : (compact ? 36 : 64));
             var textW = Math.max(1, w - 2 * pad);
             var wrapped = wrap(spec.text || '', textW);
             if (!wrapped.length) { wrapped = ['']; }
@@ -233,16 +312,16 @@ var AGLayout = (function() {
             }
             var total = fixed + textH + previewH;
             var fits = total <= maxH && (!spec.preview || previewH >= minPreview);
-            if (fits || si === 1) {
+            if (fits || si === 2) {
                 chosen = { pad: pad, gap: gap, titleH: titleH, subtitleH: subtitleH,
                     pageH: pageH, buttonH: buttonH, textW: textW, lines: lines,
                     textH: textH, fixed: fixed, previewH: previewH, total: total,
-                    previewRequested: !!spec.preview };
+                    minPreview: minPreview, previewRequested: !!spec.preview };
             }
         }
         var excess = chosen.total - maxH;
-        if (excess > 0 && chosen.previewH > 0) {
-            var reduction = Math.min(chosen.previewH, excess);
+        if (excess > 0 && chosen.previewH > chosen.minPreview) {
+            var reduction = Math.min(chosen.previewH - chosen.minPreview, excess);
             chosen.previewH -= reduction;
             excess -= reduction;
         }
@@ -254,6 +333,10 @@ var AGLayout = (function() {
                 line.h = Math.max(1, Math.floor(line.h * factor));
                 chosen.textH += line.h;
             });
+            excess = chosen.fixed + chosen.previewH + chosen.textH - maxH;
+        }
+        if (excess > 0 && chosen.previewH > 1) {
+            chosen.previewH = Math.max(1, chosen.previewH - excess);
         }
         var hasPreview = chosen.previewRequested && chosen.previewH > 0;
         var fixed = chosen.fixed - (chosen.previewRequested && !hasPreview ? chosen.gap : 0);
@@ -393,7 +476,7 @@ var AGLayout = (function() {
     }
 
     return {
-        narrow: narrow, game: game, levels: levels, shop: shop,
+        narrow: narrow, guide_scale: guide_scale, game: game, levels: levels, shop: shop,
         settings: settings, guide: guide, modal: modal,
         clamp_offset: clamp_offset, reveal: reveal,
         rubber_band: rubber_band

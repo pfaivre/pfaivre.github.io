@@ -58,7 +58,7 @@ tapping, keyboard input, widget inspection, and state inspection helpers.
 | --- | --- |
 | `ange-gardien-engine.js` | Canonical game rules, run state, placement, scoring, and levels |
 | `ange-gardien-gen.js` | Seeded, solvable map generation |
-| `ange-gardien-guide.js` | Paged onboarding content, first-appearance triggers, and map excerpts |
+| `ange-gardien-guide.js` | Paged onboarding content, first-appearance triggers, and illustrative scenes |
 | `ange-gardien-save.js` | Save validation, migration, and persistence |
 | `ange-gardien-layout.js` | Responsive widget geometry, scroll metrics, and modal fitting |
 | `ange-gardien-gestures.js` | Explicit scroll/pan state machines and motion physics |
@@ -156,8 +156,9 @@ written atomically (tmp file + rename, cleaned up on failure) through the inject
 - [ ] Improve the settings page layout, including margins, colors, and spacing.
 - [x] Make help less verbose and add illustrations; open a paged guide on level entry and
   persist the seen/dismissed state so it does not reopen unexpectedly. Separate one-time
-  guides introduce the herse, mines, and katana on their first levels; old saves migrate
-  with independent flags unset.
+  guides introduce cut grass, the interrupteur and walls, mines, and the katana on their
+  first levels; old saves migrate with independent flags unset and receive missed guides
+  on a later level where the mechanic is present.
 - [x] Add lowercase characters to the font and audit uppercase-only text transforms.
 - [x] Add a dedicated font for large text.
 - [x] Fix the shop's purchased-item bullets overlapping the text below them; add a layout

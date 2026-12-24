@@ -4,35 +4,77 @@ function guide_test_map(tier, cells, counts) {
         return cells && cells[x + ',' + y] !== undefined ? cells[x + ',' + y] : E.CELL_EMPTY;
     }, { tier: tier, start: { x: 1, y: 1, dir: 1 } });
     map.tier = tier;
-    map.counts = counts || { katanas: 0, walls_down: 0 };
+    map.counts = counts || { cut_grass: 0, katanas: 0, walls_down: 0 };
     map.solution = { arrows: [], katanas: [] };
     return map;
 }
 
 function guide_test_save() {
-    return { help_seen: false, mechanics_seen: { katana: false, mine: false, toggle: false } };
+    return { help_seen: false,
+        mechanics_seen: { cut_grass: false, katana: false, mine: false, toggle: false } };
 }
 
-test('guide: content is paged and mechanic introduction levels come from LEVELS', () => {
+function guide_page(group, id) {
+    return E.AGGuide.pages(group).filter(function(page) { return page.id === id; })[0];
+}
+
+function guide_sprites(page) {
+    return page.scene.items.map(function(item) { return item.sprite; });
+}
+
+test('guide: page set and introduction levels match the requested onboarding', () => {
     assertEqual(E.AGGuide.TITLE, 'Ange gardien');
-    assertTrue(E.AGGuide.pages('general').length > 1, 'general guide has multiple pages');
-    assertEqual(E.AGGuide.pages('all').length,
-        E.AGGuide.pages('general').length + E.AGGuide.pages('katana').length +
-        E.AGGuide.pages('mine').length + E.AGGuide.pages('toggle').length,
-        'manual guide includes every topic');
+    assertDeepEqual(E.AGGuide.pages('general').map(function(page) { return page.id; }),
+        ['goal', 'arrows', 'bushes', 'coins']);
+    assertEqual(E.AGGuide.first_level('cut_grass'), 3);
     assertEqual(E.AGGuide.first_level('toggle'), 6);
     assertEqual(E.AGGuide.first_level('mine'), 7);
     assertEqual(E.AGGuide.first_level('katana'), 11);
-    ['general', 'katana', 'mine', 'toggle'].forEach(function(group) {
-        const pages = E.AGGuide.pages(group);
-        assertTrue(pages.length > 0, group + ' has content');
-        const ids = pages.map(function(page) { return page.id; });
-        assertEqual(new Set(ids).size, ids.length, group + ' page ids are unique');
-        pages.forEach(function(page) {
-            assertTrue(page.title && page.text, group + ' page has a title and text');
-            assertTrue(page.title !== 'Règles', 'formal rules title is not used');
+    assertDeepEqual(E.AGGuide.pages('toggle').map(function(page) { return page.id; }), ['walls', 'toggle']);
+    assertEqual(guide_page('toggle', 'toggle').title, 'L\'interrupteur');
+    assertEqual(E.AGGuide.pages('all').length,
+        E.AGGuide.pages('general').length + E.AGGuide.pages('cut_grass').length +
+        E.AGGuide.pages('toggle').length + E.AGGuide.pages('mine').length +
+        E.AGGuide.pages('katana').length, 'manual guide includes every topic');
+    E.AGGuide.pages('all').forEach(function(page) {
+        assertTrue(page.title !== 'Règles' && page.title !== 'La herse', 'old formal titles are removed');
+        assertTrue(['time', 'controls', 'vegetables'].indexOf(page.id) < 0, 'removed pages stay removed');
+        assertTrue(page.scene && page.scene.w === 6 && page.scene.h === 3, 'every page has a small scene');
+        page.scene.items.forEach(function(item) {
+            assertEqual(item.highlight, undefined, 'scenes do not request highlight squares');
         });
     });
+});
+
+test('guide: scenes contain only the requested aligned items', () => {
+    const goal = guide_page('general', 'goal');
+    assertDeepEqual(guide_sprites(goal), ['toudou-air-right', 'carrot']);
+    assertEqual(goal.scene.items[0].x, 1);
+    assertEqual(goal.scene.items[1].x, 4);
+    assertEqual(goal.scene.items[0].y, goal.scene.items[1].y, 'Toudou faces the carrot on the same row');
+
+    const arrows = guide_page('general', 'arrows');
+    assertDeepEqual(guide_sprites(arrows), ['toudou-air-right', 'arrow', 'carrot']);
+    assertEqual(arrows.scene.items[1].dir, 1);
+    assertTrue(guide_sprites(arrows).indexOf('start') < 0, 'the starting base is not shown');
+    arrows.scene.items.forEach(function(item) { assertEqual(item.y, 1, 'arrow example is aligned'); });
+
+    const bushes = guide_page('general', 'bushes');
+    assertDeepEqual(guide_sprites(bushes), ['toudou-air-right', 'bush-a']);
+    assertEqual(bushes.scene.items[0].x + 1, bushes.scene.items[1].x, 'Toudou is directly in front of the bush');
+
+    const walls = guide_page('toggle', 'walls');
+    assertDeepEqual(guide_sprites(walls), ['toggle', 'wall-down', 'tile-wall-blob00']);
+    assertEqual(guide_page('general', 'walls'), undefined, 'walls are absent from the general guide');
+
+    assertDeepEqual(guide_sprites(guide_page('mine', 'mine')), ['mine']);
+    const katana = guide_page('katana', 'katana');
+    assertDeepEqual(guide_sprites(katana), ['toudou-air-right', 'katana', 'bush-a']);
+    katana.scene.items.forEach(function(item) { assertEqual(item.y, 1, 'katana example is aligned'); });
+
+    const grass = guide_page('cut_grass', 'cut_grass');
+    assertDeepEqual(guide_sprites(grass), ['toudou-air-right']);
+    assertDeepEqual(grass.scene.ground.map(function(item) { return item.sprite; }), ['tile-cut-blob00']);
 });
 
 test('guide: general and mechanic guides are independent and only due once', () => {
@@ -41,16 +83,24 @@ test('guide: general and mechanic guides are independent and only due once', () 
     assertDeepEqual(E.AGGuide.due(first, save), ['general']);
     assertTrue(E.AGGuide.mark_seen(save, 'general'));
     assertDeepEqual(E.AGGuide.due(first, save), []);
-    assertTrue(!E.AGGuide.mark_seen(save, 'general'), 'general guide is not marked twice');
+    assertTrue(!E.AGGuide.mark_seen(save, 'general'));
+
+    const grass = guide_test_map(2, { '3,3': E.CELL_CUT_GRASS }, { cut_grass: 1 });
+    assertDeepEqual(E.AGGuide.due(grass, save), ['cut_grass']);
+    assertDeepEqual(E.AGGuide.due(guide_test_map(1, { '3,3': E.CELL_CUT_GRASS }), save), [],
+        'cut grass guide is not due before its introduction level');
+    assertDeepEqual(E.AGGuide.due(guide_test_map(3, { '3,3': E.CELL_CUT_GRASS },
+        { cut_grass: 1 }), save), ['cut_grass'], 'old saves receive a missed guide on a later level');
+    assertTrue(E.AGGuide.mark_seen(save, 'cut_grass'));
+    assertDeepEqual(E.AGGuide.due(grass, save), []);
+    assertEqual(save.mechanics_seen.toggle, false);
 
     const toggle = guide_test_map(5, { '3,3': E.CELL_TOGGLE, '4,3': E.CELL_WALL_DOWN }, { walls_down: 1 });
     assertDeepEqual(E.AGGuide.due(toggle, save), ['toggle']);
-    assertDeepEqual(E.AGGuide.due(guide_test_map(4, { '3,3': E.CELL_TOGGLE }), save), [],
-        'toggle guide is tied to its introduction level');
     assertTrue(E.AGGuide.mark_seen(save, 'toggle'));
     assertDeepEqual(E.AGGuide.due(toggle, save), []);
-    assertEqual(save.mechanics_seen.mine, false, 'toggle does not mark mines');
-    assertEqual(save.mechanics_seen.katana, false, 'toggle does not mark katanas');
+    assertEqual(save.mechanics_seen.mine, false);
+    assertEqual(save.mechanics_seen.katana, false);
 
     const mine = guide_test_map(6, { '5,5': E.CELL_MINE });
     assertDeepEqual(E.AGGuide.due(mine, save), ['mine']);
@@ -64,68 +114,21 @@ test('guide: general and mechanic guides are independent and only due once', () 
     assertDeepEqual(E.AGGuide.due(katana, save), []);
 });
 
+test('guide: general guide queues before a mechanic due on the same level', () => {
+    const save = guide_test_save();
+    const map = guide_test_map(2, { '3,3': E.CELL_CUT_GRASS }, { cut_grass: 1 });
+    assertDeepEqual(E.AGGuide.due(map, save), ['general', 'cut_grass']);
+    E.AGGuide.mark_seen(save, 'general');
+    assertDeepEqual(E.AGGuide.due(map, save), ['cut_grass']);
+});
+
 test('guide: manual reference marks only the topic groups actually viewed', () => {
     const save = guide_test_save();
-    assertTrue(E.AGGuide.mark_viewed(save, { general: true, toggle: true }));
+    assertTrue(E.AGGuide.mark_viewed(save, { general: true, cut_grass: true, toggle: true }));
     assertEqual(save.help_seen, true);
+    assertEqual(save.mechanics_seen.cut_grass, true);
     assertEqual(save.mechanics_seen.toggle, true);
     assertEqual(save.mechanics_seen.mine, false);
     assertEqual(save.mechanics_seen.katana, false);
-    assertTrue(!E.AGGuide.mark_viewed(save, { general: true, toggle: true }),
-        'viewed groups are not persisted twice');
-});
-
-test('guide: general guide queues before a mechanic due on the same level', () => {
-    const save = guide_test_save();
-    const map = guide_test_map(5, { '3,3': E.CELL_TOGGLE }, { walls_down: 1 });
-    assertDeepEqual(E.AGGuide.due(map, save), ['general', 'toggle']);
-    E.AGGuide.mark_seen(save, 'general');
-    assertDeepEqual(E.AGGuide.due(map, save), ['toggle']);
-});
-
-test('guide: excerpts are clamped map portions with page-specific markers', () => {
-    const map = guide_test_map(10, {
-        '1,1': E.CELL_START,
-        '4,4': E.CELL_BUSH,
-        '8,8': E.CELL_MINE,
-        '12,8': E.CELL_CARROT
-    }, { katanas: 1 });
-    map.solution.arrows = [{ x: 12, y: 8, dir: 0 }];
-    map.solution.katanas = [{ x: 12, y: 8 }];
-    map.arrows[4][4] = 2;
-    map.coins[6][6] = 3;
-    const arrowPage = E.AGGuide.pages('general').filter(function(page) { return page.id === 'arrows'; })[0];
-    const arrow = E.AGGuide.excerpt(map, arrowPage);
-    assertTrue(arrow !== null);
-    assertEqual(arrow.w, 6);
-    assertEqual(arrow.h, 3);
-    assertDeepEqual({ x: arrow.focus.x, y: arrow.focus.y }, { x: 4, y: 4 });
-    assertEqual(arrow.markers[0].sprite, 'arrow');
-    assertEqual(arrow.markers[0].dir, 2);
-    arrow.markers.forEach(function(marker) {
-        assertTrue(marker.x >= arrow.x && marker.x < arrow.x + arrow.w, 'marker is inside the crop');
-        assertTrue(marker.y >= arrow.y && marker.y < arrow.y + arrow.h, 'marker is inside the crop vertically');
-    });
-    const neutral = guide_test_map(0, {});
-    neutral.solution.arrows = [{ x: 12, y: 8, dir: 3 }];
-    const neutralCrop = E.AGGuide.excerpt(neutral, arrowPage);
-    assertDeepEqual({ x: neutralCrop.focus.x, y: neutralCrop.focus.y }, { x: 1, y: 1 },
-        'an unplaced example never reveals the solution');
-    const coinPage = E.AGGuide.pages('general').filter(function(page) { return page.id === 'coins'; })[0];
-    const coin = E.AGGuide.excerpt(map, coinPage);
-    assertEqual(coin.markers[0].sprite, 'coin-3', 'the preview uses the actual coin tier');
-    const minePage = E.AGGuide.pages('mine')[0];
-    const mine = E.AGGuide.excerpt(map, minePage);
-    assertDeepEqual({ x: mine.focus.x, y: mine.focus.y }, { x: 8, y: 8 });
-    assertEqual(mine.markers[0].sprite, 'mine-armed');
-    const controls = E.AGGuide.pages('general').filter(function(page) { return page.id === 'controls'; })[0];
-    assertEqual(E.AGGuide.excerpt(map, controls), null, 'controls need no map excerpt');
-    const empty = guide_test_map(0, {});
-    const walls = E.AGGuide.pages('general').filter(function(page) { return page.id === 'walls'; })[0];
-    assertEqual(E.AGGuide.excerpt(empty, walls), null, 'an absent concept has no misleading excerpt');
-    const edge = guide_test_map(0, { '14,9': E.CELL_CARROT });
-    const goal = E.AGGuide.pages('general')[0];
-    const edgeCrop = E.AGGuide.excerpt(edge, goal);
-    assertEqual(edgeCrop.x, 9);
-    assertEqual(edgeCrop.y, 7);
+    assertTrue(!E.AGGuide.mark_viewed(save, { general: true, cut_grass: true, toggle: true }));
 });

@@ -713,30 +713,44 @@ test('render: set_map clears old pan fling before resetting the camera', () => {
     assertEqual(r.camera.y, y, 'old vertical velocity does not move the new map');
 });
 
-test('render: guide preview crops the board and overlays the example marker', () => {
+test('render: guide preview draws only scene items and no highlight squares', () => {
     const calls = [];
     const ctx = {
         fillStyle: '', imageSmoothingEnabled: true, lineWidth: 1,
-        fillRect: function() { calls.push(['fillRect'].concat(Array.prototype.slice.call(arguments))); },
+        fillRect: function() { calls.push(['fillRect', this.fillStyle].concat(Array.prototype.slice.call(arguments))); },
         drawImage: function() { calls.push(['drawImage'].concat(Array.prototype.slice.call(arguments))); },
-        strokeRect: function() { calls.push(['strokeRect'].concat(Array.prototype.slice.call(arguments))); },
+        strokeRect: function() { calls.push(['strokeRect', this.strokeStyle].concat(Array.prototype.slice.call(arguments))); },
         save: function() {}, restore: function() {}, beginPath: function() {}, rect: function() {}, clip: function() {}
     };
     const r = new R.Renderer({ width: 544, height: 384, getContext: function() { return ctx; } });
     r.uiLayout = { scale: 1 };
-    r.board = { board: true };
+    r.board = { unused: true };
+    r.sprite = function(name, dx, dy, dw, dh) {
+        calls.push(['sprite', name, Math.round(dx), Math.round(dy), Math.round(dw), Math.round(dh)]);
+    };
     r.sprite_rot = function(name, cx, cy, rot, dw, dh) {
-        calls.push(['marker', name, cx, cy, rot, dw, dh]);
+        calls.push(['rotate', name, Math.round(cx), Math.round(cy), rot, Math.round(dw), Math.round(dh)]);
     };
     r.draw_guide_preview({ x: 10, y: 20, w: 192, h: 96 }, {
-        x: 2, y: 3, w: 6, h: 3,
-        markers: [{ x: 4, y: 4, sprite: 'arrow', dir: 2, highlight: true }]
+        w: 6, h: 3,
+        ground: [{ sprite: 'tile-cut-blob00', x: 2, y: 1 }],
+        items: [
+            { sprite: 'toudou-air-right', x: 1, y: 1 },
+            { sprite: 'arrow', x: 2, y: 1, dir: 1 },
+            { sprite: 'carrot', x: 4, y: 1 }
+        ]
     });
-    const crop = calls.filter(function(call) { return call[0] === 'drawImage' && call[1] === r.board; })[0];
-    assertTrue(crop !== undefined, 'the baked board is drawn');
-    assertDeepEqual(crop.slice(2, 10), [96, 128, 192, 96, 10, 20, 192, 96]);
-    const marker = calls.filter(function(call) { return call[0] === 'marker'; })[0];
-    assertDeepEqual(marker.slice(1), ['arrow', 90, 68, 180, 23, 23]);
+    const sprites = calls.filter(function(call) { return call[0] === 'sprite'; });
+    assertDeepEqual(sprites.map(function(call) { return call[1]; }),
+        ['tile-cut-blob00', 'toudou-air-right', 'carrot']);
+    assertDeepEqual(sprites[0].slice(2), [74, 52, 32, 32], 'ground tile fills its cell');
+    const arrow = calls.filter(function(call) { return call[0] === 'rotate'; })[0];
+    assertDeepEqual(arrow.slice(1), ['arrow', 90, 67, 90, 29, 29]);
+    assertEqual(calls.filter(function(call) { return call[0] === 'drawImage'; }).length, 0,
+        'the full board is never cropped into the preview');
+    assertEqual(calls.filter(function(call) {
+        return call[1] === '#ffd166' || call[1] === 'rgba(255,209,102,0.22)';
+    }).length, 0, 'no orange highlight squares are drawn');
 });
 
 test('render: guide_open pauses run simulation without stopping drawing', () => {

@@ -252,23 +252,28 @@ leaving direct dragging available.
 ### 4.5 Guide pop-up
 
 Entering a level opens the general guide when it has not been seen, before placement
-starts. Separate one-time guides introduce the herse, mines, and katana on the first levels
-where those mechanics appear (currently levels 6, 7, and 11, derived from the level table).
+starts. Separate one-time guides introduce cut grass, the interrupteur and walls, mines,
+and the katana on the first levels where those mechanics appear (currently levels 3, 6, 7,
+and 11, derived from the level table). An older save that is already past an introduction
+level receives a missed mechanic guide on the first later level where it is present.
 Guides due on the same level are queued rather than overlapping.
 
 Each page presents one concept under the **Ange gardien** title and a concept subtitle.
-When the concept has a relevant cell on the current map, the page includes a 2:1 crop of
-that board with a highlight or illustrative sprite; text-only concepts omit the crop.
-**Précédent** and **Suivant** navigate the pages, with **Compris** on the last page.
+Every page has a fixed 6×3 illustrative scene on a 2:1 preview, containing only the
+relevant sprites and no board crop or highlight squares. The general pages cover the goal,
+arrows, bushes, and coins. The switch guide has separate **Les murs** and
+**L'interrupteur** pages; the cut-grass page is **L'herbe coupée**. **Précédent** and
+**Suivant** navigate the pages, with **Compris** on the last page.
 Left/Right change pages, Home/End jump to the first/last page, Enter/Space activates the
 focused button, and Escape dismisses the guide. The modal blocks board placement and camera
 panning while it is open, and pauses the placing timer and run simulation so reading never
 costs time.
 
 Dismissing an automatic guide persists its own seen flag, so it never reopens automatically.
-The general flag and the katana, mine, and herse flags are independent. The settings
-**Guide** button opens the complete guide manually; dismissing it records only the topic
-groups actually viewed.
+The general flag and the cut-grass, katana, mine, and interrupteur flags are independent.
+The settings **Guide** button opens the complete guide manually; dismissing it records only
+the topic groups actually viewed. Guide scaling is capped by viewport height; short wide
+screens place the scene beside the text so the preview remains visible.
 
 ## 5. Score, rewards, and persistence
 
@@ -324,13 +329,13 @@ The game persists locally:
 - coin wallet and owned upgrades;
 - Jackpotager level assignments, collected vegetables, and achievement state;
 - sound and music settings;
-- general guide seen state and independent katana, mine, and herse guide flags.
+- general guide seen state and independent cut-grass, katana, mine, and interrupteur guide flags.
 
 Compatible older saves are migrated without discarding valid progress. Invalid or
 incompatible save data starts a fresh game rather than breaking the page. Resetting the
 save requires confirmation. Saves from older versions migrate with the guide flags unset,
-so the general guide opens on their first level entry and each mechanic guide can appear
-on its introduction level.
+so the general guide opens on their first level entry and each missed mechanic guide can
+appear on its introduction level or a later level where the mechanic is present.
 
 ## 6. Screens and user interface
 

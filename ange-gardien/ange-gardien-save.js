@@ -4,12 +4,15 @@ var SAVE_KEY = 'ange-gardien-save-v1';
 
 
 function default_mechanics_seen() {
-    return { katana: false, mine: false, toggle: false };
+    return { cut_grass: false, katana: false, mine: false, toggle: false };
 }
 
 function normalize_mechanics_seen(raw) {
     var out = default_mechanics_seen();
     if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+        if (Object.prototype.hasOwnProperty.call(raw, 'cut_grass') && typeof raw.cut_grass === 'boolean') {
+            out.cut_grass = raw.cut_grass;
+        }
         if (Object.prototype.hasOwnProperty.call(raw, 'katana') && typeof raw.katana === 'boolean') {
             out.katana = raw.katana;
         }

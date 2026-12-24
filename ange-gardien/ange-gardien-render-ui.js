@@ -128,7 +128,7 @@ Renderer.prototype.draw_button = function(b) {
         ctx.fillRect(x, y + dy, w, h);
     }
     var uiScale = this.uiLayout ? this.uiLayout.scale : 1;
-    var scale = Math.max(1, Math.round((b.text_scale || 1) * uiScale));
+    var scale = b.scale || Math.max(1, Math.round((b.text_scale || 1) * uiScale));
     var label = b.label || '';
     var gh = font_metrics(b.big).gh;
     var tw = label ? this.text_width(label, scale, b.big) : 0;
@@ -250,19 +250,16 @@ Renderer.prototype.restore_scroll_clip = function(clipped) {
     if (clipped) { this.ctx.restore(); }
 };
 
-Renderer.prototype.draw_guide_preview = function(box, excerpt) {
+Renderer.prototype.draw_guide_preview = function(box, scene) {
     var ctx = this.ctx;
     var border = Math.max(1, this.upx(2));
     ctx.fillStyle = '#5b4636';
     ctx.fillRect(box.x - border, box.y - border, box.w + 2 * border, box.h + 2 * border);
     ctx.fillStyle = '#79ce5a';
     ctx.fillRect(box.x, box.y, box.w, box.h);
-    if (!excerpt) { return; }
-    var cell = this.cell || 32;
-    var sx = this.ox + excerpt.x * cell;
-    var sy = this.oy + excerpt.y * cell;
-    var sw = excerpt.w * cell;
-    var sh = excerpt.h * cell;
+    if (!scene) { return; }
+    var cols = scene.w || 6, rows = scene.h || 3;
+    var cw = box.w / cols, ch = box.h / rows;
     var canClip = ctx.save && ctx.restore;
     if (canClip) { ctx.save(); }
     if (ctx.beginPath && ctx.rect && ctx.clip) {
@@ -271,34 +268,33 @@ Renderer.prototype.draw_guide_preview = function(box, excerpt) {
         ctx.clip();
     }
     ctx.imageSmoothingEnabled = false;
-    if (this.board && ctx.drawImage) {
-        ctx.drawImage(this.board, sx, sy, sw, sh, box.x, box.y, box.w, box.h);
+    for (var y = 0; y < rows; y++) {
+        for (var x = 0; x < cols; x++) {
+            ctx.fillStyle = (x + y) % 2 ? '#71bf66' : '#79ce5a';
+            ctx.fillRect(box.x + x * cw, box.y + y * ch, cw + 1, ch + 1);
+        }
     }
-    var cw = box.w / excerpt.w;
-    var ch = box.h / excerpt.h;
-    excerpt.markers.forEach(function(m) {
-        var mx = box.x + (m.x - excerpt.x) * cw;
-        var my = box.y + (m.y - excerpt.y) * ch;
-        if (m.highlight) {
-            ctx.fillStyle = 'rgba(255,209,102,0.22)';
-            ctx.fillRect(mx + 1, my + 1, Math.max(1, cw - 2), Math.max(1, ch - 2));
-            if (ctx.strokeRect) {
-                ctx.strokeStyle = '#ffd166';
-                ctx.lineWidth = border;
-                ctx.strokeRect(mx + 1, my + 1, Math.max(1, cw - 2), Math.max(1, ch - 2));
-            }
+    function draw_item(it, ground) {
+        var f = this.frames && this.frames[it.sprite];
+        var fw = f ? f.w : 16, fh = f ? f.h : 16;
+        var x = box.x + it.x * cw, y = box.y + it.y * ch;
+        if (ground) {
+            this.sprite(it.sprite, x, y, Math.max(1, Math.round(cw)), Math.max(1, Math.round(ch)));
+            return;
         }
-        if (m.sprite) {
-            var size = Math.max(8, Math.round(Math.min(cw, ch) * 0.72));
-            var cx = mx + cw / 2;
-            var cy = my + ch / 2;
-            if (m.sprite === 'arrow' && this.sprite_rot) {
-                this.sprite_rot(m.sprite, cx, cy, (m.dir || 0) * 90, size, size);
-            } else {
-                this.sprite(m.sprite, cx - size / 2, cy - size / 2, size, size);
-            }
+        var fit = Math.min(cw / fw, ch / fh) * (it.scale || 0.9);
+        var dw = Math.max(1, Math.round(fw * fit));
+        var dh = Math.max(1, Math.round(fh * fit));
+        var cx = x + cw / 2;
+        var cy = y + ch * 0.92 - dh / 2;
+        if (it.sprite === 'arrow' && this.sprite_rot) {
+            this.sprite_rot(it.sprite, cx, cy, (it.dir || 0) * 90, dw, dh);
+        } else {
+            this.sprite(it.sprite, cx - dw / 2, cy - dh / 2, dw, dh);
         }
-    }, this);
+    }
+    (scene.ground || []).forEach(function(it) { draw_item.call(this, it, true); }, this);
+    (scene.items || []).forEach(function(it) { draw_item.call(this, it, false); }, this);
     if (canClip) { ctx.restore(); }
     if (ctx.strokeRect) {
         ctx.strokeStyle = '#5b4636';

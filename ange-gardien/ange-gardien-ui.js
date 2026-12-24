@@ -45,6 +45,7 @@
     function $(id) { return document.getElementById(id); }
     function coord_label(x, y) { return String.fromCharCode(65 + x) + (y + 1); }
     function ui_s() { return renderer.uiLayout.scale; }
+    function guide_scale() { return AGLayout.guide_scale(vh(), ui_s()); }
     function ux(n) { return Math.round(n * renderer.uiLayout.scale); }
     function ts(n) { return Math.max(1, Math.round(n * renderer.uiLayout.scale)); }
     function vw() { return renderer.viewW; }
@@ -152,7 +153,7 @@
             'Carottes restantes : ' + run.carrots_left + ' sur ' + map.carrots_total + '. ' +
             'Pièces ramassées : ' + run.coins_collected.length + '. ' +
             'Murs levés : ' + wallsUp + ', murs baissés : ' + wallsDown +
-            (map.toggle ? ', case herse en ' + coord_label(map.toggle.x, map.toggle.y) : '') + '. ' +
+            (map.toggle ? ', case interrupteur en ' + coord_label(map.toggle.x, map.toggle.y) : '') + '. ' +
             (map.vegetable ? 'Légume ' + veg_label(map.vegetable.id) + ' en ' +
                 coord_label(map.vegetable.x, map.vegetable.y) +
                 (run.vegetable_taken ? ' (récolté)' : '') + '. ' : '') +
@@ -195,10 +196,10 @@
     }
 
 
-    function wrap_text(text, max_w) {
+    function wrap_text(text, max_w, text_scale) {
         var words = String(text).split(/\s+/);
         var lines = [], cur = '';
-        var scale = ts(1);
+        var scale = text_scale || ts(1);
         for (var i = 0; i < words.length; i++) {
             var t = cur ? cur + ' ' + words[i] : words[i];
             if (!cur || renderer.text_width(t, scale) <= max_w) { cur = t; }
@@ -259,7 +260,10 @@
         var previousFocus = focus_action;
         var page = guide_page();
         if (modal.manual && page.group) { modal.viewedGroups[page.group] = true; }
-        var excerpt = AGGuide.excerpt(map, page);
+        var scale = guide_scale();
+        var textScale = Math.max(1, Math.round(scale));
+        var titleScale = scale <= 1 ? 1 : Math.max(1, Math.floor(scale * 2));
+        var scene = page.scene || null;
         modal.buttons = [
             { label: modal.pageIndex === 0 ? 'Fermer' : 'Précédent',
                 fn: guide_previous, keepOpen: true },
@@ -267,27 +271,32 @@
                 accent: true, fn: guide_next, keepOpen: true }
         ];
         modal.pageLabel = (modal.pageIndex + 1) + ' / ' + modal.pages.length;
-        var geo = AGLayout.guide(vw(), vh(), ui_s(), {
+        var geo = AGLayout.guide(vw(), vh(), scale, {
             title: AGGuide.TITLE, subtitle: page.title, text: page.text,
-            subtitleLineH: renderer.text_line_height(ts(1), true),
-            pageLabel: modal.pageLabel, preview: !!excerpt, buttons: modal.buttons
-        }, wrap_text, renderer.text_line_height(ts(1)));
+            titleLineH: renderer.text_line_height(titleScale, true),
+            subtitleLineH: renderer.text_line_height(textScale, true),
+            pageLabel: modal.pageLabel, preview: !!scene, buttons: modal.buttons
+        }, function(text, maxW) { return wrap_text(text, maxW, textScale); },
+            renderer.text_line_height(textScale));
         modal.x = geo.x; modal.y = geo.y; modal.w = geo.w; modal.h = geo.h;
         modal.titleY = geo.titleY; modal.subtitleY = geo.subtitleY;
-        modal.preview = geo.preview; modal.excerpt = excerpt;
+        modal.preview = geo.preview; modal.scene = scene;
         modal.textX = geo.textX; modal.lines = geo.lines; modal.pageY = geo.pageY;
+        modal.headerW = geo.headerW || geo.textW;
+        modal.textScale = textScale; modal.titleScale = titleScale; modal.subtitleScale = textScale;
         modal.widgets = geo.buttons.map(function(r, i) {
             return { action: 'modal_' + i, x: r.x, y: r.y, w: r.w, h: r.h,
-                label: modal.buttons[i].label, accent: !!modal.buttons[i].accent };
+                label: modal.buttons[i].label, accent: !!modal.buttons[i].accent,
+                scale: textScale };
         });
         modal.titleLines = [AGGuide.TITLE, page.title];
-        modal.layoutKey = [vw(), vh(), ui_s(), modal.pageIndex].join('|');
+        modal.layoutKey = [vw(), vh(), scale, modal.pageIndex].join('|');
         focus_action = preserveFocus && previousFocus ? previousFocus : 'modal_1';
     }
 
     function ensure_guide_layout() {
         if (!modal || !modal.guide) { return; }
-        var key = [vw(), vh(), ui_s(), modal.pageIndex].join('|');
+        var key = [vw(), vh(), guide_scale(), modal.pageIndex].join('|');
         if (key !== modal.layoutKey) { layout_guide(true); }
     }
 
@@ -1265,19 +1274,19 @@
         var cx = Math.round(modal.x + modal.w / 2);
         r.dim(0.55);
         r.draw_panel(modal.x, modal.y, modal.w, modal.h);
-        var titleScale = r.fit_text_scale(AGGuide.TITLE, modal.textW, ts(2), true);
-        var subtitleScale = r.fit_text_scale(page.title, modal.textW, ts(1), true);
+        var titleScale = r.fit_text_scale(AGGuide.TITLE, modal.headerW, modal.titleScale, true);
+        var subtitleScale = r.fit_text_scale(page.title, modal.headerW, modal.subtitleScale, true);
         r.draw_text_sh(cx, modal.titleY, AGGuide.TITLE, '#3a2f26', titleScale, true);
         r.draw_text_sh(cx, modal.subtitleY, page.title, '#8a5a1a', subtitleScale, true);
-        if (modal.preview) { r.draw_guide_preview(modal.preview, modal.excerpt); }
+        if (modal.preview) { r.draw_guide_preview(modal.preview, modal.scene); }
         modal.lines.forEach(function(line) {
-            r.draw_text_left(modal.textX, line.y, line.text, '#3a2f26', ts(1));
+            r.draw_text_left(modal.textX, line.y, line.text, '#3a2f26', modal.textScale);
         });
-        r.draw_text(cx, modal.pageY, modal.pageLabel, '#8a5a1a', ts(1));
+        r.draw_text(cx, modal.pageY, modal.pageLabel, '#8a5a1a', modal.textScale);
         modal.widgets.forEach(function(w) {
             r.draw_button({
                 action: w.action, x: w.x, y: w.y, w: w.w, h: w.h,
-                label: w.label, accent: w.accent,
+                label: w.label, accent: w.accent, scale: w.scale,
                 focused: w.action === focus_action,
                 hover: w.action === hover_action
             });

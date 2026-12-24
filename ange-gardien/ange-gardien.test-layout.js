@@ -59,22 +59,37 @@ test('layout: HUD switches to two rows only when the single row does not fit', f
     assertEqual(L.game(400, 300, 1).mode, 'stacked');
 });
 
-test('layout: guide pages keep text, map excerpt, page counter, and buttons legible', function() {
-    const viewports = [[320, 568, 1.5], [390, 844, 1.5], [400, 300, 1], [844, 390, 1.5], [1920, 1080, 2]];
-    const groups = ['general', 'katana', 'mine', 'toggle'];
+test('layout: guide scale is capped by viewport height', function() {
+    assertEqual(L.guide_scale(240, 1.5), 1);
+    assertEqual(L.guide_scale(320, 1.5), 4 / 3);
+    assertEqual(L.guide_scale(480, 1.5), 1.5);
+    assertEqual(L.guide_scale(120, 2), 1);
+});
+
+test('layout: guide pages keep text, scene, page counter, and buttons legible', function() {
+    const viewports = [[320, 120, 1.5], [320, 140, 1.5], [320, 160, 1.5],
+        [320, 240, 1.5], [280, 320, 1.5], [320, 568, 1.5], [390, 844, 1.5],
+        [400, 300, 1], [844, 390, 1.5], [1920, 1080, 2]];
+    const groups = ['general', 'cut_grass', 'katana', 'mine', 'toggle'];
     viewports.forEach(function(vp) {
         const w = vp[0], h = vp[1], scale = vp[2];
-        const textScale = Math.max(1, Math.round(scale));
+        const guideScale = L.guide_scale(h, scale);
+        const textScale = Math.max(1, Math.round(guideScale));
+        const titleScale = guideScale <= 1 ? 1 : Math.max(1, Math.floor(guideScale * 2));
+        const titleLineH = 14 * titleScale + 2;
+        const subtitleLineH = 14 * textScale + 2;
         groups.forEach(function(group) {
             E.AGGuide.pages(group).forEach(function(page) {
                 [false, true].forEach(function(preview) {
                     const layout = L.guide(w, h, scale, {
                         title: E.AGGuide.TITLE, subtitle: page.title, text: page.text,
-                        subtitleLineH: 14 * textScale + 2,
-                        pageLabel: '1 / 8', preview: preview, buttons: [{}, {}]
+                        titleLineH: titleLineH, subtitleLineH: subtitleLineH,
+                        pageLabel: '1 / 9', preview: preview, buttons: [{}, {}]
                     }, layout_wrap(textScale), text_line_h(textScale));
                     assertTrue(layout.x >= 0 && layout.x + layout.w <= w, 'guide panel fits horizontally');
                     assertTrue(layout.y >= 0 && layout.y + layout.h <= h, 'guide panel fits vertically');
+                    assertTrue(layout.subtitleY - layout.titleY >= titleLineH,
+                        'title stays above the subtitle: ' + page.id);
                     assertEqual(layout.buttons.length, 2, 'previous and next buttons are present');
                     layout.lines.forEach(function(line) {
                         assertTrue(layout.textX + layout_text_width(line.text, textScale) <= layout.textX + layout.textW,
@@ -89,12 +104,20 @@ test('layout: guide pages keep text, map excerpt, page counter, and buttons legi
                         assertTrue(button.y + button.h <= layout.y + layout.h, 'buttons stay inside the panel');
                     });
                     if (preview) {
-                        assertTrue(layout.preview !== null, 'map excerpt has a viewport: ' + page.id);
-                        assertTrue(layout.preview.y + layout.preview.h <= first.y, 'map excerpt stays above the text');
+                        assertTrue(layout.preview !== null, 'scene has a viewport: ' + page.id);
+                        if (layout.sideBySide) {
+                            assertTrue(layout.preview.x + layout.preview.w <= layout.textX,
+                                'scene stays beside the text: ' + page.id);
+                            assertTrue(layout.preview.y >= layout.subtitleY + subtitleLineH,
+                                'scene stays below the subtitle: ' + page.id);
+                        } else {
+                            assertTrue(layout.preview.y + layout.preview.h <= first.y,
+                                'scene stays above the text: ' + page.id);
+                        }
                         assertTrue(Math.abs(layout.preview.w - 2 * layout.preview.h) <= 1,
-                            'map excerpt keeps its 2:1 aspect ratio');
+                            'scene keeps its 2:1 aspect ratio');
                     } else {
-                        assertEqual(layout.preview, null, 'text-only pages have no map excerpt');
+                        assertEqual(layout.preview, null, 'text-only pages have no scene');
                     }
                 });
             });

@@ -221,6 +221,8 @@ test('font: every display string literal is covered by the charset (audit)', () 
     // never reaches the canvas; display strings must stay in FONT_CHARSET.
     const ALLOWED = {
         'ange-gardien-engine.js': ['fleche_plus', 'katana_plus', 'katana_infini', 'off_grid', 'mine_boom', 'auto_launch'],
+        'ange-gardien-guide.js': ['cut_grass'],
+        'ange-gardien-save.js': ['cut_grass'],
         'ange-gardien-layout.js': ['toggle_sound', 'toggle_music'],
         'ange-gardien-render.js': ['toudou_idle', '|', 'ambient_tuft', 'ambient_flower_1', 'ambient_flower_2', 'ambient_sun', 'mine_blink', 'coin_spin_', 'fx_arrow_shrink'],
         'ange-gardien-render-text.js': ['|', '|sh'],

@@ -177,7 +177,7 @@ test('validate_save: v3 -> v4 migration — help_seen starts false so old saves 
     assertTrue(v !== null, 'v3 save migrates instead of resetting');
     assertEqual(v.version, 4);
     assertEqual(v.help_seen, false, 'old save has not seen the illustrated help yet');
-    assertDeepEqual(v.mechanics_seen, { katana: false, mine: false, toggle: false },
+    assertDeepEqual(v.mechanics_seen, { cut_grass: false, katana: false, mine: false, toggle: false },
         'old save has not seen any mechanic guide');
     assertEqual(v.unlocked_level, 5, 'progress kept');
     assertEqual(v.coin_wallet, 40);
@@ -206,22 +206,23 @@ test('validate_save: v4 schema — help_seen is a boolean, default false', () =>
 test('validate_save: mechanic guide flags are independent booleans with safe defaults', () => {
     const save = E.validate_save({
         version: 4, unlocked_level: 1, total_score: 0, coin_wallet: 0,
-        mechanics_seen: { katana: true, mine: 'yes', toggle: true, extra: true }
+        mechanics_seen: { cut_grass: true, katana: true, mine: 'yes', toggle: true, extra: true }
     });
     assertTrue(save !== null);
-    assertDeepEqual(save.mechanics_seen, { katana: true, mine: false, toggle: true });
+    assertDeepEqual(save.mechanics_seen, { cut_grass: true, katana: true, mine: false, toggle: true });
     const missing = E.validate_save({ version: 4, unlocked_level: 1, total_score: 0, coin_wallet: 0 });
-    assertDeepEqual(missing.mechanics_seen, { katana: false, mine: false, toggle: false });
+    assertDeepEqual(missing.mechanics_seen, { cut_grass: false, katana: false, mine: false, toggle: false });
     const junk = E.validate_save({
         version: 4, unlocked_level: 1, total_score: 0, coin_wallet: 0, mechanics_seen: 'all'
     });
-    assertDeepEqual(junk.mechanics_seen, { katana: false, mine: false, toggle: false });
-    const inheritedFlags = Object.create({ katana: true });
+    assertDeepEqual(junk.mechanics_seen, { cut_grass: false, katana: false, mine: false, toggle: false });
+    const inheritedFlags = Object.create({ cut_grass: true, katana: true });
     inheritedFlags.mine = true;
     const inherited = E.validate_save({
         version: 4, unlocked_level: 1, total_score: 0, coin_wallet: 0, mechanics_seen: inheritedFlags
     });
-    assertDeepEqual(inherited.mechanics_seen, { katana: false, mine: true, toggle: false },
+    assertDeepEqual(inherited.mechanics_seen,
+        { cut_grass: false, katana: false, mine: true, toggle: false },
         'inherited flags are ignored');
 });
 
