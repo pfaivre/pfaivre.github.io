@@ -58,6 +58,7 @@ tapping, keyboard input, widget inspection, and state inspection helpers.
 | --- | --- |
 | `ange-gardien-engine.js` | Canonical game rules, run state, placement, scoring, and levels |
 | `ange-gardien-gen.js` | Seeded, solvable map generation |
+| `ange-gardien-guide.js` | Paged onboarding content, first-appearance triggers, and illustrative scenes |
 | `ange-gardien-save.js` | Save validation, migration, and persistence |
 | `ange-gardien-layout.js` | Responsive widget geometry, scroll metrics, and modal fitting |
 | `ange-gardien-gestures.js` | Explicit scroll/pan state machines and motion physics |
@@ -74,7 +75,7 @@ or `ange-gardien-render.js`, which are already large.
 ## Development conventions
 
 - Production code uses classic browser scripts and shared globals such as `AGLayout`,
-  `AGGestures`, `Renderer`, and `AGAUDIO`; do not introduce a bundler or ES-module loading
+  `AGGuide`, `AGGestures`, `Renderer`, and `AGAUDIO`; do not introduce a bundler or ES-module loading
   without a deliberate migration. Follow the local `var`/function/prototype style in
   production files. Tests use modern JavaScript.
 - Gameplay uses a fixed 544×384 framebuffer and a 15×10 grid of 32×32 tiles, scaled with
@@ -153,8 +154,11 @@ written atomically (tmp file + rename, cleaned up on failure) through the inject
 - [ ] Zoom out the game board so the whole grid fits on small screens while preserving
   readability and correct camera bounds.
 - [ ] Improve the settings page layout, including margins, colors, and spacing.
-- [ ] Make help less verbose and add illustrations; open it on first start and persist the
-  seen/dismissed state so it does not reopen unexpectedly.
+- [x] Make help less verbose and add illustrations; open a paged guide on level entry and
+  persist the seen/dismissed state so it does not reopen unexpectedly. Separate one-time
+  guides introduce cut grass, the interrupteur and walls, mines, and the katana on their
+  first levels; old saves migrate with independent flags unset and receive missed guides
+  on a later level where the mechanic is present.
 - [x] Add lowercase characters to the font and audit uppercase-only text transforms.
 - [x] Add a dedicated font for large text.
 - [x] Fix the shop's purchased-item bullets overlapping the text below them; add a layout

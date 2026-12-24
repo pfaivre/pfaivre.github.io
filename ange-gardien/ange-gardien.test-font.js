@@ -209,7 +209,7 @@ test('font: every display string literal is covered by the charset (audit)', () 
     // so a new display string can never escape the audit silently.
     // sprites-pixel-data.js is excluded: generated atlas data, not text.
     const files = ['ange-gardien-anims.js', 'ange-gardien-engine.js',
-        'ange-gardien-autotile.js', 'ange-gardien-gen.js', 'ange-gardien-save.js',
+        'ange-gardien-autotile.js', 'ange-gardien-gen.js', 'ange-gardien-guide.js', 'ange-gardien-save.js',
         'ange-gardien-layout.js', 'ange-gardien-gestures.js', 'ange-gardien-render.js',
         'ange-gardien-render-toudou.js', 'ange-gardien-render-butterfly.js',
         'ange-gardien-render-particles.js', 'ange-gardien-render-text.js',
@@ -221,6 +221,8 @@ test('font: every display string literal is covered by the charset (audit)', () 
     // never reaches the canvas; display strings must stay in FONT_CHARSET.
     const ALLOWED = {
         'ange-gardien-engine.js': ['fleche_plus', 'katana_plus', 'katana_infini', 'off_grid', 'mine_boom', 'auto_launch'],
+        'ange-gardien-guide.js': ['cut_grass'],
+        'ange-gardien-save.js': ['cut_grass'],
         'ange-gardien-layout.js': ['toggle_sound', 'toggle_music'],
         'ange-gardien-render.js': ['toudou_idle', '|', 'ambient_tuft', 'ambient_flower_1', 'ambient_flower_2', 'ambient_sun', 'mine_blink', 'coin_spin_', 'fx_arrow_shrink'],
         'ange-gardien-render-text.js': ['|', '|sh'],

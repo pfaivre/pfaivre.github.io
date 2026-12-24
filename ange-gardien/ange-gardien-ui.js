@@ -21,10 +21,10 @@
     var pressed_at = 0;
     var modal = null;
     var win_pending = null;
-    var scroll_gesture = AGGestures.create_scroll(['levels', 'shop', 'settings', 'help']);
+    var scroll_gesture = AGGestures.create_scroll(['levels', 'shop', 'settings']);
     var layout_cache_key = null;
     var layout_cache = null;
-    var help_return = 'levels';
+    var guide_queue = [];
 
     var WIN_MODAL_DELAY_MS = 1200;
     var PAN_THRESHOLD_PX = 8;
@@ -42,33 +42,10 @@
         temps: 'Temps écoulé !'
     };
 
-    var HELP_LINES = [
-        'Guidez Toudou le lapin sur toutes les carottes avant la fin du temps.',
-        '',
-        'Clic sur une case : pose la flèche choisie (1-4) ou le katana (5).',
-        'Clic sur un objet posé (ou clic droit) : le retire ;',
-        'avec l\'autre outil sélectionné : échange (ancien rendu).',
-        'Espace lance Toudou ; il avance case par case dans sa direction.',
-        'Flèche posée : change la direction de Toudou qui marche dessus,',
-        'puis elle est consommée.',
-        'Buisson : demi-tour. Mur levé, mine, sortie ou boucle : poof,',
-        'retour au départ — vous pouvez retenter, aucun échec n\'existe.',
-        'Mine : s\'arme en passant à côté, explose au 2e passage.',
-        'Katana : coupe le buisson devant Toudou.',
-        'Herse : bascule les murs levés/baissés (baissés = franchissables).',
-        'Herbe coupée : franchissable, rien ne s\'y pose.',
-        'Temps écoulé : Toudou se lance tout seul ; si cette course échoue',
-        'ou si vous l\'arrêtez (Stop) : perdu, retour au niveau 1 (niveaux',
-        'débloqués conservés).',
-        'Toutes les carottes = niveau réussi. Pièces V/B/R = points.',
-        '8 niveaux portent un légume (Jackpotager) : les 8 = succès spécial.',
-        'Boutique : options permanentes achetées en pièces.',
-        'Espace : lancer / arrêter. N : nouvelle carte. M : son. Esc : retour.'
-    ];
-
     function $(id) { return document.getElementById(id); }
     function coord_label(x, y) { return String.fromCharCode(65 + x) + (y + 1); }
     function ui_s() { return renderer.uiLayout.scale; }
+    function guide_scale() { return AGLayout.guide_scale(vh(), ui_s()); }
     function ux(n) { return Math.round(n * renderer.uiLayout.scale); }
     function ts(n) { return Math.max(1, Math.round(n * renderer.uiLayout.scale)); }
     function vw() { return renderer.viewW; }
@@ -82,7 +59,6 @@
         else if (screen === 'game') { layout_cache = renderer.hudLayout || AGLayout.game(w, h, s); }
         else if (screen === 'shop') { layout_cache = AGLayout.shop(w, h, s, BUYABLES, status, wrap_text, renderer.text_line_height(ts(1))); }
         else if (screen === 'settings') { layout_cache = AGLayout.settings(w, h, s); }
-        else if (screen === 'help') { layout_cache = AGLayout.help(w, h, s, HELP_LINES, wrap_text); }
         else { layout_cache = null; }
         layout_cache_key = key;
         return layout_cache;
@@ -133,7 +109,9 @@
             vegetables: [],
             jackpotager: false,
             options: default_options(),
-            settings: { sound: true, music: true }
+            settings: { sound: true, music: true },
+            help_seen: false,
+            mechanics_seen: default_mechanics_seen()
         };
     }
 
@@ -175,7 +153,7 @@
             'Carottes restantes : ' + run.carrots_left + ' sur ' + map.carrots_total + '. ' +
             'Pièces ramassées : ' + run.coins_collected.length + '. ' +
             'Murs levés : ' + wallsUp + ', murs baissés : ' + wallsDown +
-            (map.toggle ? ', case herse en ' + coord_label(map.toggle.x, map.toggle.y) : '') + '. ' +
+            (map.toggle ? ', case interrupteur en ' + coord_label(map.toggle.x, map.toggle.y) : '') + '. ' +
             (map.vegetable ? 'Légume ' + veg_label(map.vegetable.id) + ' en ' +
                 coord_label(map.vegetable.x, map.vegetable.y) +
                 (run.vegetable_taken ? ' (récolté)' : '') + '. ' : '') +
@@ -194,6 +172,7 @@
             // other screens (the boutique draws it) — reset it
             els.status.textContent = '';
         }
+        if (name !== 'game') { guide_queue = []; }
         screen = name;
         modal = null;
         scroll_gesture.cancel();
@@ -202,6 +181,7 @@
         layout_cache_key = null;
         widgets_cache_key = null;
         renderer.screen_name = name;
+        renderer.guide_open = false;
         renderer.menu_bg = (name !== 'game');
         renderer.compute_ui_layout();
         renderer.cancel_pan();
@@ -212,15 +192,14 @@
 
     function esc_back() {
         if (screen === 'levels') { show_screen('intro'); }
-        else if (screen === 'help') { show_screen(help_return); }
         else if (screen !== 'intro') { show_screen('levels'); }
     }
 
 
-    function wrap_text(text, max_w) {
+    function wrap_text(text, max_w, text_scale) {
         var words = String(text).split(/\s+/);
         var lines = [], cur = '';
-        var scale = ts(1);
+        var scale = text_scale || ts(1);
         for (var i = 0; i < words.length; i++) {
             var t = cur ? cur + ' ' + words[i] : words[i];
             if (!cur || renderer.text_width(t, scale) <= max_w) { cur = t; }
@@ -257,8 +236,141 @@
         if (!modal) { return; }
         var b = modal.buttons[i];
         AGAUDIO.click();
+        if (b && b.keepOpen) {
+            if (b.fn) { b.fn(); }
+            return;
+        }
         modal = null;
         if (b && b.fn) { b.fn(); }
+    }
+
+
+    function guide_page() {
+        return modal && modal.guide ? modal.pages[modal.pageIndex] : null;
+    }
+
+    function announce_level() {
+        if (screen === 'game' && run) {
+            announce('Niveau ' + (tier + 1) + ' — placez vos flèches, puis lancez Toudou (espace).');
+        }
+    }
+
+    function layout_guide(preserveFocus) {
+        if (!modal || !modal.guide) { return; }
+        var previousFocus = focus_action;
+        var page = guide_page();
+        if (modal.manual && page.group) { modal.viewedGroups[page.group] = true; }
+        var scale = guide_scale();
+        var textScale = Math.max(1, Math.round(scale));
+        var titleScale = scale <= 1 ? 1 : Math.max(1, Math.floor(scale * 2));
+        var scene = page.scene || null;
+        modal.buttons = [
+            { label: modal.pageIndex === 0 ? 'Fermer' : 'Précédent',
+                fn: guide_previous, keepOpen: true },
+            { label: modal.pageIndex === modal.pages.length - 1 ? 'Compris' : 'Suivant',
+                accent: true, fn: guide_next, keepOpen: true }
+        ];
+        modal.pageLabel = (modal.pageIndex + 1) + ' / ' + modal.pages.length;
+        var geo = AGLayout.guide(vw(), vh(), scale, {
+            title: AGGuide.TITLE, subtitle: page.title, text: page.text,
+            titleLineH: renderer.text_line_height(titleScale, true),
+            subtitleLineH: renderer.text_line_height(textScale, true),
+            pageLabel: modal.pageLabel, preview: !!scene, buttons: modal.buttons
+        }, function(text, maxW) { return wrap_text(text, maxW, textScale); },
+            renderer.text_line_height(textScale));
+        modal.x = geo.x; modal.y = geo.y; modal.w = geo.w; modal.h = geo.h;
+        modal.titleY = geo.titleY; modal.subtitleY = geo.subtitleY;
+        modal.preview = geo.preview; modal.scene = scene;
+        modal.textX = geo.textX; modal.lines = geo.lines; modal.pageY = geo.pageY;
+        modal.headerW = geo.headerW || geo.textW;
+        modal.textScale = textScale; modal.titleScale = titleScale; modal.subtitleScale = textScale;
+        modal.widgets = geo.buttons.map(function(r, i) {
+            return { action: 'modal_' + i, x: r.x, y: r.y, w: r.w, h: r.h,
+                label: modal.buttons[i].label, accent: !!modal.buttons[i].accent,
+                scale: textScale };
+        });
+        modal.titleLines = [AGGuide.TITLE, page.title];
+        modal.layoutKey = [vw(), vh(), scale, modal.pageIndex].join('|');
+        focus_action = preserveFocus && previousFocus ? previousFocus : 'modal_1';
+    }
+
+    function ensure_guide_layout() {
+        if (!modal || !modal.guide) { return; }
+        var key = [vw(), vh(), guide_scale(), modal.pageIndex].join('|');
+        if (key !== modal.layoutKey) { layout_guide(true); }
+    }
+
+    function announce_guide_page() {
+        var page = guide_page();
+        if (page) { announce(page.title + '. ' + page.text); }
+    }
+
+    function open_guide(group, manual) {
+        var pages = AGGuide.pages(group);
+        if (!pages.length) { return; }
+        scroll_gesture.cancel();
+        renderer.cancel_pan();
+        renderer.hover_cell = null;
+        renderer.guide_open = true;
+        modal = { guide: true, group: group, manual: !!manual, pages: pages,
+            pageIndex: 0, titleLines: [AGGuide.TITLE], buttons: [], viewedGroups: {} };
+        layout_guide(false);
+        announce_guide_page();
+    }
+
+    function open_next_guide() {
+        while (guide_queue.length && AGGuide.seen(save, guide_queue[0])) { guide_queue.shift(); }
+        if (modal || !guide_queue.length) { return; }
+        open_guide(guide_queue.shift(), false);
+    }
+
+    function queue_guides() {
+        guide_queue = AGGuide.due(map, save);
+        open_next_guide();
+    }
+
+    function set_guide_page(index) {
+        if (!modal || !modal.guide) { return; }
+        var next = Math.max(0, Math.min(modal.pages.length - 1, index));
+        if (next === modal.pageIndex) { return; }
+        modal.pageIndex = next;
+        layout_guide(false);
+        announce_guide_page();
+    }
+
+    function guide_previous() {
+        if (!modal || !modal.guide) { return; }
+        if (modal.pageIndex === 0) { close_guide(); }
+        else { set_guide_page(modal.pageIndex - 1); }
+    }
+
+    function guide_next() {
+        if (!modal || !modal.guide) { return; }
+        if (modal.pageIndex >= modal.pages.length - 1) { close_guide(); }
+        else { set_guide_page(modal.pageIndex + 1); }
+    }
+
+    function close_guide() {
+        if (!modal || !modal.guide) { return; }
+        var group = modal.group;
+        var automatic = !modal.manual;
+        var viewedGroups = modal.viewedGroups || {};
+        modal = null;
+        renderer.guide_open = false;
+        focus_action = null;
+        hover_action = null;
+        pressed_action = null;
+        var changed = false;
+        if (automatic) {
+            changed = AGGuide.mark_seen(save, group);
+        } else {
+            changed = AGGuide.mark_viewed(save, viewedGroups);
+        }
+        if (changed) { persist(); }
+        if (automatic) {
+            if (guide_queue.length) { open_next_guide(); }
+            else { announce_level(); }
+        }
     }
 
 
@@ -341,10 +453,8 @@
             layout.rows.forEach(function(row) {
                 list.push(make_widget(row.action, row.rect, offset));
             });
-            list.push(make_widget('rules', layout.rules, offset, { label: 'Règles' }));
+            list.push(make_widget('rules', layout.rules, offset, { label: 'Guide' }));
             list.push(make_widget('reset', layout.reset, offset, { label: 'Réinit.' }));
-            list.push(make_widget('back', layout.back, 0, { label: 'Retour' }));
-        } else if (screen === 'help') {
             list.push(make_widget('back', layout.back, 0, { label: 'Retour' }));
         }
         return list;
@@ -439,7 +549,7 @@
     function on_pointer_move(e) {
         last_pointer = { clientX: e.clientX, clientY: e.clientY };
 
-        if (pointer_down && screen === 'game') {
+        if (pointer_down && screen === 'game' && !modal) {
             var totalDx = e.clientX - pointer_start_x;
             var totalDy = e.clientY - pointer_start_y;
             if (!renderer.is_panning() &&
@@ -592,26 +702,24 @@
         var k = e.key;
         if (k === 'm' || k === 'M') { toggle_sound(); e.preventDefault(); return; }
         if (modal) {
-            if (k === 'Escape') { modal = null; e.preventDefault(); return; }
+            if (k === 'Escape') {
+                if (modal.guide) { close_guide(); } else { modal = null; }
+                e.preventDefault();
+                return;
+            }
+            if (modal.guide && (k === 'ArrowLeft' || k === 'ArrowRight')) {
+                set_guide_page(modal.pageIndex + (k === 'ArrowRight' ? 1 : -1));
+                e.preventDefault();
+                return;
+            }
+            if (modal.guide && (k === 'Home' || k === 'End')) {
+                set_guide_page(k === 'Home' ? 0 : modal.pages.length - 1);
+                e.preventDefault();
+                return;
+            }
             if (k === 'Tab' || k === 'ArrowRight' || k === 'ArrowDown') { move_focus(e.shiftKey ? -1 : 1); e.preventDefault(); return; }
             if (k === 'ArrowLeft' || k === 'ArrowUp') { move_focus(-1); e.preventDefault(); return; }
             if (k === 'Enter' || k === ' ') { activate_focused(); e.preventDefault(); return; }
-            return;
-        }
-        if (screen === 'help' && (k === 'ArrowUp' || k === 'ArrowDown' ||
-            k === 'PageUp' || k === 'PageDown' || k === 'Home' || k === 'End')) {
-            var helpLayout = current_layout();
-            var helpOffset = scroll_target();
-            if (k === 'Home') { helpOffset = 0; }
-            else if (k === 'End') { helpOffset = helpLayout.maxScroll; }
-            else {
-                var helpDirection = (k === 'ArrowDown' || k === 'PageDown') ? 1 : -1;
-                var helpAmount = (k === 'PageUp' || k === 'PageDown') ? helpLayout.viewportH : ux(44);
-                helpOffset += helpDirection * helpAmount;
-            }
-            set_scroll_target('help', helpOffset, false);
-            build_widgets();
-            e.preventDefault();
             return;
         }
         if (screen === 'game' && run) {
@@ -650,12 +758,12 @@
             return;
         }
         if (action === 'jouer') { AGAUDIO.click(); show_screen('levels'); return; }
-        if (action === 'rules') { AGAUDIO.click(); help_return = screen; show_screen('help'); return; }
+        if (action === 'rules') { AGAUDIO.click(); open_guide('all', true); return; }
         if (action === 'settings') { AGAUDIO.click(); show_screen('settings'); return; }
         if (action === 'shop') { AGAUDIO.click(); show_screen('shop'); return; }
         if (action === 'back') {
             AGAUDIO.click();
-            show_screen(screen === 'help' ? help_return : 'levels');
+            show_screen('levels');
             return;
         }
         if (action === 'reset') {
@@ -738,8 +846,14 @@
         prev_state = 'placing';
         renderer.set_map(map, run);
         modal = null;
-        announce('Niveau ' + (tier + 1) + ' — placez vos flèches, puis lancez Toudou (espace).');
+        renderer.guide_open = false;
+        focus_action = null;
+        hover_action = null;
+        pressed_action = null;
+        guide_queue = [];
         update_mirror();
+        announce_level();
+        queue_guides();
     }
 
     function try_place(x, y) {
@@ -876,13 +990,13 @@
     // (ange-gardien-render-text.js).
 
     function draw_ui(r, dt) {
+        if (modal && modal.guide) { ensure_guide_layout(); }
         build_widgets();
         if (screen === 'intro') { draw_intro(r); }
         else if (screen === 'levels') { draw_levels(r); }
         else if (screen === 'game') { draw_game_chrome(r); }
         else if (screen === 'shop') { draw_shop(r); }
         else if (screen === 'settings') { draw_settings(r); }
-        else if (screen === 'help') { draw_help(r); }
         if (modal) { draw_modal(r); }
     }
 
@@ -1154,27 +1268,33 @@
         if (back) { r.draw_button(back); }
     }
 
-    function draw_help(r) {
-        var layout = current_layout();
-        var offset = clamp_current_scroll();
-        var panel = layout.panel;
-        r.draw_panel(panel.x, panel.y, panel.w, panel.h);
-        r.draw_text(Math.round(vw() / 2), layout.titleY, 'Règles', '#3a2f26', ts(2), true);
-
-        var clipped = r.clip_scroll(layout);
-        layout.lines.forEach(function(line) {
-            if (line.text) {
-                r.draw_text_left(layout.textX, line.y - offset, line.text, '#3a2f26', ts(1));
-            }
+    function draw_guide(r) {
+        var page = guide_page();
+        if (!page) { return; }
+        var cx = Math.round(modal.x + modal.w / 2);
+        r.dim(0.55);
+        r.draw_panel(modal.x, modal.y, modal.w, modal.h);
+        var titleScale = r.fit_text_scale(AGGuide.TITLE, modal.headerW, modal.titleScale, true);
+        var subtitleScale = r.fit_text_scale(page.title, modal.headerW, modal.subtitleScale, true);
+        r.draw_text_sh(cx, modal.titleY, AGGuide.TITLE, '#3a2f26', titleScale, true);
+        r.draw_text_sh(cx, modal.subtitleY, page.title, '#8a5a1a', subtitleScale, true);
+        if (modal.preview) { r.draw_guide_preview(modal.preview, modal.scene); }
+        modal.lines.forEach(function(line) {
+            r.draw_text_left(modal.textX, line.y, line.text, '#3a2f26', modal.textScale);
         });
-        r.restore_scroll_clip(clipped);
-        draw_current_scroll_fade(r, layout);
-
-        var back = widget_by_action('back');
-        if (back) { r.draw_button(back); }
+        r.draw_text(cx, modal.pageY, modal.pageLabel, '#8a5a1a', modal.textScale);
+        modal.widgets.forEach(function(w) {
+            r.draw_button({
+                action: w.action, x: w.x, y: w.y, w: w.w, h: w.h,
+                label: w.label, accent: w.accent, scale: w.scale,
+                focused: w.action === focus_action,
+                hover: w.action === hover_action
+            });
+        });
     }
 
     function draw_modal(r) {
+        if (modal.guide) { draw_guide(r); return; }
         var W = vw();
         var cx = Math.round(W / 2);
         r.dim(0.55);
@@ -1202,7 +1322,7 @@
         var dt = last_ts < 0 ? 0 : Math.min(ts - last_ts, 100);
         last_ts = ts;
         scroll_gesture.update(screen, current_layout(), dt, renderer.reduced);
-        if (run && screen === 'game') {
+        if (run && screen === 'game' && !renderer.guide_open) {
             // the run only advances on the game screen (never in a menu behind)
             var tick_evs = tick_timer(run, dt / 1000);
             if (tick_evs.length) {

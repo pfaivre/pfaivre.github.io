@@ -199,7 +199,7 @@ All controls have a visible focus indicator and a keyboard-equivalent action.
 
 ### 4.3 Menu scrolling
 
-Level select, shop, settings, and help use a clipped vertical viewport when their content
+Level select, shop, and settings use a clipped vertical viewport when their content
 overflows. Each screen has a current offset and a target offset. The target is clamped to
 `[0, maxScroll]`; the current offset may temporarily overscroll during direct manipulation.
 Entering a screen resets its scroll state.
@@ -208,8 +208,6 @@ Entering a screen resets its scroll state.
   are multiplied by 16 px and page-based deltas by the viewport height. Wheel input outside
   the viewport, in a modal, on the introduction or game screen, or when content does not
   overflow is not captured.
-- **Help keyboard:** Up/Down move by 44 scaled pixels, PageUp/PageDown by one viewport,
-  and Home/End jump to the first/last position.
 - **Focus reveal:** Tab navigation brings an offscreen focused widget into view. Reveal is
   calculated in target-offset coordinates, including while an earlier scroll animation is
   still running. Focus movement on scrollable widgets cancels a fling even when no target
@@ -227,8 +225,8 @@ Entering a screen resets its scroll state.
   and stops below 0.02 px/ms or when further movement would cross an edge.
 
 A new pointer gesture or `pointercancel` stops active dragging, fling, or snap-back and
-clamps overscroll. Wheel input, help scrolling keys, and focus movement on scrollable
-widgets cancel fling; changing screens resets scroll state. Reduced motion makes target
+clamps overscroll. Wheel input and focus movement on scrollable widgets cancel fling;
+changing screens resets scroll state. Reduced motion makes target
 changes and snap-back immediate and suppresses fling.
 
 ### 4.4 Game camera pan
@@ -250,6 +248,37 @@ stops while the other axis can continue.
 Follow mode, screen changes, new maps, new pointer gestures, and `pointercancel` cancel
 active pan motion and restore clamped camera bounds. Reduced motion suppresses fling while
 leaving direct dragging available.
+
+### 4.5 Guide pop-up
+
+Entering a level opens the general guide when it has not been seen, before placement
+starts. Separate one-time guides introduce cut grass, the interrupteur and walls, mines,
+and the katana on the first levels where those mechanics appear (currently levels 3, 6, 7,
+and 11, derived from the level table). An older save that is already past an introduction
+level receives a missed mechanic guide on the first later level where it is present.
+Guides due on the same level are queued rather than overlapping.
+
+Each page presents one concept under the **Ange gardien** title and a concept subtitle.
+Every page has a fixed 6×3 illustrative scene on a 2:1 preview, containing only the
+relevant sprites and no board crop or highlight squares. Scenes use the board's procedural
+grass texture, autotile edges, cell shading, sprite anchors, and ground/cast shadows. The
+general pages cover the goal, arrows, and bushes; the arrow example places Toudou directly
+above a right-pointing arrow leading toward the carrot. The switch guide has separate
+**Les murs** and **L'interrupteur** pages, with the second showing the mirrored thrown
+switch and the raised/lowered walls swapped. The cut-grass page is **L'herbe coupée** and
+shows a Toudou-free 2×2 patch with coherent board autotile edges. The katana page uses the
+text « Il coupe le buisson devant Toudou ». **Précédent** and **Suivant** navigate the pages,
+with **Compris** on the last page.
+Left/Right change pages, Home/End jump to the first/last page, Enter/Space activates the
+focused button, and Escape dismisses the guide. The modal blocks board placement and camera
+panning while it is open, and pauses the placing timer and run simulation so reading never
+costs time.
+
+Dismissing an automatic guide persists its own seen flag, so it never reopens automatically.
+The general flag and the cut-grass, katana, mine, and interrupteur flags are independent.
+The settings **Guide** button opens the complete guide manually; dismissing it records only
+the topic groups actually viewed. Guide scaling is capped by viewport height; short wide
+screens place the scene beside the text so the preview remains visible.
 
 ## 5. Score, rewards, and persistence
 
@@ -304,11 +333,14 @@ The game persists locally:
 - total accumulated score;
 - coin wallet and owned upgrades;
 - Jackpotager level assignments, collected vegetables, and achievement state;
-- sound and music settings.
+- sound and music settings;
+- general guide seen state and independent cut-grass, katana, mine, and interrupteur guide flags.
 
 Compatible older saves are migrated without discarding valid progress. Invalid or
 incompatible save data starts a fresh game rather than breaking the page. Resetting the
-save requires confirmation.
+save requires confirmation. Saves from older versions migrate with the guide flags unset,
+so the general guide opens on their first level entry and each missed mechanic guide can
+appear on its introduction level or a later level where the mechanic is present.
 
 ## 6. Screens and user interface
 
@@ -318,14 +350,14 @@ outside it.
 1. **Introduction:** title, animated meadow and Toudou, **Jouer**, and the homage
    disclaimer.
 2. **Level select:** 18 level buttons with stars and best scores, total score, coin
-   wallet, Jackpotager progress, and access to rules, settings, boutique, and save reset.
+   wallet, Jackpotager progress, and access to settings, boutique, and save reset.
 3. **Game:** board, tool palette and remaining stocks, joker count, timer, level vegetable,
    and **Lancer/Stop** and **Niveaux** actions. Win and fail modals show the relevant
-   result and navigation actions.
+   result and navigation actions. Onboarding guides open as paged pop-ups on level entry.
 4. **Boutique:** wallet balance and one row per upgrade with its icon, level, price, and
    purchase state.
-5. **Settings and rules:** sound and music toggles, game rules, keyboard help, navigation,
-   and save-reset confirmation.
+5. **Settings and guide:** sound and music toggles, keyboard help, navigation, save-reset
+   confirmation, and a **Guide** button that opens the complete paged guide manually.
 
 The win modal shows the score breakdown and stars. The fail modal announces time-out and
 offers level 1 or level select.

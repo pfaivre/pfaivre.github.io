@@ -128,7 +128,7 @@ Renderer.prototype.draw_button = function(b) {
         ctx.fillRect(x, y + dy, w, h);
     }
     var uiScale = this.uiLayout ? this.uiLayout.scale : 1;
-    var scale = Math.max(1, Math.round((b.text_scale || 1) * uiScale));
+    var scale = b.scale || Math.max(1, Math.round((b.text_scale || 1) * uiScale));
     var label = b.label || '';
     var gh = font_metrics(b.big).gh;
     var tw = label ? this.text_width(label, scale, b.big) : 0;
@@ -248,5 +248,182 @@ Renderer.prototype.clip_scroll = function(layout) {
 };
 Renderer.prototype.restore_scroll_clip = function(clipped) {
     if (clipped) { this.ctx.restore(); }
+};
+
+Renderer.prototype._guide_grass_field = function(cols, rows) {
+    if (typeof document === 'undefined' || !document.createElement ||
+        typeof bake_grass_field !== 'function' || typeof make_rng !== 'function') { return null; }
+    var key = cols + 'x' + rows;
+    var cache = this._guideGrassFields || (this._guideGrassFields = {});
+    if (cache[key]) { return cache[key]; }
+    var cv = document.createElement('canvas');
+    cv.width = cols * 32;
+    cv.height = rows * 32;
+    var c = cv.getContext('2d');
+    c.imageSmoothingEnabled = false;
+    bake_grass_field(c, make_rng(0x6a55), 0, 0, cv.width, cv.height);
+    cache[key] = cv;
+    return cv;
+};
+
+Renderer.prototype.draw_guide_preview = function(box, scene) {
+    var ctx = this.ctx, self = this;
+    var border = Math.max(1, this.upx(2));
+    ctx.fillStyle = '#5b4636';
+    ctx.fillRect(box.x - border, box.y - border, box.w + 2 * border, box.h + 2 * border);
+    if (!scene) { return; }
+    var cols = scene.w || 6, rows = scene.h || 3, cell = 32;
+    var canClip = ctx.save && ctx.restore;
+    if (canClip) { ctx.save(); }
+    if (ctx.beginPath && ctx.rect && ctx.clip) {
+        ctx.beginPath();
+        ctx.rect(box.x, box.y, box.w, box.h);
+        ctx.clip();
+    }
+    if (ctx.translate && ctx.scale) {
+        ctx.translate(box.x, box.y);
+        ctx.scale(box.w / (cols * cell), box.h / (rows * cell));
+    }
+    ctx.imageSmoothingEnabled = false;
+    var grass = this.grassField || this._guide_grass_field(cols, rows);
+    if (grass && ctx.drawImage) {
+        var gw = Math.min(grass.width || cols * cell, cols * cell);
+        var gh = Math.min(grass.height || rows * cell, rows * cell);
+        ctx.drawImage(grass, 0, 0, gw, gh, 0, 0, cols * cell, rows * cell);
+    } else {
+        ctx.fillStyle = typeof GRASS_BASE !== 'undefined' ? GRASS_BASE : '#5cb544';
+        ctx.fillRect(0, 0, cols * cell, rows * cell);
+    }
+    var cells = [], objects = {}, grounds = {};
+    for (var gy = 0; gy < rows; gy++) {
+        cells[gy] = [];
+        for (var gx = 0; gx < cols; gx++) { cells[gy][gx] = CELL_EMPTY; }
+    }
+    function cell_key(x, y) { return x + ',' + y; }
+    function set_terrain(it, value) {
+        if (it && it.x >= 0 && it.y >= 0 && it.x < cols && it.y < rows) {
+            cells[it.y][it.x] = value;
+        }
+    }
+    (scene.ground || []).forEach(function(it) {
+        grounds[cell_key(it.x, it.y)] = it;
+        set_terrain(it, CELL_CUT_GRASS);
+    });
+    (scene.items || []).forEach(function(it) {
+        objects[cell_key(it.x, it.y)] = it;
+        if (it.sprite.indexOf('tile-wall-') === 0) { set_terrain(it, CELL_WALL); }
+        else if (it.sprite === 'wall-down') { set_terrain(it, CELL_WALL_DOWN); }
+    });
+    function cell_px(x, y) { return { x: (x + 0.5) * cell, y: (y + 0.5) * cell }; }
+    function lift_for(it) {
+        if (it.lift !== undefined) { return it.lift; }
+        if (it.sprite.indexOf('toudou-') === 0 && typeof TOUDOU_LIFT !== 'undefined') {
+            return TOUDOU_LIFT;
+        }
+        return it.sprite.indexOf('bush-') === 0 ? cell / 4 : 0;
+    }
+    function shadow_for(it) {
+        if (it.shadow) { return it.shadow; }
+        if (it.sprite === 'wall-down') { return 'none'; }
+        if (it.sprite.indexOf('toudou-') === 0 || it.sprite === 'arrow' || it.sprite === 'katana') {
+            return 'ground';
+        }
+        return 'band';
+    }
+    function draw_sprite(name, x, y, rot, lift, flip, dxOff) {
+        var p = cell_px(x, y), f = self.frames && self.frames[name];
+        var dw = f ? f.w : cell, dh = f ? f.h : cell;
+        var top = dh > cell ? p.y + cell / 2 - dh - lift : p.y - dh / 2 - lift;
+        dxOff = dxOff || 0;
+        if (rot && self.sprite_rot) {
+            self.sprite_rot(name, p.x + dxOff, top + dh / 2, rot, dw, dh);
+        } else if (flip && f && self.atlas && ctx.drawImage) {
+            ctx.save();
+            ctx.translate(p.x + dxOff, p.y);
+            ctx.scale(-1, 1);
+            ctx.drawImage(self.atlas, f.x, f.y, f.w, f.h, -dw / 2, top - p.y, dw, dh);
+            ctx.restore();
+        } else {
+            self.sprite(name, p.x - dw / 2 + dxOff, top, dw, dh);
+        }
+    }
+    function draw_ground_shadow(it, x, y) {
+        var p = cell_px(x, y), f = self.frames && self.frames[it.sprite];
+        if (it.sprite.indexOf('toudou-') === 0) {
+            var size = f ? f.w : cell * 1.28;
+            var rx = typeof TOUDOU_SHADOW_RX !== 'undefined' ? TOUDOU_SHADOW_RX : 10;
+            var ry = typeof TOUDOU_SHADOW_RY !== 'undefined' ? TOUDOU_SHADOW_RY : 4;
+            self.ground_shadow(ctx, p.x, p.y + size / 2, rx, ry);
+        } else {
+            self.ground_shadow(ctx, p.x, p.y + 10, 8, 4);
+        }
+    }
+    function draw_band(it, x, y, nextRow) {
+        if (!self.shadow_band) { return; }
+        var f = self.frames && self.frames[it.sprite];
+        if (!f || !self.atlas) { return; }
+        var band = self.shadow_band(it.sprite, !!it.flip);
+        if (!band) { return; }
+        var p = cell_px(x, y), lift = lift_for(it);
+        var top = f.h > cell ? p.y + cell / 2 - f.h - lift : p.y - f.h / 2 - lift;
+        var bandTop = top + band.top, bandBot = bandTop + band.cv.height;
+        var cellBottom = p.y + cell / 2;
+        var sdx = Math.round(p.x + (it.dxOff || 0) - f.w / 2);
+        if (bandTop < cellBottom) {
+            var ownH = Math.min(bandBot, cellBottom) - bandTop;
+            ctx.drawImage(band.cv, 0, 0, band.cv.width, ownH, sdx, bandTop, band.cv.width, ownH);
+        }
+        if (bandBot > cellBottom && y + 1 < rows) {
+            (nextRow[x] || (nextRow[x] = [])).push({
+                img: band.cv, sy: cellBottom - bandTop, sh: bandBot - cellBottom,
+                dx: sdx, dy: cellBottom
+            });
+        }
+    }
+    var canAutotile = typeof autotile_sprite_name === 'function' &&
+        typeof autotile_cell_mask === 'function';
+    var nextRowShadowOps = {};
+    for (var y = 0; y < rows; y++) {
+        var rowShadowOps = nextRowShadowOps;
+        nextRowShadowOps = {};
+        for (var x = 0; x < cols; x++) {
+            if (canAutotile) {
+                draw_sprite(autotile_sprite_name('grass',
+                    autotile_cell_mask(cols, rows, cells, x, y, 'grass')), x, y, 0, 0, false, 0);
+            }
+            if ((x + y) % 2 === 1) {
+                ctx.fillStyle = 'rgba(10,40,5,0.08)';
+                ctx.fillRect(x * cell, y * cell, cell, cell);
+            }
+            var ground = grounds[cell_key(x, y)];
+            if (ground) {
+                var groundName = canAutotile ? autotile_sprite_name('cut',
+                    autotile_cell_mask(cols, rows, cells, x, y)) : ground.sprite;
+                draw_sprite(groundName, x, y, 0, 0, false, 0);
+            }
+            var received = rowShadowOps[x];
+            if (received) {
+                for (var ri = 0; ri < received.length; ri++) {
+                    var rop = received[ri];
+                    ctx.drawImage(rop.img, 0, rop.sy, rop.img.width, rop.sh,
+                        rop.dx, rop.dy, rop.img.width, rop.sh);
+                }
+            }
+            var it = objects[cell_key(x, y)];
+            var shadow = it ? shadow_for(it) : 'none';
+            if (it && shadow === 'band') { draw_band(it, x, y, nextRowShadowOps); }
+            if (it && shadow === 'ground') { draw_ground_shadow(it, x, y); }
+            if (it) {
+                draw_sprite(it.sprite, x, y, it.sprite === 'arrow' ? (it.dir || 0) * 90 : 0,
+                    lift_for(it), !!it.flip, it.dxOff || 0);
+            }
+        }
+    }
+    if (canClip) { ctx.restore(); }
+    if (ctx.strokeRect) {
+        ctx.strokeStyle = '#5b4636';
+        ctx.lineWidth = border;
+        ctx.strokeRect(box.x, box.y, box.w, box.h);
+    }
 };
 

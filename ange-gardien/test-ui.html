@@ -26,6 +26,7 @@
   <script src="ange-gardien-engine.js"></script>
   <script src="ange-gardien-autotile.js"></script>
   <script src="ange-gardien-gen.js"></script>
+  <script src="ange-gardien-guide.js"></script>
   <script src="ange-gardien-save.js"></script>
   <script src="ange-gardien-layout.js"></script>
   <script src="ange-gardien-gestures.js"></script>
@@ -80,8 +81,9 @@
         var A = window.__AG;
         var musicPath = [];
         function mark_music(tag) { musicPath.push(tag + ':' + AGAUDIO.current_context()); }
+        var line = 'boot_screen=' + A.state().screen;
         mark_music('intro');
-        var line = 'screen0=' + A.state().screen + ' widgets0=' + A.widgets().map(function(w){return w.action;}).join(',') +
+        line += ' screen0=' + A.state().screen + ' widgets0=' + A.widgets().map(function(w){return w.action;}).join(',') +
           ' audio0=' + AGAUDIO._dev.state() + '/' + AGAUDIO._dev.running() + '/' + AGAUDIO._dev.music_beat();
         var animsOk = Object.keys(ANIMS).every(function(name) {
           var a = ANIMS[name];
@@ -113,6 +115,16 @@
           A.widgets().filter(function(w){return w.action.indexOf('level_')===0;}).length;
         line += ' tap_level1=' + A.tap_action('level_1') + ' screen=' + A.state().screen +
           ' state=' + A.state().state;
+        var guideTitle = A.state().modal_title;
+        var guidePages = 0;
+        while (!A.state().modal_hidden && guidePages < 20) {
+          A.tap_action('modal_1');
+          guidePages++;
+        }
+        var rawGuide = null;
+        try { rawGuide = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) {}
+        line += ' guide_title=' + guideTitle + ' guide_pages=' + guidePages +
+          ' guide_seen_saved=' + (rawGuide ? rawGuide.help_seen : 'none');
         mark_music('level1');
         tsIntro += 16.7; A.frame(tsIntro);
         var b0 = A.state();

@@ -1,6 +1,30 @@
 
-var SAVE_VERSION = 3;
+var SAVE_VERSION = 4;
 var SAVE_KEY = 'ange-gardien-save-v1';
+
+
+function default_mechanics_seen() {
+    return { cut_grass: false, katana: false, mine: false, toggle: false };
+}
+
+function normalize_mechanics_seen(raw) {
+    var out = default_mechanics_seen();
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+        if (Object.prototype.hasOwnProperty.call(raw, 'cut_grass') && typeof raw.cut_grass === 'boolean') {
+            out.cut_grass = raw.cut_grass;
+        }
+        if (Object.prototype.hasOwnProperty.call(raw, 'katana') && typeof raw.katana === 'boolean') {
+            out.katana = raw.katana;
+        }
+        if (Object.prototype.hasOwnProperty.call(raw, 'mine') && typeof raw.mine === 'boolean') {
+            out.mine = raw.mine;
+        }
+        if (Object.prototype.hasOwnProperty.call(raw, 'toggle') && typeof raw.toggle === 'boolean') {
+            out.toggle = raw.toggle;
+        }
+    }
+    return out;
+}
 
 
 function migrate_save_v1(obj) {
@@ -35,6 +59,17 @@ function migrate_save_v2(obj) {
     return v3;
 }
 
+function migrate_save_v3(obj) {
+    var v4 = {};
+    for (var k in obj) {
+        if (Object.prototype.hasOwnProperty.call(obj, k)) { v4[k] = obj[k]; }
+    }
+    v4.version = SAVE_VERSION;
+    v4.help_seen = false;
+    v4.mechanics_seen = default_mechanics_seen();
+    return v4;
+}
+
 
 function is_int(n) {
     return typeof n === 'number' && isFinite(n) && Math.floor(n) === n;
@@ -44,6 +79,7 @@ function validate_save(obj) {
     if (!obj || typeof obj !== 'object' || Array.isArray(obj)) { return null; }
     if (obj.version === 1) { obj = migrate_save_v1(obj); }
     if (obj.version === 2) { obj = migrate_save_v2(obj); }
+    if (obj.version === 3) { obj = migrate_save_v3(obj); }
     if (obj.version !== SAVE_VERSION) { return null; }
     if (!is_int(obj.unlocked_level) || obj.unlocked_level < 1 || obj.unlocked_level > LEVELS.length) {
         return null;
@@ -112,6 +148,7 @@ function validate_save(obj) {
             }
         }
     }
+    var mechanics_seen = normalize_mechanics_seen(obj.mechanics_seen);
     return {
         version: SAVE_VERSION,
         unlocked_level: obj.unlocked_level,
@@ -123,7 +160,9 @@ function validate_save(obj) {
         vegetables: vegetables,
         jackpotager: obj.jackpotager === true,
         options: options,
-        settings: settings
+        settings: settings,
+        help_seen: obj.help_seen === true,
+        mechanics_seen: mechanics_seen
     };
 }
 

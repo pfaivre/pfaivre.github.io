@@ -9,7 +9,7 @@ function read_src(name) {
 }
 
 const src = ['ange-gardien-engine.js', 'ange-gardien-autotile.js', 'ange-gardien-gen.js',
-    'ange-gardien-save.js',
+    'ange-gardien-guide.js', 'ange-gardien-save.js',
     'ange-gardien-audio.js']
     .map(read_src).join('\n');
 
@@ -26,7 +26,7 @@ const E = new Function(src + '\n;return {' +
     'poof_back, stop_run,' +
     'advance_core, score_run, stars_for, total_coins, validate_save, apply_win_rewards, AGAUDIO,' +
     'AUTOTILE_VARIANTS, autotile_mask, autotile_index, autotile_sprite_name,' +
-    'autotile_flip_v, autotile_flip_h, autotile_kind, autotile_cell_mask' +
+    'autotile_flip_v, autotile_flip_h, autotile_kind, autotile_cell_mask, AGGuide' +
     '};')();
 
 
@@ -107,6 +107,7 @@ const CASE_FILES = [
     'ange-gardien.test-veg.js',
     'ange-gardien.test-shop.js',
     'ange-gardien.test-save.js',
+    'ange-gardien.test-guide.js',
     'ange-gardien.test-audio.js',
     'ange-gardien.test-autotile.js',
     'ange-gardien.test-bush.js',
