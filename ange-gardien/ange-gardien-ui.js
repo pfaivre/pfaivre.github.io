@@ -42,27 +42,27 @@
     };
 
     var HELP_LINES = [
-        'GUIDEZ TOUDOU LE LAPIN SUR TOUTES LES CAROTTES AVANT LA FIN DU TEMPS.',
+        'Guidez Toudou le lapin sur toutes les carottes avant la fin du temps.',
         '',
-        'CLIC SUR UNE CASE : POSE LA FLECHE CHOISIE (1-4) OU LE KATANA (5).',
-        'CLIC SUR UN OBJET POSE (OU CLIC DROIT) : LE RETIRE ;',
-        'AVEC L\'AUTRE OUTIL SELECTIONNE : ECHANGE (ANCIEN RENDU).',
-        'ESPACE LANCE TOUDOU ; IL AVANCE CASE PAR CASE DANS SA DIRECTION.',
-        'FLECHE POSEE : CHANGE LA DIRECTION DE TOUDOU QUI MARCHE DESSUS,',
-        'PUIS ELLE EST CONSOMMEE.',
-        'BUISSON : DEMI-TOUR. MUR LEVE, MINE, SORTIE OU BOUCLE : POOF,',
-        'RETOUR AU DEPART — VOUS POUVEZ RETENTER, AUCUN ECHEC N\'EXISTE.',
-        'MINE : S\'ARME EN PASSANT A COTE, EXPLOSE AU 2E PASSAGE.',
-        'KATANA : COUPE LE BUISSON DEVANT TOUDOU.',
-        'HERSE : BASCULE LES MURS LEVES/BAISSES (BAISSES = FRANCHISSABLES).',
-        'HERBE COUPEE : FRANCHISSABLE, RIEN NE S\'Y POSE.',
-        'TEMPS ECOULE : TOUDOU SE LANCE TOUT SEUL ; SI CETTE COURSE ECHOUE',
-        'OU SI VOUS L\'ARRATEZ (STOP) : PERDU, RETOUR AU NIVEAU 1 (NIVEAUX',
-        'DEBLOQUES CONSERVES).',
-        'TOUTES LES CAROTTES = NIVEAU REUSSI. PIECES V/B/R = POINTS.',
-        '8 NIVEAUX PORTENT UN LEGUME (JACKPOTAGER) : LES 8 = SUCCES SPECIAL.',
-        'BOUTIQUE : OPTIONS PERMANENTES ACHETEES EN PIECES.',
-        'ESPACE : LANCER / ARRETER. N : NOUVELLE CARTE. M : SON. ESC : RETOUR.'
+        'Clic sur une case : pose la flèche choisie (1-4) ou le katana (5).',
+        'Clic sur un objet posé (ou clic droit) : le retire ;',
+        'avec l\'autre outil sélectionné : échange (ancien rendu).',
+        'Espace lance Toudou ; il avance case par case dans sa direction.',
+        'Flèche posée : change la direction de Toudou qui marche dessus,',
+        'puis elle est consommée.',
+        'Buisson : demi-tour. Mur levé, mine, sortie ou boucle : poof,',
+        'retour au départ — vous pouvez retenter, aucun échec n\'existe.',
+        'Mine : s\'arme en passant à côté, explose au 2e passage.',
+        'Katana : coupe le buisson devant Toudou.',
+        'Herse : bascule les murs levés/baissés (baissés = franchissables).',
+        'Herbe coupée : franchissable, rien ne s\'y pose.',
+        'Temps écoulé : Toudou se lance tout seul ; si cette course échoue',
+        'ou si vous l\'arrêtez (Stop) : perdu, retour au niveau 1 (niveaux',
+        'débloqués conservés).',
+        'Toutes les carottes = niveau réussi. Pièces V/B/R = points.',
+        '8 niveaux portent un légume (Jackpotager) : les 8 = succès spécial.',
+        'Boutique : options permanentes achetées en pièces.',
+        'Espace : lancer / arrêter. N : nouvelle carte. M : son. Esc : retour.'
     ];
 
     function $(id) { return document.getElementById(id); }
@@ -216,7 +216,7 @@
 
 
     function wrap_text(text, max_w) {
-        var words = String(text).toUpperCase().split(/\s+/);
+        var words = String(text).split(/\s+/);
         var lines = [], cur = '';
         var scale = ts(1);
         for (var i = 0; i < words.length; i++) {
@@ -292,15 +292,15 @@
             widgets.push(base_widget({ action: 'jouer',
                 x: ibox.x + Math.round((ibox.w - bw) / 2),
                 y: ibox.y + Math.round(ibox.h * 0.66),
-                w: bw, h: bh, label: 'JOUER', accent: true, text_scale: 2 }));
+                w: bw, h: bh, label: 'Jouer', accent: true, text_scale: 2 }));
         } else if (screen === 'levels') {
             for (n = 1; n <= LEVELS.length; n++) {
                 widgets.push(make_widget('level_' + n, layout.cells[n - 1], offset, {
                     disabled: n > save.unlocked_level, data: { n: n }
                 }));
             }
-            widgets.push(make_widget('settings', layout.settings, 0, { label: 'RÉGLAGES' }));
-            widgets.push(make_widget('shop', layout.shop, 0, { label: 'BOUTIQUE' }));
+            widgets.push(make_widget('settings', layout.settings, 0, { label: 'Réglages' }));
+            widgets.push(make_widget('shop', layout.shop, 0, { label: 'Boutique' }));
         } else if (screen === 'game' && run) {
             for (i = 0; i < 5; i++) {
                 var dis = run.state !== 'placing' ||
@@ -310,13 +310,13 @@
                 }));
             }
             widgets.push(make_widget('launch_stop', layout.launch, 0, {
-                label: run.state === 'running' ? 'STOP' : 'LANCER', accent: true,
+                label: run.state === 'running' ? 'Stop' : 'Lancer', accent: true,
                 disabled: run.state !== 'running' && run.state !== 'placing'
             }));
-            widgets.push(make_widget('levels', layout.levels, 0, { label: 'NIVEAUX' }));
+            widgets.push(make_widget('levels', layout.levels, 0, { label: 'Niveaux' }));
             widgets.push(make_widget('timer', layout.timer, 0, { disabled: true }));
         } else if (screen === 'shop') {
-            widgets.push(make_widget('back', layout.back, 0, { label: 'RETOUR' }));
+            widgets.push(make_widget('back', layout.back, 0, { label: 'Retour' }));
             layout.rows.forEach(function(row) {
                 var b = row.item;
                 var lvl = option_level(save.options[b.id]);
@@ -324,7 +324,7 @@
                 var price = maxed ? null : b.prices[lvl];
                 var r = { x: row.buttonX, y: row.y + row.buttonY, w: row.buttonW, h: row.buttonH };
                 widgets.push(make_widget('buy_' + b.id, r, offset, {
-                    label: maxed ? 'POSSÉDÉ' : String(price),
+                    label: maxed ? 'Possédé' : String(price),
                     icon: maxed ? null : 'coin-1',
                     disabled: maxed || save.coin_wallet < price
                 }));
@@ -333,11 +333,11 @@
             layout.rows.forEach(function(row) {
                 widgets.push(make_widget(row.action, row.rect, offset));
             });
-            widgets.push(make_widget('rules', layout.rules, offset, { label: 'RÈGLES' }));
-            widgets.push(make_widget('reset', layout.reset, offset, { label: 'RÉINIT.' }));
-            widgets.push(make_widget('back', layout.back, 0, { label: 'RETOUR' }));
+            widgets.push(make_widget('rules', layout.rules, offset, { label: 'Règles' }));
+            widgets.push(make_widget('reset', layout.reset, offset, { label: 'Réinit.' }));
+            widgets.push(make_widget('back', layout.back, 0, { label: 'Retour' }));
         } else if (screen === 'help') {
-            widgets.push(make_widget('back', layout.back, 0, { label: 'RETOUR' }));
+            widgets.push(make_widget('back', layout.back, 0, { label: 'Retour' }));
         }
         return widgets;
     }
@@ -638,11 +638,11 @@
         if (action === 'reset') {
             AGAUDIO.click();
             open_modal({
-                title: 'RÉINITIALISER ?',
+                title: 'Réinitialiser ?',
                 text: 'Tout sera effacé : niveaux, étoiles, records, pièces, légumes.',
                 buttons: [
-                    { label: 'CONFIRMER', accent: true, fn: do_reset_save },
-                    { label: 'ANNULER', fn: null }
+                    { label: 'Confirmer', accent: true, fn: do_reset_save },
+                    { label: 'Annuler', fn: null }
                 ]
             });
             return;
@@ -815,13 +815,13 @@
         } else if (run.state === 'lost') {
             var forfeit = !!run.stop_forfeit;
             open_modal({
-                title: forfeit ? LOST_LABEL.stop : (LOST_LABEL[run.reason] || 'PERDU !'),
+                title: forfeit ? LOST_LABEL.stop : (LOST_LABEL[run.reason] || 'Perdu !'),
                 text: forfeit
                     ? 'Le temps est écoulé et vous avez arrêté la course : on retourne au niveau 1 (les niveaux restent débloqués).'
                     : 'Le temps est écoulé et la dernière course a échoué : on retourne au niveau 1 (les niveaux restent débloqués).',
                 buttons: [
-                    { label: 'NIVEAU 1', accent: true, fn: function() { start_level(0); } },
-                    { label: 'NIVEAUX', fn: function() { show_screen('levels'); } }
+                    { label: 'Niveau 1', accent: true, fn: function() { start_level(0); } },
+                    { label: 'Niveaux', fn: function() { show_screen('levels'); } }
                 ]
             });
             announce(forfeit ? 'Course arrêtée — temps écoulé, retour au niveau 1.'
@@ -835,14 +835,14 @@
     function open_win_modal(wp) {
         var s = wp.s, stars = wp.stars, level = wp.level, last = wp.last;
         open_modal({
-            title: last ? 'PARTIE TERMINÉE !' : 'NIVEAU ' + level + ' RÉUSSI !',
+            title: last ? 'Partie terminée !' : 'Niveau ' + level + ' réussi !',
             stars: stars,
             text: 'Pièces +' + s.coins + ' — temps +' + s.time_bonus + ' — niveau +' + s.completion,
-            extra: [{ text: 'TOTAL : ' + s.total + ' POINTS', color: '#8a5a1a', scale: 2, h: 18 }],
+            extra: [{ text: 'Total : ' + s.total + ' points', color: '#8a5a1a', scale: 2, h: 18 }],
             buttons: [
-                { label: last ? 'NIVEAUX' : 'SUIVANT', accent: true,
+                { label: last ? 'Niveaux' : 'Suivant', accent: true,
                   fn: function() { last ? show_screen('levels') : start_level(tier + 1); } },
-                { label: 'NIVEAUX', fn: function() { show_screen('levels'); } }
+                { label: 'Niveaux', fn: function() { show_screen('levels'); } }
             ]
         });
     }
@@ -892,13 +892,13 @@
         var box = r.introBox || r.compute_intro_box();
         var cx = box.x + Math.round(box.w / 2);
         var maxTextW = box.w - ux(24);
-        var title = 'ANGE GARDIEN';
+        var title = 'Ange gardien';
         var titleScale = fit_intro_scale(r, title, maxTextW, ts(4));
         r.draw_text_sh(cx, box.y + ux(20), title, '#ffffff', titleScale,
             INTRO_TEXT_SHADOW.color, 3, INTRO_TEXT_SHADOW.opacity);
         var w = widget_by_action('jouer');
         if (w) { r.draw_button(w); }
-        var footer = 'HOMMAGE NON OFFICIEL AU JEU ANGE GARDIEN DE PRIZEE';
+        var footer = 'Hommage non officiel au jeu Ange gardien de Prizee';
         var footerScale = fit_intro_scale(r, footer, maxTextW, ts(1));
         r.draw_text_sh(cx, box.y + box.h - ux(18), footer, '#eaf6ff', footerScale,
             INTRO_TEXT_SHADOW.color, 1, INTRO_TEXT_SHADOW.opacity);
@@ -949,8 +949,8 @@
         var narrow = layout.narrow;
 
         if (narrow) {
-            r.draw_text_sh(cx, ux(8), 'NIVEAUX', '#ffffff', ts(2), '#000000', 2, 0.6);
-            var jtxt2 = 'JACKPOTAGER : ' + save.vegetables.length + '/' + VEGETABLES.length;
+            r.draw_text_sh(cx, ux(8), 'Niveaux', '#ffffff', ts(2), '#000000', 2, 0.6);
+            var jtxt2 = 'Jackpotager : ' + save.vegetables.length + '/' + VEGETABLES.length;
             r.draw_text_sh(cx, ux(30), jtxt2, '#ffffff', ts(1), '#000000', 2, 0.6);
             var vegSize2 = ux(20);
             var vegGap2 = ux(3);
@@ -969,8 +969,8 @@
             }
         } else {
             var titleY = ux(12);
-            r.draw_text_left_sh(ux(24), titleY, 'NIVEAUX', '#ffffff', ts(3), '#000000', 2, 0.6);
-            var jtxt = 'JACKPOTAGER : ' + save.vegetables.length + '/' + VEGETABLES.length + ' LÉGUMES';
+            r.draw_text_left_sh(ux(24), titleY, 'Niveaux', '#ffffff', ts(3), '#000000', 2, 0.6);
+            var jtxt = 'Jackpotager : ' + save.vegetables.length + '/' + VEGETABLES.length + ' légumes';
             var jw = r.text_width(jtxt, ts(1));
             var vegSize = ux(24);
             var vegGap = ux(4);
@@ -1086,7 +1086,7 @@
         ctx.fillRect(tb.x, tb.y, tb.w, tb.h);
         ctx.fillStyle = run.time_left < 10 ? '#d84b3b' : '#6cc47a';
         ctx.fillRect(tb.x + 1, tb.y + 1, Math.round((tb.w - 2) * pct), tb.h - 2);
-        r.draw_text_sh(tb.x + tb.w / 2, tb.y + ux(5), Math.ceil(run.time_left) + ' S', '#ffffff', ts(1), '#0f3350');
+        r.draw_text_sh(tb.x + tb.w / 2, tb.y + ux(5), Math.ceil(run.time_left) + ' s', '#ffffff', ts(1), '#0f3350');
         if (r.elapsed < r.deck_flash && (((r.elapsed / 120) | 0) % 2 === 0)) {
             ctx.strokeStyle = '#ffd166';
             ctx.lineWidth = Math.max(1, ux(2));
@@ -1110,15 +1110,15 @@
         var offset = clamp_current_scroll();
 
         if (layout.narrow) {
-            r.draw_text_sh(cx, ux(12), 'BOUTIQUE', '#ffffff', ts(2), '#000000', 2, 0.6);
-            var wtxt2 = 'PIÈCES : ' + save.coin_wallet;
+            r.draw_text_sh(cx, ux(12), 'Boutique', '#ffffff', ts(2), '#000000', 2, 0.6);
+            var wtxt2 = 'Pièces : ' + save.coin_wallet;
             var tw2 = r.text_width(wtxt2, ts(1));
             var x02 = Math.round(cx - (ux(16) + ux(4) + tw2) / 2);
             r.sprite('coin-1', x02, ux(34), ux(16), ux(16));
             r.draw_text_left_sh(x02 + ux(20), ux(36), wtxt2, '#ffd166', ts(1), '#000000', 2, 0.6);
         } else {
-            r.draw_text_sh(cx, ux(16), 'BOUTIQUE', '#ffffff', ts(3), '#000000', 2, 0.6);
-            var wtxt = 'PIÈCES : ' + save.coin_wallet;
+            r.draw_text_sh(cx, ux(16), 'Boutique', '#ffffff', ts(3), '#000000', 2, 0.6);
+            var wtxt = 'Pièces : ' + save.coin_wallet;
             var tw = r.text_width(wtxt, ts(1));
             var x0 = Math.round(cx - (ux(16) + ux(4) + tw) / 2);
             r.sprite('coin-1', x0, ux(44), ux(16), ux(16));
@@ -1158,7 +1158,7 @@
         var layout = current_layout();
         var offset = clamp_current_scroll();
         var ctx = r.ctx;
-        r.draw_text_sh(cx, ux(32), 'RÉGLAGES', '#ffffff', ts(3), '#000000', 2, 0.6);
+        r.draw_text_sh(cx, ux(32), 'Réglages', '#ffffff', ts(3), '#000000', 2, 0.6);
 
         var clipped = clip_scroll(r, layout);
         var panel = layout.panel;
@@ -1194,7 +1194,7 @@
         var offset = clamp_current_scroll();
         var panel = layout.panel;
         r.draw_panel(panel.x, panel.y, panel.w, panel.h);
-        r.draw_text(Math.round(vw() / 2), layout.titleY, 'RÈGLES', '#3a2f26', ts(3));
+        r.draw_text(Math.round(vw() / 2), layout.titleY, 'Règles', '#3a2f26', ts(3));
 
         var clipped = clip_scroll(r, layout);
         layout.lines.forEach(function(line) {

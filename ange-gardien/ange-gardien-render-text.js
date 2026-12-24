@@ -1,18 +1,18 @@
 
-var FONT_CHARSET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 +!?,.:-\'()/%ÉÈÀÇ★☆●○∞';
-var FONT_COLS = 16, FONT_CELL_W = 6, FONT_CELL_H = 8, FONT_GW = 5, FONT_GH = 7;
+var FONT_CHARSET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 +!?,.:-\'()/%ÉÈÀÇ★☆●○∞ÂÊÎÔÙÛabcdefghijklmnopqrstuvwxyzàâçéèêëîïôùûü—=;';
+var FONT_COLS = 16, FONT_CELL_W = 6, FONT_CELL_H = 8, FONT_GW = 5, FONT_GH = 8;
 
 Renderer.prototype.font_tint = function(color) {
     if (!this._fontCache) { this._fontCache = {}; }
     return this.tinted_frame('font', color, this._fontCache);
 };
 
-// pixel text centered on cx, top at y; integer scale >= 1. Lowercase maps to
-// uppercase, accents to their uppercase glyph (toUpperCase). Returns width.
+// pixel text centered on cx, top at y; integer scale >= 1. Mixed case is
+// rendered as written (lowercase glyphs have their own sheet rows). Returns width.
 // Missing font sheet -> nothing drawn (never a crash).
 Renderer.prototype.draw_text = function(cx, y, text, color, scale) {
     scale = scale || 2;
-    var s = String(text).toUpperCase();
+    var s = String(text);
     var w = (s.length - 1) * FONT_CELL_W * scale + FONT_GW * scale;
     var x = Math.round(cx - w / 2), yy = Math.round(y);
     var sheet = this.font_tint(color);
@@ -31,13 +31,13 @@ Renderer.prototype.draw_text = function(cx, y, text, color, scale) {
 
 Renderer.prototype.text_width = function(text, scale) {
     scale = scale || 2;
-    var s = String(text).toUpperCase();
+    var s = String(text);
     return (s.length - 1) * FONT_CELL_W * scale + FONT_GW * scale;
 };
 
 Renderer.prototype.draw_text_left = function(x, y, text, color, scale) {
     scale = scale || 2;
-    var s = String(text).toUpperCase();
+    var s = String(text);
     var xx = Math.round(x), yy = Math.round(y);
     var sheet = this.font_tint(color);
     if (!sheet) { return this.text_width(s, scale); }

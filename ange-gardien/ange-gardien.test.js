@@ -115,6 +115,7 @@ const CASE_FILES = [
     'ange-gardien.test-layout.js',
     'ange-gardien.test-gestures.js',
     'ange-gardien.test-render.js',
+    'ange-gardien.test-font.js',
     'ange-gardien.test-render-fx.js',
     'ange-gardien.test-render-shadows.js',
     'ange-gardien.test-render-toudou-shadow.js',

@@ -188,8 +188,8 @@ var AGLayout = (function() {
         var extraY = soundY + ux(scale, 96);
         var halfW = Math.round((pw - ux(scale, 8)) / 2);
         var rows = [
-            { action: 'toggle_sound', label: 'SON', rect: rect(px, soundY, pw, ux(scale, 40)) },
-            { action: 'toggle_music', label: 'MUSIQUE', rect: rect(px, musicY, pw, ux(scale, 40)) }
+            { action: 'toggle_sound', label: 'Son', rect: rect(px, soundY, pw, ux(scale, 40)) },
+            { action: 'toggle_music', label: 'Musique', rect: rect(px, musicY, pw, ux(scale, 40)) }
         ];
         var back = rect(Math.round((w - ux(scale, 120)) / 2), h - ux(scale, 60), ux(scale, 120), ux(scale, 36));
         return scroll_metrics({
