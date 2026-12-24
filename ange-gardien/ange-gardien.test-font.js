@@ -9,9 +9,12 @@ function FontRenderer() {}
 const T = new Function('Renderer',
     read_src('ange-gardien-render-text.js') +
     '\n;return { FONT_CHARSET: FONT_CHARSET, FONT_COLS: FONT_COLS, FONT_CELL_W: FONT_CELL_W,' +
-    ' FONT_CELL_H: FONT_CELL_H, FONT_GW: FONT_GW, FONT_GH: FONT_GH, Renderer: Renderer };')(FontRenderer);
+    ' FONT_CELL_H: FONT_CELL_H, FONT_GW: FONT_GW, FONT_GH: FONT_GH,' +
+    ' FONT_BIG_COLS: FONT_BIG_COLS, FONT_BIG_CELL_W: FONT_BIG_CELL_W, FONT_BIG_CELL_H: FONT_BIG_CELL_H,' +
+    ' FONT_BIG_GW: FONT_BIG_GW, FONT_BIG_GH: FONT_BIG_GH, Renderer: Renderer };')(FontRenderer);
 const CS = T.FONT_CHARSET;
 const FONT_PX = PX.parse_px('font.px', read_src('sprites-pixel/font.px'));
+const FONT_BIG_PX = PX.parse_px('font-big.px', read_src('sprites-pixel/font-big.px'));
 
 // glyph rows for a charset index: FONT_GH strings of FONT_GW chars, '#' = ink
 function glyph_rows(index) {
@@ -26,6 +29,25 @@ function glyph_rows(index) {
         rows.push(row);
     }
     return rows;
+}
+// same for the dedicated large-text font
+function big_glyph_rows(index) {
+    const cx = (index % T.FONT_BIG_COLS) * T.FONT_BIG_CELL_W;
+    const cy = Math.floor(index / T.FONT_BIG_COLS) * T.FONT_BIG_CELL_H;
+    const rows = [];
+    for (let y = 0; y < T.FONT_BIG_GH; y++) {
+        let row = '';
+        for (let x = 0; x < T.FONT_BIG_GW; x++) {
+            row += FONT_BIG_PX.palette[FONT_BIG_PX.rows[cy + y][cx + x]] !== null ? '#' : '.';
+        }
+        rows.push(row);
+    }
+    return rows;
+}
+function big_glyph(ch) {
+    const idx = CS.indexOf(ch);
+    assertTrue(idx >= 0, 'big glyph ' + JSON.stringify(ch) + ' is in FONT_CHARSET');
+    return big_glyph_rows(idx);
 }
 function glyph(ch) {
     const idx = CS.indexOf(ch);
@@ -179,4 +201,79 @@ test('font: every display string literal is covered by the charset (audit)', () 
         }
     }
     assertDeepEqual(problems, [], 'all display string literals are covered by FONT_CHARSET');
+});
+
+// ---- dedicated large-text font (backlog 7) ----
+
+test('font-big: sheet grid matches the big metrics and the shared charset', () => {
+    assertEqual(T.FONT_BIG_GW, 8, 'big glyph width');
+    assertEqual(T.FONT_BIG_GH, 14, 'big glyph height (cap 12 + 2 descender rows)');
+    assertEqual(FONT_BIG_PX.w, T.FONT_BIG_COLS * T.FONT_BIG_CELL_W, 'big sheet width');
+    assertEqual(FONT_BIG_PX.h, Math.ceil(CS.length / T.FONT_BIG_COLS) * T.FONT_BIG_CELL_H,
+        'big sheet height covers the whole charset');
+});
+
+test('font-big: every charset glyph has ink except the space', () => {
+    for (let i = 0; i < CS.length; i++) {
+        const hasInk = big_glyph_rows(i).some(ink);
+        if (CS[i] === ' ') {
+            assertTrue(!hasInk, 'big space glyph is empty');
+        } else {
+            assertTrue(hasInk, 'big glyph ' + JSON.stringify(CS[i]) + ' (index ' + i + ') has ink');
+        }
+    }
+});
+
+test('font-big: cap height, x-height and descender rows are pinned', () => {
+    const A = big_glyph('A'), a = big_glyph('a'), g = big_glyph('g'), o = big_glyph('o');
+    assertTrue(ink(A[0]) && ink(A[11]), 'big caps span rows 0-11 (baseline 11)');
+    assertTrue(!ink(A[12]) && !ink(A[13]), 'big caps have no descender ink');
+    assertTrue(!ink(a[0]) && !ink(a[3]) && ink(a[4]) && ink(a[11]), 'big x-height is rows 4-11');
+    assertTrue(!ink(o[12]) && !ink(o[13]), 'big o has no descender');
+    assertTrue(ink(g[12]) && ink(g[13]), 'big g descends on rows 12-13');
+    for (const ch of ['p', 'q', 'y', 'j']) {
+        assertTrue(ink(big_glyph(ch)[13]), 'big ' + ch + ' has a descender');
+    }
+});
+
+test('font-big: accented glyphs keep the base letter body', () => {
+    assertDeepEqual(big_glyph('é').slice(4, 12), big_glyph('e').slice(4, 12), 'big é keeps the e body');
+    assertDeepEqual(big_glyph('à').slice(4, 12), big_glyph('a').slice(4, 12), 'big à keeps the a body');
+    assertDeepEqual(big_glyph('ü').slice(4, 12), big_glyph('u').slice(4, 12), 'big ü keeps the u body');
+    assertDeepEqual(big_glyph('É').slice(2, 12), big_glyph('È').slice(2, 12), 'big É and È share the compressed E');
+    assertEqual(big_glyph('ç')[12].indexOf('#') >= 0, true, 'big ç has the cedilla below the baseline');
+    assertEqual(big_glyph('Ç')[13].indexOf('#') >= 0, true, 'big Ç has the cedilla below the baseline');
+});
+
+test('font-big: draw_text with big=true uses the big sheet cells and tint', () => {
+    // real font_tint (prototype) + a tinted_frame spy, so the sheet choice is observed
+    const r = new T.Renderer();
+    const calls = [], tinted = [];
+    r.ctx = { drawImage: function() { calls.push(Array.prototype.slice.call(arguments)); } };
+    r.tinted_frame = function(name) { tinted.push(name); return { fake: true }; };
+    r.draw_text(100, 50, 'aA', '#fff', 1, true);
+    assertDeepEqual(tinted, ['font-big'], 'big text tints the font-big sheet');
+    assertEqual(calls.length, 2, 'two big glyphs drawn');
+    for (let i = 0; i < 2; i++) {
+        const ch = 'aA'[i];
+        const idx = CS.indexOf(ch);
+        const wantSx = (idx % T.FONT_BIG_COLS) * T.FONT_BIG_CELL_W;
+        const wantSy = Math.floor(idx / T.FONT_BIG_COLS) * T.FONT_BIG_CELL_H;
+        assertDeepEqual([calls[i][1], calls[i][2]], [wantSx, wantSy],
+            'big glyph ' + ch + ' uses the big sheet cell');
+        assertDeepEqual([calls[i][3], calls[i][4]], [T.FONT_BIG_GW, T.FONT_BIG_GH],
+            'big glyph source rect uses the big metrics');
+    }
+    r.draw_text(0, 0, 'a', '#fff', 1);
+    assertEqual(tinted[1], 'font', 'small text still tints the font sheet');
+});
+
+test('font-big: text_width uses the big advance', () => {
+    const f = fake_text_renderer();
+    assertEqual(f.r.text_width('aA', 1, true), (2 - 1) * T.FONT_BIG_CELL_W + T.FONT_BIG_GW,
+        'big width formula at scale 1');
+    assertEqual(f.r.text_width('aA', 2, true), (2 - 1) * T.FONT_BIG_CELL_W * 2 + T.FONT_BIG_GW * 2,
+        'big width formula at scale 2');
+    assertTrue(f.r.text_width('aA', 1, true) > f.r.text_width('aA', 1),
+        'big text is wider than small text at the same scale');
 });

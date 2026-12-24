@@ -130,14 +130,15 @@ Renderer.prototype.draw_button = function(b) {
     var uiScale = this.uiLayout ? this.uiLayout.scale : 1;
     var scale = Math.max(1, Math.round((b.text_scale || 1) * uiScale));
     var label = b.label || '';
-    var tw = label ? this.text_width(label, scale) : 0;
+    var gh = b.big ? FONT_BIG_GH : FONT_GH;
+    var tw = label ? this.text_width(label, scale, b.big) : 0;
     var f = b.icon && this.frames && this.atlas ? this.frames[b.icon] : null;
     var iw = f ? f.w : 0, ih = f ? f.h : 0;
     var iconGap = this.upx(4);
     var total = (f && label) ? iw + iconGap + tw : (f ? iw : tw);
     var cx0 = x + Math.round((w - total) / 2);
-    var cy = y + dy + Math.round((h - (f ? ih : FONT_GH * scale)) / 2);
-    var ty = f ? cy + Math.round((ih - FONT_GH * scale) / 2) : cy;
+    var cy = y + dy + Math.round((h - (f ? ih : gh * scale)) / 2);
+    var ty = f ? cy + Math.round((ih - gh * scale) / 2) : cy;
     if (f) {
         this.ctx.save();
         this.ctx.translate(cx0 + iw / 2, cy + ih / 2);
@@ -147,7 +148,7 @@ Renderer.prototype.draw_button = function(b) {
         cx0 += iw + iconGap;
     }
     if (label) {
-        this.draw_text_left(cx0, ty, label, b.disabled ? '#9a94a0' : (b.label_color || '#3a2f26'), scale);
+        this.draw_text_left(cx0, ty, label, b.disabled ? '#9a94a0' : (b.label_color || '#3a2f26'), scale, b.big);
     }
     if (b.focused) { // in-canvas focus ring (drawn on top, never clipped)
         ctx.strokeStyle = '#ffd166';

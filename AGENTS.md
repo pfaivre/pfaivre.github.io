@@ -85,6 +85,12 @@ or `ange-gardien-render.js`, which are already large.
   regression tests for interrupted drags, flings, and snap-back.
 - Preserve keyboard operation, visible focus, the screen-reader board mirror, polite live
   announcements, touch targets, safe-area handling, and `prefers-reduced-motion` behavior.
+- Text uses two pixel fonts that share one charset (`FONT_CHARSET` in
+  `ange-gardien-render-text.js`): the small `font` for body text and the dedicated
+  `font-big` for titles and prominent text (pass `big` to the draw helpers; button
+  widgets take `big: true`). Glyphs live in `sprites-pixel/font.px` and
+  `sprites-pixel/font-big.px`. Keep every display string inside the charset — the font
+  tests audit all UI string literals and fail on any missing glyph.
 - If the save shape changes, update validation and migration in `ange-gardien-save.js` and
   test compatible older saves. Do not discard valid progress.
 
@@ -118,7 +124,7 @@ gjs tools/px_pack.js
 - [ ] Improve the settings page layout, including margins, colors, and spacing.
 - [ ] Make help less verbose and add illustrations; open it on first start and persist the
   seen/dismissed state so it does not reopen unexpectedly.
-- [ ] Add lowercase characters to the font and audit uppercase-only text transforms.
-- [ ] Add a dedicated font for large text.
+- [x] Add lowercase characters to the font and audit uppercase-only text transforms.
+- [x] Add a dedicated font for large text.
 - [ ] Fix the shop's purchased-item bullets overlapping the text below them; add a layout
   regression test.

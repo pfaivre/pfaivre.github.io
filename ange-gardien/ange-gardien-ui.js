@@ -292,7 +292,7 @@
             widgets.push(base_widget({ action: 'jouer',
                 x: ibox.x + Math.round((ibox.w - bw) / 2),
                 y: ibox.y + Math.round(ibox.h * 0.66),
-                w: bw, h: bh, label: 'Jouer', accent: true, text_scale: 2 }));
+                w: bw, h: bh, label: 'Jouer', accent: true, text_scale: 1, big: true }));
         } else if (screen === 'levels') {
             for (n = 1; n <= LEVELS.length; n++) {
                 widgets.push(make_widget('level_' + n, layout.cells[n - 1], offset, {
@@ -860,9 +860,9 @@
     }
 
     var WOOD_TEXT_SHADOW = { color: '#2e2118', blur: 1, opacity: 0.65 };
-    function draw_wood_text(r, cx, y, text, color, scale) {
+    function draw_wood_text(r, cx, y, text, color, scale, big) {
         r.draw_text_sh(cx, y, text, color, ts(scale), WOOD_TEXT_SHADOW.color,
-            WOOD_TEXT_SHADOW.blur, WOOD_TEXT_SHADOW.opacity);
+            WOOD_TEXT_SHADOW.blur, WOOD_TEXT_SHADOW.opacity, big);
     }
     function draw_wood_text_left(r, x, y, text, color, scale) {
         r.draw_text_left_sh(x, y, text, color, ts(scale), WOOD_TEXT_SHADOW.color,
@@ -882,8 +882,8 @@
         if (modal) { draw_modal(r); }
     }
 
-    function fit_intro_scale(r, text, maxW, desired) {
-        var w = r.text_width(text, desired);
+    function fit_intro_scale(r, text, maxW, desired, big) {
+        var w = r.text_width(text, desired, big);
         if (w <= maxW) { return desired; }
         return Math.max(1, Math.floor(desired * maxW / w));
     }
@@ -893,9 +893,9 @@
         var cx = box.x + Math.round(box.w / 2);
         var maxTextW = box.w - ux(24);
         var title = 'Ange gardien';
-        var titleScale = fit_intro_scale(r, title, maxTextW, ts(4));
+        var titleScale = fit_intro_scale(r, title, maxTextW, ts(2), true);
         r.draw_text_sh(cx, box.y + ux(20), title, '#ffffff', titleScale,
-            INTRO_TEXT_SHADOW.color, 3, INTRO_TEXT_SHADOW.opacity);
+            INTRO_TEXT_SHADOW.color, 3, INTRO_TEXT_SHADOW.opacity, true);
         var w = widget_by_action('jouer');
         if (w) { r.draw_button(w); }
         var footer = 'Hommage non officiel au jeu Ange gardien de Prizee';
@@ -949,7 +949,7 @@
         var narrow = layout.narrow;
 
         if (narrow) {
-            r.draw_text_sh(cx, ux(8), 'Niveaux', '#ffffff', ts(2), '#000000', 2, 0.6);
+            r.draw_text_sh(cx, ux(8), 'Niveaux', '#ffffff', ts(1), '#000000', 2, 0.6, true);
             var jtxt2 = 'Jackpotager : ' + save.vegetables.length + '/' + VEGETABLES.length;
             r.draw_text_sh(cx, ux(30), jtxt2, '#ffffff', ts(1), '#000000', 2, 0.6);
             var vegSize2 = ux(20);
@@ -969,7 +969,7 @@
             }
         } else {
             var titleY = ux(12);
-            r.draw_text_left_sh(ux(24), titleY, 'Niveaux', '#ffffff', ts(3), '#000000', 2, 0.6);
+            r.draw_text_left_sh(ux(24), titleY, 'Niveaux', '#ffffff', ts(2), '#000000', 2, 0.6, true);
             var jtxt = 'Jackpotager : ' + save.vegetables.length + '/' + VEGETABLES.length + ' légumes';
             var jw = r.text_width(jtxt, ts(1));
             var vegSize = ux(24);
@@ -1006,10 +1006,10 @@
             var best = save.best[n];
             r.draw_button({ x: w.x, y: w.y, w: w.w, h: w.h, disabled: locked, focused: w.focused, pressed: w.pressed, hover: w.hover, wood: true, wood_seed: n });
             if (locked) {
-                draw_wood_text(r, w.x + w.w / 2, w.y + ux(6), String(n), '#9a94a0', 2);
+                draw_wood_text(r, w.x + w.w / 2, w.y + ux(6), String(n), '#9a94a0', 1, true);
                 draw_stars(r, w.x + w.w / 2, w.y + ux(23), 0, ux(16));
             } else {
-                draw_wood_text(r, w.x + w.w / 2, w.y + ux(6), String(n), '#fff6e2', 2);
+                draw_wood_text(r, w.x + w.w / 2, w.y + ux(6), String(n), '#fff6e2', 1, true);
                 draw_stars(r, w.x + w.w / 2, w.y + ux(23), stars, ux(16));
                 if (best) { draw_wood_text(r, w.x + w.w / 2, w.y + ux(43), String(best), '#f2ead8', 1); }
             }
@@ -1110,14 +1110,14 @@
         var offset = clamp_current_scroll();
 
         if (layout.narrow) {
-            r.draw_text_sh(cx, ux(12), 'Boutique', '#ffffff', ts(2), '#000000', 2, 0.6);
+            r.draw_text_sh(cx, ux(12), 'Boutique', '#ffffff', ts(1), '#000000', 2, 0.6, true);
             var wtxt2 = 'Pièces : ' + save.coin_wallet;
             var tw2 = r.text_width(wtxt2, ts(1));
             var x02 = Math.round(cx - (ux(16) + ux(4) + tw2) / 2);
             r.sprite('coin-1', x02, ux(34), ux(16), ux(16));
             r.draw_text_left_sh(x02 + ux(20), ux(36), wtxt2, '#ffd166', ts(1), '#000000', 2, 0.6);
         } else {
-            r.draw_text_sh(cx, ux(16), 'Boutique', '#ffffff', ts(3), '#000000', 2, 0.6);
+            r.draw_text_sh(cx, ux(16), 'Boutique', '#ffffff', ts(2), '#000000', 2, 0.6, true);
             var wtxt = 'Pièces : ' + save.coin_wallet;
             var tw = r.text_width(wtxt, ts(1));
             var x0 = Math.round(cx - (ux(16) + ux(4) + tw) / 2);
@@ -1158,7 +1158,7 @@
         var layout = current_layout();
         var offset = clamp_current_scroll();
         var ctx = r.ctx;
-        r.draw_text_sh(cx, ux(32), 'Réglages', '#ffffff', ts(3), '#000000', 2, 0.6);
+        r.draw_text_sh(cx, ux(32), 'Réglages', '#ffffff', ts(2), '#000000', 2, 0.6, true);
 
         var clipped = clip_scroll(r, layout);
         var panel = layout.panel;
@@ -1168,7 +1168,7 @@
             var ry = row.rect.y - offset;
             var on = row.action === 'toggle_sound' ? save.settings.sound : save.settings.music;
             r.draw_checkbox(panel.x + ux(44), ry, on, ux(14));
-            r.draw_text_left(panel.x + ux(68), ry - ux(1), row.label, '#3a2f26', ts(2));
+            r.draw_text_left(panel.x + ux(68), ry - ux(1), row.label, '#3a2f26', ts(1), true);
             if (w && w.focused) {
                 ctx.strokeStyle = '#ffd166';
                 ctx.lineWidth = Math.max(1, ux(2));
@@ -1194,7 +1194,7 @@
         var offset = clamp_current_scroll();
         var panel = layout.panel;
         r.draw_panel(panel.x, panel.y, panel.w, panel.h);
-        r.draw_text(Math.round(vw() / 2), layout.titleY, 'Règles', '#3a2f26', ts(3));
+        r.draw_text(Math.round(vw() / 2), layout.titleY, 'Règles', '#3a2f26', ts(2), true);
 
         var clipped = clip_scroll(r, layout);
         layout.lines.forEach(function(line) {
@@ -1214,10 +1214,13 @@
         var cx = Math.round(W / 2);
         r.dim(0.55);
         r.draw_panel(modal.x, modal.y, modal.w, modal.h);
-        r.draw_text_sh(cx, modal.y + ux(10), modal.title, '#3a2f26', ts(2), '#000000', 2, 0.35);
+        r.draw_text_sh(cx, modal.y + ux(10), modal.title, '#3a2f26', ts(1), '#000000', 2, 0.35, true);
         modal.lines.forEach(function(ln) {
             if (ln.stars !== undefined) { draw_stars(r, cx, ln.y, ln.stars, ux(32)); }
-            else { r.draw_text(cx, ln.y, ln.text, ln.color, ts(ln.scale)); }
+            else {
+                var lineBig = ln.scale >= 2;
+                r.draw_text(cx, ln.y, ln.text, ln.color, lineBig ? ts(ln.scale - 1) : ts(ln.scale), lineBig);
+            }
         });
         modal.widgets.forEach(function(w) {
             r.draw_button({
