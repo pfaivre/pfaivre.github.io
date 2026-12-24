@@ -247,6 +247,8 @@ test('font-big: cap height, x-height and descender rows are pinned', () => {
 test('font-big: accented glyphs keep the base letter body', () => {
     assertDeepEqual(big_glyph('é').slice(4, 12), big_glyph('e').slice(4, 12), 'big é keeps the e body');
     assertDeepEqual(big_glyph('à').slice(4, 12), big_glyph('a').slice(4, 12), 'big à keeps the a body');
+    assertDeepEqual(big_glyph('ù').slice(4, 12), big_glyph('u').slice(4, 12), 'big ù keeps the u body');
+    assertDeepEqual(big_glyph('û').slice(4, 12), big_glyph('u').slice(4, 12), 'big û keeps the u body');
     assertDeepEqual(big_glyph('ü').slice(4, 12), big_glyph('u').slice(4, 12), 'big ü keeps the u body');
     assertDeepEqual(big_glyph('É').slice(2, 12), big_glyph('È').slice(2, 12), 'big É and È share the compressed E');
     assertDeepEqual(big_glyph('À').slice(0, 2), big_glyph('È').slice(0, 2), 'big À and È share the grave accent');
