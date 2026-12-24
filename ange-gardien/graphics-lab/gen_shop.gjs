@@ -1,24 +1,22 @@
 
-const GLib = imports.gi.GLib;
-const byteArray = imports.byteArray;
+const fs = require('node:fs');
+const path = require('node:path');
+const zlib = require('node:zlib');
 
-const scriptPath = imports.system.programInvocationName;
-const dir = GLib.path_get_dirname(scriptPath);
-const rootDir = GLib.path_get_dirname(dir);
+const dir = __dirname;
+const rootDir = path.join(dir, '..');
 
-function loadLib(path, name) {
-    const [ok, bytes] = GLib.file_get_contents(path);
-    if (!ok) { throw new Error('cannot read ' + path); }
-    return new Function(byteArray.toString(bytes) + '\n;return ' + name + ';')();
+function loadLib(file, name) {
+    return new Function(fs.readFileSync(file, 'utf8') + '\n;return ' + name + ';')();
 }
-const PX = loadLib(GLib.build_filenamev([rootDir, 'tools', 'px_lib.js']), 'PX_LIB');
-const PNG = loadLib(GLib.build_filenamev([rootDir, 'tools', 'png_lib.js']), 'PX_PNG_LIB');
+const PX = loadLib(path.join(rootDir, 'tools', 'px_lib.js'), 'PX_LIB');
+const PNG = new Function('PX_ZLIB_DEFLATE',
+    fs.readFileSync(path.join(rootDir, 'tools', 'png_lib.js'), 'utf8') + '\n;return PX_PNG_LIB;')(
+    function(bytes) { return Array.from(zlib.deflateSync(Buffer.from(bytes), { level: 9 })); });
 
 function loadPx(name) {
-    const [ok, bytes] = GLib.file_get_contents(
-        GLib.build_filenamev([rootDir, 'sprites-pixel', name + '.px']));
-    if (!ok) { throw new Error('cannot read ' + name); }
-    return PX.px_colors(PX.parse_px(name, byteArray.toString(bytes)));
+    return PX.px_colors(PX.parse_px(name,
+        fs.readFileSync(path.join(rootDir, 'sprites-pixel', name + '.px'), 'utf8')));
 }
 
 const W = 24, H = 24;
@@ -174,9 +172,9 @@ const FILE = {
     aimant: ['shop-aimant', 'shop-aimant.px — 24x24 boutique icon, variant A (graphics-lab gen_shop.gjs, 2026-12-20). Drawn at 24x24 in draw_shop.']
 };
 
-function encodeSheet(grid, path) {
+function encodeSheet(grid, file) {
     const h = grid.length, w = grid[0].length;
-    GLib.mkdir_with_parents(GLib.path_get_dirname(path), 0o755);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
     const CHARSET = ' abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
     const pal = { '.': null };
     const rows = [];
@@ -197,8 +195,8 @@ function encodeSheet(grid, path) {
     const palette = {};
     for (const k of Object.keys(pal)) { palette[pal[k]] = k === '.' ? null : k; }
     const bytes = PNG.px_to_png_bytes({ w: w, h: h, palette: palette, rows: rows });
-    GLib.file_set_contents(path, new Uint8Array(bytes));
-    print('wrote ' + path + ' (' + w + 'x' + h + ')');
+    fs.writeFileSync(file, Buffer.from(bytes));
+    console.log('wrote ' + file + ' (' + w + 'x' + h + ')');
 }
 function blitScaled(dst, src, ox, oy, scale) {
     for (let y = 0; y < src.length; y++) {
@@ -227,16 +225,16 @@ ITEMS.forEach((item, ri) => {
     blitScaled(sheet, KEPT[item], ox, oy + 24 * 4 + 6, 2);
     blitScaled(sheet, KEPT[item], ox + 24 * 2 + 6, oy + 24 * 4 + 6, 1);
 });
-encodeSheet(sheet, GLib.build_filenamev([dir, '.sheet', 'shop.png']));
+encodeSheet(sheet, path.join(dir, '.sheet', 'shop.png'));
 
-const emit = GLib.getenv('SHOP_EMIT');
+const emit = process.env.SHOP_EMIT;
 if (emit) {
     for (const item of ITEMS) {
         const [file, header] = FILE[item];
         const text = PX.serialize_px(header, KEPT[item]);
-        const path = GLib.build_filenamev([rootDir, 'sprites-pixel', file + '.px']);
-        GLib.file_set_contents(path, text);
-        print('emitted ' + item + ' -> ' + path);
+        const outPath = path.join(rootDir, 'sprites-pixel', file + '.px');
+        fs.writeFileSync(outPath, text);
+        console.log('emitted ' + item + ' -> ' + outPath);
     }
 }
-print('done — sheet: graphics-lab/.sheet/shop.png (rows ' + ITEMS.join(', ') + ')');
+console.log('done — sheet: graphics-lab/.sheet/shop.png (rows ' + ITEMS.join(', ') + ')');

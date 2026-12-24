@@ -1,14 +1,11 @@
 
 var PD = (typeof PXDRAW !== 'undefined') ? PXDRAW : (function() {
-    if (typeof imports === 'undefined') {
+    if (typeof require !== 'function' || typeof __dirname === 'undefined') {
         throw new Error('pxdraw.js must be loaded before gen_start.gjs');
     }
-    const GLib = imports.gi.GLib;
-    const byteArray = imports.byteArray;
-    const dir = GLib.path_get_dirname(imports.system.programInvocationName);
-    const [ok, bytes] = GLib.file_get_contents(GLib.build_filenamev([dir, 'pxdraw.js']));
-    if (!ok) { throw new Error('cannot read pxdraw.js'); }
-    return new Function(byteArray.toString(bytes) + '\n;return PXDRAW;')();
+    const fs = require('node:fs');
+    const path = require('node:path');
+    return new Function(fs.readFileSync(path.join(__dirname, 'pxdraw.js'), 'utf8') + '\n;return PXDRAW;')();
 })();
 
 const P = {
@@ -157,30 +154,31 @@ const KEPT = { gridW: 28, gridH: 28, cx: 13.5, cy: 11, r: 10.5, skirt: 5,
                flange: 2, rings: [6.9, 4.0] };
 
 function main() {
-    const GLib = imports.gi.GLib;
-    const byteArray = imports.byteArray;
-    const scriptPath = imports.system.programInvocationName;
-    const dir = GLib.path_get_dirname(scriptPath);
-    const rootDir = GLib.path_get_dirname(dir);
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const zlib = require('node:zlib');
+    const dir = __dirname;
+    const rootDir = path.join(dir, '..');
 
-    function loadLib(path, name) {
-        const [ok, bytes] = GLib.file_get_contents(path);
-        if (!ok) { throw new Error('cannot read ' + path); }
-        return new Function(byteArray.toString(bytes) + '\n;return ' + name + ';')();
+    function loadLib(file, name) {
+        return new Function(fs.readFileSync(file, 'utf8') + '\n;return ' + name + ';')();
     }
-    const PX = loadLib(GLib.build_filenamev([rootDir, 'tools', 'px_lib.js']), 'PX_LIB');
-    const SH = loadLib(GLib.build_filenamev([dir, 'gen_shared.js']), 'GEN_SHARED');
-    const PNG = loadLib(GLib.build_filenamev([rootDir, 'tools', 'png_lib.js']), 'PX_PNG_LIB');
+    const PX = loadLib(path.join(rootDir, 'tools', 'px_lib.js'), 'PX_LIB');
+    const SH = new Function('require',
+        fs.readFileSync(path.join(dir, 'gen_shared.js'), 'utf8') + '\n;return GEN_SHARED;')(require);
+    const PNG = new Function('PX_ZLIB_DEFLATE',
+        fs.readFileSync(path.join(rootDir, 'tools', 'png_lib.js'), 'utf8') + '\n;return PX_PNG_LIB;')(
+        function(bytes) { return Array.from(zlib.deflateSync(Buffer.from(bytes), { level: 9 })); });
 
     const g = build(KEPT);
-    print('=== start.px — ' + g.w + 'x' + g.h + ' tree stump (kept draft variant A4)');
-    print(PD.ascii(g, CHARS));
+    console.log('=== start.px — ' + g.w + 'x' + g.h + ' tree stump (kept draft variant A4)');
+    console.log(PD.ascii(g, CHARS));
     const problems = PD.checkSeal(g, 'start', P.outline);
     if (problems.length > 0) {
-        for (const p of problems) { print('SEAL BREACH: ' + p); }
+        for (const p of problems) { console.log('SEAL BREACH: ' + p); }
         throw new Error(problems.length + ' seal breach(es) — fix before showing');
     }
-    print('seal: OK');
+    console.log('seal: OK');
 
     const M = 16, GAP = 12, ZOOM = 8;
 
@@ -201,22 +199,22 @@ function main() {
         SH.blit(sheet, g.px, M, M, ZOOM);
         SH.blit(sheet, inCell(g.px, g.w, g.h, '#5cb544'), M + Math.floor((colW - 64) / 2), row2Y, 2);
         SH.blit(sheet, inCell(g.px, g.w, g.h, '#55aa3f'), M + Math.floor((colW - 32) / 2), row3Y, 1);
-        const path = GLib.build_filenamev([dir, '.sheet', 'start-preview.png']);
-        SH.encodeSheet(sheet, path, GLib, PNG);
+        const outPath = path.join(dir, '.sheet', 'start-preview.png');
+        SH.encodeSheet(sheet, outPath, PNG);
     }
     renderSheet();
 
 
-    if (GLib.getenv('START_EMIT')) {
+    if (process.env.START_EMIT) {
         const header = 'start.px — ' + g.w + 'x' + g.h + '. Tree stump « souche basse », kept draft variant A4' +
             ' (graphics-lab gen_start.gjs, 2026-12-22): true-circle cut face with growth rings over a' +
             ' mine-exact cylinder skirt with a base sole. 28x28 — the renderer centers the frame in the' +
             ' 32x32 cell. Regenerate with graphics-lab/gen_start.gjs (START_EMIT=1).';
-        const path = GLib.build_filenamev([rootDir, 'sprites-pixel', 'start.px']);
-        GLib.file_set_contents(path, PX.serialize_px(header, g.px));
-        print('emitted start.px (' + g.w + 'x' + g.h + ') — re-run: gjs ange-gardien/tools/px_pack.js');
+        const outPath = path.join(rootDir, 'sprites-pixel', 'start.px');
+        fs.writeFileSync(outPath, PX.serialize_px(header, g.px));
+        console.log('emitted start.px (' + g.w + 'x' + g.h + ') — re-run: node ange-gardien/tools/px_pack.js');
     }
-    print('done — preview sheet in graphics-lab/.sheet/start-preview.png');
+    console.log('done — preview sheet in graphics-lab/.sheet/start-preview.png');
 }
 
-if (typeof imports !== 'undefined' && imports.system.programInvocationName.endsWith('gen_start.gjs')) { main(); }
+if (typeof module !== 'undefined' && require.main === module) { main(); }

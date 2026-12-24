@@ -353,16 +353,12 @@ const GAME_FRAMES = ALL_FRAMES.map(function(v) {
 });
 
 function main() {
-    const GLib = imports.gi.GLib;
-    const byteArray = imports.byteArray;
-    const scriptPath = imports.system.programInvocationName;
-    const dir = GLib.path_get_dirname(scriptPath);
-    const rootDir = GLib.path_get_dirname(dir);
-    const [okLib, libBytes] = GLib.file_get_contents(GLib.build_filenamev([rootDir, 'tools', 'px_lib.js']));
-    if (!okLib) { throw new Error('cannot read px_lib.js'); }
-    const PX = new Function(byteArray.toString(libBytes) + '\n;return PX_LIB;')();
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const rootDir = path.join(__dirname, '..');
+    const PX = new Function(fs.readFileSync(path.join(rootDir, 'tools', 'px_lib.js'), 'utf8') + '\n;return PX_LIB;')();
 
-    const emit = !!GLib.getenv('TOUDOU_EMIT');
+    const emit = !!process.env.TOUDOU_EMIT;
     const D_GAME_HEADER = function(frame) {
         return frame + '.px — 24x24 Toudou, variant D « original+ » (graphics lab, gen_toudou.gjs, TOUDOU_EMIT=1).\n' +
             '# Base frame = FRONT view (facing camera); idle/win/dizzy always use it, blink/air have\n' +
@@ -379,27 +375,27 @@ function main() {
     let failures = 0;
     for (const v of GAME_FRAMES) {
         const g = v.draw();
-        print('=== ' + v.name + ' — ' + v.label);
-        print(ascii(g));
+        console.log('=== ' + v.name + ' — ' + v.label);
+        console.log(ascii(g));
         const problems = checkSeal(g, v.name);
         if (problems.length > 0) {
             failures += problems.length;
-            for (const p of problems) { print('SEAL BREACH: ' + p); }
+            for (const p of problems) { console.log('SEAL BREACH: ' + p); }
         } else {
-            print('seal: OK');
+            console.log('seal: OK');
         }
         if (emit) {
             const header = v.draft ? D_GAME_HEADER(v.name) : M11_GAME_HEADER(v.name);
-            GLib.file_set_contents(GLib.build_filenamev([rootDir, 'sprites-pixel', v.name + '.px']),
+            fs.writeFileSync(path.join(rootDir, 'sprites-pixel', v.name + '.px'),
                 PX.serialize_px(header, g));
-            print('emitted ' + v.name + '.px to sprites-pixel/ — re-run tools/px_pack.js');
+            console.log('emitted ' + v.name + '.px to sprites-pixel/ — re-run tools/px_pack.js');
         }
-        print('');
+        console.log('');
     }
     if (failures > 0) {
         throw new Error(failures + ' seal breach(es) — fix before showing');
     }
-    print('done');
+    console.log('done');
 }
 
-if (typeof imports !== 'undefined' && imports.system.programInvocationName.endsWith('gen_toudou.gjs')) { main(); }
+if (typeof module !== 'undefined' && require.main === module) { main(); }

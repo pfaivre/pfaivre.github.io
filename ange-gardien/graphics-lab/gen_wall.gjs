@@ -1,20 +1,17 @@
 
-const GLib = imports.gi.GLib;
-const byteArray = imports.byteArray;
+const fs = require('node:fs');
+const path = require('node:path');
 
-const scriptPath = imports.system.programInvocationName;
-const dir = GLib.path_get_dirname(scriptPath);
-const rootDir = GLib.path_get_dirname(dir);
+const dir = __dirname;
+const rootDir = path.join(dir, '..');
 
-function loadLib(path, name) {
-    const [ok, bytes] = GLib.file_get_contents(path);
-    if (!ok) { throw new Error('cannot read ' + path); }
-    return new Function(byteArray.toString(bytes) + '\n;return ' + name + ';')();
+function loadLib(file, name) {
+    return new Function(fs.readFileSync(file, 'utf8') + '\n;return ' + name + ';')();
 }
-const PX = loadLib(GLib.build_filenamev([rootDir, 'tools', 'px_lib.js']), 'PX_LIB');
-const PD = loadLib(GLib.build_filenamev([dir, 'pxdraw.js']), 'PXDRAW');
+const PX = loadLib(path.join(rootDir, 'tools', 'px_lib.js'), 'PX_LIB');
+const PD = loadLib(path.join(dir, 'pxdraw.js'), 'PXDRAW');
 
-const autoDir = GLib.build_filenamev([rootDir, 'sprites-pixel', 'autotile']);
+const autoDir = path.join(rootDir, 'sprites-pixel', 'autotile');
 
 // deterministic hash -> [0,1)
 function hash2(x, y, salt) {
@@ -49,9 +46,8 @@ const PRIM_NAMES = ['fill', 'n', 'e', 's', 'w', 'onw', 'one', 'ose', 'osw', 'inw
 const foot = {};
 const innerCols = {};
 for (const pn of PRIM_NAMES) {
-    const [ok, b] = GLib.file_get_contents(GLib.build_filenamev([autoDir, 'wall-' + pn + '.px']));
-    if (!ok) { throw new Error('missing primitive wall-' + pn + '.px'); }
-    const px = PX.parse_px('wall-' + pn + '.px', byteArray.toString(b));
+    const px = PX.parse_px('wall-' + pn + '.px',
+        fs.readFileSync(path.join(autoDir, 'wall-' + pn + '.px'), 'utf8'));
     if (px.w !== 32 || px.h !== 32) { throw new Error('wall-' + pn + ' must be 32x32'); }
     const f = [], cols = [];
     for (let y = 0; y < 32; y++) {
@@ -65,8 +61,8 @@ for (const pn of PRIM_NAMES) {
     foot[pn] = f;
     if (pn[0] === 'i') { innerCols[pn] = cols; }
 }
-const [okF, bF] = GLib.file_get_contents(GLib.build_filenamev([autoDir, 'wall-front.px']));
-const frontPx = PX.parse_px('wall-front.px', byteArray.toString(bF));
+const frontPx = PX.parse_px('wall-front.px',
+    fs.readFileSync(path.join(autoDir, 'wall-front.px'), 'utf8'));
 const frontFoot = [];
 for (let y = 0; y < 8; y++) {
     frontFoot.push([]);
@@ -245,7 +241,7 @@ const STYLES = [
 const CHARS = {};
 
 let failures = 0;
-const emitStyle = GLib.getenv('WALL_EMIT');
+const emitStyle = process.env.WALL_EMIT;
 for (const s of STYLES) {
     const styleName = s[0], style = s[1];
     const prims = buildPrimitives(style);
@@ -263,29 +259,29 @@ for (const s of STYLES) {
         headers.frontw = 'Autotile primitive: wall front face LEFT end cap (rounded vertical edge + bottom rim notches), « ' + styleName + ' » style — applied only when the W neighbour is not a wall';
         headers.fronte = 'Autotile primitive: wall front face RIGHT end cap (mirror of frontw), « ' + styleName + ' » style — applied only when the E neighbour is not a wall';
         for (const pn of ['fill', 'front', 'frontw', 'fronte', 'n', 'e', 's', 'w', 'onw', 'one', 'ose', 'osw']) {
-            GLib.file_set_contents(GLib.build_filenamev([autoDir, 'wall-' + pn + '.px']),
+            fs.writeFileSync(path.join(autoDir, 'wall-' + pn + '.px'),
                 PX.serialize_px(headers[pn], prims[pn]));
         }
-        print('emitted « ' + styleName + ' » primitives to ' + autoDir);
+        console.log('emitted « ' + styleName + ' » primitives to ' + autoDir);
     }
     const chars = { [style.outline]: 'o', [style.shade]: 's' };
-    print('=== wall style « ' + styleName + ' » — lone wall (mask 0) ascii:');
+    console.log('=== wall style « ' + styleName + ' » — lone wall (mask 0) ascii:');
     const lone = composeVariant(prims, 0);
     const asciiRows = lone.map((row) => row.map((c) => {
         if (c === null) { return '.'; }
         if (!chars[c]) { chars[c] = String.fromCharCode(97 + Object.keys(chars).length - 2); }
         return chars[c];
     }).join('')).join('\n');
-    print(asciiRows);
+    console.log(asciiRows);
     const topGrid = { w: 32, h: 32, px: lone.slice(0, 32) };
     const frontGrid = { w: 32, h: 8, px: lone.slice(32, 40) };
     const problems = PD.checkSeal(topGrid, styleName + ' top', style.outline)
         .concat(PD.checkSeal(frontGrid, styleName + ' front', style.outline));
     if (problems.length > 0) {
         failures += problems.length;
-        for (const p of problems.slice(0, 5)) { print('SEAL BREACH: ' + p); }
-    } else { print('seal: OK'); }
-    print('');
+        for (const p of problems.slice(0, 5)) { console.log('SEAL BREACH: ' + p); }
+    } else { console.log('seal: OK'); }
+    console.log('');
 }
 if (failures > 0) { throw new Error(failures + ' seal breach(es)'); }
-print('done');
+console.log('done');

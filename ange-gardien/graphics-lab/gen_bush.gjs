@@ -1,18 +1,15 @@
 
-const GLib = imports.gi.GLib;
-const byteArray = imports.byteArray;
+const fs = require('node:fs');
+const path = require('node:path');
 
-const scriptPath = imports.system.programInvocationName;
-const dir = GLib.path_get_dirname(scriptPath);
-const rootDir = GLib.path_get_dirname(dir);
+const dir = __dirname;
+const rootDir = path.join(dir, '..');
 
-function loadLib(path, name) {
-    const [ok, bytes] = GLib.file_get_contents(path);
-    if (!ok) { throw new Error('cannot read ' + path); }
-    return new Function(byteArray.toString(bytes) + '\n;return ' + name + ';')();
+function loadLib(file, name) {
+    return new Function(fs.readFileSync(file, 'utf8') + '\n;return ' + name + ';')();
 }
-const PX = loadLib(GLib.build_filenamev([rootDir, 'tools', 'px_lib.js']), 'PX_LIB');
-const PD = loadLib(GLib.build_filenamev([dir, 'pxdraw.js']), 'PXDRAW');
+const PX = loadLib(path.join(rootDir, 'tools', 'px_lib.js'), 'PX_LIB');
+const PD = loadLib(path.join(dir, 'pxdraw.js'), 'PXDRAW');
 
 const W = 24, H = 36;
 
@@ -143,7 +140,7 @@ const BUSHES = [
 ];
 
 let failures = 0;
-const emit = !!GLib.getenv('BUSH_EMIT');
+const emit = !!process.env.BUSH_EMIT;
 const GAME_HEADERS = {
     'bush-a': 'bush-a.px — 24x36 bush variant A « touffes » (big round clumps), circular base.\n' +
         '# Picked per bush cell by bush_sprite_index(map.seed, x, y) — ange-gardien-engine.js. Drawn with a renderer lift (cell_sprite, 1/4 cell) so the base sits a quarter cell above the bottom edge; M7 palette.',
@@ -157,23 +154,23 @@ const GAME_HEADERS = {
 for (const b of BUSHES) {
     const name = b[0], label = b[1], fn = b[2];
     const g = fn();
-    print('=== ' + name + ' — ' + label);
-    print(PD.ascii(g, CHARS));
+    console.log('=== ' + name + ' — ' + label);
+    console.log(PD.ascii(g, CHARS));
     const problems = PD.checkSeal(g, name, C.outline);
     if (problems.length > 0) {
         failures += problems.length;
-        for (const p of problems) { print('SEAL BREACH: ' + p); }
+        for (const p of problems) { console.log('SEAL BREACH: ' + p); }
     } else {
-        print('seal: OK');
+        console.log('seal: OK');
     }
     if (emit && GAME_HEADERS[name]) {
-        GLib.file_set_contents(GLib.build_filenamev([rootDir, 'sprites-pixel', name + '.px']),
+        fs.writeFileSync(path.join(rootDir, 'sprites-pixel', name + '.px'),
             PX.serialize_px(GAME_HEADERS[name], g.px));
-        print('emitted ' + name + '.px to sprites-pixel/');
+        console.log('emitted ' + name + '.px to sprites-pixel/');
     }
-    print('');
+    console.log('');
 }
 if (failures > 0) {
     throw new Error(failures + ' seal breach(es) — fix before showing');
 }
-print('done');
+console.log('done');

@@ -1,14 +1,12 @@
 
 var GEN_SHARED = (typeof GEN_SHARED !== 'undefined') ? GEN_SHARED : (function() {
-    if (typeof imports === 'undefined') {
+    if (typeof require !== 'function' || typeof __dirname === 'undefined') {
         throw new Error('gen_shared.js must be loaded before gen_butterfly.gjs');
     }
-    const GLib = imports.gi.GLib;
-    const byteArray = imports.byteArray;
-    const dir = GLib.path_get_dirname(imports.system.programInvocationName);
-    const [ok, bytes] = GLib.file_get_contents(GLib.build_filenamev([dir, 'gen_shared.js']));
-    if (!ok) { throw new Error('cannot read gen_shared.js'); }
-    return new Function(byteArray.toString(bytes) + '\n;return GEN_SHARED;')();
+    const fs = require('node:fs');
+    const path = require('node:path');
+    return new Function('require',
+        fs.readFileSync(path.join(__dirname, 'gen_shared.js'), 'utf8') + '\n;return GEN_SHARED;')(require);
 })();
 
 const ascii = GEN_SHARED.ascii;
@@ -107,31 +105,31 @@ function butterflyManifest() {
 }
 
 function main() {
-    const GLib = imports.gi.GLib;
-    const byteArray = imports.byteArray;
-    const scriptPath = imports.system.programInvocationName;
-    const dir = GLib.path_get_dirname(scriptPath);
-    const rootDir = GLib.path_get_dirname(dir);
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const zlib = require('node:zlib');
+    const dir = __dirname;
+    const rootDir = path.join(dir, '..');
 
-    function loadLib(path, name) {
-        const [ok, bytes] = GLib.file_get_contents(path);
-        if (!ok) { throw new Error('cannot read ' + path); }
-        return new Function(byteArray.toString(bytes) + '\n;return ' + name + ';')();
+    function loadLib(file, name) {
+        return new Function(fs.readFileSync(file, 'utf8') + '\n;return ' + name + ';')();
     }
-    const PX = loadLib(GLib.build_filenamev([rootDir, 'tools', 'px_lib.js']), 'PX_LIB');
-    const PNG = loadLib(GLib.build_filenamev([rootDir, 'tools', 'png_lib.js']), 'PX_PNG_LIB');
+    const PX = loadLib(path.join(rootDir, 'tools', 'px_lib.js'), 'PX_LIB');
+    const PNG = new Function('PX_ZLIB_DEFLATE',
+        fs.readFileSync(path.join(rootDir, 'tools', 'png_lib.js'), 'utf8') + '\n;return PX_PNG_LIB;')(
+        function(bytes) { return Array.from(zlib.deflateSync(Buffer.from(bytes), { level: 9 })); });
 
-    const emit = !!GLib.getenv('BUTTERFLY_EMIT');
+    const emit = !!process.env.BUTTERFLY_EMIT;
     const manifest = butterflyManifest();
 
     for (const e of manifest) {
         if (!e.chars) { e.chars = GEN_SHARED.autoPalette(e.grid); }
     }
 
-    print('=== ' + manifest[0].row);
+    console.log('=== ' + manifest[0].row);
     for (const e of manifest) {
-        print(ascii(e.grid, e.chars));
-        print('');
+        console.log(ascii(e.grid, e.chars));
+        console.log('');
     }
 
     let failures = 0;
@@ -139,9 +137,9 @@ function main() {
         const problems = butterflyProblems(e.grid, e.name);
         if (problems.length > 0) {
             failures += problems.length;
-            for (const p of problems) { print('BUTTERFLY BREACH: ' + p); }
+            for (const p of problems) { console.log('BUTTERFLY BREACH: ' + p); }
         } else {
-            print(e.name + ' silhouette: OK');
+            console.log(e.name + ' silhouette: OK');
         }
     }
     if (failures > 0) {
@@ -167,7 +165,7 @@ function main() {
     const SHEET_H = ty + fh + M;
     const sheet = GEN_SHARED.grassBg(SHEET_W, SHEET_H);
     for (const op of ops) { GEN_SHARED.blit(sheet, op.grid, op.x, op.y, op.scale); }
-    GEN_SHARED.encodeSheet(sheet, GLib.build_filenamev([dir, '.sheet', 'butterfly.png']), GLib, PNG);
+    GEN_SHARED.encodeSheet(sheet, path.join(dir, '.sheet', 'butterfly.png'), PNG);
 
     if (emit) {
         for (const e of manifest) {
@@ -175,12 +173,12 @@ function main() {
             const header = e.name + '.px — ' + dim + '. M12 slice 13 roaming butterfly ' + e.desc
                 + ' (graphics lab, gen_butterfly.gjs, BUTTERFLY_EMIT=1).'
                 + (e.long ? '\n# ' + e.long : '');
-            GLib.file_set_contents(GLib.build_filenamev([rootDir, 'sprites-pixel', e.name + '.px']),
+            fs.writeFileSync(path.join(rootDir, 'sprites-pixel', e.name + '.px'),
                 PX.serialize_px(header, e.grid));
-            print('emitted ' + e.name + '.px — re-run tools/px_pack.js');
+            console.log('emitted ' + e.name + '.px — re-run tools/px_pack.js');
         }
     }
-    print('done');
+    console.log('done');
 }
 
-if (typeof imports !== 'undefined' && imports.system.programInvocationName.endsWith('gen_butterfly.gjs')) { main(); }
+if (typeof module !== 'undefined' && require.main === module) { main(); }

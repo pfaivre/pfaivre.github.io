@@ -1,18 +1,15 @@
 
-const GLib = imports.gi.GLib;
-const byteArray = imports.byteArray;
+const fs = require('node:fs');
+const path = require('node:path');
 
-const scriptPath = imports.system.programInvocationName;
-const dir = GLib.path_get_dirname(scriptPath);
-const rootDir = GLib.path_get_dirname(dir);
+const dir = __dirname;
+const rootDir = path.join(dir, '..');
 
-function loadLib(path, name) {
-    const [ok, bytes] = GLib.file_get_contents(path);
-    if (!ok) { throw new Error('cannot read ' + path); }
-    return new Function(byteArray.toString(bytes) + '\n;return ' + name + ';')();
+function loadLib(file, name) {
+    return new Function(fs.readFileSync(file, 'utf8') + '\n;return ' + name + ';')();
 }
-const PX = loadLib(GLib.build_filenamev([rootDir, 'tools', 'px_lib.js']), 'PX_LIB');
-const PD = loadLib(GLib.build_filenamev([dir, 'pxdraw.js']), 'PXDRAW');
+const PX = loadLib(path.join(rootDir, 'tools', 'px_lib.js'), 'PX_LIB');
+const PD = loadLib(path.join(dir, 'pxdraw.js'), 'PXDRAW');
 
 const W = 24, H = 24;
 
@@ -145,24 +142,24 @@ function carrot() {
 
 let failures = 0;
 const g = carrot();
-print('=== carrot — couchée (lying flat, tip right, tuft left)');
-print(PD.ascii(g, CHARS));
+console.log('=== carrot — couchée (lying flat, tip right, tuft left)');
+console.log(PD.ascii(g, CHARS));
 const problems = PD.checkSeal(g, 'carrot', C.outline);
 if (problems.length > 0) {
     failures += problems.length;
-    for (const p of problems) { print('SEAL BREACH: ' + p); }
+    for (const p of problems) { console.log('SEAL BREACH: ' + p); }
 } else {
-    print('seal: OK');
+    console.log('seal: OK');
 }
 
-if (GLib.getenv('CARROT_EMIT')) {
+if (process.env.CARROT_EMIT) {
     const gameHeader = 'carrot.px — 24x24 carrot, redrawn in the graphics lab (gen_carrot.gjs, carrot-d).\n' +
         '# Drawn centered in the 32px cell (cell_sprite). Mid orange #f7941e kept so the collect-particle burst still matches.';
-    GLib.file_set_contents(GLib.build_filenamev([rootDir, 'sprites-pixel', 'carrot.px']),
+    fs.writeFileSync(path.join(rootDir, 'sprites-pixel', 'carrot.px'),
         PX.serialize_px(gameHeader, g.px));
-    print('emitted carrot.px to sprites-pixel/ — re-run tools/px_pack.js');
+    console.log('emitted carrot.px to sprites-pixel/ — re-run tools/px_pack.js');
 }
 if (failures > 0) {
     throw new Error(failures + ' seal breach(es) — fix before showing');
 }
-print('done');
+console.log('done');

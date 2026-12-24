@@ -1,17 +1,17 @@
 
-const GLib = imports.gi.GLib;
-const byteArray = imports.byteArray;
+const fs = require('node:fs');
+const path = require('node:path');
+const zlib = require('node:zlib');
 
-const scriptPath = imports.system.programInvocationName;
-const dir = GLib.path_get_dirname(scriptPath);
-const rootDir = GLib.path_get_dirname(dir);
+const dir = __dirname;
+const rootDir = path.join(dir, '..');
 
-function loadLib(path, name) {
-    const [ok, bytes] = GLib.file_get_contents(path);
-    if (!ok) { throw new Error('cannot read ' + path); }
-    return new Function(byteArray.toString(bytes) + '\n;return ' + name + ';')();
+function loadLib(file, name) {
+    return new Function(fs.readFileSync(file, 'utf8') + '\n;return ' + name + ';')();
 }
-const PNG = loadLib(GLib.build_filenamev([rootDir, 'tools', 'png_lib.js']), 'PX_PNG_LIB');
+const PNG = new Function('PX_ZLIB_DEFLATE',
+    fs.readFileSync(path.join(rootDir, 'tools', 'png_lib.js'), 'utf8') + '\n;return PX_PNG_LIB;')(
+    function(bytes) { return Array.from(zlib.deflateSync(Buffer.from(bytes), { level: 9 })); });
 
 const A_PAL = { o: '#5b4636', h: '#fff3c4', a: '#ffd166', A: '#f0b429', d: '#d99a1f' };
 const A_ROWS = [
@@ -93,9 +93,9 @@ const M = 16, GAP = 12;
 const SHEET_W = M + 4 * 96 + 3 * 8 + M;
 const SHEET_H = M + 192 + GAP + 96 + GAP + 48 + M;
 
-function encodeSheet(grid, path) {
+function encodeSheet(grid, file) {
     const h = grid.length, w = grid[0].length;
-    GLib.mkdir_with_parents(GLib.path_get_dirname(path), 0o755);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
     const CHARSET = ' abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
     const pal = { '.': null };
     const rows = [];
@@ -116,8 +116,8 @@ function encodeSheet(grid, path) {
     const palette = {};
     for (const k of Object.keys(pal)) { palette[pal[k]] = k === '.' ? null : k; }
     const bytes = PNG.px_to_png_bytes({ w: w, h: h, palette: palette, rows: rows });
-    GLib.file_set_contents(path, new Uint8Array(bytes));
-    print('wrote ' + path + ' (' + w + 'x' + h + ')');
+    fs.writeFileSync(file, Buffer.from(bytes));
+    console.log('wrote ' + file + ' (' + w + 'x' + h + ')');
 }
 
 function renderVariant(name, grid) {
@@ -130,12 +130,12 @@ function renderVariant(name, grid) {
     const y3 = M + 192 + GAP + 96 + GAP;
     blit(sheet, grid, M, y3, 1);
     blit(sheet, grid, M + 24 + GAP, y3, 2);
-    encodeSheet(sheet, GLib.build_filenamev([dir, '.sheet', 'arrow-var-' + name + '.png']));
+    encodeSheet(sheet, path.join(dir, '.sheet', 'arrow-var-' + name + '.png'));
 }
 
 renderVariant('A', A);
 
-if (GLib.getenv('ARROW_EMIT')) {
+if (process.env.ARROW_EMIT) {
     const out = [
         '# arrow.px — 24x24 up arrow, variant A « refined golden » (graphics-lab gen_arrow.gjs, 2026-12-19).',
         '# Light from the upper-left; the renderer rotates the sprite per direction',
@@ -147,8 +147,8 @@ if (GLib.getenv('ARROW_EMIT')) {
     for (const ch of Object.keys(A_PAL)) { out.push('  ' + ch + ' = ' + A_PAL[ch]); }
     out.push('rows:');
     for (const row of A_ROWS) { out.push(row); }
-    const path = GLib.build_filenamev([rootDir, 'sprites-pixel', 'arrow.px']);
-    GLib.file_set_contents(path, out.join('\n') + '\n');
-    print('emitted variant A arrow to ' + path);
+    const outPath = path.join(rootDir, 'sprites-pixel', 'arrow.px');
+    fs.writeFileSync(outPath, out.join('\n') + '\n');
+    console.log('emitted variant A arrow to ' + outPath);
 }
-print('done — preview sheet in graphics-lab/.sheet/arrow-var-A.png');
+console.log('done — preview sheet in graphics-lab/.sheet/arrow-var-A.png');

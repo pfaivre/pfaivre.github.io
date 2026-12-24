@@ -21,8 +21,8 @@ Then open <http://127.0.0.1:8000/ange-gardien/>.
 
 ## Test
 
-Node 18 or newer is required. GJS is not required for the unit tests, and `npm install`
-is not needed.
+Node 18 or newer is required for the unit tests and for every generator/packer script
+(GJS is not required anywhere), and `npm install` is not needed.
 
 ```bash
 # From the repository root
@@ -105,15 +105,31 @@ hand. Edit the `.px` sources or their generators and regenerate instead. The raw
 `sprites-atlas.png` and graphics-lab preview outputs are development artifacts and are
 gitignored.
 
-The unit tests evaluate generator logic in Node. Generator `.gjs` entrypoint guards must
-remain safe when `imports` is undefined. `tools/png_lib.js` accepts a `PX_ZLIB_DEFLATE`
-implementation for Node tests and retains its GJS fallback for the graphics-lab scripts.
+The unit tests evaluate generator logic in Node through `new Function`, which provides
+neither `require` nor `module`: generator top levels must stay free of Node-only
+references, and `.gjs` entrypoint guards must remain safe there (guard on
+`typeof module !== 'undefined' && require.main === module`). Guarded generators load
+`gen_shared.js`/`pxdraw.js` through a short-circuiting idiom that only touches `require`
+when the lib global is not already defined. `tools/png_lib.js` accepts a
+`PX_ZLIB_DEFLATE` implementation, which every Node caller injects (zlib level 9, matching
+the legacy GJS fallback that is now unused).
 
-The sprite packer runs in Node (no GJS required), from `ange-gardien/` or the repository
-root:
+The sprite packer runs in Node, from `ange-gardien/` or the repository root:
 
 ```bash
 node tools/px_pack.js
+```
+
+The graphics-lab sprite generators and the icon generators run in Node the same way.
+A plain run prints ASCII previews and writes the gitignored `graphics-lab/.sheet/` PNGs;
+set the `*_EMIT` environment variable documented in each script to also write the
+`sprites-pixel/*.px` sources, then re-run the packer:
+
+```bash
+node graphics-lab/gen_fx.gjs                 # preview only
+FX_EMIT=1 node graphics-lab/gen_fx.gjs       # also emit sprites-pixel/*.px
+node tools/gen_home_icon.gjs                 # writes images/ange-gardien.png
+node tools/gen_pwa_icons.gjs                 # writes ange-gardien/icons/icon-*.png
 ```
 
 It regenerates the autotile `.px` variants, then packs every top-level

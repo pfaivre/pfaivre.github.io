@@ -1,20 +1,17 @@
 
-const GLib = imports.gi.GLib;
-const byteArray = imports.byteArray;
+const fs = require('node:fs');
+const path = require('node:path');
 
-const scriptPath = imports.system.programInvocationName;
-const dir = GLib.path_get_dirname(scriptPath);
-const rootDir = GLib.path_get_dirname(dir);
+const dir = __dirname;
+const rootDir = path.join(dir, '..');
 
-function loadLib(path, name) {
-    const [ok, bytes] = GLib.file_get_contents(path);
-    if (!ok) { throw new Error('cannot read ' + path); }
-    return new Function(byteArray.toString(bytes) + '\n;return ' + name + ';')();
+function loadLib(file, name) {
+    return new Function(fs.readFileSync(file, 'utf8') + '\n;return ' + name + ';')();
 }
-const PX = loadLib(GLib.build_filenamev([rootDir, 'tools', 'px_lib.js']), 'PX_LIB');
-const PD = loadLib(GLib.build_filenamev([dir, 'pxdraw.js']), 'PXDRAW');
+const PX = loadLib(path.join(rootDir, 'tools', 'px_lib.js'), 'PX_LIB');
+const PD = loadLib(path.join(dir, 'pxdraw.js'), 'PXDRAW');
 
-const autoDir = GLib.build_filenamev([rootDir, 'sprites-pixel', 'autotile']);
+const autoDir = path.join(rootDir, 'sprites-pixel', 'autotile');
 const W = 32, H = 32;
 
 // Cut corner regions (must match tools/px_pack.js compose_variant for 'cut').
@@ -172,7 +169,7 @@ const STYLES = [
 ];
 
 
-const emitStyle = GLib.getenv('CUT_EMIT');
+const emitStyle = process.env.CUT_EMIT;
 const EMIT_HEADERS = {
     fill: 'Autotile primitive: cut fill — soil floor with pebbles/roots (graphics-lab gen_cut.gjs STYLE_LISSIERE); composes tile-cut-blob46',
     n: 'Autotile primitive: cut N rim — jagged grass roots overhanging, soil shadow band (rows 0..4) « lisière »',
@@ -194,11 +191,11 @@ for (const s of STYLES) {
     const P = buildPrims(s[2]);
     if (emitStyle === name) {
         for (const pn of Object.keys(EMIT_HEADERS)) {
-            GLib.file_set_contents(GLib.build_filenamev([autoDir, 'cut-' + pn + '.px']),
+            fs.writeFileSync(path.join(autoDir, 'cut-' + pn + '.px'),
                 PX.serialize_px(EMIT_HEADERS[pn], P[pn]));
         }
-        print('emitted « ' + name + ' » cut primitives to ' + autoDir);
+        console.log('emitted « ' + name + ' » cut primitives to ' + autoDir);
     }
-    print('=== style ' + name + ' — ' + label + ' (primitives built)');
+    console.log('=== style ' + name + ' — ' + label + ' (primitives built)');
 }
-print('done');
+console.log('done');

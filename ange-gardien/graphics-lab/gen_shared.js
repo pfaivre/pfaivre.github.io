@@ -115,9 +115,12 @@ var GEN_SHARED = (function() {
         return g;
     }
 
-    function encodeSheet(grid, path, GLib, PNG) {
+    // Node CLI only (requires fs); never called from the unit tests.
+    function encodeSheet(grid, path, PNG) {
+        const fs = require('node:fs');
+        const nodePath = require('node:path');
         const h = grid.length, w = grid[0].length;
-        GLib.mkdir_with_parents(GLib.path_get_dirname(path), 0o755);
+        fs.mkdirSync(nodePath.dirname(path), { recursive: true });
         const pal = { '.': null };
         const rows = [];
         for (let y = 0; y < h; y++) {
@@ -137,8 +140,8 @@ var GEN_SHARED = (function() {
         const palette = {};
         for (const k of Object.keys(pal)) { palette[pal[k]] = k === '.' ? null : k; }
         const bytes = PNG.px_to_png_bytes({ w: w, h: h, palette: palette, rows: rows });
-        GLib.file_set_contents(path, new Uint8Array(bytes));
-        print('wrote ' + path + ' (' + w + 'x' + h + ')');
+        fs.writeFileSync(path, Buffer.from(bytes));
+        console.log('wrote ' + path + ' (' + w + 'x' + h + ')');
     }
 
     return {

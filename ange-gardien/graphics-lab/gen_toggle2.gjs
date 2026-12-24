@@ -1,18 +1,15 @@
 
-const GLib = imports.gi.GLib;
-const byteArray = imports.byteArray;
+const fs = require('node:fs');
+const path = require('node:path');
 
-const scriptPath = imports.system.programInvocationName;
-const dir = GLib.path_get_dirname(scriptPath);
-const rootDir = GLib.path_get_dirname(dir);
+const dir = __dirname;
+const rootDir = path.join(dir, '..');
 
-function loadLib(path, name) {
-    const [ok, bytes] = GLib.file_get_contents(path);
-    if (!ok) { throw new Error('cannot read ' + path); }
-    return new Function(byteArray.toString(bytes) + '\n;return ' + name + ';')();
+function loadLib(file, name) {
+    return new Function(fs.readFileSync(file, 'utf8') + '\n;return ' + name + ';')();
 }
-const PX = loadLib(GLib.build_filenamev([rootDir, 'tools', 'px_lib.js']), 'PX_LIB');
-const PD = loadLib(GLib.build_filenamev([dir, 'pxdraw.js']), 'PXDRAW');
+const PX = loadLib(path.join(rootDir, 'tools', 'px_lib.js'), 'PX_LIB');
+const PD = loadLib(path.join(dir, 'pxdraw.js'), 'PXDRAW');
 
 const W = 24, H = 24;
 
@@ -52,20 +49,20 @@ function toggle() {
 
 
 const g = toggle();
-print('=== toggle — flat plate, vertical fold, east end raised / west end flush');
-print(PD.ascii(g, CHARS));
+console.log('=== toggle — flat plate, vertical fold, east end raised / west end flush');
+console.log(PD.ascii(g, CHARS));
 const problems = PD.checkSeal(g, 'toggle', P.outline);
 if (problems.length > 0) {
-    for (const p of problems) { print('SEAL BREACH: ' + p); }
+    for (const p of problems) { console.log('SEAL BREACH: ' + p); }
     throw new Error(problems.length + ' seal breach(es) — fix before showing');
 }
-print('seal: OK');
+console.log('seal: OK');
 
-if (GLib.getenv('TOGGLE2_EMIT')) {
+if (process.env.TOGGLE2_EMIT) {
     const header = 'toggle.px — 24x24. Round-2 switch: flat plate with a vertical fold — west half flush to the ground, east half raised (sticking outward, grass gap underneath).\n' +
         '# Stepping on the cell flips every wall raised <-> lowered (A17); single frame, no state variants. Device palette (grey, beige/brown tint). Regenerate with graphics-lab/gen_toggle2.gjs (TOGGLE2_EMIT=toggle2-b).';
-    GLib.file_set_contents(GLib.build_filenamev([rootDir, 'sprites-pixel', 'toggle.px']),
+    fs.writeFileSync(path.join(rootDir, 'sprites-pixel', 'toggle.px'),
         PX.serialize_px(header, g.px));
-    print('emitted toggle to sprites-pixel/toggle.px');
+    console.log('emitted toggle to sprites-pixel/toggle.px');
 }
-print('done');
+console.log('done');

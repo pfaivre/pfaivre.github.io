@@ -1,18 +1,15 @@
 
-const GLib = imports.gi.GLib;
-const byteArray = imports.byteArray;
+const fs = require('node:fs');
+const path = require('node:path');
 
-const scriptPath = imports.system.programInvocationName;
-const dir = GLib.path_get_dirname(scriptPath);
-const rootDir = GLib.path_get_dirname(dir);
+const dir = __dirname;
+const rootDir = path.join(dir, '..');
 
-function loadLib(path, name) {
-    const [ok, bytes] = GLib.file_get_contents(path);
-    if (!ok) { throw new Error('cannot read ' + path); }
-    return new Function(byteArray.toString(bytes) + '\n;return ' + name + ';')();
+function loadLib(file, name) {
+    return new Function(fs.readFileSync(file, 'utf8') + '\n;return ' + name + ';')();
 }
-const PX = loadLib(GLib.build_filenamev([rootDir, 'tools', 'px_lib.js']), 'PX_LIB');
-const PD = loadLib(GLib.build_filenamev([dir, 'pxdraw.js']), 'PXDRAW');
+const PX = loadLib(path.join(rootDir, 'tools', 'px_lib.js'), 'PX_LIB');
+const PD = loadLib(path.join(dir, 'pxdraw.js'), 'PXDRAW');
 
 const W = 24, H = 24;
 
@@ -97,19 +94,19 @@ const frames = [
     ['armed', 'armed (bright red indicator)', makeMine('armed')]
 ];
 for (const f of frames) {
-    print('=== mine-' + f[0] + ' — ' + f[1]);
-    print(PD.ascii(f[2], CHARS));
+    console.log('=== mine-' + f[0] + ' — ' + f[1]);
+    console.log(PD.ascii(f[2], CHARS));
     const problems = PD.checkSeal(f[2], 'mine-' + f[0], P.outline);
     if (problems.length > 0) {
         failures += problems.length;
-        for (const p of problems) { print('SEAL BREACH: ' + p); }
+        for (const p of problems) { console.log('SEAL BREACH: ' + p); }
     } else {
-        print('seal: OK');
+        console.log('seal: OK');
     }
-    print('');
+    console.log('');
 }
 
-if (GLib.getenv('MINE2_EMIT')) {
+if (process.env.MINE2_EMIT) {
     const HEADERS = {
         idle: 'mine.px — 24x24. Round-2 thick disc, oblique view (top face + side skirt), grey with beige/brown tint,\n' +
             '# red light indicator in the center of the top face: dark red (idle).\n' +
@@ -120,12 +117,12 @@ if (GLib.getenv('MINE2_EMIT')) {
     };
     for (const f of frames) {
         const file = f[0] === 'armed' ? 'mine-armed' : 'mine';
-        GLib.file_set_contents(GLib.build_filenamev([rootDir, 'sprites-pixel', file + '.px']),
+        fs.writeFileSync(path.join(rootDir, 'sprites-pixel', file + '.px'),
             PX.serialize_px(HEADERS[f[0]], f[2].px));
-        print('emitted ' + file + ' to sprites-pixel/' + file + '.px');
+        console.log('emitted ' + file + ' to sprites-pixel/' + file + '.px');
     }
 }
 if (failures > 0) {
     throw new Error(failures + ' seal breach(es) — fix before showing');
 }
-print('done');
+console.log('done');

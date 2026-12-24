@@ -1,17 +1,18 @@
-const GLib = imports.gi.GLib;
-const Gio = imports.gi.Gio;
+const fs = require('node:fs');
+const path = require('node:path');
+const zlib = require('node:zlib');
 
-const ROOT = GLib.path_get_dirname(GLib.path_get_dirname(imports.system.programPath));
-const REPO = GLib.path_get_dirname(ROOT);
+const ROOT = path.join(__dirname, '..');
+const REPO = path.join(ROOT, '..');
 
-function readText(path) {
-    const [ok, bytes] = GLib.file_get_contents(path);
-    if (!ok) { throw new Error('cannot read ' + path); }
-    return new TextDecoder().decode(bytes);
+function readText(file) {
+    return fs.readFileSync(file, 'utf8');
 }
 
 const PX = new Function(readText(ROOT + '/tools/px_lib.js') + '\n;return PX_LIB;')();
-const PNG = new Function(readText(ROOT + '/tools/png_lib.js') + '\n;return PX_PNG_LIB;')();
+const PNG = new Function('PX_ZLIB_DEFLATE',
+    readText(ROOT + '/tools/png_lib.js') + '\n;return PX_PNG_LIB;')(
+    function(bytes) { return Array.from(zlib.deflateSync(Buffer.from(bytes), { level: 9 })); });
 
 const halo = PX.parse_px('halo', readText(ROOT + '/sprites-pixel/halo.px'));
 const toudou = PX.parse_px('toudou-idle', readText(ROOT + '/sprites-pixel/toudou-idle.px'));
@@ -64,8 +65,6 @@ for (let y = 0; y < H; y++) {
 }
 
 const bytes = PNG.px_to_png_bytes({ w: W, h: H, palette: palette, rows: rows });
-const out = Gio.File.new_for_path(REPO + '/images/ange-gardien.png');
-const stream = out.replace(null, false, Gio.FileCreateFlags.NONE, null);
-stream.write_all(new Uint8Array(bytes), null);
-stream.close(null);
-print('wrote ' + out.get_path() + ' (' + bytes.length + ' bytes, ' + W + 'x' + H + ')');
+const outPath = REPO + '/images/ange-gardien.png';
+fs.writeFileSync(outPath, Buffer.from(bytes));
+console.log('wrote ' + outPath + ' (' + bytes.length + ' bytes, ' + W + 'x' + H + ')');

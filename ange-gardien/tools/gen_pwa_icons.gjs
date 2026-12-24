@@ -1,17 +1,18 @@
-const GLib = imports.gi.GLib;
-const Gio = imports.gi.Gio;
+const fs = require('node:fs');
+const path = require('node:path');
+const zlib = require('node:zlib');
 
-const ROOT = GLib.path_get_dirname(GLib.path_get_dirname(imports.system.programPath));
-const REPO = GLib.path_get_dirname(ROOT);
+const ROOT = path.join(__dirname, '..');
+const REPO = path.join(ROOT, '..');
 
-function readText(path) {
-    const [ok, bytes] = GLib.file_get_contents(path);
-    if (!ok) { throw new Error('cannot read ' + path); }
-    return new TextDecoder().decode(bytes);
+function readText(file) {
+    return fs.readFileSync(file, 'utf8');
 }
 
 const PX = new Function(readText(ROOT + '/tools/px_lib.js') + '\n;return PX_LIB;')();
-const PNG = new Function(readText(ROOT + '/tools/png_lib.js') + '\n;return PX_PNG_LIB;')();
+const PNG = new Function('PX_ZLIB_DEFLATE',
+    readText(ROOT + '/tools/png_lib.js') + '\n;return PX_PNG_LIB;')(
+    function(bytes) { return Array.from(zlib.deflateSync(Buffer.from(bytes), { level: 9 })); });
 
 const halo = PX.parse_px('halo', readText(ROOT + '/sprites-pixel/halo.px'));
 const toudou = PX.parse_px('toudou-idle', readText(ROOT + '/sprites-pixel/toudou-idle.px'));
@@ -92,20 +93,14 @@ function scaleRgba(src, srcW, srcH, dstW, dstH, contentScale, bgHex) {
 
 
 const ICONS_DIR = ROOT + '/icons';
-try {
-    Gio.File.new_for_path(ICONS_DIR).make_directory(null);
-} catch (e) {
-    if (!e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.EXISTS)) { throw e; }
-}
+fs.mkdirSync(ICONS_DIR, { recursive: true });
 
 function writeIcon(name, size, contentScale) {
     const rgba = scaleRgba(baseRgba, W, H, size, size, contentScale, G_BASE);
     const result = PNG.encode_png(size, size, rgba, { color_type: 'auto' });
-    const out = Gio.File.new_for_path(ICONS_DIR + '/' + name);
-    const stream = out.replace(null, false, Gio.FileCreateFlags.NONE, null);
-    stream.write_all(new Uint8Array(result.bytes), null);
-    stream.close(null);
-    print('wrote ' + out.get_path() + ' (' + result.bytes.length + ' bytes, ' +
+    const outPath = ICONS_DIR + '/' + name;
+    fs.writeFileSync(outPath, Buffer.from(result.bytes));
+    console.log('wrote ' + outPath + ' (' + result.bytes.length + ' bytes, ' +
           size + 'x' + size + ', color_type=' + result.color_type +
           (result.colors ? ', ' + result.colors + ' colors' : '') + ')');
 }
