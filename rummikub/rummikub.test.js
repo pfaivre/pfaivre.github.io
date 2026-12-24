@@ -847,6 +847,31 @@ test('ai_play_turn: the 30-point initial meld rule applies to the AI too', () =>
     });
 });
 
+test('regression: easy AI accumulates multiple melds for the initial 30 points', () => {
+    // Easy mode has max_moves: 1. Before the fix, the AI played a single
+    // sub-30 meld, failed validation, and drew — repeating forever while
+    // its rack grew. The initial meld must not be limited by max_moves:
+    // no single meld here reaches 30, but two together total 42.
+    with_ai(1, () => {
+        R.new_game();
+        const s = R.getState();
+        const opp = s.opponents[0];
+        s.table = [];
+        // black run 4-5-6 (15 pts) + red run 8-9-10 (27 pts) = 42 >= 30
+        opp.rack = [
+            T('n4', 0, 4), T('n5', 0, 5), T('n6', 0, 6),
+            T('r8', 1, 8), T('r9', 1, 9), T('r10', 1, 10),
+            T('x', 2, 1)
+        ];
+        opp.initial_done = false;
+        const sum = R.ai_play_turn(opp, 'easy');
+        assert.equal(sum.drew, false, 'easy AI must complete its initial meld');
+        assert.equal(opp.initial_done, true);
+        assert.ok(sum.points >= R.INITIAL_MIN_POINTS,
+            'played ' + sum.points + ' points, need >= ' + R.INITIAL_MIN_POINTS);
+    });
+});
+
 test('ai_play_turn: draws a tile when no move is possible', () => {
     with_ai(1, () => {
         R.new_game();
