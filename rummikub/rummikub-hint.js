@@ -47,6 +47,63 @@ function plan_is_safe(plan) {
 var REORG_CREATE_MAX = MIN_MELD + 2;
 var REORG_ADD_MAX = MIN_MELD + 1;
 
+// Maximum points achievable from disjoint valid melds formed from `tiles`
+// (each tile used at most once). Exhaustive bitmask DP over subsets: a rack
+// holds at most RACK_SIZE tiles, so 2^14 states worst case — fast enough for
+// the hint button. Used before the initial meld to check whether the
+// INITIAL_MIN_POINTS threshold is reachable at all from the remaining rack.
+function max_meld_points(tiles) {
+    var n = tiles.length;
+    if (n < MIN_MELD) {
+        return 0;
+    }
+    // enumerate every valid meld as { mask, points }, grouped by lowest bit
+    var melds_by_lowbit = {};
+    for (var mask = 1; mask < (1 << n); mask++) {
+        var subset = [];
+        for (var b = 0; b < n; b++) {
+            if (mask & (1 << b)) {
+                subset.push(tiles[b]);
+            }
+        }
+        if (subset.length < MIN_MELD || !is_valid_meld(subset)) {
+            continue;
+        }
+        var pts = 0;
+        for (var s = 0; s < subset.length; s++) {
+            pts += tile_points(subset[s]);
+        }
+        var lowbit = mask & (-mask);
+        (melds_by_lowbit[lowbit] = melds_by_lowbit[lowbit] || []).push({ mask: mask, points: pts });
+    }
+    // dp[mask] = max points using a subset of the tiles in `mask`; for the
+    // lowest set bit, either leave that tile unused or spend it in a meld
+    // (any meld containing it and contained in `mask` has it as lowest bit)
+    var dp = {};
+    function solve(mask) {
+        if (mask === 0) {
+            return 0;
+        }
+        if (dp[mask] !== undefined) {
+            return dp[mask];
+        }
+        var lowbit = mask & (-mask);
+        var best = solve(mask & ~lowbit);
+        var list = melds_by_lowbit[lowbit] || [];
+        for (var m = 0; m < list.length; m++) {
+            if ((list[m].mask & mask) === list[m].mask) {
+                var val = list[m].points + solve(mask & ~list[m].mask);
+                if (val > best) {
+                    best = val;
+                }
+            }
+        }
+        dp[mask] = best;
+        return best;
+    }
+    return solve((1 << n) - 1);
+}
+
 // Finds a playable move, for the hint button. Returns null, or
 // { tiles: [rack tiles to play], meld: target table meld or null, kind:
 //   'extend' | 'new' | 'reorg', points: number }.
@@ -67,9 +124,12 @@ var REORG_ADD_MAX = MIN_MELD + 1;
 //     single-meld move can express
 // Before the initial meld is done, only brand-new melds made of rack
 // tiles are legal (existing table groups may not be touched), so steps 1,
-// 3 and 4 are skipped. The INITIAL_MIN_POINTS threshold is enforced at
-// validation time (can_validate_now), not here: several sub-threshold
-// melds played in the same turn count cumulatively toward it.
+// 3 and 4 are skipped. Several sub-threshold melds played in the same turn
+// count cumulatively toward INITIAL_MIN_POINTS, but a hint is only suggested
+// when the threshold is still reachable: pending points plus the best
+// possible additional melds from the remaining rack must total at least
+// INITIAL_MIN_POINTS, otherwise every suggestion would lead to a dead end
+// (the turn could never be validated).
 function find_hint(mode, profile) {
     mode = mode || hint_mode;
     var create_max = profile && profile.create_max ? profile.create_max : REORG_CREATE_MAX;
@@ -84,6 +144,31 @@ function find_hint(mode, profile) {
     // tiles are legal (existing table groups may not be touched), so table
     // extension / reorg are only suggested once initial_done is true.
     var initial_ok = state.initial_done;
+
+    // Before the initial meld, a hint is only useful when the 30-point
+    // threshold is reachable: pending points plus the best possible additional
+    // melds from the remaining rack must total at least INITIAL_MIN_POINTS.
+    // Otherwise every suggestion would lead to a dead end, so report no move.
+    var initial_pending = 0;
+    if (!initial_ok) {
+        tiles_played_this_turn().forEach(function(t) { initial_pending += tile_points(t); });
+        if (initial_pending + max_meld_points(rack) < INITIAL_MIN_POINTS) {
+            return null;
+        }
+    }
+
+    // True when playing these rack tiles keeps the initial-meld threshold
+    // reachable (pending + these tiles + best remaining rack melds >= 30).
+    function initial_still_reachable(tiles) {
+        if (initial_ok) {
+            return true;
+        }
+        var used = {};
+        var pts = initial_pending;
+        tiles.forEach(function(t) { used[t.id] = true; pts += tile_points(t); });
+        var remaining = rack.filter(function(t) { return !used[t.id]; });
+        return pts + max_meld_points(remaining) >= INITIAL_MIN_POINTS;
+    }
 
     // Best candidate by (most rack tiles, most points) whose plan is safe:
     // plans are verified by simulation, in preference order, so that
@@ -203,6 +288,9 @@ function find_hint(mode, profile) {
             var points = subset_points(subset);
             var c = { tiles: subset_tiles(subset), meld: null, kind: 'new', points: points,
                 plan: [{ op: 'create', tiles: subset_tiles(subset) }] };
+            if (!initial_still_reachable(c.tiles)) {
+                return;
+            }
             if (mode === 'any') {
                 if (plan_is_safe(c.plan)) {
                     found = c;
