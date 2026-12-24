@@ -250,16 +250,55 @@ test('find_hint: new meld from the rack, respecting the 30-point first turn', ()
     assert.equal(h.kind, 'new');
     assert.equal(h.tiles.length, 3);
 
-    // a sub-30 meld is still a legal move to suggest: the 30-point threshold
-    // is enforced at validation time and can be reached cumulatively across
-    // several melds in the same turn
+    // no hint when the 30-point threshold is unreachable: three 5s (15 pts)
+    // plus an isolated 9 cannot cumulatively reach 30, so suggesting the
+    // set would lead to a dead end (the turn could never be validated)
     setup({ rack: [T('a', 0, 5), T('b', 1, 5), T('c', 2, 5), T('d', 0, 9)], initial_done: false });
     h = R.find_hint();
-    assert.ok(h, 'a sub-30 rack meld is still suggested during the first turn');
-    assert.equal(h.kind, 'new');
-    assert.equal(h.points, 15);
-    h.plan.forEach(step => R.apply_plan_step(step));
-    assert.equal(R.can_validate_now().ok, false, '15 points alone cannot be validated');
+    assert.equal(h, null, 'no hint when the first-meld threshold is unreachable');
+});
+
+test('regression: find_hint returns null on the first turn when only a sub-30 meld exists', () => {
+    // Position from a reported bug (screenshot): the rack holds four 2s
+    // (a set worth 8 points) and otherwise only isolated tiles that form no
+    // further meld. The old code suggested the set of 2s even though the
+    // remaining tiles can never reach 30 points, leaving the player stuck
+    // with an unvalidatable turn. Rack: 2N 11N 12N 2R 7R 7R 9R 12R 2B 8B
+    // 11B 2O 4O 10O — the only valid meld is the set of four 2s (8 pts).
+    setup({
+        rack: [
+            T('n2', 0, 2), T('n11', 0, 11), T('n12', 0, 12),
+            T('r2', 1, 2), T('r7a', 1, 7), T('r7b', 1, 7), T('r9', 1, 9), T('r12', 1, 12),
+            T('b2', 2, 2), T('b8', 2, 8), T('b11', 2, 11),
+            T('o2', 3, 2), T('o4', 3, 4), T('o10', 3, 10)
+        ],
+        table: [],
+        initial_done: false
+    });
+    assert.equal(R.find_hint('best'), null, 'no hint when the only meld is a sub-30 set of 2s');
+    assert.equal(R.find_hint('any'), null, 'any mode agrees: nothing playable');
+});
+
+test('regression: find_hint works on racks larger than RACK_SIZE (draws before first meld)', () => {
+    // The rack grows by one tile per draw before the initial meld. The
+    // reachability check must stay correct and fast well beyond RACK_SIZE:
+    // a 34-tile rack holding three 13s (39 pts) must still produce a hint.
+    const rack = [T('a', 0, 13), T('b', 1, 13), T('c', 2, 13)];
+    for (let i = 0; i < 31; i++) {
+        rack.push(T('f' + i, i % 4, (i % 12) + 1));
+    }
+    setup({ rack: rack, table: [], initial_done: false });
+    const h = R.find_hint('best');
+    assert.ok(h && h.plan, 'a 39-point meld must be found in a 34-tile rack');
+    assert.ok(h.points >= R.INITIAL_MIN_POINTS);
+
+    // A large rack whose top tiles cannot reach 30 must still return null.
+    const lowRack = [T('a', 0, 2), T('b', 1, 2), T('c', 2, 2)];
+    for (let i = 0; i < 31; i++) {
+        lowRack.push(T('g' + i, i % 4, (i % 2) + 1)); // only 1s and 2s
+    }
+    setup({ rack: lowRack, table: [], initial_done: false });
+    assert.equal(R.find_hint('best'), null, 'no hint when even a large rack cannot reach 30');
 });
 
 test('find_hint: reorganization — 13 taken from a set of four 13s', () => {
