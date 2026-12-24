@@ -1,8 +1,14 @@
 var AGGuide = (function() {
     var TITLE = 'Ange gardien';
 
-    function item(sprite, x, y, dir) {
-        return { sprite: sprite, x: x, y: y, dir: dir || 0 };
+    function item(sprite, x, y, dir, options) {
+        var out = { sprite: sprite, x: x, y: y, dir: dir || 0 };
+        if (options) {
+            for (var key in options) {
+                if (Object.prototype.hasOwnProperty.call(options, key)) { out[key] = options[key]; }
+            }
+        }
+        return out;
     }
 
     function scene(items, ground) {
@@ -12,17 +18,19 @@ var AGGuide = (function() {
     var SWITCH_SCENE = scene([
         item('toggle', 0, 1), item('wall-down', 2, 1), item('tile-wall-blob00', 4, 1)
     ]);
+    var SWITCH_THROWN_SCENE = scene([
+        item('toggle', 0, 1, 0, { flip: true }),
+        item('tile-wall-blob00', 2, 1), item('wall-down', 4, 1)
+    ]);
 
     var GENERAL = [
         { id: 'goal', title: 'Le but', text: 'Amenez Toudou sur toutes les carottes.',
             scene: scene([item('toudou-air-right', 1, 1), item('carrot', 4, 1)]) },
         { id: 'arrows', title: 'Les flèches',
             text: 'Posez une flèche pour changer sa direction. Elle disparaît après son passage.',
-            scene: scene([item('toudou-air-right', 1, 1), item('arrow', 2, 1, 1), item('carrot', 4, 1)]) },
+            scene: scene([item('toudou-air', 2, 1), item('arrow', 2, 2, 1), item('carrot', 4, 2)]) },
         { id: 'bushes', title: 'Les buissons', text: 'Toudou fait demi-tour devant un buisson.',
-            scene: scene([item('toudou-air-right', 1, 1), item('bush-a', 2, 1)]) },
-        { id: 'coins', title: 'Les pièces', text: 'Ramassez les pièces pour gagner des points.',
-            scene: scene([item('toudou-air-right', 1, 1), item('coin-1', 3, 1)]) }
+            scene: scene([item('toudou-air-right', 1, 1), item('bush-a', 2, 1)]) }
     ];
     var MECHANICS = {
         cut_grass: [
@@ -34,7 +42,7 @@ var AGGuide = (function() {
             { id: 'walls', title: 'Les murs', text: 'Un mur levé bloque Toudou. Un mur baissé se franchit.',
                 scene: SWITCH_SCENE },
             { id: 'toggle', title: 'L\'interrupteur',
-                text: 'L\'interrupteur bascule les murs levés et baissés.', scene: SWITCH_SCENE }
+                text: 'L\'interrupteur bascule les murs levés et baissés.', scene: SWITCH_THROWN_SCENE }
         ],
         mine: [
             { id: 'mine', title: 'Les mines',

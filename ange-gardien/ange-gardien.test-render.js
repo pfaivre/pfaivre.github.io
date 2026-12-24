@@ -1,5 +1,5 @@
 
-const renderSrc = ['ange-gardien-engine.js', 'ange-gardien-anims.js', 'ange-gardien-layout.js', 'ange-gardien-gestures.js', 'ange-gardien-render.js', 'ange-gardien-render-toudou.js', 'ange-gardien-render-butterfly.js', 'ange-gardien-render-particles.js', 'ange-gardien-render-fx.js', 'ange-gardien-render-grass.js', 'ange-gardien-render-bg.js', 'ange-gardien-render-text.js', 'ange-gardien-render-ui.js']
+const renderSrc = ['ange-gardien-engine.js', 'ange-gardien-autotile.js', 'ange-gardien-anims.js', 'ange-gardien-layout.js', 'ange-gardien-gestures.js', 'ange-gardien-render.js', 'ange-gardien-render-toudou.js', 'ange-gardien-render-butterfly.js', 'ange-gardien-render-particles.js', 'ange-gardien-render-fx.js', 'ange-gardien-render-grass.js', 'ange-gardien-render-bg.js', 'ange-gardien-render-text.js', 'ange-gardien-render-ui.js']
     .map(read_src).join('\n');
 const R = new Function(renderSrc + '\n;return { Renderer: Renderer, anim_duration: anim_duration, ANIMS: ANIMS,'
     + ' make_rng: make_rng, bake_wood_texture: bake_wood_texture, WOOD_TEXTURE_PALETTE: WOOD_TEXTURE_PALETTE, bake_pond_water: bake_pond_water,'
@@ -713,25 +713,40 @@ test('render: set_map clears old pan fling before resetting the camera', () => {
     assertEqual(r.camera.y, y, 'old vertical velocity does not move the new map');
 });
 
-test('render: guide preview draws only scene items and no highlight squares', () => {
+test('render: guide preview uses board grass, shadows, and scene items without highlights', () => {
     const calls = [];
     const ctx = {
         fillStyle: '', imageSmoothingEnabled: true, lineWidth: 1,
         fillRect: function() { calls.push(['fillRect', this.fillStyle].concat(Array.prototype.slice.call(arguments))); },
         drawImage: function() { calls.push(['drawImage'].concat(Array.prototype.slice.call(arguments))); },
         strokeRect: function() { calls.push(['strokeRect', this.strokeStyle].concat(Array.prototype.slice.call(arguments))); },
-        save: function() {}, restore: function() {}, beginPath: function() {}, rect: function() {}, clip: function() {}
+        save: function() {}, restore: function() {}, beginPath: function() {}, rect: function() {}, clip: function() {},
+        translate: function() {}, scale: function() {}
     };
     const r = new R.Renderer({ width: 544, height: 384, getContext: function() { return ctx; } });
     r.uiLayout = { scale: 1 };
     r.board = { unused: true };
+    r.grassField = { width: 192, height: 96, grass: true };
+    r.atlas = { atlas: true };
+    r.frames = {
+        'toudou-air-right': { x: 0, y: 0, w: 24, h: 24 },
+        arrow: { x: 0, y: 0, w: 32, h: 32 },
+        carrot: { x: 0, y: 0, w: 16, h: 16 }
+    };
     r.sprite = function(name, dx, dy, dw, dh) {
         calls.push(['sprite', name, Math.round(dx), Math.round(dy), Math.round(dw), Math.round(dh)]);
     };
     r.sprite_rot = function(name, cx, cy, rot, dw, dh) {
         calls.push(['rotate', name, Math.round(cx), Math.round(cy), rot, Math.round(dw), Math.round(dh)]);
     };
-    r.draw_guide_preview({ x: 10, y: 20, w: 192, h: 96 }, {
+    r.ground_shadow = function(c, cx, cy, rx, ry) {
+        calls.push(['groundShadow', cx, cy, rx, ry]);
+    };
+    r.shadow_band = function(name, flip) {
+        calls.push(['band', name, flip]);
+        return null;
+    };
+    r.draw_guide_preview({ x: 0, y: 0, w: 192, h: 96 }, {
         w: 6, h: 3,
         ground: [{ sprite: 'tile-cut-blob00', x: 2, y: 1 }],
         items: [
@@ -740,17 +755,84 @@ test('render: guide preview draws only scene items and no highlight squares', ()
             { sprite: 'carrot', x: 4, y: 1 }
         ]
     });
-    const sprites = calls.filter(function(call) { return call[0] === 'sprite'; });
+    const sprites = calls.filter(function(call) {
+        return call[0] === 'sprite' && call[1].indexOf('tile-grass-') !== 0;
+    });
     assertDeepEqual(sprites.map(function(call) { return call[1]; }),
-        ['tile-cut-blob00', 'toudou-air-right', 'carrot']);
-    assertDeepEqual(sprites[0].slice(2), [74, 52, 32, 32], 'ground tile fills its cell');
+        ['toudou-air-right', 'tile-cut-blob00', 'carrot']);
+    assertDeepEqual(sprites[0].slice(2), [36, 29, 24, 24], 'Toudou uses the board anchor and lift');
+    const ground = sprites.filter(function(call) { return call[1] === 'tile-cut-blob00'; })[0];
+    assertDeepEqual(ground.slice(2), [64, 32, 32, 32], 'ground tile fills its cell');
     const arrow = calls.filter(function(call) { return call[0] === 'rotate'; })[0];
-    assertDeepEqual(arrow.slice(1), ['arrow', 90, 67, 90, 29, 29]);
-    assertEqual(calls.filter(function(call) { return call[0] === 'drawImage'; }).length, 0,
+    assertDeepEqual(arrow.slice(1), ['arrow', 80, 48, 90, 32, 32]);
+    assertDeepEqual(calls.filter(function(call) { return call[0] === 'groundShadow'; }), [
+        ['groundShadow', 48, 60, 10, 4], ['groundShadow', 80, 58, 8, 4]
+    ], 'Toudou and the arrow receive board-style ground shadows');
+    assertDeepEqual(calls.filter(function(call) { return call[0] === 'band'; }), [['band', 'carrot', false]],
+        'solid objects request their board shadow band');
+    assertTrue(calls.some(function(call) { return call[0] === 'drawImage' && call[1] === r.grassField; }),
+        'the procedural grass field is blitted into the preview');
+    assertTrue(!calls.some(function(call) { return call[0] === 'drawImage' && call[1] === r.board; }),
         'the full board is never cropped into the preview');
+    assertTrue(calls.some(function(call) { return call[0] === 'fillRect' && call[1] === 'rgba(10,40,5,0.08)'; }),
+        'the board cell shading is preserved');
     assertEqual(calls.filter(function(call) {
         return call[1] === '#ffd166' || call[1] === 'rgba(255,209,102,0.22)';
     }).length, 0, 'no orange highlight squares are drawn');
+});
+
+test('render: guide preview mirrors the thrown toggle and its shadow', () => {
+    const calls = [], scales = [];
+    const ctx = {
+        fillStyle: '', imageSmoothingEnabled: true, lineWidth: 1,
+        fillRect: function() {}, strokeRect: function() {}, save: function() {}, restore: function() {},
+        beginPath: function() {}, rect: function() {}, clip: function() {},
+        translate: function() {},
+        scale: function(x, y) { scales.push([x, y]); },
+        drawImage: function() { calls.push(['drawImage'].concat(Array.prototype.slice.call(arguments))); }
+    };
+    const r = new R.Renderer({ width: 544, height: 384, getContext: function() { return ctx; } });
+    r.uiLayout = { scale: 1 };
+    r.grassField = { width: 192, height: 96 };
+    r.atlas = { atlas: true };
+    r.frames = { toggle: { x: 3, y: 4, w: 24, h: 24 } };
+    r.sprite = function() {};
+    r.shadow_band = function(name, flip) {
+        calls.push(['band', name, flip]);
+        return null;
+    };
+    r.draw_guide_preview({ x: 0, y: 0, w: 192, h: 96 }, {
+        w: 6, h: 3, ground: [], items: [{ sprite: 'toggle', x: 0, y: 1, flip: true }]
+    });
+    assertTrue(scales.some(function(scale) { return scale[0] === -1 && scale[1] === 1; }),
+        'the thrown toggle is mirrored');
+    assertTrue(calls.some(function(call) { return call[0] === 'drawImage' && call[1] === r.atlas; }),
+        'the mirrored toggle is drawn from the atlas');
+    assertDeepEqual(calls.filter(function(call) { return call[0] === 'band'; }), [['band', 'toggle', true]],
+        'the thrown toggle requests its mirrored shadow band');
+});
+
+test('render: guide grass fallback is baked once without a map', () => {
+    const originalDocument = globalThis.document;
+    let created = 0;
+    globalThis.document = { createElement: function(tag) {
+        assertEqual(tag, 'canvas');
+        created++;
+        return { width: 0, height: 0, getContext: function() {
+            return { imageSmoothingEnabled: true, fillRect: function() {} };
+        } };
+    } };
+    try {
+        const r = new R.Renderer(fake_canvas());
+        const first = r._guide_grass_field(6, 3);
+        const second = r._guide_grass_field(6, 3);
+        assertEqual(first.width, 192, 'fallback grass field width');
+        assertEqual(first.height, 96, 'fallback grass field height');
+        assertEqual(first, second, 'fallback grass field is cached');
+        assertEqual(created, 1, 'only one fallback canvas is baked');
+    } finally {
+        globalThis.document = originalDocument;
+    }
 });
 
 test('render: guide_open pauses run simulation without stopping drawing', () => {

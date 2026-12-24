@@ -260,10 +260,13 @@ Guides due on the same level are queued rather than overlapping.
 
 Each page presents one concept under the **Ange gardien** title and a concept subtitle.
 Every page has a fixed 6×3 illustrative scene on a 2:1 preview, containing only the
-relevant sprites and no board crop or highlight squares. The general pages cover the goal,
-arrows, bushes, and coins. The switch guide has separate **Les murs** and
-**L'interrupteur** pages; the cut-grass page is **L'herbe coupée**. **Précédent** and
-**Suivant** navigate the pages, with **Compris** on the last page.
+relevant sprites and no board crop or highlight squares. Scenes use the board's procedural
+grass texture, autotile edges, cell shading, sprite anchors, and ground/cast shadows. The
+general pages cover the goal, arrows, and bushes; the arrow example places Toudou directly
+above a right-pointing arrow leading toward the carrot. The switch guide has separate
+**Les murs** and **L'interrupteur** pages, with the second showing the mirrored thrown
+switch and the raised/lowered walls swapped. The cut-grass page is **L'herbe coupée**.
+**Précédent** and **Suivant** navigate the pages, with **Compris** on the last page.
 Left/Right change pages, Home/End jump to the first/last page, Enter/Space activates the
 focused button, and Escape dismisses the guide. The modal blocks board placement and camera
 panning while it is open, and pauses the placing timer and run simulation so reading never

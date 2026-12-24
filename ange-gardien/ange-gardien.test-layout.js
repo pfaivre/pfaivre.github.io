@@ -84,7 +84,7 @@ test('layout: guide pages keep text, scene, page counter, and buttons legible', 
                     const layout = L.guide(w, h, scale, {
                         title: E.AGGuide.TITLE, subtitle: page.title, text: page.text,
                         titleLineH: titleLineH, subtitleLineH: subtitleLineH,
-                        pageLabel: '1 / 9', preview: preview, buttons: [{}, {}]
+                        pageLabel: '1 / 8', preview: preview, buttons: [{}, {}]
                     }, layout_wrap(textScale), text_line_h(textScale));
                     assertTrue(layout.x >= 0 && layout.x + layout.w <= w, 'guide panel fits horizontally');
                     assertTrue(layout.y >= 0 && layout.y + layout.h <= h, 'guide panel fits vertically');

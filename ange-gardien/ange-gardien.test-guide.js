@@ -25,7 +25,8 @@ function guide_sprites(page) {
 test('guide: page set and introduction levels match the requested onboarding', () => {
     assertEqual(E.AGGuide.TITLE, 'Ange gardien');
     assertDeepEqual(E.AGGuide.pages('general').map(function(page) { return page.id; }),
-        ['goal', 'arrows', 'bushes', 'coins']);
+        ['goal', 'arrows', 'bushes']);
+    assertEqual(guide_page('general', 'coins'), undefined, 'the coins page is removed');
     assertEqual(E.AGGuide.first_level('cut_grass'), 3);
     assertEqual(E.AGGuide.first_level('toggle'), 6);
     assertEqual(E.AGGuide.first_level('mine'), 7);
@@ -54,10 +55,18 @@ test('guide: scenes contain only the requested aligned items', () => {
     assertEqual(goal.scene.items[0].y, goal.scene.items[1].y, 'Toudou faces the carrot on the same row');
 
     const arrows = guide_page('general', 'arrows');
-    assertDeepEqual(guide_sprites(arrows), ['toudou-air-right', 'arrow', 'carrot']);
-    assertEqual(arrows.scene.items[1].dir, 1);
+    assertDeepEqual(guide_sprites(arrows), ['toudou-air', 'arrow', 'carrot']);
+    assertEqual(arrows.scene.items[0].x, arrows.scene.items[1].x,
+        'Toudou is directly above the arrow');
+    assertEqual(arrows.scene.items[0].y, 1, 'Toudou stays inside the scene vertically');
+    assertEqual(arrows.scene.items[0].y + 1, arrows.scene.items[1].y,
+        'Toudou is one tile above the arrow');
+    assertEqual(arrows.scene.items[1].dir, 1, 'the arrow points right');
+    assertEqual(arrows.scene.items[2].y, arrows.scene.items[1].y,
+        'the carrot is on the arrow row');
+    assertTrue(arrows.scene.items[2].x > arrows.scene.items[1].x,
+        'the carrot is in the arrow direction');
     assertTrue(guide_sprites(arrows).indexOf('start') < 0, 'the starting base is not shown');
-    arrows.scene.items.forEach(function(item) { assertEqual(item.y, 1, 'arrow example is aligned'); });
 
     const bushes = guide_page('general', 'bushes');
     assertDeepEqual(guide_sprites(bushes), ['toudou-air-right', 'bush-a']);
@@ -65,6 +74,14 @@ test('guide: scenes contain only the requested aligned items', () => {
 
     const walls = guide_page('toggle', 'walls');
     assertDeepEqual(guide_sprites(walls), ['toggle', 'wall-down', 'tile-wall-blob00']);
+    const thrown = guide_page('toggle', 'toggle');
+    assertDeepEqual(guide_sprites(thrown), ['toggle', 'tile-wall-blob00', 'wall-down']);
+    assertTrue(thrown.scene.items[0].flip === true, 'the second page shows the thrown switch');
+    assertTrue(walls.scene.items[0].flip !== true, 'the first page shows the initial switch');
+    assertEqual(thrown.scene.items[1].x, walls.scene.items[1].x,
+        'the raised wall moves to the initially lowered wall cell');
+    assertEqual(thrown.scene.items[2].x, walls.scene.items[2].x,
+        'the lowered wall moves to the initially raised wall cell');
     assertEqual(guide_page('general', 'walls'), undefined, 'walls are absent from the general guide');
 
     assertDeepEqual(guide_sprites(guide_page('mine', 'mine')), ['mine']);
