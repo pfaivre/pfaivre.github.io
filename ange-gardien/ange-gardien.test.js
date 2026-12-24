@@ -129,8 +129,8 @@ const CASE_FILES = [
 for (const name of CASE_FILES) {
     const run_cases = new Function(
         'E', 'test', 'assertEqual', 'assertTrue', 'assertDeepEqual', 'hand_map', 'solve_map',
-        'SPRITES_SRC', 'read_src', 'require',
+        'SPRITES_SRC', 'read_src', 'require', 'base_dir',
         read_src(name));
     run_cases(E, test, assertEqual, assertTrue, assertDeepEqual, hand_map, solve_map,
-        read_src('sprites-pixel-data.js'), read_src, require);
+        read_src('sprites-pixel-data.js'), read_src, require, __dirname);
 }

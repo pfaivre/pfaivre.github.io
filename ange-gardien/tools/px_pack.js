@@ -1,30 +1,58 @@
+// Sprite packer — Node port of the original GJS tool. Runs with plain Node
+// (no GJS required), from any working directory:
+//
+//     node tools/px_pack.js            (from ange-gardien/)
+//     node ange-gardien/tools/px_pack.js   (from the repository root)
+//
+// Phase 1 regenerates the M8 autotile .px variants from their primitives;
+// phase 2 packs every top-level sprites-pixel/*.px into ONE atlas PNG and
+// writes sprites-pixel-data.js (+ the gitignored sprites-atlas.png dev
+// artifact). The packing algorithm, frame metadata (t/b/bot) and output
+// format are unchanged from the GJS version.
+//
+// The logic is also loadable in unit tests without running the CLI:
+//     const PX_PACK = new Function('require', src + '\n;return PX_PACK;')(require);
+//     const built = PX_PACK.build(PX_PACK.makeIo(rootDir));
+// File access goes through the io object so tests can run the whole build
+// in Node exactly like the CLI does.
 
-const GLib = imports.gi.GLib;
-const Gio = imports.gi.Gio;
-const byteArray = imports.byteArray;
+const fs = require('node:fs');
+const path = require('node:path');
+const zlib = require('node:zlib');
 
-const scriptPath = imports.system.programInvocationName;
-const dir = GLib.path_get_dirname(scriptPath);
-const pxDir = GLib.build_filenamev([dir, '..', 'sprites-pixel']);
-const outPath = GLib.build_filenamev([dir, '..', 'sprites-pixel-data.js']);
-const atlasOutPath = GLib.build_filenamev([dir, '..', 'sprites-atlas.png']);
-
-const pxLibPath = GLib.build_filenamev([dir, 'px_lib.js']);
-const [okLib, libBytes] = GLib.file_get_contents(pxLibPath);
-if (!okLib) { throw new Error('cannot read ' + pxLibPath); }
-const PX = new Function(byteArray.toString(libBytes) + '\n;return PX_LIB;')();
-const parse_px = PX.parse_px;
-const px_colors = PX.px_colors;
-const serialize_px = PX.serialize_px;
-
-const pngLibPath = GLib.build_filenamev([dir, 'png_lib.js']);
-const [okPng, pngBytes] = GLib.file_get_contents(pngLibPath);
-if (!okPng) { throw new Error('cannot read ' + pngLibPath); }
-const PNG = new Function(byteArray.toString(pngBytes) + '\n;return PX_PNG_LIB;')();
-const px_to_rgba = PNG.px_to_rgba;
-const encode_png = PNG.encode_png;
+// Libs load lazily from <root>/tools so this file can also be evaluated
+// through new Function in the unit tests (no __dirname at module scope).
+// png_lib receives the Node zlib deflate, like the test shim does.
+function loadLibs(root) {
+    const PX = new Function(fs.readFileSync(path.join(root, 'tools/px_lib.js'), 'utf8') + '\n;return PX_LIB;')();
+    const PNG = new Function('PX_ZLIB_DEFLATE',
+        fs.readFileSync(path.join(root, 'tools/png_lib.js'), 'utf8') + '\n;return PX_PNG_LIB;')(
+        function(bytes) { return Array.from(zlib.deflateSync(Buffer.from(bytes), { level: 9 })); });
+    return { PX: PX, PNG: PNG };
+}
 
 const WALL_DOWN_GRASS_TONE = '#5cb544';
+const MAX_ATLAS_W = 4096;
+const MAX_ATLAS_H = 4096;
+
+// File access, rooted at the ange-gardien/ directory. readText/listNames are
+// relative to that root; writeFile creates parent directories as needed.
+function makeIo(root) {
+    return {
+        root: root,
+        readText: function(rel) { return fs.readFileSync(path.join(root, rel), 'utf8'); },
+        listNames: function(relDir) {
+            return fs.readdirSync(path.join(root, relDir), { withFileTypes: true })
+                .filter(function(d) { return d.isFile(); })
+                .map(function(d) { return d.name; });
+        },
+        writeFile: function(rel, data) {
+            const target = path.join(root, rel);
+            fs.mkdirSync(path.dirname(target), { recursive: true });
+            fs.writeFileSync(target, data);
+        }
+    };
+}
 
 function compose_variant(kind, prims, mask) {
     const out = prims.fill.map(function(r) { return r.slice(); });
@@ -78,44 +106,41 @@ function compose_variant(kind, prims, mask) {
     }
     return out;
 }
-function generate_autotile_variants() {
-    const atPath = GLib.build_filenamev([dir, '..', 'ange-gardien-autotile.js']);
-    const [okAt, atBytes] = GLib.file_get_contents(atPath);
-    if (!okAt) { throw new Error('cannot read ' + atPath); }
-    const AT = new Function(byteArray.toString(atBytes) + '\n;return { AUTOTILE_VARIANTS: AUTOTILE_VARIANTS };')();
+
+// Phase 1: regenerate the autotile variants in memory. Returns a map of
+// file name -> .px text (47 variants x grass/cut/wall + the wall-down slab).
+function generateAutotiles(io, PX) {
+    const parse_px = PX.parse_px;
+    const px_colors = PX.px_colors;
+    const serialize_px = PX.serialize_px;
+    const AT = new Function(io.readText('ange-gardien-autotile.js') +
+        '\n;return { AUTOTILE_VARIANTS: AUTOTILE_VARIANTS };')();
     const variants = AT.AUTOTILE_VARIANTS;
     if (variants.length !== 47) { throw new Error('expected 47 autotile variants, got ' + variants.length); }
-    const autoDir = GLib.build_filenamev([pxDir, 'autotile']);
     const kinds = ['grass', 'cut', 'wall'];
     const primNames = ['fill', 'n', 'e', 's', 'w', 'onw', 'one', 'ose', 'osw', 'inw', 'ine', 'ise', 'isw'];
-    let count = 0;
+    const generated = {};
     for (const kind of kinds) {
         const prims = {};
         for (const pn of primNames) {
-            const p = GLib.build_filenamev([autoDir, kind + '-' + pn + '.px']);
-            const [ok, b] = GLib.file_get_contents(p);
-            if (!ok) { throw new Error('missing primitive ' + p + ' — author it first'); }
-            const px = parse_px(kind + '-' + pn + '.px', byteArray.toString(b));
-            if (px.w !== 32 || px.h !== 32) { throw new Error('primitive ' + kind + '-' + pn + ' must be 32x32'); }
+            const rel = 'sprites-pixel/autotile/' + kind + '-' + pn + '.px';
+            const px = parse_px(kind + '-' + pn + '.px', io.readText(rel));
+            if (px.w !== 32 || px.h !== 32) { throw new Error('primitive ' + rel + ' must be 32x32'); }
             prims[pn] = px_colors(px);
         }
         if (kind === 'wall') {
             for (const fn of ['front', 'frontw', 'fronte']) {
-                const [okF, bF] = GLib.file_get_contents(GLib.build_filenamev([autoDir, 'wall-' + fn + '.px']));
-                if (!okF) { throw new Error('missing primitive wall-' + fn + '.px'); }
-                const fpx = parse_px('wall-' + fn + '.px', byteArray.toString(bF));
-                if (fpx.w !== 32 || fpx.h !== 8) { throw new Error('wall-' + fn + '.px must be 32x8'); }
+                const rel = 'sprites-pixel/autotile/wall-' + fn + '.px';
+                const fpx = parse_px('wall-' + fn + '.px', io.readText(rel));
+                if (fpx.w !== 32 || fpx.h !== 8) { throw new Error(rel + ' must be 32x8'); }
                 prims[fn] = px_colors(fpx);
             }
         }
         for (let i = 0; i < variants.length; i++) {
             const mask = variants[i];
             const nn = (i < 10 ? '0' + i : '' + i);
-            const name = 'tile-' + kind + '-blob' + nn;
-            const colors = compose_variant(kind, prims, mask);
-            const header = name + '.px';
-            GLib.file_set_contents(GLib.build_filenamev([pxDir, name + '.px']), serialize_px(header, colors));
-            count++;
+            const name = 'tile-' + kind + '-blob' + nn + '.px';
+            generated[name] = serialize_px(name, compose_variant(kind, prims, mask));
         }
         if (kind === 'wall') {
             const gc = WALL_DOWN_GRASS_TONE;
@@ -131,16 +156,11 @@ function generate_autotile_variants() {
             for (let y = 0; y < 32; y++) { down.push(lone[y].map(blend)); }
             for (const x of [0, 1, 30, 31]) { down[31][x] = null; }
             for (const x of [0, 31]) { down[30][x] = null; }
-            const header = 'wall-down.px';
-            GLib.file_set_contents(GLib.build_filenamev([pxDir, 'wall-down.px']), serialize_px(header, down));
-            count++;
+            generated['wall-down.px'] = serialize_px('wall-down.px', down);
         }
     }
-    print('px_pack: generated ' + count + ' autotile .px files (47 x grass/cut/wall + wall-down slab)');
+    return generated;
 }
-
-const MAX_ATLAS_W = 4096;
-const MAX_ATLAS_H = 4096;
 
 function shelf_pack(keys, sprites, shelfW) {
     const frames = {};
@@ -166,30 +186,28 @@ function shelf_pack(keys, sprites, shelfW) {
     return { frames: frames, w: atlasW, h: atlasH, pixels: pixels };
 }
 
-function main() {
-    print('px_pack: phase 1/2 — generating M8 autotile variants');
-    generate_autotile_variants();
-
-    print('px_pack: phase 2/2 — packing sprites (.px -> ONE atlas PNG -> sprites-pixel-data.js + sprites-atlas.png)');
-    const folder = Gio.File.new_for_path(pxDir);
-    const enumerator = folder.enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null);
-    const names = [];
-    let info;
-    while ((info = enumerator.next_file(null)) !== null) {
-        const n = info.get_name();
-        if (n.endsWith('.px')) { names.push(n); }
+// Full build, in memory: phase 1 outputs overlay the on-disk top-level .px
+// sources (freshly generated variants win), then everything is packed.
+// Returns { js, pngBytes, generated, info } — no files are written here.
+function build(io) {
+    const libs = loadLibs(io.root);
+    const PX = libs.PX, PNG = libs.PNG;
+    const parse_px = PX.parse_px;
+    const px_to_rgba = PNG.px_to_rgba;
+    const encode_png = PNG.encode_png;
+    const generated = generateAutotiles(io, PX);
+    const sources = {};
+    for (const name of io.listNames('sprites-pixel')) {
+        if (name.endsWith('.px')) { sources[name] = io.readText('sprites-pixel/' + name); }
     }
-    enumerator.close(null);
-    names.sort();
-    if (names.length === 0) { throw new Error('no .px files found in ' + pxDir); }
+    for (const name of Object.keys(generated)) { sources[name] = generated[name]; }
+    const names = Object.keys(sources).sort();
+    if (names.length === 0) { throw new Error('no .px files found in sprites-pixel/'); }
 
     const keys = [];
     const sprites = {};
     for (const name of names) {
-        const path = GLib.build_filenamev([pxDir, name]);
-        const [ok, bytes] = GLib.file_get_contents(path);
-        if (!ok) { throw new Error('cannot read ' + path); }
-        const px = parse_px(name, byteArray.toString(bytes));
+        const px = parse_px(name, sources[name]);
         const key = name.replace(/\.px$/, '');
         keys.push(key);
         let t = -1, b = -1;
@@ -244,7 +262,7 @@ function main() {
         throw new Error('no atlas layout fits the ' + MAX_ATLAS_W + 'x' + MAX_ATLAS_H + ' budget');
     }
     const layout = best.layout;
-    const b64 = GLib.base64_encode(new Uint8Array(best.enc.bytes));
+    const b64 = Buffer.from(best.enc.bytes).toString('base64');
 
     const frameParts = keys.map(function(key) {
         const f = layout.frames[key];
@@ -252,40 +270,46 @@ function main() {
         return '    ' + JSON.stringify(key) + ': { x: ' + f.x + ', y: ' + f.y + ', w: ' + f.w + ', h: ' + f.h +
             ', t: ' + s.t + ', b: ' + s.b + ', bot: ' + JSON.stringify(s.bot) + ' }';
     });
-    const out = '/* GENERATED by tools/px_pack.js — do not edit by hand. */\n' +
+    const js = '/* GENERATED by tools/px_pack.js — do not edit by hand. */\n' +
         'var SPRITES_ATLAS = ' + JSON.stringify('data:image/png;base64,' + b64) + ';\n' +
         'var SPRITES = {\n' + frameParts.join(',\n') + '\n};\n';
-    const tmpPaths = [outPath + '.tmp', atlasOutPath + '.tmp'];
-    try {
-        GLib.file_set_contents(outPath + '.tmp', out);
-        const pngTmp = Gio.File.new_for_path(atlasOutPath + '.tmp')
-            .create(Gio.FileCreateFlags.REPLACE, null);
-        pngTmp.write_all(new Uint8Array(best.enc.bytes), null);
-        pngTmp.close(null);
-        Gio.File.new_for_path(atlasOutPath + '.tmp')
-            .move(Gio.File.new_for_path(atlasOutPath), Gio.FileCopyFlags.OVERWRITE, null, null);
-        Gio.File.new_for_path(outPath + '.tmp')
-            .move(Gio.File.new_for_path(outPath), Gio.FileCopyFlags.OVERWRITE, null, null);
-    } catch (e) {
-        for (const t of tmpPaths) {
-            try { Gio.File.new_for_path(t).delete(null); } catch (e2) { /* already gone */ }
+    return {
+        js: js,
+        pngBytes: best.enc.bytes,
+        generated: generated,
+        info: {
+            sprites: keys.length, w: layout.w, h: layout.h, shelfW: best.shelfW,
+            colorType: best.enc.color_type, colors: best.enc.colors || 0,
+            pngBytes: best.enc.bytes.length, jsBytes: Buffer.byteLength(js)
         }
-        throw e;
-    }
-    const outBytes = new TextEncoder().encode(out).length;
-    print('px_pack: ' + keys.length + ' sprites -> ONE atlas ' + layout.w + 'x' + layout.h +
-        ' (shelfW=' + best.shelfW + ', colorType=' + best.enc.color_type +
-        (best.enc.color_type === 3 ? ', palette=' + best.enc.colors : '') + ', png=' + best.enc.bytes.length + 'B)' +
-        ' -> sprites-pixel-data.js (' + outBytes + ' bytes)' +
-        ' + sprites-atlas.png (' + best.enc.bytes.length + ' bytes, dev artifact, gitignored)');
+    };
 }
 
-try {
-    main();
-} catch (e) {
-    print('px_pack: ERROR: ' + e.message);
-    print('px_pack: tmp files cleaned up. sprites-pixel-data.js is replaced atomically per file,');
-    print('px_pack: so it keeps its previous content unless its own rename succeeded; the gitignored');
-    print('px_pack: sprites-atlas.png dev artifact may be out of sync — fix the cause and re-run.');
-    throw e;
+function writeAtomic(io, rel, data) {
+    io.writeFile(rel + '.tmp', data);
+    fs.renameSync(path.join(io.root, rel + '.tmp'), path.join(io.root, rel));
+}
+
+function main(io) {
+    const built = build(io);
+    for (const name of Object.keys(built.generated)) {
+        io.writeFile('sprites-pixel/' + name, built.generated[name]);
+    }
+    writeAtomic(io, 'sprites-pixel-data.js', built.js);
+    writeAtomic(io, 'sprites-atlas.png', Buffer.from(built.pngBytes));
+    const i = built.info;
+    console.log('px_pack: ' + Object.keys(built.generated).length + ' autotile .px files regenerated (47 x grass/cut/wall + wall-down slab)');
+    console.log('px_pack: ' + i.sprites + ' sprites -> ONE atlas ' + i.w + 'x' + i.h +
+        ' (shelfW=' + i.shelfW + ', colorType=' + i.colorType +
+        (i.colorType === 3 ? ', palette=' + i.colors : '') + ', png=' + i.pngBytes + 'B)' +
+        ' -> sprites-pixel-data.js (' + i.jsBytes + ' bytes)' +
+        ' + sprites-atlas.png (' + i.pngBytes + ' bytes, dev artifact, gitignored)');
+}
+
+var PX_PACK = { makeIo: makeIo, loadLibs: loadLibs, build: build, generateAutotiles: generateAutotiles, main: main };
+
+// CLI entry point — only when run directly (`node tools/px_pack.js`), never
+// when loaded through new Function in the unit tests.
+if (typeof module !== 'undefined' && require.main === module) {
+    main(makeIo(path.join(__dirname, '..')));
 }

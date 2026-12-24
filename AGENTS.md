@@ -107,13 +107,19 @@ gitignored.
 
 The unit tests evaluate generator logic in Node. Generator `.gjs` entrypoint guards must
 remain safe when `imports` is undefined. `tools/png_lib.js` accepts a `PX_ZLIB_DEFLATE`
-implementation for Node tests and retains its GJS fallback for artifact tooling.
+implementation for Node tests and retains its GJS fallback for the graphics-lab scripts.
 
-Artifact regeneration still uses GJS. From `ange-gardien/`, the sprite pack command is:
+The sprite packer runs in Node (no GJS required), from `ange-gardien/` or the repository
+root:
 
 ```bash
-gjs tools/px_pack.js
+node tools/px_pack.js
 ```
+
+It regenerates the autotile `.px` variants, then packs every top-level
+`sprites-pixel/*.px` into the atlas. `PX_PACK.build(PX_PACK.makeIo(root))` runs the whole
+build in memory without writing files; the unit tests use it to verify that the checked-in
+atlas and the generated autotile files stay in sync with their sources.
 
 ## Backlog
 
