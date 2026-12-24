@@ -111,10 +111,12 @@ test('font: descenders use row 7 only where expected', () => {
     for (const ch of ['a', 'c', 'e', 'o', 's', 'u', 'v', 'w', 'x', 'z', 'n', 'r', 'm']) {
         assertTrue(!ink(glyph(ch)[7]), JSON.stringify(ch) + ' has no descender');
     }
-    // caps never use the descender row
-    for (const ch of ['A', 'E', 'Q', 'Ç', 'É']) {
+    // caps never use the descender row (except the cedilla of Ç)
+    for (const ch of ['A', 'E', 'Q', 'É']) {
         assertTrue(!ink(glyph(ch)[7]), JSON.stringify(ch) + ' cap has no descender row ink');
     }
+    assertTrue(ink(glyph('Ç')[7]) && ink(glyph('ç')[7]),
+        'Ç and ç hang their cedilla on the descender row');
 });
 
 test('font: accented glyphs keep the base letter body and add the accent', () => {
@@ -129,7 +131,13 @@ test('font: accented glyphs keep the base letter body and add the accent', () =>
     assertDeepEqual(glyph('ù').slice(2, 7), glyph('u').slice(2, 7), 'ù keeps the u body');
     assertDeepEqual(glyph('î').slice(2, 7), glyph('i').slice(2, 7), 'î keeps the i stem (no dot)');
     assertDeepEqual(glyph('ï').slice(2, 7), glyph('i').slice(2, 7), 'ï keeps the i stem (no dot)');
-    assertEqual(glyph('ç')[6][2], '#', 'ç has the cedilla on the baseline row');
+    assertDeepEqual(glyph('À').slice(0, 2), grave, 'À has the grave accent, like È');
+    assertDeepEqual(glyph('À').slice(0, 2), glyph('È').slice(0, 2), 'À and È share the grave shape');
+    // cedillas hang below the baseline and keep the full letter body
+    assertDeepEqual(glyph('ç').slice(2, 7), glyph('c').slice(2, 7), 'ç keeps the full c body');
+    assertEqual(glyph('ç')[7][2], '#', 'ç has the cedilla below the baseline (row 7)');
+    assertDeepEqual(glyph('Ç').slice(0, 7), glyph('C').slice(0, 7), 'Ç keeps the full C body');
+    assertEqual(glyph('Ç')[7][2], '#', 'Ç has the cedilla below the baseline (row 7)');
     // uppercase accents compress the cap like the existing É/È/À
     assertDeepEqual(glyph('Â').slice(2, 7), glyph('À').slice(2, 7), 'Â and À share the compressed A');
     assertDeepEqual(glyph('Ê').slice(2, 7), glyph('É').slice(2, 7), 'Ê and É share the compressed E');
@@ -241,6 +249,7 @@ test('font-big: accented glyphs keep the base letter body', () => {
     assertDeepEqual(big_glyph('à').slice(4, 12), big_glyph('a').slice(4, 12), 'big à keeps the a body');
     assertDeepEqual(big_glyph('ü').slice(4, 12), big_glyph('u').slice(4, 12), 'big ü keeps the u body');
     assertDeepEqual(big_glyph('É').slice(2, 12), big_glyph('È').slice(2, 12), 'big É and È share the compressed E');
+    assertDeepEqual(big_glyph('À').slice(0, 2), big_glyph('È').slice(0, 2), 'big À and È share the grave accent');
     assertEqual(big_glyph('ç')[12].indexOf('#') >= 0, true, 'big ç has the cedilla below the baseline');
     assertEqual(big_glyph('Ç')[13].indexOf('#') >= 0, true, 'big Ç has the cedilla below the baseline');
 });
