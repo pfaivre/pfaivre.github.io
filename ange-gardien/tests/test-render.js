@@ -976,3 +976,46 @@ test('render: guide_open pauses run simulation without stopping drawing', () => 
     assertEqual(r.acc, 0, 'no simulation time accumulates behind the guide');
     assertEqual(draws, 2, 'the guide and board still render');
 });
+
+test('render: draw_menu_screen sway keeps the cover scale and edge-fills the exposed strip', () => {
+    const calls = [];
+    const ctx = {
+        save() {}, restore() {},
+        scale(x, y) { calls.push(['scale', x, y]); },
+        translate(x, y) { calls.push(['translate', x, y]); },
+        drawImage() { calls.push(['drawImage'].concat(Array.prototype.slice.call(arguments))); }
+    };
+    const bg = { width: 544, height: 384 };
+    const fake = { dpr: 1, renderScale: 1, viewW: 1280, viewH: 720, bg: bg,
+        draw_water_glints() {}, draw_sky() {} };
+    const draw = R.Renderer.prototype.draw_menu_screen;
+    const coverScale = Math.max(1280 / 544, 720 / 384);
+
+    // no sway: exactly one blit, cover transform unchanged
+    draw.call(fake, ctx, 16);
+    assertEqual(calls.filter(c => c[0] === 'drawImage').length, 1, 'no sway -> single bg blit');
+
+    // sway +30 CSS px (background moves right): same scale, left strip filled
+    calls.length = 0;
+    draw.call(fake, ctx, 16, 30);
+    let blits = calls.filter(c => c[0] === 'drawImage');
+    assertEqual(blits.length, 2, 'sway -> main blit + one edge fill');
+    const translates = calls.filter(c => c[0] === 'translate');
+    assertDeepEqual(translates[0].slice(1), [30, 0], 'cover offset + sway (offsetX is 0 here)');
+    const scales = calls.filter(c => c[0] === 'scale');
+    assertDeepEqual(scales[0].slice(1), [coverScale, coverScale], 'cover scale unchanged — no zoom');
+    const fill = blits[1];
+    assertEqual(fill[1], bg, 'fill source is the bg image');
+    assertDeepEqual(fill.slice(2, 6), [0, 0, 1, 384], 'the left edge column is stretched');
+    assertTrue(Math.abs(fill[6] - (-30 / coverScale)) < 1e-9, 'fill starts at the viewport left edge');
+    assertTrue(Math.abs(fill[8] - 30 / coverScale) < 1e-9, 'fill spans exactly the exposed strip');
+
+    // sway -30 CSS px (background moves left): right strip filled from the last column
+    calls.length = 0;
+    draw.call(fake, ctx, 16, -30);
+    blits = calls.filter(c => c[0] === 'drawImage');
+    assertEqual(blits.length, 2, 'negative sway -> one edge fill too');
+    assertDeepEqual(blits[1].slice(2, 6), [543, 0, 1, 384], 'the right edge column is stretched');
+    assertEqual(blits[1][6], 544, 'fill starts at the bg right edge (seam-continuous)');
+    assertTrue(Math.abs(blits[1][8] - 30 / coverScale) < 1e-9, 'fill spans the exposed strip');
+});

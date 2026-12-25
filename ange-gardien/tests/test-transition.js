@@ -467,11 +467,12 @@ test('transition: renderer glue re-request replaces a running transition', funct
 });
 
 test('transition: scroll_dir follows the menu shelf order', function() {
+    // shelf: settings · levels · boutique (settings sits left of the select)
     assertEqual(AG.scroll_dir('levels', 'shop'), 1, 'forward: new arrives from the right');
     assertEqual(AG.scroll_dir('shop', 'levels'), -1, 'back: new arrives from the left');
-    assertEqual(AG.scroll_dir('levels', 'settings'), 1, 'levels -> settings forward');
-    assertEqual(AG.scroll_dir('settings', 'levels'), -1, 'settings -> levels back');
-    assertEqual(AG.scroll_dir('shop', 'settings'), 1, 'shop -> settings forward');
+    assertEqual(AG.scroll_dir('levels', 'settings'), -1, 'settings arrives from the LEFT');
+    assertEqual(AG.scroll_dir('settings', 'levels'), 1, 'levels arrives from the right');
+    assertEqual(AG.scroll_dir('shop', 'settings'), -1, 'shop -> settings goes left');
     assertEqual(AG.scroll_dir('levels', 'levels'), 1, 'same screen defaults forward');
     assertEqual(AG.scroll_dir('intro', 'levels'), 1, 'unknown pair defaults forward');
 });
@@ -509,12 +510,14 @@ test('transition: capture_content re-renders ui_draw into a layer and restores c
         null, 'no ui_draw -> null, no crash');
 });
 
-test('transition: draw_scroll_frame composites parallax background + sliding layers', function() {
+test('transition: draw_scroll_frame composites constant-scale background + sliding layers', function() {
     const r = fake_overlay_r();       // 120x80 CSS px, baseScale 2
     r.screen_name = 'levels';         // a menu screen
     const calls = r.canvas.calls;
-    let menuDrawn = 0, uiDrawn = 0;
-    r.draw_menu_screen = function() { menuDrawn++; calls.push(['menu']); };
+    let menuDrawn = 0, uiDrawn = 0, menuSway = null;
+    r.draw_menu_screen = function(ctx, dt, sway) {
+        menuDrawn++; menuSway = sway; calls.push(['menu']);
+    };
     r.ui_draw = function() { uiDrawn++; calls.push(['ui']); };
     r.update_particles = function() {};
     const tr = AGD.create('scroll');
@@ -529,15 +532,17 @@ test('transition: draw_scroll_frame composites parallax background + sliding lay
     assertEqual(uiDrawn, 1, 'new content drawn live');
     assertEqual(calls[0][0], 'setTransform', 'identity transform first');
     assertEqual(calls[1][0], 'clearRect', 'canvas cleared');
+    // background sway passed through as a pure translation (CSS px):
+    // bgX = -PARALLAX_FRAC * W * dir = -0.05 * 120 = -6
+    assertEqual(menuSway, -6, 'background swayed left by the parallax amplitude');
+    // no zoom: the only scale call is the content baseScale
     const scales = calls.filter(function(c) { return c[0] === 'scale'; });
-    assertTrue(Math.abs(scales[0][1] - (1 + AGD.OVERSCAN)) < 1e-9,
-        'overscan zoom at mid-transition (sin = 1)');
+    assertEqual(scales.length, 1, 'no background zoom — a single content scale');
+    assertDeepEqual(scales[0].slice(1), [2, 2], 'content drawn at baseScale');
+    // the only translate is the new-content slide (newX = +60 CSS px)
     const translates = calls.filter(function(c) { return c[0] === 'translate'; });
-    // background sway: bgX = -PARALLAX_FRAC*W*dir = -6 CSS px -> device 2*(60-6)
-    assertDeepEqual(translates[0].slice(1), [2 * (60 - 6), 2 * 40],
-        'background swayed left by the parallax amplitude');
-    assertTrue(translates.some(function(t) { return t[1] === 60 && t[2] === 0; }),
-        'new content slid in from the right (newX = +60 CSS px)');
+    assertEqual(translates.length, 1, 'only the content slide translate');
+    assertDeepEqual(translates[0].slice(1), [60, 0], 'new content slid in from the right');
     const blits = calls.filter(function(c) { return c[0] === 'drawImage'; });
     assertEqual(blits.length, 1, 'old content layer blitted once');
     assertEqual(blits[0][1], tr.content, 'the captured layer is the source');

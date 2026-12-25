@@ -14,10 +14,11 @@
 //   button, or Toudou when leaving a level without one) until it covers the
 //   old screen; phase "in" opens the new screen as a visible circle growing
 //   from Toudou, the black receding outside it.
-//   scroll — a single continuous phase: the live menu background stays put
-//   with a parallax sway (sin curve, zero at both ends, plus an overscan zoom
-//   so no edge is exposed), the captured old content slides out one side and
-//   the new screen's live content slides in from the other.
+//   scroll — a single continuous phase: the live menu background keeps its
+//   constant scale and sways at a fraction of the content speed (sin curve,
+//   zero at both ends; draw_menu_screen edge-fills any exposed strip), the
+//   captured old content slides out one side and the new screen's live
+//   content slides in from the other.
 //
 // The dither uses an 8x8 Bayer matrix at CELL_PX CSS pixels per cell, so the
 // fade reads as deliberate pixel-art texture instead of a smooth alpha blend.
@@ -37,10 +38,10 @@ var AGTransition = (function() {
     var IRIS_IN_MS = 360;      // iris: the level opens from Toudou
     var SCROLL_MS = 360;       // menu push: one continuous phase (in_ms = 0)
     var PARALLAX_FRAC = 0.05;  // background sway amplitude, fraction of width
-    var OVERSCAN = 0.12;       // background zoom margin (>= 2*PARALLAX_FRAC)
-    // The menu screens sit on a horizontal shelf; the push direction follows
-    // the navigation order (forward = new screen arrives from the right).
-    var SCROLL_ORDER = { levels: 0, shop: 1, settings: 2 };
+    // The menu screens sit on a horizontal shelf — settings sits LEFT of the
+    // level select, the boutique RIGHT — and the push direction follows the
+    // navigation order (forward = new screen arrives from the right).
+    var SCROLL_ORDER = { settings: 0, levels: 1, shop: 2 };
     var DURATIONS = {
         'dither-fade': { out: PHASE_MS, in: PHASE_MS },
         iris: { out: IRIS_OUT_MS, in: IRIS_IN_MS },
@@ -257,13 +258,12 @@ var AGTransition = (function() {
         return layer;
     }
 
-    // Menu push frame: the live menu background stays put (with a parallax
-    // sway), the captured old content slides out, and the new screen's
-    // content (live ui_draw) slides in from the opposite side. Returns false
-    // when the current screen is not a menu (the caller then falls back to
-    // the regular frame). The parallax sway follows sin(pi*p): zero at both
-    // ends, so the handoff to the regular frame never pops; the matching
-    // overscan zoom keeps the shifted background covering the viewport.
+    // Menu push frame: the live menu background stays at its constant scale
+    // with a parallax sway, the captured old content slides out, and the new
+    // screen's content (live ui_draw) slides in from the opposite side.
+    // Returns false when the current screen is not a menu (the caller then
+    // falls back to the regular frame). The sway follows sin(pi*p): zero at
+    // both ends, so the handoff to the regular frame never pops.
     function draw_scroll_frame(r, tr, dt) {
         var ctx = r.ctx, cv = r.canvas;
         if (!ctx || !cv || !cv.width) { return false; }
@@ -275,21 +275,15 @@ var AGTransition = (function() {
         var oldX = -p * W * dir;              // old content exit offset (CSS px)
         var newX = (1 - p) * W * dir;         // new content entry offset
         var s = Math.sin(Math.PI * p);        // 0 at both ends
-        var zoom = 1 + OVERSCAN * s;
-        var bgX = -PARALLAX_FRAC * W * s * dir;
+        var bgX = -PARALLAX_FRAC * W * s * dir; // background sway (CSS px)
         if (r.update_particles) { r.update_particles(dt); }
         ctx.save();
         if (ctx.setTransform) { ctx.setTransform(1, 0, 0, 1, 0, 0); }
         ctx.clearRect(0, 0, cv.width, cv.height);
-        // 1. background: live draw_menu_screen under the parallax transform
-        // (center zoom + horizontal sway, conjugated to device px so it
-        // composes with the baseScale transform draw_menu_screen applies).
-        ctx.save();
-        ctx.translate(baseScale * (W / 2 + bgX), baseScale * (H / 2));
-        if (ctx.scale) { ctx.scale(zoom, zoom); }
-        ctx.translate(-baseScale * (W / 2), -baseScale * (H / 2));
-        r.draw_menu_screen(ctx, dt);
-        ctx.restore();
+        // 1. background: live, at its constant cover scale — the sway is a
+        // pure translation and draw_menu_screen edge-fills any strip it
+        // exposes, so the background never zooms and never shows an edge.
+        r.draw_menu_screen(ctx, dt, bgX);
         // 2. old content layer sliding out (device-px blit, rounded = crisp)
         if (tr.content && ctx.drawImage) {
             ctx.drawImage(tr.content, Math.round(oldX * baseScale), 0);
@@ -390,7 +384,7 @@ var AGTransition = (function() {
     }
 
     return { PHASE_MS: PHASE_MS, IRIS_OUT_MS: IRIS_OUT_MS, IRIS_IN_MS: IRIS_IN_MS,
-        SCROLL_MS: SCROLL_MS, PARALLAX_FRAC: PARALLAX_FRAC, OVERSCAN: OVERSCAN,
+        SCROLL_MS: SCROLL_MS, PARALLAX_FRAC: PARALLAX_FRAC,
         DURATIONS: DURATIONS, SCROLL_ORDER: SCROLL_ORDER,
         BAYER_N: BAYER_N, STEPS: STEPS, CELL_PX: CELL_PX,
         CREAM: CREAM, IRIS_COLOR: IRIS_COLOR, BAYER: BAYER, bayer_matrix: bayer_matrix,

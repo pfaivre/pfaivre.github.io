@@ -727,7 +727,7 @@ Renderer.prototype.draw_sky = function(ctx) {
     }
 };
 
-Renderer.prototype.draw_menu_screen = function(ctx, dt) {
+Renderer.prototype.draw_menu_screen = function(ctx, dt, sway) {
     var baseScale = this.dpr / this.renderScale;
     var W = this.viewW, H = this.viewH;
 
@@ -741,9 +741,28 @@ Renderer.prototype.draw_menu_screen = function(ctx, dt) {
         var scaledW = RENDER_W * scale;
         var offsetX = W - scaledW;
         ctx.save();
-        if (ctx.translate) { ctx.translate(offsetX, 0); }
+        if (ctx.translate) { ctx.translate(offsetX + (sway || 0), 0); }
         if (ctx.scale) { ctx.scale(scale, scale); }
         ctx.drawImage(this.bg, 0, 0);
+
+        // Optional horizontal sway in CSS px (menu-push parallax). The cover
+        // scale is untouched — no zoom — and any strip the sway exposes is
+        // filled by stretching the bg's edge column, which is invisible on
+        // this background (horizontally uniform sky gradient and pond water).
+        // The fill is seam-continuous: the stretched column is the very edge
+        // column of the image.
+        if (sway) {
+            var left = offsetX + sway;          // css x of the bg's left edge
+            if (left > 0) {
+                ctx.drawImage(this.bg, 0, 0, 1, RENDER_H,
+                    -left / scale, 0, left / scale, RENDER_H);
+            }
+            var right = left + scaledW;         // css x of the bg's right edge
+            if (right < W) {
+                ctx.drawImage(this.bg, RENDER_W - 1, 0, 1, RENDER_H,
+                    RENDER_W, 0, (W - right) / scale, RENDER_H);
+            }
+        }
 
         this.draw_water_glints(ctx);
         this.draw_sky(ctx);

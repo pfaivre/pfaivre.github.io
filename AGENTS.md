@@ -198,8 +198,8 @@ written atomically (tmp file + rename, cleaned up on failure) through the inject
 - [x] Add a transition effect between screens (dithered fade through the panel cream on title ↔ level select, ordered 8×8 Bayer dither; pointer/keyboard input is gated while the overlay runs; reduced motion switches instantly).
 - [x] Add an iris-wipe transition when entering a level (black circle grows from the pressed button — level button or win/fail modal action, canvas center as fallback — then the level opens as a visible circle growing from Toudou's cell; the placement timer and run simulation pause during the overlay so it never costs time).
 - [x] Add a level-exit iris transition (level -> select via Niveaux/Esc/modal; black grows from the pressed button, or from Toudou when there is no button; slower phases: ~480 ms out, ~360 ms in).
-- [x] Show the build version on the title screen (« beta build v28 » under the title, small font; version lives in `ange-gardien-version.js`, the sw cache name derives from it).
-- [x] Add a parallax menu push between the level select, the boutique and the settings (old content captured as a transparent layer via a ctx swap, live background swaying at a fraction of the content speed with an overscan zoom; forward pushes left, back pushes right).
+- [x] Show the build version on the title screen (« beta build v29 » under the title, small font; version lives in `ange-gardien-version.js`, the sw cache name derives from it).
+- [x] Add a parallax menu push between the level select, the boutique and the settings (old content captured as a transparent layer via a ctx swap; live background swaying at a fraction of the content speed at constant scale, edge-filling exposed strips; shelf order settings · levels · boutique, so settings pushes come from the left).
 - [x] Make help less verbose and add illustrations; open a paged guide on level entry and
   persist the seen/dismissed state so it does not reopen unexpectedly. Separate one-time
   guides introduce cut grass, the interrupteur and walls, mines, and the katana on their
