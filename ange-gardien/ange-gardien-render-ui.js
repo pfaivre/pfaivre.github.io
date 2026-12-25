@@ -218,23 +218,38 @@ Renderer.prototype.draw_wood_text_left = function(x, y, text, color, scale, big)
 
 // Scroll-viewport helpers: fade the top/bottom edges and clip content to
 // the viewport rectangle of an AGLayout scroll layout.
-Renderer.prototype.draw_scroll_fade = function(x, y, w, h, fadeTop, fadeBottom) {
+// The edge shadows take the current scroll offset and maxScroll and ramp
+// their strength over one fade height of scrolling, so they appear and
+// disappear progressively with the scroll position instead of popping in
+// and out when overflow starts or ends. The ramp distance is capped at
+// maxScroll so short lists still reach full fade strength at the edges.
+// Over-scrolled offsets (rubber band) clamp to the nearest end state.
+Renderer.prototype.draw_scroll_fade = function(x, y, w, h, offset, maxScroll) {
     var ctx = this.ctx;
     if (!ctx.createLinearGradient || !ctx.fillRect) { return; }
     var fadeH = Math.min(this.upx(20), Math.round(h / 3));
-    if (fadeTop) {
+    if (fadeH <= 0 || maxScroll <= 0) { return; }
+    var rampH = Math.min(fadeH, maxScroll);
+    var topStrength = Math.max(0, Math.min(1, offset / rampH));
+    var bottomStrength = Math.max(0, Math.min(1, (maxScroll - offset) / rampH));
+    var prevAlpha = ctx.globalAlpha;
+    if (topStrength > 0) {
         var g = ctx.createLinearGradient(0, y, 0, y + fadeH);
         g.addColorStop(0, 'rgba(0, 0, 0, 0.35)');
         g.addColorStop(1, 'rgba(0, 0, 0, 0)');
         ctx.fillStyle = g;
+        ctx.globalAlpha = prevAlpha * topStrength;
         ctx.fillRect(x, y, w, fadeH);
+        ctx.globalAlpha = prevAlpha;
     }
-    if (fadeBottom) {
+    if (bottomStrength > 0) {
         var g2 = ctx.createLinearGradient(0, y + h - fadeH, 0, y + h);
         g2.addColorStop(0, 'rgba(0, 0, 0, 0)');
         g2.addColorStop(1, 'rgba(0, 0, 0, 0.35)');
         ctx.fillStyle = g2;
+        ctx.globalAlpha = prevAlpha * bottomStrength;
         ctx.fillRect(x, y + h - fadeH, w, fadeH);
+        ctx.globalAlpha = prevAlpha;
     }
 };
 Renderer.prototype.clip_scroll = function(layout) {

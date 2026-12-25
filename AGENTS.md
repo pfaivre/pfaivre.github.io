@@ -167,11 +167,11 @@ written atomically (tmp file + rename, cleaned up on failure) through the inject
 - [x] Make the title screen a full-screen meadow.
 - [ ] Zoom out the game board so the whole grid fits on small screens while preserving
   readability and correct camera bounds.
-- [ ] Fix game-board panning on touch screens so inertia reliably continues after finger
+- [x] Fix game-board panning on touch screens so inertia reliably continues after finger
   lift instead of sometimes stopping immediately.
-- [ ] Add rubber-band over-scroll when a list or the map reaches an edge during inertial
+- [x] Add rubber-band over-scroll when a list or the map reaches an edge during inertial
   scrolling or panning.
-- [ ] Fade scrolling-edge gradients progressively as the scroll position approaches a
+- [x] Fade scrolling-edge gradients progressively as the scroll position approaches a
   boundary instead of showing and hiding them abruptly when overflow starts or ends.
 - [ ] Improve the settings page layout, including margins, colors, and spacing.
 - [ ] Add a transition effect between screens.

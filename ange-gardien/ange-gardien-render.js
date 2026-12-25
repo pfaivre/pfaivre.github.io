@@ -258,8 +258,9 @@ Renderer.prototype.cancel_pan = function() {
 };
 
 Renderer.prototype.clamp_camera = function() {
-    var pan_mode = this.pan_mode();
-    if (pan_mode === 'dragging' || pan_mode === 'snapping') { return; }
+    // Dragging, snapping and flinging own the camera position — a fling may
+    // legitimately over-scroll past the bounds before springing back.
+    if (this.pan_gesture.owns_position()) { return; }
     var b = this.camera_bounds();
     this.camera.x = Math.max(b.minX, Math.min(b.maxX, this.camera.x));
     this.camera.y = Math.max(b.minY, Math.min(b.maxY, this.camera.y));
@@ -268,14 +269,9 @@ Renderer.prototype.clamp_camera = function() {
 };
 
 Renderer.prototype.update_camera = function(dt) {
-    var pan_mode = this.pan_mode();
-    if (pan_mode !== 'idle' && (this.screen_name !== 'game' || this.camera.mode !== 'manual' ||
-            (this.reduced && pan_mode !== 'dragging'))) {
-        this.cancel_pan();
-    }
-    if (this.pan_mode() === 'flinging') {
-        this.pan_gesture.update_fling(this.camera, this.camera_bounds(), this.zoom, dt);
-    }
+    var pan = this.pan_gesture.update(this.camera, this.camera_bounds(), this.zoom, dt,
+        this.reduced, this.screen_name === 'game' && this.camera.mode === 'manual');
+    if (pan === 'cancelled') { this.clamp_camera(); }
     if (this.camera.mode === 'follow' && this.run) {
         var td = this.toudou;
         var t01 = this.reduced ? 1 : Math.max(0, Math.min(1, this.acc / SIM_STEP_MS));
