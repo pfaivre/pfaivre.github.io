@@ -259,7 +259,9 @@ Renderer.prototype.cancel_pan = function() {
 
 Renderer.prototype.clamp_camera = function() {
     var pan_mode = this.pan_mode();
-    if (pan_mode === 'dragging' || pan_mode === 'snapping') { return; }
+    // Dragging, snapping and flinging own the camera position — a fling may
+    // legitimately over-scroll past the bounds before springing back.
+    if (pan_mode === 'dragging' || pan_mode === 'snapping' || pan_mode === 'flinging') { return; }
     var b = this.camera_bounds();
     this.camera.x = Math.max(b.minX, Math.min(b.maxX, this.camera.x));
     this.camera.y = Math.max(b.minY, Math.min(b.maxY, this.camera.y));

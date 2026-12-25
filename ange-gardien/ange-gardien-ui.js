@@ -87,8 +87,16 @@
     function set_scroll_target(name, offset, immediate) {
         scroll_gesture.set_target(name, current_layout(), offset, immediate, renderer && renderer.reduced);
     }
+    // Gesture timing must stay on one clock: event.timeStamp shares its time
+    // origin with performance.now() in modern browsers, but not with
+    // Date.now() — mixing them corrupts drag velocity windows.
     function event_time(e) {
-        return e && typeof e.timeStamp === 'number' && e.timeStamp > 0 ? e.timeStamp : Date.now();
+        if (e && typeof e.timeStamp === 'number' && e.timeStamp > 0) { return e.timeStamp; }
+        if (typeof performance !== 'undefined' && performance &&
+                typeof performance.now === 'function') {
+            return performance.now();
+        }
+        return Date.now();
     }
     function clamp_current_scroll() {
         var layout = current_layout();
@@ -567,7 +575,9 @@
     }
 
     function on_pointer_move(e) {
-        last_pointer = { clientX: e.clientX, clientY: e.clientY };
+        // Keep the event time on synthetic re-fires (refresh_hover) so they
+        // stay on the same clock and carry no new motion sample.
+        last_pointer = { clientX: e.clientX, clientY: e.clientY, timeStamp: event_time(e) };
 
         if (pointer_down && screen === 'game' && !modal) {
             var totalDx = e.clientX - pointer_start_x;
@@ -1037,7 +1047,7 @@
     function draw_current_scroll_fade(r, layout) {
         var offset = scroll_offset();
         r.draw_scroll_fade(0, layout.viewportTop, vw(), layout.viewportH,
-            offset > 0, offset < layout.maxScroll);
+            offset, layout.maxScroll);
     }
 
     function draw_levels(r) {
