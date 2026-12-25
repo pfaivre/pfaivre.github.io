@@ -46,8 +46,9 @@ For browser-level checks, use:
 
 - `ange-gardien/tests/test-ui.html` for the UI flow;
 - `ange-gardien/tests/test-render.html` for rendering;
-- `ange-gardien/debug.html`, `debug-sprites.html`, and `debug-autotile.html` for focused
-  visual debugging.
+- `ange-gardien/debug.html`, `debug-sprites.html`, `debug-autotile.html`,
+  `debug-particles.html`, and `debug-transitions.html` for focused visual
+  debugging (each reports a self-check on its RESULT line).
 
 Append `#debug` to the app URL to expose `window.__AG`, which provides frame stepping,
 tapping, keyboard input, widget inspection, and state inspection helpers.
@@ -214,3 +215,4 @@ written atomically (tmp file + rename, cleaned up on failure) through the inject
   center.
 - [x] Move the unit test files to a dedicated folder.
 - [x] Add a debug page for particles.
+- [x] Add a debug page for the transitions (debug-transitions.html: neutral A/B/C screens driven by the real transition engine over the real menu background, one button per style/direction, reduced-motion toggle, self-check on the RESULT line).
