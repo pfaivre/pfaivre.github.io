@@ -52,8 +52,17 @@
     function guide_scale() { return AGLayout.guide_scale(vh(), ui_s()); }
     function ux(n) { return Math.round(n * renderer.uiLayout.scale); }
     function ts(n) { return Math.max(1, Math.round(n * renderer.uiLayout.scale)); }
-    function vw() { return renderer.viewW; }
-    function vh() { return renderer.viewH; }
+    // The canvas is full-bleed; all UI geometry (layouts, widgets, drawing)
+    // lives in the safe frame the renderer derives from the safe-area insets.
+    // vw()/vh() are the FRAME size, cw()/ch() the full canvas size, and the
+    // UI draw runs translated by the frame origin (see draw_ui).
+    function frame() {
+        return renderer.ui_frame || { x: 0, y: 0, w: renderer.viewW, h: renderer.viewH };
+    }
+    function vw() { return frame().w; }
+    function vh() { return frame().h; }
+    function cw() { return renderer.viewW; }
+    function ch() { return renderer.viewH; }
 
     // Canonical input gate: while a transition overlay covers the canvas, no
     // pointer or keyboard input reaches the game. Named here so every handler
@@ -68,7 +77,8 @@
 
     function current_layout() {
         var status = screen === 'shop' && els.status ? els.status.textContent : '';
-        var key = [screen, vw(), vh(), ui_s(), status].join('|');
+        var F = frame();
+        var key = [screen, vw(), vh(), F.x, F.y, ui_s(), status].join('|');
         if (key === layout_cache_key) { return layout_cache; }
         var w = vw(), h = vh(), s = ui_s();
         if (screen === 'levels') { layout_cache = AGLayout.levels(w, h, s, LEVELS.length); }
@@ -93,7 +103,14 @@
         // cache name derives from.
         version: (typeof AG_VERSION !== 'undefined') ? 'beta build ' + AG_VERSION : null };
     function intro_layout() {
-        return AGLayout.intro_screen(vw(), vh(), ui_s(), renderer.intro_ui_metrics(),
+        // The meadow art is full-bleed (canvas space) while the title block
+        // lives in the safe frame: shift the metrics the layout avoids
+        // (Toudou, the ground line, the sky) into frame space.
+        var F = frame();
+        var m = renderer.intro_ui_metrics();
+        var metrics = { groundY: m.groundY - F.y, toudouTopY: m.toudouTopY - F.y,
+            skyBottomY: m.skyBottomY - F.y };
+        return AGLayout.intro_screen(vw(), vh(), ui_s(), metrics,
             INTRO_TEXTS, {
                 width: function(text, scale, big) { return renderer.text_width(text, scale, big); },
                 lineHeight: function(scale, big) { return renderer.text_line_height(scale, big); },
@@ -303,7 +320,8 @@
         var origin = null;
         if (b && b.wantsOrigin) {
             var w = modal.widgets && modal.widgets[i];
-            origin = w ? { x: w.x + w.w / 2, y: w.y + w.h / 2 } : null;
+            var F = frame();
+            origin = w ? { x: w.x + w.w / 2 + F.x, y: w.y + w.h / 2 + F.y } : null;
         }
         if (b && b.keepOpen) {
             if (b.fn) { b.fn(origin); }
@@ -359,13 +377,15 @@
                 scale: textScale };
         });
         modal.titleLines = [AGGuide.TITLE, page.title];
-        modal.layoutKey = [vw(), vh(), scale, modal.pageIndex].join('|');
+        var F = frame();
+        modal.layoutKey = [vw(), vh(), F.x, F.y, scale, modal.pageIndex].join('|');
         focus_action = preserveFocus && previousFocus ? previousFocus : 'modal_1';
     }
 
     function ensure_guide_layout() {
         if (!modal || !modal.guide) { return; }
-        var key = [vw(), vh(), guide_scale(), modal.pageIndex].join('|');
+        var F = frame();
+        var key = [vw(), vh(), F.x, F.y, guide_scale(), modal.pageIndex].join('|');
         if (key !== modal.layoutKey) { layout_guide(true); }
     }
 
@@ -459,7 +479,8 @@
     // Dynamic state (focused/hover/pressed) is NOT in the key — it is
     // re-applied to every widget on every build_widgets() call.
     function widget_cache_key(offset) {
-        var parts = [screen, vw(), vh(), ui_s(), offset];
+        var F = frame();
+        var parts = [screen, vw(), vh(), F.x, F.y, ui_s(), offset];
         if (screen === 'shop' && els.status) { parts.push(els.status.textContent); }
         if (screen === 'levels') {
             parts.push(save.unlocked_level);
@@ -562,10 +583,13 @@
 
     // Center of a widget in canvas CSS px — the iris origin when a button
     // triggers a screen transition (the black circle grows from the button
-    // that was pressed).
+    // that was pressed). Widgets live in frame space, the iris in canvas
+    // space, hence the frame origin add.
     function widget_center(action) {
         var w = widget_by_action(action);
-        return w ? { x: w.x + w.w / 2, y: w.y + w.h / 2 } : null;
+        if (!w) { return null; }
+        var F = frame();
+        return { x: w.x + w.w / 2 + F.x, y: w.y + w.h / 2 + F.y };
     }
 
     function move_focus(dir) {
@@ -593,24 +617,35 @@
         return { x: clientX - r.left, y: clientY - r.top };
     }
 
+    // Same point in UI-frame coordinates: the space widgets, layouts and
+    // scroll viewports are expressed in (the UI draw is translated by the
+    // frame origin). Canvas-space users (the game world) keep fb_coords.
+    function fcoords(clientX, clientY) {
+        var p = fb_coords(clientX, clientY), F = frame();
+        return { x: p.x - F.x, y: p.y - F.y };
+    }
+
     function pick(clientX, clientY) {
         var p = fb_coords(clientX, clientY);
+        var fp = fcoords(clientX, clientY);
         var list = current_list();
         for (var i = 0; i < list.length; i++) {
             var w = list[i];
             if (w.disabled) { continue; }
             if (scrollable_widget(w)) {
                 var layout = current_layout();
-                if (p.y < layout.viewportTop || p.y >= layout.viewportTop + layout.viewportH) { continue; }
+                if (fp.y < layout.viewportTop || fp.y >= layout.viewportTop + layout.viewportH) { continue; }
             }
-            if (p.x >= w.x && p.x < w.x + w.w && p.y >= w.y && p.y < w.y + w.h) {
+            if (fp.x >= w.x && fp.x < w.x + w.w && fp.y >= w.y && fp.y < w.y + w.h) {
                 return { type: 'ui', action: w.action, widget: w };
             }
         }
         if (!modal && screen === 'game' && run) {
+            var wx = renderer.uiLayout.worldX || 0;
             var wy = renderer.uiLayout.worldY;
+            var ww = renderer.uiLayout.worldW || renderer.viewW;
             var wh = renderer.uiLayout.worldH;
-            if (p.y < wy || p.y >= wy + wh) { return null; }
+            if (p.x < wx || p.x >= wx + ww || p.y < wy || p.y >= wy + wh) { return null; }
             var c = renderer.pick(clientX, clientY);
             if (c) { return { type: 'cell', x: c.x, y: c.y }; }
         }
@@ -659,7 +694,7 @@
             if (layout && layout.viewportH !== undefined && layout.viewportH > 0) {
                 var sTotalDy = e.clientY - pointer_start_y;
                 if (!scroll_gesture.is_dragging(screen) && Math.abs(sTotalDy) > PAN_THRESHOLD_PX) {
-                    var fp = fb_coords(pointer_start_x, pointer_start_y);
+                    var fp = fcoords(pointer_start_x, pointer_start_y);
                     if (fp.y >= layout.viewportTop && fp.y < layout.viewportTop + layout.viewportH) {
                         scroll_gesture.begin_drag(screen, pointer_start_y, e.clientY, event_time(e));
                         hover_action = null;
@@ -772,7 +807,7 @@
         if (modal || screen === 'game' || screen === 'intro') { return; }
         var layout = current_layout();
         if (!layout || layout.maxScroll === undefined || layout.maxScroll <= 0) { return; }
-        var fp = fb_coords(e.clientX, e.clientY);
+        var fp = fcoords(e.clientX, e.clientY);
         if (fp.y < layout.viewportTop || fp.y >= layout.viewportTop + layout.viewportH) { return; }
         e.preventDefault();
         var delta = e.deltaY;
@@ -1103,6 +1138,28 @@
     // (ange-gardien-render-text.js).
 
     function draw_ui(r, dt) {
+        // All UI geometry is expressed in the safe frame; translate the
+        // context so frame (0,0) lands on the frame's canvas origin. Done
+        // HERE, not in Renderer.prototype.draw, because the push transition
+        // calls r.ui_draw directly (captured layer and sliding incoming
+        // screen) and must get the same transform. Reads r.ctx at call time
+        // (the transition swaps it for the capture) — load-bearing invariant.
+        var ctx = r.ctx;
+        var F = r.ui_frame;
+        var framed = !!(ctx && ctx.save && ctx.restore && ctx.translate && F &&
+            (F.x !== 0 || F.y !== 0));
+        if (framed) {
+            ctx.save();
+            ctx.translate(F.x, F.y);
+        }
+        try {
+            draw_ui_framed(r, dt);
+        } finally {
+            if (framed) { ctx.restore(); }
+        }
+    }
+
+    function draw_ui_framed(r, dt) {
         if (modal && modal.guide) { ensure_guide_layout(); }
         build_widgets();
         if (screen === 'intro') { draw_intro(r); }
@@ -1219,10 +1276,19 @@
     function draw_game_chrome(r) {
         var layout = current_layout();
         var ctx = r.ctx;
+        var F = frame();
+        // Full-bleed chrome (geometry pinned in AGLayout.chrome_rects): the
+        // HUD bar paints from its frame position to the canvas edges and
+        // bottom, and the safe-area strips outside the frame get the same
+        // translucent fill (over the canvas background, exactly like the
+        // bar), so the screen reads as one continuous frame while every
+        // button stays inside the safe frame.
         ctx.fillStyle = 'rgba(14, 26, 38, 0.68)';
-        ctx.fillRect(0, layout.botY, vw(), layout.barH);
+        AGLayout.chrome_rects(cw(), ch(), F, layout.botY, layout.barH).forEach(function(rc) {
+            ctx.fillRect(rc.x, rc.y, rc.w, rc.h);
+        });
         ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
-        ctx.fillRect(0, layout.botY, vw(), 1);
+        ctx.fillRect(-F.x, layout.botY, cw(), 1);
         draw_deck(r);
     }
 
@@ -1514,9 +1580,13 @@
         if (typeof ResizeObserver !== 'undefined') {
             var ro = new ResizeObserver(function() { renderer.resize(); });
             ro.observe(els.canvas);
-        } else {
-            window.addEventListener('resize', function() { renderer.resize(); });
         }
+        // The safe-area insets can change without the canvas box changing
+        // (orientation swap, or the installed app growing to the full screen
+        // shortly after launch): re-read them on every viewport resize too.
+        // resize() early-returns when nothing moved, so this is cheap.
+        window.addEventListener('resize', function() { renderer.resize(); });
+        window.addEventListener('orientationchange', function() { renderer.resize(); });
 
         renderer.load(function() {
             slice_header_logo();
@@ -1543,7 +1613,7 @@
                 },
                 tap_world: function(wx, wy) {
                     var r = els.canvas.getBoundingClientRect();
-                    var sx = (wx - renderer.camera.x) * renderer.zoom;
+                    var sx = (wx - renderer.camera.x) * renderer.zoom + (renderer.uiLayout.worldX || 0);
                     var sy = (wy - renderer.camera.y) * renderer.zoom + renderer.uiLayout.worldY;
                     on_pointer_down({ button: 0, clientX: r.left + sx, clientY: r.top + sy, pointerId: 1 });
                     on_pointer_up({ button: 0, clientX: r.left + sx, clientY: r.top + sy, pointerId: 1 });
@@ -1551,7 +1621,8 @@
                 tap_action: function(action) {
                     var w = widget_by_action(action);
                     if (!w || w.disabled) { return false; }
-                    window.__AG.tap(w.x + w.w / 2, w.y + w.h / 2);
+                    var F = frame();
+                    window.__AG.tap(w.x + w.w / 2 + F.x, w.y + w.h / 2 + F.y);
                     return true;
                 },
                 key: function(k, opts) { on_key({ key: k, repeat: !!(opts && opts.repeat), preventDefault: function() {} }); },
@@ -1567,8 +1638,10 @@
                     return pick(r.left + fx, r.top + fy);
                 },
                 widgets: function() {
+                    // Canvas CSS px (frame origin added) so debug taps line up.
+                    var F = frame();
                     return current_list().map(function(w) {
-                        return { action: w.action, x: w.x, y: w.y, w: w.w, h: w.h, disabled: !!w.disabled, label: w.label || '' };
+                        return { action: w.action, x: w.x + F.x, y: w.y + F.y, w: w.w, h: w.h, disabled: !!w.disabled, label: w.label || '' };
                     });
                 },
                 state: function() {

@@ -189,8 +189,12 @@ Renderer.prototype.draw_checkbox = function(x, y, on, size) {
 };
 
 Renderer.prototype.dim = function(alpha) {
+    // Covers the WHOLE canvas, not just the UI frame: the UI draw runs
+    // translated by the frame origin, so the fill starts at -frame and runs
+    // one full canvas — modals dim the full-bleed artwork too.
+    var F = this.ui_frame || { x: 0, y: 0 };
     this.ctx.fillStyle = 'rgba(8,14,26,' + alpha + ')';
-    this.ctx.fillRect(0, 0, this.viewW, this.viewH);
+    this.ctx.fillRect(-F.x, -F.y, this.viewW, this.viewH);
 };
 
 // Stars row (0-3) centered on cx, top at y; level cells and modals.
@@ -255,9 +259,12 @@ Renderer.prototype.draw_scroll_fade = function(x, y, w, h, offset, maxScroll) {
 Renderer.prototype.clip_scroll = function(layout) {
     var ctx = this.ctx;
     if (!ctx.save || !ctx.beginPath || !ctx.rect || !ctx.clip) { return false; }
+    // Clip to the UI frame width (the draw runs translated by the frame
+    // origin): scroll content must not bleed into the safe-area strips.
+    var w = (this.ui_frame && this.ui_frame.w) || this.viewW;
     ctx.save();
     ctx.beginPath();
-    ctx.rect(0, layout.viewportTop, this.viewW, layout.viewportH);
+    ctx.rect(0, layout.viewportTop, w, layout.viewportH);
     ctx.clip();
     return true;
 };

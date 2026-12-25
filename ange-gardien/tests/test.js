@@ -120,6 +120,8 @@ const CASE_FILES = [
     'test-carrot.js',
     'test-placement.js',
     'test-layout.js',
+    'test-safe-area.js',
+    'test-shell.js',
     'test-gestures.js',
     'test-transition.js',
     'test-render.js',

@@ -139,13 +139,21 @@ function Renderer(canvas) {
 
     this.viewW = 0;
     this.viewH = 0;
+    // Safe-area insets (CSS px) and the UI frame derived from them. The
+    // canvas is full-bleed (it paints under the status bar and the home
+    // indicator); the interactive UI — menus, HUD, modals — is laid out and
+    // drawn inside ui_frame, and the game world occupies the frame minus the
+    // HUD bar, so no cell or button ever hides under a system inset.
+    this.insets = { top: 0, right: 0, bottom: 0, left: 0 };
+    this.ui_frame = { x: 0, y: 0, w: 0, h: 0 };
     this.dpr = 1;
     this.renderScale = 1;
     this.zoom = 1;
     this.camera = { x: 0, y: 0, targetX: 0, targetY: 0, mode: 'manual' };
     this.pan_gesture = AGGestures.create_pan();
     this.hudLayout = null;
-    this.uiLayout = { scale: 1, topBarH: 0, bottomBarH: 0, worldY: 0, worldH: RENDER_H };
+    this.uiLayout = { scale: 1, topBarH: 0, bottomBarH: 0,
+        worldX: 0, worldY: 0, worldW: RENDER_W, worldH: RENDER_H };
     this.isTouch = (typeof matchMedia === 'function') &&
         matchMedia('(pointer: coarse)').matches;
 
@@ -176,6 +184,17 @@ Renderer.prototype.compute_ui_scale = function(w, h) {
     return scale;
 };
 
+// Safe-area insets in CSS px, read through AGLayout's probe so they are
+// exactly the env(safe-area-inset-*) values the stylesheet used to apply as
+// padding. Stubbable in tests: renderer.read_insets = function() { ... }.
+Renderer.prototype.read_insets = function() {
+    if (typeof AGLayout !== 'undefined' && AGLayout.read_safe_insets) {
+        return AGLayout.read_safe_insets(
+            typeof document !== 'undefined' ? document : null);
+    }
+    return { top: 0, right: 0, bottom: 0, left: 0 };
+};
+
 Renderer.prototype.resize = function() {
     var rect;
     try {
@@ -190,12 +209,18 @@ Renderer.prototype.resize = function() {
     var w = Math.max(1, Math.round(rect.width));
     var h = Math.max(1, Math.round(rect.height));
 
-    var fitZoom = Math.min(w / RENDER_W, h / RENDER_H);
+    // The canvas keeps its full-bleed size; the insets only shrink the UI
+    // frame. Zoom and UI scale are computed from the frame, which is exactly
+    // the size the canvas used to have when the stylesheet padded it.
+    var insets = this.read_insets();
+    var F = AGLayout.inset_frame(w, h, insets);
+
+    var fitZoom = Math.min(F.w / RENDER_W, F.h / RENDER_H);
     var z = Math.floor(fitZoom);
     var minZoom = this.isTouch ? TOUCH_MIN_ZOOM : MIN_ZOOM;
     var zoom = Math.max(minZoom, z);
 
-    var uiScale = this.compute_ui_scale(w, h);
+    var uiScale = this.compute_ui_scale(F.w, F.h);
 
     var renderScale = 1;
     if (typeof window !== 'undefined') {
@@ -207,9 +232,13 @@ Renderer.prototype.resize = function() {
     }
 
     if (w === this.viewW && h === this.viewH && dpr === this.dpr &&
-        renderScale === this.renderScale && zoom === this.zoom) { return; }
+        renderScale === this.renderScale && zoom === this.zoom &&
+        F.x === this.ui_frame.x && F.y === this.ui_frame.y &&
+        F.w === this.ui_frame.w && F.h === this.ui_frame.h) { return; }
     this.viewW = w;
     this.viewH = h;
+    this.insets = insets;
+    this.ui_frame = F;
     this.dpr = dpr;
     this.renderScale = renderScale;
     this.zoom = zoom;
@@ -221,25 +250,31 @@ Renderer.prototype.resize = function() {
 };
 
 Renderer.prototype.compute_ui_layout = function() {
-    var W = this.viewW;
-    var H = this.viewH;
+    var F = this.ui_frame;
+    var W = F.w;
+    var H = F.h;
     var scale = this.compute_ui_scale(W, H);
-    var topBarH = 0;
+    // The world starts below the top inset and ends above the HUD bar, both
+    // measured inside the frame; the HUD bar itself sits at the frame bottom
+    // (ui.js extends its paint to the canvas edges).
     this.hudLayout = this.screen_name === 'game' ? AGLayout.game(W, H, scale) : null;
-    var bottomBarH = this.hudLayout ? this.hudLayout.barH : 0;
+    var barH = this.hudLayout ? this.hudLayout.barH : 0;
 
     this.uiLayout = {
         scale: scale,
         narrow: AGLayout.narrow(W, H, scale),
-        topBarH: topBarH,
-        bottomBarH: bottomBarH,
-        worldY: topBarH,
-        worldH: H - topBarH - bottomBarH
+        topBarH: F.y,
+        bottomBarH: barH + Math.max(0, this.viewH - F.y - F.h),
+        worldX: F.x,
+        worldY: F.y,
+        worldW: W,
+        worldH: Math.max(1, H - barH),
+        frame: F
     };
 };
 
 Renderer.prototype.visible_world_w = function() {
-    return this.viewW / this.zoom;
+    return (this.uiLayout.worldW || this.viewW) / this.zoom;
 };
 
 Renderer.prototype.visible_world_h = function() {
@@ -322,9 +357,10 @@ Renderer.prototype.update_camera = function(dt) {
 };
 
 Renderer.prototype.screen_to_world = function(sx, sy) {
+    var L = this.uiLayout;
     return {
-        x: sx / this.zoom + this.camera.x,
-        y: (sy - this.uiLayout.worldY) / this.zoom + this.camera.y
+        x: (sx - (L.worldX || 0)) / this.zoom + this.camera.x,
+        y: (sy - L.worldY) / this.zoom + this.camera.y
     };
 };
 
@@ -806,8 +842,8 @@ Renderer.prototype.draw = function(dt) {
 
     ctx.save();
     if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }
-    if (this.uiLayout.worldY !== 0 && ctx.translate) {
-        ctx.translate(0, this.uiLayout.worldY);
+    if (((this.uiLayout.worldX || 0) !== 0 || this.uiLayout.worldY !== 0) && ctx.translate) {
+        ctx.translate(this.uiLayout.worldX || 0, this.uiLayout.worldY);
     }
     if (this.zoom !== 1 && ctx.scale) { ctx.scale(this.zoom, this.zoom); }
     if ((this.camera.x !== 0 || this.camera.y !== 0) && ctx.translate) {

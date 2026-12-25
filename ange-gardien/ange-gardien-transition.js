@@ -330,7 +330,7 @@ var AGTransition = (function() {
         var wx = (td.lastX !== null && td.lastX !== undefined) ? td.lastX : td.fx;
         var wy = (td.lastY !== null && td.lastY !== undefined) ? td.lastY : td.fy;
         return {
-            x: (wx - Math.round(r.camera.x)) * r.zoom,
+            x: (wx - Math.round(r.camera.x)) * r.zoom + (r.uiLayout.worldX || 0),
             y: (wy - Math.round(r.camera.y)) * r.zoom + r.uiLayout.worldY
         };
     }
@@ -640,12 +640,19 @@ var AGTransition = (function() {
     // cleanly and re-clamp the persistent sway against the new width. Lives
     // here (not in render.js's resize) so the dependency runs one way:
     // transition.js depends on render.js, never the reverse.
+    // The no-op test compares the whole geometry, not just the width: the
+    // safe-area frame can move (insets) while the canvas box stays put, and
+    // that invalidates the captured layers exactly like a size change.
     var base_resize = Renderer.prototype.resize;
     if (base_resize) {
         Renderer.prototype.resize = function() {
-            var oldW = this.viewW;
+            var oldW = this.viewW, oldH = this.viewH;
+            var oldF = this.ui_frame ?
+                (this.ui_frame.x + ',' + this.ui_frame.y + ',' + this.ui_frame.w + ',' + this.ui_frame.h) : '';
             base_resize.call(this);
-            if (this.viewW === oldW) { return; } // no-op resize (early return)
+            var newF = this.ui_frame ?
+                (this.ui_frame.x + ',' + this.ui_frame.y + ',' + this.ui_frame.w + ',' + this.ui_frame.h) : '';
+            if (this.viewW === oldW && this.viewH === oldH && newF === oldF) { return; }
             if (this.transition && this.transition.active) { this.transition = null; }
             if (this.menuBgSway) {
                 this.menuBgSway = AGTransition.clamp_sway(this.menuBgSway, this.viewW);

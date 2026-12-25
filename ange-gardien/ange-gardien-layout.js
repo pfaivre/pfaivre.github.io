@@ -627,6 +627,71 @@ var AGLayout = (function() {
         };
     }
 
+    // Safe-area insets (env(safe-area-inset-*), CSS px) read through a hidden
+    // probe. The game canvas is full-bleed: the insets the stylesheet used to
+    // apply as padding on #main-content are read here instead and handed to
+    // the renderer, which keeps the interactive UI inside the safe frame
+    // while the artwork paints edge to edge (under the status bar and the
+    // home indicator). Zeros when there is no DOM (Node tests) or no env().
+    function read_safe_insets(doc) {
+        var zero = { top: 0, right: 0, bottom: 0, left: 0 };
+        if (!doc || !doc.createElement || !doc.body || !doc.defaultView ||
+                typeof doc.defaultView.getComputedStyle !== 'function') { return zero; }
+        var probe = doc.createElement('div');
+        probe.setAttribute('aria-hidden', 'true');
+        probe.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;' +
+            'visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) ' +
+            'env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);';
+        doc.body.appendChild(probe);
+        var out = zero;
+        try {
+            var cs = doc.defaultView.getComputedStyle(probe);
+            out = {
+                top: parseFloat(cs.paddingTop) || 0,
+                right: parseFloat(cs.paddingRight) || 0,
+                bottom: parseFloat(cs.paddingBottom) || 0,
+                left: parseFloat(cs.paddingLeft) || 0
+            };
+        } finally {
+            doc.body.removeChild(probe);
+        }
+        return out;
+    }
+
+    // The safe frame inside a w x h canvas once the insets are removed.
+    // Pure (no DOM): the renderer derives ui_frame from it and tests pin it.
+    // Insets are clamped so the frame always keeps at least 1px per axis.
+    function inset_frame(w, h, insets) {
+        insets = insets || {};
+        var l = Math.max(0, Math.min(Math.max(0, w - 1), insets.left || 0));
+        var r = Math.max(0, Math.min(Math.max(0, w - 1 - l), insets.right || 0));
+        var t = Math.max(0, Math.min(Math.max(0, h - 1), insets.top || 0));
+        var b = Math.max(0, Math.min(Math.max(0, h - 1 - t), insets.bottom || 0));
+        return { x: l, y: t, w: Math.max(1, w - l - r), h: Math.max(1, h - t - b) };
+    }
+
+    // Full-bleed game chrome, in UI-frame coordinates (the UI draw runs
+    // translated by the frame origin): the HUD bar paints from botY to the
+    // canvas bottom across the whole canvas width, and the safe-area strips
+    // outside the frame get the same translucent fill, so the canvas covers
+    // the entire screen while every control stays inside the frame. With
+    // zero insets this is exactly the single legacy bar rect. Pure so the
+    // geometry is pinned by tests instead of only by eyeballing a phone.
+    function chrome_rects(canvasW, canvasH, frame, botY, barH) {
+        var F = frame || { x: 0, y: 0, w: canvasW, h: canvasH };
+        // 0 - F.x rather than -F.x: keeps +0 (not -0) when the inset is zero,
+        // so rects compare and serialize cleanly.
+        var ox = 0 - F.x, oy = 0 - F.y;
+        var rects = [{ x: ox, y: botY, w: canvasW,
+            h: barH + Math.max(0, canvasH - F.y - F.h), role: 'bar' }];
+        if (F.y > 0) { rects.push({ x: ox, y: oy, w: canvasW, h: F.y, role: 'top' }); }
+        if (F.x > 0) { rects.push({ x: ox, y: 0, w: F.x, h: botY, role: 'left' }); }
+        if (F.x + F.w < canvasW) {
+            rects.push({ x: F.w, y: 0, w: canvasW - F.x - F.w, h: botY, role: 'right' });
+        }
+        return rects;
+    }
+
     return {
         narrow: narrow, portrait: portrait, guide_scale: guide_scale,
         game: game, levels: levels, shop: shop,
@@ -634,6 +699,8 @@ var AGLayout = (function() {
         intro_screen: intro_screen, intro_button: intro_button,
         intro_title_y: intro_title_y, intro_scale: intro_scale,
         clamp_offset: clamp_offset, reveal: reveal,
-        rubber_band: rubber_band, resist_step: resist_step
+        rubber_band: rubber_band, resist_step: resist_step,
+        read_safe_insets: read_safe_insets, inset_frame: inset_frame,
+        chrome_rects: chrome_rects
     };
 })();

@@ -1,8 +1,30 @@
+/* App-shell height unit. In a browser tab dvh tracks the visible viewport
+   (the URL bar comes and goes). In the installed app iOS starts one status
+   bar short in portrait and only grows to the full screen when the ROOT is
+   sized with vh (WebKit bug 254868) — so the installed app switches to vh
+   (see the display-mode block at the bottom of this file). */
+body.game-page {
+    --ag-vh: 100dvh;
+}
+
+/* Long-press must never select the page or raise the iOS callout menu: the
+   whole game lives in the canvas, so a selection loupe over it is pure
+   noise (contextmenu is already preventDefault'ed in ange-gardien-ui.js).
+   Same convention as the sibling apps — a game control, not readable text.
+   Screen readers read the DOM regardless of user-select, so the sr-only
+   board mirror and the polite live regions are unaffected. */
+body.game-page,
+body.game-page * {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+
 body.game-page #main-content {
     flex-direction: column;
     flex-wrap: nowrap;
     align-content: stretch;
-    height: calc(100dvh - var(--header-size));
+    height: calc(var(--ag-vh) - var(--header-size));
     min-height: 0;
 }
 
@@ -28,6 +50,11 @@ body.game-page #main-content {
     height: 100%;
     image-rendering: pixelated;
     touch-action: none;
+    /* the board is a game control, not readable text: never selectable
+       (the page-wide rule above also covers the sr-only text nodes) */
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
 
     background: #3f8fd2;
     outline-offset: 3px;
@@ -75,16 +102,55 @@ header img {
         background: #1a1a2e;
     }
 
+    /* Full-bleed: no safe-area padding here anymore. The canvas covers the
+       whole screen and the renderer reads env(safe-area-inset-*) itself
+       (AGLayout.read_safe_insets) to keep buttons, the HUD and the board
+       inside the safe frame while the artwork paints edge to edge. */
     body.game-page #main-content {
-        height: 100dvh;
+        height: var(--ag-vh);
         min-height: 0;
-        padding: env(safe-area-inset-top) env(safe-area-inset-right)
-                 env(safe-area-inset-bottom) env(safe-area-inset-left);
+        padding: 0;
         gap: 0;
     }
 
     body.game-page .canvas-wrap {
         border-radius: 0;
         box-shadow: none;
+    }
+
+    /* The game owns the viewport: no document scroll and no rubber-band
+       drag. The canvas is full-bleed with touch-action: none, so touches
+       anywhere on the screen reach the game instead of panning the page. */
+    html.game-page,
+    body.game-page {
+        overflow: hidden;
+        overscroll-behavior: none;
+    }
+}
+
+/* Installed app (Home Screen / fullscreen). Two jobs:
+   1. Size the ROOT with vh, not dvh: launched in portrait, iOS starts a
+      black-translucent Home-Screen app one status bar short and paints the
+      leftover band at the bottom with the root background — no element can
+      draw into it (WebKit bug 254868). A 100vh root makes iOS grow the app
+      to the full screen within a second (the renderer re-reads the insets on
+      the resize event). In a browser tab 100vh can exceed the visible area,
+      hence the display-mode scoping.
+   2. Full-bleed at every size (also iPad, where the small-screen query
+      above does not apply): the renderer applies the insets. */
+@media (display-mode: standalone), (display-mode: fullscreen) {
+    html.game-page,
+    html.game-page body {
+        height: 100vh;
+        overflow: hidden;
+        overscroll-behavior: none;
+    }
+
+    body.game-page {
+        --ag-vh: 100vh;
+    }
+
+    body.game-page #main-content {
+        padding: 0;
     }
 }

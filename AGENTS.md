@@ -70,7 +70,7 @@ the whole flow end to end.
 | `ange-gardien-gen.js` | Seeded, solvable map generation |
 | `ange-gardien-guide.js` | Paged onboarding content, first-appearance triggers, and illustrative scenes |
 | `ange-gardien-save.js` | Save validation, migration, and persistence |
-| `ange-gardien-layout.js` | Responsive widget geometry, scroll metrics, and modal fitting |
+| `ange-gardien-layout.js` | Responsive widget geometry, scroll metrics, modal fitting, and safe-area insets (`read_safe_insets`, `inset_frame`, `chrome_rects`) |
 | `ange-gardien-gestures.js` | Explicit scroll/pan state machines and motion physics |
 | `ange-gardien-render.js` | Renderer, camera, frame loop, and board composition |
 | `ange-gardien-render-*.js` | Focused drawing, animation, background, and effect modules |
@@ -216,3 +216,4 @@ written atomically (tmp file + rename, cleaned up on failure) through the inject
 - [x] Move the unit test files to a dedicated folder.
 - [x] Add a debug page for particles.
 - [x] Add a debug page for the transitions (debug-transitions.html: neutral A/B/C screens driven by the real transition engine over the real menu background, one button per style/direction, reduced-motion toggle, self-check on the RESULT line).
+- [x] Fix the iOS Home-Screen app layout (canvas not reaching the bottom, page draggable in the black band): the canvas is now full-bleed at every size — no more `env(safe-area-inset-*)` padding in the CSS — and the renderer reads the insets itself (`AGLayout.read_safe_insets` probe) to lay out and draw all UI inside the safe frame (`renderer.ui_frame`, `AGLayout.inset_frame`) while the artwork paints edge to edge; the game world occupies the frame minus the HUD bar and `AGLayout.chrome_rects` paints the HUD bar plus the outside-frame strips so the screen reads as one continuous frame. The app shell is sized with `100vh` (not `100dvh`) under `@media (display-mode: standalone), (display-mode: fullscreen)` because iOS starts a `black-translucent` Home-Screen app one status bar short in portrait and paints an undrawable band at the bottom (WebKit bug 254868) — a 100vh ROOT makes iOS grow the app to the full screen. `html.game-page`/`body.game-page` also get `overflow: hidden` + `overscroll-behavior: none` so the page cannot be rubber-band dragged. Geometry is pinned by tests/test-safe-area.js; on a real iPhone, verify the band is gone and the UI clears the status bar/home indicator.
