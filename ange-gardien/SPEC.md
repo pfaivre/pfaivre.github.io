@@ -377,12 +377,21 @@ and scenery use consistent contact or cast shadows.
 
 Menus use sky, clouds, hills, and water. The introduction instead uses a
 full-screen perspective grass meadow with a strolling Toudou under the same
-drifting clouds as the menu screens: the scene covers
-the whole viewport edge to edge (no letterbox). The **Jouer** button is
-bottom-aligned, just above the homage disclaimer; on short screens where that
-would cover Toudou it moves up between the title and his halo. In portrait
-orientation the title drops below the sky strip and the disclaimer wraps onto
-several lines rather than shrinking below a readable size. Gameplay includes procedural grass, calm animated
+drifting clouds as the menu screens: the scene covers the whole viewport edge
+to edge (no letterbox), top-anchored whenever the ground line allows so the
+drifting sky stays visible even on ultrawide screens; the ground line itself
+is visible on every aspect ratio. The **Jouer** button is bottom-aligned, just
+above the homage disclaimer; on short screens where that would cover Toudou it
+moves up between the title and his halo, and never covers him — when the free
+band cannot fit the button it grazes the title instead, and the title UI scale
+is capped by viewport height so short landscape phones keep everything
+readable. The disclaimer never covers Toudou either: when the bottom-anchored
+slot would cross his band it moves up just above his halo, under the button.
+In portrait orientation the title drops below the sky strip and the disclaimer
+wraps onto several lines rather than shrinking below a readable size; in
+landscape it wraps too when even the smallest size would overflow. Under
+`prefers-reduced-motion` the sky is static on every screen (clouds, sun,
+Toudou's stroll). Gameplay includes procedural grass, calm animated
 water, swaying plants, drifting clouds, and a butterfly that may fly over water but lands
 only on board tiles.
 

@@ -172,38 +172,58 @@ var INTRO_PAUSE_RAND_MS = 1500;
 var INTRO_BURST_STEPS = 2;
 var INTRO_BURST_RAND = 3;
 var INTRO_TURN_CHANCE = 0.25;
-// World px of meadow kept visible below the ground line when the cover
-// transform shifts the scene up (viewports wider than the scene aspect).
-var INTRO_GROUND_BELOW = 40;
-// Top of Toudou's halo in world coords: 48px sprite (2x24) + hop arc +
-// halo 12 + gap 2 + bob, all above the ground line.
-var INTRO_TOUDOU_TOP_Y = INTRO_GROUND_Y - 48 - INTRO_HOP_PX - 12 - 2 - HALO_BOB_PX;
-
 // Full-screen title (backlog): the 544x384 meadow scene COVERS the whole
 // viewport — the scale is the max of the two axis fits, so no letterbox band
-// ever appears. The scene is centered horizontally and top-anchored
-// vertically (the sky stays put); only when the viewport is so wide that the
-// ground line would fall below the bottom edge does the scene shift up, just
-// enough to keep the line and INTRO_GROUND_BELOW px of grass under Toudou's
-// feet visible. The visible world rect always stays inside the scene.
+// ever appears. The scene is centered horizontally (in portrait this crops
+// the static sun on the right edge; the drifting clouds wrap across the
+// whole world width, so they still cross the visible band) and anchored
+// vertically by priority:
+//   1. the scene always covers the viewport bottom (no letterbox);
+//   2. the ground line always stays visible (Toudou never walks off-screen),
+//      on ANY aspect ratio;
+//   3. subject to 1-2, the shift is the smallest possible, so the sky strip
+//      keeps the most room — top-anchored like the menu screens whenever the
+//      ground line allows it, which keeps the drifting sky (the point of the
+//      full-screen title) visible on ultrawide and short viewports.
+// When the shift is forced (very wide/short viewports), the ground line sits
+// at the bottom edge: below-grass and sky yield before the ground line does.
+// The visible world rect always stays inside the scene.
 Renderer.prototype.compute_intro_transform = function() {
     var W = this.viewW, H = this.viewH;
     var scale = Math.max(W / RENDER_W, H / RENDER_H);
     if (!(scale > 0)) { scale = 1; }
     var scaledW = RENDER_W * scale, scaledH = RENDER_H * scale;
     var offsetX = (W - scaledW) / 2;
-    var offsetY = Math.min(0, H - (INTRO_GROUND_Y + INTRO_GROUND_BELOW) * scale);
+    var offsetY = Math.min(0, H - INTRO_GROUND_Y * scale);
     offsetY = Math.max(offsetY, H - scaledH);
     return { scale: scale, offsetX: offsetX, offsetY: offsetY,
         scaledW: scaledW, scaledH: scaledH };
 };
 
-// Scene landmarks in viewport px, for the title UI layout (AGLayout.intro).
+// Sprite metrics of the intro Toudou and his halo (2x pixel doubling),
+// derived from the loaded frames so a sprite redraw can never silently
+// desync the layout metric from the drawing (all toudou frames share one
+// size; the fallbacks mirror draw_intro_toudou).
+Renderer.prototype.intro_toudou_metrics = function() {
+    var tf = this.frames && this.frames['toudou-idle'];
+    var hf = this.frames && this.frames['halo'];
+    return { fh: tf ? tf.h * 2 : 48, hh: hf ? hf.h * 2 : 12 };
+};
+
+// Top of Toudou's halo in world coords: sprite + hop arc + halo + gap + bob,
+// all above the ground line. Worst case over the stroll animation.
+Renderer.prototype.intro_toudou_top_y = function() {
+    var m = this.intro_toudou_metrics();
+    return INTRO_GROUND_Y - m.fh - INTRO_HOP_PX - m.hh - 2 - HALO_BOB_PX;
+};
+
+// Scene landmarks in viewport px, for the title UI layout
+// (AGLayout.intro_screen).
 Renderer.prototype.intro_ui_metrics = function() {
     var t = this.compute_intro_transform();
     return {
         groundY: t.offsetY + INTRO_GROUND_Y * t.scale,
-        toudouTopY: t.offsetY + INTRO_TOUDOU_TOP_Y * t.scale,
+        toudouTopY: t.offsetY + this.intro_toudou_top_y() * t.scale,
         skyBottomY: t.offsetY + SKY_H * t.scale
     };
 };

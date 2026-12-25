@@ -122,7 +122,6 @@ function load_render_scope(read_src) {
         + ' INTRO_PAUSE_MS: INTRO_PAUSE_MS, INTRO_PAUSE_RAND_MS: INTRO_PAUSE_RAND_MS,'
         + ' INTRO_BURST_STEPS: INTRO_BURST_STEPS, INTRO_BURST_RAND: INTRO_BURST_RAND,'
         + ' INTRO_TURN_CHANCE: INTRO_TURN_CHANCE,'
-        + ' INTRO_GROUND_BELOW: INTRO_GROUND_BELOW, INTRO_TOUDOU_TOP_Y: INTRO_TOUDOU_TOP_Y,'
         + ' butterfly_target: butterfly_target, butterfly_leg_pos: butterfly_leg_pos,'
         + ' butterfly_roam_bounds: butterfly_roam_bounds,'
         + ' butterfly_landing_bounds: butterfly_landing_bounds,'

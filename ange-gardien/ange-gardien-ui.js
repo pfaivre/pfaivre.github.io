@@ -65,44 +65,22 @@
         return layout_cache;
     }
 
-    // Title screen geometry over the full-screen meadow (backlog): title and
-    // disclaimer anchored to the viewport, Jouer button placed by
-    // AGLayout.intro from the renderer's cover-transform landmarks. In
-    // portrait the title drops below the sky strip and the disclaimer wraps
-    // onto several lines at the normal body size instead of shrinking to an
-    // unreadable single line. A pure function of the viewport + ui scale, so
-    // the standard layout cache key covers it.
+    // Title screen geometry over the full-screen meadow (backlog): the whole
+    // layout lives in AGLayout.intro_screen (unit-tested in Node through the
+    // injected measure callbacks); ui.js only supplies the renderer's text
+    // measurement and the display strings. A pure function of the viewport +
+    // ui scale, so the standard layout cache key covers it.
+    var INTRO_TEXTS = { title: 'Ange gardien',
+        footer: 'Hommage non officiel au jeu Ange gardien de Prizee' };
     function intro_layout() {
-        var w = vw(), h = vh(), s = ui_s();
-        var portrait = h > w;
-        var maxTextW = w - ux(24);
-        var title = 'Ange gardien';
-        var footer = 'Hommage non officiel au jeu Ange gardien de Prizee';
-        var m = renderer.intro_ui_metrics();
-        var titleScale = renderer.fit_text_scale(title, maxTextW, ts(2), true);
-        var titleY = AGLayout.intro_title_y(s, portrait, m.skyBottomY);
-        var footerScale, footerLines;
-        if (portrait) {
-            // Never shrink the disclaimer below a readable pixel size (scale
-            // 1 glyphs are 5x8): wrap it onto several lines instead.
-            footerScale = Math.max(ts(1), 2);
-            footerLines = wrap_text(footer, maxTextW, footerScale);
-        } else {
-            footerScale = renderer.fit_text_scale(footer, maxTextW, ts(1));
-            footerLines = [footer];
-        }
-        var footerLineH = renderer.text_line_height(footerScale);
-        var footerTop = h - ux(14) - footerLines.length * footerLineH;
-        var g = AGLayout.intro(w, h, s, m.groundY, m.toudouTopY,
-            titleY + renderer.text_line_height(titleScale, true),
-            footerTop);
-        return {
-            maxTextW: maxTextW,
-            title: { cx: Math.round(w / 2), y: titleY, scale: titleScale, text: title },
-            footer: { cx: Math.round(w / 2), y: footerTop, scale: footerScale,
-                lines: footerLines, lineH: footerLineH },
-            button: g.button
-        };
+        return AGLayout.intro_screen(vw(), vh(), ui_s(), renderer.intro_ui_metrics(),
+            INTRO_TEXTS, {
+                width: function(text, scale, big) { return renderer.text_width(text, scale, big); },
+                lineHeight: function(scale, big) { return renderer.text_line_height(scale, big); },
+                fit: function(text, maxW, desired, big) {
+                    return renderer.fit_text_scale(text, maxW, desired, big);
+                }
+            });
     }
     function scroll_offset() { return scroll_gesture.offset(screen); }
     function scroll_target() { return scroll_gesture.target(screen); }
@@ -451,7 +429,10 @@
             var ib = layout.button;
             list.push({ action: 'jouer',
                 x: ib.x, y: ib.y, w: ib.w, h: ib.h,
-                label: 'Jouer', accent: true, text_scale: 1, big: true });
+                label: 'Jouer', accent: true, text_scale: 1, big: true,
+                // Draw the label at the layout's effective (height-capped)
+                // scale, not the raw ui scale, so it matches the button.
+                scale: Math.max(1, Math.round(layout.scale)) });
         } else if (screen === 'levels') {
             for (n = 1; n <= LEVELS.length; n++) {
                 list.push(make_widget('level_' + n, layout.cells[n - 1], offset, {

@@ -710,15 +710,18 @@ Renderer.prototype.draw_water_glints = function(ctx) {
 // Sun + drifting clouds over the sky strip, shared by the menu screens, the
 // title screen and the map-less game backdrop so the three never diverge.
 // Clouds wrap around the world width and drift on this.elapsed, exactly like
-// the level select screen always has.
+// the level select screen always has — except under prefers-reduced-motion,
+// where the drift clock freezes (same pattern as the water glints) so every
+// screen keeps a static sky in that mode.
 Renderer.prototype.draw_sky = function(ctx) {
     var sunName = anim_frame('ambient_sun', null, this.elapsed, this.reduced) || 'sun';
     var sf = this.frames && this.frames[sunName];
     var sw = sf ? sf.w : 16;
     this.sprite(sunName, RENDER_W - 8 - sw, Math.max(2, SKY_H - 6 - sw), sw, sw);
+    var t = this.reduced ? 0 : this.elapsed;
     for (var i = 0; i < this.clouds.length; i++) {
         var cl = this.clouds[i];
-        var cx = ((cl.x + cl.speed * this.elapsed / 1000) % (RENDER_W + 80)) - 40;
+        var cx = ((cl.x + cl.speed * t / 1000) % (RENDER_W + 80)) - 40;
         var cf = this.frames && this.frames[cl.sprite];
         this.sprite(cl.sprite, cx, cl.y, cf ? cf.w : 44, cf ? cf.h : 18);
     }
