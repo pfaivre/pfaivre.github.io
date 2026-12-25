@@ -14,50 +14,68 @@
 //   button, or Toudou when leaving a level without one) until it covers the
 //   old screen; a short HOLD pauses on full black between the two circles;
 //   phase "in" opens the new screen as a visible circle growing from Toudou,
-//   the black receding outside it. Iris and push progress are ease-in-out.
+//   the black receding outside it. Iris and push progress are ease-in-out
+//   (smootherstep, quintic).
 //   scroll — a single continuous phase: the live menu background keeps its
 //   constant scale and glides to a new resting offset (where it STAYS after
-//   the push; draw_menu_screen edge-fills any exposed strip), the captured
-//   old content slides out one side and the new screen's live content slides
-//   in from the other.
+//   the push; the menu bg's baked side bleed absorbs the sway so no edge is
+//   exposed), the captured old content slides out one side and the new
+//   screen's live content slides in from the other.
 //
 // The dither uses an 8x8 Bayer matrix at CELL_PX CSS pixels per cell, so the
 // fade reads as deliberate pixel-art texture instead of a smooth alpha blend.
-// prefers-reduced-motion skips the effect entirely (instant switch), and a
-// reduced-motion change mid-transition cancels it instantly.
+// prefers-reduced-motion skips the effect entirely (instant switch); the
+// renderer tracks the OS setting live (matchMedia listener in render.js), so
+// flipping it mid-transition cancels the overlay on the next frame — without
+// committing a menu-push background offset (the sway stays where it was).
 //
 // Integration: the IIFE at the bottom wraps Renderer.prototype.draw (this file
 // loads after ange-gardien-render.js) to advance the timer and paint the
-// overlay after the regular frame. ange-gardien-ui.js requests a transition
-// from show_screen for the wired screen pairs and gates pointer/keyboard input
+// overlay after the regular frame. ange-gardien-ui.js asks AGTransition.for_pair
+// for the style/direction of each screen switch and gates pointer/keyboard input
 // while one runs. When this file is not loaded (Node unit tests, focused debug
 // pages) Renderer.prototype.draw stays the original and nothing changes.
 
 var AGTransition = (function() {
-    var PHASE_MS = 240;        // dither-fade, per phase (out + in = 480 ms)
-    var IRIS_OUT_MS = 480;     // iris: the black bloom grows from the button
-    var IRIS_HOLD_MS = 150;    // iris: pause on full black between the circles
-    var IRIS_IN_MS = 360;      // iris: the level opens from Toudou
+    var PHASE_MS = 320;        // dither-fade, per phase (out + in = 640 ms)
+    var IRIS_OUT_MS = 640;     // iris: the black bloom grows from the button
+    var IRIS_HOLD_MS = 200;    // iris: pause on full black between the circles
+    var IRIS_IN_MS = 480;      // iris: the level opens from Toudou
     var SCROLL_MS = 360;       // menu push: one continuous phase (in_ms = 0)
     var PARALLAX_FRAC = 0.05;  // background sway amplitude, fraction of width
     // The menu screens sit on a horizontal shelf — settings sits LEFT of the
-    // level select, the boutique RIGHT — and the push direction follows the
-    // navigation order (forward = new screen arrives from the right).
+    // level select, the boutique RIGHT.
     var SCROLL_ORDER = { settings: 0, levels: 1, shop: 2 };
+    // Screen-pair → transition style: the SINGLE source of truth for which
+    // switches animate (formerly split between ui.js TRANSITION_STYLES and this
+    // module's SCROLL_ORDER/scroll_dir — two tables edited in sync, which is
+    // how the shelf-order comment drifted out of date). for_pair() below is the
+    // only caller-facing entry point. Nested object (not 'a>b' keys) so every
+    // literal stays inside FONT_CHARSET for the font audit.
+    var PAIR_STYLES = {
+        intro: { levels: 'dither-fade' },
+        levels: { intro: 'dither-fade', game: 'iris', shop: 'scroll', settings: 'scroll' },
+        game: { game: 'iris', levels: 'iris' },
+        shop: { levels: 'scroll' },
+        settings: { levels: 'scroll' }
+    };
     var DURATIONS = {
         'dither-fade': { out: PHASE_MS, hold: 0, in: PHASE_MS },
         iris: { out: IRIS_OUT_MS, hold: IRIS_HOLD_MS, in: IRIS_IN_MS },
         scroll: { out: SCROLL_MS, hold: 0, in: 0 }
     };
 
-    // Smoothstep ease-in-out: zero velocity at both ends, symmetric, through
-    // (0.5, 0.5). Applied to the iris radius and the menu-push progress so
-    // starts and ends glide instead of stopping abruptly. The dithered fade
-    // keeps its linear (quantized) progression.
+    // Smootherstep ease-in-out (quintic): zero first AND second derivatives
+    // at both ends, symmetric, through (0.5, 0.5). Gentler starts and stops
+    // than cubic smoothstep — the acceleration itself eases in and out, so
+    // motion glides rather than merely decelerating. Applied to the iris
+    // radius and the menu-push progress. The dithered fade keeps its linear
+    // (quantized) progression.
+    //   f(x) = 6x⁵ - 15x⁴ + 10x³ = x³(x(6x - 15) + 10)
     function ease_in_out(x) {
         if (x <= 0) { return 0; }
         if (x >= 1) { return 1; }
-        return x * x * (3 - 2 * x);
+        return x * x * x * (x * (6 * x - 15) + 10);
     }
 
     // Bounds the persistent menu-background offset to one sway amplitude, so
@@ -94,9 +112,33 @@ var AGTransition = (function() {
 
     var BAYER = bayer_matrix(BAYER_N);
 
+    // Resolve a screen pair to its transition policy: { style, dir } for a
+    // wired pair, null when the switch is instant. `dir` is the menu-push
+    // direction (+1 = the new screen arrives from the right). A scroll pair
+    // whose screens are not on the menu shelf is a wiring bug — throw loudly
+    // instead of silently defaulting a direction.
+    function for_pair(from, to) {
+        var row = PAIR_STYLES[from];
+        var style = row ? row[to] : null;
+        if (!style) { return null; }
+        var dir = 1;
+        if (style === 'scroll') {
+            var a = SCROLL_ORDER[from], b = SCROLL_ORDER[to];
+            if (a === undefined || b === undefined) {
+                throw new Error('AGTransition: scroll pair off the menu shelf: ' +
+                    from + ' to ' + to);
+            }
+            dir = scroll_dir(from, to);
+        }
+        return { style: style, dir: dir };
+    }
+
     function create(style, origin) {
         var name = style || 'dither-fade';
-        var d = DURATIONS[name] || DURATIONS['dither-fade'];
+        var d = DURATIONS[name];
+        // Unknown style names throw: a typo must fail loud, not paint nothing
+        // while input stays gated for the fallback duration.
+        if (!d) { throw new Error('AGTransition.create: unknown style ' + name); }
         return { active: false, phase: 'idle', t: 0,
             style: name, snapshot: null,
             out_ms: d.out, hold_ms: d.hold || 0, in_ms: d.in,
@@ -114,14 +156,15 @@ var AGTransition = (function() {
         return tr.in_ms;
     }
 
-    // Push direction between menu screens: forward navigation (levels ->
-    // boutique -> settings) pushes the content left, so the new screen
-    // arrives from the right (+1); back navigation pushes it right (-1).
-    // Unknown or same-screen pairs default to forward.
+    // Push direction on the menu shelf. INTERNAL: for_pair() is the only
+    // caller, and only for pairs already validated against SCROLL_ORDER.
+    // Shelf order is settings · levels · shop (settings LEFT, boutique RIGHT):
+    // moving toward the boutique (higher index) pushes content left, so the
+    // new screen arrives from the right (dir +1); moving toward the settings
+    // (lower index) pushes right, new screen from the left (dir -1).
     function scroll_dir(from, to) {
         var a = SCROLL_ORDER[from], b = SCROLL_ORDER[to];
-        if (a === undefined || b === undefined || a === b) { return 1; }
-        return b > a ? 1 : -1;
+        return b > a ? 1 : (b < a ? -1 : 1);
     }
 
     // Starts the "out" phase. Returns false when the transition must not run
@@ -215,6 +258,13 @@ var AGTransition = (function() {
 
     // Snapshots the canvas as it currently stands (the old screen's last
     // presented frame) so phase "out" can keep showing it after the switch.
+    // The snapshot is filled with the canvas's CSS background color first
+    // (#3f8fd2, W_BASE — see #board-canvas in ange-gardien.css): the game
+    // screen renders in a fixed 544x384 space and on larger viewports leaves
+    // the surrounding canvas unpainted (transparent, showing the CSS background
+    // through). Without the opaque fill those holes would be captured as
+    // transparent pixels, and the NEW screen would show through them during
+    // the transition instead of the old screen's background.
     function capture(tr, canvas) {
         if (typeof document === 'undefined' || !canvas || !canvas.width) { return; }
         var snap = document.createElement('canvas');
@@ -222,6 +272,8 @@ var AGTransition = (function() {
         snap.height = canvas.height;
         var cx = snap.getContext('2d');
         cx.imageSmoothingEnabled = false;
+        cx.fillStyle = '#3f8fd2'; // W_BASE — matches #board-canvas CSS background
+        cx.fillRect(0, 0, snap.width, snap.height);
         cx.drawImage(canvas, 0, 0);
         tr.snapshot = snap;
     }
@@ -244,11 +296,19 @@ var AGTransition = (function() {
     // Toudou's position on screen, in canvas CSS px, using the same transform
     // as the game draw (camera rounded, zoom, world viewport offset). Null
     // when there is no map (menus): the iris then falls back to the center.
+    // Uses the last DRAWN world position (td.lastX/lastY — the interpolated
+    // fx->tx glide with hop and TOUDOU_LIFT already applied by draw_toudou)
+    // when available, so an Esc-exit iris blooms from where Toudou is visibly
+    // standing, not from his from-cell up to one cell (32px x zoom) away.
+    // Falls back to fx/fy before the first draw (lastX null).
     function toudou_screen_point(r) {
         if (!r.map || !r.toudou || !r.camera) { return null; }
+        var td = r.toudou;
+        var wx = (td.lastX !== null && td.lastX !== undefined) ? td.lastX : td.fx;
+        var wy = (td.lastY !== null && td.lastY !== undefined) ? td.lastY : td.fy;
         return {
-            x: (r.toudou.fx - Math.round(r.camera.x)) * r.zoom,
-            y: (r.toudou.fy - Math.round(r.camera.y)) * r.zoom + r.uiLayout.worldY
+            x: (wx - Math.round(r.camera.x)) * r.zoom,
+            y: (wy - Math.round(r.camera.y)) * r.zoom + r.uiLayout.worldY
         };
     }
 
@@ -265,9 +325,22 @@ var AGTransition = (function() {
 
     // Captures the CURRENT screen's content as a transparent layer (device
     // resolution), background excluded. Called at switch time, while the old
-    // screen state is still live: every renderer draw method goes through
-    // this.ctx, so swapping it to an offscreen context re-renders the content
-    // (ui_draw) without the menu background, which draw_menu_screen owns.
+    // screen state is still live.
+    //
+    // INVARIANT (load-bearing): every renderer draw method that ui_draw can
+    // reach MUST read the target context from `this.ctx` at call time — none
+    // may cache or close over the context. The capture works by swapping
+    // r.ctx to an offscreen context for the duration of the ui_draw call;
+    // any method that captured ctx earlier would keep drawing to the main
+    // canvas and silently corrupt both the capture and the presented frame.
+    // If a future draw method needs a cached context, it must take it as a
+    // parameter instead. The try/finally guarantees the swap is undone even
+    // when ui_draw throws.
+    //
+    // The layer re-renders content at switch time (ui_draw(r, 0)) rather than
+    // blitting the last presented frame: menu content is a pure function of
+    // state, so the re-render matches what was on screen, and the background
+    // (owned by draw_menu_screen, not ui_draw) stays live under the push.
     // Menu content paints no opaque full-screen fill, so the layer stays
     // transparent where the sky/hills show through.
     function capture_content(r) {
@@ -313,17 +386,26 @@ var AGTransition = (function() {
         // The background travels monotonically from its current resting offset
         // to the next one and stays there. bgFrom/bgDelta are recorded at
         // switch time; the fallback keeps manually-built states working.
+        // CLAMPED identically to the commit in the draw wrap: without this,
+        // the finishing frame paints the unclamped offset and the commit then
+        // clamps it — a visible background snap on the next regular frame
+        // whenever |bgFrom + bgDelta| exceeds one sway amplitude.
         var bgFrom = tr.bgFrom || 0;
         var bgDelta = tr.bgDelta;
         if (bgDelta === undefined) { bgDelta = -PARALLAX_FRAC * W * dir; }
-        var bgX = bgFrom + bgDelta * pe;    // background offset (CSS px)
-        if (r.update_particles) { r.update_particles(dt); }
+        var bgX = clamp_sway(bgFrom + bgDelta * pe, W); // background offset (CSS px)
+        // Per-frame animation side effects go through the SAME shared path as
+        // the regular Renderer.prototype.draw (update_frame_animations covers
+        // particles, floating-text life and Toudou angle interpolation) — the
+        // scroll frame must not re-implement a subset that drifts out of sync.
+        if (r.update_frame_animations) { r.update_frame_animations(dt); }
+        else if (r.update_particles) { r.update_particles(dt); }
         ctx.save();
         if (ctx.setTransform) { ctx.setTransform(1, 0, 0, 1, 0, 0); }
         ctx.clearRect(0, 0, cv.width, cv.height);
         // 1. background: live, at its constant cover scale — the sway is a
-        // pure translation and draw_menu_screen edge-fills any strip it
-        // exposes, so the background never zooms and never shows an edge.
+        // pure translation and the menu bg's baked side bleed absorbs it, so
+        // the background never zooms and never shows an edge.
         r.draw_menu_screen(ctx, dt, bgX);
         // 2. old content layer sliding out (device-px blit, rounded = crisp)
         if (tr.content && ctx.drawImage) {
@@ -427,9 +509,9 @@ var AGTransition = (function() {
     return { PHASE_MS: PHASE_MS, IRIS_OUT_MS: IRIS_OUT_MS, IRIS_HOLD_MS: IRIS_HOLD_MS,
         IRIS_IN_MS: IRIS_IN_MS,
         SCROLL_MS: SCROLL_MS, PARALLAX_FRAC: PARALLAX_FRAC,
-        DURATIONS: DURATIONS, SCROLL_ORDER: SCROLL_ORDER,
         BAYER_N: BAYER_N, STEPS: STEPS, CELL_PX: CELL_PX,
         CREAM: CREAM, IRIS_COLOR: IRIS_COLOR, BAYER: BAYER, bayer_matrix: bayer_matrix,
+        for_pair: for_pair,
         create: create, begin: begin, update: update, coverage: coverage,
         phase_ms: phase_ms, scroll_dir: scroll_dir,
         ease_in_out: ease_in_out, clamp_sway: clamp_sway,
@@ -456,15 +538,30 @@ var AGTransition = (function() {
         var wasScroll = !!(tr && tr.active && tr.style === 'scroll');
         if (tr && tr.active) { AGTransition.update(tr, dt, this.reduced); }
         if (wasScroll && tr && !tr.active) {
-            // The push just ended: render one last frame at full progress —
-            // content exactly arrived, background exactly at its new resting
-            // offset — then commit that offset so the regular frames continue
-            // from it with no pop. (A reduced-motion cancel mid-push cannot
-            // happen: reduced is read once at construction and begin refuses
-            // to start then.)
+            if (this.reduced) {
+                // Reduced-motion cancel mid-push: the OS setting flipped while
+                // the push ran (the matchMedia listener in render.js updates
+                // this.reduced live, and AGTransition.update cancelled the
+                // transition on this frame). begin() refuses to start under
+                // reduced motion, so an active scroll that is now inactive
+                // with reduced set CAN only be a cancel. Do NOT render a
+                // finishing frame or commit the sway — the whole point of
+                // reduced motion is that nothing glides. The background stays
+                // at its previous resting offset; the regular frame resumes.
+                this.transition = null;
+                base_draw.call(this, dt);
+                return;
+            }
+            // The push just ended naturally: render one last frame at full
+            // progress — content exactly arrived, background exactly at its
+            // new resting offset — then commit that offset so the regular
+            // frames continue from it with no pop. (draw_scroll_frame clamps
+            // the painted offset identically to this commit, so the finishing
+            // frame and the committed value always agree.)
             if (AGTransition.draw_scroll_frame(this, tr, dt, 1)) {
                 this.menuBgSway = AGTransition.clamp_sway(
                     (tr.bgFrom || 0) + (tr.bgDelta || 0), this.viewW);
+                this.transition = null;
                 return;
             }
         }
@@ -480,7 +577,8 @@ var AGTransition = (function() {
     // synchronous — this only prepares the overlay/layers. Reduced motion
     // switches instantly and keeps no transition state. Re-requesting while
     // one runs replaces it; the fresh capture may then include one frame of
-    // the previous overlay (unreachable while input is gated).
+    // the previous overlay (the ui gates pointer and keyboard input while a
+    // transition runs, so this only happens through programmatic calls).
     Renderer.prototype.begin_transition = function(style, origin, dir) {
         var tr = AGTransition.create(style, origin);
         tr.dir = dir || 1;

@@ -1,6 +1,14 @@
 
 var CLOUD_SPRITES = ['cloud-1', 'cloud-2', 'cloud-1-f2', 'cloud-2-f2'];
 
+// Horizontal bleed (px) baked into the menu background on each side. The menu
+// bg is (RENDER_W + 2*MENU_BG_BLEED) wide; draw_menu_screen center-crops the
+// middle RENDER_W and the bleed absorbs the push-transition sway so no edge
+// is ever exposed — no edge-column stretching. BLEED/RENDER_W = 32/544 ≈ 5.9%
+// > PARALLAX_FRAC = 5%, so the bleed always covers the maximum sway at any
+// viewport size (cover scale >= W/RENDER_W guarantees BLEED*scale >= sway).
+var MENU_BG_BLEED = 32;
+
 
 // Bakes the calm pond texture into the rect (x0,y0,w,h): flat base + loose
 // horizontal ripple rows — dashes of 2-5px with 1-4px gaps, 25% with a darker
@@ -76,19 +84,20 @@ function gen_ambient_glints(rng, x0, y0, x1, y1, step, density, excl, out) {
 }
 
 
-function bake_sky_strip(c, horizon, hillA, hillB, spill) {
+function bake_sky_strip(c, horizon, hillA, hillB, spill, width) {
+    width = width || RENDER_W;
     hillA = hillA || '#5aa84f';
     hillB = hillB || '#6cbf5e';
-    c.fillStyle = '#6ec1f0'; c.fillRect(0, 0, RENDER_W, 11);
-    c.fillStyle = '#9fdcf9'; c.fillRect(0, 11, RENDER_W, 10);
-    c.fillStyle = '#cfefff'; c.fillRect(0, 21, RENDER_W, SKY_H - 21);
-    for (var x = 0; x < RENDER_W; x++) {
+    c.fillStyle = '#6ec1f0'; c.fillRect(0, 0, width, 11);
+    c.fillStyle = '#9fdcf9'; c.fillRect(0, 11, width, 10);
+    c.fillStyle = '#cfefff'; c.fillRect(0, 21, width, SKY_H - 21);
+    for (var x = 0; x < width; x++) {
         var h = 3 + Math.round(3 * Math.sin(x / 34)) + Math.round(2 * Math.sin(x / 13 + 2));
         if (spill === false && h <= 0) { continue; }
         c.fillStyle = (x % 64 < 32) ? hillA : hillB;
         c.fillRect(x, SKY_H - h, 1, h);
     }
-    if (horizon) { c.fillStyle = horizon; c.fillRect(0, SKY_H - 1, RENDER_W, 1); }
+    if (horizon) { c.fillStyle = horizon; c.fillRect(0, SKY_H - 1, width, 1); }
 }
 
 var INTRO_CLOUD_SEED = 0x51ab1e;
@@ -118,6 +127,26 @@ Renderer.prototype.build_bg = function() {
         cloudRng = rng;
     }
     this.bg = bg;
+
+    // Wider menu background (non-intro screens only): MENU_BG_BLEED px of
+    // extra baked content on each side. draw_menu_screen center-crops the
+    // middle RENDER_W and the bleed absorbs the push-transition sway — no
+    // edge-column stretching. The intro keeps the RENDER_W-wide bg (it uses
+    // draw_intro_screen, not draw_menu_screen).
+    if (!intro) {
+        var menuW = RENDER_W + 2 * MENU_BG_BLEED;
+        var menuBg = document.createElement('canvas');
+        menuBg.width = menuW; menuBg.height = RENDER_H;
+        var mc = menuBg.getContext('2d');
+        mc.imageSmoothingEnabled = false;
+        var mrng = make_rng(this.map ? ((this.map.seed >>> 0) ^ 0x9e3779b9) : 0x51ab1e);
+        bake_pond_water(mc, mrng, 0, 0, menuW, RENDER_H);
+        bake_sky_strip(mc, '#2f6ea8', null, null, true, menuW);
+        this.menuBg = menuBg;
+    } else {
+        this.menuBg = null;
+    }
+
     // Sun + clouds live in the sky strip, drawn per frame from the atlas in
     // draw(). Four clouds, one per sprite, each KEEPING its sprite (no frame
     // anim) while DRIFTING — deterministic start positions spread across the
@@ -213,6 +242,7 @@ Renderer.prototype.build_island_bg = function() {
         this.waterGlints);
 
     this.bg = bg;
+    this.menuBg = null; // game screen: no menu bg needed
     this.clouds = [];
 };
 

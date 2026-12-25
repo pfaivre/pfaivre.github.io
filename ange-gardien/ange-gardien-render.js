@@ -75,6 +75,7 @@ function Renderer(canvas) {
     this.ox = BOARD_OX;
     this.oy = BOARD_OY;
     this.bg = null;
+    this.menuBg = null; // wider menu bg (RENDER_W + 2*MENU_BG_BLEED), built by build_bg
     this.board = null;
     this.boardDirty = false;
     this.clouds = [];
@@ -112,13 +113,24 @@ function Renderer(canvas) {
     this.transition = null; // screen-transition state, driven by ange-gardien-transition.js
     this.menuBgSway = 0;    // persistent menu-background offset (CSS px): a push
                             // leaves the background where its sway ended, and the
-                            // regular frames keep drawing it there (edge-filled)
+                            // regular frames keep drawing it there (the menu bg's
+                            // baked side bleed absorbs the offset)
     this.deck_flash = 0;
     this.waterGlints = [];
     this.decor = [];
     this.grassField = null;
     this.reduced = (typeof matchMedia === 'function') &&
         matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // Track reduced-motion changes live: a transition in flight when the OS
+    // setting flips must cancel instantly (the transition module re-reads
+    // this.reduced every frame in AGTransition.update).
+    if (typeof matchMedia === 'function') {
+        var self = this;
+        var mq = matchMedia('(prefers-reduced-motion: reduce)');
+        var onReducedChange = function(e) { self.reduced = e.matches; };
+        if (mq.addEventListener) { mq.addEventListener('change', onReducedChange); }
+        else if (mq.addListener) { mq.addListener(onReducedChange); }
+    }
 
     this.viewW = 0;
     this.viewH = 0;
@@ -134,6 +146,18 @@ function Renderer(canvas) {
 
     this.resize();
 }
+
+// Default no-op: ange-gardien-transition.js overrides this when loaded.
+// Defining it here lets every caller invoke transition_active() unconditionally
+// instead of guarding each call site with `renderer.transition_active &&`.
+Renderer.prototype.transition_active = function() { return false; };
+
+// Canonical "may the run simulation advance this frame?" policy, owned here
+// so frame() and the ui tick cannot drift apart. A guide modal or a
+// transition overlay both pause the run (input is gated under each).
+Renderer.prototype.simulation_paused = function() {
+    return this.guide_open || this.transition_active();
+};
 
 Renderer.prototype.compute_ui_scale = function(w, h) {
     var scale;
@@ -179,6 +203,15 @@ Renderer.prototype.resize = function() {
 
     if (w === this.viewW && h === this.viewH && dpr === this.dpr &&
         renderScale === this.renderScale && zoom === this.zoom) { return; }
+    // A resize mid-transition invalidates captured layers (device sizes) and
+    // recorded offsets (viewW-dependent deltas): cancel cleanly rather than
+    // composite stale bitmaps at the wrong scale.
+    if (this.transition && this.transition.active) { this.transition = null; }
+    // The persistent sway was clamped against the old width; re-clamp so it
+    // stays within one amplitude at the new size.
+    if (this.menuBgSway && typeof AGTransition !== 'undefined') {
+        this.menuBgSway = AGTransition.clamp_sway(this.menuBgSway, w);
+    }
     this.viewW = w;
     this.viewH = h;
     this.dpr = dpr;
@@ -614,10 +647,9 @@ Renderer.prototype.frame = function(ts) {
     this.update_toudou_anim(dt, this.toudou_dir_name());
     if (this.screen_name === 'intro') { this.update_intro_stroll(dt); }
     if (this.screen_name === 'game' && this.map) { this.update_butterfly(dt); }
-    if (this.run && this.screen_name === 'game' && !this.guide_open &&
-            !(this.transition && this.transition.active)) {
-        // no simulation under a transition overlay either (input is gated
-        // there, so the run must not advance — same rule as the guide)
+    if (this.run && this.screen_name === 'game' && !this.simulation_paused()) {
+        // no simulation under a guide or a transition overlay either (input
+        // is gated there, so the run must not advance)
         var was_running = this.run.state === 'running';
         if (was_running) {
             this.acc += dt;
@@ -733,40 +765,35 @@ Renderer.prototype.draw_sky = function(ctx) {
 Renderer.prototype.draw_menu_screen = function(ctx, dt, sway) {
     var baseScale = this.dpr / this.renderScale;
     var W = this.viewW, H = this.viewH;
+    // The menu bg carries MENU_BG_BLEED px of baked content on each side
+    // (built by build_bg). The visible area is the center RENDER_W; the bleed
+    // absorbs the push-transition sway so no edge is ever exposed — the old
+    // edge-column stretching is gone. Fall back to the regular bg (bleed 0)
+    // when menuBg was not built (e.g. island game maps never call this).
+    var bg = this.menuBg || this.bg;
 
     ctx.save();
     if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }
 
-    if (this.bg && ctx.drawImage) {
+    if (bg && ctx.drawImage) {
+        var bleed = Math.max(0, (bg.width - RENDER_W) / 2);
         var scaleX = W / RENDER_W;
         var scaleY = H / RENDER_H;
         var scale = Math.max(scaleX, scaleY);
-        var scaledW = RENDER_W * scale;
-        var offsetX = W - scaledW;
+        // Position the visible center-RENDER_W area right-aligned (as the
+        // original RENDER_W-wide bg was), plus the sway. The bleed extends
+        // bleed*scale px beyond each side; since cover scale >= W/RENDER_W,
+        // bleed*scale >= (MENU_BG_BLEED/RENDER_W)*W > PARALLAX_FRAC*W, so the
+        // bleed always covers the maximum clamped sway — no edge is exposed.
+        var offsetX = W - (bleed + RENDER_W) * scale;
         ctx.save();
         if (ctx.translate) { ctx.translate(offsetX + (sway || 0), 0); }
         if (ctx.scale) { ctx.scale(scale, scale); }
-        ctx.drawImage(this.bg, 0, 0);
+        ctx.drawImage(bg, 0, 0);
 
-        // Optional horizontal sway in CSS px (menu-push parallax). The cover
-        // scale is untouched — no zoom — and any strip the sway exposes is
-        // filled by stretching the bg's edge column, which is invisible on
-        // this background (horizontally uniform sky gradient and pond water).
-        // The fill is seam-continuous: the stretched column is the very edge
-        // column of the image.
-        if (sway) {
-            var left = offsetX + sway;          // css x of the bg's left edge
-            if (left > 0) {
-                ctx.drawImage(this.bg, 0, 0, 1, RENDER_H,
-                    -left / scale, 0, left / scale, RENDER_H);
-            }
-            var right = left + scaledW;         // css x of the bg's right edge
-            if (right < W) {
-                ctx.drawImage(this.bg, RENDER_W - 1, 0, 1, RENDER_H,
-                    RENDER_W, 0, (W - right) / scale, RENDER_H);
-            }
-        }
-
+        // Sky and glints are positioned in the visible RENDER_W-wide space;
+        // translate by the bleed to align them with the bg's center crop.
+        if (bleed && ctx.translate) { ctx.translate(bleed, 0); }
         this.draw_water_glints(ctx);
         this.draw_sky(ctx);
 
@@ -776,8 +803,11 @@ Renderer.prototype.draw_menu_screen = function(ctx, dt, sway) {
     ctx.restore();
 };
 
-Renderer.prototype.draw = function(dt) {
-    var ctx = this.ctx;
+// Per-frame animation side effects (particles, floating-text life, Toudou
+// angle interpolation). Extracted so every compositing pipeline — the
+// regular draw and the transition module's scroll frame — advances them
+// through one shared path instead of re-implementing a subset that drifts.
+Renderer.prototype.update_frame_animations = function(dt) {
     this.update_particles(dt);
     var i;
     for (i = this.texts.length - 1; i >= 0; i--) {
@@ -788,6 +818,12 @@ Renderer.prototype.draw = function(dt) {
     var td = this.toudou;
     var da = shortest_angle_delta(td.angle, td.targetAngle);
     td.angle += da * Math.min(1, dt / 90);
+};
+
+Renderer.prototype.draw = function(dt) {
+    var ctx = this.ctx;
+    this.update_frame_animations(dt);
+    var i;
 
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     var baseScale = this.dpr / this.renderScale;

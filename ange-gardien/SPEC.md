@@ -412,27 +412,28 @@ Animation communicates game state:
 - Floating text, particles, confetti, and screen shake reinforce pickups and outcomes.
 - The title ↔ level select switch plays a dithered fade through the panel cream:
   the old screen's last frame is snapshotted, an ordered 8×8 Bayer dither of
-  cream pixels (2 CSS px cells) grows to full coverage over ~240 ms, then
-  shrinks away over ~240 ms to reveal the new screen.
+  cream pixels (2 CSS px cells) grows to full coverage over ~320 ms, then
+  shrinks away over ~320 ms to reveal the new screen.
 - Entering or leaving a level plays a black iris wipe. Entering (from the
   level select or the win/fail modals): a black circle grows from the pressed
-  button over ~480 ms until it covers the old screen, a ~150 ms hold pauses
+  button over ~640 ms until it covers the old screen, a ~200 ms hold pauses
   on full black between the two circles, then the new level opens as a
-  visible circle growing from Toudou's cell over ~360 ms, the black receding
+  visible circle growing from Toudou's cell over ~480 ms, the black receding
   outside it. Leaving (Niveaux, Esc, or the modals' Niveaux): the black grows
   from the pressed button — from Toudou when there is no button (Esc) — and
   the level select opens from the canvas center. Iris and push progress are
-  ease-in-out (smoothstep). While any transition overlay runs, pointer and
+  ease-in-out (smootherstep, quintic). While any transition overlay runs, pointer and
   keyboard input are ignored and the placement timer and run simulation
   pause, so a transition never costs time.
 - The level select, boutique and settings screens sit on a horizontal shelf
   (settings left of the select, boutique right) and switch with a parallax
-  push (~360 ms, single phase, ease-in-out): the old screen's content —
+  push (~360 ms, single phase, ease-in-out smootherstep): the old screen's content —
   captured as a transparent layer, background excluded — slides out one side
   while the new screen's live content slides in from the other, over the
   live menu background, which glides at a fraction of the content speed to a
   new resting offset and STAYS there after the push (constant cover scale;
-  any strip exposed is edge-filled, never zoomed). Moving right along the
+  the menu bg carries baked bleed on each side that absorbs the sway, so no
+  edge is ever exposed and nothing is stretched or zoomed). Moving right along the
   shelf (toward the boutique) pushes the content left; moving left (toward
   the settings) pushes it right.
 

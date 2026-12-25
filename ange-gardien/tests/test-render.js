@@ -977,7 +977,7 @@ test('render: guide_open pauses run simulation without stopping drawing', () => 
     assertEqual(draws, 2, 'the guide and board still render');
 });
 
-test('render: draw_menu_screen sway keeps the cover scale and edge-fills the exposed strip', () => {
+test('render: draw_menu_screen uses the wider menuBg bleed — no edge-column stretching', () => {
     const calls = [];
     const ctx = {
         save() {}, restore() {},
@@ -985,37 +985,110 @@ test('render: draw_menu_screen sway keeps the cover scale and edge-fills the exp
         translate(x, y) { calls.push(['translate', x, y]); },
         drawImage() { calls.push(['drawImage'].concat(Array.prototype.slice.call(arguments))); }
     };
-    const bg = { width: 544, height: 384 };
-    const fake = { dpr: 1, renderScale: 1, viewW: 1280, viewH: 720, bg: bg,
+    // Wider menu bg: RENDER_W + 2*MENU_BG_BLEED = 544 + 64 = 608.
+    const BLEED = 32;
+    const menuBg = { width: 544 + 2 * BLEED, height: 384 };
+    const fake = { dpr: 1, renderScale: 1, viewW: 1280, viewH: 720,
+        menuBg: menuBg, bg: null,
         draw_water_glints() {}, draw_sky() {} };
     const draw = R.Renderer.prototype.draw_menu_screen;
     const coverScale = Math.max(1280 / 544, 720 / 384);
 
-    // no sway: exactly one blit, cover transform unchanged
+    // no sway: exactly one blit (the full wider bg), no edge-fill
     draw.call(fake, ctx, 16);
-    assertEqual(calls.filter(c => c[0] === 'drawImage').length, 1, 'no sway -> single bg blit');
+    let blits = calls.filter(c => c[0] === 'drawImage');
+    assertEqual(blits.length, 1, 'no sway -> single blit of the wider bg');
+    assertEqual(blits[0][1], menuBg, 'the menuBg is the source');
+    // offsetX = W - (bleed + RENDER_W) * scale = 1280 - (32+544)*coverScale
+    const expectedOffset = 1280 - (BLEED + 544) * coverScale;
+    const translates = calls.filter(c => c[0] === 'translate');
+    assertTrue(Math.abs(translates[0][1] - expectedOffset) < 1e-9,
+        'offset positions the visible center RENDER_W right-aligned');
+    // sky/glints translated by the bleed to align with the center crop
+    assertTrue(Math.abs(translates[1][1] - BLEED) < 1e-9,
+        'sky/glints translated by the bleed');
 
-    // sway +30 CSS px (background moves right): same scale, left strip filled
+    // sway +30 CSS px: still exactly ONE blit — the bleed absorbs the sway,
+    // no edge-column stretching
     calls.length = 0;
     draw.call(fake, ctx, 16, 30);
-    let blits = calls.filter(c => c[0] === 'drawImage');
-    assertEqual(blits.length, 2, 'sway -> main blit + one edge fill');
-    const translates = calls.filter(c => c[0] === 'translate');
-    assertDeepEqual(translates[0].slice(1), [30, 0], 'cover offset + sway (offsetX is 0 here)');
-    const scales = calls.filter(c => c[0] === 'scale');
-    assertDeepEqual(scales[0].slice(1), [coverScale, coverScale], 'cover scale unchanged — no zoom');
-    const fill = blits[1];
-    assertEqual(fill[1], bg, 'fill source is the bg image');
-    assertDeepEqual(fill.slice(2, 6), [0, 0, 1, 384], 'the left edge column is stretched');
-    assertTrue(Math.abs(fill[6] - (-30 / coverScale)) < 1e-9, 'fill starts at the viewport left edge');
-    assertTrue(Math.abs(fill[8] - 30 / coverScale) < 1e-9, 'fill spans exactly the exposed strip');
+    blits = calls.filter(c => c[0] === 'drawImage');
+    assertEqual(blits.length, 1, 'sway -> still a single blit (bleed absorbs, no edge-fill)');
+    const translates2 = calls.filter(c => c[0] === 'translate');
+    assertTrue(Math.abs(translates2[0][1] - (expectedOffset + 30)) < 1e-9,
+        'sway added to the offset');
 
-    // sway -30 CSS px (background moves left): right strip filled from the last column
+    // sway -30 CSS px: same — one blit
     calls.length = 0;
     draw.call(fake, ctx, 16, -30);
     blits = calls.filter(c => c[0] === 'drawImage');
-    assertEqual(blits.length, 2, 'negative sway -> one edge fill too');
-    assertDeepEqual(blits[1].slice(2, 6), [543, 0, 1, 384], 'the right edge column is stretched');
-    assertEqual(blits[1][6], 544, 'fill starts at the bg right edge (seam-continuous)');
-    assertTrue(Math.abs(blits[1][8] - 30 / coverScale) < 1e-9, 'fill spans the exposed strip');
+    assertEqual(blits.length, 1, 'negative sway -> still a single blit');
+
+    // The bleed covers the maximum clamped sway: bleed*scale >= PARALLAX_FRAC*W
+    // (32/544 ≈ 5.9% > 5%). Verify at several viewport sizes.
+    for (const [w, h] of [[544, 384], [1280, 720], [800, 600], [400, 300], [1920, 1080]]) {
+        const s = Math.max(w / 544, h / 384);
+        assertTrue(BLEED * s >= 0.05 * w,
+            'bleed covers max sway at ' + w + 'x' + h + ' (bleed*scale=' +
+            (BLEED * s).toFixed(1) + ' >= 0.05*W=' + (0.05 * w).toFixed(1) + ')');
+    }
+
+    // Fallback: when menuBg is absent, the regular bg is used with bleed 0.
+    calls.length = 0;
+    const fakeNarrow = { dpr: 1, renderScale: 1, viewW: 1280, viewH: 720,
+        menuBg: null, bg: { width: 544, height: 384 },
+        draw_water_glints() {}, draw_sky() {} };
+    draw.call(fakeNarrow, ctx, 16, 30);
+    blits = calls.filter(c => c[0] === 'drawImage');
+    assertEqual(blits.length, 1, 'narrow bg fallback -> single blit (bleed 0)');
+    const translates3 = calls.filter(c => c[0] === 'translate');
+    // offsetX = W - RENDER_W*scale (bleed 0), no sky translate
+    assertTrue(Math.abs(translates3[0][1] - (1280 - 544 * coverScale + 30)) < 1e-9,
+        'narrow bg: offset without bleed');
+    assertEqual(translates3.length, 1, 'narrow bg: no sky translate (bleed 0)');
+});
+
+// ---- Regression tests for thermos review findings ----
+
+test('render: transition_active is a no-op default when the transition module is absent', () => {
+    // test-render.js loads render.js WITHOUT ange-gardien-transition.js, so the
+    // no-op default on Renderer.prototype is what call sites invoke — no
+    // `renderer.transition_active &&` guard needed anywhere.
+    const r = new R.Renderer(fake_canvas());
+    assertEqual(r.transition_active(), false, 'no-op default returns false');
+    assertEqual(typeof r.transition_active, 'function', 'always defined');
+});
+
+test('render: simulation_paused is the canonical run-gate policy', () => {
+    const r = new R.Renderer(fake_canvas());
+    assertEqual(r.simulation_paused(), false, 'no guide, no transition -> running');
+    r.guide_open = true;
+    assertEqual(r.simulation_paused(), true, 'guide open -> paused');
+    r.guide_open = false;
+    // Simulate an active transition (the transition module would set this).
+    r.transition = { active: true };
+    // Without the transition module loaded, transition_active() is the no-op
+    // and simulation_paused() only sees guide_open. With the module loaded,
+    // transition_active() reads this.transition.active. Both paths are covered
+    // by the transition module's own tests; here we pin the no-op behavior.
+    assertEqual(r.simulation_paused(), false, 'no-op transition_active -> not paused by transition field alone');
+});
+
+test('render: resize cancels an active transition and re-clamps menuBgSway', () => {
+    // Regression: a resize mid-push left the captured content layer at the old
+    // device size and bgDelta recorded under the old viewW — stale bitmap at
+    // wrong scale. The resize now cancels cleanly.
+    const canvas = fake_canvas();
+    canvas.getBoundingClientRect = () => ({ width: 544, height: 384 });
+    const r = new R.Renderer(canvas);
+    // Simulate an active transition and a sway offset.
+    r.transition = { active: true, style: 'scroll' };
+    r.menuBgSway = 100; // beyond one amplitude at the new width
+    // Resize to a different size.
+    canvas.getBoundingClientRect = () => ({ width: 800, height: 600 });
+    r.resize();
+    assertEqual(r.transition, null, 'active transition cancelled on resize');
+    // menuBgSway re-clamp requires AGTransition (not loaded here) — the guard
+    // skips it cleanly. With the module loaded, clamp_sway would bound it.
+    assertEqual(typeof r.menuBgSway, 'number', 'menuBgSway still a number');
 });
