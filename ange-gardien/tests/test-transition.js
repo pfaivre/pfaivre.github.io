@@ -26,6 +26,7 @@ function FakeRenderer() {
         return { __pattern: true };
     };
     this.frames_drawn = 0;
+    this.menuBgSway = 0;   // persistent menu-background offset (CSS px)
     // Renderer fields used by the iris anchors (same numbers as fake_overlay_r:
     // Toudou world 40,30; camera 10,5; zoom 2; worldY 7 -> screen 60,57).
     this.screen_name = 'game';
@@ -281,19 +282,58 @@ test('transition: each style carries its own phase durations', function() {
     const d = AG.create('dither-fade');
     assertEqual(d.out_ms, AG.PHASE_MS, 'dither out');
     assertEqual(d.in_ms, AG.PHASE_MS, 'dither in');
+    assertEqual(d.hold_ms, 0, 'dither has no hold');
     const i = AG.create('iris');
     assertEqual(i.out_ms, AG.IRIS_OUT_MS, 'iris out');
     assertEqual(i.in_ms, AG.IRIS_IN_MS, 'iris in');
+    assertEqual(i.hold_ms, AG.IRIS_HOLD_MS, 'iris holds on black');
     assertTrue(i.out_ms > d.out_ms && i.in_ms > d.in_ms, 'the iris is slower than the dither');
     // the remainder carries across phases of different lengths
     const tr = AG.create('iris');
     AG.begin(tr, false);
-    assertEqual(AG.update(tr, tr.out_ms + 10, false), true, 'out done, in running');
-    assertEqual(tr.phase, 'in', 'flipped after out_ms');
-    assertEqual(tr.t, 10, 'remainder carried into the in phase');
-    assertEqual(AG.coverage(tr), 1 - 10 / tr.in_ms, 'coverage uses the in duration');
-    assertEqual(AG.update(tr, tr.in_ms - 10, false), false, 'finished after in_ms');
+    assertEqual(AG.update(tr, tr.out_ms + 10, false), true, 'out done, holding');
+    assertEqual(tr.phase, 'hold', 'flipped into the hold after out_ms');
+    assertEqual(tr.t, 10, 'remainder carried into the hold');
+    assertEqual(AG.update(tr, tr.hold_ms - 10, false), true, 'hold done, opening');
+    assertEqual(tr.phase, 'in', 'in phase after the hold');
+    assertEqual(AG.update(tr, tr.in_ms, false), false, 'finished after in_ms');
     assertEqual(tr.active, false, 'inactive');
+});
+
+test('transition: the iris holds on full black between the two circles', function() {
+    const tr = AG.create('iris');
+    AG.begin(tr, false);
+    AG.update(tr, tr.out_ms, false);
+    assertEqual(tr.phase, 'hold', 'hold phase after the bloom');
+    assertEqual(AG.coverage(tr), 1, 'full black during the hold');
+    assertEqual(AG.phase_ms(tr), tr.hold_ms, 'hold duration');
+    AG.update(tr, tr.hold_ms, false);
+    assertEqual(tr.phase, 'in', 'in phase after the hold');
+    assertEqual(AG.coverage(tr), 1, 'in starts fully black (continuous with the hold)');
+    assertEqual(AG.update(tr, tr.in_ms, false), false, 'finished after out+hold+in');
+});
+
+test('transition: ease_in_out glides the start and end (smoothstep)', function() {
+    assertEqual(AG.ease_in_out(0), 0, 'starts at 0');
+    assertEqual(AG.ease_in_out(1), 1, 'ends at 1');
+    assertEqual(AG.ease_in_out(0.5), 0.5, 'symmetric midpoint');
+    assertEqual(AG.ease_in_out(0.25), 0.15625, 'slow start (below linear)');
+    assertEqual(AG.ease_in_out(0.75), 0.84375, 'slow end (above linear)');
+    assertEqual(AG.ease_in_out(-1), 0, 'clamped low');
+    assertEqual(AG.ease_in_out(2), 1, 'clamped high');
+    let prev = -1;
+    for (let i = 0; i <= 20; i++) {
+        const v = AG.ease_in_out(i / 20);
+        assertTrue(v >= prev, 'monotonic at sample ' + i);
+        prev = v;
+    }
+    assertTrue(Math.abs(AG.ease_in_out(0.3) + AG.ease_in_out(0.7) - 1) < 1e-12, 'symmetric');
+});
+
+test('transition: clamp_sway bounds the persistent background offset', function() {
+    assertEqual(AG.clamp_sway(3, 120), 3, 'within bounds kept');
+    assertEqual(AG.clamp_sway(100, 120), 6, 'clamped to +one amplitude (0.05*120)');
+    assertEqual(AG.clamp_sway(-100, 120), -6, 'clamped to -one amplitude');
 });
 
 test('transition: iris_circle grows the radius from the anchor with coverage', function() {
@@ -532,9 +572,9 @@ test('transition: draw_scroll_frame composites constant-scale background + slidi
     assertEqual(uiDrawn, 1, 'new content drawn live');
     assertEqual(calls[0][0], 'setTransform', 'identity transform first');
     assertEqual(calls[1][0], 'clearRect', 'canvas cleared');
-    // background sway passed through as a pure translation (CSS px):
-    // bgX = -PARALLAX_FRAC * W * dir = -0.05 * 120 = -6
-    assertEqual(menuSway, -6, 'background swayed left by the parallax amplitude');
+    // background glides monotonically from its resting offset:
+    // bgX = bgFrom(0) + bgDelta(-6) * ease(0.5)=0.5 -> -3 CSS px at mid-push
+    assertEqual(menuSway, -3, 'background mid-travel at mid-push (eased, monotonic)');
     // no zoom: the only scale call is the content baseScale
     const scales = calls.filter(function(c) { return c[0] === 'scale'; });
     assertEqual(scales.length, 1, 'no background zoom — a single content scale');
@@ -547,6 +587,15 @@ test('transition: draw_scroll_frame composites constant-scale background + slidi
     assertEqual(blits.length, 1, 'old content layer blitted once');
     assertEqual(blits[0][1], tr.content, 'the captured layer is the source');
     assertEqual(blits[0][2], -120, 'exit offset in device px (oldX -60 CSS x baseScale 2)');
+    // the finishing frame renders at full progress: content exactly arrived,
+    // background exactly at its new resting offset
+    calls.length = 0;
+    AGD.draw_scroll_frame(r, tr, 16, 1);
+    const blits2 = calls.filter(function(c) { return c[0] === 'drawImage'; });
+    assertEqual(blits2[0][2], -240, 'old content fully out (oldX -120 CSS x baseScale 2)');
+    const translates2 = calls.filter(function(c) { return c[0] === 'translate'; });
+    assertDeepEqual(translates2[0].slice(1), [0, 0], 'new content exactly arrived');
+    assertEqual(menuSway, -6, 'background at its new resting offset (full travel)');
     // non-menu screen -> not handled (caller falls back to the regular frame)
     const r2 = fake_overlay_r();      // screen_name 'game'
     assertEqual(AGD.draw_scroll_frame(r2, tr, 16), false, 'game screen falls back');
@@ -564,6 +613,8 @@ test('transition: renderer glue captures the content layer and composites scroll
     assertEqual(r.transition.dir, -1, 'direction stored');
     assertTrue(!!r.transition.content, 'content layer captured');
     assertEqual(r.transition.snapshot, null, 'no full snapshot for the push');
+    assertEqual(r.transition.bgFrom, 0, 'background starts at its resting offset');
+    assertEqual(r.transition.bgDelta, 6, 'travels one amplitude (0.05*120) rightward');
     assertEqual(uiCalls, 1, 'old content rendered once at capture time');
     r.draw(16.7);
     assertEqual(r.frames_drawn, 0, 'base draw skipped during the push');
@@ -572,10 +623,10 @@ test('transition: renderer glue captures the content layer and composites scroll
     let guard = 0;
     while (r.transition_active() && guard++ < 100) { r.draw(16.7); }
     assertEqual(r.transition_active(), false, 'push finished');
-    // the frame that ends the push already falls back to the base draw
-    const drawnAtEnd = r.frames_drawn;
+    assertEqual(r.frames_drawn, 0, 'even the finishing frame used the scroll frame');
+    assertEqual(r.menuBgSway, 6, 'background KEPT its translated position (no snap back)');
     r.draw(16.7);
-    assertEqual(r.frames_drawn, drawnAtEnd + 1, 'base draw resumes after the push');
+    assertEqual(r.frames_drawn, 1, 'base draw resumes after the push');
 });
 
 test('transition: renderer glue falls back to Toudou when leaving a level without a button', function() {

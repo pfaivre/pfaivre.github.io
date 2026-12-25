@@ -348,7 +348,7 @@ The complete game is presented in one canvas, with separate accessible text equi
 outside it.
 
 1. **Introduction:** title with a small build-version line under it
-   (« beta build v29 », the version the service-worker cache name derives
+   (« beta build v30 », the version the service-worker cache name derives
    from), animated meadow and Toudou, **Jouer**, and the homage disclaimer.
 2. **Level select:** 18 level buttons with stars and best scores, total score, coin
    wallet, Jackpotager progress, and access to settings, boutique, and save reset.
@@ -416,24 +416,25 @@ Animation communicates game state:
   shrinks away over ~240 ms to reveal the new screen.
 - Entering or leaving a level plays a black iris wipe. Entering (from the
   level select or the win/fail modals): a black circle grows from the pressed
-  button over ~480 ms until it covers the old screen, then the new level
-  opens as a visible circle growing from Toudou's cell over ~360 ms, the
-  black receding outside it. Leaving (Niveaux, Esc, or the modals' Niveaux):
-  the black grows from the pressed button — from Toudou when there is no
-  button (Esc) — and the level select opens from the canvas center. While
-  any transition overlay runs, pointer and keyboard input are ignored and
-  the placement timer and run simulation pause, so a transition never costs
-  time.
+  button over ~480 ms until it covers the old screen, a ~150 ms hold pauses
+  on full black between the two circles, then the new level opens as a
+  visible circle growing from Toudou's cell over ~360 ms, the black receding
+  outside it. Leaving (Niveaux, Esc, or the modals' Niveaux): the black grows
+  from the pressed button — from Toudou when there is no button (Esc) — and
+  the level select opens from the canvas center. Iris and push progress are
+  ease-in-out (smoothstep). While any transition overlay runs, pointer and
+  keyboard input are ignored and the placement timer and run simulation
+  pause, so a transition never costs time.
 - The level select, boutique and settings screens sit on a horizontal shelf
   (settings left of the select, boutique right) and switch with a parallax
-  push (~360 ms, single phase): the old screen's content — captured as a
-  transparent layer, background excluded — slides out one side while the new
-  screen's live content slides in from the other, over the live menu
-  background, which sways at a fraction of the content speed (sin curve,
-  zero at both ends) at its constant cover scale — any strip the sway
-  exposes is edge-filled, never zoomed. Moving right along the shelf (toward
-  the boutique) pushes the content left; moving left (toward the settings)
-  pushes it right.
+  push (~360 ms, single phase, ease-in-out): the old screen's content —
+  captured as a transparent layer, background excluded — slides out one side
+  while the new screen's live content slides in from the other, over the
+  live menu background, which glides at a fraction of the content speed to a
+  new resting offset and STAYS there after the push (constant cover scale;
+  any strip exposed is edge-filled, never zoomed). Moving right along the
+  shelf (toward the boutique) pushes the content left; moving left (toward
+  the settings) pushes it right.
 
 Reduced-motion mode removes travel and ambient animation, uses static frames and instant
 movement, switches screens without any transition, and suppresses or reduces shaking,

@@ -12,13 +12,14 @@
 //   dither of cream pixels grows to full coverage; phase "in" shrinks it away.
 //   iris — phase "out" grows a BLACK circle from the origin point (the pressed
 //   button, or Toudou when leaving a level without one) until it covers the
-//   old screen; phase "in" opens the new screen as a visible circle growing
-//   from Toudou, the black receding outside it.
+//   old screen; a short HOLD pauses on full black between the two circles;
+//   phase "in" opens the new screen as a visible circle growing from Toudou,
+//   the black receding outside it. Iris and push progress are ease-in-out.
 //   scroll — a single continuous phase: the live menu background keeps its
-//   constant scale and sways at a fraction of the content speed (sin curve,
-//   zero at both ends; draw_menu_screen edge-fills any exposed strip), the
-//   captured old content slides out one side and the new screen's live
-//   content slides in from the other.
+//   constant scale and glides to a new resting offset (where it STAYS after
+//   the push; draw_menu_screen edge-fills any exposed strip), the captured
+//   old content slides out one side and the new screen's live content slides
+//   in from the other.
 //
 // The dither uses an 8x8 Bayer matrix at CELL_PX CSS pixels per cell, so the
 // fade reads as deliberate pixel-art texture instead of a smooth alpha blend.
@@ -35,6 +36,7 @@
 var AGTransition = (function() {
     var PHASE_MS = 240;        // dither-fade, per phase (out + in = 480 ms)
     var IRIS_OUT_MS = 480;     // iris: the black bloom grows from the button
+    var IRIS_HOLD_MS = 150;    // iris: pause on full black between the circles
     var IRIS_IN_MS = 360;      // iris: the level opens from Toudou
     var SCROLL_MS = 360;       // menu push: one continuous phase (in_ms = 0)
     var PARALLAX_FRAC = 0.05;  // background sway amplitude, fraction of width
@@ -43,10 +45,27 @@ var AGTransition = (function() {
     // navigation order (forward = new screen arrives from the right).
     var SCROLL_ORDER = { settings: 0, levels: 1, shop: 2 };
     var DURATIONS = {
-        'dither-fade': { out: PHASE_MS, in: PHASE_MS },
-        iris: { out: IRIS_OUT_MS, in: IRIS_IN_MS },
-        scroll: { out: SCROLL_MS, in: 0 }
+        'dither-fade': { out: PHASE_MS, hold: 0, in: PHASE_MS },
+        iris: { out: IRIS_OUT_MS, hold: IRIS_HOLD_MS, in: IRIS_IN_MS },
+        scroll: { out: SCROLL_MS, hold: 0, in: 0 }
     };
+
+    // Smoothstep ease-in-out: zero velocity at both ends, symmetric, through
+    // (0.5, 0.5). Applied to the iris radius and the menu-push progress so
+    // starts and ends glide instead of stopping abruptly. The dithered fade
+    // keeps its linear (quantized) progression.
+    function ease_in_out(x) {
+        if (x <= 0) { return 0; }
+        if (x >= 1) { return 1; }
+        return x * x * (3 - 2 * x);
+    }
+
+    // Bounds the persistent menu-background offset to one sway amplitude, so
+    // offsets can never accumulate into a drift whatever the navigation path.
+    function clamp_sway(v, w) {
+        var m = PARALLAX_FRAC * w;
+        return v < -m ? -m : (v > m ? m : v);
+    }
     var BAYER_N = 8;           // 8x8 ordered dither matrix
     var STEPS = BAYER_N * BAYER_N;
     var CELL_PX = 2;           // CSS pixels per dither cell
@@ -80,15 +99,20 @@ var AGTransition = (function() {
         var d = DURATIONS[name] || DURATIONS['dither-fade'];
         return { active: false, phase: 'idle', t: 0,
             style: name, snapshot: null,
-            out_ms: d.out, in_ms: d.in,
+            out_ms: d.out, hold_ms: d.hold || 0, in_ms: d.in,
             // iris origin point (canvas CSS px), typically the pressed
             // button's center; null falls back to Toudou (leaving a level)
             // or the canvas center
             from: origin || null };
     }
 
-    // Duration of the current phase — styles may pace out and in differently.
-    function phase_ms(tr) { return tr.phase === 'out' ? tr.out_ms : tr.in_ms; }
+    // Duration of the current phase — styles may pace out, hold and in
+    // differently.
+    function phase_ms(tr) {
+        if (tr.phase === 'out') { return tr.out_ms; }
+        if (tr.phase === 'hold') { return tr.hold_ms; }
+        return tr.in_ms;
+    }
 
     // Push direction between menu screens: forward navigation (levels ->
     // boutique -> settings) pushes the content left, so the new screen
@@ -124,9 +148,18 @@ var AGTransition = (function() {
         while (tr.active && tr.t >= phase_ms(tr)) {
             tr.t -= phase_ms(tr);
             // in_ms === 0 marks a single-phase style (the menu push): the
-            // out phase IS the whole transition, there is no "in" phase.
-            if (tr.phase === 'out' && tr.in_ms > 0) { tr.phase = 'in'; }
-            else { tr.active = false; tr.phase = 'idle'; tr.t = 0; }
+            // out phase IS the whole transition. hold_ms === 0 skips the
+            // black pause between the iris circles.
+            if (tr.phase === 'out') {
+                if (tr.hold_ms > 0) { tr.phase = 'hold'; }
+                else if (tr.in_ms > 0) { tr.phase = 'in'; }
+                else { tr.active = false; tr.phase = 'idle'; tr.t = 0; }
+            } else if (tr.phase === 'hold') {
+                if (tr.in_ms > 0) { tr.phase = 'in'; }
+                else { tr.active = false; tr.phase = 'idle'; tr.t = 0; }
+            } else {
+                tr.active = false; tr.phase = 'idle'; tr.t = 0;
+            }
         }
         return tr.active;
     }
@@ -136,6 +169,7 @@ var AGTransition = (function() {
     // screen is fully covered for exactly one instant at the switch.
     function coverage(tr) {
         if (!tr.active) { return 0; }
+        if (tr.phase === 'hold') { return 1; } // paused on full black
         var c = tr.t / phase_ms(tr);
         if (c < 0) { c = 0; } else if (c > 1) { c = 1; }
         return tr.phase === 'out' ? c : 1 - c;
@@ -202,7 +236,7 @@ var AGTransition = (function() {
     function iris_circle(tr, cx, cy, w, h) {
         var dx = Math.max(cx, w - cx), dy = Math.max(cy, h - cy);
         var rmax = Math.sqrt(dx * dx + dy * dy);
-        var c = coverage(tr);
+        var c = ease_in_out(coverage(tr));
         var r = tr.phase === 'out' ? rmax * c : rmax * (1 - c);
         return { cx: cx, cy: cy, rmax: rmax, r: r };
     }
@@ -258,24 +292,31 @@ var AGTransition = (function() {
         return layer;
     }
 
-    // Menu push frame: the live menu background stays at its constant scale
-    // with a parallax sway, the captured old content slides out, and the new
+    // Menu push frame: the live menu background keeps its constant scale and
+    // glides from its current resting offset to the next one — where it STAYS
+    // after the push — while the captured old content slides out and the new
     // screen's content (live ui_draw) slides in from the opposite side.
     // Returns false when the current screen is not a menu (the caller then
-    // falls back to the regular frame). The sway follows sin(pi*p): zero at
-    // both ends, so the handoff to the regular frame never pops.
-    function draw_scroll_frame(r, tr, dt) {
+    // falls back to the regular frame). `forceP` overrides the progress: the
+    // finishing frame renders at exactly 1 so the handoff never pops.
+    function draw_scroll_frame(r, tr, dt, forceP) {
         var ctx = r.ctx, cv = r.canvas;
         if (!ctx || !cv || !cv.width) { return false; }
         if (r.screen_name === 'game' || r.screen_name === 'intro') { return false; }
         var baseScale = r.dpr / r.renderScale;
         var W = r.viewW, H = r.viewH;
-        var p = coverage(tr);                 // 0..1 progress (single phase)
+        var p = forceP !== undefined ? forceP : coverage(tr); // 0..1 progress
+        var pe = ease_in_out(p);           // eased progress (gliding ends)
         var dir = tr.dir || 1;
-        var oldX = -p * W * dir;              // old content exit offset (CSS px)
-        var newX = (1 - p) * W * dir;         // new content entry offset
-        var s = Math.sin(Math.PI * p);        // 0 at both ends
-        var bgX = -PARALLAX_FRAC * W * s * dir; // background sway (CSS px)
+        var oldX = -pe * W * dir;           // old content exit offset (CSS px)
+        var newX = (1 - pe) * W * dir;      // new content entry offset
+        // The background travels monotonically from its current resting offset
+        // to the next one and stays there. bgFrom/bgDelta are recorded at
+        // switch time; the fallback keeps manually-built states working.
+        var bgFrom = tr.bgFrom || 0;
+        var bgDelta = tr.bgDelta;
+        if (bgDelta === undefined) { bgDelta = -PARALLAX_FRAC * W * dir; }
+        var bgX = bgFrom + bgDelta * pe;    // background offset (CSS px)
         if (r.update_particles) { r.update_particles(dt); }
         ctx.save();
         if (ctx.setTransform) { ctx.setTransform(1, 0, 0, 1, 0, 0); }
@@ -383,13 +424,15 @@ var AGTransition = (function() {
         }
     }
 
-    return { PHASE_MS: PHASE_MS, IRIS_OUT_MS: IRIS_OUT_MS, IRIS_IN_MS: IRIS_IN_MS,
+    return { PHASE_MS: PHASE_MS, IRIS_OUT_MS: IRIS_OUT_MS, IRIS_HOLD_MS: IRIS_HOLD_MS,
+        IRIS_IN_MS: IRIS_IN_MS,
         SCROLL_MS: SCROLL_MS, PARALLAX_FRAC: PARALLAX_FRAC,
         DURATIONS: DURATIONS, SCROLL_ORDER: SCROLL_ORDER,
         BAYER_N: BAYER_N, STEPS: STEPS, CELL_PX: CELL_PX,
         CREAM: CREAM, IRIS_COLOR: IRIS_COLOR, BAYER: BAYER, bayer_matrix: bayer_matrix,
         create: create, begin: begin, update: update, coverage: coverage,
         phase_ms: phase_ms, scroll_dir: scroll_dir,
+        ease_in_out: ease_in_out, clamp_sway: clamp_sway,
         step_for: step_for, cell_cream: cell_cream, iris_circle: iris_circle,
         iris_anchors: iris_anchors, toudou_screen_point: toudou_screen_point,
         tile: tile, capture: capture, capture_content: capture_content,
@@ -404,12 +447,27 @@ var AGTransition = (function() {
     if (typeof Renderer === 'undefined') { return; }
     var base_draw = Renderer.prototype.draw;
 
-    // Advance the transition timer, then either composite the menu-push frame
-    // (live parallax background + sliding content layers) or draw the regular
-    // frame and paint the overlay on top of everything it drew.
+    // Advance the transition timer, then composite the frame: a finishing
+    // menu push renders one last frame at full progress and commits the
+    // background's new resting offset; an active push composites its own
+    // frame; other styles draw the regular frame plus their overlay.
     Renderer.prototype.draw = function(dt) {
         var tr = this.transition;
+        var wasScroll = !!(tr && tr.active && tr.style === 'scroll');
         if (tr && tr.active) { AGTransition.update(tr, dt, this.reduced); }
+        if (wasScroll && tr && !tr.active) {
+            // The push just ended: render one last frame at full progress —
+            // content exactly arrived, background exactly at its new resting
+            // offset — then commit that offset so the regular frames continue
+            // from it with no pop. (A reduced-motion cancel mid-push cannot
+            // happen: reduced is read once at construction and begin refuses
+            // to start then.)
+            if (AGTransition.draw_scroll_frame(this, tr, dt, 1)) {
+                this.menuBgSway = AGTransition.clamp_sway(
+                    (tr.bgFrom || 0) + (tr.bgDelta || 0), this.viewW);
+                return;
+            }
+        }
         if (tr && tr.active && tr.style === 'scroll' &&
                 AGTransition.draw_scroll_frame(this, tr, dt)) { return; }
         base_draw.call(this, dt);
@@ -438,8 +496,12 @@ var AGTransition = (function() {
         }
         if (style === 'scroll') {
             // Menu push: capture the OLD screen's content as a transparent
-            // layer while the old state is still live (no full snapshot).
+            // layer while the old state is still live (no full snapshot), and
+            // record the background's travel — from its current resting offset
+            // to the next one, one sway amplitude in the push direction.
             tr.content = AGTransition.capture_content(this);
+            tr.bgFrom = this.menuBgSway || 0;
+            tr.bgDelta = -AGTransition.PARALLAX_FRAC * this.viewW * tr.dir;
         } else {
             AGTransition.capture(tr, this.canvas);
         }

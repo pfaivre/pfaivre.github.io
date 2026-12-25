@@ -110,6 +110,9 @@ function Renderer(canvas) {
     this.ui_draw = null;
     this.guide_open = false;
     this.transition = null; // screen-transition state, driven by ange-gardien-transition.js
+    this.menuBgSway = 0;    // persistent menu-background offset (CSS px): a push
+                            // leaves the background where its sway ended, and the
+                            // regular frames keep drawing it there (edge-filled)
     this.deck_flash = 0;
     this.waterGlints = [];
     this.decor = [];
@@ -801,7 +804,7 @@ Renderer.prototype.draw = function(dt) {
     }
 
     if (this.screen_name !== 'game') {
-        this.draw_menu_screen(ctx, dt);
+        this.draw_menu_screen(ctx, dt, this.menuBgSway);
         if (this.ui_draw) {
             ctx.save();
             if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }
