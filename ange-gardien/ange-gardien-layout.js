@@ -575,6 +575,19 @@ var AGLayout = (function() {
             Math.max(1, Math.round(2 * s)), true);
         var titleY = intro_title_y(s, isPortrait, metrics.skyBottomY);
         var titleBottom = titleY + measure.lineHeight(titleScale, true);
+        // Optional build-version line under the title (small font). It extends
+        // the title block downward: the Jouer button takes the block bottom as
+        // its lower bound, so it never covers the version line either.
+        var version = null;
+        var blockBottom = titleBottom;
+        if (texts.version) {
+            var versionScale = measure.fit(texts.version, maxTextW,
+                Math.max(1, Math.round(s)));
+            var versionY = titleBottom + ux(s, 4);
+            version = { cx: Math.round(w / 2), y: versionY,
+                scale: versionScale, text: texts.version };
+            blockBottom = versionY + measure.lineHeight(versionScale);
+        }
         var footerScale, footerLines;
         if (isPortrait) {
             // Never shrink the disclaimer below a readable pixel size (scale
@@ -606,10 +619,11 @@ var AGLayout = (function() {
             scale: s,
             maxTextW: maxTextW,
             title: { cx: Math.round(w / 2), y: titleY, scale: titleScale, text: texts.title },
+            version: version,
             footer: { cx: Math.round(w / 2), y: footerTop, scale: footerScale,
                 lines: footerLines, lineH: footerLineH },
             button: intro_button(w, h, s, metrics.groundY, metrics.toudouTopY,
-                titleBottom, footerTop)
+                blockBottom, footerTop)
         };
     }
 

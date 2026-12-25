@@ -26,6 +26,17 @@
     var layout_cache = null;
     var guide_queue = [];
 
+    // Screen pairs that play a transition (ange-gardien-transition.js): the
+    // dithered fade through cream between the title and the level select, and
+    // the black iris when entering OR leaving a level — level -> level (win/
+    // fail modals: next level, retry) and level -> select (Niveaux, Esc).
+    // Without a pressed button (Esc) the iris grows from Toudou.
+    var TRANSITION_STYLES = {
+        intro: { levels: 'dither-fade' },
+        levels: { intro: 'dither-fade', game: 'iris' },
+        game: { game: 'iris', levels: 'iris' }
+    };
+
     var WIN_MODAL_DELAY_MS = 1200;
     var PAN_THRESHOLD_PX = 8;
     var pointer_down = false;
@@ -71,7 +82,11 @@
     // measurement and the display strings. A pure function of the viewport +
     // ui scale, so the standard layout cache key covers it.
     var INTRO_TEXTS = { title: 'Ange gardien',
-        footer: 'Hommage non officiel au jeu Ange gardien de Prizee' };
+        footer: 'Hommage non officiel au jeu Ange gardien de Prizee',
+        // Small build-version line under the title; the version itself lives
+        // in ange-gardien-version.js, the single source the service worker
+        // cache name derives from.
+        version: (typeof AG_VERSION !== 'undefined') ? 'beta build ' + AG_VERSION : null };
     function intro_layout() {
         return AGLayout.intro_screen(vw(), vh(), ui_s(), renderer.intro_ui_metrics(),
             INTRO_TEXTS, {
@@ -193,7 +208,16 @@
     }
 
 
-    function show_screen(name) {
+    function show_screen(name, origin) {
+        // Map lookup only: a same-screen pair (game -> game, level entry from
+        // the win/fail modals) transitions too; unmapped pairs stay instant.
+        var style = TRANSITION_STYLES[screen] && TRANSITION_STYLES[screen][name];
+        if (style && renderer.begin_transition) {
+            // Snapshot the old screen's last frame BEFORE any state changes;
+            // the switch itself stays synchronous for callers. `origin` (the
+            // pressed button's center, canvas CSS px) anchors the iris.
+            renderer.begin_transition(style, origin);
+        }
         if (screen === 'game' && name !== 'game') {
             // leaving a level: the run's last status message must not leak into
             // other screens (the boutique draws it) — reset it
@@ -263,12 +287,17 @@
         if (!modal) { return; }
         var b = modal.buttons[i];
         AGAUDIO.click();
+        // The pressed button's center anchors the iris when the action
+        // re-enters a level (win "Suivant", fail "Niveau 1"). Captured before
+        // modal is cleared; buttons that ignore it simply don't take the arg.
+        var w = modal.widgets && modal.widgets[i];
+        var origin = w ? { x: w.x + w.w / 2, y: w.y + w.h / 2 } : null;
         if (b && b.keepOpen) {
-            if (b.fn) { b.fn(); }
+            if (b.fn) { b.fn(origin); }
             return;
         }
         modal = null;
-        if (b && b.fn) { b.fn(); }
+        if (b && b.fn) { b.fn(origin); }
     }
 
 
@@ -514,6 +543,14 @@
         return null;
     }
 
+    // Center of a widget in canvas CSS px — the iris origin when a button
+    // triggers a screen transition (the black circle grows from the button
+    // that was pressed).
+    function widget_center(action) {
+        var w = widget_by_action(action);
+        return w ? { x: w.x + w.w / 2, y: w.y + w.h / 2 } : null;
+    }
+
     function move_focus(dir) {
         var list = current_list().filter(function(w) { return !w.disabled; });
         if (!list.length) { return; }
@@ -565,6 +602,9 @@
 
     function on_pointer_down(e) {
         if (e.button === 2) { return; }
+        // The transition overlay covers the whole canvas: no clicks through it
+        // (pointer_up is a no-op without a preceding pointer_down).
+        if (renderer.transition_active && renderer.transition_active()) { return; }
         AGAUDIO.unlock();
         renderer.cancel_pan();
         scroll_gesture.cancel(screen, current_layout());
@@ -729,6 +769,8 @@
 
     function on_key(e) {
         AGAUDIO.unlock();
+        // Same gate as pointer input: keys do not act through the overlay.
+        if (renderer.transition_active && renderer.transition_active()) { return; }
         var k = e.key;
         if (k === 'm' || k === 'M') { toggle_sound(); e.preventDefault(); return; }
         if (modal) {
@@ -812,7 +854,11 @@
             if (run && run.state === 'running') { do_stop(); } else { do_launch(); }
             return;
         }
-        if (action === 'levels') { AGAUDIO.click(); show_screen('levels'); return; }
+        if (action === 'levels') {
+            AGAUDIO.click();
+            show_screen('levels', widget_center(action));
+            return;
+        }
         if (action === 'toggle_sound') { toggle_sound(); return; }
         if (action === 'toggle_music') {
             save.settings.music = !save.settings.music;
@@ -823,7 +869,10 @@
         }
         if (action.indexOf('level_') === 0) {
             var n = parseInt(action.slice(6), 10);
-            if (n >= 1 && n <= LEVELS.length && n <= save.unlocked_level) { AGAUDIO.click(); start_level(n - 1); }
+            if (n >= 1 && n <= LEVELS.length && n <= save.unlocked_level) {
+                AGAUDIO.click();
+                start_level(n - 1, widget_center(action));
+            }
             return;
         }
         if (action.indexOf('tool_') === 0) {
@@ -864,9 +913,9 @@
     }
 
 
-    function start_level(t) {
+    function start_level(t, origin) {
         tier = t;
-        show_screen('game');
+        show_screen('game', origin);
         new_attempt(seed_from_hash());
     }
 
@@ -989,8 +1038,8 @@
                     ? 'Le temps est écoulé et vous avez arrêté la course : on retourne au niveau 1 (les niveaux restent débloqués).'
                     : 'Le temps est écoulé et la dernière course a échoué : on retourne au niveau 1 (les niveaux restent débloqués).',
                 buttons: [
-                    { label: 'Niveau 1', accent: true, fn: function() { start_level(0); } },
-                    { label: 'Niveaux', fn: function() { show_screen('levels'); } }
+                    { label: 'Niveau 1', accent: true, fn: function(origin) { start_level(0, origin); } },
+                    { label: 'Niveaux', fn: function(origin) { show_screen('levels', origin); } }
                 ]
             });
             announce(forfeit ? 'Course arrêtée — temps écoulé, retour au niveau 1.'
@@ -1010,8 +1059,8 @@
             extra: [{ text: 'Total : ' + s.total + ' points', color: '#8a5a1a', scale: 1 }],
             buttons: [
                 { label: last ? 'Niveaux' : 'Suivant', accent: true,
-                  fn: function() { last ? show_screen('levels') : start_level(tier + 1); } },
-                { label: 'Niveaux', fn: function() { show_screen('levels'); } }
+                  fn: function(origin) { last ? show_screen('levels', origin) : start_level(tier + 1, origin); } },
+                { label: 'Niveaux', fn: function(origin) { show_screen('levels', origin); } }
             ]
         });
     }
@@ -1036,6 +1085,10 @@
         var layout = current_layout();
         r.draw_text_sh(layout.title.cx, layout.title.y, layout.title.text,
             '#ffffff', layout.title.scale, true);
+        if (layout.version) {
+            r.draw_text_sh(layout.version.cx, layout.version.y, layout.version.text,
+                '#eaf6ff', layout.version.scale);
+        }
         var w = widget_by_action('jouer');
         if (w) { r.draw_button(w); }
         for (var i = 0; i < layout.footer.lines.length; i++) {
@@ -1352,8 +1405,11 @@
         var dt = last_ts < 0 ? 0 : Math.min(ts - last_ts, 100);
         last_ts = ts;
         scroll_gesture.update(screen, current_layout(), dt, renderer.reduced);
-        if (run && screen === 'game' && !renderer.guide_open) {
-            // the run only advances on the game screen (never in a menu behind)
+        if (run && screen === 'game' && !renderer.guide_open &&
+                !(renderer.transition_active && renderer.transition_active())) {
+            // the run only advances on the game screen (never in a menu behind),
+            // and never under a transition overlay: like the guide, the iris
+            // into a level must not cost placement time while input is gated
             var tick_evs = tick_timer(run, dt / 1000);
             if (tick_evs.length) {
                 renderer.apply_events(tick_evs);
@@ -1440,6 +1496,9 @@
                 katana_at: function(x, y) { selected = { type: 'katana' }; try_place(x, y); },
                 launch_run: do_launch,
                 frame: tick_once,
+                transitioning: function() {
+                    return !!(renderer.transition_active && renderer.transition_active());
+                },
                 start_level: start_level,
                 tap: function(fx, fy) {
                     var r = els.canvas.getBoundingClientRect();

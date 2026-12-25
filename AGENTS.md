@@ -73,6 +73,8 @@ the whole flow end to end.
 | `ange-gardien-gestures.js` | Explicit scroll/pan state machines and motion physics |
 | `ange-gardien-render.js` | Renderer, camera, frame loop, and board composition |
 | `ange-gardien-render-*.js` | Focused drawing, animation, background, and effect modules |
+| `ange-gardien-transition.js` | Screen-transition state machine (dithered fade, iris wipe), Bayer dither tiles, and the `Renderer.prototype.draw` wrap that paints the overlay |
+| `ange-gardien-version.js` | Build version — single source for the sw cache name (via `importScripts`) and the title-screen version line |
 | `ange-gardien-ui.js` | Screens, widgets, DOM events, accessibility text, and app orchestration |
 | `ange-gardien-audio.js` | Synthesized effects and generative music |
 | `sw.js` | Offline application-shell caching |
@@ -193,7 +195,10 @@ written atomically (tmp file + rename, cleaned up on failure) through the inject
 - [x] Fade scrolling-edge gradients progressively as the scroll position approaches a
   boundary instead of showing and hiding them abruptly when overflow starts or ends.
 - [ ] Improve the settings page layout, including margins, colors, and spacing.
-- [ ] Add a transition effect between screens.
+- [x] Add a transition effect between screens (dithered fade through the panel cream on title ↔ level select, ordered 8×8 Bayer dither; pointer/keyboard input is gated while the overlay runs; reduced motion switches instantly).
+- [x] Add an iris-wipe transition when entering a level (black circle grows from the pressed button — level button or win/fail modal action, canvas center as fallback — then the level opens as a visible circle growing from Toudou's cell; the placement timer and run simulation pause during the overlay so it never costs time).
+- [x] Add a level-exit iris transition (level -> select via Niveaux/Esc/modal; black grows from the pressed button, or from Toudou when there is no button; slower phases: ~480 ms out, ~360 ms in).
+- [x] Show the build version on the title screen (« beta build v27 » under the title, small font; version lives in `ange-gardien-version.js`, the sw cache name derives from it).
 - [x] Make help less verbose and add illustrations; open a paged guide on level entry and
   persist the seen/dismissed state so it does not reopen unexpectedly. Separate one-time
   guides introduce cut grass, the interrupteur and walls, mines, and the katana on their

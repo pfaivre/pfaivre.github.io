@@ -1,0 +1,341 @@
+// Screen-transition effects (backlog): a dithered fade through the panel cream
+// between the title and the level select, and a black iris wipe when entering
+// a level. Both snapshot the old screen's last presented frame when the switch
+// is requested, keep the switch itself synchronous (callers like start_level
+// rely on show_screen returning with the new screen already active), and
+// animate an overlay on top of the live canvas:
+//
+//   dither-fade — phase "out" draws the snapshot while an ordered Bayer
+//   dither of cream pixels grows to full coverage; phase "in" shrinks it away.
+//   iris — phase "out" grows a BLACK circle from the origin point (the pressed
+//   button, or the canvas center) until it covers the old screen; phase "in"
+//   opens the new screen as a visible circle growing from Toudou, the black
+//   receding outside it.
+//
+// The dither uses an 8x8 Bayer matrix at CELL_PX CSS pixels per cell, so the
+// fade reads as deliberate pixel-art texture instead of a smooth alpha blend.
+// prefers-reduced-motion skips the effect entirely (instant switch), and a
+// reduced-motion change mid-transition cancels it instantly.
+//
+// Integration: the IIFE at the bottom wraps Renderer.prototype.draw (this file
+// loads after ange-gardien-render.js) to advance the timer and paint the
+// overlay after the regular frame. ange-gardien-ui.js requests a transition
+// from show_screen for the wired screen pairs and gates pointer/keyboard input
+// while one runs. When this file is not loaded (Node unit tests, focused debug
+// pages) Renderer.prototype.draw stays the original and nothing changes.
+
+var AGTransition = (function() {
+    var PHASE_MS = 240;        // dither-fade, per phase (out + in = 480 ms)
+    var IRIS_OUT_MS = 480;     // iris: the black bloom grows from the button
+    var IRIS_IN_MS = 360;      // iris: the level opens from Toudou
+    var DURATIONS = {
+        'dither-fade': { out: PHASE_MS, in: PHASE_MS },
+        iris: { out: IRIS_OUT_MS, in: IRIS_IN_MS }
+    };
+    var BAYER_N = 8;           // 8x8 ordered dither matrix
+    var STEPS = BAYER_N * BAYER_N;
+    var CELL_PX = 2;           // CSS pixels per dither cell
+    var CREAM = '#f2ead8';     // panel cream, shared with draw_panel/buttons
+    var IRIS_COLOR = '#000000'; // the iris wipe is black
+
+    // Classic recursive Bayer matrix: M1 = [[0]], and each doubling quadruples
+    // the previous values and offsets the quadrants by 0, 2, 3, 1 (TL, TR, BL,
+    // BR), giving M2 = [[0,2],[3,1]]. The result is a permutation of
+    // 0..n*n-1, which is what makes the dither coverage exact per step.
+    function bayer_matrix(n) {
+        if (n <= 1) { return [[0]]; }
+        var half = bayer_matrix(n / 2);
+        var h = n / 2;
+        var m = [];
+        for (var y = 0; y < n; y++) {
+            var row = [];
+            for (var x = 0; x < n; x++) {
+                var q = (y < h ? (x < h ? 0 : 2) : (x < h ? 3 : 1));
+                row.push(half[y % h][x % h] * 4 + q);
+            }
+            m.push(row);
+        }
+        return m;
+    }
+
+    var BAYER = bayer_matrix(BAYER_N);
+
+    function create(style, origin) {
+        var name = style || 'dither-fade';
+        var d = DURATIONS[name] || DURATIONS['dither-fade'];
+        return { active: false, phase: 'idle', t: 0,
+            style: name, snapshot: null,
+            out_ms: d.out, in_ms: d.in,
+            // iris origin point (canvas CSS px), typically the pressed
+            // button's center; null falls back to Toudou (leaving a level)
+            // or the canvas center
+            from: origin || null };
+    }
+
+    // Duration of the current phase — styles may pace out and in differently.
+    function phase_ms(tr) { return tr.phase === 'out' ? tr.out_ms : tr.in_ms; }
+
+    // Starts the "out" phase. Returns false when the transition must not run
+    // (reduced motion): the caller then switches instantly and keeps no state.
+    function begin(tr, reduced) {
+        if (reduced) {
+            tr.active = false; tr.phase = 'idle'; tr.t = 0;
+            return false;
+        }
+        tr.active = true; tr.phase = 'out'; tr.t = 0;
+        return true;
+    }
+
+    // Advances the timer and returns true while the transition still runs.
+    // The remainder carries across the phase boundary, and one large dt (frame
+    // hitch) can cross both phases and finish the transition in a single call.
+    function update(tr, dt, reduced) {
+        if (!tr.active) { return false; }
+        if (reduced) {
+            tr.active = false; tr.phase = 'idle'; tr.t = 0;
+            return false;
+        }
+        tr.t += dt;
+        while (tr.active && tr.t >= phase_ms(tr)) {
+            tr.t -= phase_ms(tr);
+            if (tr.phase === 'out') { tr.phase = 'in'; }
+            else { tr.active = false; tr.phase = 'idle'; tr.t = 0; }
+        }
+        return tr.active;
+    }
+
+    // Mask coverage 0..1 for the current phase: rising during "out", falling
+    // during "in". Continuous across the boundary (both sides reach 1), so the
+    // screen is fully covered for exactly one instant at the switch.
+    function coverage(tr) {
+        if (!tr.active) { return 0; }
+        var c = tr.t / phase_ms(tr);
+        if (c < 0) { c = 0; } else if (c > 1) { c = 1; }
+        return tr.phase === 'out' ? c : 1 - c;
+    }
+
+    // Quantizes a coverage to a dither step in 0..STEPS.
+    function step_for(c) {
+        var s = Math.round(c * STEPS);
+        return s < 0 ? 0 : (s > STEPS ? STEPS : s);
+    }
+
+    // Ordered-dither threshold test: cell (row i, col j) is cream at the given
+    // step when its Bayer value is below the step. Because the matrix is a
+    // permutation of 0..STEPS-1, exactly `step` cells are cream at each step.
+    function cell_cream(step, i, j) {
+        return BAYER[i][j] < step;
+    }
+
+    // --- canvas side (browser only; the pure logic above runs in Node tests) ---
+
+    var tiles = [];
+
+    // One repeatable dither tile per step: a BAYER_N x BAYER_N cell grid at
+    // CELL_PX per cell, cream where the Bayer threshold is below the step.
+    // Cached — the tiles are static for the lifetime of the page.
+    function tile(step) {
+        if (tiles[step]) { return tiles[step]; }
+        var c = document.createElement('canvas');
+        c.width = BAYER_N * CELL_PX;
+        c.height = BAYER_N * CELL_PX;
+        var cx = c.getContext('2d');
+        cx.fillStyle = CREAM;
+        for (var i = 0; i < BAYER_N; i++) {
+            for (var j = 0; j < BAYER_N; j++) {
+                if (cell_cream(step, i, j)) {
+                    cx.fillRect(j * CELL_PX, i * CELL_PX, CELL_PX, CELL_PX);
+                }
+            }
+        }
+        tiles[step] = c;
+        return c;
+    }
+
+    // Snapshots the canvas as it currently stands (the old screen's last
+    // presented frame) so phase "out" can keep showing it after the switch.
+    function capture(tr, canvas) {
+        if (typeof document === 'undefined' || !canvas || !canvas.width) { return; }
+        var snap = document.createElement('canvas');
+        snap.width = canvas.width;
+        snap.height = canvas.height;
+        var cx = snap.getContext('2d');
+        cx.imageSmoothingEnabled = false;
+        cx.drawImage(canvas, 0, 0);
+        tr.snapshot = snap;
+    }
+
+    // Iris geometry, in canvas CSS px. rmax is the distance from the anchor
+    // point to the farthest canvas corner — the radius that covers the whole
+    // screen. Phase "out": the black circle grows from the anchor (r rises
+    // with the coverage). Phase "in": the VISIBLE circle grows from the
+    // anchor (r falls as the coverage falls), the black receding outside it.
+    // Both phases are fully black at the midpoint, so the wipe is continuous.
+    // Pure: unit-tested in Node.
+    function iris_circle(tr, cx, cy, w, h) {
+        var dx = Math.max(cx, w - cx), dy = Math.max(cy, h - cy);
+        var rmax = Math.sqrt(dx * dx + dy * dy);
+        var c = coverage(tr);
+        var r = tr.phase === 'out' ? rmax * c : rmax * (1 - c);
+        return { cx: cx, cy: cy, rmax: rmax, r: r };
+    }
+
+    // Toudou's position on screen, in canvas CSS px, using the same transform
+    // as the game draw (camera rounded, zoom, world viewport offset). Null
+    // when there is no map (menus): the iris then falls back to the center.
+    function toudou_screen_point(r) {
+        if (!r.map || !r.toudou || !r.camera) { return null; }
+        return {
+            x: (r.toudou.fx - Math.round(r.camera.x)) * r.zoom,
+            y: (r.toudou.fy - Math.round(r.camera.y)) * r.zoom + r.uiLayout.worldY
+        };
+    }
+
+    // The iris anchors for the current phase, in canvas CSS px: "out" grows
+    // the black from the origin point (the pressed button, Toudou when
+    // leaving a level without one, else the canvas center); "in" opens the
+    // new screen from Toudou when it is the game, else from the center (his
+    // old position would be meaningless on a menu).
+    function iris_anchors(r, tr) {
+        var center = { x: r.viewW / 2, y: r.viewH / 2 };
+        var to = (r.screen_name === 'game' ? toudou_screen_point(r) : null) || center;
+        return { from: tr.from || center, to: to };
+    }
+
+    // Paints the transition overlay over the whole canvas, on top of everything
+    // (HUD included). Called after the regular frame draw; resets to the
+    // identity transform first. The style selects the mask shape and color;
+    // both styles show the snapshot during phase "out".
+    function draw_overlay(r, tr) {
+        var ctx = r.ctx;
+        var cv = r.canvas;
+        if (!ctx || !cv || !cv.width) { return; }
+        ctx.save();
+        if (ctx.setTransform) { ctx.setTransform(1, 0, 0, 1, 0, 0); }
+        if (tr.phase === 'out' && tr.snapshot) {
+            // stretch-cover in case the canvas was resized mid-transition
+            ctx.drawImage(tr.snapshot, 0, 0, cv.width, cv.height);
+        }
+        if (tr.style === 'iris') { draw_iris(r, tr, ctx); }
+        else { draw_dither(r, tr, ctx, cv); }
+        ctx.restore();
+    }
+
+    // Dithered fade: an ordered Bayer pattern of cream pixels grows (out) or
+    // shrinks (in) to full coverage. The pattern is drawn under the baseScale
+    // transform so one cell is always CELL_PX CSS pixels whatever the device
+    // pixel ratio, and stays crisp (imageSmoothingEnabled is false on the
+    // main context).
+    function draw_dither(r, tr, ctx, cv) {
+        var baseScale = r.dpr / r.renderScale;
+        var step = step_for(coverage(tr));
+        if (step >= STEPS) {
+            ctx.fillStyle = CREAM;
+            ctx.fillRect(0, 0, cv.width, cv.height);
+        } else if (step > 0) {
+            if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }
+            var pat = ctx.createPattern ? ctx.createPattern(tile(step), 'repeat') : null;
+            if (pat) {
+                ctx.fillStyle = pat;
+                // small margin: rounding between CSS and device pixels must
+                // never leave an uncovered strip at the right/bottom edge
+                ctx.fillRect(-2, -2, r.viewW + 4, r.viewH + 4);
+            } else {
+                ctx.fillStyle = CREAM;
+                ctx.fillRect(0, 0, cv.width, cv.height);
+            }
+        }
+    }
+
+    // Iris wipe, drawn in canvas CSS px under the baseScale transform (so the
+    // anchors — button centers and Toudou's screen point — share one space).
+    // Phase "out": the black circle grows from the origin point over the
+    // snapshot (clip to the inside of the circle). Phase "in": the new screen
+    // opens from Toudou — black everywhere EXCEPT the growing visible circle
+    // (rect + counter-clockwise arc gives the circle a zero winding number,
+    // so the clip excludes it and the fill only covers the outside).
+    function draw_iris(r, tr, ctx) {
+        var baseScale = r.dpr / r.renderScale;
+        if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }
+        var W = r.viewW, H = r.viewH;
+        var anchors = iris_anchors(r, tr);
+        var pt = tr.phase === 'out' ? anchors.from : anchors.to;
+        var circle = iris_circle(tr, pt.x, pt.y, W, H);
+        ctx.fillStyle = IRIS_COLOR;
+        if (tr.phase === 'out') {
+            if (circle.r <= 0) { return; }             // nothing black yet
+            if (circle.r < circle.rmax) {
+                ctx.beginPath();
+                ctx.arc(circle.cx, circle.cy, circle.r, 0, Math.PI * 2, false);
+                ctx.clip();
+            }
+            // else: r >= rmax covers the screen — plain full fill
+            ctx.fillRect(-2, -2, W + 4, H + 4);
+        } else {
+            if (circle.r >= circle.rmax) { return; }   // open wide: no black
+            if (circle.r > 0) {
+                ctx.beginPath();
+                if (ctx.rect) { ctx.rect(-2, -2, W + 4, H + 4); }
+                ctx.arc(circle.cx, circle.cy, circle.r, 0, Math.PI * 2, true);
+                ctx.clip();
+            }
+            // else: r <= 0 — fully black, plain full fill
+            ctx.fillRect(-2, -2, W + 4, H + 4);
+        }
+    }
+
+    return { PHASE_MS: PHASE_MS, IRIS_OUT_MS: IRIS_OUT_MS, IRIS_IN_MS: IRIS_IN_MS,
+        DURATIONS: DURATIONS, BAYER_N: BAYER_N, STEPS: STEPS, CELL_PX: CELL_PX,
+        CREAM: CREAM, IRIS_COLOR: IRIS_COLOR, BAYER: BAYER, bayer_matrix: bayer_matrix,
+        create: create, begin: begin, update: update, coverage: coverage,
+        phase_ms: phase_ms,
+        step_for: step_for, cell_cream: cell_cream, iris_circle: iris_circle,
+        iris_anchors: iris_anchors, toudou_screen_point: toudou_screen_point,
+        tile: tile, capture: capture, draw_overlay: draw_overlay };
+})();
+
+
+// Renderer glue. Guarded so the file stays loadable in Node (pure-logic tests)
+// and on focused debug pages that load ange-gardien-render.js without the
+// transition: there, nothing is wrapped and begin_transition is absent.
+(function() {
+    if (typeof Renderer === 'undefined') { return; }
+    var base_draw = Renderer.prototype.draw;
+
+    // Advance the transition timer, draw the regular frame, then paint the
+    // overlay on top of everything the frame drew (screen + HUD + modals).
+    Renderer.prototype.draw = function(dt) {
+        var tr = this.transition;
+        if (tr && tr.active) { AGTransition.update(tr, dt, this.reduced); }
+        base_draw.call(this, dt);
+        if (tr && tr.active) { AGTransition.draw_overlay(this, tr); }
+    };
+
+    // Requests a transition before a screen switch: snapshots the current
+    // canvas (the old screen's last frame) and starts the timer. The switch
+    // itself stays synchronous — this only prepares the overlay. `origin` is
+    // the iris origin point in canvas CSS px (the pressed button's center);
+    // without it the iris grows from the canvas center. Reduced motion
+    // switches instantly and keeps no transition state. Re-requesting while
+    // one runs replaces it; the fresh snapshot may then include one frame of
+    // the previous overlay (unreachable while input is gated).
+    Renderer.prototype.begin_transition = function(style, origin) {
+        var tr = AGTransition.create(style, origin);
+        if (!tr.from && this.screen_name === 'game') {
+            // No pressed button (Esc, debug helpers): when leaving a level the
+            // iris grows from Toudou — captured now, while the old screen's
+            // camera and layout are still intact.
+            tr.from = AGTransition.toudou_screen_point(this);
+        }
+        if (!AGTransition.begin(tr, this.reduced)) {
+            this.transition = null;
+            return;
+        }
+        AGTransition.capture(tr, this.canvas);
+        this.transition = tr;
+    };
+
+    Renderer.prototype.transition_active = function() {
+        return !!(this.transition && this.transition.active);
+    };
+})();

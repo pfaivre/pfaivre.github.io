@@ -347,8 +347,9 @@ appear on its introduction level or a later level where the mechanic is present.
 The complete game is presented in one canvas, with separate accessible text equivalents
 outside it.
 
-1. **Introduction:** title, animated meadow and Toudou, **Jouer**, and the homage
-   disclaimer.
+1. **Introduction:** title with a small build-version line under it
+   (« beta build v27 », the version the service-worker cache name derives
+   from), animated meadow and Toudou, **Jouer**, and the homage disclaimer.
 2. **Level select:** 18 level buttons with stars and best scores, total score, coin
    wallet, Jackpotager progress, and access to settings, boutique, and save reset.
 3. **Game:** board, tool palette and remaining stocks, joker count, timer, level vegetable,
@@ -409,9 +410,24 @@ Animation communicates game state:
 - Menu scrolling and camera panning provide direct manipulation, animated target tracking,
   fling inertia, and rubber-band edge feedback as specified in sections 4.3–4.4.
 - Floating text, particles, confetti, and screen shake reinforce pickups and outcomes.
+- The title ↔ level select switch plays a dithered fade through the panel cream:
+  the old screen's last frame is snapshotted, an ordered 8×8 Bayer dither of
+  cream pixels (2 CSS px cells) grows to full coverage over ~240 ms, then
+  shrinks away over ~240 ms to reveal the new screen.
+- Entering or leaving a level plays a black iris wipe. Entering (from the
+  level select or the win/fail modals): a black circle grows from the pressed
+  button over ~480 ms until it covers the old screen, then the new level
+  opens as a visible circle growing from Toudou's cell over ~360 ms, the
+  black receding outside it. Leaving (Niveaux, Esc, or the modals' Niveaux):
+  the black grows from the pressed button — from Toudou when there is no
+  button (Esc) — and the level select opens from the canvas center. While
+  any transition overlay runs, pointer and keyboard input are ignored and
+  the placement timer and run simulation pause, so a transition never costs
+  time.
 
 Reduced-motion mode removes travel and ambient animation, uses static frames and instant
-movement, and suppresses or reduces shaking, particles, and other nonessential motion.
+movement, switches screens without any transition, and suppresses or reduces shaking,
+particles, and other nonessential motion.
 Menu target changes and snap-back are immediate, fling is disabled, and direct dragging
 remains available with rubber-band feedback. Gameplay and feedback remain available.
 

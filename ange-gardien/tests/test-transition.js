@@ -1,0 +1,489 @@
+
+// Pure module (no DOM, no Renderer): the glue IIFE guards on typeof Renderer.
+const T = new Function(
+    read_src('ange-gardien-transition.js') +
+    '\n;return { AGTransition: AGTransition };')();
+const AG = T.AGTransition;
+
+// Module + fake DOM (recording canvases) for the canvas-side helpers.
+const H = new Function('read_src', read_src('tests/test-fake-dom.js')
+    + '\n;return { recording_canvas: recording_canvas, fake_document: fake_document };')(read_src);
+const AGD = new Function('document',
+    read_src('ange-gardien-transition.js') +
+    '\n;return { AGTransition: AGTransition };')(H.fake_document).AGTransition;
+
+// Module + fake Renderer for the prototype glue (draw wrap, begin_transition).
+function FakeRenderer() {
+    this.reduced = false;
+    this.dpr = 1; this.renderScale = 1;
+    this.viewW = 120; this.viewH = 80;
+    this.canvas = H.recording_canvas();
+    this.canvas.width = 120; this.canvas.height = 80;
+    this.ctx = this.canvas.getContext('2d');
+    const cv = this.canvas;
+    this.ctx.createPattern = function(t, rep) {
+        cv.calls.push(['createPattern', t.width, t.height, rep]);
+        return { __pattern: true };
+    };
+    this.frames_drawn = 0;
+    // Renderer fields used by the iris anchors (same numbers as fake_overlay_r:
+    // Toudou world 40,30; camera 10,5; zoom 2; worldY 7 -> screen 60,57).
+    this.screen_name = 'game';
+    this.map = { start: { x: 2, y: 3 } };
+    this.toudou = { fx: 40, fy: 30 };
+    this.camera = { x: 10, y: 5 };
+    this.zoom = 2;
+    this.uiLayout = { worldY: 7 };
+}
+FakeRenderer.prototype.draw = function(dt) { this.frames_drawn++; };
+const G = new Function('document', 'Renderer',
+    read_src('ange-gardien-transition.js') +
+    '\n;return { AGTransition: AGTransition };')(H.fake_document, FakeRenderer);
+
+function fake_overlay_r() {
+    const cv = H.recording_canvas();
+    cv.width = 240; cv.height = 160;
+    const ctx = cv.getContext('2d');
+    ctx.createPattern = function(t, rep) {
+        cv.calls.push(['createPattern', t.width, t.height, rep]);
+        return { __pattern: true };
+    };
+    const origScale = ctx.scale;
+    ctx.scale = function(x, y) { cv.calls.push(['scale', x, y]); origScale.call(ctx, x, y); };
+    const origArc = ctx.arc;
+    ctx.arc = function(x, y, r, a0, a1, ccw) {
+        cv.calls.push(['arc_full', x, y, r, a0, a1, ccw]);
+        origArc.call(ctx, x, y, r, a0, a1);
+    };
+    // dpr 2 / renderScale 1 -> baseScale 2; viewW 120 CSS px -> 240 device px.
+    // Renderer fields used by the iris anchors (world px -> CSS px transform:
+    // camera 10,5; zoom 2; worldY 7; Toudou at world 40,30 -> screen 60,57).
+    return { ctx: ctx, canvas: cv, dpr: 2, renderScale: 1, viewW: 120, viewH: 80,
+        screen_name: 'game',
+        map: { start: { x: 2, y: 3 } },
+        toudou: { fx: 40, fy: 30 },
+        camera: { x: 10, y: 5 },
+        zoom: 2,
+        uiLayout: { worldY: 7 } };
+}
+
+test('transition: bayer_matrix matches the canonical 2x2 and 4x4 ordered dither', function() {
+    assertDeepEqual(AG.bayer_matrix(1), [[0]], '1x1');
+    assertDeepEqual(AG.bayer_matrix(2), [[0, 2], [3, 1]], '2x2');
+    assertDeepEqual(AG.bayer_matrix(4), [
+        [0, 8, 2, 10],
+        [12, 4, 14, 6],
+        [3, 11, 1, 9],
+        [15, 7, 13, 5]
+    ], '4x4');
+});
+
+test('transition: the 8x8 Bayer matrix is a permutation of 0..63', function() {
+    const flat = [];
+    AG.BAYER.forEach(function(row) { row.forEach(function(v) { flat.push(v); }); });
+    flat.sort(function(a, b) { return a - b; });
+    const expected = [];
+    for (let i = 0; i < 64; i++) { expected.push(i); }
+    assertDeepEqual(flat, expected, 'each value 0..63 appears exactly once');
+    assertEqual(AG.STEPS, 64, 'STEPS = 8x8');
+    assertEqual(AG.BAYER_N, 8, 'matrix size');
+});
+
+test('transition: create/begin start the out phase, reduced motion skips', function() {
+    const tr = AG.create();
+    assertEqual(tr.active, false, 'idle initially');
+    assertEqual(tr.phase, 'idle', 'phase idle');
+    assertEqual(tr.style, 'dither-fade', 'default style');
+    assertEqual(AG.create('iris').style, 'iris', 'explicit style kept');
+    assertEqual(AG.begin(tr, false), true, 'begin runs');
+    assertEqual(tr.active, true, 'active');
+    assertEqual(tr.phase, 'out', 'starts in the out phase');
+    assertEqual(tr.t, 0, 'timer at 0');
+    const tr2 = AG.create();
+    assertEqual(AG.begin(tr2, true), false, 'reduced motion refuses');
+    assertEqual(tr2.active, false, 'stays inactive');
+    assertEqual(AG.coverage(tr2), 0, 'no coverage');
+});
+
+test('transition: update walks out -> in -> idle, carrying the remainder', function() {
+    const tr = AG.create();
+    AG.begin(tr, false);
+    const P = AG.PHASE_MS;
+    assertEqual(AG.update(tr, P / 2, false), true, 'still running mid-out');
+    assertEqual(tr.phase, 'out', 'out phase');
+    assertEqual(tr.t, P / 2, 'timer advanced');
+    assertEqual(AG.update(tr, P / 2 + 10, false), true, 'crosses into in');
+    assertEqual(tr.phase, 'in', 'in phase');
+    assertEqual(tr.t, 10, 'remainder carried across the boundary');
+    assertEqual(AG.update(tr, P - 10, false), false, 'finishes exactly at two phases');
+    assertEqual(tr.active, false, 'inactive');
+    assertEqual(tr.phase, 'idle', 'back to idle');
+    assertEqual(tr.t, 0, 'timer reset');
+    assertEqual(AG.update(tr, 16, false), false, 'update on idle is a no-op');
+});
+
+test('transition: one large dt can finish the whole transition', function() {
+    const tr = AG.create();
+    AG.begin(tr, false);
+    assertEqual(AG.update(tr, 10 * AG.PHASE_MS, false), false, 'done in one call');
+    assertEqual(tr.active, false, 'inactive');
+    assertEqual(tr.phase, 'idle', 'idle');
+});
+
+test('transition: coverage rises during out, falls during in, continuous at the boundary', function() {
+    const tr = AG.create();
+    AG.begin(tr, false);
+    const P = AG.PHASE_MS;
+    tr.t = 0;
+    assertEqual(AG.coverage(tr), 0, 'out starts at 0');
+    tr.t = P / 2;
+    assertEqual(AG.coverage(tr), 0.5, 'out midpoint');
+    tr.t = P - 1;
+    assertTrue(AG.coverage(tr) > 0.99, 'out ends near 1');
+    tr.phase = 'in'; tr.t = 0;
+    assertEqual(AG.coverage(tr), 1, 'in starts at 1 (continuous with out)');
+    tr.t = P / 2;
+    assertEqual(AG.coverage(tr), 0.5, 'in midpoint');
+    tr.t = P;
+    assertEqual(AG.coverage(tr), 0, 'in ends at 0');
+    tr.active = false;
+    assertEqual(AG.coverage(tr), 0, 'idle coverage is 0');
+});
+
+test('transition: step_for quantizes coverage into 0..STEPS', function() {
+    assertEqual(AG.step_for(0), 0, 'zero');
+    assertEqual(AG.step_for(1), AG.STEPS, 'full');
+    assertEqual(AG.step_for(0.5), AG.STEPS / 2, 'half');
+    assertEqual(AG.step_for(-1), 0, 'clamped low');
+    assertEqual(AG.step_for(2), AG.STEPS, 'clamped high');
+});
+
+test('transition: exactly `step` cells are cream at every step', function() {
+    for (let step = 0; step <= AG.STEPS; step++) {
+        let count = 0;
+        for (let i = 0; i < AG.BAYER_N; i++) {
+            for (let j = 0; j < AG.BAYER_N; j++) {
+                if (AG.cell_cream(step, i, j)) { count++; }
+            }
+        }
+        assertEqual(count, step, 'step ' + step + ' creams exactly ' + step + ' cells');
+    }
+});
+
+test('transition: cell_cream follows the Bayer threshold', function() {
+    assertEqual(AG.BAYER[0][0], 0, 'top-left cell has value 0');
+    assertEqual(AG.BAYER[4][4], 1, 'cell (4,4) has value 1 in the 8x8');
+    assertEqual(AG.cell_cream(1, 0, 0), true, 'step 1 creams the 0 cell');
+    assertEqual(AG.cell_cream(1, 4, 4), false, 'step 1 spares the 1 cell');
+    assertEqual(AG.cell_cream(2, 4, 4), true, 'step 2 creams the 1 cell');
+});
+
+test('transition: reduced motion mid-transition cancels instantly', function() {
+    const tr = AG.create();
+    AG.begin(tr, false);
+    AG.update(tr, 50, false);
+    assertEqual(tr.active, true, 'running');
+    assertEqual(AG.update(tr, 10, true), false, 'reduced cancels');
+    assertEqual(tr.active, false, 'inactive');
+    assertEqual(tr.phase, 'idle', 'idle');
+    assertEqual(tr.t, 0, 'timer reset');
+});
+
+test('transition: capture snapshots the canvas at its current size', function() {
+    const tr = AGD.create();
+    const cv = H.recording_canvas();
+    cv.width = 200; cv.height = 100;
+    AGD.capture(tr, cv);
+    assertTrue(!!tr.snapshot, 'snapshot taken');
+    assertEqual(tr.snapshot.width, 200, 'same width');
+    assertEqual(tr.snapshot.height, 100, 'same height');
+    const calls = tr.snapshot.calls;
+    assertEqual(calls.length, 1, 'one drawImage on the snapshot');
+    assertEqual(calls[0][0], 'drawImage', 'drawImage');
+    assertEqual(calls[0][1], cv, 'source is the canvas');
+    const tr2 = AGD.create();
+    AGD.capture(tr2, H.recording_canvas());
+    assertEqual(tr2.snapshot, null, 'zero-size canvas skipped');
+});
+
+test('transition: tile(step) creams exactly step cells of CELL_PX and is cached', function() {
+    const t1 = AGD.tile(1);
+    assertEqual(t1.width, AGD.BAYER_N * AGD.CELL_PX, 'tile width');
+    assertEqual(t1.height, AGD.BAYER_N * AGD.CELL_PX, 'tile height');
+    const rects1 = t1.calls.filter(function(c) { return c[0] === 'fillRect'; });
+    assertEqual(rects1.length, 1, 'step 1: one cream cell');
+    assertDeepEqual(rects1[0].slice(1, 5), [0, 0, AGD.CELL_PX, AGD.CELL_PX],
+        'the Bayer-0 cell sits at the top-left');
+    const t2 = AGD.tile(2);
+    const rects2 = t2.calls.filter(function(c) { return c[0] === 'fillRect'; });
+    assertEqual(rects2.length, 2, 'step 2: two cream cells');
+    assertDeepEqual(rects2[1].slice(1, 5),
+        [4 * AGD.CELL_PX, 4 * AGD.CELL_PX, AGD.CELL_PX, AGD.CELL_PX],
+        'the Bayer-1 cell sits at (4,4)');
+    assertEqual(AGD.tile(2), t2, 'tiles are cached');
+});
+
+test('transition: draw_overlay paints the snapshot then the scaled dither during out', function() {
+    const r = fake_overlay_r();
+    const tr = AGD.create();
+    AGD.begin(tr, false);
+    tr.snapshot = H.recording_canvas();
+    tr.snapshot.width = 240; tr.snapshot.height = 160;
+    tr.t = AGD.PHASE_MS / 2; // coverage 0.5 -> step 32
+    AGD.draw_overlay(r, tr);
+    const calls = r.canvas.calls;
+    assertEqual(calls[0][0], 'setTransform', 'identity transform first');
+    assertEqual(calls[1][0], 'drawImage', 'snapshot drawn during out');
+    assertEqual(calls[1][1], tr.snapshot, 'the snapshot is the source');
+    const scale = calls.filter(function(c) { return c[0] === 'scale'; });
+    assertDeepEqual(scale[0].slice(1), [2, 2], 'pattern drawn under baseScale (dpr/renderScale)');
+    const pat = calls.filter(function(c) { return c[0] === 'createPattern'; });
+    assertEqual(pat.length, 1, 'one pattern created');
+    assertEqual(pat[0][1], AGD.BAYER_N * AGD.CELL_PX, 'pattern tile width');
+    assertEqual(pat[0][3], 'repeat', 'repeating pattern');
+    const fills = calls.filter(function(c) { return c[0] === 'fillRect'; });
+    assertEqual(fills.length, 1, 'one pattern fill');
+    assertEqual(fills[0][5].__pattern, true, 'fill uses the pattern');
+    assertDeepEqual(fills[0].slice(1, 5), [-2, -2, r.viewW + 4, r.viewH + 4],
+        'fill covers the viewport in CSS px with a rounding margin');
+});
+
+test('transition: draw_overlay skips the snapshot during in and goes solid at full coverage', function() {
+    const r = fake_overlay_r();
+    const tr = AGD.create();
+    AGD.begin(tr, false);
+    tr.snapshot = H.recording_canvas();
+    tr.phase = 'in'; tr.t = 0; // coverage 1 -> solid cream
+    AGD.draw_overlay(r, tr);
+    const calls = r.canvas.calls;
+    assertEqual(calls.filter(function(c) { return c[0] === 'drawImage'; }).length, 0,
+        'no snapshot during in');
+    const fills = calls.filter(function(c) { return c[0] === 'fillRect'; });
+    assertEqual(fills.length, 1, 'one solid fill');
+    assertEqual(fills[0][5], AGD.CREAM, 'solid cream');
+    assertDeepEqual(fills[0].slice(1, 5), [0, 0, 240, 160], 'covers the whole canvas');
+});
+
+test('transition: draw_overlay paints no cream at zero coverage', function() {
+    const r = fake_overlay_r();
+    const tr = AGD.create();
+    AGD.begin(tr, false);
+    tr.phase = 'in'; tr.t = AGD.PHASE_MS; // coverage 0 -> step 0
+    AGD.draw_overlay(r, tr);
+    const calls = r.canvas.calls;
+    assertEqual(calls.filter(function(c) { return c[0] === 'fillRect'; }).length, 0, 'no fill');
+    assertEqual(calls.filter(function(c) { return c[0] === 'createPattern'; }).length, 0, 'no pattern');
+});
+
+test('transition: each style carries its own phase durations', function() {
+    const d = AG.create('dither-fade');
+    assertEqual(d.out_ms, AG.PHASE_MS, 'dither out');
+    assertEqual(d.in_ms, AG.PHASE_MS, 'dither in');
+    const i = AG.create('iris');
+    assertEqual(i.out_ms, AG.IRIS_OUT_MS, 'iris out');
+    assertEqual(i.in_ms, AG.IRIS_IN_MS, 'iris in');
+    assertTrue(i.out_ms > d.out_ms && i.in_ms > d.in_ms, 'the iris is slower than the dither');
+    // the remainder carries across phases of different lengths
+    const tr = AG.create('iris');
+    AG.begin(tr, false);
+    assertEqual(AG.update(tr, tr.out_ms + 10, false), true, 'out done, in running');
+    assertEqual(tr.phase, 'in', 'flipped after out_ms');
+    assertEqual(tr.t, 10, 'remainder carried into the in phase');
+    assertEqual(AG.coverage(tr), 1 - 10 / tr.in_ms, 'coverage uses the in duration');
+    assertEqual(AG.update(tr, tr.in_ms - 10, false), false, 'finished after in_ms');
+    assertEqual(tr.active, false, 'inactive');
+});
+
+test('transition: iris_circle grows the radius from the anchor with coverage', function() {
+    const tr = AG.create('iris');
+    AG.begin(tr, false);
+    // centered anchor on a 240x160 canvas: farthest corner = half-diagonal
+    let c = AG.iris_circle(tr, 120, 80, 240, 160);
+    assertTrue(Math.abs(c.rmax - Math.sqrt(120 * 120 + 80 * 80)) < 1e-9, 'half-diagonal from center');
+    assertEqual(c.r, 0, 'out phase, coverage 0 -> no black yet');
+    tr.t = tr.out_ms / 2;
+    c = AG.iris_circle(tr, 120, 80, 240, 160);
+    assertTrue(Math.abs(c.r - c.rmax / 2) < 1e-9, 'out midpoint -> half radius');
+    tr.t = tr.out_ms;
+    c = AG.iris_circle(tr, 120, 80, 240, 160);
+    assertEqual(c.r, c.rmax, 'out end -> full coverage');
+    // off-center anchor: the farthest corner is the opposite one
+    const off = AG.iris_circle(tr, 0, 0, 240, 160);
+    assertTrue(Math.abs(off.rmax - Math.sqrt(240 * 240 + 160 * 160)) < 1e-9,
+        'corner anchor -> opposite corner distance');
+    // in phase: the VISIBLE circle grows as the coverage falls
+    tr.phase = 'in'; tr.t = 0; // coverage 1
+    assertEqual(AG.iris_circle(tr, 120, 80, 240, 160).r, 0, 'in start -> fully black');
+    tr.t = tr.in_ms / 2;
+    const mid = AG.iris_circle(tr, 120, 80, 240, 160);
+    assertTrue(Math.abs(mid.r - mid.rmax / 2) < 1e-9, 'in midpoint -> half radius');
+    tr.t = tr.in_ms; // coverage 0
+    const open = AG.iris_circle(tr, 120, 80, 240, 160);
+    assertEqual(open.r, open.rmax, 'in end -> fully open');
+});
+
+test('transition: toudou_screen_point mirrors the game draw transform', function() {
+    const r = fake_overlay_r();
+    // fx 40, fy 30; camera 10,5; zoom 2; worldY 7
+    assertDeepEqual(AGD.toudou_screen_point(r), { x: (40 - 10) * 2, y: (30 - 5) * 2 + 7 },
+        'world -> canvas CSS px');
+    r.camera.x = 10.6; // the game draw rounds the camera translate
+    assertEqual(AGD.toudou_screen_point(r).x, (40 - 11) * 2, 'camera rounded like the draw');
+    r.map = null;
+    assertEqual(AGD.toudou_screen_point(r), null, 'no map -> null');
+});
+
+test('transition: iris anchors default to the canvas center and follow Toudou', function() {
+    const r = fake_overlay_r();
+    const tr = AGD.create('iris');
+    let a = AGD.iris_anchors(r, tr);
+    assertDeepEqual(a.from, { x: 60, y: 40 }, 'no origin -> canvas center');
+    assertDeepEqual(a.to, { x: 60, y: 57 }, 'to -> Toudou screen point');
+    const tr2 = AGD.create('iris', { x: 12, y: 34 });
+    a = AGD.iris_anchors(r, tr2);
+    assertDeepEqual(a.from, { x: 12, y: 34 }, 'origin point (pressed button) kept');
+    const r2 = fake_overlay_r();
+    r2.map = null;
+    assertDeepEqual(AGD.iris_anchors(r2, tr).to, { x: 60, y: 40 }, 'no map -> center fallback');
+    const r3 = fake_overlay_r();
+    r3.screen_name = 'levels';
+    assertDeepEqual(AGD.iris_anchors(r3, tr).to, { x: 60, y: 40 },
+        'menu screen -> center, not the old Toudou position');
+    assertEqual(AGD.IRIS_COLOR, '#000000', 'the iris is black');
+});
+
+test('transition: draw_overlay iris grows a black circle from the origin (out)', function() {
+    const r = fake_overlay_r();
+    const tr = AGD.create('iris', { x: 12, y: 34 });
+    AGD.begin(tr, false);
+    tr.snapshot = H.recording_canvas();
+    tr.t = tr.out_ms / 2; // coverage 0.5
+    AGD.draw_overlay(r, tr);
+    const calls = r.canvas.calls;
+    assertEqual(calls[1][0], 'drawImage', 'snapshot drawn during out');
+    const arc = calls.filter(function(c) { return c[0] === 'arc_full'; });
+    assertEqual(arc.length, 1, 'one circle');
+    const circle = AGD.iris_circle(tr, 12, 34, r.viewW, r.viewH);
+    assertEqual(arc[0][1], 12, 'arc at the origin x');
+    assertEqual(arc[0][2], 34, 'arc at the origin y');
+    assertEqual(arc[0][3], circle.r, 'arc radius');
+    assertEqual(arc[0][6], false, 'clockwise: clip to the INSIDE (black grows from the button)');
+    const fills = calls.filter(function(c) { return c[0] === 'fillRect'; });
+    assertEqual(fills.length, 1, 'one black fill');
+    assertEqual(fills[0][5], '#000000', 'black, not cream');
+});
+
+test('transition: draw_overlay iris opens the level from Toudou (in)', function() {
+    const r = fake_overlay_r();
+    const tr = AGD.create('iris', { x: 12, y: 34 });
+    AGD.begin(tr, false);
+    tr.phase = 'in'; tr.t = tr.in_ms / 2; // coverage 0.5
+    AGD.draw_overlay(r, tr);
+    const calls = r.canvas.calls;
+    assertEqual(calls.filter(function(c) { return c[0] === 'drawImage'; }).length, 0,
+        'no snapshot during in');
+    const arc = calls.filter(function(c) { return c[0] === 'arc_full'; });
+    assertEqual(arc.length, 1, 'one circle');
+    const to = AGD.toudou_screen_point(r);
+    assertEqual(arc[0][1], to.x, 'arc centered on Toudou x');
+    assertEqual(arc[0][2], to.y, 'arc centered on Toudou y');
+    assertEqual(arc[0][6], true, 'counter-clockwise: the visible circle is a hole in the black');
+    const fills = calls.filter(function(c) { return c[0] === 'fillRect'; });
+    assertEqual(fills.length, 1, 'one black fill outside the circle');
+    assertEqual(fills[0][5], '#000000', 'black');
+});
+
+test('transition: draw_overlay iris is solid black when closed, empty when open', function() {
+    // out phase at full coverage: plain full black fill, no arc
+    const r = fake_overlay_r();
+    const tr = AGD.create('iris');
+    AGD.begin(tr, false);
+    tr.snapshot = H.recording_canvas();
+    tr.t = tr.out_ms; // coverage 1 -> r = rmax
+    AGD.draw_overlay(r, tr);
+    let calls = r.canvas.calls;
+    assertEqual(calls.filter(function(c) { return c[0] === 'arc_full'; }).length, 0, 'no arc at full coverage');
+    let fills = calls.filter(function(c) { return c[0] === 'fillRect'; });
+    assertEqual(fills.length, 1, 'solid black fill');
+    assertEqual(fills[0][5], '#000000', 'black');
+    // out phase at zero coverage: snapshot only, no black
+    const r2 = fake_overlay_r();
+    const tr2 = AGD.create('iris');
+    AGD.begin(tr2, false);
+    tr2.snapshot = H.recording_canvas();
+    tr2.t = 0;
+    AGD.draw_overlay(r2, tr2);
+    assertEqual(r2.canvas.calls.filter(function(c) { return c[0] === 'fillRect'; }).length, 0,
+        'no black at coverage 0');
+    // in phase fully open: nothing painted
+    const r3 = fake_overlay_r();
+    const tr3 = AGD.create('iris');
+    AGD.begin(tr3, false);
+    tr3.phase = 'in'; tr3.t = tr3.in_ms; // coverage 0 -> r = rmax
+    AGD.draw_overlay(r3, tr3);
+    calls = r3.canvas.calls;
+    assertEqual(calls.filter(function(c) { return c[0] === 'fillRect'; }).length, 0, 'no black when open');
+    assertEqual(calls.filter(function(c) { return c[0] === 'arc_full'; }).length, 0, 'no arc when open');
+    // in phase fully closed (coverage 1): solid black, no arc
+    const r4 = fake_overlay_r();
+    const tr4 = AGD.create('iris');
+    AGD.begin(tr4, false);
+    tr4.phase = 'in'; tr4.t = 0; // coverage 1 -> r = 0
+    AGD.draw_overlay(r4, tr4);
+    calls = r4.canvas.calls;
+    fills = calls.filter(function(c) { return c[0] === 'fillRect'; });
+    assertEqual(fills.length, 1, 'solid black when closed');
+    assertEqual(calls.filter(function(c) { return c[0] === 'arc_full'; }).length, 0, 'no arc when closed');
+});
+
+test('transition: renderer glue wraps draw, begins and ends cleanly', function() {
+    const r = new FakeRenderer();
+    assertEqual(r.transition_active(), false, 'no transition initially');
+    r.begin_transition('dither-fade');
+    assertEqual(r.transition_active(), true, 'transition running');
+    assertEqual(r.transition.style, 'dither-fade', 'style stored');
+    assertTrue(!!r.transition.snapshot, 'snapshot captured');
+    let guard = 0;
+    while (r.transition_active() && guard++ < 100) { r.draw(16.7); }
+    assertEqual(r.transition_active(), false, 'transition finished');
+    assertTrue(guard < 100, 'finished within the guard');
+    assertEqual(r.frames_drawn, guard, 'every frame drew the base screen');
+    assertTrue(guard * 16.7 >= 2 * G.AGTransition.PHASE_MS, 'ran the full two-phase duration');
+    const callsBefore = r.canvas.calls.length;
+    r.draw(16.7);
+    assertEqual(r.canvas.calls.length, callsBefore, 'no overlay painted after the end');
+});
+
+test('transition: renderer glue re-request replaces a running transition', function() {
+    const r = new FakeRenderer();
+    r.begin_transition('dither-fade');
+    r.draw(16.7);
+    assertTrue(r.transition.t > 0, 'timer advanced');
+    r.begin_transition('dither-fade');
+    assertEqual(r.transition_active(), true, 'still running');
+    assertEqual(r.transition.t, 0, 'timer restarted');
+});
+
+test('transition: renderer glue falls back to Toudou when leaving a level without a button', function() {
+    const r = new FakeRenderer();
+    r.begin_transition('iris');
+    assertDeepEqual(r.transition.from, { x: 60, y: 57 }, 'Esc exit: iris grows from Toudou');
+    const r2 = new FakeRenderer();
+    r2.screen_name = 'levels';
+    r2.begin_transition('iris');
+    assertEqual(r2.transition.from, null, 'no Toudou on menus -> center fallback');
+    const r3 = new FakeRenderer();
+    r3.begin_transition('iris', { x: 12, y: 34 });
+    assertDeepEqual(r3.transition.from, { x: 12, y: 34 }, 'pressed button wins over Toudou');
+});
+
+test('transition: renderer glue switches instantly under reduced motion', function() {
+    const r = new FakeRenderer();
+    r.reduced = true;
+    r.begin_transition('dither-fade');
+    assertEqual(r.transition_active(), false, 'no transition');
+    assertEqual(r.transition, null, 'no state kept');
+    r.draw(16.7);
+    assertEqual(r.frames_drawn, 1, 'base screen still drawn');
+    assertEqual(r.canvas.calls.length, 0, 'no overlay painted');
+});
