@@ -172,6 +172,41 @@ var INTRO_PAUSE_RAND_MS = 1500;
 var INTRO_BURST_STEPS = 2;
 var INTRO_BURST_RAND = 3;
 var INTRO_TURN_CHANCE = 0.25;
+// World px of meadow kept visible below the ground line when the cover
+// transform shifts the scene up (viewports wider than the scene aspect).
+var INTRO_GROUND_BELOW = 40;
+// Top of Toudou's halo in world coords: 48px sprite (2x24) + hop arc +
+// halo 12 + gap 2 + bob, all above the ground line.
+var INTRO_TOUDOU_TOP_Y = INTRO_GROUND_Y - 48 - INTRO_HOP_PX - 12 - 2 - HALO_BOB_PX;
+
+// Full-screen title (backlog): the 544x384 meadow scene COVERS the whole
+// viewport — the scale is the max of the two axis fits, so no letterbox band
+// ever appears. The scene is centered horizontally and top-anchored
+// vertically (the sky stays put); only when the viewport is so wide that the
+// ground line would fall below the bottom edge does the scene shift up, just
+// enough to keep the line and INTRO_GROUND_BELOW px of grass under Toudou's
+// feet visible. The visible world rect always stays inside the scene.
+Renderer.prototype.compute_intro_transform = function() {
+    var W = this.viewW, H = this.viewH;
+    var scale = Math.max(W / RENDER_W, H / RENDER_H);
+    if (!(scale > 0)) { scale = 1; }
+    var scaledW = RENDER_W * scale, scaledH = RENDER_H * scale;
+    var offsetX = (W - scaledW) / 2;
+    var offsetY = Math.min(0, H - (INTRO_GROUND_Y + INTRO_GROUND_BELOW) * scale);
+    offsetY = Math.max(offsetY, H - scaledH);
+    return { scale: scale, offsetX: offsetX, offsetY: offsetY,
+        scaledW: scaledW, scaledH: scaledH };
+};
+
+// Scene landmarks in viewport px, for the title UI layout (AGLayout.intro).
+Renderer.prototype.intro_ui_metrics = function() {
+    var t = this.compute_intro_transform();
+    return {
+        groundY: t.offsetY + INTRO_GROUND_Y * t.scale,
+        toudouTopY: t.offsetY + INTRO_TOUDOU_TOP_Y * t.scale,
+        skyBottomY: t.offsetY + SKY_H * t.scale
+    };
+};
 
 function intro_step_target(x, dir, minX, maxX) {
     if (minX === undefined) { minX = INTRO_MIN_X; }

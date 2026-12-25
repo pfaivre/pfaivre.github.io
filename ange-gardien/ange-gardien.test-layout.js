@@ -267,3 +267,74 @@ test('layout: rubber band resists overscroll and stays exact in bounds', functio
     assertEqual(L.rubber_band(50, 0, factor), 0, 'non-scrollable content does not move');
     assertEqual(L.rubber_band(-50, 0, factor), 0, 'non-scrollable content does not overscroll');
 });
+
+test('layout: intro — Jouer button bottom-aligned just above the footer when it clears Toudou', function() {
+    // 1280x720 desktop, ui scale 1: ground line at 503px, footer block top at
+    // 697px (hand-computed from the cover transform and the intro metrics)
+    const desk = L.intro(1280, 720, 1, 503.5, 338.8, 50, 697);
+    assertDeepEqual(desk.button, { x: 560, y: 647, w: 160, h: 40 },
+        'desktop: button bottom sits 10px above the footer text');
+    // 390x844 portrait, ui scale 1.5: two-line footer block top at 789px
+    const port = L.intro(390, 844, 1.5, 470.4, 316.5, 129, 789);
+    assertDeepEqual(port.button, { x: 75, y: 714, w: 240, h: 60 },
+        'portrait: button just above the wrapped footer block');
+});
+
+test('layout: intro — short landscape moves the button above Toudou, clear of title and footer', function() {
+    // 844x390 phone landscape, ui scale 1.5: bottom-aligning would cover
+    // Toudou (button top 277 < ground line 328), so it moves up into the
+    // title..halo band
+    const g = L.intro(844, 390, 1.5, 327.9, 219.3, 74, 352);
+    const b = g.button;
+    assertEqual(b.w, 240, 'button width scales with the ui scale');
+    assertEqual(b.h, 60, 'button height scales with the ui scale');
+    assertEqual(b.x, Math.round((844 - 240) / 2), 'horizontally centered');
+    assertEqual(b.y, 115, 'centered in the title..halo band (pin)');
+    assertTrue(b.y >= 74 + 12, 'clear of the title');
+    assertTrue(b.y + b.h <= 352 - 15, 'clear of the footer');
+    assertTrue(b.y + b.h <= Math.round(219.3) - 15, 'clear of Toudou halo');
+    assertTrue(b.y < 327.9, 'fallback used: button above the ground line');
+});
+
+test('layout: intro — button stays on-screen, centered, and clear of Toudou/footer/title across viewports', function() {
+    // [w, h, uiScale, groundY, toudouTopY, titleBottom, footerTop] — scene
+    // landmarks hand-computed from compute_intro_transform + intro text
+    // metrics (portrait cases use the below-sky title and wrapped footer)
+    const cases = [
+        [1280, 720, 1, 503.5, 338.8, 50, 697],
+        [1920, 1080, 2, 755.3, 508.2, 98, 1035],
+        [2560, 1080, 2, 891.8, 562.4, 98, 1035],
+        [3440, 1440, 3, 1187, 744.4, 146, 1373],
+        [390, 844, 1.5, 470.4, 316.5, 129, 789],
+        [320, 568, 1.5, 316.5, 213, 92, 496],
+        [844, 390, 1.5, 327.9, 219.3, 74, 352],
+        [568, 320, 1.5, 223.4, 150.3, 74, 290],
+        [480, 320, 1.5, 188.8, 127.1, 74, 290]
+    ];
+    for (const c of cases) {
+        const w = c[0], h = c[1], s = c[2], groundY = c[3], toudouTopY = c[4];
+        const titleBottom = c[5], footerTop = c[6];
+        const tag = w + 'x' + h;
+        const gap = Math.round(10 * s);
+        const b = L.intro(w, h, s, groundY, toudouTopY, titleBottom, footerTop).button;
+        assertEqual(b.x, Math.round((w - b.w) / 2), 'centered ' + tag);
+        assertTrue(b.x >= 0 && b.x + b.w <= w, 'horizontally in bounds ' + tag);
+        assertTrue(b.y >= 0 && b.y + b.h <= h, 'vertically in bounds ' + tag);
+        assertTrue(b.y + b.h <= footerTop - gap + 1e-9, 'clear of the footer ' + tag);
+        assertTrue(b.y >= groundY - 1e-9 || b.y + b.h <= toudouTopY + 1e-9,
+            'clear of Toudou (below his feet or above his halo) ' + tag);
+        assertTrue(b.y >= titleBottom - 1e-9, 'clear of the title ' + tag);
+        // when the bottom-aligned slot clears the ground line, it is used
+        const maxY = footerTop - gap - b.h;
+        if (maxY >= Math.round(groundY) + gap) {
+            assertEqual(b.y, maxY, 'bottom-aligned just above the footer ' + tag);
+        }
+    }
+});
+
+test('layout: intro_title_y — portrait drops the title below the sky strip', function() {
+    assertEqual(L.intro_title_y(1, false, 75), 20, 'landscape: near the top edge whatever the sky');
+    assertEqual(L.intro_title_y(1.5, true, 70.3), 85, 'portrait: below the sky bottom + gap');
+    assertEqual(L.intro_title_y(1.5, true, 10), 30, 'portrait: never above the default top margin');
+    assertEqual(L.intro_title_y(2, true, 100), 120, 'portrait: scales with the ui scale');
+});

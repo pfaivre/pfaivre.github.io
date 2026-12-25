@@ -52,6 +52,15 @@ For browser-level checks, use:
 Append `#debug` to the app URL to expose `window.__AG`, which provides frame stepping,
 tapping, keyboard input, widget inspection, and state inspection helpers.
 
+Browser-flow caveat: `test-ui.html` rolls a random map per load (pin it with `#s=<seed>`
+in the URL hash, e.g. `test-ui.html#debug&s=5`) and drives the game with hardcoded
+544×384 framebuffer coordinates, so it is seed- and window-size sensitive. Open it at
+exactly 544×384 (the header auto-hides at that height, making the canvas exactly
+544×384 CSS px); at other sizes its blind taps miss. Some seeds also poof before the
+win check when the follow camera has panned (start cell near the bottom rows) — a
+harness limitation, not a game bug; retry with another seed. `#debug&s=5` completes
+the whole flow end to end.
+
 ## Architecture
 
 | File | Responsibility |
@@ -150,7 +159,7 @@ written atomically (tmp file + rename, cleaned up on failure) through the inject
 ## Backlog
 
 - [x] Increase the glow radius of the vegetables.
-- [ ] Make the title screen a full-screen meadow.
+- [x] Make the title screen a full-screen meadow.
 - [ ] Zoom out the game board so the whole grid fits on small screens while preserving
   readability and correct camera bounds.
 - [ ] Improve the settings page layout, including margins, colors, and spacing.

@@ -475,9 +475,46 @@ var AGLayout = (function() {
         };
     }
 
+    // Title text top on the title screen: near the top edge, except in
+    // portrait where it drops below the sky strip (skyBottomY, viewport px)
+    // so the title never sits in front of the sky.
+    function intro_title_y(scale, portrait, skyBottomY) {
+        var y = ux(scale, 20);
+        if (portrait) { y = Math.max(y, Math.round(skyBottomY) + ux(scale, 10)); }
+        return y;
+    }
+
+    // Title screen (full-screen meadow backlog): viewport-anchored UI over
+    // the cover-scaled scene. groundY / toudouTopY are the scene's ground
+    // line and the top of Toudou's halo in viewport px (renderer
+    // .intro_ui_metrics); titleBottom is the bottom of the title text and
+    // footerTop the top of the footer text block (both gap-adjusted by the
+    // caller). The Jouer button is bottom-aligned, just above the footer
+    // text; on short screens where that would cover Toudou (his sprite
+    // stands on the ground line), it moves up into the band between the
+    // title and his halo instead.
+    function intro(w, h, scale, groundY, toudouTopY, titleBottom, footerTop) {
+        var bw = ux(scale, 160), bh = ux(scale, 40);
+        var maxY = footerTop - ux(scale, 10) - bh;
+        var y = maxY;
+        if (y < Math.round(groundY) + ux(scale, 10)) {
+            var lo = titleBottom + ux(scale, 8);
+            var hi = Math.min(Math.round(toudouTopY) - ux(scale, 10) - bh, maxY);
+            if (hi >= lo) {
+                y = Math.round((lo + hi) / 2);
+            } else if (lo <= maxY) {
+                y = lo;
+            } else {
+                y = Math.max(0, maxY);
+            }
+        }
+        return { button: rect(Math.round((w - bw) / 2), y, bw, bh) };
+    }
+
     return {
         narrow: narrow, guide_scale: guide_scale, game: game, levels: levels, shop: shop,
-        settings: settings, guide: guide, modal: modal,
+        settings: settings, guide: guide, modal: modal, intro: intro,
+        intro_title_y: intro_title_y,
         clamp_offset: clamp_offset, reveal: reveal,
         rubber_band: rubber_band
     };

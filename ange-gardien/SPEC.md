@@ -338,7 +338,7 @@ The game persists locally:
 
 Compatible older saves are migrated without discarding valid progress. Invalid or
 incompatible save data starts a fresh game rather than breaking the page. Resetting the
-save requires confirmation. Saves from older versions migrate with the guide flags unset,
+save requires confirmation and returns to the title screen. Saves from older versions migrate with the guide flags unset,
 so the general guide opens on their first level entry and each missed mechanic guide can
 appear on its introduction level or a later level where the mechanic is present.
 
@@ -375,8 +375,14 @@ The board has a subtle alternating-tile shading aid. Tall objects overflow into 
 above and occlude objects behind them in row-major order. Placed items, pickups, Toudou,
 and scenery use consistent contact or cast shadows.
 
-Menus use sky, clouds, hills, and water. The introduction instead uses a perspective
-grass meadow with a strolling Toudou. Gameplay includes procedural grass, calm animated
+Menus use sky, clouds, hills, and water. The introduction instead uses a
+full-screen perspective grass meadow with a strolling Toudou under the same
+drifting clouds as the menu screens: the scene covers
+the whole viewport edge to edge (no letterbox). The **Jouer** button is
+bottom-aligned, just above the homage disclaimer; on short screens where that
+would cover Toudou it moves up between the title and his halo. In portrait
+orientation the title drops below the sky strip and the disclaimer wraps onto
+several lines rather than shrinking below a readable size. Gameplay includes procedural grass, calm animated
 water, swaying plants, drifting clouds, and a butterfly that may fly over water but lands
 only on board tiles.
 

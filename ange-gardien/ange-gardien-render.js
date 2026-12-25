@@ -643,87 +643,32 @@ Renderer.prototype.frame = function(ts) {
     this.update_fx_anims(dt);
 };
 
-Renderer.prototype.compute_intro_box = function() {
-    var W = this.viewW, H = this.viewH;
-    var narrow = this.uiLayout && this.uiLayout.narrow;
-    var boxW, boxH;
-    if (narrow) {
-        boxW = W * 0.94;
-        boxH = H * 0.58;
-    } else {
-        var availW = W * 0.88, availH = H * 0.88;
-        var worldAspect = RENDER_W / RENDER_H;
-        boxW = availW;
-        boxH = boxW / worldAspect;
-        if (boxH > availH) { boxH = availH; boxW = boxH * worldAspect; }
-    }
-    return {
-        x: Math.round((W - boxW) / 2),
-        y: Math.round((H - boxH) / 2),
-        w: Math.round(boxW),
-        h: Math.round(boxH)
-    };
-};
-
+// Full-screen title: the meadow scene covers the whole viewport edge to edge
+// (backlog) — no black letterbox, no border box. The cover transform comes
+// from compute_intro_transform (ange-gardien-render-toudou.js); the visible
+// world x-range feeds the stroll clamp in update_intro_stroll so Toudou never
+// walks off the visible meadow on cropped (portrait) viewports.
 Renderer.prototype.draw_intro_screen = function(ctx, dt) {
     var baseScale = this.dpr / this.renderScale;
     var W = this.viewW, H = this.viewH;
-    var i;
 
     ctx.save();
     if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }
 
-    if (ctx.fillRect) {
-        ctx.fillStyle = '#000000';
-        ctx.fillRect(0, 0, W, H);
-    }
+    var t = this.compute_intro_transform();
+    this.introVisX0 = -t.offsetX / t.scale;
+    this.introVisX1 = (W - t.offsetX) / t.scale;
 
-    var box = this.compute_intro_box();
-    this.introBox = box;
+    if (ctx.translate) { ctx.translate(t.offsetX, t.offsetY); }
+    if (ctx.scale) { ctx.scale(t.scale, t.scale); }
 
-    if (ctx.beginPath && ctx.rect && ctx.clip) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(box.x, box.y, box.w, box.h);
-        ctx.clip();
+    if (this.bg && ctx.drawImage) { ctx.drawImage(this.bg, 0, 0); }
 
-        var scaleX = box.w / RENDER_W;
-        var scaleY = box.h / RENDER_H;
-        var scale = Math.max(scaleX, scaleY);
-        var scaledW = RENDER_W * scale;
-        var scaledH = RENDER_H * scale;
-        var offsetX = box.x + (box.w - scaledW) / 2;
-        var offsetY = box.y + (box.h - scaledH) / 2;
+    // Sun + drifting clouds, shared with the menu screens (draw_sky) so the
+    // title clouds move exactly like the level select instead of freezing.
+    this.draw_sky(ctx);
 
-        this.introVisX0 = (box.x - offsetX) / scale;
-        this.introVisX1 = (box.x + box.w - offsetX) / scale;
-
-        if (ctx.translate) { ctx.translate(offsetX, offsetY); }
-        if (ctx.scale) { ctx.scale(scale, scale); }
-
-        if (this.bg && ctx.drawImage) { ctx.drawImage(this.bg, 0, 0); }
-
-        var sunName = anim_frame('ambient_sun', null, this.elapsed, this.reduced) || 'sun';
-        var sf = this.frames && this.frames[sunName];
-        var sw = sf ? sf.w : 16;
-        this.sprite(sunName, RENDER_W - 8 - sw, Math.max(2, SKY_H - 6 - sw), sw, sw);
-
-        for (i = 0; i < this.clouds.length; i++) {
-            var cl = this.clouds[i];
-            var cf = this.frames && this.frames[cl.sprite];
-            this.sprite(cl.sprite, cl.x, cl.y, cf ? cf.w : 44, cf ? cf.h : 18);
-        }
-
-        this.draw_intro_toudou(ctx);
-
-        ctx.restore();
-    }
-
-    if (ctx.strokeRect) {
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(box.x - 1, box.y - 1, box.w + 2, box.h + 2);
-    }
+    this.draw_intro_toudou(ctx);
 
     ctx.restore();
 };
@@ -762,10 +707,26 @@ Renderer.prototype.draw_water_glints = function(ctx) {
     }
 };
 
+// Sun + drifting clouds over the sky strip, shared by the menu screens, the
+// title screen and the map-less game backdrop so the three never diverge.
+// Clouds wrap around the world width and drift on this.elapsed, exactly like
+// the level select screen always has.
+Renderer.prototype.draw_sky = function(ctx) {
+    var sunName = anim_frame('ambient_sun', null, this.elapsed, this.reduced) || 'sun';
+    var sf = this.frames && this.frames[sunName];
+    var sw = sf ? sf.w : 16;
+    this.sprite(sunName, RENDER_W - 8 - sw, Math.max(2, SKY_H - 6 - sw), sw, sw);
+    for (var i = 0; i < this.clouds.length; i++) {
+        var cl = this.clouds[i];
+        var cx = ((cl.x + cl.speed * this.elapsed / 1000) % (RENDER_W + 80)) - 40;
+        var cf = this.frames && this.frames[cl.sprite];
+        this.sprite(cl.sprite, cx, cl.y, cf ? cf.w : 44, cf ? cf.h : 18);
+    }
+};
+
 Renderer.prototype.draw_menu_screen = function(ctx, dt) {
     var baseScale = this.dpr / this.renderScale;
     var W = this.viewW, H = this.viewH;
-    var i;
 
     ctx.save();
     if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }
@@ -782,18 +743,7 @@ Renderer.prototype.draw_menu_screen = function(ctx, dt) {
         ctx.drawImage(this.bg, 0, 0);
 
         this.draw_water_glints(ctx);
-
-        var sunName = anim_frame('ambient_sun', null, this.elapsed, this.reduced) || 'sun';
-        var sf = this.frames && this.frames[sunName];
-        var sw = sf ? sf.w : 16;
-        this.sprite(sunName, RENDER_W - 8 - sw, Math.max(2, SKY_H - 6 - sw), sw, sw);
-
-        for (i = 0; i < this.clouds.length; i++) {
-            var cl = this.clouds[i];
-            var cx = ((cl.x + cl.speed * this.elapsed / 1000) % (RENDER_W + 80)) - 40;
-            var cf = this.frames && this.frames[cl.sprite];
-            this.sprite(cl.sprite, cx, cl.y, cf ? cf.w : 44, cf ? cf.h : 18);
-        }
+        this.draw_sky(ctx);
 
         ctx.restore();
     }
@@ -855,18 +805,9 @@ Renderer.prototype.draw = function(dt) {
     }
     if (this.bg) { ctx.drawImage(this.bg, 0, 0); }
     this.draw_water_glints(ctx);
-    if (this.menu_bg || !this.map) {
-        var sunName = anim_frame('ambient_sun', null, this.elapsed, this.reduced) || 'sun';
-        var sf = this.frames && this.frames[sunName];
-        var sw = sf ? sf.w : 16;
-        this.sprite(sunName, RENDER_W - 8 - sw, Math.max(2, SKY_H - 6 - sw), sw, sw);
-    }
-    for (i = 0; i < this.clouds.length; i++) {
-        var cl = this.clouds[i];
-        var cx = ((cl.x + cl.speed * this.elapsed / 1000) % (RENDER_W + 80)) - 40;
-        var cf = this.frames && this.frames[cl.sprite];
-        this.sprite(cl.sprite, cx, cl.y, cf ? cf.w : 44, cf ? cf.h : 18);
-    }
+    // Sky only on map-less backdrops: island maps bake no clouds, so guarding
+    // the whole helper loses nothing (it draws sun + clouds together).
+    if (this.menu_bg || !this.map) { this.draw_sky(ctx); }
     var in_game = this.screen_name === 'game';
     if (in_game) { this.flush_board(); }
     if (in_game && this.board) { ctx.drawImage(this.board, 0, 0); }
