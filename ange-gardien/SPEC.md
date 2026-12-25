@@ -348,7 +348,7 @@ The complete game is presented in one canvas, with separate accessible text equi
 outside it.
 
 1. **Introduction:** title with a small build-version line under it
-   (« beta build v30 », the version the service-worker cache name derives
+   (« beta build vNN », the version the service-worker cache name derives
    from), animated meadow and Toudou, **Jouer**, and the homage disclaimer.
 2. **Level select:** 18 level buttons with stars and best scores, total score, coin
    wallet, Jackpotager progress, and access to settings, boutique, and save reset.
@@ -412,7 +412,7 @@ Animation communicates game state:
 - Floating text, particles, confetti, and screen shake reinforce pickups and outcomes.
 - The title ↔ level select switch plays a dithered fade through the panel cream:
   the old screen's last frame is snapshotted, an ordered 8×8 Bayer dither of
-  cream pixels (2 CSS px cells) grows to full coverage over ~320 ms, then
+  cream pixels (4 CSS px cells) grows to full coverage over ~320 ms, then
   shrinks away over ~320 ms to reveal the new screen.
 - Entering or leaving a level plays a black iris wipe. Entering (from the
   level select or the win/fail modals): a black circle grows from the pressed

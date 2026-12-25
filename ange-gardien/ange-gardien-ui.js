@@ -54,6 +54,18 @@
     function ts(n) { return Math.max(1, Math.round(n * renderer.uiLayout.scale)); }
     function vw() { return renderer.viewW; }
     function vh() { return renderer.viewH; }
+
+    // Canonical input gate: while a transition overlay covers the canvas, no
+    // pointer or keyboard input reaches the game. Named here so every handler
+    // shares one policy instead of copy-pasting the check. No-op when the
+    // transition module is absent (Renderer.prototype.transition_active
+    // defaults to false). Handlers may do idempotent pre-gate side effects
+    // (AGAUDIO.unlock, e.preventDefault) before checking — those are safe
+    // during transitions; everything after the gate must not run.
+    function input_blocked() {
+        return renderer.transition_active();
+    }
+
     function current_layout() {
         var status = screen === 'shop' && els.status ? els.status.textContent : '';
         var key = [screen, vw(), vh(), ui_s(), status].join('|');
@@ -375,18 +387,19 @@
         announce_guide_page();
     }
 
+    // Single owner of "may a guide open now": no modal already open, queue
+    // non-empty, and no transition overlay running (the iris into a level must
+    // reveal the level itself, not a dimmed guide modal over it). All callers
+    // invoke this unconditionally — it no-ops when the answer is no.
     function open_next_guide() {
         while (guide_queue.length && AGGuide.seen(save, guide_queue[0])) { guide_queue.shift(); }
-        if (modal || !guide_queue.length) { return; }
+        if (modal || !guide_queue.length || input_blocked()) { return; }
         open_guide(guide_queue.shift(), false);
     }
 
     function queue_guides() {
         guide_queue = AGGuide.due(map, save);
-        // Defer opening while a transition runs: the iris into a level must
-        // reveal the level itself, not a dimmed guide modal over it. tick_once
-        // opens the queue once the overlay clears.
-        if (!renderer.transition_active()) { open_next_guide(); }
+        open_next_guide(); // no-ops while a transition runs; tick_once retries
     }
 
     function set_guide_page(index) {
@@ -606,11 +619,8 @@
 
     function on_pointer_down(e) {
         if (e.button === 2) { return; }
-        // The transition overlay covers the whole canvas: no clicks through it.
-        // transition_active() is a no-op default on Renderer.prototype when the
-        // transition module is not loaded, so no guard is needed here.
-        if (renderer.transition_active()) { return; }
-        AGAUDIO.unlock();
+        AGAUDIO.unlock(); // idempotent, safe during transitions
+        if (input_blocked()) { return; }
         renderer.cancel_pan();
         scroll_gesture.cancel(screen, current_layout());
         pointer_down = true;
@@ -623,7 +633,7 @@
         // Gate motion too: a pan/scroll drag must not start or continue on the
         // incoming screen while the overlay runs (a pointer held down before
         // the transition began would otherwise hit-test the new screen).
-        if (renderer.transition_active()) { return; }
+        if (input_blocked()) { return; }
         // Keep the event time on synthetic re-fires (refresh_hover) so they
         // stay on the same clock and carry no new motion sample.
         last_pointer = { clientX: e.clientX, clientY: e.clientY, timeStamp: event_time(e) };
@@ -683,7 +693,7 @@
         // A transition may have started AFTER this pointer went down (e.g.
         // mousedown then Escape): the release must not hit-test the incoming
         // screen's widgets through the overlay. Drop any pan/scroll drag too.
-        if (renderer.transition_active()) {
+        if (input_blocked()) {
             renderer.cancel_pan();
             scroll_gesture.cancel(screen, current_layout());
             els.canvas.style.cursor = '';
@@ -744,7 +754,7 @@
 
     function on_context(e) {
         e.preventDefault();
-        if (renderer.transition_active()) { return; }
+        if (input_blocked()) { return; }
         var p = pick(e.clientX, e.clientY);
         if (p && p.type === 'cell' && run && run.state === 'placing' &&
             occupied_at(run, p.x, p.y) === 'arrow') {
@@ -758,7 +768,7 @@
     }
 
     function on_wheel(e) {
-        if (renderer.transition_active()) { return; }
+        if (input_blocked()) { return; }
         if (modal || screen === 'game' || screen === 'intro') { return; }
         var layout = current_layout();
         if (!layout || layout.maxScroll === undefined || layout.maxScroll <= 0) { return; }
@@ -788,9 +798,8 @@
     }
 
     function on_key(e) {
-        AGAUDIO.unlock();
-        // Same gate as pointer input: keys do not act through the overlay.
-        if (renderer.transition_active()) { return; }
+        AGAUDIO.unlock(); // idempotent, safe during transitions
+        if (input_blocked()) { return; }
         var k = e.key;
         if (k === 'm' || k === 'M') { toggle_sound(); e.preventDefault(); return; }
         if (modal) {
@@ -1445,13 +1454,10 @@
         }
         renderer.frame(ts);
         on_state_change();
-        // Open a guide queued on level entry once the iris that brought us
-        // here has finished: the transition must reveal the level first, not
-        // a dimmed modal over it (queue_guides defers while the overlay runs).
-        if (screen === 'game' && !modal && guide_queue.length &&
-                !renderer.transition_active()) {
-            open_next_guide();
-        }
+        // Retry the guide queue every frame — open_next_guide() no-ops until
+        // any transition overlay clears and no modal is open. The queue is
+        // emptied on screen exit (show_screen), so non-game screens no-op.
+        open_next_guide();
         if (win_pending && ts >= win_pending.at) {
             var wp = win_pending;
             win_pending = null;

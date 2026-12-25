@@ -47,26 +47,32 @@ var AGTransition = (function() {
     // snapshot blit is the most expensive per-frame operation during transitions
     // (3.7M pixels on a 2560x1440 canvas). Capturing at a lower resolution and
     // letting draw_overlay scale it back up reduces that cost quadratically.
-    // The game renders at 544x384 natively with nearest-neighbor upscaling, so
-    // at integer-ratio scales the round-trip is visually lossless for the game
-    // content (pixel-art aesthetic hides any residual softening).
-    // 1.0 = full resolution (default), 0.5 = half (4x fewer pixels).
+    //
+    // LOSSLESS CONDITION: the nearest-neighbor round-trip (downscale in capture,
+    // upscale in draw_overlay) is visually lossless only when content renders
+    // at >=2 device px per content px with even alignment — i.e. when
+    // zoom * (dpr/renderScale) >= 2. At renderScale>=2 configs (e.g. dpr=2 with
+    // renderScale=4 -> baseScale=0.5 -> 1 device px per world px), the half-res
+    // downscale drops every other content pixel, softening 1px details (font
+    // strokes, sprite pixels) for the duration of the "out" phase (~640ms).
+    // This is a deliberate perf/quality tradeoff, most visible on hi-dpi
+    // displays with large renderScale. Set to 1.0 to disable.
     var SNAPSHOT_SCALE = 0.5;
     // The menu screens sit on a horizontal shelf — settings sits LEFT of the
-    // level select, the boutique RIGHT.
+    // level select, the boutique RIGHT. Shelf-adjacent pairs are menu pushes;
+    // the direction follows the relative shelf positions. Deriving scroll
+    // pairs from this table (rather than a separate PAIR_STYLES entry) means
+    // adding a fourth menu screen only requires editing one place.
     var SCROLL_ORDER = { settings: 0, levels: 1, shop: 2 };
-    // Screen-pair → transition style: the SINGLE source of truth for which
-    // switches animate (formerly split between ui.js TRANSITION_STYLES and this
-    // module's SCROLL_ORDER/scroll_dir — two tables edited in sync, which is
-    // how the shelf-order comment drifted out of date). for_pair() below is the
-    // only caller-facing entry point. Nested object (not 'a>b' keys) so every
-    // literal stays inside FONT_CHARSET for the font audit.
+    // Screen-pair → transition style for NON-shelf pairs. Shelf-adjacent
+    // pairs (menu pushes) are derived from SCROLL_ORDER in for_pair() — they
+    // are NOT listed here, so the two tables can never drift apart.
+    // Nested object (not 'a>b' keys) so every literal stays inside
+    // FONT_CHARSET for the font audit.
     var PAIR_STYLES = {
         intro: { levels: 'dither-fade' },
-        levels: { intro: 'dither-fade', game: 'iris', shop: 'scroll', settings: 'scroll' },
-        game: { game: 'iris', levels: 'iris' },
-        shop: { levels: 'scroll' },
-        settings: { levels: 'scroll' }
+        levels: { intro: 'dither-fade', game: 'iris' },
+        game: { game: 'iris', levels: 'iris' }
     };
     var DURATIONS = {
         'dither-fade': { out: PHASE_MS, hold: 0, in: PHASE_MS },
@@ -123,22 +129,27 @@ var AGTransition = (function() {
 
     // Resolve a screen pair to its transition policy: { style, dir } for a
     // wired pair, null when the switch is instant. `dir` is the menu-push
-    // direction (+1 = the new screen arrives from the right). A scroll pair
-    // whose screens are not on the menu shelf is a wiring bug — throw loudly
-    // instead of silently defaulting a direction.
+    // direction (+1 = the new screen arrives from the right).
+    //
+    // Two sources, one question each:
+    //   - PAIR_STYLES: explicit non-shelf pairs (intro↔levels, levels↔game,
+    //     game↔game).
+    //   - SCROLL_ORDER adjacency: shelf-neighbor pairs are menu pushes,
+    //     direction from relative shelf positions. Adding a menu screen only
+    //     requires editing SCROLL_ORDER.
     function for_pair(from, to) {
         var row = PAIR_STYLES[from];
         var style = row ? row[to] : null;
-        if (!style) { return null; }
         var dir = 1;
-        if (style === 'scroll') {
+        if (!style) {
+            // Not an explicit pair — check shelf adjacency for a menu push.
             var a = SCROLL_ORDER[from], b = SCROLL_ORDER[to];
-            if (a === undefined || b === undefined) {
-                throw new Error('AGTransition: scroll pair off the menu shelf: ' +
-                    from + ' to ' + to);
+            if (a !== undefined && b !== undefined && Math.abs(a - b) === 1) {
+                style = 'scroll';
+                dir = b > a ? 1 : -1;
             }
-            dir = scroll_dir(from, to);
         }
+        if (!style) { return null; }
         return { style: style, dir: dir };
     }
 
@@ -163,17 +174,6 @@ var AGTransition = (function() {
         if (tr.phase === 'out') { return tr.out_ms; }
         if (tr.phase === 'hold') { return tr.hold_ms; }
         return tr.in_ms;
-    }
-
-    // Push direction on the menu shelf. INTERNAL: for_pair() is the only
-    // caller, and only for pairs already validated against SCROLL_ORDER.
-    // Shelf order is settings · levels · shop (settings LEFT, boutique RIGHT):
-    // moving toward the boutique (higher index) pushes content left, so the
-    // new screen arrives from the right (dir +1); moving toward the settings
-    // (lower index) pushes right, new screen from the left (dir -1).
-    function scroll_dir(from, to) {
-        var a = SCROLL_ORDER[from], b = SCROLL_ORDER[to];
-        return b > a ? 1 : (b < a ? -1 : 1);
     }
 
     // Starts the "out" phase. Returns false when the transition must not run
@@ -287,7 +287,9 @@ var AGTransition = (function() {
         snap.height = Math.max(1, Math.round(canvas.height * SNAPSHOT_SCALE));
         var cx = snap.getContext('2d');
         cx.imageSmoothingEnabled = false;
-        cx.fillStyle = '#3f8fd2'; // W_BASE — matches #board-canvas CSS background
+        cx.fillStyle = '#3f8fd2'; // = W_BASE (render.js) = #board-canvas CSS bg.
+        // Hardcoded because this module loads standalone in Node tests (no
+        // render.js). Cross-pinned by test-render.js: capture fill == W_BASE.
         cx.fillRect(0, 0, snap.width, snap.height);
         cx.drawImage(canvas, 0, 0, canvas.width, canvas.height,
             0, 0, snap.width, snap.height);
@@ -316,7 +318,12 @@ var AGTransition = (function() {
     // fx->tx glide with hop and TOUDOU_LIFT already applied by draw_toudou)
     // when available, so an Esc-exit iris blooms from where Toudou is visibly
     // standing, not from his from-cell up to one cell (32px x zoom) away.
-    // Falls back to fx/fy before the first draw (lastX null).
+    //
+    // Intentionally does NOT delegate to Renderer.prototype.last_drawn_px:
+    // that helper's fallback subtracts TOUDOU_LIFT (sprite rest position),
+    // while the iris anchor wants the cell position (no lift) before the
+    // first draw. Handles both null (constructor-initialized) and undefined
+    // (test fakes, older saves) for lastX/lastY.
     function toudou_screen_point(r) {
         if (!r.map || !r.toudou || !r.camera) { return null; }
         var td = r.toudou;
@@ -412,10 +419,10 @@ var AGTransition = (function() {
         var bgX = clamp_sway(bgFrom + bgDelta * pe, W); // background offset (CSS px)
         // Per-frame animation side effects go through the SAME shared path as
         // the regular Renderer.prototype.draw (update_frame_animations covers
-        // particles, floating-text life and Toudou angle interpolation) — the
-        // scroll frame must not re-implement a subset that drifts out of sync.
+        // particles, floating-text life and Toudou angle interpolation). No
+        // fallback: a subset (e.g. particles only) would drift out of sync
+        // with the base draw. Renderers without the method are not supported.
         if (r.update_frame_animations) { r.update_frame_animations(dt); }
-        else if (r.update_particles) { r.update_particles(dt); }
         ctx.save();
         if (ctx.setTransform) { ctx.setTransform(1, 0, 0, 1, 0, 0); }
         ctx.clearRect(0, 0, cv.width, cv.height);
@@ -529,7 +536,7 @@ var AGTransition = (function() {
         CREAM: CREAM, IRIS_COLOR: IRIS_COLOR, BAYER: BAYER, bayer_matrix: bayer_matrix,
         for_pair: for_pair,
         create: create, begin: begin, update: update, coverage: coverage,
-        phase_ms: phase_ms, scroll_dir: scroll_dir,
+        phase_ms: phase_ms,
         ease_in_out: ease_in_out, clamp_sway: clamp_sway,
         step_for: step_for, cell_cream: cell_cream, iris_circle: iris_circle,
         iris_anchors: iris_anchors, toudou_screen_point: toudou_screen_point,
@@ -545,44 +552,45 @@ var AGTransition = (function() {
     if (typeof Renderer === 'undefined') { return; }
     var base_draw = Renderer.prototype.draw;
 
-    // Advance the transition timer, then composite the frame: a finishing
-    // menu push renders one last frame at full progress and commits the
-    // background's new resting offset; an active push composites its own
-    // frame; other styles draw the regular frame plus their overlay.
+    // Advance the transition timer, then dispatch on the post-update state.
+    // Each terminal state has exactly one cleanup path — no stale transition
+    // objects left attached to the renderer.
     Renderer.prototype.draw = function(dt) {
         var tr = this.transition;
-        var wasScroll = !!(tr && tr.active && tr.style === 'scroll');
+        var wasActiveScroll = !!(tr && tr.active && tr.style === 'scroll');
+
         if (tr && tr.active) { AGTransition.update(tr, dt, this.reduced); }
-        if (wasScroll && tr && !tr.active) {
-            if (this.reduced) {
-                // Reduced-motion cancel mid-push: the OS setting flipped while
-                // the push ran (the matchMedia listener in render.js updates
-                // this.reduced live, and AGTransition.update cancelled the
-                // transition on this frame). begin() refuses to start under
-                // reduced motion, so an active scroll that is now inactive
-                // with reduced set CAN only be a cancel. Do NOT render a
-                // finishing frame or commit the sway — the whole point of
-                // reduced motion is that nothing glides. The background stays
-                // at its previous resting offset; the regular frame resumes.
+
+        if (wasActiveScroll) {
+            if (!tr.active) {
+                // Scroll just ended. Natural finish renders a finishing frame
+                // at full progress and commits the sway; a reduced-motion
+                // cancel skips both (nothing should glide under reduced motion).
+                if (!this.reduced &&
+                        AGTransition.draw_scroll_frame(this, tr, dt, 1)) {
+                    this.menuBgSway = AGTransition.clamp_sway(
+                        (tr.bgFrom || 0) + (tr.bgDelta || 0), this.viewW);
+                    this.transition = null;
+                    return; // The finishing frame IS the frame.
+                }
+                // Reduced cancel, or draw_scroll_frame refused (non-menu
+                // screen — unreachable via for_pair, defensive): clean up and
+                // fall through to the base frame.
                 this.transition = null;
-                base_draw.call(this, dt);
-                return;
-            }
-            // The push just ended naturally: render one last frame at full
-            // progress — content exactly arrived, background exactly at its
-            // new resting offset — then commit that offset so the regular
-            // frames continue from it with no pop. (draw_scroll_frame clamps
-            // the painted offset identically to this commit, so the finishing
-            // frame and the committed value always agree.)
-            if (AGTransition.draw_scroll_frame(this, tr, dt, 1)) {
-                this.menuBgSway = AGTransition.clamp_sway(
-                    (tr.bgFrom || 0) + (tr.bgDelta || 0), this.viewW);
+                tr = null;
+            } else {
+                // Still running: composite the scroll frame.
+                if (AGTransition.draw_scroll_frame(this, tr, dt)) { return; }
+                // Non-menu screen (defensive): cancel rather than leave a
+                // stale active transition gating input indefinitely.
                 this.transition = null;
-                return;
+                tr = null;
             }
         }
-        if (tr && tr.active && tr.style === 'scroll' &&
-                AGTransition.draw_scroll_frame(this, tr, dt)) { return; }
+
+        // Non-scroll active transition, or fall-through from the scroll
+        // dispatch above: base frame plus overlay (overlay is a no-op for
+        // scroll style and for inactive transitions).
         base_draw.call(this, dt);
         if (tr && tr.active) { AGTransition.draw_overlay(this, tr); }
     };
@@ -597,7 +605,8 @@ var AGTransition = (function() {
     // transition runs, so this only happens through programmatic calls).
     Renderer.prototype.begin_transition = function(style, origin, dir) {
         var tr = AGTransition.create(style, origin);
-        tr.dir = dir || 1;
+        // dir is only meaningful for scroll (menu push); iris/dither ignore it.
+        if (style === 'scroll') { tr.dir = dir || 1; }
         if (!tr.from && this.screen_name === 'game') {
             // No pressed button (Esc, debug helpers): when leaving a level the
             // iris grows from Toudou — captured now, while the old screen's
@@ -625,4 +634,22 @@ var AGTransition = (function() {
     Renderer.prototype.transition_active = function() {
         return !!(this.transition && this.transition.active);
     };
+
+    // Resize wrapper: a resize mid-transition invalidates captured layers
+    // (device sizes) and recorded offsets (viewW-dependent deltas). Cancel
+    // cleanly and re-clamp the persistent sway against the new width. Lives
+    // here (not in render.js's resize) so the dependency runs one way:
+    // transition.js depends on render.js, never the reverse.
+    var base_resize = Renderer.prototype.resize;
+    if (base_resize) {
+        Renderer.prototype.resize = function() {
+            var oldW = this.viewW;
+            base_resize.call(this);
+            if (this.viewW === oldW) { return; } // no-op resize (early return)
+            if (this.transition && this.transition.active) { this.transition = null; }
+            if (this.menuBgSway) {
+                this.menuBgSway = AGTransition.clamp_sway(this.menuBgSway, this.viewW);
+            }
+        };
+    }
 })();

@@ -83,16 +83,14 @@
         var A = window.__AG;
         // Pump frames until any running screen transition finishes: pointer
         // and keyboard input are gated while the overlay covers the canvas.
-        // One factory, two clocks (tsIntro early, ts later) — the advancer
-        // closure picks which clock to advance; var hoisting lets the closures
-        // capture bindings declared later in the flow.
-        function make_pump(advance) {
-            return function() {
-                for (var k = 0; k < 90 && A.transitioning(); k++) { advance(16.7); }
-            };
+        // Two helpers because the flow uses two clock variables (tsIntro
+        // early, ts later); each advances the clock in scope at its call sites.
+        function pump_intro() {
+            for (var k = 0; k < 90 && A.transitioning(); k++) { tsIntro += 16.7; A.frame(tsIntro); }
         }
-        var pump_intro = make_pump(function(dt) { tsIntro += dt; A.frame(tsIntro); });
-        var pump_ts = make_pump(function(dt) { ts += dt; A.frame(ts); });
+        function pump_ts() {
+            for (var k = 0; k < 90 && A.transitioning(); k++) { ts += 16.7; A.frame(ts); }
+        }
         var musicPath = [];
         function mark_music(tag) { musicPath.push(tag + ':' + AGAUDIO.current_context()); }
         var line = 'boot_screen=' + A.state().screen;

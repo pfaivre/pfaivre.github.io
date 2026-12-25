@@ -8,7 +8,7 @@ const R = new Function(renderSrc + '\n;return { Renderer: Renderer, anim_duratio
     + ' bush_shake_dx: bush_shake_dx, BUSH_SHAKE_MS: BUSH_SHAKE_MS,'
     + ' plunge_pos: plunge_pos, PLUNGE_HOP_MS: PLUNGE_HOP_MS,'
     + ' PLUNGE_SINK_MS: PLUNGE_SINK_MS, PLUNGE_BEAT_MS: PLUNGE_BEAT_MS,'
-    + ' W_BASE: W_BASE, RENDER_W: RENDER_W, RENDER_H: RENDER_H,'
+    + ' W_BASE: W_BASE, RENDER_W: RENDER_W, RENDER_H: RENDER_H, MENU_BG_BLEED: MENU_BG_BLEED,'
     + ' BUSH_SPRITES: BUSH_SPRITES, bush_sprite_index: bush_sprite_index,'
     + ' DIR_NAMES: DIR_NAMES, CELL_WALL: CELL_WALL, CELL_WALL_DOWN: CELL_WALL_DOWN,'
     + ' FONT_GH: FONT_GH, FONT_GW: FONT_GW, FONT_INDEX: FONT_INDEX,'
@@ -985,8 +985,9 @@ test('render: draw_menu_screen uses the wider menuBg bleed — no edge-column st
         translate(x, y) { calls.push(['translate', x, y]); },
         drawImage() { calls.push(['drawImage'].concat(Array.prototype.slice.call(arguments))); }
     };
-    // Wider menu bg: RENDER_W + 2*MENU_BG_BLEED = 544 + 64 = 608.
-    const BLEED = 32;
+    // Wider menu bg: RENDER_W + 2*MENU_BG_BLEED. Import the constant so the
+    // test catches regressions if MENU_BG_BLEED changes.
+    const BLEED = R.MENU_BG_BLEED;
     const menuBg = { width: 544 + 2 * BLEED, height: 384 };
     const fake = { dpr: 1, renderScale: 1, viewW: 1280, viewH: 720,
         menuBg: menuBg, bg: null,
@@ -1074,21 +1075,12 @@ test('render: simulation_paused is the canonical run-gate policy', () => {
     assertEqual(r.simulation_paused(), false, 'no-op transition_active -> not paused by transition field alone');
 });
 
-test('render: resize cancels an active transition and re-clamps menuBgSway', () => {
-    // Regression: a resize mid-push left the captured content layer at the old
-    // device size and bgDelta recorded under the old viewW — stale bitmap at
-    // wrong scale. The resize now cancels cleanly.
-    const canvas = fake_canvas();
-    canvas.getBoundingClientRect = () => ({ width: 544, height: 384 });
-    const r = new R.Renderer(canvas);
-    // Simulate an active transition and a sway offset.
-    r.transition = { active: true, style: 'scroll' };
-    r.menuBgSway = 100; // beyond one amplitude at the new width
-    // Resize to a different size.
-    canvas.getBoundingClientRect = () => ({ width: 800, height: 600 });
-    r.resize();
-    assertEqual(r.transition, null, 'active transition cancelled on resize');
-    // menuBgSway re-clamp requires AGTransition (not loaded here) — the guard
-    // skips it cleanly. With the module loaded, clamp_sway would bound it.
-    assertEqual(typeof r.menuBgSway, 'number', 'menuBgSway still a number');
+test('render: capture() fill color in transition.js matches W_BASE (cross-file pin)', () => {
+    // transition.js loads standalone in Node (no render.js), so its capture()
+    // fill color is a hardcoded literal. This test catches drift between the
+    // literal and the canonical W_BASE / CSS background.
+    const src = read_src('ange-gardien-transition.js');
+    const m = src.match(/cx\.fillStyle = '(#[0-9a-f]{6})'; \/\/ = W_BASE/);
+    assertTrue(!!m, 'capture() fill literal found with W_BASE cross-reference');
+    assertEqual(m[1], R.W_BASE, 'capture fill == W_BASE (canvas CSS background)');
 });

@@ -11,6 +11,9 @@ var DECK_TOP_Y = RENDER_H - 16;
 var MIN_ZOOM = 1;
 var TOUCH_MIN_ZOOM = 2;
 var W_BASE = '#3f8fd2', W_DEEP = '#3584c8', W_CREST = '#4f9cda', W_CREST_HI = '#5aa8e0';
+// W_BASE is also the #board-canvas CSS background (ange-gardien.css) and is
+// hardcoded in ange-gardien-transition.js capture() (which loads standalone
+// in Node). Cross-pinned by test-render.js: 'capture() fill color matches W_BASE'.
 // Sun-glint fade steps, index 0 = hidden (never drawn). Each glint brightens
 // and dims on its OWN clock, one on-palette step at a time — the fade never
 // leaves the palette and no two glints jump in lockstep.
@@ -119,17 +122,19 @@ function Renderer(canvas) {
     this.waterGlints = [];
     this.decor = [];
     this.grassField = null;
-    this.reduced = (typeof matchMedia === 'function') &&
-        matchMedia('(prefers-reduced-motion: reduce)').matches;
-    // Track reduced-motion changes live: a transition in flight when the OS
-    // setting flips must cancel instantly (the transition module re-reads
-    // this.reduced every frame in AGTransition.update).
+    // Reduced-motion: read once, then track changes live via a single
+    // MediaQueryList. A transition in flight when the OS setting flips must
+    // cancel instantly (the transition module re-reads this.reduced every
+    // frame in AGTransition.update).
     if (typeof matchMedia === 'function') {
         var self = this;
-        var mq = matchMedia('(prefers-reduced-motion: reduce)');
+        var mqReduced = matchMedia('(prefers-reduced-motion: reduce)');
+        this.reduced = mqReduced.matches;
         var onReducedChange = function(e) { self.reduced = e.matches; };
-        if (mq.addEventListener) { mq.addEventListener('change', onReducedChange); }
-        else if (mq.addListener) { mq.addListener(onReducedChange); }
+        if (mqReduced.addEventListener) { mqReduced.addEventListener('change', onReducedChange); }
+        else if (mqReduced.addListener) { mqReduced.addListener(onReducedChange); }
+    } else {
+        this.reduced = false;
     }
 
     this.viewW = 0;
@@ -203,15 +208,6 @@ Renderer.prototype.resize = function() {
 
     if (w === this.viewW && h === this.viewH && dpr === this.dpr &&
         renderScale === this.renderScale && zoom === this.zoom) { return; }
-    // A resize mid-transition invalidates captured layers (device sizes) and
-    // recorded offsets (viewW-dependent deltas): cancel cleanly rather than
-    // composite stale bitmaps at the wrong scale.
-    if (this.transition && this.transition.active) { this.transition = null; }
-    // The persistent sway was clamped against the old width; re-clamp so it
-    // stays within one amplitude at the new size.
-    if (this.menuBgSway && typeof AGTransition !== 'undefined') {
-        this.menuBgSway = AGTransition.clamp_sway(this.menuBgSway, w);
-    }
     this.viewW = w;
     this.viewH = h;
     this.dpr = dpr;
@@ -761,48 +757,6 @@ Renderer.prototype.draw_sky = function(ctx) {
         this.sprite(cl.sprite, cx, cl.y, cf ? cf.w : 44, cf ? cf.h : 18);
     }
 };
-
-Renderer.prototype.draw_menu_screen = function(ctx, dt, sway) {
-    var baseScale = this.dpr / this.renderScale;
-    var W = this.viewW, H = this.viewH;
-    // The menu bg carries MENU_BG_BLEED px of baked content on each side
-    // (built by build_bg). The visible area is the center RENDER_W; the bleed
-    // absorbs the push-transition sway so no edge is ever exposed — the old
-    // edge-column stretching is gone. Fall back to the regular bg (bleed 0)
-    // when menuBg was not built (e.g. island game maps never call this).
-    var bg = this.menuBg || this.bg;
-
-    ctx.save();
-    if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }
-
-    if (bg && ctx.drawImage) {
-        var bleed = Math.max(0, (bg.width - RENDER_W) / 2);
-        var scaleX = W / RENDER_W;
-        var scaleY = H / RENDER_H;
-        var scale = Math.max(scaleX, scaleY);
-        // Position the visible center-RENDER_W area right-aligned (as the
-        // original RENDER_W-wide bg was), plus the sway. The bleed extends
-        // bleed*scale px beyond each side; since cover scale >= W/RENDER_W,
-        // bleed*scale >= (MENU_BG_BLEED/RENDER_W)*W > PARALLAX_FRAC*W, so the
-        // bleed always covers the maximum clamped sway — no edge is exposed.
-        var offsetX = W - (bleed + RENDER_W) * scale;
-        ctx.save();
-        if (ctx.translate) { ctx.translate(offsetX + (sway || 0), 0); }
-        if (ctx.scale) { ctx.scale(scale, scale); }
-        ctx.drawImage(bg, 0, 0);
-
-        // Sky and glints are positioned in the visible RENDER_W-wide space;
-        // translate by the bleed to align them with the bg's center crop.
-        if (bleed && ctx.translate) { ctx.translate(bleed, 0); }
-        this.draw_water_glints(ctx);
-        this.draw_sky(ctx);
-
-        ctx.restore();
-    }
-
-    ctx.restore();
-};
-
 // Per-frame animation side effects (particles, floating-text life, Toudou
 // angle interpolation). Extracted so every compositing pipeline — the
 // regular draw and the transition module's scroll frame — advances them

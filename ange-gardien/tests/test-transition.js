@@ -35,7 +35,12 @@ function FakeRenderer() {
     this.camera = { x: 10, y: 5 };
     this.zoom = 2;
     this.uiLayout = { worldY: 7 };
+    // Test-controlled resize: sets viewW/viewH from pending dimensions.
+    this._pendingW = 0; this._pendingH = 0;
 }
+FakeRenderer.prototype.resize = function() {
+    if (this._pendingW) { this.viewW = this._pendingW; this.viewH = this._pendingH; }
+};
 FakeRenderer.prototype.draw = function(dt) { this.frames_drawn++; };
 const G = new Function('document', 'Renderer',
     read_src('ange-gardien-transition.js') +
@@ -527,15 +532,23 @@ test('transition: renderer glue re-request replaces a running transition', funct
     assertEqual(r.transition.t, 0, 'timer restarted');
 });
 
-test('transition: scroll_dir follows the menu shelf order', function() {
-    // shelf: settings · levels · boutique (settings sits left of the select)
-    assertEqual(AG.scroll_dir('levels', 'shop'), 1, 'forward: new arrives from the right');
-    assertEqual(AG.scroll_dir('shop', 'levels'), -1, 'back: new arrives from the left');
-    assertEqual(AG.scroll_dir('levels', 'settings'), -1, 'settings arrives from the LEFT');
-    assertEqual(AG.scroll_dir('settings', 'levels'), 1, 'levels arrives from the right');
-    assertEqual(AG.scroll_dir('shop', 'settings'), -1, 'shop -> settings goes left');
-    assertEqual(AG.scroll_dir('levels', 'levels'), 1, 'same screen defaults forward');
-    assertEqual(AG.scroll_dir('intro', 'levels'), 1, 'unknown pair defaults forward');
+test('transition: for_pair derives menu pushes from SCROLL_ORDER adjacency', function() {
+    // Shelf: settings(0) · levels(1) · shop(2). Adjacent pairs are pushes.
+    assertDeepEqual(AG.for_pair('levels', 'shop'), { style: 'scroll', dir: 1 },
+        'levels->shop: adjacent, shop right of levels -> new from right');
+    assertDeepEqual(AG.for_pair('shop', 'levels'), { style: 'scroll', dir: -1 },
+        'shop->levels: adjacent, levels left of shop -> new from left');
+    assertDeepEqual(AG.for_pair('levels', 'settings'), { style: 'scroll', dir: -1 },
+        'levels->settings: adjacent, settings left -> new from LEFT');
+    assertDeepEqual(AG.for_pair('settings', 'levels'), { style: 'scroll', dir: 1 },
+        'settings->levels: adjacent, levels right -> new from right');
+    // Non-adjacent shelf pairs are NOT pushes (no direct shop<->settings).
+    assertEqual(AG.for_pair('shop', 'settings'), null, 'shop->settings: not adjacent');
+    assertEqual(AG.for_pair('settings', 'shop'), null, 'settings->shop: not adjacent');
+    assertEqual(AG.for_pair('levels', 'levels'), null, 'same screen: not a pair');
+    // Non-shelf screens are not pushes.
+    assertEqual(AG.for_pair('intro', 'shop'), null, 'intro not on shelf');
+    assertEqual(AG.for_pair('game', 'shop'), null, 'game not on shelf');
 });
 
 test('transition: the scroll style is a single continuous phase', function() {
@@ -674,6 +687,29 @@ test('transition: renderer glue switches instantly under reduced motion', functi
     assertEqual(r.canvas.calls.length, 0, 'no overlay painted');
 });
 
+test('transition: resize wrapper cancels active transition and re-clamps sway', function() {
+    // Regression: a resize mid-push left the captured content layer at the old
+    // device size and bgDelta recorded under the old viewW — stale bitmap at
+    // wrong scale. The resize wrapper (in the transition glue, not render.js)
+    // cancels cleanly and re-clamps the persistent sway against the new width.
+    const r = new FakeRenderer();
+    r.menuBgSway = 100; // beyond one amplitude (0.05 * 120 = 6)
+    r.transition = { active: true, style: 'scroll' };
+    // Trigger a resize to a wider viewport via the wrapped resize().
+    r._pendingW = 200; r._pendingH = 160;
+    r.resize();
+    assertEqual(r.viewW, 200, 'resize applied');
+    assertEqual(r.transition, null, 'active transition cancelled on resize');
+    assertEqual(r.menuBgSway, 10, 'sway re-clamped to new amplitude (0.05 * 200)');
+    // No-op resize (same dimensions) leaves everything untouched.
+    const r2 = new FakeRenderer();
+    r2.menuBgSway = 3;
+    r2.transition = { active: true, style: 'scroll' };
+    r2.resize(); // _pendingW is 0 -> viewW unchanged -> early return
+    assertEqual(r2.transition.active, true, 'no-op resize keeps transition');
+    assertEqual(r2.menuBgSway, 3, 'no-op resize keeps sway');
+});
+
 // ---- Regression tests for thermos review findings ----
 
 test('transition: for_pair resolves every wired screen pair with style and direction', function() {
@@ -694,17 +730,14 @@ test('transition: for_pair resolves every wired screen pair with style and direc
     assertEqual(AG.for_pair('intro', 'intro'), null, 'same non-game screen not wired');
 });
 
-test('transition: for_pair throws on a scroll pair off the menu shelf', function() {
+test('transition: create throws on unknown style (no silent fallback)', function() {
+    // for_pair returns null (not a throw) for unwired/off-shelf pairs — the
+    // adjacency derivation makes off-shelf scroll pairs impossible by
+    // construction. The loud-failure guarantee lives in create().
+    assertEqual(AG.for_pair('intro', 'shop'), null, 'intro->shop: not wired, returns null');
     let threw = false;
-    try { AG.for_pair('intro', 'shop'); } catch (e) { threw = true; }
-    assertEqual(threw, false, 'intro->shop is not a scroll pair (not wired at all)');
-    // Wire a scroll pair with an off-shelf screen by temporarily patching:
-    // scroll pairs are only levels<->shop and levels<->settings, both on-shelf.
-    // The throw path is reachable only through a wiring bug; verify create()
-    // loud-failure instead, which is the same class of silent-fallback fix.
-    let threw2 = false;
-    try { AG.create('bogus-style'); } catch (e) { threw2 = true; }
-    assertEqual(threw2, true, 'unknown style throws (no silent dither-fade fallback)');
+    try { AG.create('bogus-style'); } catch (e) { threw = true; }
+    assertEqual(threw, true, 'unknown style throws (no silent dither-fade fallback)');
 });
 
 test('transition: draw_scroll_frame clamps the painted background offset like the commit', function() {
