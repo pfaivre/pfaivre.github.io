@@ -43,6 +43,15 @@ var AGTransition = (function() {
     var IRIS_IN_MS = 480;      // iris: the level opens from Toudou
     var SCROLL_MS = 360;       // menu push: one continuous phase (in_ms = 0)
     var PARALLAX_FRAC = 0.05;  // background sway amplitude, fraction of width
+    // Snapshot resolution scale for iris/dither "out" phases. The full-canvas
+    // snapshot blit is the most expensive per-frame operation during transitions
+    // (3.7M pixels on a 2560x1440 canvas). Capturing at a lower resolution and
+    // letting draw_overlay scale it back up reduces that cost quadratically.
+    // The game renders at 544x384 natively with nearest-neighbor upscaling, so
+    // at integer-ratio scales the round-trip is visually lossless for the game
+    // content (pixel-art aesthetic hides any residual softening).
+    // 1.0 = full resolution (default), 0.5 = half (4x fewer pixels).
+    var SNAPSHOT_SCALE = 0.5;
     // The menu screens sit on a horizontal shelf — settings sits LEFT of the
     // level select, the boutique RIGHT.
     var SCROLL_ORDER = { settings: 0, levels: 1, shop: 2 };
@@ -84,9 +93,9 @@ var AGTransition = (function() {
         var m = PARALLAX_FRAC * w;
         return v < -m ? -m : (v > m ? m : v);
     }
-    var BAYER_N = 8;           // 8x8 ordered dither matrix
+    var BAYER_N = 8;           // 8x8 ordered dither matrix (64 fade steps)
     var STEPS = BAYER_N * BAYER_N;
-    var CELL_PX = 2;           // CSS pixels per dither cell
+    var CELL_PX = 4;           // CSS pixels per dither cell (chunkier = more pixel-art)
     var CREAM = '#f2ead8';     // panel cream, shared with draw_panel/buttons
     var IRIS_COLOR = '#000000'; // the iris wipe is black
 
@@ -265,16 +274,23 @@ var AGTransition = (function() {
     // through). Without the opaque fill those holes would be captured as
     // transparent pixels, and the NEW screen would show through them during
     // the transition instead of the old screen's background.
+    //
+    // The snapshot is captured at SNAPSHOT_SCALE resolution (default 0.5) to
+    // reduce the per-frame blit cost during the "out" phase. draw_overlay
+    // scales it back to full canvas size — with imageSmoothingEnabled=false
+    // on both ends, the nearest-neighbor round-trip is visually lossless for
+    // the pixel-art game content at integer-ratio scales.
     function capture(tr, canvas) {
         if (typeof document === 'undefined' || !canvas || !canvas.width) { return; }
         var snap = document.createElement('canvas');
-        snap.width = canvas.width;
-        snap.height = canvas.height;
+        snap.width = Math.max(1, Math.round(canvas.width * SNAPSHOT_SCALE));
+        snap.height = Math.max(1, Math.round(canvas.height * SNAPSHOT_SCALE));
         var cx = snap.getContext('2d');
         cx.imageSmoothingEnabled = false;
         cx.fillStyle = '#3f8fd2'; // W_BASE — matches #board-canvas CSS background
         cx.fillRect(0, 0, snap.width, snap.height);
-        cx.drawImage(canvas, 0, 0);
+        cx.drawImage(canvas, 0, 0, canvas.width, canvas.height,
+            0, 0, snap.width, snap.height);
         tr.snapshot = snap;
     }
 
@@ -508,7 +524,7 @@ var AGTransition = (function() {
 
     return { PHASE_MS: PHASE_MS, IRIS_OUT_MS: IRIS_OUT_MS, IRIS_HOLD_MS: IRIS_HOLD_MS,
         IRIS_IN_MS: IRIS_IN_MS,
-        SCROLL_MS: SCROLL_MS, PARALLAX_FRAC: PARALLAX_FRAC,
+        SCROLL_MS: SCROLL_MS, PARALLAX_FRAC: PARALLAX_FRAC, SNAPSHOT_SCALE: SNAPSHOT_SCALE,
         BAYER_N: BAYER_N, STEPS: STEPS, CELL_PX: CELL_PX,
         CREAM: CREAM, IRIS_COLOR: IRIS_COLOR, BAYER: BAYER, bayer_matrix: bayer_matrix,
         for_pair: for_pair,

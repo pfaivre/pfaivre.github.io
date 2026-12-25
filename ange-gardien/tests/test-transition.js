@@ -192,25 +192,33 @@ test('transition: reduced motion mid-transition cancels instantly', function() {
     assertEqual(tr.t, 0, 'timer reset');
 });
 
-test('transition: capture snapshots the canvas at its current size', function() {
+test('transition: capture snapshots at SNAPSHOT_SCALE resolution', function() {
     const tr = AGD.create();
     const cv = H.recording_canvas();
     cv.width = 200; cv.height = 100;
     AGD.capture(tr, cv);
     assertTrue(!!tr.snapshot, 'snapshot taken');
-    assertEqual(tr.snapshot.width, 200, 'same width');
-    assertEqual(tr.snapshot.height, 100, 'same height');
+    const scale = AGD.SNAPSHOT_SCALE;
+    const expectedW = Math.max(1, Math.round(200 * scale));
+    const expectedH = Math.max(1, Math.round(100 * scale));
+    assertEqual(tr.snapshot.width, expectedW, 'width scaled by SNAPSHOT_SCALE=' + scale);
+    assertEqual(tr.snapshot.height, expectedH, 'height scaled by SNAPSHOT_SCALE=' + scale);
     const calls = tr.snapshot.calls;
     // The snapshot is pre-filled with the canvas CSS background color
     // (#3f8fd2) so unpainted (transparent) areas of the source are captured
     // as opaque — otherwise the new screen would show through them during
-    // the transition. Then the source canvas is drawn on top.
+    // the transition. Then the source canvas is drawn on top, scaled down.
     assertEqual(calls.length, 2, 'fillRect + drawImage on the snapshot');
     assertEqual(calls[0][0], 'fillRect', 'opaque background fill first');
     assertEqual(calls[0][5], '#3f8fd2', 'fill uses the canvas CSS background color');
-    assertDeepEqual(calls[0].slice(1, 5), [0, 0, 200, 100], 'fill covers the whole snapshot');
+    assertDeepEqual(calls[0].slice(1, 5), [0, 0, expectedW, expectedH], 'fill covers the whole snapshot');
     assertEqual(calls[1][0], 'drawImage', 'drawImage second');
     assertEqual(calls[1][1], cv, 'source is the canvas');
+    // The drawImage uses the 9-arg form to scale the source into the smaller
+    // snapshot. The fake DOM appends 'eff'/'ga' metadata after the args, so
+    // we check positions directly rather than total length.
+    assertDeepEqual(calls[1].slice(2, 6), [0, 0, 200, 100], 'source rect is the full canvas');
+    assertDeepEqual(calls[1].slice(6, 10), [0, 0, expectedW, expectedH], 'dest rect is the scaled snapshot');
     const tr2 = AGD.create();
     AGD.capture(tr2, H.recording_canvas());
     assertEqual(tr2.snapshot, null, 'zero-size canvas skipped');
