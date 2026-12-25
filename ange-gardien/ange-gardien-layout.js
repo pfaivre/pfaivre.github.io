@@ -13,6 +13,26 @@ var AGLayout = (function() {
         if (raw > maxScroll) { return maxScroll + (raw - maxScroll) * factor; }
         return raw;
     }
+    // Incremental rubber-band resistance for inertial motion: a step that
+    // crosses an edge, or pushes further out while already past it, is damped
+    // by the factor; steps back toward the content are unresisted. Unlike
+    // applying rubber_band() to the absolute position, this stays continuous
+    // when the motion starts from an already over-scrolled position (no
+    // double-damping jump). A locked axis (max <= min) never moves.
+    // Returns { value, resisted } so callers never infer edge contact from
+    // float comparison.
+    function resist_step(current, step, min, max, factor) {
+        if (max <= min) { return { value: current, resisted: step !== 0 }; }
+        var next = current + step;
+        if (step > 0) {
+            if (current >= max) { return { value: current + step * factor, resisted: true }; }
+            if (next > max) { return { value: max + (next - max) * factor, resisted: true }; }
+        } else if (step < 0) {
+            if (current <= min) { return { value: current + step * factor, resisted: true }; }
+            if (next < min) { return { value: min + (next - min) * factor, resisted: true }; }
+        }
+        return { value: next, resisted: false };
+    }
     function scroll_metrics(layout, top, viewportH, contentH) {
         layout.viewportTop = top;
         layout.viewportH = Math.max(0, viewportH);
@@ -600,6 +620,6 @@ var AGLayout = (function() {
         intro_screen: intro_screen, intro_button: intro_button,
         intro_title_y: intro_title_y, intro_scale: intro_scale,
         clamp_offset: clamp_offset, reveal: reveal,
-        rubber_band: rubber_band
+        rubber_band: rubber_band, resist_step: resist_step
     };
 })();

@@ -749,7 +749,11 @@ test('render: cancel during an over-scrolled fling clamps back to the bounds', (
     assertEqual(r.camera.x, b.maxX, 'cancellation clamps the over-scroll');
 });
 
-test('render: scroll edge fades ramp progressively with the scroll position', () => {
+// Shared harness for draw_scroll_fade tests: a fake 2D context that records
+// fillRect calls with the globalAlpha in effect, driven through the real
+// Renderer.prototype.draw_scroll_fade.
+// Viewport is (x=0, y=10, w=300, h=120) → fadeH = min(20, 40) = 20.
+function fade_harness() {
     const fills = [];
     const ctx = {
         globalAlpha: 1,
@@ -760,50 +764,55 @@ test('render: scroll edge fades ramp progressively with the scroll position', ()
     };
     const fake = { ctx: ctx, upx: function(n) { return n; } };
     const draw = R.Renderer.prototype.draw_scroll_fade;
-    // viewport h=120 → fadeH = min(20, 40) = 20 → strength ramps over 20px;
-    // top fill at y=10, bottom fill at y=110
-    const fillsAt = function(offset, maxScroll) {
-        fills.length = 0;
-        draw.call(fake, 0, 10, 300, 120, offset, maxScroll);
-        return fills.slice();
+    return {
+        ctx: ctx,
+        fills: fills,
+        fillsAt: function(offset, maxScroll) {
+            fills.length = 0;
+            draw.call(fake, 0, 10, 300, 120, offset, maxScroll);
+            return fills.slice();
+        },
+        drawRaw: function(target, h, offset, maxScroll) {
+            fills.length = 0;
+            draw.call(target || fake, 0, 10, 300, h, offset, maxScroll);
+            return fills.slice();
+        },
+        top: function(alpha) { return { x: 0, y: 10, w: 300, h: 20, alpha: alpha }; },
+        bottom: function(alpha) { return { x: 0, y: 110, w: 300, h: 20, alpha: alpha }; }
     };
-    const top = function(alpha) { return { x: 0, y: 10, w: 300, h: 20, alpha: alpha }; };
-    const bottom = function(alpha) { return { x: 0, y: 110, w: 300, h: 20, alpha: alpha }; };
-    assertDeepEqual(fillsAt(0, 92), [bottom(1)], 'at the top: only the bottom fade, full strength');
-    assertDeepEqual(fillsAt(5, 92), [top(0.25), bottom(1)], 'top fade ramps in progressively');
-    assertDeepEqual(fillsAt(10, 92), [top(0.5), bottom(1)], 'halfway up the ramp');
-    assertDeepEqual(fillsAt(20, 92), [top(1), bottom(1)], 'one fade height scrolled: full strength');
-    assertDeepEqual(fillsAt(82, 92), [top(1), bottom(0.5)], 'approaching the end: bottom fade fades out');
-    assertDeepEqual(fillsAt(92, 92), [top(1)], 'at the end: only the top fade remains');
-    assertDeepEqual(fillsAt(0, 0), [], 'no overflow: no fades at all');
-    assertEqual(ctx.globalAlpha, 1, 'globalAlpha restored after drawing');
+}
+
+test('render: scroll edge fades ramp progressively with the scroll position', () => {
+    const h = fade_harness();
+    assertDeepEqual(h.fillsAt(0, 92), [h.bottom(1)], 'at the top: only the bottom fade, full strength');
+    assertDeepEqual(h.fillsAt(5, 92), [h.top(0.25), h.bottom(1)], 'top fade ramps in progressively');
+    assertDeepEqual(h.fillsAt(10, 92), [h.top(0.5), h.bottom(1)], 'halfway up the ramp');
+    assertDeepEqual(h.fillsAt(20, 92), [h.top(1), h.bottom(1)], 'one fade height scrolled: full strength');
+    assertDeepEqual(h.fillsAt(82, 92), [h.top(1), h.bottom(0.5)], 'approaching the end: bottom fade fades out');
+    assertDeepEqual(h.fillsAt(92, 92), [h.top(1)], 'at the end: only the top fade remains');
+    assertDeepEqual(h.fillsAt(0, 0), [], 'no overflow: no fades at all');
+    assertEqual(h.ctx.globalAlpha, 1, 'globalAlpha restored after drawing');
 });
 
 test('render: scroll edge fades clamp over-scrolled offsets to the end states', () => {
-    const fills = [];
-    const ctx = {
-        globalAlpha: 1,
-        createLinearGradient: function() { return { addColorStop: function() {} }; },
-        fillRect: function(x, y, w, h) {
-            fills.push({ x: x, y: y, w: w, h: h, alpha: ctx.globalAlpha });
-        }
-    };
-    const fake = { ctx: ctx, upx: function(n) { return n; } };
-    const draw = R.Renderer.prototype.draw_scroll_fade;
-    const fillsAt = function(offset, maxScroll) {
-        fills.length = 0;
-        draw.call(fake, 0, 10, 300, 120, offset, maxScroll);
-        return fills.slice();
-    };
-    const top = function(alpha) { return { x: 0, y: 10, w: 300, h: 20, alpha: alpha }; };
-    const bottom = function(alpha) { return { x: 0, y: 110, w: 300, h: 20, alpha: alpha }; };
-    assertDeepEqual(fillsAt(-5, 92), [bottom(1)], 'rubber-banded past the top: no top fade');
-    assertDeepEqual(fillsAt(100, 92), [top(1)], 'rubber-banded past the end: no bottom fade');
-    fills.length = 0;
-    draw.call(fake, 0, 10, 300, 0, 50, 92); // degenerate viewport
-    assertEqual(fills.length, 0, 'zero-height viewport draws nothing');
-    draw.call({ ctx: {}, upx: function(n) { return n; } }, 0, 10, 300, 120, 50, 92);
-    assertEqual(fills.length, 0, 'context without gradients is skipped safely');
+    const h = fade_harness();
+    assertDeepEqual(h.fillsAt(-5, 92), [h.bottom(1)], 'rubber-banded past the top: no top fade');
+    assertDeepEqual(h.fillsAt(100, 92), [h.top(1)], 'rubber-banded past the end: no bottom fade');
+    assertEqual(h.drawRaw(null, 0, 50, 92).length, 0, 'zero-height viewport draws nothing');
+    assertEqual(h.drawRaw({ ctx: {}, upx: function(n) { return n; } }, 120, 50, 92).length, 0,
+        'context without gradients is skipped safely');
+});
+
+test('render: scroll edge fades reach full strength on short lists (maxScroll < fadeH)', () => {
+    // Regression: when the overflow is smaller than one fade height, the ramp
+    // distance must cap at maxScroll so the edge fades still reach full
+    // strength — otherwise slightly-overflowing lists get washed-out fades.
+    const h = fade_harness();
+    // maxScroll=10 < fadeH=20 → rampH=10: full strength at both edges.
+    assertDeepEqual(h.fillsAt(0, 10), [h.bottom(1)], 'short list at top: bottom fade at full strength');
+    assertDeepEqual(h.fillsAt(10, 10), [h.top(1)], 'short list at end: top fade at full strength');
+    assertDeepEqual(h.fillsAt(5, 10), [h.top(0.5), h.bottom(0.5)],
+        'short list midpoint: both fades cross-fade at half strength');
 });
 
 test('render: guide preview uses board grass, shadows, and scene items without highlights', () => {

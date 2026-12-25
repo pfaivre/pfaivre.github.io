@@ -10,24 +10,79 @@ var AGGestures = (function() {
     // over-scroll bounce stays short before the spring-back.
     var FLING_EDGE_DAMPING = 0.5;
     var DRAG_VELOCITY_WINDOW_MS = 100;
+    // Sample history is kept for twice the velocity window: enough for
+    // release() to walk back and find a pair spanning SAMPLE_MIN_SPAN_MS.
+    var SAMPLE_MAX_AGE_MS = 2 * DRAG_VELOCITY_WINDOW_MS;
+    var SAMPLE_MIN_SPAN_MS = 8;
 
-    // Incremental rubber-band resistance for inertial motion: a step that
-    // crosses an edge, or pushes further out while already past it, is damped
-    // by the factor; steps back toward the content are unresisted. Unlike
-    // applying rubber_band() to the absolute position, this stays continuous
-    // when the motion starts from an already over-scrolled position (no
-    // double-damping jump). A locked axis (max <= min) never moves.
-    function resist_step(current, step, min, max, factor) {
-        if (max <= min) { return current; }
-        var next = current + step;
-        if (step > 0) {
-            if (current >= max) { return current + step * factor; }
-            if (next > max) { return max + (next - max) * factor; }
-        } else if (step < 0) {
-            if (current <= min) { return current + step * factor; }
-            if (next < min) { return min + (next - min) * factor; }
+    // One fling step on a single axis: advance the position with rubber-band
+    // resistance at the edges (AGLayout.resist_step), damp the velocity hard
+    // while pushing into an edge, apply the regular decay, and zero the
+    // velocity below the stop threshold. Shared by the scroll lists and the
+    // game-board pan so both fling identically.
+    function step_fling_axis(pos, velocity, min, max, dt, zoom) {
+        var step = velocity / zoom * dt;
+        var r = AGLayout.resist_step(pos, step, min, max, RUBBER_BAND_FACTOR);
+        var v = velocity;
+        if (r.resisted) { v *= Math.pow(FLING_EDGE_DAMPING, dt / 16.667); }
+        v *= Math.pow(FLING_DECAY, dt / 16.667);
+        if (Math.abs(v) < FLING_STOP_VELOCITY) { v = 0; }
+        return { pos: r.value, velocity: v };
+    }
+
+    // Release-velocity tracker shared by the scroll lists and the pan.
+    // Mobile browsers coalesce pointermove delivery (often aligned to
+    // animation frames), so a per-event EMA sampled at the last pointermove
+    // is frequently stale or unrepresentative, which made flings start
+    // unreliably on touch screens. Instead, a short history of pointer
+    // samples is kept and the release velocity is estimated from the most
+    // recent motion segment of sufficient duration inside a trailing window.
+    function create_velocity_tracker() {
+        var samples = [];
+
+        function reset() { samples = []; }
+
+        function push(x, y, time) {
+            var last = samples.length ? samples[samples.length - 1] : null;
+            // Duplicate or out-of-order timestamps (synthetic hover re-fires,
+            // coalesced events) carry no new motion information.
+            if (last && time <= last.t) { return; }
+            samples.push({ t: time, x: x, y: y });
+            var cutoff = time - SAMPLE_MAX_AGE_MS;
+            while (samples.length > 2 && samples[0].t < cutoff) { samples.shift(); }
         }
-        return next;
+
+        // Velocity of the most recent segment spanning at least
+        // SAMPLE_MIN_SPAN_MS inside the trailing DRAG_VELOCITY_WINDOW_MS
+        // before the lift. Samples outside the window (stale motion, or
+        // future-dated timestamps from clock skew) do not count, so a finger
+        // held still before lifting still produces no fling. Unlike a
+        // net-displacement average over the whole window, following the most
+        // recent segment means a direction reversal inside the window flings
+        // along the finger's final direction, not the net displacement.
+        function release(time) {
+            var windowStart = time - DRAG_VELOCITY_WINDOW_MS;
+            var newestIdx = -1;
+            for (var i = samples.length - 1; i >= 0; i--) {
+                if (samples[i].t > time) { continue; }
+                if (samples[i].t < windowStart) { break; }
+                newestIdx = i;
+                break;
+            }
+            if (newestIdx < 0) { return { x: 0, y: 0 }; }
+            var newest = samples[newestIdx];
+            for (var j = newestIdx - 1; j >= 0; j--) {
+                var s = samples[j];
+                if (s.t < windowStart) { break; }
+                var span = newest.t - s.t;
+                if (span >= SAMPLE_MIN_SPAN_MS) {
+                    return { x: (newest.x - s.x) / span, y: (newest.y - s.y) / span };
+                }
+            }
+            return { x: 0, y: 0 };
+        }
+
+        return { reset: reset, push: push, release: release };
     }
 
     function create_scroll(names) {
@@ -37,10 +92,8 @@ var AGGestures = (function() {
         var active = null;
         var start_offset = 0;
         var start_y = 0;
-        var last_y = 0;
-        var last_t = 0;
-        var drag_velocity = 0;
         var fling_velocity = 0;
+        var tracker = create_velocity_tracker();
 
         names.forEach(function(name) {
             offsets[name] = 0;
@@ -51,12 +104,19 @@ var AGGestures = (function() {
         function target(name) { return targets[name] || 0; }
         function get_mode() { return mode; }
         function is_dragging(name) { return mode === 'dragging' && active === name; }
+        // Whether the gesture currently owns the named offset (dragging,
+        // snapping or flinging): callers must not clamp an owned offset,
+        // which may legitimately be over-scrolled before springing back.
+        function owns_position(name) {
+            return (mode === 'dragging' || mode === 'snapping' || mode === 'flinging') &&
+                active === name;
+        }
 
         function reset_motion() {
             mode = 'idle';
             active = null;
-            drag_velocity = 0;
             fling_velocity = 0;
+            tracker.reset();
         }
 
         function cancel(name, layout) {
@@ -81,7 +141,14 @@ var AGGestures = (function() {
 
         function set_target(name, layout, value, immediate, reduced) {
             if (targets[name] === undefined) { return; }
-            if (mode === 'flinging') { reset_motion(); }
+            if (mode === 'flinging') {
+                // Cancelling a fling that over-scrolled: clamp the offset now
+                // so the next draw-path clamp does not snap it in one frame.
+                reset_motion();
+                if (layout && layout.maxScroll !== undefined) {
+                    offsets[name] = AGLayout.clamp_offset(layout, offsets[name]);
+                }
+            }
             var clamped = layout && layout.maxScroll !== undefined ?
                 AGLayout.clamp_offset(layout, value) : value;
             targets[name] = clamped;
@@ -95,9 +162,8 @@ var AGGestures = (function() {
             active = name;
             start_offset = offset(name);
             start_y = pointer_start_y;
-            last_y = current_y;
-            last_t = time;
             targets[name] = start_offset;
+            tracker.push(0, current_y, time);
         }
 
         function move_drag(name, layout, current_y, time) {
@@ -108,23 +174,16 @@ var AGGestures = (function() {
             var next = AGLayout.rubber_band(raw, layout.maxScroll || 0, RUBBER_BAND_FACTOR);
             offsets[name] = next;
             targets[name] = next;
-            var dt = time - last_t;
-            if (dt > 0) {
-                var instant = (current_y - last_y) / dt;
-                drag_velocity = drag_velocity * 0.6 + instant * 0.4;
-            }
-            last_y = current_y;
-            last_t = time;
+            tracker.push(0, current_y, time);
             return next;
         }
 
         function end_drag(name, layout, time, allow_fling, reduced) {
             if (!is_dragging(name)) { return mode; }
             var velocity = 0;
-            if (allow_fling && !reduced && time - last_t <= DRAG_VELOCITY_WINDOW_MS) {
-                velocity = -drag_velocity;
+            if (allow_fling && !reduced) {
+                velocity = -tracker.release(time).y;
             }
-            drag_velocity = 0;
             if (!layout || layout.maxScroll === undefined) {
                 reset_motion();
                 return mode;
@@ -151,7 +210,17 @@ var AGGestures = (function() {
         function update(name, layout, dt, reduced) {
             if (reduced) {
                 Object.keys(targets).forEach(function(key) { offsets[key] = targets[key]; });
-                if (mode === 'flinging' || mode === 'snapping') { reset_motion(); }
+                if (mode === 'flinging' || mode === 'snapping') {
+                    // Clamp any over-scroll before going idle so the offset
+                    // never rests past an edge under reduced motion.
+                    if (layout && layout.maxScroll !== undefined) {
+                        Object.keys(offsets).forEach(function(key) {
+                            offsets[key] = AGLayout.clamp_offset(layout, offsets[key]);
+                            targets[key] = offsets[key];
+                        });
+                    }
+                    reset_motion();
+                }
                 return;
             }
             if (mode === 'dragging') { return; }
@@ -160,17 +229,12 @@ var AGGestures = (function() {
                     reset_motion();
                     return;
                 }
-                var step = fling_velocity * dt;
-                var next = offset(name) + step;
-                var banded = resist_step(offset(name), step, 0, layout.maxScroll || 0, RUBBER_BAND_FACTOR);
-                offsets[name] = banded;
-                targets[name] = banded;
-                if (banded !== next) {
-                    fling_velocity *= Math.pow(FLING_EDGE_DAMPING, dt / 16.667);
-                }
-                fling_velocity *= Math.pow(FLING_DECAY, dt / 16.667);
-                if (Math.abs(fling_velocity) < FLING_STOP_VELOCITY) {
-                    fling_velocity = 0;
+                var r = step_fling_axis(offset(name), fling_velocity,
+                    0, layout.maxScroll || 0, dt, 1);
+                offsets[name] = r.pos;
+                targets[name] = r.pos;
+                fling_velocity = r.velocity;
+                if (fling_velocity === 0) {
                     var stopped = AGLayout.clamp_offset(layout, offset(name));
                     if (stopped !== offset(name)) {
                         // Stopped past an edge: spring back instead of freezing.
@@ -178,8 +242,11 @@ var AGGestures = (function() {
                         targets[name] = stopped;
                     } else {
                         reset_motion();
+                        return;
                     }
                 }
+                if (mode === 'flinging') { return; }
+                // mode === 'snapping': fall through to start the spring-back.
             }
             if (targets[name] === undefined) { return; }
             var current = offset(name);
@@ -196,11 +263,7 @@ var AGGestures = (function() {
 
         function clamp(name, layout) {
             if (!layout || layout.maxScroll === undefined) { return 0; }
-            // Dragging, snapping and flinging own the offset — a fling may
-            // legitimately over-scroll past the edges before springing back.
-            if ((mode === 'dragging' || mode === 'snapping' || mode === 'flinging') && active === name) {
-                return offset(name);
-            }
+            if (owns_position(name)) { return offset(name); }
             var current = AGLayout.clamp_offset(layout, offset(name));
             offsets[name] = current;
             targets[name] = AGLayout.clamp_offset(layout, target(name));
@@ -223,6 +286,7 @@ var AGGestures = (function() {
             target: target,
             mode: get_mode,
             is_dragging: is_dragging,
+            owns_position: owns_position,
             cancel: cancel,
             reset: reset,
             set_target: set_target,
@@ -235,26 +299,21 @@ var AGGestures = (function() {
         };
     }
 
-    // Release velocity is estimated from a short history of pointer samples
-    // over a trailing window instead of a per-event EMA: mobile browsers
-    // coalesce pointermove delivery (often aligned to animation frames), so
-    // the last event before a lift can be stale or unrepresentative, which
-    // made flings start unreliably on touch screens.
-    var PAN_SAMPLE_MAX_AGE_MS = 400;
-    var PAN_SAMPLE_MIN_SPAN_MS = 8;
-
     function create_pan() {
         var mode = 'idle';
         var start_cam_x = 0;
         var start_cam_y = 0;
         var pointer_start_x = 0;
         var pointer_start_y = 0;
-        var samples = [];
         var fling_vx = 0;
         var fling_vy = 0;
+        var tracker = create_velocity_tracker();
 
         function get_mode() { return mode; }
         function is_dragging() { return mode === 'dragging'; }
+        function owns_position() {
+            return mode === 'dragging' || mode === 'snapping' || mode === 'flinging';
+        }
 
         function reset() {
             mode = 'idle';
@@ -262,19 +321,9 @@ var AGGestures = (function() {
             start_cam_y = 0;
             pointer_start_x = 0;
             pointer_start_y = 0;
-            samples = [];
             fling_vx = 0;
             fling_vy = 0;
-        }
-
-        function push_sample(x, y, time) {
-            var last = samples.length ? samples[samples.length - 1] : null;
-            // Duplicate or out-of-order timestamps (synthetic hover re-fires,
-            // coalesced events) carry no new motion information.
-            if (last && time <= last.t) { return; }
-            samples.push({ t: time, x: x, y: y });
-            var cutoff = time - PAN_SAMPLE_MAX_AGE_MS;
-            while (samples.length > 2 && samples[0].t < cutoff) { samples.shift(); }
+            tracker.reset();
         }
 
         function start(camera, pointer_start_x_value, pointer_start_y_value,
@@ -285,7 +334,7 @@ var AGGestures = (function() {
             start_cam_y = camera.y;
             pointer_start_x = pointer_start_x_value;
             pointer_start_y = pointer_start_y_value;
-            push_sample(current_x, current_y, time);
+            tracker.push(current_x, current_y, time);
         }
 
         function move(camera, bounds, zoom, current_x, current_y, time) {
@@ -298,26 +347,7 @@ var AGGestures = (function() {
                 raw_x - bounds.minX, bounds.maxX - bounds.minX, RUBBER_BAND_FACTOR);
             camera.y = camera.targetY = bounds.minY + AGLayout.rubber_band(
                 raw_y - bounds.minY, bounds.maxY - bounds.minY, RUBBER_BAND_FACTOR);
-            push_sample(current_x, current_y, time);
-        }
-
-        // Average pointer velocity over the trailing DRAG_VELOCITY_WINDOW_MS
-        // before the lift. Samples outside the window (stale motion, or
-        // future-dated timestamps from clock skew) do not count, so a finger
-        // held still before lifting still produces no fling.
-        function release_velocity(time) {
-            var oldest = null;
-            var newest = null;
-            for (var i = 0; i < samples.length; i++) {
-                var s = samples[i];
-                if (s.t > time || s.t < time - DRAG_VELOCITY_WINDOW_MS) { continue; }
-                if (!oldest) { oldest = s; }
-                newest = s;
-            }
-            if (!oldest || oldest === newest) { return { x: 0, y: 0 }; }
-            var span = newest.t - oldest.t;
-            if (span < PAN_SAMPLE_MIN_SPAN_MS) { return { x: 0, y: 0 }; }
-            return { x: (newest.x - oldest.x) / span, y: (newest.y - oldest.y) / span };
+            tracker.push(current_x, current_y, time);
         }
 
         function end(camera, bounds, time, allow_fling, reduced) {
@@ -325,7 +355,7 @@ var AGGestures = (function() {
             var fx = 0;
             var fy = 0;
             if (allow_fling && !reduced) {
-                var v = release_velocity(time);
+                var v = tracker.release(time);
                 fx = -v.x;
                 fy = -v.y;
             }
@@ -361,32 +391,20 @@ var AGGestures = (function() {
 
         function update_fling(camera, bounds, zoom, dt) {
             if (mode !== 'flinging') { return; }
-            var step_x = fling_vx / zoom * dt;
-            var step_y = fling_vy / zoom * dt;
-            var next_x = camera.x + step_x;
-            var next_y = camera.y + step_y;
-            // Over-scroll past the bounds with rubber-band resistance instead
-            // of dead-stopping; velocity is damped hard while pushing into an
-            // edge so the bounce stays short.
-            var banded_x = resist_step(camera.x, step_x, bounds.minX, bounds.maxX, RUBBER_BAND_FACTOR);
-            var banded_y = resist_step(camera.y, step_y, bounds.minY, bounds.maxY, RUBBER_BAND_FACTOR);
-            camera.x = camera.targetX = banded_x;
-            camera.y = camera.targetY = banded_y;
-            if (banded_x !== next_x) { fling_vx *= Math.pow(FLING_EDGE_DAMPING, dt / 16.667); }
-            if (banded_y !== next_y) { fling_vy *= Math.pow(FLING_EDGE_DAMPING, dt / 16.667); }
-            var decay = Math.pow(FLING_DECAY, dt / 16.667);
-            fling_vx *= decay;
-            fling_vy *= decay;
-            if (Math.abs(fling_vx) < FLING_STOP_VELOCITY) { fling_vx = 0; }
-            if (Math.abs(fling_vy) < FLING_STOP_VELOCITY) { fling_vy = 0; }
+            var rx = step_fling_axis(camera.x, fling_vx, bounds.minX, bounds.maxX, dt, zoom);
+            var ry = step_fling_axis(camera.y, fling_vy, bounds.minY, bounds.maxY, dt, zoom);
+            camera.x = camera.targetX = rx.pos;
+            camera.y = camera.targetY = ry.pos;
+            fling_vx = rx.velocity;
+            fling_vy = ry.velocity;
             if (fling_vx === 0 && fling_vy === 0) {
-                var clamped_x = Math.max(bounds.minX, Math.min(bounds.maxX, camera.x));
-                var clamped_y = Math.max(bounds.minY, Math.min(bounds.maxY, camera.y));
-                if (clamped_x !== camera.x || clamped_y !== camera.y) {
+                var cx = Math.max(bounds.minX, Math.min(bounds.maxX, camera.x));
+                var cy = Math.max(bounds.minY, Math.min(bounds.maxY, camera.y));
+                if (cx !== camera.x || cy !== camera.y) {
                     // Stopped past an edge: spring back instead of freezing.
                     mode = 'snapping';
-                    camera.targetX = clamped_x;
-                    camera.targetY = clamped_y;
+                    camera.targetX = cx;
+                    camera.targetY = cy;
                 } else {
                     reset();
                 }
@@ -403,13 +421,32 @@ var AGGestures = (function() {
             }
         }
 
+        // Per-frame pan update: cancel the gesture when interaction is no
+        // longer allowed (wrong screen, follow mode, reduced motion mid-fling
+        // or mid-snap), then advance the fling. Returns 'cancelled' when the
+        // guard triggered so the caller can clamp the camera, otherwise the
+        // current mode. Owns the mode vocabulary so the renderer never
+        // branches on gesture state names.
+        function update(camera, bounds, zoom, dt, reduced, active) {
+            if (mode !== 'idle' && (!active || (reduced && mode !== 'dragging'))) {
+                reset();
+                return 'cancelled';
+            }
+            if (mode === 'flinging') {
+                update_fling(camera, bounds, zoom, dt);
+            }
+            return mode;
+        }
+
         return {
             mode: get_mode,
             is_dragging: is_dragging,
+            owns_position: owns_position,
             cancel: reset,
             start: start,
             move: move,
             end: end,
+            update: update,
             update_fling: update_fling,
             finish_snap: finish_snap
         };

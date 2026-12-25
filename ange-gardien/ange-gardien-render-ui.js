@@ -221,18 +221,18 @@ Renderer.prototype.draw_wood_text_left = function(x, y, text, color, scale, big)
 // The edge shadows take the current scroll offset and maxScroll and ramp
 // their strength over one fade height of scrolling, so they appear and
 // disappear progressively with the scroll position instead of popping in
-// and out when overflow starts or ends. Over-scrolled offsets (rubber
-// band) clamp to the nearest end state.
+// and out when overflow starts or ends. The ramp distance is capped at
+// maxScroll so short lists still reach full fade strength at the edges.
+// Over-scrolled offsets (rubber band) clamp to the nearest end state.
 Renderer.prototype.draw_scroll_fade = function(x, y, w, h, offset, maxScroll) {
     var ctx = this.ctx;
     if (!ctx.createLinearGradient || !ctx.fillRect) { return; }
     var fadeH = Math.min(this.upx(20), Math.round(h / 3));
-    if (fadeH <= 0) { return; }
-    var off = typeof offset === 'number' ? offset : 0;
-    var max = typeof maxScroll === 'number' ? maxScroll : 0;
-    var topStrength = Math.max(0, Math.min(1, off / fadeH));
-    var bottomStrength = Math.max(0, Math.min(1, (max - off) / fadeH));
-    var prevAlpha = typeof ctx.globalAlpha === 'number' ? ctx.globalAlpha : 1;
+    if (fadeH <= 0 || maxScroll <= 0) { return; }
+    var rampH = Math.min(fadeH, maxScroll);
+    var topStrength = Math.max(0, Math.min(1, offset / rampH));
+    var bottomStrength = Math.max(0, Math.min(1, (maxScroll - offset) / rampH));
+    var prevAlpha = ctx.globalAlpha;
     if (topStrength > 0) {
         var g = ctx.createLinearGradient(0, y, 0, y + fadeH);
         g.addColorStop(0, 'rgba(0, 0, 0, 0.35)');
