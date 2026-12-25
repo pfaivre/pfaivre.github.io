@@ -150,10 +150,22 @@ written atomically (tmp file + rename, cleaned up on failure) through the inject
 ## Backlog
 
 - [x] Increase the glow radius of the vegetables.
+- [ ] Fix the iOS vegetable glow on the game board: it overflows its box as a square,
+  while level select looks correct. Investigate `sprite_glow`'s cached `shadowBlur`
+  path: the board includes `zoom` in the baked blur and then draws the cached canvas
+  under the zoomed transform, so the blur may be scaled twice; check WebKit's
+  offscreen shadow padding/clipping too.
 - [ ] Make the title screen a full-screen meadow.
 - [ ] Zoom out the game board so the whole grid fits on small screens while preserving
   readability and correct camera bounds.
+- [ ] Fix game-board panning on touch screens so inertia reliably continues after finger
+  lift instead of sometimes stopping immediately.
+- [ ] Add rubber-band over-scroll when a list or the map reaches an edge during inertial
+  scrolling or panning.
+- [ ] Fade scrolling-edge gradients progressively as the scroll position approaches a
+  boundary instead of showing and hiding them abruptly when overflow starts or ends.
 - [ ] Improve the settings page layout, including margins, colors, and spacing.
+- [ ] Add a transition effect between screens.
 - [x] Make help less verbose and add illustrations; open a paged guide on level entry and
   persist the seen/dismissed state so it does not reopen unexpectedly. Separate one-time
   guides introduce cut grass, the interrupteur and walls, mines, and the katana on their
