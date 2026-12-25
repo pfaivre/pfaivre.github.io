@@ -258,7 +258,7 @@ function build(io) {
     // RGBA footprint (w * h); ties break toward the smaller shelf width.
     // The PNG bytes themselves can still differ across Node/zlib versions
     // (deflate output, and the indexed-vs-RGBA 'auto' choice) — see the note
-    // in ange-gardien.test-png.js — but frame positions no longer do.
+    // in tests/test-png.js — but frame positions no longer do.
     let best = null;
     for (const shelfW of candidates) {
         const layout = shelf_pack(keys, sprites, shelfW);

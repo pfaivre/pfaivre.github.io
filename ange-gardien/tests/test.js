@@ -4,7 +4,13 @@ const path = require('node:path');
 const { test: node_test } = require('node:test');
 const assert = require('node:assert/strict');
 
+const ROOT = path.join(__dirname, '..');
+
 function read_src(name) {
+    return fs.readFileSync(path.join(ROOT, name), 'utf8');
+}
+
+function read_case(name) {
     return fs.readFileSync(path.join(__dirname, name), 'utf8');
 }
 
@@ -102,36 +108,36 @@ function solve_map(map) {
 
 
 const CASE_FILES = [
-    'ange-gardien.test-gen.js',
-    'ange-gardien.test-run.js',
-    'ange-gardien.test-veg.js',
-    'ange-gardien.test-shop.js',
-    'ange-gardien.test-save.js',
-    'ange-gardien.test-guide.js',
-    'ange-gardien.test-audio.js',
-    'ange-gardien.test-autotile.js',
-    'ange-gardien.test-bush.js',
-    'ange-gardien.test-carrot.js',
-    'ange-gardien.test-placement.js',
-    'ange-gardien.test-layout.js',
-    'ange-gardien.test-gestures.js',
-    'ange-gardien.test-render.js',
-    'ange-gardien.test-font.js',
-    'ange-gardien.test-render-fx.js',
-    'ange-gardien.test-render-shadows.js',
-    'ange-gardien.test-render-toudou-shadow.js',
-    'ange-gardien.test-intro.js',
-    'ange-gardien.test-butterfly.js',
-    'ange-gardien.test-anims.js',
-    'ange-gardien.test-start.js',
-    'ange-gardien.test-png.js',
-    'ange-gardien.test-sw.js'
+    'test-gen.js',
+    'test-run.js',
+    'test-veg.js',
+    'test-shop.js',
+    'test-save.js',
+    'test-guide.js',
+    'test-audio.js',
+    'test-autotile.js',
+    'test-bush.js',
+    'test-carrot.js',
+    'test-placement.js',
+    'test-layout.js',
+    'test-gestures.js',
+    'test-render.js',
+    'test-font.js',
+    'test-render-fx.js',
+    'test-render-shadows.js',
+    'test-render-toudou-shadow.js',
+    'test-intro.js',
+    'test-butterfly.js',
+    'test-anims.js',
+    'test-start.js',
+    'test-png.js',
+    'test-sw.js'
 ];
 for (const name of CASE_FILES) {
     const run_cases = new Function(
         'E', 'test', 'assertEqual', 'assertTrue', 'assertDeepEqual', 'hand_map', 'solve_map',
         'SPRITES_SRC', 'read_src', 'require', 'base_dir',
-        read_src(name));
+        read_case(name));
     run_cases(E, test, assertEqual, assertTrue, assertDeepEqual, hand_map, solve_map,
-        read_src('sprites-pixel-data.js'), read_src, require, __dirname);
+        read_src('sprites-pixel-data.js'), read_src, require, ROOT);
 }

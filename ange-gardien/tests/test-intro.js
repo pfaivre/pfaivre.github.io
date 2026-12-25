@@ -1,5 +1,5 @@
 
-const H = new Function('read_src', read_src('ange-gardien.test-fake-dom.js')
+const H = new Function('read_src', read_src('tests/test-fake-dom.js')
     + '\n;return { recording_canvas: recording_canvas, load_render_scope: load_render_scope };')(read_src);
 const recording_canvas = H.recording_canvas;
 const R = H.load_render_scope(read_src);

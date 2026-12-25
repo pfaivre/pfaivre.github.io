@@ -26,7 +26,7 @@ Node 18 or newer is required for the unit tests and for every generator/packer s
 
 ```bash
 # From the repository root
-node --test ange-gardien/ange-gardien.test.js
+node --test ange-gardien/tests/test.js
 
 # Or from ange-gardien/
 cd ange-gardien
@@ -37,23 +37,23 @@ The suite covers game rules and generation, saves, layout, gestures, rendering, 
 PNG encoding/decoding, generator correspondence, and the service worker. Keep it fully
 green. Do not skip PNG or generator tests; they are expected to run in Node too.
 
-`ange-gardien.test.js` loads every case file listed in its `CASE_FILES` array. Register
+`tests/test.js` loads every case file listed in its `CASE_FILES` array. Register
 new test files there. Browser scripts are evaluated as classic scripts with `new Function`;
 return the symbols a test needs explicitly. The shared helpers are `read_src`, `test`,
 `assertEqual`, `assertTrue`, and `assertDeepEqual`.
 
 For browser-level checks, use:
 
-- `ange-gardien/test-ui.html` for the UI flow;
-- `ange-gardien/test-render.html` for rendering;
+- `ange-gardien/tests/test-ui.html` for the UI flow;
+- `ange-gardien/tests/test-render.html` for rendering;
 - `ange-gardien/debug.html`, `debug-sprites.html`, and `debug-autotile.html` for focused
   visual debugging.
 
 Append `#debug` to the app URL to expose `window.__AG`, which provides frame stepping,
 tapping, keyboard input, widget inspection, and state inspection helpers.
 
-Browser-flow caveat: `test-ui.html` rolls a random map per load (pin it with `#s=<seed>`
-in the URL hash, e.g. `test-ui.html#debug&s=5`) and drives the game with hardcoded
+Browser-flow caveat: `tests/test-ui.html` rolls a random map per load (pin it with `#s=<seed>`
+in the URL hash, e.g. `tests/test-ui.html#debug&s=5`) and drives the game with hardcoded
 544×384 framebuffer coordinates, so it is seed- and window-size sensitive. Open it at
 exactly 544×384 (the header auto-hides at that height, making the canvas exactly
 544×384 CSS px); at other sizes its blind taps miss. Some seeds also poof before the
@@ -102,7 +102,7 @@ or `ange-gardien-render.js`, which are already large.
   `sprites-pixel/font-big.px`. Keep every display string inside the charset — the font
   tests audit the string literals of every runtime script (both quote styles) against
   FONT_CHARSET and fail on any missing glyph; non-display literals (ids, colors,
-  separators) sit in an explicit per-file allowlist in `ange-gardien.test-font.js`.
+  separators) sit in an explicit per-file allowlist in `tests/test-font.js`.
 - If the save shape changes, update validation and migration in `ange-gardien-save.js` and
   test compatible older saves. Do not discard valid progress.
 
@@ -186,5 +186,5 @@ written atomically (tmp file + rename, cleaned up on failure) through the inject
   regression test.
 - [ ] Remake the app icon: grass background like a level tile, with a carrot in the
   center.
-- [ ] Move the unit test files to a dedicated folder.
+- [x] Move the unit test files to a dedicated folder.
 - [ ] Add a debug page for particles.
