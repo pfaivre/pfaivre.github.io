@@ -1,11 +1,16 @@
 
-var CACHE = 'ange-gardien-v25';
+// The build version lives in one place (ange-gardien-version.js): the cache
+// name derives from it, and the title screen displays the same string.
+importScripts('./ange-gardien-version.js');
+
+var CACHE = 'ange-gardien-' + AG_VERSION;
 
 var APP_SHELL = [
     './',
     './index.html',
     './ange-gardien.css',
     './manifest.webmanifest',
+    './ange-gardien-version.js',
     './sprites-pixel-data.js',
     './ange-gardien-anims.js',
     './ange-gardien-engine.js',
@@ -25,6 +30,7 @@ var APP_SHELL = [
     './ange-gardien-render-bg.js',
     './ange-gardien-render-board.js',
     './ange-gardien-render-fx.js',
+    './ange-gardien-transition.js',
     './ange-gardien-audio.js',
     './ange-gardien-ui.js',
     '../index.css',

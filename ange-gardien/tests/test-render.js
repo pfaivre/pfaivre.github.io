@@ -8,7 +8,7 @@ const R = new Function(renderSrc + '\n;return { Renderer: Renderer, anim_duratio
     + ' bush_shake_dx: bush_shake_dx, BUSH_SHAKE_MS: BUSH_SHAKE_MS,'
     + ' plunge_pos: plunge_pos, PLUNGE_HOP_MS: PLUNGE_HOP_MS,'
     + ' PLUNGE_SINK_MS: PLUNGE_SINK_MS, PLUNGE_BEAT_MS: PLUNGE_BEAT_MS,'
-    + ' W_BASE: W_BASE, RENDER_W: RENDER_W, RENDER_H: RENDER_H,'
+    + ' W_BASE: W_BASE, RENDER_W: RENDER_W, RENDER_H: RENDER_H, MENU_BG_BLEED: MENU_BG_BLEED,'
     + ' BUSH_SPRITES: BUSH_SPRITES, bush_sprite_index: bush_sprite_index,'
     + ' DIR_NAMES: DIR_NAMES, CELL_WALL: CELL_WALL, CELL_WALL_DOWN: CELL_WALL_DOWN,'
     + ' FONT_GH: FONT_GH, FONT_GW: FONT_GW, FONT_INDEX: FONT_INDEX,'
@@ -975,4 +975,112 @@ test('render: guide_open pauses run simulation without stopping drawing', () => 
     r.frame(500);
     assertEqual(r.acc, 0, 'no simulation time accumulates behind the guide');
     assertEqual(draws, 2, 'the guide and board still render');
+});
+
+test('render: draw_menu_screen uses the wider menuBg bleed — no edge-column stretching', () => {
+    const calls = [];
+    const ctx = {
+        save() {}, restore() {},
+        scale(x, y) { calls.push(['scale', x, y]); },
+        translate(x, y) { calls.push(['translate', x, y]); },
+        drawImage() { calls.push(['drawImage'].concat(Array.prototype.slice.call(arguments))); }
+    };
+    // Wider menu bg: RENDER_W + 2*MENU_BG_BLEED. Import the constant so the
+    // test catches regressions if MENU_BG_BLEED changes.
+    const BLEED = R.MENU_BG_BLEED;
+    const menuBg = { width: 544 + 2 * BLEED, height: 384 };
+    const fake = { dpr: 1, renderScale: 1, viewW: 1280, viewH: 720,
+        menuBg: menuBg, bg: null,
+        draw_water_glints() {}, draw_sky() {} };
+    const draw = R.Renderer.prototype.draw_menu_screen;
+    const coverScale = Math.max(1280 / 544, 720 / 384);
+
+    // no sway: exactly one blit (the full wider bg), no edge-fill
+    draw.call(fake, ctx, 16);
+    let blits = calls.filter(c => c[0] === 'drawImage');
+    assertEqual(blits.length, 1, 'no sway -> single blit of the wider bg');
+    assertEqual(blits[0][1], menuBg, 'the menuBg is the source');
+    // offsetX = W - (bleed + RENDER_W) * scale = 1280 - (32+544)*coverScale
+    const expectedOffset = 1280 - (BLEED + 544) * coverScale;
+    const translates = calls.filter(c => c[0] === 'translate');
+    assertTrue(Math.abs(translates[0][1] - expectedOffset) < 1e-9,
+        'offset positions the visible center RENDER_W right-aligned');
+    // sky/glints translated by the bleed to align with the center crop
+    assertTrue(Math.abs(translates[1][1] - BLEED) < 1e-9,
+        'sky/glints translated by the bleed');
+
+    // sway +30 CSS px: still exactly ONE blit — the bleed absorbs the sway,
+    // no edge-column stretching
+    calls.length = 0;
+    draw.call(fake, ctx, 16, 30);
+    blits = calls.filter(c => c[0] === 'drawImage');
+    assertEqual(blits.length, 1, 'sway -> still a single blit (bleed absorbs, no edge-fill)');
+    const translates2 = calls.filter(c => c[0] === 'translate');
+    assertTrue(Math.abs(translates2[0][1] - (expectedOffset + 30)) < 1e-9,
+        'sway added to the offset');
+
+    // sway -30 CSS px: same — one blit
+    calls.length = 0;
+    draw.call(fake, ctx, 16, -30);
+    blits = calls.filter(c => c[0] === 'drawImage');
+    assertEqual(blits.length, 1, 'negative sway -> still a single blit');
+
+    // The bleed covers the maximum clamped sway: bleed*scale >= PARALLAX_FRAC*W
+    // (32/544 ≈ 5.9% > 5%). Verify at several viewport sizes.
+    for (const [w, h] of [[544, 384], [1280, 720], [800, 600], [400, 300], [1920, 1080]]) {
+        const s = Math.max(w / 544, h / 384);
+        assertTrue(BLEED * s >= 0.05 * w,
+            'bleed covers max sway at ' + w + 'x' + h + ' (bleed*scale=' +
+            (BLEED * s).toFixed(1) + ' >= 0.05*W=' + (0.05 * w).toFixed(1) + ')');
+    }
+
+    // Fallback: when menuBg is absent, the regular bg is used with bleed 0.
+    calls.length = 0;
+    const fakeNarrow = { dpr: 1, renderScale: 1, viewW: 1280, viewH: 720,
+        menuBg: null, bg: { width: 544, height: 384 },
+        draw_water_glints() {}, draw_sky() {} };
+    draw.call(fakeNarrow, ctx, 16, 30);
+    blits = calls.filter(c => c[0] === 'drawImage');
+    assertEqual(blits.length, 1, 'narrow bg fallback -> single blit (bleed 0)');
+    const translates3 = calls.filter(c => c[0] === 'translate');
+    // offsetX = W - RENDER_W*scale (bleed 0), no sky translate
+    assertTrue(Math.abs(translates3[0][1] - (1280 - 544 * coverScale + 30)) < 1e-9,
+        'narrow bg: offset without bleed');
+    assertEqual(translates3.length, 1, 'narrow bg: no sky translate (bleed 0)');
+});
+
+// ---- Regression tests for thermos review findings ----
+
+test('render: transition_active is a no-op default when the transition module is absent', () => {
+    // test-render.js loads render.js WITHOUT ange-gardien-transition.js, so the
+    // no-op default on Renderer.prototype is what call sites invoke — no
+    // `renderer.transition_active &&` guard needed anywhere.
+    const r = new R.Renderer(fake_canvas());
+    assertEqual(r.transition_active(), false, 'no-op default returns false');
+    assertEqual(typeof r.transition_active, 'function', 'always defined');
+});
+
+test('render: simulation_paused is the canonical run-gate policy', () => {
+    const r = new R.Renderer(fake_canvas());
+    assertEqual(r.simulation_paused(), false, 'no guide, no transition -> running');
+    r.guide_open = true;
+    assertEqual(r.simulation_paused(), true, 'guide open -> paused');
+    r.guide_open = false;
+    // Simulate an active transition (the transition module would set this).
+    r.transition = { active: true };
+    // Without the transition module loaded, transition_active() is the no-op
+    // and simulation_paused() only sees guide_open. With the module loaded,
+    // transition_active() reads this.transition.active. Both paths are covered
+    // by the transition module's own tests; here we pin the no-op behavior.
+    assertEqual(r.simulation_paused(), false, 'no-op transition_active -> not paused by transition field alone');
+});
+
+test('render: capture() fill color in transition.js matches W_BASE (cross-file pin)', () => {
+    // transition.js loads standalone in Node (no render.js), so its capture()
+    // fill color is a hardcoded literal. This test catches drift between the
+    // literal and the canonical W_BASE / CSS background.
+    const src = read_src('ange-gardien-transition.js');
+    const m = src.match(/cx\.fillStyle = '(#[0-9a-f]{6})'; \/\/ = W_BASE/);
+    assertTrue(!!m, 'capture() fill literal found with W_BASE cross-reference');
+    assertEqual(m[1], R.W_BASE, 'capture fill == W_BASE (canvas CSS background)');
 });

@@ -347,8 +347,9 @@ appear on its introduction level or a later level where the mechanic is present.
 The complete game is presented in one canvas, with separate accessible text equivalents
 outside it.
 
-1. **Introduction:** title, animated meadow and Toudou, **Jouer**, and the homage
-   disclaimer.
+1. **Introduction:** title with a small build-version line under it
+   (« beta build vNN », the version the service-worker cache name derives
+   from), animated meadow and Toudou, **Jouer**, and the homage disclaimer.
 2. **Level select:** 18 level buttons with stars and best scores, total score, coin
    wallet, Jackpotager progress, and access to settings, boutique, and save reset.
 3. **Game:** board, tool palette and remaining stocks, joker count, timer, level vegetable,
@@ -409,9 +410,36 @@ Animation communicates game state:
 - Menu scrolling and camera panning provide direct manipulation, animated target tracking,
   fling inertia, and rubber-band edge feedback as specified in sections 4.3–4.4.
 - Floating text, particles, confetti, and screen shake reinforce pickups and outcomes.
+- The title ↔ level select switch plays a dithered fade through the panel cream:
+  the old screen's last frame is snapshotted, an ordered 8×8 Bayer dither of
+  cream pixels (4 CSS px cells) grows to full coverage over ~320 ms, then
+  shrinks away over ~320 ms to reveal the new screen.
+- Entering or leaving a level plays a black iris wipe. Entering (from the
+  level select or the win/fail modals): a black circle grows from the pressed
+  button over ~640 ms until it covers the old screen, a ~200 ms hold pauses
+  on full black between the two circles, then the new level opens as a
+  visible circle growing from Toudou's cell over ~480 ms, the black receding
+  outside it. Leaving (Niveaux, Esc, or the modals' Niveaux): the black grows
+  from the pressed button — from Toudou when there is no button (Esc) — and
+  the level select opens from the canvas center. Iris and push progress are
+  ease-in-out (smootherstep, quintic). While any transition overlay runs, pointer and
+  keyboard input are ignored and the placement timer and run simulation
+  pause, so a transition never costs time.
+- The level select, boutique and settings screens sit on a horizontal shelf
+  (settings left of the select, boutique right) and switch with a parallax
+  push (~360 ms, single phase, ease-in-out smootherstep): the old screen's content —
+  captured as a transparent layer, background excluded — slides out one side
+  while the new screen's live content slides in from the other, over the
+  live menu background, which glides at a fraction of the content speed to a
+  new resting offset and STAYS there after the push (constant cover scale;
+  the menu bg carries baked bleed on each side that absorbs the sway, so no
+  edge is ever exposed and nothing is stretched or zoomed). Moving right along the
+  shelf (toward the boutique) pushes the content left; moving left (toward
+  the settings) pushes it right.
 
 Reduced-motion mode removes travel and ambient animation, uses static frames and instant
-movement, and suppresses or reduces shaking, particles, and other nonessential motion.
+movement, switches screens without any transition, and suppresses or reduces shaking,
+particles, and other nonessential motion.
 Menu target changes and snap-back are immediate, fling is disabled, and direct dragging
 remains available with rubber-band feedback. Gameplay and feedback remain available.
 

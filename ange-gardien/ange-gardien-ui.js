@@ -26,6 +26,10 @@
     var layout_cache = null;
     var guide_queue = [];
 
+    // Screen-pair transition policy lives in AGTransition.for_pair (ange-gardien-transition.js)
+    // — the single source of truth for which switches animate and in which
+    // direction. Nothing here duplicates it.
+
     var WIN_MODAL_DELAY_MS = 1200;
     var PAN_THRESHOLD_PX = 8;
     var pointer_down = false;
@@ -50,6 +54,18 @@
     function ts(n) { return Math.max(1, Math.round(n * renderer.uiLayout.scale)); }
     function vw() { return renderer.viewW; }
     function vh() { return renderer.viewH; }
+
+    // Canonical input gate: while a transition overlay covers the canvas, no
+    // pointer or keyboard input reaches the game. Named here so every handler
+    // shares one policy instead of copy-pasting the check. No-op when the
+    // transition module is absent (Renderer.prototype.transition_active
+    // defaults to false). Handlers may do idempotent pre-gate side effects
+    // (AGAUDIO.unlock, e.preventDefault) before checking — those are safe
+    // during transitions; everything after the gate must not run.
+    function input_blocked() {
+        return renderer.transition_active();
+    }
+
     function current_layout() {
         var status = screen === 'shop' && els.status ? els.status.textContent : '';
         var key = [screen, vw(), vh(), ui_s(), status].join('|');
@@ -71,7 +87,11 @@
     // measurement and the display strings. A pure function of the viewport +
     // ui scale, so the standard layout cache key covers it.
     var INTRO_TEXTS = { title: 'Ange gardien',
-        footer: 'Hommage non officiel au jeu Ange gardien de Prizee' };
+        footer: 'Hommage non officiel au jeu Ange gardien de Prizee',
+        // Small build-version line under the title; the version itself lives
+        // in ange-gardien-version.js, the single source the service worker
+        // cache name derives from.
+        version: (typeof AG_VERSION !== 'undefined') ? 'beta build ' + AG_VERSION : null };
     function intro_layout() {
         return AGLayout.intro_screen(vw(), vh(), ui_s(), renderer.intro_ui_metrics(),
             INTRO_TEXTS, {
@@ -193,7 +213,19 @@
     }
 
 
-    function show_screen(name) {
+    function show_screen(name, origin) {
+        // The transition policy (style + push direction) comes from the
+        // transition module's single source of truth; unmapped pairs and
+        // pages without the module loaded switch instantly.
+        if (typeof AGTransition !== 'undefined') {
+            var policy = AGTransition.for_pair(screen, name);
+            if (policy) {
+                // Capture the old screen BEFORE any state changes; the switch
+                // itself stays synchronous for callers. `origin` (the pressed
+                // button's center, canvas CSS px) anchors the iris.
+                renderer.begin_transition(policy.style, origin, policy.dir);
+            }
+        }
         if (screen === 'game' && name !== 'game') {
             // leaving a level: the run's last status message must not leak into
             // other screens (the boutique draws it) — reset it
@@ -263,12 +295,22 @@
         if (!modal) { return; }
         var b = modal.buttons[i];
         AGAUDIO.click();
+        // The pressed button's center anchors the iris when the action
+        // re-enters a level (win "Suivant", fail "Niveau 1"). Only computed
+        // for buttons that opt in via wantsOrigin — the generic modal-button
+        // contract stays clean for the many callbacks that ignore it.
+        // Captured before modal is cleared.
+        var origin = null;
+        if (b && b.wantsOrigin) {
+            var w = modal.widgets && modal.widgets[i];
+            origin = w ? { x: w.x + w.w / 2, y: w.y + w.h / 2 } : null;
+        }
         if (b && b.keepOpen) {
-            if (b.fn) { b.fn(); }
+            if (b.fn) { b.fn(origin); }
             return;
         }
         modal = null;
-        if (b && b.fn) { b.fn(); }
+        if (b && b.fn) { b.fn(origin); }
     }
 
 
@@ -345,15 +387,19 @@
         announce_guide_page();
     }
 
+    // Single owner of "may a guide open now": no modal already open, queue
+    // non-empty, and no transition overlay running (the iris into a level must
+    // reveal the level itself, not a dimmed guide modal over it). All callers
+    // invoke this unconditionally — it no-ops when the answer is no.
     function open_next_guide() {
         while (guide_queue.length && AGGuide.seen(save, guide_queue[0])) { guide_queue.shift(); }
-        if (modal || !guide_queue.length) { return; }
+        if (modal || !guide_queue.length || input_blocked()) { return; }
         open_guide(guide_queue.shift(), false);
     }
 
     function queue_guides() {
         guide_queue = AGGuide.due(map, save);
-        open_next_guide();
+        open_next_guide(); // no-ops while a transition runs; tick_once retries
     }
 
     function set_guide_page(index) {
@@ -514,6 +560,14 @@
         return null;
     }
 
+    // Center of a widget in canvas CSS px — the iris origin when a button
+    // triggers a screen transition (the black circle grows from the button
+    // that was pressed).
+    function widget_center(action) {
+        var w = widget_by_action(action);
+        return w ? { x: w.x + w.w / 2, y: w.y + w.h / 2 } : null;
+    }
+
     function move_focus(dir) {
         var list = current_list().filter(function(w) { return !w.disabled; });
         if (!list.length) { return; }
@@ -565,7 +619,8 @@
 
     function on_pointer_down(e) {
         if (e.button === 2) { return; }
-        AGAUDIO.unlock();
+        AGAUDIO.unlock(); // idempotent, safe during transitions
+        if (input_blocked()) { return; }
         renderer.cancel_pan();
         scroll_gesture.cancel(screen, current_layout());
         pointer_down = true;
@@ -575,6 +630,10 @@
     }
 
     function on_pointer_move(e) {
+        // Gate motion too: a pan/scroll drag must not start or continue on the
+        // incoming screen while the overlay runs (a pointer held down before
+        // the transition began would otherwise hit-test the new screen).
+        if (input_blocked()) { return; }
         // Keep the event time on synthetic re-fires (refresh_hover) so they
         // stay on the same clock and carry no new motion sample.
         last_pointer = { clientX: e.clientX, clientY: e.clientY, timeStamp: event_time(e) };
@@ -631,6 +690,15 @@
         if (!pointer_down) { return; }
         pointer_down = false;
         try { els.canvas.releasePointerCapture(e.pointerId); } catch (err) {}
+        // A transition may have started AFTER this pointer went down (e.g.
+        // mousedown then Escape): the release must not hit-test the incoming
+        // screen's widgets through the overlay. Drop any pan/scroll drag too.
+        if (input_blocked()) {
+            renderer.cancel_pan();
+            scroll_gesture.cancel(screen, current_layout());
+            els.canvas.style.cursor = '';
+            return;
+        }
         if (renderer.is_panning()) {
             renderer.end_pan(event_time(e), true);
             els.canvas.style.cursor = '';
@@ -686,6 +754,7 @@
 
     function on_context(e) {
         e.preventDefault();
+        if (input_blocked()) { return; }
         var p = pick(e.clientX, e.clientY);
         if (p && p.type === 'cell' && run && run.state === 'placing' &&
             occupied_at(run, p.x, p.y) === 'arrow') {
@@ -699,6 +768,7 @@
     }
 
     function on_wheel(e) {
+        if (input_blocked()) { return; }
         if (modal || screen === 'game' || screen === 'intro') { return; }
         var layout = current_layout();
         if (!layout || layout.maxScroll === undefined || layout.maxScroll <= 0) { return; }
@@ -728,7 +798,8 @@
     }
 
     function on_key(e) {
-        AGAUDIO.unlock();
+        AGAUDIO.unlock(); // idempotent, safe during transitions
+        if (input_blocked()) { return; }
         var k = e.key;
         if (k === 'm' || k === 'M') { toggle_sound(); e.preventDefault(); return; }
         if (modal) {
@@ -812,7 +883,11 @@
             if (run && run.state === 'running') { do_stop(); } else { do_launch(); }
             return;
         }
-        if (action === 'levels') { AGAUDIO.click(); show_screen('levels'); return; }
+        if (action === 'levels') {
+            AGAUDIO.click();
+            show_screen('levels', widget_center(action));
+            return;
+        }
         if (action === 'toggle_sound') { toggle_sound(); return; }
         if (action === 'toggle_music') {
             save.settings.music = !save.settings.music;
@@ -823,7 +898,10 @@
         }
         if (action.indexOf('level_') === 0) {
             var n = parseInt(action.slice(6), 10);
-            if (n >= 1 && n <= LEVELS.length && n <= save.unlocked_level) { AGAUDIO.click(); start_level(n - 1); }
+            if (n >= 1 && n <= LEVELS.length && n <= save.unlocked_level) {
+                AGAUDIO.click();
+                start_level(n - 1, widget_center(action));
+            }
             return;
         }
         if (action.indexOf('tool_') === 0) {
@@ -864,9 +942,9 @@
     }
 
 
-    function start_level(t) {
+    function start_level(t, origin) {
         tier = t;
-        show_screen('game');
+        show_screen('game', origin);
         new_attempt(seed_from_hash());
     }
 
@@ -989,8 +1067,10 @@
                     ? 'Le temps est écoulé et vous avez arrêté la course : on retourne au niveau 1 (les niveaux restent débloqués).'
                     : 'Le temps est écoulé et la dernière course a échoué : on retourne au niveau 1 (les niveaux restent débloqués).',
                 buttons: [
-                    { label: 'Niveau 1', accent: true, fn: function() { start_level(0); } },
-                    { label: 'Niveaux', fn: function() { show_screen('levels'); } }
+                    { label: 'Niveau 1', accent: true, wantsOrigin: true,
+                      fn: function(origin) { start_level(0, origin); } },
+                    { label: 'Niveaux', wantsOrigin: true,
+                      fn: function(origin) { show_screen('levels', origin); } }
                 ]
             });
             announce(forfeit ? 'Course arrêtée — temps écoulé, retour au niveau 1.'
@@ -1009,9 +1089,10 @@
             text: 'Pièces +' + s.coins + ' — temps +' + s.time_bonus + ' — niveau +' + s.completion,
             extra: [{ text: 'Total : ' + s.total + ' points', color: '#8a5a1a', scale: 1 }],
             buttons: [
-                { label: last ? 'Niveaux' : 'Suivant', accent: true,
-                  fn: function() { last ? show_screen('levels') : start_level(tier + 1); } },
-                { label: 'Niveaux', fn: function() { show_screen('levels'); } }
+                { label: last ? 'Niveaux' : 'Suivant', accent: true, wantsOrigin: true,
+                  fn: function(origin) { last ? show_screen('levels', origin) : start_level(tier + 1, origin); } },
+                { label: 'Niveaux', wantsOrigin: true,
+                  fn: function(origin) { show_screen('levels', origin); } }
             ]
         });
     }
@@ -1036,6 +1117,10 @@
         var layout = current_layout();
         r.draw_text_sh(layout.title.cx, layout.title.y, layout.title.text,
             '#ffffff', layout.title.scale, true);
+        if (layout.version) {
+            r.draw_text_sh(layout.version.cx, layout.version.y, layout.version.text,
+                '#eaf6ff', layout.version.scale);
+        }
         var w = widget_by_action('jouer');
         if (w) { r.draw_button(w); }
         for (var i = 0; i < layout.footer.lines.length; i++) {
@@ -1352,8 +1437,11 @@
         var dt = last_ts < 0 ? 0 : Math.min(ts - last_ts, 100);
         last_ts = ts;
         scroll_gesture.update(screen, current_layout(), dt, renderer.reduced);
-        if (run && screen === 'game' && !renderer.guide_open) {
-            // the run only advances on the game screen (never in a menu behind)
+        if (run && screen === 'game' && !renderer.simulation_paused()) {
+            // the run only advances on the game screen (never in a menu behind),
+            // and never under a guide or transition overlay (input is gated
+            // under each): the canonical policy lives on the renderer so this
+            // tick and renderer.frame() cannot drift apart.
             var tick_evs = tick_timer(run, dt / 1000);
             if (tick_evs.length) {
                 renderer.apply_events(tick_evs);
@@ -1366,6 +1454,10 @@
         }
         renderer.frame(ts);
         on_state_change();
+        // Retry the guide queue every frame — open_next_guide() no-ops until
+        // any transition overlay clears and no modal is open. The queue is
+        // emptied on screen exit (show_screen), so non-game screens no-op.
+        open_next_guide();
         if (win_pending && ts >= win_pending.at) {
             var wp = win_pending;
             win_pending = null;
@@ -1440,6 +1532,9 @@
                 katana_at: function(x, y) { selected = { type: 'katana' }; try_place(x, y); },
                 launch_run: do_launch,
                 frame: tick_once,
+                transitioning: function() {
+                    return renderer.transition_active();
+                },
                 start_level: start_level,
                 tap: function(fx, fy) {
                     var r = els.canvas.getBoundingClientRect();

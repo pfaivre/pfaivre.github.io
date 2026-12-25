@@ -21,6 +21,7 @@
 
   <div id="result">pending</div>
   <script src="../../storage.js"></script>
+  <script src="../ange-gardien-version.js"></script>
   <script src="../sprites-pixel-data.js"></script>
   <script src="../ange-gardien-anims.js"></script>
   <script src="../ange-gardien-engine.js"></script>
@@ -40,6 +41,7 @@
   <script src="../ange-gardien-render-bg.js"></script>
   <script src="../ange-gardien-render-board.js"></script>
   <script src="../ange-gardien-render-fx.js"></script>
+  <script src="../ange-gardien-transition.js"></script>
   <script src="../ange-gardien-audio.js"></script>
   <script src="../ange-gardien-ui.js"></script>
   <script>
@@ -79,6 +81,16 @@
     function drive() {
       try {
         var A = window.__AG;
+        // Pump frames until any running screen transition finishes: pointer
+        // and keyboard input are gated while the overlay covers the canvas.
+        // Two helpers because the flow uses two clock variables (tsIntro
+        // early, ts later); each advances the clock in scope at its call sites.
+        function pump_intro() {
+            for (var k = 0; k < 90 && A.transitioning(); k++) { tsIntro += 16.7; A.frame(tsIntro); }
+        }
+        function pump_ts() {
+            for (var k = 0; k < 90 && A.transitioning(); k++) { ts += 16.7; A.frame(ts); }
+        }
         var musicPath = [];
         function mark_music(tag) { musicPath.push(tag + ':' + AGAUDIO.current_context()); }
         var line = 'boot_screen=' + A.state().screen;
@@ -110,13 +122,19 @@
         A.key('Tab');
         line += ' focus=' + A.state().focus;
         A.key('Enter');
+        // The intro->levels switch plays the dithered fade transition and
+        // input is gated while the overlay runs: pump frames until it ends.
+        pump_intro();
+        line += ' transition_done=' + !A.transitioning();
         line += ' levels_glints=' + A.state().menu_glints;
         A.move(24 + 38, 140 + 28);
         line += ' hover_level1=' + A.state().hover;
         line += ' screen=' + A.state().screen + ' nlevel_widgets=' +
           A.widgets().filter(function(w){return w.action.indexOf('level_')===0;}).length;
-        line += ' tap_level1=' + A.tap_action('level_1') + ' screen=' + A.state().screen +
-          ' state=' + A.state().state;
+        var tap1 = A.tap_action('level_1');
+        pump_intro(); // entering a level plays the iris wipe; input is gated
+        line += ' tap_level1=' + tap1 + ' screen=' + A.state().screen +
+          ' state=' + A.state().state + ' iris_done=' + !A.transitioning();
         var guideTitle = A.state().modal_title;
         var guidePages = 0;
         while (!A.state().modal_hidden && guidePages < 20) {
@@ -176,6 +194,7 @@
         if (f.state !== 'won') { finish(line); return; }
         line += ' modal_widgets=' + A.widgets().map(function(w){return w.action;}).join(',');
         A.tap_action('modal_0');
+        pump_ts(); // "next level" re-enters the game screen: iris wipe
         var g = A.state();
         mark_music('next');
         var raw = null;
@@ -199,11 +218,17 @@
         line += ' poof_visual=' + poofSeen;
         line += ' fail_state=' + h.state + ' fail_reason=' + h.reason +
           ' fail_modal=' + (h.modal_hidden ? 'hidden' : h.modal_title);
-        line += ' tap_levels=' + A.tap_action('levels') + ' screen=' + A.state().screen;
+        var tapL = A.tap_action('levels');
+        pump_ts(); // leaving a level for the select: iris wipe
+        line += ' tap_levels=' + tapL + ' screen=' + A.state().screen +
+          ' exit_done=' + !A.transitioning();
         mark_music('levels');
         var w0 = A.state().save.coin_wallet;
-        line += ' tap_shop=' + A.tap_action('shop') + ' shop_screen=' + A.state().screen +
-          ' shop_items=' + A.widgets().filter(function(w){return w.action.indexOf('buy_')===0;}).length;
+        var tapShop = A.tap_action('shop');
+        pump_ts(); // levels -> boutique: menu push
+        line += ' tap_shop=' + tapShop + ' shop_screen=' + A.state().screen +
+          ' shop_items=' + A.widgets().filter(function(w){return w.action.indexOf('buy_')===0;}).length +
+          ' push_done=' + !A.transitioning();
         line += ' buy=' + A.tap_action('buy_fleche_plus');
         var raw2 = null;
         try { raw2 = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) {}
@@ -211,15 +236,20 @@
           ' wallet_delta=' + (raw2 ? (raw2.coin_wallet - w0) : 'none') +
           ' shop_status=' + A.state().status;
         A.tap_action('back');
-        line += ' settings=' + A.tap_action('settings') + ' settings_screen=' + A.state().screen;
+        pump_ts(); // boutique -> levels: menu push back
+        var tapSettings = A.tap_action('settings');
+        pump_ts(); // levels -> settings: menu push
+        line += ' settings=' + tapSettings + ' settings_screen=' + A.state().screen;
         A.tap_action('toggle_sound');
         var raw3 = null;
         try { raw3 = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) {}
         line += ' sound_off=' + (raw3 ? raw3.settings.sound : 'none');
         A.tap_action('toggle_sound');
         A.tap_action('back');
+        pump_ts(); // settings -> levels: menu push back
         line += ' back_screen=' + A.state().screen;
         A.tap_action('level_1');
+        pump_ts(); // replaying a level from the level select: iris wipe
         var g3 = A.state();
         line += ' replay_veg=' + (g3.map && g3.map.vegetable ? g3.map.vegetable.id : 'none');
         for (i = 0; i < 10 && A.state().focus !== 'launch_stop'; i++) { A.key('Tab'); }
@@ -253,6 +283,7 @@
         mark_music('forfeit');
         if (g5.state === 'lost') {
             A.tap_action('modal_0');
+            pump_ts(); // fail modal "NIVEAU 1" re-enters the game: iris wipe
             line += ' after_forfeit_state=' + A.state().state + ' screen=' + A.state().screen;
         }
         var g4 = A.state();
@@ -279,6 +310,7 @@
             // tap "NIVEAU 1" in the fail modal -> level 1 restarts; progression
             // is NOT reset (deliberate departure: levels stay unlocked)
             A.tap_action('modal_0');
+            pump_ts(); // fail modal "NIVEAU 1" re-enters the game: iris wipe
             var g7 = A.state();
             var rawF = null;
             try { rawF = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) {}
@@ -291,7 +323,9 @@
         // save reset: confirmation modal, then back to the title screen
         // (every tap asserted: a missed tap must fail the flow loudly)
         if (!A.tap_action('levels')) { throw new Error('tap levels missed'); }
+        pump_ts(); // level -> select exit: iris wipe
         if (!A.tap_action('settings')) { throw new Error('tap settings missed'); }
+        pump_ts(); // levels -> settings: menu push
         if (!A.tap_action('reset')) { throw new Error('tap reset missed'); }
         line += ' reset_modal=' + A.state().modal_title;
         if (!A.tap_action('modal_0')) { throw new Error('tap modal confirm missed'); }

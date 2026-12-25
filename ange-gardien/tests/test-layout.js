@@ -418,6 +418,33 @@ test('layout: intro_screen — landscape wraps the footer instead of bleeding of
     assertDeepEqual(L3.footer.lines, [INTRO_TEXTS.footer], 'wide landscape: single line');
 });
 
+test('layout: intro_screen — the build version sits under the title, small font', function() {
+    const m = { groundY: 503.5, toudouTopY: 338.8, skyBottomY: 75.3 };
+    const meas = intro_measure_stub();
+    const texts = { title: INTRO_TEXTS.title, footer: INTRO_TEXTS.footer,
+        version: 'beta build v27' };
+    const L2 = L.intro_screen(1280, 720, 1, m, texts, meas);
+    assertTrue(!!L2.version, 'version geometry present');
+    assertEqual(L2.version.text, 'beta build v27', 'text carried through');
+    assertEqual(L2.version.cx, 640, 'centered');
+    const titleBottom = L2.title.y + meas.lineHeight(L2.title.scale, true);
+    assertEqual(L2.version.y, titleBottom + 4, 'directly under the title (ux(1,4) gap)');
+    assertEqual(L2.version.scale, 1, 'small font at ui scale 1');
+    // without a version text: no geometry, and the desktop button (bottom-
+    // aligned branch) is exactly where it was before
+    const L3 = L.intro_screen(1280, 720, 1, m, INTRO_TEXTS, meas);
+    assertEqual(L3.version, null, 'no version text -> no geometry');
+    assertDeepEqual(L2.button, L3.button, 'bottom-aligned button unaffected');
+    // short landscape (button moves into the title..halo band): the version
+    // line extends the block, so the button sits at least as low as before
+    const mShort = { groundY: 332, toudouTopY: 223.4, skyBottomY: 16.7 };
+    const withV = L.intro_screen(844, 390, 1.5, mShort, texts, intro_measure_stub());
+    const withoutV = L.intro_screen(844, 390, 1.5, mShort, INTRO_TEXTS, intro_measure_stub());
+    assertTrue(!!withV.version, 'version present on short screens too');
+    assertTrue(withV.button.y >= withoutV.button.y,
+        'button yields to the extended title block');
+});
+
 test('layout: intro_title_y — portrait drops the title below the sky strip', function() {
     assertEqual(L.intro_title_y(1, false, 75), 20, 'landscape: near the top edge whatever the sky');
     assertEqual(L.intro_title_y(1.5, true, 70.3), 85, 'portrait: below the sky bottom + gap');

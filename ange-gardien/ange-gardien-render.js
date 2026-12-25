@@ -11,6 +11,9 @@ var DECK_TOP_Y = RENDER_H - 16;
 var MIN_ZOOM = 1;
 var TOUCH_MIN_ZOOM = 2;
 var W_BASE = '#3f8fd2', W_DEEP = '#3584c8', W_CREST = '#4f9cda', W_CREST_HI = '#5aa8e0';
+// W_BASE is also the #board-canvas CSS background (ange-gardien.css) and is
+// hardcoded in ange-gardien-transition.js capture() (which loads standalone
+// in Node). Cross-pinned by test-render.js: 'capture() fill color matches W_BASE'.
 // Sun-glint fade steps, index 0 = hidden (never drawn). Each glint brightens
 // and dims on its OWN clock, one on-palette step at a time — the fade never
 // leaves the palette and no two glints jump in lockstep.
@@ -75,6 +78,7 @@ function Renderer(canvas) {
     this.ox = BOARD_OX;
     this.oy = BOARD_OY;
     this.bg = null;
+    this.menuBg = null; // wider menu bg (RENDER_W + 2*MENU_BG_BLEED), built by build_bg
     this.board = null;
     this.boardDirty = false;
     this.clouds = [];
@@ -109,12 +113,29 @@ function Renderer(canvas) {
     this.butterfly = null;
     this.ui_draw = null;
     this.guide_open = false;
+    this.transition = null; // screen-transition state, driven by ange-gardien-transition.js
+    this.menuBgSway = 0;    // persistent menu-background offset (CSS px): a push
+                            // leaves the background where its sway ended, and the
+                            // regular frames keep drawing it there (the menu bg's
+                            // baked side bleed absorbs the offset)
     this.deck_flash = 0;
     this.waterGlints = [];
     this.decor = [];
     this.grassField = null;
-    this.reduced = (typeof matchMedia === 'function') &&
-        matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // Reduced-motion: read once, then track changes live via a single
+    // MediaQueryList. A transition in flight when the OS setting flips must
+    // cancel instantly (the transition module re-reads this.reduced every
+    // frame in AGTransition.update).
+    if (typeof matchMedia === 'function') {
+        var self = this;
+        var mqReduced = matchMedia('(prefers-reduced-motion: reduce)');
+        this.reduced = mqReduced.matches;
+        var onReducedChange = function(e) { self.reduced = e.matches; };
+        if (mqReduced.addEventListener) { mqReduced.addEventListener('change', onReducedChange); }
+        else if (mqReduced.addListener) { mqReduced.addListener(onReducedChange); }
+    } else {
+        this.reduced = false;
+    }
 
     this.viewW = 0;
     this.viewH = 0;
@@ -130,6 +151,18 @@ function Renderer(canvas) {
 
     this.resize();
 }
+
+// Default no-op: ange-gardien-transition.js overrides this when loaded.
+// Defining it here lets every caller invoke transition_active() unconditionally
+// instead of guarding each call site with `renderer.transition_active &&`.
+Renderer.prototype.transition_active = function() { return false; };
+
+// Canonical "may the run simulation advance this frame?" policy, owned here
+// so frame() and the ui tick cannot drift apart. A guide modal or a
+// transition overlay both pause the run (input is gated under each).
+Renderer.prototype.simulation_paused = function() {
+    return this.guide_open || this.transition_active();
+};
 
 Renderer.prototype.compute_ui_scale = function(w, h) {
     var scale;
@@ -610,7 +643,9 @@ Renderer.prototype.frame = function(ts) {
     this.update_toudou_anim(dt, this.toudou_dir_name());
     if (this.screen_name === 'intro') { this.update_intro_stroll(dt); }
     if (this.screen_name === 'game' && this.map) { this.update_butterfly(dt); }
-    if (this.run && this.screen_name === 'game' && !this.guide_open) {
+    if (this.run && this.screen_name === 'game' && !this.simulation_paused()) {
+        // no simulation under a guide or a transition overlay either (input
+        // is gated there, so the run must not advance)
         var was_running = this.run.state === 'running';
         if (was_running) {
             this.acc += dt;
@@ -722,36 +757,11 @@ Renderer.prototype.draw_sky = function(ctx) {
         this.sprite(cl.sprite, cx, cl.y, cf ? cf.w : 44, cf ? cf.h : 18);
     }
 };
-
-Renderer.prototype.draw_menu_screen = function(ctx, dt) {
-    var baseScale = this.dpr / this.renderScale;
-    var W = this.viewW, H = this.viewH;
-
-    ctx.save();
-    if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }
-
-    if (this.bg && ctx.drawImage) {
-        var scaleX = W / RENDER_W;
-        var scaleY = H / RENDER_H;
-        var scale = Math.max(scaleX, scaleY);
-        var scaledW = RENDER_W * scale;
-        var offsetX = W - scaledW;
-        ctx.save();
-        if (ctx.translate) { ctx.translate(offsetX, 0); }
-        if (ctx.scale) { ctx.scale(scale, scale); }
-        ctx.drawImage(this.bg, 0, 0);
-
-        this.draw_water_glints(ctx);
-        this.draw_sky(ctx);
-
-        ctx.restore();
-    }
-
-    ctx.restore();
-};
-
-Renderer.prototype.draw = function(dt) {
-    var ctx = this.ctx;
+// Per-frame animation side effects (particles, floating-text life, Toudou
+// angle interpolation). Extracted so every compositing pipeline — the
+// regular draw and the transition module's scroll frame — advances them
+// through one shared path instead of re-implementing a subset that drifts.
+Renderer.prototype.update_frame_animations = function(dt) {
     this.update_particles(dt);
     var i;
     for (i = this.texts.length - 1; i >= 0; i--) {
@@ -762,6 +772,12 @@ Renderer.prototype.draw = function(dt) {
     var td = this.toudou;
     var da = shortest_angle_delta(td.angle, td.targetAngle);
     td.angle += da * Math.min(1, dt / 90);
+};
+
+Renderer.prototype.draw = function(dt) {
+    var ctx = this.ctx;
+    this.update_frame_animations(dt);
+    var i;
 
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     var baseScale = this.dpr / this.renderScale;
@@ -778,7 +794,7 @@ Renderer.prototype.draw = function(dt) {
     }
 
     if (this.screen_name !== 'game') {
-        this.draw_menu_screen(ctx, dt);
+        this.draw_menu_screen(ctx, dt, this.menuBgSway);
         if (this.ui_draw) {
             ctx.save();
             if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }

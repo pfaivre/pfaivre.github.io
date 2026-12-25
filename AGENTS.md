@@ -46,8 +46,9 @@ For browser-level checks, use:
 
 - `ange-gardien/tests/test-ui.html` for the UI flow;
 - `ange-gardien/tests/test-render.html` for rendering;
-- `ange-gardien/debug.html`, `debug-sprites.html`, and `debug-autotile.html` for focused
-  visual debugging.
+- `ange-gardien/debug.html`, `debug-sprites.html`, `debug-autotile.html`,
+  `debug-particles.html`, and `debug-transitions.html` for focused visual
+  debugging (each reports a self-check on its RESULT line).
 
 Append `#debug` to the app URL to expose `window.__AG`, which provides frame stepping,
 tapping, keyboard input, widget inspection, and state inspection helpers.
@@ -73,6 +74,8 @@ the whole flow end to end.
 | `ange-gardien-gestures.js` | Explicit scroll/pan state machines and motion physics |
 | `ange-gardien-render.js` | Renderer, camera, frame loop, and board composition |
 | `ange-gardien-render-*.js` | Focused drawing, animation, background, and effect modules |
+| `ange-gardien-transition.js` | Screen-transition state machine (dithered fade, iris wipe, parallax menu push), Bayer dither tiles, content-layer capture, and the `Renderer.prototype.draw` wrap that composites the frames |
+| `ange-gardien-version.js` | Build version — single source for the sw cache name (via `importScripts`) and the title-screen version line |
 | `ange-gardien-ui.js` | Screens, widgets, DOM events, accessibility text, and app orchestration |
 | `ange-gardien-audio.js` | Synthesized effects and generative music |
 | `sw.js` | Offline application-shell caching |
@@ -193,7 +196,12 @@ written atomically (tmp file + rename, cleaned up on failure) through the inject
 - [x] Fade scrolling-edge gradients progressively as the scroll position approaches a
   boundary instead of showing and hiding them abruptly when overflow starts or ends.
 - [ ] Improve the settings page layout, including margins, colors, and spacing.
-- [ ] Add a transition effect between screens.
+- [x] Add a transition effect between screens (dithered fade through the panel cream on title ↔ level select, ordered 8×8 Bayer dither; pointer/keyboard input is gated while the overlay runs; reduced motion switches instantly).
+- [x] Add an iris-wipe transition when entering a level (black circle grows from the pressed button — level button or win/fail modal action, canvas center as fallback — then the level opens as a visible circle growing from Toudou's cell; the placement timer and run simulation pause during the overlay so it never costs time).
+- [x] Add a level-exit iris transition (level -> select via Niveaux/Esc/modal; black grows from the pressed button, or from Toudou when there is no button; slower phases: ~640 ms out, ~480 ms in).
+- [x] Show the build version on the title screen (« beta build vNN » under the title, small font; version lives in `ange-gardien-version.js`, the sw cache name derives from it).
+- [x] Add a parallax menu push between the level select, the boutique and the settings (old content captured as a transparent layer via a ctx swap; live background gliding at a fraction of the content speed at constant scale, baked side bleed in the menu bg absorbing the sway so no edge is exposed, and KEEPING its new resting offset after each push; shelf order settings · levels · boutique, so settings pushes come from the left).
+- [x] Refine transitions: the iris holds ~200 ms on full black between the two circles, and iris + push progress use ease-in-out (smootherstep, quintic).
 - [x] Make help less verbose and add illustrations; open a paged guide on level entry and
   persist the seen/dismissed state so it does not reopen unexpectedly. Separate one-time
   guides introduce cut grass, the interrupteur and walls, mines, and the katana on their
@@ -207,3 +215,4 @@ written atomically (tmp file + rename, cleaned up on failure) through the inject
   center.
 - [x] Move the unit test files to a dedicated folder.
 - [x] Add a debug page for particles.
+- [x] Add a debug page for the transitions (debug-transitions.html: neutral A/B/C screens driven by the real transition engine over the real menu background, one button per style/direction, reduced-motion toggle, self-check on the RESULT line).

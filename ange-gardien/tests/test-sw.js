@@ -188,10 +188,16 @@ function make_sw_env(opts) {
     env.console = { warn: function() { env.warnings.push(Array.prototype.join.call(arguments, ' ')); } };
 
     var src = read_src('sw.js');
+    // importScripts mirror: the real worker evaluates the script top-level,
+    // making its vars globals — the fake does the same through globalThis.
+    function fake_importScripts(url) {
+        var v = new Function(read_src(url.replace(/^\.\//, '')) + '\n;return AG_VERSION;')();
+        globalThis.AG_VERSION = v;
+    }
     env.api = new Function(
-        'self', 'caches', 'fetch', 'Response', 'URL', 'console', 'Promise',
+        'self', 'caches', 'fetch', 'Response', 'URL', 'console', 'Promise', 'importScripts',
         src + '\n;return { CACHE: CACHE, APP_SHELL: APP_SHELL };'
-    )(env.self, env.caches, fetch_fn, FakeResponse, FakeURL, env.console, SPromise);
+    )(env.self, env.caches, fetch_fn, FakeResponse, FakeURL, env.console, SPromise, fake_importScripts);
 
     env.fetch_event = function(request) {
         return {
@@ -241,8 +247,18 @@ test('sw shell: APP_SHELL carries the extracted ground module (loader sync pin)'
         'layout.js is in the app shell');
     assertTrue(env.api.APP_SHELL.indexOf('./ange-gardien-gestures.js') !== -1,
         'gestures.js is in the app shell');
+    assertTrue(env.api.APP_SHELL.indexOf('./ange-gardien-transition.js') !== -1,
+        'transition.js is in the app shell');
 });
 
+
+test('sw shell: the cache name derives from the shared build version', function() {
+    var env = make_sw_env();
+    var v = new Function(read_src('ange-gardien-version.js') + '\n;return AG_VERSION;')();
+    assertEqual(env.api.CACHE, 'ange-gardien-' + v, 'CACHE derives from AG_VERSION');
+    assertTrue(env.api.APP_SHELL.indexOf('./ange-gardien-version.js') !== -1,
+        'version.js is in the app shell (importScripts works offline)');
+});
 
 test('sw fetch offline: shared file is matched in own cache only, never a sibling cache', function() {
     var env = make_sw_env({ offline: true });

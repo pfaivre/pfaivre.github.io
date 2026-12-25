@@ -1,6 +1,14 @@
 
 var CLOUD_SPRITES = ['cloud-1', 'cloud-2', 'cloud-1-f2', 'cloud-2-f2'];
 
+// Horizontal bleed (px) baked into the menu background on each side. The menu
+// bg is (RENDER_W + 2*MENU_BG_BLEED) wide; draw_menu_screen center-crops the
+// middle RENDER_W and the bleed absorbs the push-transition sway so no edge
+// is ever exposed — no edge-column stretching. BLEED/RENDER_W = 32/544 ≈ 5.9%
+// > PARALLAX_FRAC = 5%, so the bleed always covers the maximum sway at any
+// viewport size (cover scale >= W/RENDER_W guarantees BLEED*scale >= sway).
+var MENU_BG_BLEED = 32;
+
 
 // Bakes the calm pond texture into the rect (x0,y0,w,h): flat base + loose
 // horizontal ripple rows — dashes of 2-5px with 1-4px gaps, 25% with a darker
@@ -76,19 +84,23 @@ function gen_ambient_glints(rng, x0, y0, x1, y1, step, density, excl, out) {
 }
 
 
-function bake_sky_strip(c, horizon, hillA, hillB, spill) {
+function bake_sky_strip(c, horizon, hillA, hillB, spill, width, x0) {
+    width = width || RENDER_W;
+    x0 = x0 || 0; // world-x offset: hill pattern is computed at (x + x0) so
+                  // bleed strips continue the center's hill silhouette seamlessly
     hillA = hillA || '#5aa84f';
     hillB = hillB || '#6cbf5e';
-    c.fillStyle = '#6ec1f0'; c.fillRect(0, 0, RENDER_W, 11);
-    c.fillStyle = '#9fdcf9'; c.fillRect(0, 11, RENDER_W, 10);
-    c.fillStyle = '#cfefff'; c.fillRect(0, 21, RENDER_W, SKY_H - 21);
-    for (var x = 0; x < RENDER_W; x++) {
-        var h = 3 + Math.round(3 * Math.sin(x / 34)) + Math.round(2 * Math.sin(x / 13 + 2));
+    c.fillStyle = '#6ec1f0'; c.fillRect(0, 0, width, 11);
+    c.fillStyle = '#9fdcf9'; c.fillRect(0, 11, width, 10);
+    c.fillStyle = '#cfefff'; c.fillRect(0, 21, width, SKY_H - 21);
+    for (var x = 0; x < width; x++) {
+        var wx = x + x0; // world x for hill pattern continuity
+        var h = 3 + Math.round(3 * Math.sin(wx / 34)) + Math.round(2 * Math.sin(wx / 13 + 2));
         if (spill === false && h <= 0) { continue; }
-        c.fillStyle = (x % 64 < 32) ? hillA : hillB;
+        c.fillStyle = (wx % 64 < 32) ? hillA : hillB;
         c.fillRect(x, SKY_H - h, 1, h);
     }
-    if (horizon) { c.fillStyle = horizon; c.fillRect(0, SKY_H - 1, RENDER_W, 1); }
+    if (horizon) { c.fillStyle = horizon; c.fillRect(0, SKY_H - 1, width, 1); }
 }
 
 var INTRO_CLOUD_SEED = 0x51ab1e;
@@ -97,27 +109,74 @@ Renderer.prototype.build_bg = function() {
     var menu = this.menu_bg || !this.map;
     if (!menu) { this.build_island_bg(); return; }
     var intro = this.screen_name === 'intro';
+    // Single seed expression (was copy-pasted three times).
+    var seed = this.map ? ((this.map.seed >>> 0) ^ 0x9e3779b9) : 0x51ab1e;
+    var cloudRng;
+
+    // Bake the narrow RENDER_W-wide bg first — its bake is golden-pinned by
+    // tests/test-intro.js and its center crop is what users see on menus.
     var bg = document.createElement('canvas');
     bg.width = RENDER_W; bg.height = RENDER_H;
     var c = bg.getContext('2d');
     c.imageSmoothingEnabled = false;
-    var cloudRng;
+
     if (intro) {
         bake_sky_strip(c, null, MEADOW_HILL_A, MEADOW_HILL_B, false);
         bake_meadow_field(c, make_rng(MEADOW_SEED), 0, SKY_H, RENDER_W, RENDER_H - SKY_H);
         this.waterGlints = [];
         cloudRng = make_rng(INTRO_CLOUD_SEED);
+        this.bg = bg;
+        this.menuBg = null;
     } else {
-        var rng = make_rng(this.map ? ((this.map.seed >>> 0) ^ 0x9e3779b9) : 0x51ab1e);
+        var rng = make_rng(seed);
         bake_pond_water(c, rng, 0, 0, RENDER_W, RENDER_H);
         bake_sky_strip(c, '#2f6ea8', null, null, true);
         this.waterGlints = [];
-        var rngG = make_rng((this.map ? ((this.map.seed >>> 0) ^ 0x9e3779b9) : 0x51ab1e) ^ 0x6a17);
+        var rngG = make_rng(seed ^ 0x6a17);
         gen_glitter_column(rngG, RENDER_W - 16, SKY_H + 2, RENDER_H - 1, 4, 34, this.waterGlints);
         gen_ambient_glints(rngG, 0, SKY_H, RENDER_W, RENDER_H, 6, 0.04, null, this.waterGlints);
         cloudRng = rng;
+
+        // Wide menuBg: blit the narrow bg (baked above, golden-pinned) into
+        // the center, then bake ONLY the bleed strips. The center is
+        // pixel-identical to the old narrow bg — no re-randomization.
+        // bake_sky_strip takes a world-x offset so bleed-strip hills continue
+        // the center's silhouette seamlessly across the seam.
+        var menuW = RENDER_W + 2 * MENU_BG_BLEED;
+        var menuBg = document.createElement('canvas');
+        menuBg.width = menuW; menuBg.height = RENDER_H;
+        var mc = menuBg.getContext('2d');
+        mc.imageSmoothingEnabled = false;
+
+        // Center: exact blit of the narrow bg (preserves the golden-pinned bake).
+        mc.drawImage(bg, MENU_BG_BLEED, 0);
+
+        // Bleed strips: pond water with a derived seed, sky with world-x offset
+        // so hills continue the center's pattern. Left bleed is world-x
+        // [-BLEED, 0), right bleed is [RENDER_W, RENDER_W+BLEED).
+        var bleedRng = make_rng(seed ^ 0xB1eed);
+        // Left bleed: bake to a strip canvas, then blit (bake_pond_water and
+        // bake_sky_strip draw at x0=0 in their own coordinate space).
+        var leftStrip = document.createElement('canvas');
+        leftStrip.width = MENU_BG_BLEED; leftStrip.height = RENDER_H;
+        var lc = leftStrip.getContext('2d');
+        lc.imageSmoothingEnabled = false;
+        bake_pond_water(lc, bleedRng, 0, 0, MENU_BG_BLEED, RENDER_H);
+        bake_sky_strip(lc, '#2f6ea8', null, null, true, MENU_BG_BLEED, -MENU_BG_BLEED);
+        mc.drawImage(leftStrip, 0, 0);
+
+        var rightStrip = document.createElement('canvas');
+        rightStrip.width = MENU_BG_BLEED; rightStrip.height = RENDER_H;
+        var rc = rightStrip.getContext('2d');
+        rc.imageSmoothingEnabled = false;
+        bake_pond_water(rc, bleedRng, 0, 0, MENU_BG_BLEED, RENDER_H);
+        bake_sky_strip(rc, '#2f6ea8', null, null, true, MENU_BG_BLEED, RENDER_W);
+        mc.drawImage(rightStrip, MENU_BG_BLEED + RENDER_W, 0);
+
+        this.menuBg = menuBg;
+        this.bg = bg; // kept for the golden-pin test; not drawn on menus (menuBg is)
     }
-    this.bg = bg;
+
     // Sun + clouds live in the sky strip, drawn per frame from the atlas in
     // draw(). Four clouds, one per sprite, each KEEPING its sprite (no frame
     // anim) while DRIFTING — deterministic start positions spread across the
@@ -213,7 +272,48 @@ Renderer.prototype.build_island_bg = function() {
         this.waterGlints);
 
     this.bg = bg;
+    this.menuBg = null; // game screen: no menu bg needed
     this.clouds = [];
+};
+
+// Menu screen background: cover-scale blit of the (wider) menu bg with
+// center-crop, plus live sky and water glints. Lives here with MENU_BG_BLEED
+// and the menuBg bake — the constant and its only consumer share one file.
+// The bleed absorbs the push-transition sway so no edge is ever exposed.
+Renderer.prototype.draw_menu_screen = function(ctx, dt, sway) {
+    var baseScale = this.dpr / this.renderScale;
+    var W = this.viewW, H = this.viewH;
+    var bg = this.menuBg || this.bg;
+
+    ctx.save();
+    if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }
+
+    if (bg && ctx.drawImage) {
+        var bleed = Math.max(0, (bg.width - RENDER_W) / 2);
+        var scaleX = W / RENDER_W;
+        var scaleY = H / RENDER_H;
+        var scale = Math.max(scaleX, scaleY);
+        // Position the visible center-RENDER_W area right-aligned (as the
+        // original RENDER_W-wide bg was), plus the sway. The bleed extends
+        // bleed*scale px beyond each side; since cover scale >= W/RENDER_W,
+        // bleed*scale >= (MENU_BG_BLEED/RENDER_W)*W > PARALLAX_FRAC*W, so the
+        // bleed always covers the maximum clamped sway — no edge is exposed.
+        var offsetX = W - (bleed + RENDER_W) * scale;
+        ctx.save();
+        if (ctx.translate) { ctx.translate(offsetX + (sway || 0), 0); }
+        if (ctx.scale) { ctx.scale(scale, scale); }
+        ctx.drawImage(bg, 0, 0);
+
+        // Sky and glints are positioned in the visible RENDER_W-wide space;
+        // translate by the bleed to align them with the bg's center crop.
+        if (bleed && ctx.translate) { ctx.translate(bleed, 0); }
+        this.draw_water_glints(ctx);
+        this.draw_sky(ctx);
+
+        ctx.restore();
+    }
+
+    ctx.restore();
 };
 
 Renderer.prototype.build_grass_field = function() {

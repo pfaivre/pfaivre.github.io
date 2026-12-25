@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="fr-FR">
+<head>
+  <meta charset="utf-8">
+  <title>Ange gardien — debug transitions (dev)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#acadae">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1f1f1f">
+  <link rel="icon" href="../images/favicon.png" type="image/png">
+  <link rel="stylesheet" href="../index.css">
+  <link rel="stylesheet" href="../components.css">
+  <link rel="stylesheet" href="ange-gardien.css">
+  <style>
+    .stage-wrap { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+    canvas.transition-canvas { image-rendering: pixelated; width: min(544px, 100%);
+      aspect-ratio: 544 / 384; height: auto; display: block; border-radius: 6px;
+      background: #1c2733; box-shadow: 0 4px 0 rgba(var(--ink-color), 0.20); }
+    .controls-row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+    .options-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+      padding: 8px 10px; border-radius: 8px; background: rgb(var(--button-background-color)); }
+    .options-row .label { font: 13px/1.4 monospace; }
+    #screen-readout { font: 12px/1.5 monospace; color: #f2c14e; min-width: 220px; text-align: center; }
+    #result { flex-basis: 100%; font: 12px/1.5 monospace; color: #cfe3c0; background: #222;
+      padding: 8px 12px; border-radius: 8px; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Aller au contenu principal</a>
+  <header>
+    <a class="header-back" href="debug.html" title="Retour à l'index debug" aria-label="Retour à l'index debug">&#8592;</a>
+    <h1>Ange gardien — debug transitions (dev)</h1>
+  </header>
+
+  <main id="main-content" tabindex="-1">
+    <div class="section" style="flex-basis: 100%;">
+      <div class="section-head"><h2 class="title">Transitions entre écrans neutres</h2></div>
+      <p class="info-label">
+        Trois écrans neutres (A, B, C) animés par le vrai moteur de transitions
+        (<code>ange-gardien-transition.js</code>) par-dessus le vrai fond de menu du jeu.
+        Chaque bouton déclenche un style : le fondu tramé, l'iris noir (qui part du bouton
+        cliqué, marque une pause sur noir, puis s'ouvre — dans le jeu il s'ouvre depuis
+        Toudou), et le push parallaxe dans les deux directions. Le fond du push garde sa
+        position après la translation : « Recentrer fond » le ramène à zéro. La case
+        « mouvement réduit » reproduit <code>prefers-reduced-motion</code> (transitions
+        instantanées).
+      </p>
+      <div class="stage-wrap">
+        <canvas id="transition-canvas" width="544" height="384" class="transition-canvas"
+                aria-label="Démonstration des transitions entre écrans neutres"></canvas>
+        <div class="controls-row">
+          <button type="button" class="control-button" id="btn-fade">Fondu tramé</button>
+          <button type="button" class="control-button" id="btn-iris">Iris</button>
+          <button type="button" class="control-button" id="btn-push-fwd">Push →</button>
+          <button type="button" class="control-button" id="btn-push-back">Push ←</button>
+          <button type="button" class="control-button subtle" id="btn-recenter">Recentrer fond</button>
+        </div>
+        <div class="options-row">
+          <span class="label">Mouvement réduit</span>
+          <input type="checkbox" id="reduced-toggle">
+          <span class="label" id="screen-readout">écran A</span>
+        </div>
+      </div>
+    </div>
+
+    <div id="result">pending</div>
+  </main>
+
+  <script src="sprites-pixel-data.js"></script>
+  <script src="ange-gardien-anims.js"></script>
+  <script src="ange-gardien-engine.js"></script>
+  <script src="ange-gardien-autotile.js"></script>
+  <script src="ange-gardien-layout.js"></script>
+  <script src="ange-gardien-gestures.js"></script>
+  <script src="ange-gardien-render.js"></script>
+  <script src="ange-gardien-render-toudou.js"></script>
+  <script src="ange-gardien-render-butterfly.js"></script>
+  <script src="ange-gardien-render-particles.js"></script>
+  <script src="ange-gardien-render-text.js"></script>
+  <script src="ange-gardien-render-ui.js"></script>
+  <script src="ange-gardien-render-grass.js"></script>
+  <script src="ange-gardien-render-bg.js"></script>
+  <script src="ange-gardien-render-board.js"></script>
+  <script src="ange-gardien-render-fx.js"></script>
+  <script src="ange-gardien-transition.js"></script>
+  <script>
+    window.onerror = function(msg, src, line) {
+      document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + (src || '').split('/').pop() + ':' + line;
+    };
+
+    // Three neutral screens: a translucent tint over the whole viewport (so the
+    // real menu background stays visible through it), a centered panel with the
+    // screen letter, and corner markers that make the slide easy to follow.
+    // All canvas strings stay inside FONT_CHARSET.
+    var SCREEN_LETTERS = ['A', 'B', 'C'];
+    var SCREEN_TINTS = ['rgba(232, 163, 61, 0.22)', 'rgba(156, 195, 245, 0.22)', 'rgba(126, 212, 145, 0.22)'];
+    var SCREEN_ACCENTS = ['#e8a33d', '#9cc3f5', '#7ed491'];
+    var current = 0;
+
+    var canvas = document.getElementById('transition-canvas');
+    var renderer = new Renderer(canvas);
+    renderer.screen_name = 'levels'; // menu branch: the real menu background
+    renderer.menu_bg = true;
+    renderer.ui_draw = draw_neutral_content;
+    renderer.compute_ui_layout();
+
+    function draw_neutral_content(r, dt) {
+      var W = r.viewW, H = r.viewH;
+      var cx = Math.round(W / 2);
+      var ctx = r.ctx;
+      ctx.fillStyle = SCREEN_TINTS[current];
+      ctx.fillRect(0, 0, W, H);
+      var pw = Math.round(W * 0.5), ph = Math.round(H * 0.5);
+      var px = Math.round((W - pw) / 2), py = Math.round((H - ph) / 2);
+      r.draw_panel(px, py, pw, ph);
+      r.draw_text_sh(cx, py + Math.round(ph * 0.16), SCREEN_LETTERS[current],
+          SCREEN_ACCENTS[current], Math.max(2, Math.round(H / 96)), true);
+      r.draw_text_sh(cx, py + Math.round(ph * 0.74), 'screen ' + SCREEN_LETTERS[current],
+          '#5b4636', Math.max(1, Math.round(H / 288)));
+      ctx.fillStyle = SCREEN_ACCENTS[current];
+      for (var i = 0; i < 5; i++) {
+        var sx = Math.round(W * (0.12 + i * 0.19));
+        var sy = Math.round(H * 0.10);
+        ctx.fillRect(sx, sy, 10, 10);
+        ctx.fillRect(sx, H - sy - 10, 10, 10);
+      }
+    }
+
+    function update_readout() {
+      document.getElementById('screen-readout').textContent =
+        'écran ' + SCREEN_LETTERS[current] +
+        (renderer.transition_active() ? ' — transition…' : '') +
+        ' | fond : ' + Math.round(renderer.menuBgSway) + ' px';
+    }
+
+    // Drive the real machinery: begin_transition captures the old screen,
+    // then the local "current" screen switches synchronously, exactly like
+    // show_screen does in the game.
+    function go(style, target, dir, origin) {
+      if (renderer.transition_active()) { return false; }
+      renderer.begin_transition(style, origin || null, dir || 1);
+      current = target;
+      update_readout();
+      return true;
+    }
+
+    function next_index() { return (current + 1) % SCREEN_LETTERS.length; }
+    function prev_index() { return (current + SCREEN_LETTERS.length - 1) % SCREEN_LETTERS.length; }
+
+    // The iris blooms from the clicked button: its center in canvas CSS px.
+    function button_origin(btn) {
+      var cr = canvas.getBoundingClientRect();
+      var br = btn.getBoundingClientRect();
+      if (!cr.width || !cr.height) { return null; }
+      return { x: (br.left + br.width / 2 - cr.left) * renderer.viewW / cr.width,
+               y: (br.top + br.height / 2 - cr.top) * renderer.viewH / cr.height };
+    }
+
+    document.getElementById('btn-fade').addEventListener('click', function() {
+      go('dither-fade', next_index(), 1);
+    });
+    document.getElementById('btn-iris').addEventListener('click', function(ev) {
+      go('iris', next_index(), 1, button_origin(ev.currentTarget));
+    });
+    document.getElementById('btn-push-fwd').addEventListener('click', function() {
+      go('scroll', next_index(), 1);
+    });
+    document.getElementById('btn-push-back').addEventListener('click', function() {
+      go('scroll', prev_index(), -1);
+    });
+    document.getElementById('btn-recenter').addEventListener('click', function() {
+      renderer.menuBgSway = 0;
+      update_readout();
+    });
+    var reducedToggle = document.getElementById('reduced-toggle');
+    reducedToggle.checked = renderer.reduced;
+    reducedToggle.addEventListener('change', function() {
+      renderer.reduced = reducedToggle.checked;
+    });
+
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(function() { renderer.resize(); }).observe(canvas);
+    }
+
+    var lastTs = -1;
+    function loop(ts) {
+      if (lastTs < 0) { lastTs = ts; }
+      lastTs = ts;
+      renderer.frame(ts);
+      update_readout();
+      requestAnimationFrame(loop);
+    }
+
+    // Self-check, reported on the RESULT line like the other debug pages.
+    // Runs on manual frames before the rAF loop starts, so it is deterministic.
+    function run_self_check() {
+      var checks = {};
+      var ts = 0;
+      function pump() {
+        var guard = 0;
+        while (renderer.transition_active() && guard++ < 200) {
+          ts += 16.7;
+          renderer.frame(ts);
+        }
+        return guard;
+      }
+      current = 0; renderer.menuBgSway = 0; renderer.reduced = false;
+
+      // dithered fade: starts, runs, ends on the target screen
+      go('dither-fade', 1, 1);
+      checks.fade_starts = renderer.transition_active() &&
+        renderer.transition.style === 'dither-fade';
+      pump();
+      checks.fade_ends = !renderer.transition_active() && current === 1;
+
+      // iris: passes through out, hold, in, then ends
+      var phases = {};
+      go('iris', 2, 1);
+      checks.iris_starts = renderer.transition_active();
+      var guard = 0;
+      while (renderer.transition_active() && guard++ < 200) {
+        phases[renderer.transition.phase] = true;
+        ts += 16.7;
+        renderer.frame(ts);
+      }
+      checks.iris_phases = !!(phases.out && phases.hold && phases.in);
+      checks.iris_ends = !renderer.transition_active() && current === 2;
+
+      // scroll push: content layer captured, direction stored, and the
+      // background KEEPS its translated offset after the push
+      renderer.menuBgSway = 0;
+      go('scroll', 0, -1);
+      var tr = renderer.transition;
+      checks.push_starts = !!(tr && tr.active && tr.style === 'scroll');
+      checks.push_layer = !!(tr && tr.content);
+      checks.push_dir = !!(tr && tr.dir === -1);
+      pump();
+      checks.push_ends = !renderer.transition_active() && current === 0;
+      checks.push_bg_kept = renderer.menuBgSway > 0;
+      ts += 16.7;
+      renderer.frame(ts); // one regular frame after the end: no crash, no pop
+      checks.push_after = !renderer.transition_active();
+
+      // reduced motion: instant switch, no transition state kept
+      renderer.reduced = true;
+      go('dither-fade', 1, 1);
+      checks.reduced_instant = !renderer.transition_active() && current === 1;
+      renderer.reduced = false;
+
+      // reset to a clean demo state before the interactive loop starts
+      current = 0;
+      renderer.menuBgSway = 0;
+      renderer.transition = null;
+      update_readout();
+
+      var failed = Object.keys(checks).filter(function(k) { return !checks[k]; });
+      document.getElementById('result').textContent =
+        'RESULT screens=' + SCREEN_LETTERS.length +
+        ' fade=' + (checks.fade_starts && checks.fade_ends) +
+        ' iris=' + (checks.iris_starts && checks.iris_phases && checks.iris_ends) +
+        ' push=' + (checks.push_starts && checks.push_layer && checks.push_dir && checks.push_ends) +
+        ' push_bg_kept=' + checks.push_bg_kept +
+        ' push_after=' + checks.push_after +
+        ' reduced_instant=' + checks.reduced_instant +
+        (failed.length ? ' FAILED=' + failed.join(',') : ' all_ok=true');
+    }
+
+    renderer.load(function() {
+      renderer.build_bg(); // bake the real menu background
+      // Start the loop even if the self-check fails, so the page remains
+      // usable for manual investigation.
+      try {
+        run_self_check();
+      } catch (e) {
+        document.getElementById('result').textContent =
+          'CBERROR ' + e.message + ' | ' + (e.stack || '').split('\n')[1];
+      }
+      requestAnimationFrame(loop);
+    });
+  </script>
+</body>
+</html>
