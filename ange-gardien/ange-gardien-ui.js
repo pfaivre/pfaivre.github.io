@@ -27,14 +27,18 @@
     var guide_queue = [];
 
     // Screen pairs that play a transition (ange-gardien-transition.js): the
-    // dithered fade through cream between the title and the level select, and
-    // the black iris when entering OR leaving a level — level -> level (win/
+    // dithered fade through cream between the title and the level select, the
+    // black iris when entering OR leaving a level — level -> level (win/
     // fail modals: next level, retry) and level -> select (Niveaux, Esc).
-    // Without a pressed button (Esc) the iris grows from Toudou.
+    // Without a pressed button (Esc) the iris grows from Toudou. The menu
+    // push (parallax background, sliding content) connects the level select,
+    // the boutique and the settings.
     var TRANSITION_STYLES = {
         intro: { levels: 'dither-fade' },
-        levels: { intro: 'dither-fade', game: 'iris' },
-        game: { game: 'iris', levels: 'iris' }
+        levels: { intro: 'dither-fade', game: 'iris', shop: 'scroll', settings: 'scroll' },
+        game: { game: 'iris', levels: 'iris' },
+        shop: { levels: 'scroll' },
+        settings: { levels: 'scroll' }
     };
 
     var WIN_MODAL_DELAY_MS = 1200;
@@ -213,10 +217,12 @@
         // the win/fail modals) transitions too; unmapped pairs stay instant.
         var style = TRANSITION_STYLES[screen] && TRANSITION_STYLES[screen][name];
         if (style && renderer.begin_transition) {
-            // Snapshot the old screen's last frame BEFORE any state changes;
-            // the switch itself stays synchronous for callers. `origin` (the
-            // pressed button's center, canvas CSS px) anchors the iris.
-            renderer.begin_transition(style, origin);
+            // Capture the old screen BEFORE any state changes; the switch
+            // itself stays synchronous for callers. `origin` (the pressed
+            // button's center, canvas CSS px) anchors the iris; the menu push
+            // derives its direction from the screen pair.
+            var dir = style === 'scroll' ? AGTransition.scroll_dir(screen, name) : 1;
+            renderer.begin_transition(style, origin, dir);
         }
         if (screen === 'game' && name !== 'game') {
             // leaving a level: the run's last status message must not leak into

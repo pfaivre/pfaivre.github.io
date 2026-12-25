@@ -55,6 +55,8 @@ function fake_overlay_r() {
         cv.calls.push(['arc_full', x, y, r, a0, a1, ccw]);
         origArc.call(ctx, x, y, r, a0, a1);
     };
+    const origTranslate = ctx.translate;
+    ctx.translate = function(x, y) { cv.calls.push(['translate', x, y]); origTranslate.call(ctx, x, y); };
     // dpr 2 / renderScale 1 -> baseScale 2; viewW 120 CSS px -> 240 device px.
     // Renderer fields used by the iris anchors (world px -> CSS px transform:
     // camera 10,5; zoom 2; worldY 7; Toudou at world 40,30 -> screen 60,57).
@@ -462,6 +464,113 @@ test('transition: renderer glue re-request replaces a running transition', funct
     r.begin_transition('dither-fade');
     assertEqual(r.transition_active(), true, 'still running');
     assertEqual(r.transition.t, 0, 'timer restarted');
+});
+
+test('transition: scroll_dir follows the menu shelf order', function() {
+    assertEqual(AG.scroll_dir('levels', 'shop'), 1, 'forward: new arrives from the right');
+    assertEqual(AG.scroll_dir('shop', 'levels'), -1, 'back: new arrives from the left');
+    assertEqual(AG.scroll_dir('levels', 'settings'), 1, 'levels -> settings forward');
+    assertEqual(AG.scroll_dir('settings', 'levels'), -1, 'settings -> levels back');
+    assertEqual(AG.scroll_dir('shop', 'settings'), 1, 'shop -> settings forward');
+    assertEqual(AG.scroll_dir('levels', 'levels'), 1, 'same screen defaults forward');
+    assertEqual(AG.scroll_dir('intro', 'levels'), 1, 'unknown pair defaults forward');
+});
+
+test('transition: the scroll style is a single continuous phase', function() {
+    const tr = AG.create('scroll');
+    assertEqual(tr.out_ms, AG.SCROLL_MS, 'out duration');
+    assertEqual(tr.in_ms, 0, 'no in phase');
+    AG.begin(tr, false);
+    assertEqual(AG.coverage(tr), 0, 'progress starts at 0');
+    tr.t = tr.out_ms / 2;
+    assertEqual(AG.coverage(tr), 0.5, 'progress rises during the single phase');
+    assertEqual(AG.update(tr, tr.out_ms / 2, false), false,
+        'finishes at out_ms without entering an in phase');
+    assertEqual(tr.active, false, 'inactive');
+    assertEqual(tr.phase, 'idle', 'idle');
+});
+
+test('transition: capture_content re-renders ui_draw into a layer and restores ctx', function() {
+    const r = {
+        ctx: { tag: 'main' },
+        canvas: { width: 120, height: 80 },
+        dpr: 1, renderScale: 1,
+        ui_draw: function(self) { self.ctx.fillRect(1, 2, 3, 4); }
+    };
+    const layer = AGD.capture_content(r);
+    assertTrue(!!layer, 'layer captured');
+    assertEqual(layer.width, 120, 'device width');
+    assertEqual(layer.height, 80, 'device height');
+    assertEqual(r.ctx.tag, 'main', 'ctx restored after the capture');
+    const fills = layer.calls.filter(function(c) { return c[0] === 'fillRect'; });
+    assertEqual(fills.length, 1, 'ui_draw rendered into the layer ctx');
+    assertDeepEqual(fills[0].slice(1, 5), [1, 2, 3, 4], 'the draw went to the layer');
+    assertEqual(AGD.capture_content({ canvas: { width: 10, height: 10 }, dpr: 1, renderScale: 1 }),
+        null, 'no ui_draw -> null, no crash');
+});
+
+test('transition: draw_scroll_frame composites parallax background + sliding layers', function() {
+    const r = fake_overlay_r();       // 120x80 CSS px, baseScale 2
+    r.screen_name = 'levels';         // a menu screen
+    const calls = r.canvas.calls;
+    let menuDrawn = 0, uiDrawn = 0;
+    r.draw_menu_screen = function() { menuDrawn++; calls.push(['menu']); };
+    r.ui_draw = function() { uiDrawn++; calls.push(['ui']); };
+    r.update_particles = function() {};
+    const tr = AGD.create('scroll');
+    tr.dir = 1;
+    tr.content = H.recording_canvas();
+    tr.content.width = 240; tr.content.height = 160;
+    AGD.begin(tr, false);
+    tr.t = tr.out_ms / 2;             // p = 0.5, sin(pi*p) = 1
+    const handled = AGD.draw_scroll_frame(r, tr, 16);
+    assertEqual(handled, true, 'menu screen handled');
+    assertEqual(menuDrawn, 1, 'live background drawn');
+    assertEqual(uiDrawn, 1, 'new content drawn live');
+    assertEqual(calls[0][0], 'setTransform', 'identity transform first');
+    assertEqual(calls[1][0], 'clearRect', 'canvas cleared');
+    const scales = calls.filter(function(c) { return c[0] === 'scale'; });
+    assertTrue(Math.abs(scales[0][1] - (1 + AGD.OVERSCAN)) < 1e-9,
+        'overscan zoom at mid-transition (sin = 1)');
+    const translates = calls.filter(function(c) { return c[0] === 'translate'; });
+    // background sway: bgX = -PARALLAX_FRAC*W*dir = -6 CSS px -> device 2*(60-6)
+    assertDeepEqual(translates[0].slice(1), [2 * (60 - 6), 2 * 40],
+        'background swayed left by the parallax amplitude');
+    assertTrue(translates.some(function(t) { return t[1] === 60 && t[2] === 0; }),
+        'new content slid in from the right (newX = +60 CSS px)');
+    const blits = calls.filter(function(c) { return c[0] === 'drawImage'; });
+    assertEqual(blits.length, 1, 'old content layer blitted once');
+    assertEqual(blits[0][1], tr.content, 'the captured layer is the source');
+    assertEqual(blits[0][2], -120, 'exit offset in device px (oldX -60 CSS x baseScale 2)');
+    // non-menu screen -> not handled (caller falls back to the regular frame)
+    const r2 = fake_overlay_r();      // screen_name 'game'
+    assertEqual(AGD.draw_scroll_frame(r2, tr, 16), false, 'game screen falls back');
+});
+
+test('transition: renderer glue captures the content layer and composites scroll frames', function() {
+    const r = new FakeRenderer();
+    r.screen_name = 'levels';
+    let uiCalls = 0, menuCalls = 0;
+    r.ui_draw = function() { uiCalls++; };
+    r.draw_menu_screen = function() { menuCalls++; };
+    r.update_particles = function() {};
+    r.begin_transition('scroll', null, -1);
+    assertEqual(r.transition_active(), true, 'running');
+    assertEqual(r.transition.dir, -1, 'direction stored');
+    assertTrue(!!r.transition.content, 'content layer captured');
+    assertEqual(r.transition.snapshot, null, 'no full snapshot for the push');
+    assertEqual(uiCalls, 1, 'old content rendered once at capture time');
+    r.draw(16.7);
+    assertEqual(r.frames_drawn, 0, 'base draw skipped during the push');
+    assertEqual(menuCalls, 1, 'live background drawn in the scroll frame');
+    assertEqual(uiCalls, 2, 'new content drawn live each frame');
+    let guard = 0;
+    while (r.transition_active() && guard++ < 100) { r.draw(16.7); }
+    assertEqual(r.transition_active(), false, 'push finished');
+    // the frame that ends the push already falls back to the base draw
+    const drawnAtEnd = r.frames_drawn;
+    r.draw(16.7);
+    assertEqual(r.frames_drawn, drawnAtEnd + 1, 'base draw resumes after the push');
 });
 
 test('transition: renderer glue falls back to Toudou when leaving a level without a button', function() {

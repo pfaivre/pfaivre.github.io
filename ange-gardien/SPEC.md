@@ -348,7 +348,7 @@ The complete game is presented in one canvas, with separate accessible text equi
 outside it.
 
 1. **Introduction:** title with a small build-version line under it
-   (« beta build v27 », the version the service-worker cache name derives
+   (« beta build v28 », the version the service-worker cache name derives
    from), animated meadow and Toudou, **Jouer**, and the homage disclaimer.
 2. **Level select:** 18 level buttons with stars and best scores, total score, coin
    wallet, Jackpotager progress, and access to settings, boutique, and save reset.
@@ -424,6 +424,14 @@ Animation communicates game state:
   any transition overlay runs, pointer and keyboard input are ignored and
   the placement timer and run simulation pause, so a transition never costs
   time.
+- The level select, boutique and settings screens sit on a horizontal shelf
+  and switch with a parallax push (~360 ms, single phase): the old screen's
+  content — captured as a transparent layer, background excluded — slides out
+  one side while the new screen's live content slides in from the other, over
+  the live menu background, which sways at a fraction of the content speed
+  (sin curve, zero at both ends) with a matching overscan zoom so no edge is
+  exposed. Forward navigation (levels → boutique → settings) pushes left;
+  back navigation pushes right.
 
 Reduced-motion mode removes travel and ambient animation, uses static frames and instant
 movement, switches screens without any transition, and suppresses or reduces shaking,

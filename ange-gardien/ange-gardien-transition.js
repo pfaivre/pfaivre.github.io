@@ -1,16 +1,23 @@
 // Screen-transition effects (backlog): a dithered fade through the panel cream
-// between the title and the level select, and a black iris wipe when entering
-// a level. Both snapshot the old screen's last presented frame when the switch
-// is requested, keep the switch itself synchronous (callers like start_level
-// rely on show_screen returning with the new screen already active), and
-// animate an overlay on top of the live canvas:
+// between the title and the level select, a black iris wipe when entering or
+// leaving a level, and a parallax menu push between the level select, the
+// boutique and the settings. Fades/iris snapshot the old screen's last
+// presented frame when the switch is requested; the menu push instead captures
+// the old screen's CONTENT as a transparent layer (background excluded) and
+// composites its own frame. All keep the switch itself synchronous (callers
+// like start_level rely on show_screen returning with the new screen already
+// active):
 //
 //   dither-fade — phase "out" draws the snapshot while an ordered Bayer
 //   dither of cream pixels grows to full coverage; phase "in" shrinks it away.
 //   iris — phase "out" grows a BLACK circle from the origin point (the pressed
-//   button, or the canvas center) until it covers the old screen; phase "in"
-//   opens the new screen as a visible circle growing from Toudou, the black
-//   receding outside it.
+//   button, or Toudou when leaving a level without one) until it covers the
+//   old screen; phase "in" opens the new screen as a visible circle growing
+//   from Toudou, the black receding outside it.
+//   scroll — a single continuous phase: the live menu background stays put
+//   with a parallax sway (sin curve, zero at both ends, plus an overscan zoom
+//   so no edge is exposed), the captured old content slides out one side and
+//   the new screen's live content slides in from the other.
 //
 // The dither uses an 8x8 Bayer matrix at CELL_PX CSS pixels per cell, so the
 // fade reads as deliberate pixel-art texture instead of a smooth alpha blend.
@@ -28,9 +35,16 @@ var AGTransition = (function() {
     var PHASE_MS = 240;        // dither-fade, per phase (out + in = 480 ms)
     var IRIS_OUT_MS = 480;     // iris: the black bloom grows from the button
     var IRIS_IN_MS = 360;      // iris: the level opens from Toudou
+    var SCROLL_MS = 360;       // menu push: one continuous phase (in_ms = 0)
+    var PARALLAX_FRAC = 0.05;  // background sway amplitude, fraction of width
+    var OVERSCAN = 0.12;       // background zoom margin (>= 2*PARALLAX_FRAC)
+    // The menu screens sit on a horizontal shelf; the push direction follows
+    // the navigation order (forward = new screen arrives from the right).
+    var SCROLL_ORDER = { levels: 0, shop: 1, settings: 2 };
     var DURATIONS = {
         'dither-fade': { out: PHASE_MS, in: PHASE_MS },
-        iris: { out: IRIS_OUT_MS, in: IRIS_IN_MS }
+        iris: { out: IRIS_OUT_MS, in: IRIS_IN_MS },
+        scroll: { out: SCROLL_MS, in: 0 }
     };
     var BAYER_N = 8;           // 8x8 ordered dither matrix
     var STEPS = BAYER_N * BAYER_N;
@@ -75,6 +89,16 @@ var AGTransition = (function() {
     // Duration of the current phase — styles may pace out and in differently.
     function phase_ms(tr) { return tr.phase === 'out' ? tr.out_ms : tr.in_ms; }
 
+    // Push direction between menu screens: forward navigation (levels ->
+    // boutique -> settings) pushes the content left, so the new screen
+    // arrives from the right (+1); back navigation pushes it right (-1).
+    // Unknown or same-screen pairs default to forward.
+    function scroll_dir(from, to) {
+        var a = SCROLL_ORDER[from], b = SCROLL_ORDER[to];
+        if (a === undefined || b === undefined || a === b) { return 1; }
+        return b > a ? 1 : -1;
+    }
+
     // Starts the "out" phase. Returns false when the transition must not run
     // (reduced motion): the caller then switches instantly and keeps no state.
     function begin(tr, reduced) {
@@ -98,7 +122,9 @@ var AGTransition = (function() {
         tr.t += dt;
         while (tr.active && tr.t >= phase_ms(tr)) {
             tr.t -= phase_ms(tr);
-            if (tr.phase === 'out') { tr.phase = 'in'; }
+            // in_ms === 0 marks a single-phase style (the menu push): the
+            // out phase IS the whole transition, there is no "in" phase.
+            if (tr.phase === 'out' && tr.in_ms > 0) { tr.phase = 'in'; }
             else { tr.active = false; tr.phase = 'idle'; tr.t = 0; }
         }
         return tr.active;
@@ -202,6 +228,84 @@ var AGTransition = (function() {
         return { from: tr.from || center, to: to };
     }
 
+    // Captures the CURRENT screen's content as a transparent layer (device
+    // resolution), background excluded. Called at switch time, while the old
+    // screen state is still live: every renderer draw method goes through
+    // this.ctx, so swapping it to an offscreen context re-renders the content
+    // (ui_draw) without the menu background, which draw_menu_screen owns.
+    // Menu content paints no opaque full-screen fill, so the layer stays
+    // transparent where the sky/hills show through.
+    function capture_content(r) {
+        if (typeof document === 'undefined' || !r.ui_draw ||
+                !r.canvas || !r.canvas.width) { return null; }
+        var layer = document.createElement('canvas');
+        layer.width = r.canvas.width;
+        layer.height = r.canvas.height;
+        var lctx = layer.getContext('2d');
+        lctx.imageSmoothingEnabled = false;
+        var saved = r.ctx;
+        r.ctx = lctx;
+        try {
+            var baseScale = r.dpr / r.renderScale;
+            lctx.save();
+            if (baseScale !== 1 && lctx.scale) { lctx.scale(baseScale, baseScale); }
+            r.ui_draw(r, 0);
+            lctx.restore();
+        } finally {
+            r.ctx = saved;
+        }
+        return layer;
+    }
+
+    // Menu push frame: the live menu background stays put (with a parallax
+    // sway), the captured old content slides out, and the new screen's
+    // content (live ui_draw) slides in from the opposite side. Returns false
+    // when the current screen is not a menu (the caller then falls back to
+    // the regular frame). The parallax sway follows sin(pi*p): zero at both
+    // ends, so the handoff to the regular frame never pops; the matching
+    // overscan zoom keeps the shifted background covering the viewport.
+    function draw_scroll_frame(r, tr, dt) {
+        var ctx = r.ctx, cv = r.canvas;
+        if (!ctx || !cv || !cv.width) { return false; }
+        if (r.screen_name === 'game' || r.screen_name === 'intro') { return false; }
+        var baseScale = r.dpr / r.renderScale;
+        var W = r.viewW, H = r.viewH;
+        var p = coverage(tr);                 // 0..1 progress (single phase)
+        var dir = tr.dir || 1;
+        var oldX = -p * W * dir;              // old content exit offset (CSS px)
+        var newX = (1 - p) * W * dir;         // new content entry offset
+        var s = Math.sin(Math.PI * p);        // 0 at both ends
+        var zoom = 1 + OVERSCAN * s;
+        var bgX = -PARALLAX_FRAC * W * s * dir;
+        if (r.update_particles) { r.update_particles(dt); }
+        ctx.save();
+        if (ctx.setTransform) { ctx.setTransform(1, 0, 0, 1, 0, 0); }
+        ctx.clearRect(0, 0, cv.width, cv.height);
+        // 1. background: live draw_menu_screen under the parallax transform
+        // (center zoom + horizontal sway, conjugated to device px so it
+        // composes with the baseScale transform draw_menu_screen applies).
+        ctx.save();
+        ctx.translate(baseScale * (W / 2 + bgX), baseScale * (H / 2));
+        if (ctx.scale) { ctx.scale(zoom, zoom); }
+        ctx.translate(-baseScale * (W / 2), -baseScale * (H / 2));
+        r.draw_menu_screen(ctx, dt);
+        ctx.restore();
+        // 2. old content layer sliding out (device-px blit, rounded = crisp)
+        if (tr.content && ctx.drawImage) {
+            ctx.drawImage(tr.content, Math.round(oldX * baseScale), 0);
+        }
+        // 3. new content sliding in (live ui_draw under the slide translate)
+        if (r.ui_draw) {
+            ctx.save();
+            if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }
+            if (ctx.translate) { ctx.translate(newX, 0); }
+            r.ui_draw(r, dt);
+            ctx.restore();
+        }
+        ctx.restore();
+        return true;
+    }
+
     // Paints the transition overlay over the whole canvas, on top of everything
     // (HUD included). Called after the regular frame draw; resets to the
     // identity transform first. The style selects the mask shape and color;
@@ -217,7 +321,8 @@ var AGTransition = (function() {
             ctx.drawImage(tr.snapshot, 0, 0, cv.width, cv.height);
         }
         if (tr.style === 'iris') { draw_iris(r, tr, ctx); }
-        else { draw_dither(r, tr, ctx, cv); }
+        else if (tr.style === 'dither-fade') { draw_dither(r, tr, ctx, cv); }
+        // 'scroll' composites its own frame (draw_scroll_frame) — no overlay
         ctx.restore();
     }
 
@@ -285,13 +390,16 @@ var AGTransition = (function() {
     }
 
     return { PHASE_MS: PHASE_MS, IRIS_OUT_MS: IRIS_OUT_MS, IRIS_IN_MS: IRIS_IN_MS,
-        DURATIONS: DURATIONS, BAYER_N: BAYER_N, STEPS: STEPS, CELL_PX: CELL_PX,
+        SCROLL_MS: SCROLL_MS, PARALLAX_FRAC: PARALLAX_FRAC, OVERSCAN: OVERSCAN,
+        DURATIONS: DURATIONS, SCROLL_ORDER: SCROLL_ORDER,
+        BAYER_N: BAYER_N, STEPS: STEPS, CELL_PX: CELL_PX,
         CREAM: CREAM, IRIS_COLOR: IRIS_COLOR, BAYER: BAYER, bayer_matrix: bayer_matrix,
         create: create, begin: begin, update: update, coverage: coverage,
-        phase_ms: phase_ms,
+        phase_ms: phase_ms, scroll_dir: scroll_dir,
         step_for: step_for, cell_cream: cell_cream, iris_circle: iris_circle,
         iris_anchors: iris_anchors, toudou_screen_point: toudou_screen_point,
-        tile: tile, capture: capture, draw_overlay: draw_overlay };
+        tile: tile, capture: capture, capture_content: capture_content,
+        draw_scroll_frame: draw_scroll_frame, draw_overlay: draw_overlay };
 })();
 
 
@@ -302,25 +410,28 @@ var AGTransition = (function() {
     if (typeof Renderer === 'undefined') { return; }
     var base_draw = Renderer.prototype.draw;
 
-    // Advance the transition timer, draw the regular frame, then paint the
-    // overlay on top of everything the frame drew (screen + HUD + modals).
+    // Advance the transition timer, then either composite the menu-push frame
+    // (live parallax background + sliding content layers) or draw the regular
+    // frame and paint the overlay on top of everything it drew.
     Renderer.prototype.draw = function(dt) {
         var tr = this.transition;
         if (tr && tr.active) { AGTransition.update(tr, dt, this.reduced); }
+        if (tr && tr.active && tr.style === 'scroll' &&
+                AGTransition.draw_scroll_frame(this, tr, dt)) { return; }
         base_draw.call(this, dt);
         if (tr && tr.active) { AGTransition.draw_overlay(this, tr); }
     };
 
-    // Requests a transition before a screen switch: snapshots the current
-    // canvas (the old screen's last frame) and starts the timer. The switch
-    // itself stays synchronous — this only prepares the overlay. `origin` is
-    // the iris origin point in canvas CSS px (the pressed button's center);
-    // without it the iris grows from the canvas center. Reduced motion
+    // Requests a transition before a screen switch. `origin` is the iris
+    // origin point in canvas CSS px (the pressed button's center); `dir` is
+    // the menu-push direction (+1 forward / -1 back). The switch itself stays
+    // synchronous — this only prepares the overlay/layers. Reduced motion
     // switches instantly and keeps no transition state. Re-requesting while
-    // one runs replaces it; the fresh snapshot may then include one frame of
+    // one runs replaces it; the fresh capture may then include one frame of
     // the previous overlay (unreachable while input is gated).
-    Renderer.prototype.begin_transition = function(style, origin) {
+    Renderer.prototype.begin_transition = function(style, origin, dir) {
         var tr = AGTransition.create(style, origin);
+        tr.dir = dir || 1;
         if (!tr.from && this.screen_name === 'game') {
             // No pressed button (Esc, debug helpers): when leaving a level the
             // iris grows from Toudou — captured now, while the old screen's
@@ -331,7 +442,13 @@ var AGTransition = (function() {
             this.transition = null;
             return;
         }
-        AGTransition.capture(tr, this.canvas);
+        if (style === 'scroll') {
+            // Menu push: capture the OLD screen's content as a transparent
+            // layer while the old state is still live (no full snapshot).
+            tr.content = AGTransition.capture_content(this);
+        } else {
+            AGTransition.capture(tr, this.canvas);
+        }
         this.transition = tr;
     };
 

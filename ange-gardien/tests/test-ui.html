@@ -224,8 +224,11 @@
           ' exit_done=' + !A.transitioning();
         mark_music('levels');
         var w0 = A.state().save.coin_wallet;
-        line += ' tap_shop=' + A.tap_action('shop') + ' shop_screen=' + A.state().screen +
-          ' shop_items=' + A.widgets().filter(function(w){return w.action.indexOf('buy_')===0;}).length;
+        var tapShop = A.tap_action('shop');
+        pump_ts(); // levels -> boutique: menu push
+        line += ' tap_shop=' + tapShop + ' shop_screen=' + A.state().screen +
+          ' shop_items=' + A.widgets().filter(function(w){return w.action.indexOf('buy_')===0;}).length +
+          ' push_done=' + !A.transitioning();
         line += ' buy=' + A.tap_action('buy_fleche_plus');
         var raw2 = null;
         try { raw2 = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) {}
@@ -233,13 +236,17 @@
           ' wallet_delta=' + (raw2 ? (raw2.coin_wallet - w0) : 'none') +
           ' shop_status=' + A.state().status;
         A.tap_action('back');
-        line += ' settings=' + A.tap_action('settings') + ' settings_screen=' + A.state().screen;
+        pump_ts(); // boutique -> levels: menu push back
+        var tapSettings = A.tap_action('settings');
+        pump_ts(); // levels -> settings: menu push
+        line += ' settings=' + tapSettings + ' settings_screen=' + A.state().screen;
         A.tap_action('toggle_sound');
         var raw3 = null;
         try { raw3 = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) {}
         line += ' sound_off=' + (raw3 ? raw3.settings.sound : 'none');
         A.tap_action('toggle_sound');
         A.tap_action('back');
+        pump_ts(); // settings -> levels: menu push back
         line += ' back_screen=' + A.state().screen;
         A.tap_action('level_1');
         pump_ts(); // replaying a level from the level select: iris wipe
@@ -318,6 +325,7 @@
         if (!A.tap_action('levels')) { throw new Error('tap levels missed'); }
         pump_ts(); // level -> select exit: iris wipe
         if (!A.tap_action('settings')) { throw new Error('tap settings missed'); }
+        pump_ts(); // levels -> settings: menu push
         if (!A.tap_action('reset')) { throw new Error('tap reset missed'); }
         line += ' reset_modal=' + A.state().modal_title;
         if (!A.tap_action('modal_0')) { throw new Error('tap modal confirm missed'); }
