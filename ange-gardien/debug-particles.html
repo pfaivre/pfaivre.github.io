@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="fr-FR">
+<head>
+  <meta charset="utf-8">
+  <title>Ange gardien — debug particules (dev)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#acadae">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1f1f1f">
+  <link rel="icon" href="../images/favicon.png" type="image/png">
+  <link rel="stylesheet" href="../index.css">
+  <link rel="stylesheet" href="../components.css">
+  <link rel="stylesheet" href="ange-gardien.css">
+  <style>
+    .particle-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+    .particle-card { min-width: 0; padding: 10px; border-radius: 10px;
+      background: rgb(var(--button-background-color));
+      box-shadow: 0 4px 0 rgba(var(--ink-color), 0.20); }
+    .particle-card .name { min-height: 36px; font: 13px/1.4 monospace; }
+    canvas.particle-canvas { image-rendering: pixelated; width: 100%; height: auto;
+      display: block; margin: 8px 0; border-radius: 6px; background: #1c2733; cursor: crosshair; }
+    .particle-card .card-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .particle-card .card-count { font: 11px/1.4 monospace; opacity: 0.75; white-space: nowrap; }
+    .options-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+      padding: 8px 10px; border-radius: 8px; background: rgb(var(--button-background-color)); margin: 6px 0; }
+    .options-row .label { font: 13px/1.4 monospace; }
+    #count-readout { flex-basis: 100%; min-height: 17px; font: 11px/1.5 monospace;
+      color: #f2c14e; white-space: pre-wrap; }
+    #result { flex-basis: 100%; font: 12px/1.5 monospace; color: #cfe3c0; background: #222;
+      padding: 8px 12px; border-radius: 8px; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Aller au contenu principal</a>
+  <header>
+    <a class="header-back" href="debug.html" title="Retour à l'index debug" aria-label="Retour à l'index debug">&#8592;</a>
+    <h1>Ange gardien — debug particules (dev)</h1>
+  </header>
+
+  <main id="main-content" tabindex="-1">
+    <div class="section" style="flex-basis: 100%;">
+      <div class="section-head"><h2 class="title">Émetteurs du jeu — une vignette par effet</h2></div>
+      <p class="info-label">
+        Chaque vignette est un petit canvas 192×128 animé par le vrai code du jeu
+        (<code>update_particles</code> + <code>draw_particles</code> de
+        ange-gardien-render-particles.js), avec les couleurs et paramètres exacts des appels
+        du jeu. Les effets jouent une fois à l'ouverture ; cliquez sur un canvas pour le
+        déclencher à l'endroit du clic, ou sur son bouton pour le rejouer au centre.
+        <button type="button" class="control-button subtle" id="fire-all">Tout déclencher</button>
+      </p>
+      <div id="emitter-grid" class="particle-grid"></div>
+    </div>
+
+    <div class="section" style="flex-basis: 100%;">
+      <div class="section-head"><h2 class="title">Options</h2></div>
+      <div class="options-row">
+        <span class="label">Mouvement réduit</span>
+        <input type="checkbox" id="reduced-toggle">
+        <button type="button" class="control-button subtle" id="clear-particles">Tout effacer</button>
+      </div>
+      <p class="info-label">
+        Le mode réduit reproduit <code>prefers-reduced-motion</code> : moins de particules,
+        feuilles sans balancement ni rotation, éclaboussure sans anneau. Il s'applique à toutes
+        les vignettes.
+      </p>
+      <div id="count-readout">particules : 0</div>
+    </div>
+
+    <div id="result">pending</div>
+  </main>
+
+  <script src="sprites-pixel-data.js"></script>
+  <script src="ange-gardien-anims.js"></script>
+  <script src="ange-gardien-engine.js"></script>
+  <script src="ange-gardien-autotile.js"></script>
+  <script src="ange-gardien-layout.js"></script>
+  <script src="ange-gardien-gestures.js"></script>
+  <script src="ange-gardien-render.js"></script>
+  <script src="ange-gardien-render-toudou.js"></script>
+  <script src="ange-gardien-render-butterfly.js"></script>
+  <script src="ange-gardien-render-particles.js"></script>
+  <script src="ange-gardien-render-text.js"></script>
+  <script src="ange-gardien-render-ui.js"></script>
+  <script src="ange-gardien-render-grass.js"></script>
+  <script src="ange-gardien-render-bg.js"></script>
+  <script src="ange-gardien-render-board.js"></script>
+  <script src="ange-gardien-render-fx.js"></script>
+  <script>
+    window.onerror = function(msg, src, line) {
+      document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + (src || '').split('/').pop() + ':' + line;
+    };
+
+    var PARTICLE_W = 192, PARTICLE_H = 128;
+    var reducedInit = (typeof matchMedia === 'function') &&
+        matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    // One entry per particle effect fired by the game, with the exact
+    // colors/counts/speeds of its call site. fire(r, x, y) takes the
+    // renderer owning the vignette and native canvas coordinates.
+    var EMITTERS = [
+      { id: 'dust', label: 'Poussière (bascule des murs)', x: 96, y: 64,
+        fire: function(r, x, y) { r.dust_puff(x, y); } },
+      { id: 'leaf', label: 'Feuilles (katana / buisson)', x: 96, y: 48,
+        fire: function(r, x, y) { r.leaf_burst(x, y, y + r.cell / 2); } },
+      { id: 'splash', label: 'Éclaboussure (plongée)', x: 96, y: 88,
+        fire: function(r, x, y) { r.splash(x, y); } },
+      { id: 'smoke', label: 'Fumée (poof / abandon)', x: 96, y: 72,
+        fire: function(r, x, y) { r.smoke_burst(x, y); } },
+      { id: 'mine', label: 'Étincelles (mine armée)', x: 96, y: 64,
+        fire: function(r, x, y) { r.burst(x, y, ['#ff5a4e', '#ffd166'], 6, 0.12, 'star'); } },
+      { id: 'launch', label: 'Gerbe (lancement auto)', x: 96, y: 72,
+        fire: function(r, x, y) { r.burst(x, y, ['#ffd166', '#9cc3f5', '#fff'], 10, 0.18); } },
+      { id: 'win', label: 'Confettis (victoire)', x: 96, y: 80,
+        fire: function(r, x, y) { r.burst(x, y - r.cell, ['#ffd166', '#ff9fb8', '#9cc3f5', '#7ed491', '#c3a6ff'], 46, 0.34); } },
+      { id: 'land', label: 'Atterrissage (victoire)', x: 96, y: 80,
+        fire: function(r, x, y) { r.burst(x, y, ['#e8e0c8', '#d9dfe8', '#ffffff'], 5, 0.1); } }
+    ];
+    var entries = [];
+    var grid = document.getElementById('emitter-grid');
+
+    function fire_entry(entry, x, y) {
+      if (x === undefined) { x = entry.em.x; y = entry.em.y; }
+      entry.em.fire(entry.r, x, y);
+    }
+
+    // Build one independent renderer per effect. The sprite atlas is shared
+    // after the first renderer loads it; particle state and circle caches
+    // remain per vignette.
+    EMITTERS.forEach(function(em) {
+      var card = document.createElement('div');
+      card.className = 'particle-card';
+      var name = document.createElement('div');
+      name.className = 'name';
+      name.textContent = em.label;
+      var canvas = document.createElement('canvas');
+      canvas.width = PARTICLE_W;
+      canvas.height = PARTICLE_H;
+      canvas.className = 'particle-canvas';
+      canvas.title = 'Cliquer pour déclencher : ' + em.label;
+      canvas.setAttribute('aria-label', em.label + ' — cliquer pour déclencher');
+      var footer = document.createElement('div');
+      footer.className = 'card-footer';
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'control-button subtle';
+      button.textContent = 'Rejouer';
+      var count = document.createElement('div');
+      count.className = 'card-count';
+      count.textContent = '0 particules';
+      footer.appendChild(button);
+      footer.appendChild(count);
+      card.appendChild(name);
+      card.appendChild(canvas);
+      card.appendChild(footer);
+      grid.appendChild(card);
+
+      var r = new Renderer(canvas);
+      // Fixed native thumbnail framebuffer, upscaled by CSS (pixelated).
+      // The shared loop draws with an identity transform in these coordinates.
+      r.viewW = PARTICLE_W; r.viewH = PARTICLE_H;
+      r.dpr = 1; r.renderScale = 1; r.zoom = 1;
+      canvas.width = PARTICLE_W; canvas.height = PARTICLE_H;
+      r.ctx.imageSmoothingEnabled = false;
+      r.reduced = reducedInit;
+      var entry = { em: em, r: r, canvas: canvas, button: button,
+        count: count, lastCount: -1 };
+      entries.push(entry);
+
+      button.addEventListener('click', function() { fire_entry(entry); });
+      canvas.addEventListener('click', function(ev) {
+        var rect = canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) { return; }
+        var x = (ev.clientX - rect.left) * canvas.width / rect.width;
+        var y = (ev.clientY - rect.top) * canvas.height / rect.height;
+        fire_entry(entry, x, y);
+      });
+    });
+
+    document.getElementById('fire-all').addEventListener('click', function() {
+      entries.forEach(function(entry) { fire_entry(entry); });
+    });
+
+    var reducedToggle = document.getElementById('reduced-toggle');
+    reducedToggle.checked = reducedInit;
+    reducedToggle.addEventListener('change', function() {
+      entries.forEach(function(entry) { entry.r.reduced = reducedToggle.checked; });
+      update_count_readout();
+    });
+    document.getElementById('clear-particles').addEventListener('click', function() {
+      entries.forEach(function(entry) { entry.r.particles.length = 0; });
+      update_count_readout();
+    });
+
+    var countReadout = document.getElementById('count-readout');
+    var lastCountText = '';
+    function update_count_readout() {
+      var total = 0;
+      var counts = { circle: 0, star: 0, leaf: 0, ring: 0, smoke: 0 };
+      entries.forEach(function(entry) {
+        var particles = entry.r.particles;
+        total += particles.length;
+        if (entry.lastCount !== particles.length) {
+          entry.lastCount = particles.length;
+          entry.count.textContent = particles.length + ' particules';
+        }
+        for (var i = 0; i < particles.length; i++) {
+          var s = particles[i].shape;
+          counts[s] = (counts[s] || 0) + 1;
+        }
+      });
+      var text = 'particules : ' + total +
+        ' (circle ' + counts.circle + ', star ' + counts.star +
+        ', leaf ' + counts.leaf + ', ring ' + counts.ring +
+        ', smoke ' + counts.smoke + ')' +
+        (reducedToggle.checked ? ' — mouvement réduit' : '');
+      if (text !== lastCountText) {
+        lastCountText = text;
+        countReadout.textContent = text;
+      }
+    }
+
+    function draw_background(entry) {
+      var ctx = entry.r.ctx;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#1c2733';
+      ctx.fillRect(0, 0, PARTICLE_W, PARTICLE_H);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.07)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (var gx = 0; gx <= PARTICLE_W; gx += entry.r.cell) {
+        ctx.moveTo(gx + 0.5, 0); ctx.lineTo(gx + 0.5, PARTICLE_H);
+      }
+      for (var gy = 0; gy <= PARTICLE_H; gy += entry.r.cell) {
+        ctx.moveTo(0, gy + 0.5); ctx.lineTo(PARTICLE_W, gy + 0.5);
+      }
+      ctx.stroke();
+    }
+
+    var lastTs = -1;
+    function loop(ts) {
+      if (lastTs < 0) { lastTs = ts; }
+      var dt = Math.min(ts - lastTs, 100);
+      lastTs = ts;
+      entries.forEach(function(entry) {
+        draw_background(entry);
+        entry.r.update_particles(dt);
+        entry.r.draw_particles();
+        entry.r.ctx.globalAlpha = 1;
+      });
+      update_count_readout();
+      requestAnimationFrame(loop);
+    }
+
+    // Self-check, reported on the RESULT line like the other debug pages.
+    // Emitter counts are deterministic (Math.random only varies positions,
+    // colors and lifetimes, never the number of particles spawned).
+    function run_self_check(frames) {
+      var R = entries[0].r;
+      var checks = {};
+      function count_shape(shape) {
+        var n = 0;
+        for (var i = 0; i < R.particles.length; i++) {
+          if (R.particles[i].shape === shape) { n++; }
+        }
+        return n;
+      }
+      function all_shape(shape) {
+        for (var i = 0; i < R.particles.length; i++) {
+          if (R.particles[i].shape !== shape) { return false; }
+        }
+        return true;
+      }
+
+      checks.grid = entries.length === EMITTERS.length && entries[0].r !== entries[1].r &&
+        entries.every(function(entry) {
+          return entry.canvas.width === PARTICLE_W && entry.canvas.height === PARTICLE_H;
+        });
+
+      R.reduced = false;
+      R.particles.length = 0;
+      R.burst(40, 40, ['#ffffff'], 6, 0.12, 'star');
+      checks.burst_star = R.particles.length === 6 && all_shape('star');
+      R.particles.length = 0;
+      R.dust_puff(40, 40);
+      checks.dust = R.particles.length === 10 && all_shape('circle');
+      R.particles.length = 0;
+      R.leaf_burst(96, 48, 64);
+      checks.leaf = R.particles.length === 10 && all_shape('leaf');
+      R.particles.length = 0;
+      R.splash(96, 64);
+      checks.splash = count_shape('circle') === 14 && count_shape('ring') === 1;
+      R.particles.length = 0;
+      R.smoke_burst(96, 48);
+      checks.smoke = R.particles.length === 12 && all_shape('smoke');
+
+      R.reduced = true;
+      R.particles.length = 0;
+      R.burst(40, 40, ['#ffffff'], 46, 0.34);
+      checks.reduced_burst = R.particles.length === 4;
+      R.particles.length = 0;
+      R.splash(96, 64);
+      checks.reduced_splash = count_shape('circle') === 5 && count_shape('ring') === 0;
+      R.particles.length = 0;
+      R.leaf_burst(96, 48, 64);
+      checks.reduced_leaf = R.particles.length === 3 &&
+        R.particles.every(function(p) { return p.sway === 0 && p.rot === 0; });
+      R.particles.length = 0;
+      R.dust_puff(40, 40);
+      checks.reduced_dust = R.particles.length === 3;
+      R.particles.length = 0;
+      R.smoke_burst(96, 48);
+      checks.reduced_smoke = R.particles.length === 3;
+      R.reduced = false;
+
+      // Physics: gravity accelerates a circle downward, particles expire
+      // at end of life, a leaf lands then fades out, the ring expands
+      // from r0 to r1 then disappears.
+      R.particles.length = 0;
+      R.burst(40, 40, ['#ffffff'], 1, 0.1, 'circle');
+      var p0 = R.particles[0];
+      var vy0 = p0.vy;
+      R.update_particles(100);
+      checks.gravity = R.particles.length === 1 && p0.vy > vy0;
+      for (var f = 0; f < 20 && R.particles.length; f++) {
+        R.update_particles(100);
+      }
+      checks.expiry = R.particles.length === 0;
+
+      R.particles.length = 0;
+      R.leaf_burst(96, 48, 64);
+      var landed = false;
+      for (var lf = 0; lf < 400 && R.particles.length; lf++) {
+        R.update_particles(16);
+        for (var li = 0; li < R.particles.length; li++) {
+          if (R.particles[li].landed) { landed = true; }
+        }
+      }
+      checks.leaf_lifecycle = landed && R.particles.length === 0;
+
+      R.particles.length = 0;
+      R.splash(96, 64);
+      var ring = null;
+      for (var ri = 0; ri < R.particles.length; ri++) {
+        if (R.particles[ri].shape === 'ring') { ring = R.particles[ri]; }
+      }
+      var ringMid = false, ringGone = false;
+      if (ring && ring.r0 === 3 && ring.r1 === 22) {
+        R.update_particles(210);
+        ringMid = ring.r > 3 && ring.r < 22;
+        R.update_particles(210);
+        ringGone = R.particles.indexOf(ring) === -1;
+      }
+      checks.ring = ringMid && ringGone;
+
+      // Draw path: one particle of each shape through the real
+      // draw_particles (star needs the loaded atlas, circles/smoke use
+      // the baked per-color circle cache).
+      R.particles.length = 0;
+      R.burst(32, 32, ['#ffd166'], 2, 0.1);
+      R.burst(64, 32, ['#ffd166'], 2, 0.1, 'star');
+      R.leaf_burst(96, 40, 56);
+      R.splash(128, 96);
+      R.smoke_burst(160, 48);
+      var drawOk = true;
+      try {
+        R.draw_particles();
+        R.ctx.globalAlpha = 1;
+      } catch (e) {
+        drawOk = false;
+      }
+      checks.draw = drawOk && !!R._particle_circle('#ffd166') && !!frames['star'];
+
+      R.particles.length = 0;
+      var failed = Object.keys(checks).filter(function(k) { return !checks[k]; });
+      document.getElementById('result').textContent =
+        'RESULT emitters=' + EMITTERS.length +
+        ' canvases=' + entries.length +
+        ' grid=' + checks.grid +
+        ' canvas_size=' + PARTICLE_W + 'x' + PARTICLE_H +
+        ' shapes=5 sprites=' + Object.keys(frames).length +
+        ' star_sprite=' + (!!frames['star']) +
+        ' burst_star=' + checks.burst_star +
+        ' dust=' + checks.dust +
+        ' leaf=' + checks.leaf +
+        ' splash=' + checks.splash +
+        ' smoke=' + checks.smoke +
+        ' reduced=' + (checks.reduced_burst && checks.reduced_splash &&
+          checks.reduced_leaf && checks.reduced_dust && checks.reduced_smoke) +
+        ' gravity=' + checks.gravity +
+        ' expiry=' + checks.expiry +
+        ' leaf_lifecycle=' + checks.leaf_lifecycle +
+        ' ring=' + checks.ring +
+        ' draw=' + checks.draw +
+        (failed.length ? ' FAILED=' + failed.join(',') : ' all_ok=true');
+    }
+
+    entries[0].r.load(function(frames) {
+      var atlas = entries[0].r.atlas;
+      entries.forEach(function(entry) {
+        entry.r.frames = frames;
+        entry.r.atlas = atlas;
+      });
+      // Start the shared loop even if a self-check fails, so the page remains
+      // usable for manual investigation.
+      requestAnimationFrame(loop);
+      try {
+        run_self_check(frames);
+        entries.forEach(function(entry) {
+          entry.r.particles.length = 0;
+          entry.r.reduced = reducedToggle.checked;
+          fire_entry(entry);
+        });
+        update_count_readout();
+      } catch (e) {
+        entries.forEach(function(entry) { entry.r.particles.length = 0; });
+        document.getElementById('result').textContent = 'CBERROR ' + e.message + ' | ' + (e.stack || '').split('\n')[1];
+      }
+    });
+  </script>
+</body>
+</html>

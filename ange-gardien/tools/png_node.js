@@ -7,6 +7,7 @@
 //     const PNG_NODE = require(path.join(rootDir, 'tools', 'png_node.js'));
 //     const PX = PNG_NODE.loadPx(rootDir);
 //     const PNG = PNG_NODE.loadPng(rootDir);
+//     const deps = PNG_NODE.loadIconDeps(rootDir);   // app-icon generators
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -33,6 +34,20 @@ function loadPng(rootDir) {
         function(bytes) { return Array.from(zlib.deflateSync(Buffer.from(bytes), { level: 9 })); });
 }
 
+// The injected deps shared by the app-icon generators (tools/gen_pwa_icons.js,
+// tools/gen_home_icon.js) and pinned by tests/test-icons.js: the px/png libs,
+// the game's own grass baker and rng, and the carrot sprite source. The
+// contract is documented in tools/icon_grid.js (AGIconGrid.build_source).
+function loadIconDeps(rootDir) {
+    return {
+        PX: loadPx(rootDir),
+        PNG: loadPng(rootDir),
+        bake_grass_field: loadLib(path.join(rootDir, 'ange-gardien-render-grass.js'), 'bake_grass_field'),
+        make_rng: loadLib(path.join(rootDir, 'ange-gardien-engine.js'), 'make_rng'),
+        carrotSrc: fs.readFileSync(path.join(rootDir, 'sprites-pixel', 'carrot.px'), 'utf8')
+    };
+}
+
 // writeFile(file, bytes) for gen_shared.encodeSheet: creates the parent
 // directories and writes the byte array. Injected so gen_shared.js itself
 // stays free of Node-only references.
@@ -45,5 +60,6 @@ module.exports = {
     loadLib: loadLib,
     loadPx: loadPx,
     loadPng: loadPng,
+    loadIconDeps: loadIconDeps,
     sheetWriter: sheetWriter
 };

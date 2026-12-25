@@ -149,6 +149,25 @@ node tools/gen_home_icon.js                 # writes images/ange-gardien.png
 node tools/gen_pwa_icons.js                 # writes ange-gardien/icons/icon-*.png
 ```
 
+Both icon generators share `tools/icon_grid.js` (pure grid building via
+`AGIconGrid.build_source`) and get their injected deps from
+`PNG_NODE.loadIconDeps` in `tools/png_node.js`: the icon is a centered 28×28
+zoom into one board cell — the game's own `bake_grass_field` grass (fixed
+seed, baked at the native 32×32 cell) with the `carrot.px` sprite centered
+like `cell_sprite()` centers it, then cropped to the middle 28×28 window. The
+crop is a plain zoom (no source pixel is resampled), so the carrot fills more
+of the icon while every source pixel stays native. The final PNGs are
+rescaled nearest-neighbor only; 28 divides neither 192 nor 512, so those
+output upscales are non-integer and pixel blocks vary by ±1px (still sharp —
+the 180px icon has always worked this way). All sizes are full-bleed grass;
+the maskable variant relies on the centered carrot staying inside the 0.8
+safe circle. The home-page card image (`images/ange-gardien.png`) is the same
+grid emitted at 448×448 (16×, and 448 = lcm(28, 64)) so the browser's
+pixelated downscale is an exact integer ratio at both card display sizes
+(32px desktop, 64px phones — see the `.icon` rules in `index.css`).
+`tests/test-icons.js` pins the grid composition and verifies the checked-in
+PNGs against the generators pixel-exact.
+
 It regenerates the autotile `.px` variants, then packs every top-level
 `sprites-pixel/*.px` into the atlas. `PX_PACK.build(PX_PACK.makeIo(root))` runs the whole
 build in memory without writing files; the unit tests use it to verify that the checked-in
@@ -184,7 +203,7 @@ written atomically (tmp file + rename, cleaned up on failure) through the inject
 - [x] Add a dedicated font for large text.
 - [x] Fix the shop's purchased-item bullets overlapping the text below them; add a layout
   regression test.
-- [ ] Remake the app icon: grass background like a level tile, with a carrot in the
+- [x] Remake the app icon: grass background like a level tile, with a carrot in the
   center.
 - [x] Move the unit test files to a dedicated folder.
-- [ ] Add a debug page for particles.
+- [x] Add a debug page for particles.

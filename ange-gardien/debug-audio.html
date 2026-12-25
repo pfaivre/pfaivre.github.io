@@ -18,7 +18,7 @@
     .player-row .meta { font: 11px/1.4 monospace; opacity: 0.65; }
     .player-row.playing { outline: 3px solid #f2c14e; }
     .score-scroll { flex-basis: 100%; width: 100%; overflow-x: auto; overflow-y: hidden; margin-top: 6px; border-radius: 6px; }
-    .score { position: relative; height: auto; background-color: rgba(0, 0, 0, 0.25);
+    .score { position: relative; height: auto; box-sizing: border-box; background-color: rgba(0, 0, 0, 0.25);
       background-image: repeating-linear-gradient(to right, rgba(255, 255, 255, 0.07) 0 1px, transparent 1px 100%); }
     .lane { position: relative; }
     .lane::after { content: attr(data-label); position: absolute; left: 4px; top: 2px; z-index: 2;
@@ -35,6 +35,9 @@
     .lane-bass .score-note { height: 12px; font: 8px/10px monospace; background: #b39ddb; }
     .lane-perc .score-note { height: 12px; font: 8px/10px monospace; background: #f48fb1; }
     .score-note.on, .lane-arp .score-note.on, .lane-bass .score-note.on, .lane-perc .score-note.on { background: #f2c14e; }
+    /* Keep the block visible when its label no longer fits; the title and
+       the live readout still expose the full note name. */
+    .score-note.label-hidden { color: transparent; }
     .score-rest { position: absolute; top: 0; bottom: 0; box-sizing: border-box;
       border-left: 1px dashed rgba(255, 255, 255, 0.18); background: rgba(255, 255, 255, 0.03); }
     .playhead { position: absolute; top: 0; bottom: 0; width: 2px; display: none;
@@ -64,8 +67,11 @@
     <div class="section" style="flex-basis: 100%;">
       <div class="section-head"><h2 class="title">Musique — contextes du jeu</h2></div>
       <p class="info-label">Les trois arrangements utilisent le moteur et les partitions du jeu.
-        La portée a une largeur fixe par temps et défile horizontalement : elle montre le lead (bleu),
-        l'arpège (vert), la basse (violet) et les percussions (rose), avec des blocs KICK et HAT distincts.
+        La portée s'adapte à la largeur disponible (28 à 40 px par temps) et ne défile
+        horizontalement que si les blocs deviendraient trop étroits. Les étiquettes qui ne
+        tiennent pas sont masquées, sans être coupées ; leur nom reste dans l'infobulle et le
+        readout. Elle montre le lead (bleu), l'arpège (vert), la basse (violet) et les
+        percussions (rose), avec des blocs KICK et HAT distincts.
         <button type="button" class="control-button subtle" id="stop-all">Tout arrêter</button></p>
       <div id="context-players"></div>
     </div>
@@ -137,7 +143,16 @@
 
     var MEL_H = 62, MEL_NOTE = 14, ARP_H = 34, ARP_NOTE = 12;
     var BASS_H = 22, BASS_NOTE = 12, PERC_H = 34, PERC_NOTE = 12;
-    var PX_PER_BEAT = 160;
+    // Fit the score to its container instead of giving every beat a fixed
+    // 160px. The lower bound keeps half-beat melody blocks and labels readable;
+    // the upper bound prevents huge notes on wide screens. Labels that do not fit
+    // are hidden (never clipped), with their full name kept in the title.
+    var MIN_PX_PER_BEAT = 28;
+    var MAX_PX_PER_BEAT = 40;
+    function score_width_for(available, beats) {
+      return Math.min(Math.max(available, beats * MIN_PX_PER_BEAT),
+        beats * MAX_PX_PER_BEAT);
+    }
     function hz(midi) { return (440 * Math.pow(2, (midi - 69) / 12)).toFixed(1); }
     function find_at(list, beat) {
       for (var i = 0; i < list.length; i++) {
@@ -177,13 +192,18 @@
     function build_strip(row, data) {
       var strip = document.createElement('div');
       strip.className = 'score';
-      strip.style.width = (data.beats * PX_PER_BEAT) + 'px';
-      strip.style.backgroundSize = PX_PER_BEAT + 'px 100%';
+      // CSS clamps the 100% width to the readable range. Percentages for
+      // blocks and the playhead then follow any container resize without a
+      // rebuild; only label visibility needs to be re-measured.
+      strip.style.width = '100%';
+      strip.style.minWidth = (data.beats * MIN_PX_PER_BEAT) + 'px';
+      strip.style.maxWidth = (data.beats * MAX_PX_PER_BEAT) + 'px';
+      strip.style.backgroundSize = (100 / data.beats) + '% 100%';
       var entries = [];
-      function leftCss(at) { return (at * PX_PER_BEAT) + 'px'; }
+      function leftCss(at) { return (at / data.beats * 100) + '%'; }
       function widthCss(b, full) {
-        var w = b * PX_PER_BEAT;
-        return full ? w + 'px' : (w - 2) + 'px';
+        var w = (b / data.beats * 100) + '%';
+        return full ? w : 'calc(' + w + ' - 2px)';
       }
       function bounds(notes) {
         var lo = Infinity, hi = -Infinity;
@@ -233,7 +253,7 @@
       scroll.className = 'score-scroll';
       scroll.appendChild(strip);
       row.appendChild(scroll);
-      return { scroll: scroll, entries: entries, playhead: playhead };
+      return { scroll: scroll, strip: strip, entries: entries, playhead: playhead };
     }
 
     var contexts = AGDEBUG.context_info();
@@ -284,11 +304,35 @@
       readout.className = 'readout';
       row.appendChild(readout);
       context_rows[name] = { el: row, button: b, entries: built.entries,
+        scroll: built.scroll, strip: built.strip,
         score: info.score, arp: info.arp, bass: info.bass, perc: info.perc, total: info.beats,
         readout: readout, playhead: built.playhead };
       readout.textContent = readout_text(context_rows[name], 0, false);
       contextBox.appendChild(row);
     });
+
+    function label_fits(el) {
+      return el.getBoundingClientRect().width >= 12 &&
+        el.scrollWidth <= el.clientWidth + 1;
+    }
+    function update_note_labels(row) {
+      // Reading the width forces the CSS clamp to settle before measuring
+      // the labels. Remove the old state first so a wider layout can restore
+      // labels that were hidden on a narrow screen.
+      if (!row.strip.getBoundingClientRect().width) { return; }
+      row.entries.forEach(function(e) {
+        var el = e.el;
+        el.classList.remove('label-hidden');
+        el.classList.toggle('label-hidden', !label_fits(el));
+      });
+    }
+    function update_all_note_labels() {
+      Object.keys(context_rows).forEach(function(name) {
+        update_note_labels(context_rows[name]);
+      });
+    }
+    update_all_note_labels();
+    window.addEventListener('resize', update_all_note_labels);
 
     var VOICES = [
       ['lead', 'mélodie (lead)'],
@@ -355,7 +399,7 @@
         });
         row.readout.textContent = readout_text(row, on >= 0 ? on : 0, on >= 0);
         row.playhead.style.display = on >= 0 ? 'block' : 'none';
-        if (on >= 0) { row.playhead.style.left = (on * PX_PER_BEAT) + 'px'; }
+        if (on >= 0) { row.playhead.style.left = (on / row.total * 100) + '%'; }
       });
     }, 60);
 
@@ -365,27 +409,39 @@
 
     window.addEventListener('load', function() {
       refresh();
-      var fixedScores = Array.prototype.every.call(
+      update_all_note_labels();
+      var fitScores = Array.prototype.every.call(
         document.querySelectorAll('#context-players .score-scroll'),
         function(sc) {
-          var score = sc.querySelector('.score');
-          var beats = context_rows[sc.parentNode.getAttribute('data-context')].total;
-          return sc.clientWidth > 0 &&
-            Math.abs(score.getBoundingClientRect().width - beats * PX_PER_BEAT) < 1 &&
-            sc.scrollWidth > sc.clientWidth;
+          var row = context_rows[sc.parentNode.getAttribute('data-context')];
+          var available = sc.clientWidth;
+          var expected = score_width_for(available, row.total);
+          var actual = row.strip.getBoundingClientRect().width;
+          var shouldScroll = expected > available + 1;
+          var isScrolling = sc.scrollWidth > sc.clientWidth + 1;
+          return available > 0 && Math.abs(actual - expected) < 1 &&
+            isScrolling === shouldScroll;
         });
-      // Every note block keeps a usable rendered width and shows its whole
-      // label (no clipping inside the overflow:hidden block).
-      var noteWidths = Array.prototype.map.call(
-        document.querySelectorAll('#context-players .score-note'),
+      var beats = contexts[0].beats;
+      var sizingOk =
+        score_width_for(beats * MAX_PX_PER_BEAT + 100, beats) === beats * MAX_PX_PER_BEAT &&
+        score_width_for(beats * MIN_PX_PER_BEAT, beats) === beats * MIN_PX_PER_BEAT &&
+        score_width_for(beats * MIN_PX_PER_BEAT - 100, beats) === beats * MIN_PX_PER_BEAT;
+      // Every visible label fits; labels that cannot fit are explicitly
+      // hidden rather than clipped. Hidden labels must really be too small.
+      var noteEls = document.querySelectorAll('#context-players .score-note');
+      var noteWidths = Array.prototype.map.call(noteEls,
         function(el) { return el.getBoundingClientRect().width; });
       var minNoteWidth = noteWidths.length ? Math.min.apply(null, noteWidths) : 0;
       var noteLabelsOk = noteWidths.length > 0 && Array.prototype.every.call(
-        document.querySelectorAll('#context-players .score-note'),
+        noteEls,
         function(el) {
-          return el.getBoundingClientRect().width >= 12 &&
-            el.scrollWidth <= el.clientWidth + 1;
+          var fits = label_fits(el);
+          return el.classList.contains('label-hidden') ? !fits : fits;
         });
+      var hiddenLabels = Array.prototype.filter.call(noteEls, function(el) {
+        return el.classList.contains('label-hidden');
+      }).length;
       var readoutLength = null;
       var fixedReadouts = Object.keys(context_rows).every(function(name) {
         var row = context_rows[name];
@@ -409,8 +465,8 @@
         Array.prototype.every.call(
           document.querySelectorAll('#context-players .lane-perc .score-note'),
           function(el) {
-            return el.getBoundingClientRect().width >= 12 &&
-              el.scrollWidth <= el.clientWidth + 1;
+            var fits = label_fits(el);
+            return el.classList.contains('label-hidden') ? !fits : fits;
           });
       var voiceLabelsOk = Array.prototype.every.call(
         document.querySelectorAll('.voice-btn'),
@@ -429,9 +485,16 @@
         ' perc_lanes=' + document.querySelectorAll('#context-players .lane-perc').length +
         ' perc_labels_ok=' + percLabelsOk + ' kick_blocks=' + count_perc('KICK') +
         ' hat_blocks=' + count_perc('HAT') +
-        ' fixed_scores=' + fixedScores + ' px_per_beat=' + PX_PER_BEAT +
+        ' fit_scores=' + fitScores +
+        ' scroll_only_when_needed=' + (fitScores && sizingOk) +
+        ' min_px_per_beat=' + MIN_PX_PER_BEAT +
+        ' max_px_per_beat=' + MAX_PX_PER_BEAT +
+        ' px_per_beat=' + contexts.map(function(c) {
+          var row = context_rows[c.name];
+          return (row.strip.getBoundingClientRect().width / row.total).toFixed(1);
+        }).join(',') +
         ' min_note_width=' + Math.round(minNoteWidth * 100) / 100 +
-        ' note_labels_ok=' + noteLabelsOk +
+        ' note_labels_ok=' + noteLabelsOk + ' hidden_labels=' + hiddenLabels +
         ' fixed_readouts=' + fixedReadouts + ' readout_length=' + readoutLength +
         ' voice_labels_ok=' + voiceLabelsOk +
         ' mix_btns=' + document.querySelectorAll('.voice-btn').length +

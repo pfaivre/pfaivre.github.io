@@ -131,6 +131,7 @@ const CASE_FILES = [
     'test-anims.js',
     'test-start.js',
     'test-png.js',
+    'test-icons.js',
     'test-sw.js'
 ];
 for (const name of CASE_FILES) {

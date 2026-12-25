@@ -1,59 +1,45 @@
-// Home icon generator (Node). Top level is pure drawing code (no Node-only
-// references); all file access lives in main() at the bottom.
+// Home icon generator (Node) — the card image of the game on the site home
+// page (images/ange-gardien.png). Top level is pure drawing code (no
+// Node-only references); all file access lives in main() at the bottom.
+//
+// Same source grid as the PWA icons (tools/icon_grid.js): a centered 28x28
+// zoom into one board cell of the game's grass field with the carrot sprite
+// centered. Emitted at 448x448 — 16x the grid, and 448 = lcm(28, 64) — so
+// the browser's pixelated downscale is an exact integer ratio at BOTH display
+// sizes of the home-page card (32px desktop -> 14:1, 64px phones -> 7:1; see
+// the .icon rules in index.css). No CSS change is needed.
 
-const W = 32, H = 32;
-
-const G_BASE = '#5cb544', G_DARK = '#4a9c38', G_LIGHT = '#74cc58', G_HI = '#93e06b';
-const TUFT = [[1, 0, G_HI], [0, 1, G_DARK], [1, 1, G_LIGHT], [2, 1, G_DARK]];
-const TUFTS = [
-    [1, 0], [4, 3], [25, 0], [28, 3],
-    [0, 10], [1, 17], [0, 24],
-    [28, 12], [29, 19], [28, 26],
-];
-
-// Pure: the 32x32 icon grid from the halo/toudou sprites, each as
-// { w, h, colors } (colors as parsed by PX.px_colors).
-function buildGrid(halo, toudou) {
-    const toudouX = (W - toudou.w) / 2, toudouY = H - toudou.h;
-    const haloX = toudouX + (toudou.w - halo.w) / 2, haloY = toudouY - halo.h - 1;
-    const grid = [];
-    for (let y = 0; y < H; y++) { grid.push(new Array(W).fill(G_BASE)); }
-    for (const t of TUFTS) {
-        for (const p of TUFT) { grid[t[1] + p[1]][t[0] + p[0]] = p[2]; }
+var ICON = (typeof AGIconGrid !== 'undefined') ? AGIconGrid : (function() {
+    if (typeof require !== 'function' || typeof __dirname === 'undefined') {
+        throw new Error('tools/icon_grid.js must be loaded before gen_home_icon.js');
     }
-    function blit(sprite, ox, oy) {
-        for (let y = 0; y < sprite.h; y++) {
-            for (let x = 0; x < sprite.w; x++) {
-                if (sprite.colors[y][x] !== null) { grid[oy + y][ox + x] = sprite.colors[y][x]; }
-            }
-        }
-    }
-    blit(halo, haloX, haloY);
-    blit(toudou, toudouX, toudouY);
-    return grid;
-}
+    const fs = require('node:fs');
+    const path = require('node:path');
+    return new Function(fs.readFileSync(path.join(__dirname, 'icon_grid.js'), 'utf8') +
+        '\n;return AGIconGrid;')();
+})();
 
-// Pure: grid -> { palette, rows } for PNG.px_to_png_bytes.
-function gridToPaletteRows(grid) {
-    const CHARSET = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-    const palette = { '.': null };
-    const charOf = { 'null': '.' };
-    const rows = [];
-    for (let y = 0; y < H; y++) {
-        const row = [];
-        for (let x = 0; x < W; x++) {
-            const key = String(grid[y][x]);
-            if (!(key in charOf)) {
-                const ch = CHARSET[Object.keys(charOf).length - 1];
-                if (!ch) { throw new Error('palette overflow'); }
-                charOf[key] = ch;
-                palette[ch] = grid[y][x];
-            }
-            row.push(charOf[key]);
-        }
-        rows.push(row);
+// The emitted size: an integer multiple of the 28x28 icon grid (clean
+// generator upscale) and of both card display sizes, 32 and 64 (clean
+// browser downscale). 448 = 16 x 28 = 14 x 32 = 7 x 64.
+var HOME_SIZE = 448;
+
+// Pure: { bytes, grid, mask, scale } from the injected deps (contract
+// documented in AGIconGrid.build_source; constructed in Node by
+// PNG_NODE.loadIconDeps). No file access here.
+function build_home_icon(deps) {
+    if (HOME_SIZE % ICON.W !== 0 || HOME_SIZE % ICON.H !== 0) {
+        throw new Error('HOME_SIZE ' + HOME_SIZE + ' must be a multiple of the ' +
+            ICON.W + 'x' + ICON.H + ' icon grid');
     }
-    return { palette: palette, rows: rows };
+    const scale = HOME_SIZE / ICON.W;
+    const built = ICON.build_source(deps);
+    const rgba = ICON.scale_rgba(ICON.grid_to_rgba(built.grid),
+        ICON.W, ICON.H, HOME_SIZE, HOME_SIZE);
+    return {
+        bytes: deps.PNG.encode_png(HOME_SIZE, HOME_SIZE, rgba, { color_type: 'auto' }).bytes,
+        grid: built.grid, mask: built.mask, scale: scale
+    };
 }
 
 function main() {
@@ -62,23 +48,13 @@ function main() {
     const ROOT = path.join(__dirname, '..');
     const REPO = path.join(ROOT, '..');
     const PNG_NODE = require(path.join(ROOT, 'tools', 'png_node.js'));
-    const PX = PNG_NODE.loadPx(ROOT);
-    const PNG = PNG_NODE.loadPng(ROOT);
-
-    function readText(file) {
-        return fs.readFileSync(file, 'utf8');
-    }
-    const haloPx = PX.parse_px('halo', readText(ROOT + '/sprites-pixel/halo.px'));
-    const toudouPx = PX.parse_px('toudou-idle', readText(ROOT + '/sprites-pixel/toudou-idle.px'));
-    const grid = buildGrid(
-        { w: haloPx.w, h: haloPx.h, colors: PX.px_colors(haloPx) },
-        { w: toudouPx.w, h: toudouPx.h, colors: PX.px_colors(toudouPx) });
-    const pr = gridToPaletteRows(grid);
-
-    const bytes = PNG.px_to_png_bytes({ w: W, h: H, palette: pr.palette, rows: pr.rows });
+    const built = build_home_icon(PNG_NODE.loadIconDeps(ROOT));
+    console.log(ICON.ascii(built.grid));
     const outPath = REPO + '/images/ange-gardien.png';
-    fs.writeFileSync(outPath, Buffer.from(bytes));
-    console.log('wrote ' + outPath + ' (' + bytes.length + ' bytes, ' + W + 'x' + H + ')');
+    fs.writeFileSync(outPath, Buffer.from(built.bytes));
+    console.log('wrote ' + outPath + ' (' + built.bytes.length + ' bytes, ' +
+        HOME_SIZE + 'x' + HOME_SIZE + ' = ' + built.scale + 'x the ' +
+        ICON.W + 'x' + ICON.H + ' icon grid)');
 }
 
 if (typeof module !== 'undefined' && require.main === module) { main(); }
