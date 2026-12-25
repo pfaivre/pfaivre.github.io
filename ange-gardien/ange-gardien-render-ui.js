@@ -190,11 +190,30 @@ Renderer.prototype.draw_checkbox = function(x, y, on, size) {
 
 Renderer.prototype.dim = function(alpha) {
     // Covers the WHOLE canvas, not just the UI frame: the UI draw runs
-    // translated by the frame origin, so the fill starts at -frame and runs
-    // one full canvas — modals dim the full-bleed artwork too.
-    var F = this.ui_frame || { x: 0, y: 0 };
+    // translated by the frame origin (Renderer.draw_ui_framed), so the fill
+    // starts at the negated origin and runs one full canvas — modals dim the
+    // full-bleed artwork too. 0 - F.x keeps +0 (not -0) at zero insets.
+    var F = this.ui_frame;
     this.ctx.fillStyle = 'rgba(8,14,26,' + alpha + ')';
-    this.ctx.fillRect(-F.x, -F.y, this.viewW, this.viewH);
+    this.ctx.fillRect(0 - F.x, 0 - F.y, this.viewW, this.viewH);
+};
+
+// Full-bleed game chrome (geometry pinned in AGLayout.chrome_rects): the HUD
+// bar paints from its frame position to the canvas edges and bottom, and the
+// safe-area strips outside the frame get the same translucent fill (over the
+// canvas background, exactly like the bar), so the screen reads as one
+// continuous frame while every control stays inside the safe frame. With zero
+// insets this is byte-identical to the old inset-canvas rendering.
+Renderer.prototype.draw_chrome = function(layout) {
+    var ctx = this.ctx;
+    var F = this.ui_frame;
+    ctx.fillStyle = 'rgba(14, 26, 38, 0.68)';
+    var rects = AGLayout.chrome_rects(this.viewW, this.viewH, F, layout.botY, layout.barH);
+    for (var i = 0; i < rects.length; i++) {
+        ctx.fillRect(rects[i].x, rects[i].y, rects[i].w, rects[i].h);
+    }
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+    ctx.fillRect(0 - F.x, layout.botY, this.viewW, 1);
 };
 
 // Stars row (0-3) centered on cx, top at y; level cells and modals.
@@ -261,10 +280,9 @@ Renderer.prototype.clip_scroll = function(layout) {
     if (!ctx.save || !ctx.beginPath || !ctx.rect || !ctx.clip) { return false; }
     // Clip to the UI frame width (the draw runs translated by the frame
     // origin): scroll content must not bleed into the safe-area strips.
-    var w = (this.ui_frame && this.ui_frame.w) || this.viewW;
     ctx.save();
     ctx.beginPath();
-    ctx.rect(0, layout.viewportTop, w, layout.viewportH);
+    ctx.rect(0, layout.viewportTop, this.ui_frame.w, layout.viewportH);
     ctx.clip();
     return true;
 };

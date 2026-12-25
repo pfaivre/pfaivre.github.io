@@ -329,10 +329,12 @@ var AGTransition = (function() {
         var td = r.toudou;
         var wx = (td.lastX !== null && td.lastX !== undefined) ? td.lastX : td.fx;
         var wy = (td.lastY !== null && td.lastY !== undefined) ? td.lastY : td.fy;
-        return {
-            x: (wx - Math.round(r.camera.x)) * r.zoom + (r.uiLayout.worldX || 0),
-            y: (wy - Math.round(r.camera.y)) * r.zoom + r.uiLayout.worldY
-        };
+        // World px -> canvas px: the canonical local->canvas conversion
+        // (AGLayout.to_canvas) with the world origin (worldX/worldY) as offset.
+        return AGLayout.to_canvas({
+            x: (wx - Math.round(r.camera.x)) * r.zoom,
+            y: (wy - Math.round(r.camera.y)) * r.zoom
+        }, { x: r.uiLayout.worldX, y: r.uiLayout.worldY });
     }
 
     // The iris anchors for the current phase, in canvas CSS px: "out" grows
@@ -356,9 +358,11 @@ var AGTransition = (function() {
     // r.ctx to an offscreen context for the duration of the ui_draw call;
     // any method that captured ctx earlier would keep drawing to the main
     // canvas and silently corrupt both the capture and the presented frame.
-    // If a future draw method needs a cached context, it must take it as a
-    // parameter instead. The try/finally guarantees the swap is undone even
-    // when ui_draw throws.
+    // The try/finally guarantees the swap is undone even when ui_draw throws.
+    // The safe-area frame translate is NOT applied here: it lives in
+    // Renderer.draw_ui_framed (ange-gardien-frame.js), the single choke point
+    // every ui_draw call path goes through, so captured and live content
+    // always share the same transform.
     //
     // The layer re-renders content at switch time (ui_draw(r, 0)) rather than
     // blitting the last presented frame: menu content is a pure function of
@@ -380,7 +384,7 @@ var AGTransition = (function() {
             var baseScale = r.dpr / r.renderScale;
             lctx.save();
             if (baseScale !== 1 && lctx.scale) { lctx.scale(baseScale, baseScale); }
-            r.ui_draw(r, 0);
+            r.draw_ui_framed(0);
             lctx.restore();
         } finally {
             r.ctx = saved;
@@ -434,12 +438,13 @@ var AGTransition = (function() {
         if (tr.content && ctx.drawImage) {
             ctx.drawImage(tr.content, Math.round(oldX * baseScale), 0);
         }
-        // 3. new content sliding in (live ui_draw under the slide translate)
+        // 3. new content sliding in (live ui_draw under the slide translate;
+        // draw_ui_framed adds the safe-area frame origin on top)
         if (r.ui_draw) {
             ctx.save();
             if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }
             if (ctx.translate) { ctx.translate(newX, 0); }
-            r.ui_draw(r, dt);
+            r.draw_ui_framed(dt);
             ctx.restore();
         }
         ctx.restore();
@@ -636,23 +641,26 @@ var AGTransition = (function() {
     };
 
     // Resize wrapper: a resize mid-transition invalidates captured layers
-    // (device sizes) and recorded offsets (viewW-dependent deltas). Cancel
-    // cleanly and re-clamp the persistent sway against the new width. Lives
-    // here (not in render.js's resize) so the dependency runs one way:
+    // (device-sized bitmaps) and recorded offsets (viewW-dependent deltas).
+    // Cancel cleanly and re-clamp the persistent sway against the new width.
+    // Lives here (not in render.js's resize) so the dependency runs one way:
     // transition.js depends on render.js, never the reverse.
-    // The no-op test compares the whole geometry, not just the width: the
-    // safe-area frame can move (insets) while the canvas box stays put, and
-    // that invalidates the captured layers exactly like a size change.
+    // The no-op test compares everything that invalidates a capture: canvas
+    // size, device pixel ratio / render scale (captures are device-sized
+    // bitmaps) and the safe-area frame (it can move while the canvas box
+    // stays put). Test fakes without ui_frame compare as '' on both sides.
     var base_resize = Renderer.prototype.resize;
+    function frame_key(r) {
+        var F = r.ui_frame;
+        return F ? (F.x + ',' + F.y + ',' + F.w + ',' + F.h) : '';
+    }
     if (base_resize) {
         Renderer.prototype.resize = function() {
             var oldW = this.viewW, oldH = this.viewH;
-            var oldF = this.ui_frame ?
-                (this.ui_frame.x + ',' + this.ui_frame.y + ',' + this.ui_frame.w + ',' + this.ui_frame.h) : '';
+            var oldDpr = this.dpr, oldRS = this.renderScale, oldF = frame_key(this);
             base_resize.call(this);
-            var newF = this.ui_frame ?
-                (this.ui_frame.x + ',' + this.ui_frame.y + ',' + this.ui_frame.w + ',' + this.ui_frame.h) : '';
-            if (this.viewW === oldW && this.viewH === oldH && newF === oldF) { return; }
+            if (this.viewW === oldW && this.viewH === oldH && this.dpr === oldDpr &&
+                    this.renderScale === oldRS && frame_key(this) === oldF) { return; }
             if (this.transition && this.transition.active) { this.transition = null; }
             if (this.menuBgSway) {
                 this.menuBgSway = AGTransition.clamp_sway(this.menuBgSway, this.viewW);

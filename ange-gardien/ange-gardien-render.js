@@ -139,11 +139,13 @@ function Renderer(canvas) {
 
     this.viewW = 0;
     this.viewH = 0;
-    // Safe-area insets (CSS px) and the UI frame derived from them. The
-    // canvas is full-bleed (it paints under the status bar and the home
-    // indicator); the interactive UI — menus, HUD, modals — is laid out and
-    // drawn inside ui_frame, and the game world occupies the frame minus the
-    // HUD bar, so no cell or button ever hides under a system inset.
+    // Safe-area insets (CSS px, canvas-relative) and the UI frame derived from
+    // them — derivation lives in ange-gardien-frame.js. The canvas is
+    // full-bleed; the interactive UI (menus, HUD, modals) is laid out and drawn
+    // inside ui_frame, and the game world occupies the frame minus the HUD bar,
+    // so no cell or button ever hides under a system inset. Menu and title
+    // artwork paints edge to edge; on the game screen the strips outside the
+    // frame are painted as chrome (AGLayout.chrome_rects), not artwork.
     this.insets = { top: 0, right: 0, bottom: 0, left: 0 };
     this.ui_frame = { x: 0, y: 0, w: 0, h: 0 };
     this.dpr = 1;
@@ -152,8 +154,10 @@ function Renderer(canvas) {
     this.camera = { x: 0, y: 0, targetX: 0, targetY: 0, mode: 'manual' };
     this.pan_gesture = AGGestures.create_pan();
     this.hudLayout = null;
-    this.uiLayout = { scale: 1, topBarH: 0, bottomBarH: 0,
-        worldX: 0, worldY: 0, worldW: RENDER_W, worldH: RENDER_H };
+    // Fully populated by compute_ui_layout (ange-gardien-frame.js); test fakes
+    // must provide worldX/worldY/worldW/worldH as well — no defensive guards
+    // here, the contract is defined once.
+    this.uiLayout = { scale: 1, worldX: 0, worldY: 0, worldW: RENDER_W, worldH: RENDER_H };
     this.isTouch = (typeof matchMedia === 'function') &&
         matchMedia('(pointer: coarse)').matches;
 
@@ -184,17 +188,6 @@ Renderer.prototype.compute_ui_scale = function(w, h) {
     return scale;
 };
 
-// Safe-area insets in CSS px, read through AGLayout's probe so they are
-// exactly the env(safe-area-inset-*) values the stylesheet used to apply as
-// padding. Stubbable in tests: renderer.read_insets = function() { ... }.
-Renderer.prototype.read_insets = function() {
-    if (typeof AGLayout !== 'undefined' && AGLayout.read_safe_insets) {
-        return AGLayout.read_safe_insets(
-            typeof document !== 'undefined' ? document : null);
-    }
-    return { top: 0, right: 0, bottom: 0, left: 0 };
-};
-
 Renderer.prototype.resize = function() {
     var rect;
     try {
@@ -209,10 +202,15 @@ Renderer.prototype.resize = function() {
     var w = Math.max(1, Math.round(rect.width));
     var h = Math.max(1, Math.round(rect.height));
 
-    // The canvas keeps its full-bleed size; the insets only shrink the UI
-    // frame. Zoom and UI scale are computed from the frame, which is exactly
-    // the size the canvas used to have when the stylesheet padded it.
-    var insets = this.read_insets();
+    // Full-bleed canvas: env() insets are viewport-relative, so read_insets
+    // makes them canvas-relative (AGLayout.canvas_insets subtracts the
+    // canvas's own viewport offset — the DOM header on large screens) before
+    // they shrink the UI frame. Zoom and UI scale come from the frame, which
+    // is exactly the size the canvas used to have when the stylesheet padded
+    // it. The inset probe is a forced style recalc: callers coalesce resize
+    // events (schedule_resize in ange-gardien-ui.js) so it runs once per frame
+    // at most, before this early-out.
+    var insets = this.read_insets(rect);
     var F = AGLayout.inset_frame(w, h, insets);
 
     var fitZoom = Math.min(F.w / RENDER_W, F.h / RENDER_H);
@@ -249,32 +247,8 @@ Renderer.prototype.resize = function() {
     this.clamp_camera();
 };
 
-Renderer.prototype.compute_ui_layout = function() {
-    var F = this.ui_frame;
-    var W = F.w;
-    var H = F.h;
-    var scale = this.compute_ui_scale(W, H);
-    // The world starts below the top inset and ends above the HUD bar, both
-    // measured inside the frame; the HUD bar itself sits at the frame bottom
-    // (ui.js extends its paint to the canvas edges).
-    this.hudLayout = this.screen_name === 'game' ? AGLayout.game(W, H, scale) : null;
-    var barH = this.hudLayout ? this.hudLayout.barH : 0;
-
-    this.uiLayout = {
-        scale: scale,
-        narrow: AGLayout.narrow(W, H, scale),
-        topBarH: F.y,
-        bottomBarH: barH + Math.max(0, this.viewH - F.y - F.h),
-        worldX: F.x,
-        worldY: F.y,
-        worldW: W,
-        worldH: Math.max(1, H - barH),
-        frame: F
-    };
-};
-
 Renderer.prototype.visible_world_w = function() {
-    return (this.uiLayout.worldW || this.viewW) / this.zoom;
+    return this.uiLayout.worldW / this.zoom;
 };
 
 Renderer.prototype.visible_world_h = function() {
@@ -359,7 +333,7 @@ Renderer.prototype.update_camera = function(dt) {
 Renderer.prototype.screen_to_world = function(sx, sy) {
     var L = this.uiLayout;
     return {
-        x: (sx - (L.worldX || 0)) / this.zoom + this.camera.x,
+        x: (sx - L.worldX) / this.zoom + this.camera.x,
         y: (sy - L.worldY) / this.zoom + this.camera.y
     };
 };
@@ -823,7 +797,7 @@ Renderer.prototype.draw = function(dt) {
         if (this.ui_draw) {
             ctx.save();
             if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }
-            this.ui_draw(this, dt);
+            this.draw_ui_framed(dt);
             ctx.restore();
         }
         return;
@@ -834,7 +808,7 @@ Renderer.prototype.draw = function(dt) {
         if (this.ui_draw) {
             ctx.save();
             if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }
-            this.ui_draw(this, dt);
+            this.draw_ui_framed(dt);
             ctx.restore();
         }
         return;
@@ -842,8 +816,8 @@ Renderer.prototype.draw = function(dt) {
 
     ctx.save();
     if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }
-    if (((this.uiLayout.worldX || 0) !== 0 || this.uiLayout.worldY !== 0) && ctx.translate) {
-        ctx.translate(this.uiLayout.worldX || 0, this.uiLayout.worldY);
+    if ((this.uiLayout.worldX !== 0 || this.uiLayout.worldY !== 0) && ctx.translate) {
+        ctx.translate(this.uiLayout.worldX, this.uiLayout.worldY);
     }
     if (this.zoom !== 1 && ctx.scale) { ctx.scale(this.zoom, this.zoom); }
     if ((this.camera.x !== 0 || this.camera.y !== 0) && ctx.translate) {
@@ -1001,7 +975,7 @@ Renderer.prototype.draw = function(dt) {
     if (this.ui_draw) {
         ctx.save();
         if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }
-        this.ui_draw(this, dt);
+        this.draw_ui_framed(dt);
         ctx.restore();
     }
 };

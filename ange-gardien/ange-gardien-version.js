@@ -3,4 +3,4 @@
 // screen shows it as a small "beta build <version>" line under the title.
 // Bump this when the cached application shell changes; the sw cache name and
 // the title text follow automatically (tests/test-sw.js pins the derivation).
-var AG_VERSION = 'v37';
+var AG_VERSION = 'v38';

@@ -21,6 +21,7 @@ var APP_SHELL = [
     './ange-gardien-layout.js',
     './ange-gardien-gestures.js',
     './ange-gardien-render.js',
+    './ange-gardien-frame.js',
     './ange-gardien-render-toudou.js',
     './ange-gardien-render-butterfly.js',
     './ange-gardien-render-particles.js',

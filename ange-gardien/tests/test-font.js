@@ -212,6 +212,7 @@ test('font: every display string literal is covered by the charset (audit)', () 
         'ange-gardien-version.js',
         'ange-gardien-autotile.js', 'ange-gardien-gen.js', 'ange-gardien-guide.js', 'ange-gardien-save.js',
         'ange-gardien-layout.js', 'ange-gardien-gestures.js', 'ange-gardien-render.js',
+        'ange-gardien-frame.js',
         'ange-gardien-render-toudou.js', 'ange-gardien-render-butterfly.js',
         'ange-gardien-render-particles.js', 'ange-gardien-render-text.js',
         'ange-gardien-render-ui.js', 'ange-gardien-render-grass.js',

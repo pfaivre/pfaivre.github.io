@@ -49,20 +49,19 @@
     function $(id) { return document.getElementById(id); }
     function coord_label(x, y) { return String.fromCharCode(65 + x) + (y + 1); }
     function ui_s() { return renderer.uiLayout.scale; }
-    function guide_scale() { return AGLayout.guide_scale(vh(), ui_s()); }
+    function guide_scale() { return AGLayout.guide_scale(fh(), ui_s()); }
     function ux(n) { return Math.round(n * renderer.uiLayout.scale); }
     function ts(n) { return Math.max(1, Math.round(n * renderer.uiLayout.scale)); }
     // The canvas is full-bleed; all UI geometry (layouts, widgets, drawing)
     // lives in the safe frame the renderer derives from the safe-area insets.
-    // vw()/vh() are the FRAME size, cw()/ch() the full canvas size, and the
-    // UI draw runs translated by the frame origin (see draw_ui).
-    function frame() {
-        return renderer.ui_frame || { x: 0, y: 0, w: renderer.viewW, h: renderer.viewH };
-    }
-    function vw() { return frame().w; }
-    function vh() { return frame().h; }
-    function cw() { return renderer.viewW; }
-    function ch() { return renderer.viewH; }
+    // fw()/fh() are the FRAME size, and the UI draw runs translated by the
+    // frame origin (Renderer.draw_ui_framed in ange-gardien-frame.js).
+    // Conversions between canvas and frame space go through AGLayout.to_frame
+    // / AGLayout.to_canvas — never hand-rolled arithmetic. The renderer
+    // constructor always sets ui_frame, so no fallback here.
+    function frame() { return renderer.ui_frame; }
+    function fw() { return renderer.ui_frame.w; }
+    function fh() { return renderer.ui_frame.h; }
 
     // Canonical input gate: while a transition overlay covers the canvas, no
     // pointer or keyboard input reaches the game. Named here so every handler
@@ -77,10 +76,11 @@
 
     function current_layout() {
         var status = screen === 'shop' && els.status ? els.status.textContent : '';
-        var F = frame();
-        var key = [screen, vw(), vh(), F.x, F.y, ui_s(), status].join('|');
+        // Frame-space layouts are origin-independent (the origin is applied
+        // live at draw/hit-test time), so the cache key needs no frame origin.
+        var key = [screen, fw(), fh(), ui_s(), status].join('|');
         if (key === layout_cache_key) { return layout_cache; }
-        var w = vw(), h = vh(), s = ui_s();
+        var w = fw(), h = fh(), s = ui_s();
         if (screen === 'levels') { layout_cache = AGLayout.levels(w, h, s, LEVELS.length); }
         else if (screen === 'game') { layout_cache = renderer.hudLayout || AGLayout.game(w, h, s); }
         else if (screen === 'shop') { layout_cache = AGLayout.shop(w, h, s, BUYABLES, status, wrap_text, renderer.text_line_height(ts(1))); }
@@ -104,13 +104,10 @@
         version: (typeof AG_VERSION !== 'undefined') ? 'beta build ' + AG_VERSION : null };
     function intro_layout() {
         // The meadow art is full-bleed (canvas space) while the title block
-        // lives in the safe frame: shift the metrics the layout avoids
-        // (Toudou, the ground line, the sky) into frame space.
-        var F = frame();
-        var m = renderer.intro_ui_metrics();
-        var metrics = { groundY: m.groundY - F.y, toudouTopY: m.toudouTopY - F.y,
-            skyBottomY: m.skyBottomY - F.y };
-        return AGLayout.intro_screen(vw(), vh(), ui_s(), metrics,
+        // lives in the safe frame: AGLayout.intro_screen_frame shifts the
+        // metrics the layout avoids (Toudou, ground line, sky) into frame
+        // space — one pinned place, not a hand-rolled shift here.
+        return AGLayout.intro_screen_frame(frame(), ui_s(), renderer.intro_ui_metrics(),
             INTRO_TEXTS, {
                 width: function(text, scale, big) { return renderer.text_width(text, scale, big); },
                 lineHeight: function(scale, big) { return renderer.text_line_height(scale, big); },
@@ -289,7 +286,7 @@
         // The title union (string or array) is normalized once, here; every
         // consumer (layout, drawing, debug state) uses modal.titleLines.
         var titleLines = Array.isArray(m.title) ? m.title : [m.title];
-        var geo = AGLayout.modal(vw(), vh(), ui_s(), {
+        var geo = AGLayout.modal(fw(), fh(), ui_s(), {
             title: titleLines, stars: m.stars, text: m.text, extra: m.extra,
             buttons: m.buttons
         }, wrap_text, renderer.text_line_height(ts(1)));
@@ -320,8 +317,7 @@
         var origin = null;
         if (b && b.wantsOrigin) {
             var w = modal.widgets && modal.widgets[i];
-            var F = frame();
-            origin = w ? { x: w.x + w.w / 2 + F.x, y: w.y + w.h / 2 + F.y } : null;
+            origin = w ? AGLayout.to_canvas({ x: w.x + w.w / 2, y: w.y + w.h / 2 }, frame()) : null;
         }
         if (b && b.keepOpen) {
             if (b.fn) { b.fn(origin); }
@@ -358,7 +354,7 @@
                 accent: true, fn: guide_next, keepOpen: true }
         ];
         modal.pageLabel = (modal.pageIndex + 1) + ' / ' + modal.pages.length;
-        var geo = AGLayout.guide(vw(), vh(), scale, {
+        var geo = AGLayout.guide(fw(), fh(), scale, {
             title: AGGuide.TITLE, subtitle: page.title, text: page.text,
             titleLineH: renderer.text_line_height(titleScale, true),
             subtitleLineH: renderer.text_line_height(textScale, true),
@@ -377,15 +373,13 @@
                 scale: textScale };
         });
         modal.titleLines = [AGGuide.TITLE, page.title];
-        var F = frame();
-        modal.layoutKey = [vw(), vh(), F.x, F.y, scale, modal.pageIndex].join('|');
+        modal.layoutKey = [fw(), fh(), scale, modal.pageIndex].join('|');
         focus_action = preserveFocus && previousFocus ? previousFocus : 'modal_1';
     }
 
     function ensure_guide_layout() {
         if (!modal || !modal.guide) { return; }
-        var F = frame();
-        var key = [vw(), vh(), F.x, F.y, guide_scale(), modal.pageIndex].join('|');
+        var key = [fw(), fh(), guide_scale(), modal.pageIndex].join('|');
         if (key !== modal.layoutKey) { layout_guide(true); }
     }
 
@@ -479,8 +473,7 @@
     // Dynamic state (focused/hover/pressed) is NOT in the key — it is
     // re-applied to every widget on every build_widgets() call.
     function widget_cache_key(offset) {
-        var F = frame();
-        var parts = [screen, vw(), vh(), F.x, F.y, ui_s(), offset];
+        var parts = [screen, fw(), fh(), ui_s(), offset];
         if (screen === 'shop' && els.status) { parts.push(els.status.textContent); }
         if (screen === 'levels') {
             parts.push(save.unlocked_level);
@@ -588,8 +581,9 @@
     function widget_center(action) {
         var w = widget_by_action(action);
         if (!w) { return null; }
-        var F = frame();
-        return { x: w.x + w.w / 2 + F.x, y: w.y + w.h / 2 + F.y };
+        // Widgets are frame-space, the iris is canvas-space: one canonical
+        // conversion (AGLayout.to_canvas), not hand-rolled origin arithmetic.
+        return AGLayout.to_canvas({ x: w.x + w.w / 2, y: w.y + w.h / 2 }, frame());
     }
 
     function move_focus(dir) {
@@ -621,31 +615,29 @@
     // scroll viewports are expressed in (the UI draw is translated by the
     // frame origin). Canvas-space users (the game world) keep fb_coords.
     function fcoords(clientX, clientY) {
-        var p = fb_coords(clientX, clientY), F = frame();
-        return { x: p.x - F.x, y: p.y - F.y };
+        return AGLayout.to_frame(fb_coords(clientX, clientY), frame());
     }
 
     function pick(clientX, clientY) {
+        // One getBoundingClientRect read per pick: canvas space for the world
+        // gate, frame space (AGLayout.to_frame) for the widget hit-test. The
+        // hit-test policy itself is pure and pinned in AGLayout.pick_widget.
+        // Note the world gate checks BOTH axes: a tap that drifts outside the
+        // canvas horizontally (pointer capture) must not place a cell — this
+        // is a deliberate behavior change from the pre-full-bleed code, which
+        // only gated vertically.
         var p = fb_coords(clientX, clientY);
-        var fp = fcoords(clientX, clientY);
-        var list = current_list();
-        for (var i = 0; i < list.length; i++) {
-            var w = list[i];
-            if (w.disabled) { continue; }
-            if (scrollable_widget(w)) {
-                var layout = current_layout();
-                if (fp.y < layout.viewportTop || fp.y >= layout.viewportTop + layout.viewportH) { continue; }
-            }
-            if (fp.x >= w.x && fp.x < w.x + w.w && fp.y >= w.y && fp.y < w.y + w.h) {
-                return { type: 'ui', action: w.action, widget: w };
-            }
-        }
+        var fp = AGLayout.to_frame(p, frame());
+        var layout = current_layout();
+        var viewport = layout && layout.viewportH !== undefined
+            ? { y: layout.viewportTop, h: layout.viewportH } : null;
+        var w = AGLayout.pick_widget(current_list(), fp, viewport, scrollable_widget);
+        if (w) { return { type: 'ui', action: w.action, widget: w }; }
         if (!modal && screen === 'game' && run) {
-            var wx = renderer.uiLayout.worldX || 0;
-            var wy = renderer.uiLayout.worldY;
-            var ww = renderer.uiLayout.worldW || renderer.viewW;
-            var wh = renderer.uiLayout.worldH;
-            if (p.x < wx || p.x >= wx + ww || p.y < wy || p.y >= wy + wh) { return null; }
+            var L = renderer.uiLayout;
+            if (!AGLayout.point_in_rect(p, { x: L.worldX, y: L.worldY, w: L.worldW, h: L.worldH })) {
+                return null;
+            }
             var c = renderer.pick(clientX, clientY);
             if (c) { return { type: 'cell', x: c.x, y: c.y }; }
         }
@@ -1137,29 +1129,12 @@
     // (ange-gardien-render-ui.js); text-scale fitting on Renderer too
     // (ange-gardien-render-text.js).
 
+    // Screen dispatch only. The safe-area frame translate is NOT here: it
+    // lives in Renderer.draw_ui_framed (ange-gardien-frame.js), the single
+    // choke point every ui_draw call path goes through (Renderer.draw x3 and
+    // the transition's capture_content / draw_scroll_frame), so no path can
+    // miss it.
     function draw_ui(r, dt) {
-        // All UI geometry is expressed in the safe frame; translate the
-        // context so frame (0,0) lands on the frame's canvas origin. Done
-        // HERE, not in Renderer.prototype.draw, because the push transition
-        // calls r.ui_draw directly (captured layer and sliding incoming
-        // screen) and must get the same transform. Reads r.ctx at call time
-        // (the transition swaps it for the capture) — load-bearing invariant.
-        var ctx = r.ctx;
-        var F = r.ui_frame;
-        var framed = !!(ctx && ctx.save && ctx.restore && ctx.translate && F &&
-            (F.x !== 0 || F.y !== 0));
-        if (framed) {
-            ctx.save();
-            ctx.translate(F.x, F.y);
-        }
-        try {
-            draw_ui_framed(r, dt);
-        } finally {
-            if (framed) { ctx.restore(); }
-        }
-    }
-
-    function draw_ui_framed(r, dt) {
         if (modal && modal.guide) { ensure_guide_layout(); }
         build_widgets();
         if (screen === 'intro') { draw_intro(r); }
@@ -1188,12 +1163,12 @@
 
     function draw_current_scroll_fade(r, layout) {
         var offset = scroll_offset();
-        r.draw_scroll_fade(0, layout.viewportTop, vw(), layout.viewportH,
+        r.draw_scroll_fade(0, layout.viewportTop, fw(), layout.viewportH,
             offset, layout.maxScroll);
     }
 
     function draw_levels(r) {
-        var W = vw();
+        var W = fw();
         var cx = Math.round(W / 2);
         var layout = current_layout();
         var narrow = layout.narrow;
@@ -1274,21 +1249,10 @@
     }
 
     function draw_game_chrome(r) {
-        var layout = current_layout();
-        var ctx = r.ctx;
-        var F = frame();
-        // Full-bleed chrome (geometry pinned in AGLayout.chrome_rects): the
-        // HUD bar paints from its frame position to the canvas edges and
-        // bottom, and the safe-area strips outside the frame get the same
-        // translucent fill (over the canvas background, exactly like the
-        // bar), so the screen reads as one continuous frame while every
-        // button stays inside the safe frame.
-        ctx.fillStyle = 'rgba(14, 26, 38, 0.68)';
-        AGLayout.chrome_rects(cw(), ch(), F, layout.botY, layout.barH).forEach(function(rc) {
-            ctx.fillRect(rc.x, rc.y, rc.w, rc.h);
-        });
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
-        ctx.fillRect(-F.x, layout.botY, cw(), 1);
+        // Chrome painting (bar + outside-frame strips) lives on the renderer
+        // as draw_chrome (ange-gardien-render-ui.js), geometry pinned in
+        // AGLayout.chrome_rects; this keeps the screen dispatch thin.
+        r.draw_chrome(current_layout());
         draw_deck(r);
     }
 
@@ -1363,7 +1327,7 @@
     }
 
     function draw_shop(r) {
-        var W = vw();
+        var W = fw();
         var cx = Math.round(W / 2);
         var layout = current_layout();
         var offset = clamp_current_scroll();
@@ -1414,7 +1378,7 @@
     }
 
     function draw_settings(r) {
-        var cx = Math.round(vw() / 2);
+        var cx = Math.round(fw() / 2);
         var layout = current_layout();
         var offset = clamp_current_scroll();
         var ctx = r.ctx;
@@ -1476,7 +1440,7 @@
 
     function draw_modal(r) {
         if (modal.guide) { draw_guide(r); return; }
-        var W = vw();
+        var W = fw();
         var cx = Math.round(W / 2);
         r.dim(0.55);
         r.draw_panel(modal.x, modal.y, modal.w, modal.h);
@@ -1577,16 +1541,31 @@
         document.addEventListener('keydown', on_key);
         document.addEventListener('pointerdown', function() { AGAUDIO.unlock(); });
 
+        // Resize handling, coalesced: the ResizeObserver (canvas box) and the
+        // window resize event (viewport + safe-area insets) often fire for the
+        // SAME change, and renderer.resize() reads the insets through a DOM
+        // probe — a forced style recalc — before its early-out. Coalescing onto
+        // the next animation frame caps that at one probe per frame instead of
+        // two or three per change. No orientationchange listener: the trailing
+        // resize event covers rotation (and firing earlier would read stale
+        // mid-rotation metrics).
+        var resize_pending = false;
+        function schedule_resize() {
+            if (resize_pending) { return; }
+            resize_pending = true;
+            requestAnimationFrame(function() {
+                resize_pending = false;
+                renderer.resize();
+            });
+        }
         if (typeof ResizeObserver !== 'undefined') {
-            var ro = new ResizeObserver(function() { renderer.resize(); });
+            var ro = new ResizeObserver(schedule_resize);
             ro.observe(els.canvas);
         }
-        // The safe-area insets can change without the canvas box changing
-        // (orientation swap, or the installed app growing to the full screen
-        // shortly after launch): re-read them on every viewport resize too.
-        // resize() early-returns when nothing moved, so this is cheap.
-        window.addEventListener('resize', function() { renderer.resize(); });
-        window.addEventListener('orientationchange', function() { renderer.resize(); });
+        // The insets can change without the canvas box changing (orientation
+        // swap, or the installed app growing to the full screen shortly after
+        // launch), so viewport resizes must re-run resize() too.
+        window.addEventListener('resize', schedule_resize);
 
         renderer.load(function() {
             slice_header_logo();
@@ -1613,16 +1592,20 @@
                 },
                 tap_world: function(wx, wy) {
                     var r = els.canvas.getBoundingClientRect();
-                    var sx = (wx - renderer.camera.x) * renderer.zoom + (renderer.uiLayout.worldX || 0);
-                    var sy = (wy - renderer.camera.y) * renderer.zoom + renderer.uiLayout.worldY;
-                    on_pointer_down({ button: 0, clientX: r.left + sx, clientY: r.top + sy, pointerId: 1 });
-                    on_pointer_up({ button: 0, clientX: r.left + sx, clientY: r.top + sy, pointerId: 1 });
+                    // World px -> canvas px via the canonical converter, with
+                    // the world origin (worldX/worldY) as the offset.
+                    var p = AGLayout.to_canvas({
+                        x: (wx - renderer.camera.x) * renderer.zoom,
+                        y: (wy - renderer.camera.y) * renderer.zoom
+                    }, { x: renderer.uiLayout.worldX, y: renderer.uiLayout.worldY });
+                    on_pointer_down({ button: 0, clientX: r.left + p.x, clientY: r.top + p.y, pointerId: 1 });
+                    on_pointer_up({ button: 0, clientX: r.left + p.x, clientY: r.top + p.y, pointerId: 1 });
                 },
                 tap_action: function(action) {
                     var w = widget_by_action(action);
                     if (!w || w.disabled) { return false; }
-                    var F = frame();
-                    window.__AG.tap(w.x + w.w / 2 + F.x, w.y + w.h / 2 + F.y);
+                    var c = AGLayout.to_canvas({ x: w.x + w.w / 2, y: w.y + w.h / 2 }, frame());
+                    window.__AG.tap(c.x, c.y);
                     return true;
                 },
                 key: function(k, opts) { on_key({ key: k, repeat: !!(opts && opts.repeat), preventDefault: function() {} }); },
@@ -1638,10 +1621,10 @@
                     return pick(r.left + fx, r.top + fy);
                 },
                 widgets: function() {
-                    // Canvas CSS px (frame origin added) so debug taps line up.
-                    var F = frame();
+                    // Canvas CSS px (AGLayout.to_canvas) so debug taps line up.
                     return current_list().map(function(w) {
-                        return { action: w.action, x: w.x + F.x, y: w.y + F.y, w: w.w, h: w.h, disabled: !!w.disabled, label: w.label || '' };
+                        var c = AGLayout.to_canvas({ x: w.x, y: w.y }, frame());
+                        return { action: w.action, x: c.x, y: c.y, w: w.w, h: w.h, disabled: !!w.disabled, label: w.label || '' };
                     });
                 },
                 state: function() {

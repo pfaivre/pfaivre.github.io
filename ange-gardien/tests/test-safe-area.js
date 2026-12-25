@@ -1,30 +1,66 @@
 
 // Safe-area insets and the full-bleed UI frame (iOS Home-Screen app: the
 // canvas paints edge to edge, the interactive UI stays inside the safe
-// frame). Covers AGLayout.read_safe_insets / AGLayout.inset_frame and the
-// Renderer side: ui_frame derivation, frame-based zoom and UI scale, the
-// world region, and the screen<->world mapping.
+// frame). Covers the pure geometry in AGLayout, the DOM probe and Renderer
+// wiring in ange-gardien-frame.js, and the per-screen containment claim —
+// with the REAL ui scale curve and the REAL text measurement (no mirrored
+// font metrics), across several device configurations.
 
-const L = new Function(read_src('ange-gardien-layout.js') + '\n;return AGLayout;')();
-
-const renderSrc = ['ange-gardien-engine.js', 'ange-gardien-autotile.js', 'ange-gardien-anims.js', 'ange-gardien-layout.js', 'ange-gardien-gestures.js', 'ange-gardien-render.js', 'ange-gardien-render-toudou.js', 'ange-gardien-render-butterfly.js', 'ange-gardien-render-particles.js', 'ange-gardien-render-fx.js', 'ange-gardien-render-grass.js', 'ange-gardien-render-bg.js', 'ange-gardien-render-text.js', 'ange-gardien-render-ui.js']
+const renderSrc = ['ange-gardien-engine.js', 'ange-gardien-autotile.js', 'ange-gardien-anims.js', 'ange-gardien-layout.js', 'ange-gardien-gestures.js', 'ange-gardien-render.js', 'ange-gardien-frame.js', 'ange-gardien-render-toudou.js', 'ange-gardien-render-butterfly.js', 'ange-gardien-render-particles.js', 'ange-gardien-render-fx.js', 'ange-gardien-render-grass.js', 'ange-gardien-render-bg.js', 'ange-gardien-render-text.js', 'ange-gardien-render-ui.js']
     .map(read_src).join('\n');
-const R = new Function(renderSrc + '\n;return { Renderer: Renderer, RENDER_W: RENDER_W, RENDER_H: RENDER_H };')();
+const R = new Function(renderSrc + '\n;return { Renderer: Renderer, RENDER_W: RENDER_W, RENDER_H: RENDER_H,' +
+    ' AGLayout: AGLayout, AGFrame: AGFrame,' +
+    ' draw_ui_framed: Renderer.prototype.draw_ui_framed };')();
+const L = R.AGLayout;
 
-function sized_canvas(w, h) {
+function sized_canvas(w, h, left, top) {
+    left = left || 0; top = top || 0;
     return { width: 0, height: 0,
         getContext: function() { return {}; },
-        getBoundingClientRect: function() { return { left: 0, top: 0, width: w, height: h }; } };
+        getBoundingClientRect: function() {
+            return { left: left, top: top, width: w, height: h, right: left + w, bottom: top + h };
+        } };
 }
 
-// A renderer whose canvas is w x h CSS px and whose safe-area insets are
-// `insets` (stubbed after construction: the constructor resizes once with
-// the Node default of zero insets).
-function make_renderer(w, h, insets) {
-    const r = new R.Renderer(sized_canvas(w, h));
+// A renderer whose canvas is w x h CSS px at viewport offset (left, top) and
+// whose env() insets are `insets`. `touch` emulates a coarse pointer (the
+// touch UI-scale curve). read_insets is stubbed AFTER construction (the
+// constructor resizes once with the Node default of zero insets); compute_ui_layout
+// is then called explicitly so the metrics are deterministic regardless of
+// resize()'s early-out.
+function make_renderer(w, h, insets, opts) {
+    opts = opts || {};
+    const r = new R.Renderer(sized_canvas(w, h, opts.left, opts.top));
+    if (opts.touch) { r.isTouch = true; }
     r.read_insets = function() { return insets; };
     r.resize();
+    r.compute_ui_layout();
     return r;
+}
+
+// Real text measurement from a real renderer (no mirrored font metrics).
+function measure_from(r) {
+    return {
+        width: function(t, s, big) { return r.text_width(t, s, big); },
+        lineHeight: function(s, big) { return r.text_line_height(s, big); },
+        fit: function(t, maxW, desired, big) { return r.fit_text_scale(t, maxW, desired, big); }
+    };
+}
+
+// Word wrap on the real text_width (same trivial algorithm as ui.js wrap_text).
+function wrap_from(r, textScale) {
+    return function(text, maxW) {
+        const words = String(text).split(/\s+/);
+        const lines = [];
+        let cur = '';
+        words.forEach(function(word) {
+            const candidate = cur ? cur + ' ' + word : word;
+            if (!cur || r.text_width(candidate, textScale) <= maxW) { cur = candidate; }
+            else { lines.push(cur); cur = word; }
+        });
+        if (cur) { lines.push(cur); }
+        return lines;
+    };
 }
 
 function fake_doc(paddings) {
@@ -48,10 +84,8 @@ test('safe-area: inset_frame with zero insets is the whole canvas', () => {
 });
 
 test('safe-area: inset_frame removes the insets on each side', () => {
-    // iPhone 430x932 pt: status bar 59 top, home indicator 34 bottom.
     assertDeepEqual(L.inset_frame(430, 932, { top: 59, right: 0, bottom: 34, left: 0 }),
         { x: 0, y: 59, w: 430, h: 839 }, 'portrait phone');
-    // Landscape: the notch eats the left/right edges instead.
     assertDeepEqual(L.inset_frame(932, 430, { top: 0, right: 47, bottom: 21, left: 47 }),
         { x: 47, y: 0, w: 838, h: 409 }, 'landscape phone');
 });
@@ -67,25 +101,105 @@ test('safe-area: inset_frame never lets the insets eat the canvas', () => {
     assertDeepEqual(n, { x: 0, y: 0, w: 200, h: 100 }, 'negative/NaN/missing insets count as zero');
 });
 
-test('safe-area: read_safe_insets parses the probe paddings and removes the probe', () => {
+test('safe-area: canvas_insets makes viewport-relative env() insets canvas-relative', () => {
+    // The iPad-standalone bug from review: the DOM header (32px) keeps the
+    // canvas from starting at the viewport top, so the raw top inset would be
+    // double-counted. rect = the canvas getBoundingClientRect.
+    const ipad = L.canvas_insets({ top: 24, right: 0, bottom: 20, left: 0 },
+        { left: 0, top: 32, width: 768, height: 992, right: 768, bottom: 1024 }, 768, 1024);
+    assertDeepEqual(ipad, { top: 0, right: 0, bottom: 20, left: 0 },
+        'header offset eats the top inset (status bar covers the header, not the canvas); bottom unchanged');
+    // iPhone: canvas at the viewport origin -> insets pass through unchanged.
+    const iphone = L.canvas_insets({ top: 59, right: 0, bottom: 34, left: 0 },
+        { left: 0, top: 0, width: 430, height: 932, right: 430, bottom: 932 }, 430, 932);
+    assertDeepEqual(iphone, { top: 59, right: 0, bottom: 34, left: 0 }, 'canvas at viewport origin');
+    // Canvas inset from the viewport bottom (browser-tab padding): only the
+    // part of the bottom inset beyond the gap applies.
+    const padded = L.canvas_insets({ top: 0, right: 0, bottom: 34, left: 0 },
+        { left: 20, top: 52, width: 390, height: 700, right: 410, bottom: 752 }, 430, 772);
+    assertDeepEqual(padded, { top: 0, right: 0, bottom: 14, left: 0 },
+        'bottom inset reduced by the 20px gap below the canvas (772-752)');
+    // Landscape notches on the sides.
+    const land = L.canvas_insets({ top: 0, right: 47, bottom: 21, left: 47 },
+        { left: 0, top: 0, width: 932, height: 430, right: 932, bottom: 430 }, 932, 430);
+    assertDeepEqual(land, { top: 0, right: 47, bottom: 21, left: 47 }, 'landscape unchanged');
+    // Unknown viewport (Node) means the canvas fills it: no subtraction.
+    const node = L.canvas_insets({ top: 59, right: 1, bottom: 34, left: 2 },
+        { width: 430, height: 932 }, 0, 0);
+    assertDeepEqual(node, { top: 59, right: 1, bottom: 34, left: 2 }, 'no viewport -> identity');
+    // Never negative, missing rect tolerated.
+    assertDeepEqual(L.canvas_insets({ top: 10, right: 10, bottom: 10, left: 10 }, null, 100, 100),
+        { top: 10, right: 10, bottom: 10, left: 10 }, 'missing rect -> identity');
+    assertDeepEqual(L.canvas_insets({ top: 5 }, { left: 40, top: 40, width: 10, height: 10 }, 100, 100).top,
+        0, 'clamped at zero, never negative');
+});
+
+test('safe-area: renderer applies canvas-relative insets (iPad header regression)', () => {
+    // End-to-end at the renderer level: env() says 24px top, but the canvas
+    // starts 32px down (DOM header) -> the top inset must become 0, not 24.
+    const realRead = R.AGFrame.read_safe_insets;
+    R.AGFrame.read_safe_insets = function() { return { top: 24, right: 0, bottom: 20, left: 0 }; };
+    try {
+        const r = new R.Renderer(sized_canvas(768, 992, 0, 32));   // iPad standalone geometry
+        r.resize();
+        assertEqual(r.insets.top, 0, 'top inset reduced by the 32px header offset');
+        assertEqual(r.insets.bottom, 20, 'bottom inset untouched (canvas reaches the viewport bottom)');
+        assertEqual(r.ui_frame.y, 0, 'UI frame starts at the canvas top');
+        const r2 = new R.Renderer(sized_canvas(430, 932, 0, 0));    // iPhone: no header
+        r2.resize();
+        assertEqual(r2.insets.top, 24, 'control: no header offset -> inset passes through');
+        assertEqual(r2.ui_frame.y, 24, 'control: frame starts below the status bar');
+    } finally {
+        R.AGFrame.read_safe_insets = realRead;
+    }
+});
+
+test('safe-area: AGFrame.read_safe_insets parses the probe paddings and removes the probe', () => {
     const doc = fake_doc({ paddingTop: '59px', paddingRight: '0px',
         paddingBottom: '34px', paddingLeft: '0px' });
-    const insets = L.read_safe_insets(doc);
+    const insets = R.AGFrame.read_safe_insets(doc);
     assertDeepEqual(insets, { top: 59, right: 0, bottom: 34, left: 0 }, 'parsed CSS px');
     assertEqual(doc.appended.length, 1, 'one probe appended');
     assertEqual(doc.removed.length, 1, 'probe removed again (no DOM leak per resize)');
     assertEqual(doc.appended[0], doc.removed[0], 'same probe node');
 });
 
-test('safe-area: read_safe_insets is zeros without a DOM or on bad values', () => {
+test('safe-area: AGFrame.read_safe_insets is zeros without a DOM or on bad values', () => {
     const zero = { top: 0, right: 0, bottom: 0, left: 0 };
-    assertDeepEqual(L.read_safe_insets(null), zero, 'no document (Node)');
-    assertDeepEqual(L.read_safe_insets({}), zero, 'no createElement');
-    assertDeepEqual(L.read_safe_insets({ createElement: function() { return {}; }, body: {} }), zero,
+    assertDeepEqual(R.AGFrame.read_safe_insets(null), zero, 'no document (Node)');
+    assertDeepEqual(R.AGFrame.read_safe_insets({}), zero, 'no createElement');
+    assertDeepEqual(R.AGFrame.read_safe_insets({ createElement: function() { return {}; }, body: {} }), zero,
         'no defaultView.getComputedStyle');
     const doc = fake_doc({ paddingTop: '', paddingRight: 'auto',
         paddingBottom: undefined, paddingLeft: 'abc' });
-    assertDeepEqual(L.read_safe_insets(doc), zero, 'unparseable paddings count as zero');
+    assertDeepEqual(R.AGFrame.read_safe_insets(doc), zero, 'unparseable paddings count as zero');
+});
+
+test('safe-area: space converters round-trip and hit-test in frame space', () => {
+    const F = { x: 47, y: 59, w: 336, h: 811 };
+    const canvasPt = { x: 100, y: 200 };
+    const framePt = L.to_frame(canvasPt, F);
+    assertDeepEqual(framePt, { x: 53, y: 141 }, 'canvas -> frame');
+    assertDeepEqual(L.to_canvas(framePt, F), canvasPt, 'frame -> canvas round-trip');
+    assertTrue(L.point_in_rect({ x: 47, y: 59 }, F), 'frame origin is inside');
+    assertTrue(!L.point_in_rect({ x: 46, y: 59 }, F), 'one px left of the frame is outside');
+    assertTrue(!L.point_in_rect({ x: 47 + 336, y: 59 }, F), 'right edge is exclusive');
+    // pick_widget: disabled skipped, scrollable gated by the viewport, first hit wins.
+    const list = [
+        { action: 'a', x: 0, y: 0, w: 50, h: 50, disabled: true },
+        { action: 'b', x: 0, y: 0, w: 50, h: 50 },
+        { action: 'c', x: 60, y: 0, w: 50, h: 50 }
+    ];
+    assertEqual(L.pick_widget(list, { x: 10, y: 10 }, null, null).action, 'b', 'disabled skipped, first hit');
+    assertEqual(L.pick_widget(list, { x: 500, y: 500 }, null, null), null, 'no hit -> null');
+    const scrollable = function(w) { return w.action === 'c'; };
+    const vp = { y: 0, h: 40 };
+    assertEqual(L.pick_widget(list, { x: 70, y: 10 }, vp, scrollable).action, 'c',
+        'scrollable inside the viewport hits');
+    assertEqual(L.pick_widget(list, { x: 70, y: 45 }, vp, scrollable), null,
+        'scrollable below the viewport is gated out');
+    assertEqual(L.pick_widget(list, { x: 10, y: 45 }, vp, scrollable).action, 'b',
+        'non-scrollable widgets ignore the viewport gate');
 });
 
 test('safe-area: the canvas stays full-bleed, only the UI frame is inset', () => {
@@ -100,9 +214,6 @@ test('safe-area: zoom and UI scale come from the frame, not the canvas', () => {
     const full = make_renderer(1200, 900, { top: 0, right: 0, bottom: 0, left: 0 });
     const inset = make_renderer(1200, 900, { top: 50, right: 100, bottom: 50, left: 100 });
     assertDeepEqual(inset.ui_frame, { x: 100, y: 50, w: 1000, h: 800 }, 'frame 1000x800');
-    // Canvas-based sizing would give zoom 2 / scale 2 at 1200x900; the frame
-    // (1000x800) must give zoom 1 / scale 1 — this is what keeps the board
-    // and the HUD the same size as when the stylesheet padded the canvas.
     assertEqual(full.zoom, 2, 'zero insets: zoom from the full canvas');
     assertEqual(inset.zoom, 1, 'insets: zoom from the frame');
     assertEqual(full.uiLayout.scale, 2, 'zero insets: UI scale from the full canvas');
@@ -121,8 +232,8 @@ test('safe-area: zero insets reproduce the legacy (inset-canvas) layout exactly'
     assertEqual(r.uiLayout.worldY, 0, 'world y origin (legacy topBarH = 0)');
     assertEqual(r.uiLayout.worldW, 544, 'world width == canvas width');
     assertEqual(r.uiLayout.worldH, 384 - r.hudLayout.barH, 'world height == canvas minus HUD bar');
-    assertEqual(r.uiLayout.topBarH, 0, 'top bar height');
-    assertEqual(r.uiLayout.bottomBarH, r.hudLayout.barH, 'bottom bar height');
+    assertTrue(!('topBarH' in r.uiLayout) && !('bottomBarH' in r.uiLayout),
+        'dead topBarH/bottomBarH fields are gone (removed after review)');
 });
 
 test('safe-area: the game world and the HUD live inside the safe frame', () => {
@@ -157,14 +268,12 @@ test('safe-area: screen<->world mapping honours the frame origin', () => {
     assertEqual(L2.worldX, 47, 'landscape left inset');
     assertEqual(r.visible_world_w(), L2.worldW / r.zoom, 'visible width from the frame');
     assertEqual(r.visible_world_h(), L2.worldH / r.zoom, 'visible height from the frame');
-    // Round trip: a world point maps to its screen point and back.
     const wx = 123.5, wy = 45.25;
     const sx = L2.worldX + (wx - r.camera.x) * r.zoom;
     const sy = L2.worldY + (wy - r.camera.y) * r.zoom;
     const back = r.screen_to_world(sx, sy);
     assertTrue(Math.abs(back.x - wx) < 1e-9 && Math.abs(back.y - wy) < 1e-9,
         'screen_to_world inverts the world->screen mapping: ' + JSON.stringify(back));
-    // A point in the left inset strip must not map into the world region.
     const strip = r.screen_to_world(L2.worldX - 1, L2.worldY + 10);
     assertTrue(strip.x < r.camera.x, 'touches in the side strip fall outside the world');
 });
@@ -172,9 +281,6 @@ test('safe-area: screen<->world mapping honours the frame origin', () => {
 test('safe-area: resize recomputes when only the insets change', () => {
     const r = make_renderer(430, 932, { top: 59, right: 0, bottom: 34, left: 0 });
     const before = JSON.stringify(r.ui_frame);
-    // Same canvas box, different insets (orientation swap, or the installed
-    // app growing to the full screen after launch): the early return in
-    // resize() must NOT skip this.
     r.read_insets = function() { return { top: 0, right: 47, bottom: 21, left: 47 }; };
     r.resize();
     assertTrue(JSON.stringify(r.ui_frame) !== before, 'frame updated: ' + JSON.stringify(r.ui_frame));
@@ -183,133 +289,7 @@ test('safe-area: resize recomputes when only the insets change', () => {
     assertEqual(r.viewH, 932, 'canvas box unchanged');
 });
 
-// --- cross-screen: every interactive rect stays inside the safe frame ------
-
-function sa_text_width(text, scale) {
-    const s = String(text).toUpperCase();
-    return (s.length - 1) * 6 * scale + 5 * scale;
-}
-function sa_line_h(textScale) { return 8 * textScale + 1; }
-function sa_wrap(scale) {
-    return function(text, maxW) {
-        const words = String(text).toUpperCase().split(/\s+/);
-        const lines = [];
-        let cur = '';
-        words.forEach(function(word) {
-            const candidate = cur ? cur + ' ' + word : word;
-            if (!cur || sa_text_width(candidate, scale) <= maxW) { cur = candidate; }
-            else { lines.push(cur); cur = word; }
-        });
-        if (cur) { lines.push(cur); }
-        return lines;
-    };
-}
-function sa_intro_measure() {
-    const width = function(text, scale, big) {
-        const s = String(text);
-        return big ? (s.length - 1) * 10 * scale + 8 * scale
-                   : (s.length - 1) * 6 * scale + 5 * scale;
-    };
-    return {
-        width: width,
-        lineHeight: function(scale, big) { return big ? 14 * scale + 2 : 8 * scale + 1; },
-        fit: function(text, maxW, desired, big) {
-            const w = width(text, desired, big);
-            if (w <= maxW) { return desired; }
-            return Math.max(1, Math.floor(desired * maxW / w));
-        }
-    };
-}
-
-test('safe-area: every screen keeps its controls inside the safe frame', () => {
-    // iPhone 430x932 pt, status bar 59 top, home indicator 34 bottom. All
-    // layouts below are computed in FRAME space (what ui.js passes to
-    // AGLayout), so "inside the frame" means 0..fw / 0..fh here.
-    const F = L.inset_frame(430, 932, { top: 59, right: 0, bottom: 34, left: 0 });
-    const fw = F.w, fh = F.h;
-    const scale = 1.5, textScale = 2;
-    const wrap = sa_wrap(textScale), lineH = sa_line_h(textScale);
-    function inside(r, what) {
-        assertTrue(!!r, what + ' exists');
-        assertTrue(r.x >= 0 && r.x + r.w <= fw && r.y >= 0 && r.y + r.h <= fh,
-            what + ' inside the safe frame: ' + JSON.stringify(r) + ' in ' + fw + 'x' + fh);
-    }
-    function inside_x(r, what) {
-        assertTrue(r.x >= 0 && r.x + r.w <= fw, what + ' inside the frame horizontally: ' + JSON.stringify(r));
-    }
-    function viewport_inside(layout, what) {
-        assertTrue(layout.viewportTop >= 0 && layout.viewportTop + layout.viewportH <= fh,
-            what + ' scroll viewport inside the frame vertically');
-    }
-
-    // Level select: fixed buttons fully inside, grid inside its scroll viewport.
-    const lv = L.levels(fw, fh, scale, 18);
-    inside(lv.settings, 'levels: settings button');
-    inside(lv.shop, 'levels: shop button');
-    viewport_inside(lv, 'levels');
-    lv.cells.forEach(function(c, i) { inside_x(c, 'levels: cell ' + i); });
-
-    // Shop: back button fixed, buy buttons inside the scroll viewport.
-    const shop = L.shop(fw, fh, scale, E.BUYABLES, '', wrap, lineH);
-    inside(shop.back, 'shop: back button');
-    viewport_inside(shop, 'shop');
-    shop.rows.forEach(function(row, i) {
-        inside_x({ x: row.buttonX, y: 0, w: row.buttonW, h: row.buttonH }, 'shop: buy button ' + i);
-    });
-
-    // Settings: back fixed, rows/rules/reset inside the scroll viewport.
-    const st = L.settings(fw, fh, scale);
-    inside(st.back, 'settings: back button');
-    viewport_inside(st, 'settings');
-    st.rows.forEach(function(row, i) { inside_x(row.rect, 'settings: row ' + i); });
-    inside_x(st.rules, 'settings: guide button');
-    inside_x(st.reset, 'settings: reset button');
-
-    // Win/fail modal: no scrolling, every button fully inside.
-    const geo = L.modal(fw, fh, scale, {
-        title: ['Niveau 3', 'réussi !'], stars: 2,
-        text: 'Pièces +5 — temps +10 — niveau +20',
-        buttons: [{ label: 'Suivant' }, { label: 'Niveaux' }]
-    }, wrap, lineH);
-    assertTrue(geo.x >= 0 && geo.x + geo.w <= fw && geo.y >= 0 && geo.y + geo.h <= fh,
-        'modal panel inside the frame');
-    geo.buttons.forEach(function(b, i) { inside(b, 'modal: button ' + i); });
-
-    // Paged guide: buttons fully inside the frame.
-    const page = E.AGGuide.pages('general')[0];
-    const g = L.guide(fw, fh, scale, {
-        title: E.AGGuide.TITLE, subtitle: page.title, text: page.text,
-        titleLineH: 14 * 3 + 2, subtitleLineH: 14 * textScale + 2,
-        pageLabel: '1 / 8', preview: true, buttons: [{}, {}]
-    }, wrap, lineH);
-    assertTrue(g.x >= 0 && g.x + g.w <= fw && g.y >= 0 && g.y + g.h <= fh,
-        'guide panel inside the frame');
-    g.buttons.forEach(function(b, i) { inside(b, 'guide: button ' + i); });
-
-    // Title screen: the Jouer button and the version line stay clear of the
-    // home indicator (frame space metrics, as ui.js shifts them).
-    const intro = L.intro_screen(fw, fh, scale, {
-        groundY: Math.round(fh * 0.78), toudouTopY: Math.round(fh * 0.55),
-        skyBottomY: Math.round(fh * 0.3)
-    }, { title: 'Ange gardien',
-        footer: 'Hommage non officiel au jeu Ange gardien de Prizee',
-        version: 'beta build v37' }, sa_intro_measure());
-    inside(intro.button, 'intro: Jouer button');
-    assertTrue(intro.footer.y + intro.footer.lines.length * intro.footer.lineH <= fh,
-        'intro: disclaimer above the home indicator');
-
-    // Game HUD: every control fully inside (never under the home indicator).
-    const hud = L.game(fw, fh, scale);
-    hud.tools.forEach(function(t, i) { inside(t, 'hud: tool ' + i); });
-    inside(hud.timer, 'hud: timer');
-    inside(hud.launch, 'hud: launch button');
-    inside(hud.levels, 'hud: levels button');
-    assertEqual(hud.botY + hud.barH, fh, 'hud: bar bottom == frame bottom');
-});
-
 test('safe-area: chrome rects with zero insets are exactly the legacy bar', () => {
-    // 544x384 canvas, HUD bar 100 tall at botY 284: one rect, identical to
-    // the pre-full-bleed fillRect(0, botY, viewW, barH).
     const rects = L.chrome_rects(544, 384, { x: 0, y: 0, w: 544, h: 384 }, 284, 100);
     assertEqual(rects.length, 1, 'only the bar, no strips');
     assertDeepEqual({ x: rects[0].x, y: rects[0].y, w: rects[0].w, h: rects[0].h },
@@ -317,44 +297,173 @@ test('safe-area: chrome rects with zero insets are exactly the legacy bar', () =
 });
 
 test('safe-area: chrome rects cover the strips and stay inside the canvas', () => {
-    // Portrait phone: status bar 59 top, home indicator 34 bottom.
     const cw = 430, chh = 932;
     const F = L.inset_frame(cw, chh, { top: 59, right: 0, bottom: 34, left: 0 });
     const hud = L.game(F.w, F.h, 1.5);
     const rects = L.chrome_rects(cw, chh, F, hud.botY, hud.barH);
-    const roles = rects.map((r) => r.role).sort();
-    assertDeepEqual(roles, ['bar', 'top'], 'portrait: bar + top strip only');
+    assertDeepEqual(rects.map((r) => r.role).sort(), ['bar', 'top'], 'portrait: bar + top strip only');
     const bar = rects.find((r) => r.role === 'bar');
     assertEqual(bar.h, hud.barH + 34, 'bar extends over the home-indicator strip');
     assertEqual(bar.y + bar.h, F.h + 34, 'bar reaches the canvas bottom in frame coords');
     const top = rects.find((r) => r.role === 'top');
     assertDeepEqual({ x: top.x, y: top.y, w: top.w, h: top.h },
         { x: 0, y: -59, w: cw, h: 59 }, 'top strip above the frame');
-    // Every rect, once translated by the frame origin, lies inside the canvas.
     rects.forEach((r) => {
         assertTrue(r.x + F.x >= 0 && r.y + F.y >= 0 &&
             r.x + F.x + r.w <= cw && r.y + F.y + r.h <= chh,
             r.role + ' rect inside the canvas: ' + JSON.stringify(r));
     });
 
-    // Landscape: the notch eats the sides, the home indicator the bottom.
     const lw = 932, lh = 430;
     const LF = L.inset_frame(lw, lh, { top: 0, right: 47, bottom: 21, left: 47 });
     const lhud = L.game(LF.w, LF.h, 1.5);
     const lrects = L.chrome_rects(lw, lh, LF, lhud.botY, lhud.barH);
     assertDeepEqual(lrects.map((r) => r.role).sort(), ['bar', 'left', 'right'], 'landscape strips');
-    const left = lrects.find((r) => r.role === 'left');
-    const right = lrects.find((r) => r.role === 'right');
-    assertEqual(left.w, 47, 'left strip width');
-    assertEqual(right.w, 47, 'right strip width');
+    assertEqual(lrects.find((r) => r.role === 'left').w, 47, 'left strip width');
+    assertEqual(lrects.find((r) => r.role === 'right').w, 47, 'right strip width');
     assertEqual(lrects.find((r) => r.role === 'bar').h, lhud.barH + 21, 'bar over the bottom inset');
     lrects.forEach((r) => {
         assertTrue(r.x + LF.x >= 0 && r.y + LF.y >= 0 &&
             r.x + LF.x + r.w <= lw && r.y + LF.y + r.h <= lh,
             r.role + ' rect inside the canvas: ' + JSON.stringify(r));
     });
-    // The strips plus the world region tile the canvas with no gap: the top
-    // strip ends where the world begins, and the bar starts where the world
-    // ends (world height == botY in frame coords).
     assertEqual(lhud.botY, LF.h - lhud.barH, 'world region ends at the bar top');
+});
+
+test('safe-area: chrome rects stay sane on a degenerate frame (insets >= canvas)', () => {
+    // No real device produces this, but the clamp must hold: no negative
+    // sizes, nothing painted outside the canvas.
+    const cw = 100, chh = 100;
+    const F = L.inset_frame(cw, chh, { top: 80, right: 80, bottom: 80, left: 80 });
+    const rects = L.chrome_rects(cw, chh, F, -101, 102);   // botY/barH from AGLayout.game(1,1,...)
+    assertTrue(rects.length >= 1, 'at least the bar survives');
+    rects.forEach((r) => {
+        assertTrue(r.w > 0 && r.h > 0, r.role + ' has positive size: ' + JSON.stringify(r));
+        assertTrue(r.x + F.x >= 0 && r.y + F.y >= 0 &&
+            r.x + F.x + r.w <= cw && r.y + F.y + r.h <= chh,
+            r.role + ' clamped inside the canvas: ' + JSON.stringify(r));
+    });
+});
+
+test('safe-area: draw_ui_framed wraps ui_draw in the frame translate (the choke point)', () => {
+    // The single transform point every ui_draw path goes through — pinned
+    // directly, with a logging ctx (the recording ctx does not log translate).
+    const calls = [];
+    const ctx = {
+        save: function() { calls.push(['save']); },
+        restore: function() { calls.push(['restore']); },
+        translate: function(x, y) { calls.push(['translate', x, y]); }
+    };
+    const r = { ctx: ctx, ui_frame: { x: 47, y: 59, w: 26, h: 21 },
+        ui_draw: function() { calls.push(['ui']); } };
+    R.draw_ui_framed.call(r, 0);
+    assertDeepEqual(calls, [['save'], ['translate', 47, 59], ['ui'], ['restore']],
+        'save -> translate(frame origin) -> ui_draw -> restore');
+    // Zero origin: no transform calls at all (zero-inset identity).
+    const calls2 = [];
+    const r2 = { ctx: {
+        save: function() { calls2.push(['save']); },
+        restore: function() { calls2.push(['restore']); },
+        translate: function(x, y) { calls2.push(['translate', x, y]); }
+    }, ui_frame: { x: 0, y: 0, w: 100, h: 100 }, ui_draw: function() { calls2.push(['ui']); } };
+    R.draw_ui_framed.call(r2, 0);
+    assertDeepEqual(calls2, [['ui']], 'zero origin -> ui_draw only, no save/translate/restore');
+    // No ui_draw: no-op, no crash (callers guard, but the choke point is safe).
+    R.draw_ui_framed.call({ ctx: ctx, ui_frame: { x: 1, y: 1, w: 1, h: 1 } }, 0);
+    assertTrue(true, 'no ui_draw -> no crash');
+});
+
+test('safe-area: every screen keeps its controls inside the safe frame (real scale + real metrics)', () => {
+    // Several device configurations; the UI scale comes from the renderer's
+    // REAL touch curve and all text measurement from the REAL renderer — no
+    // mirrored font metrics, no hardcoded scale (found in review).
+    const configs = [
+        { w: 430, h: 932, insets: { top: 59, right: 0, bottom: 34, left: 0 }, tag: 'iPhone portrait' },
+        { w: 320, h: 568, insets: { top: 20, right: 0, bottom: 0, left: 0 }, tag: 'small phone' },
+        { w: 932, h: 430, insets: { top: 0, right: 47, bottom: 21, left: 47 }, tag: 'iPhone landscape' },
+        { w: 768, h: 1024, insets: { top: 24, right: 0, bottom: 20, left: 0 }, tag: 'iPad portrait' }
+    ];
+    const INTRO_TEXTS = { title: 'Ange gardien',
+        footer: 'Hommage non officiel au jeu Ange gardien de Prizee',
+        version: 'beta build v38' };
+    configs.forEach(function(cfg) {
+        const r = make_renderer(cfg.w, cfg.h, cfg.insets, { touch: true });
+        const F = r.ui_frame, fw = F.w, fh = F.h;
+        const scale = r.uiLayout.scale;                 // the real touch-curve scale
+        const measure = measure_from(r);                // the real text measurement
+        const textScale = Math.max(1, Math.round(scale));
+        const wrap = wrap_from(r, textScale);
+        const lineH = r.text_line_height(textScale);
+        const tag = cfg.tag + ' (' + cfg.w + 'x' + cfg.h + ', scale ' + scale + ')';
+        function inside(rect, what) {
+            assertTrue(!!rect, tag + ': ' + what + ' exists');
+            assertTrue(rect.x >= 0 && rect.x + rect.w <= fw && rect.y >= 0 && rect.y + rect.h <= fh,
+                tag + ': ' + what + ' inside the frame ' + JSON.stringify(rect) + ' in ' + fw + 'x' + fh);
+        }
+        function inside_x(rect, what) {
+            assertTrue(rect.x >= 0 && rect.x + rect.w <= fw,
+                tag + ': ' + what + ' inside the frame horizontally ' + JSON.stringify(rect));
+        }
+        function viewport_inside(layout, what) {
+            assertTrue(layout.viewportTop >= 0 && layout.viewportTop + layout.viewportH <= fh,
+                tag + ': ' + what + ' scroll viewport inside the frame vertically');
+        }
+
+        const lv = L.levels(fw, fh, scale, 18);
+        inside(lv.settings, 'levels: settings button');
+        inside(lv.shop, 'levels: shop button');
+        viewport_inside(lv, 'levels');
+        lv.cells.forEach(function(c, i) { inside_x(c, 'levels: cell ' + i); });
+
+        const shop = L.shop(fw, fh, scale, E.BUYABLES, '', wrap, lineH);
+        inside(shop.back, 'shop: back button');
+        viewport_inside(shop, 'shop');
+        shop.rows.forEach(function(row, i) {
+            inside_x({ x: row.buttonX, y: 0, w: row.buttonW, h: row.buttonH }, 'shop: buy button ' + i);
+        });
+
+        const st = L.settings(fw, fh, scale);
+        inside(st.back, 'settings: back button');
+        viewport_inside(st, 'settings');
+        st.rows.forEach(function(row, i) { inside_x(row.rect, 'settings: row ' + i); });
+        inside_x(st.rules, 'settings: guide button');
+        inside_x(st.reset, 'settings: reset button');
+
+        const geo = L.modal(fw, fh, scale, {
+            title: ['Niveau 3', 'réussi !'], stars: 2,
+            text: 'Pièces +5 — temps +10 — niveau +20',
+            buttons: [{ label: 'Suivant' }, { label: 'Niveaux' }]
+        }, wrap, lineH);
+        assertTrue(geo.x >= 0 && geo.x + geo.w <= fw && geo.y >= 0 && geo.y + geo.h <= fh,
+            tag + ': modal panel inside the frame');
+        geo.buttons.forEach(function(b, i) { inside(b, 'modal: button ' + i); });
+
+        const page = E.AGGuide.pages('general')[0];
+        const g = L.guide(fw, fh, scale, {
+            title: E.AGGuide.TITLE, subtitle: page.title, text: page.text,
+            titleLineH: r.text_line_height(Math.max(1, Math.floor(scale * 2)), true),
+            subtitleLineH: r.text_line_height(textScale, true),
+            pageLabel: '1 / 8', preview: true, buttons: [{}, {}]
+        }, wrap, lineH);
+        assertTrue(g.x >= 0 && g.x + g.w <= fw && g.y >= 0 && g.y + g.h <= fh,
+            tag + ': guide panel inside the frame');
+        g.buttons.forEach(function(b, i) { inside(b, 'guide: button ' + i); });
+
+        // Title screen through AGLayout.intro_screen_frame — the frame shift
+        // itself is pinned here, with the renderer's REAL intro metrics.
+        const metrics = r.intro_ui_metrics();          // canvas space, real transform
+        const intro = L.intro_screen_frame(F, scale, metrics, INTRO_TEXTS, measure);
+        inside(intro.button, 'intro: Jouer button');
+        assertTrue(intro.footer.y + intro.footer.lines.length * intro.footer.lineH <= fh,
+            tag + ': intro disclaimer above the home indicator');
+
+        r.screen_name = 'game';
+        r.compute_ui_layout();
+        const hud = r.hudLayout;
+        hud.tools.forEach(function(t, i) { inside(t, 'hud: tool ' + i); });
+        inside(hud.timer, 'hud: timer');
+        inside(hud.launch, 'hud: launch button');
+        inside(hud.levels, 'hud: levels button');
+        assertEqual(hud.botY + hud.barH, fh, tag + ': hud bar bottom == frame bottom');
+    });
 });

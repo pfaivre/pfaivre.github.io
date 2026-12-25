@@ -627,35 +627,63 @@ var AGLayout = (function() {
         };
     }
 
-    // Safe-area insets (env(safe-area-inset-*), CSS px) read through a hidden
-    // probe. The game canvas is full-bleed: the insets the stylesheet used to
-    // apply as padding on #main-content are read here instead and handed to
-    // the renderer, which keeps the interactive UI inside the safe frame
-    // while the artwork paints edge to edge (under the status bar and the
-    // home indicator). Zeros when there is no DOM (Node tests) or no env().
-    function read_safe_insets(doc) {
-        var zero = { top: 0, right: 0, bottom: 0, left: 0 };
-        if (!doc || !doc.createElement || !doc.body || !doc.defaultView ||
-                typeof doc.defaultView.getComputedStyle !== 'function') { return zero; }
-        var probe = doc.createElement('div');
-        probe.setAttribute('aria-hidden', 'true');
-        probe.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;' +
-            'visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) ' +
-            'env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);';
-        doc.body.appendChild(probe);
-        var out = zero;
-        try {
-            var cs = doc.defaultView.getComputedStyle(probe);
-            out = {
-                top: parseFloat(cs.paddingTop) || 0,
-                right: parseFloat(cs.paddingRight) || 0,
-                bottom: parseFloat(cs.paddingBottom) || 0,
-                left: parseFloat(cs.paddingLeft) || 0
-            };
-        } finally {
-            doc.body.removeChild(probe);
+    function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+    // env() insets are VIEWPORT-relative, but the canvas may not start at the
+    // viewport origin (the DOM header on large screens): subtract the canvas's
+    // own offset so the insets can be applied canvas-relative. Without this,
+    // a visible header double-counts the top inset (iPad standalone). Pure;
+    // the renderer feeds it the getBoundingClientRect rect + viewport size.
+    // Unknown viewport (Node tests) means "the canvas fills the viewport".
+    function canvas_insets(insets, rect, viewportW, viewportH) {
+        insets = insets || {};
+        rect = rect || {};
+        // No rect info at all (null/{}): no offset info either -> identity.
+        var hasRect = typeof rect.width === 'number' || typeof rect.height === 'number' ||
+            typeof rect.left === 'number' || typeof rect.top === 'number';
+        if (!hasRect) {
+            return { top: insets.top || 0, right: insets.right || 0,
+                bottom: insets.bottom || 0, left: insets.left || 0 };
         }
-        return out;
+        var left = Math.max(0, rect.left || 0);
+        var top = Math.max(0, rect.top || 0);
+        var right = typeof rect.right === 'number' ? rect.right : left + (rect.width || 0);
+        var bottom = typeof rect.bottom === 'number' ? rect.bottom : top + (rect.height || 0);
+        var vw = viewportW > 0 ? viewportW : right;
+        var vh = viewportH > 0 ? viewportH : bottom;
+        return {
+            top: Math.max(0, (insets.top || 0) - top),
+            left: Math.max(0, (insets.left || 0) - left),
+            bottom: Math.max(0, (insets.bottom || 0) - Math.max(0, vh - bottom)),
+            right: Math.max(0, (insets.right || 0) - Math.max(0, vw - right))
+        };
+    }
+
+    // Canvas space <-> UI-frame space. Widgets, layouts and scroll viewports
+    // live in frame space; pointer coords, the game world and the iris anchors
+    // live in canvas space. One canonical pair instead of hand-rolled +/-origin
+    // arithmetic at every call site.
+    function to_frame(p, F) { return { x: p.x - F.x, y: p.y - F.y }; }
+    function to_canvas(p, F) { return { x: p.x + F.x, y: p.y + F.y }; }
+
+    function point_in_rect(p, r) {
+        return p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h;
+    }
+
+    // Widget hit-test policy, pure and frame-space: disabled widgets are
+    // skipped; widgets the caller flags as scrollable must also lie inside the
+    // scroll viewport (given as {y, h} — the gate is vertical, as in the UI).
+    // Returns the first hit widget or null. The caller wraps it with the
+    // screen policy (which widgets are scrollable) and the action mapping.
+    function pick_widget(list, fp, viewport, is_scrollable) {
+        for (var i = 0; i < list.length; i++) {
+            var w = list[i];
+            if (w.disabled) { continue; }
+            if (viewport && is_scrollable && is_scrollable(w) &&
+                    (fp.y < viewport.y || fp.y >= viewport.y + viewport.h)) { continue; }
+            if (point_in_rect(fp, w)) { return w; }
+        }
+        return null;
     }
 
     // The safe frame inside a w x h canvas once the insets are removed.
@@ -663,10 +691,10 @@ var AGLayout = (function() {
     // Insets are clamped so the frame always keeps at least 1px per axis.
     function inset_frame(w, h, insets) {
         insets = insets || {};
-        var l = Math.max(0, Math.min(Math.max(0, w - 1), insets.left || 0));
-        var r = Math.max(0, Math.min(Math.max(0, w - 1 - l), insets.right || 0));
-        var t = Math.max(0, Math.min(Math.max(0, h - 1), insets.top || 0));
-        var b = Math.max(0, Math.min(Math.max(0, h - 1 - t), insets.bottom || 0));
+        var l = clamp(insets.left || 0, 0, Math.max(0, w - 1));
+        var r = clamp(insets.right || 0, 0, Math.max(0, w - 1 - l));
+        var t = clamp(insets.top || 0, 0, Math.max(0, h - 1));
+        var b = clamp(insets.bottom || 0, 0, Math.max(0, h - 1 - t));
         return { x: l, y: t, w: Math.max(1, w - l - r), h: Math.max(1, h - t - b) };
     }
 
@@ -675,21 +703,45 @@ var AGLayout = (function() {
     // canvas bottom across the whole canvas width, and the safe-area strips
     // outside the frame get the same translucent fill, so the canvas covers
     // the entire screen while every control stays inside the frame. With
-    // zero insets this is exactly the single legacy bar rect. Pure so the
-    // geometry is pinned by tests instead of only by eyeballing a phone.
+    // zero insets this is exactly the single legacy bar rect. Every rect is
+    // clamped to the canvas (translated by the frame origin) so even a
+    // degenerate frame — insets >= canvas — cannot paint off-canvas or with
+    // negative sizes. Pure so the geometry is pinned by tests.
     function chrome_rects(canvasW, canvasH, frame, botY, barH) {
         var F = frame || { x: 0, y: 0, w: canvasW, h: canvasH };
+        var rects = [];
+        function emit(x, y, w, h, role) {
+            // Clamp in canvas space, then convert back to frame space so the
+            // caller can fillRect directly under the frame translate.
+            var cx = clamp(F.x + x, 0, canvasW);
+            var cy = clamp(F.y + y, 0, canvasH);
+            var cw = clamp(F.x + x + w, 0, canvasW) - cx;
+            var ch = clamp(F.y + y + h, 0, canvasH) - cy;
+            if (cw <= 0 || ch <= 0) { return; }
+            rects.push({ x: cx - F.x, y: cy - F.y, w: cw, h: ch, role: role });
+        }
         // 0 - F.x rather than -F.x: keeps +0 (not -0) when the inset is zero,
         // so rects compare and serialize cleanly.
         var ox = 0 - F.x, oy = 0 - F.y;
-        var rects = [{ x: ox, y: botY, w: canvasW,
-            h: barH + Math.max(0, canvasH - F.y - F.h), role: 'bar' }];
-        if (F.y > 0) { rects.push({ x: ox, y: oy, w: canvasW, h: F.y, role: 'top' }); }
-        if (F.x > 0) { rects.push({ x: ox, y: 0, w: F.x, h: botY, role: 'left' }); }
-        if (F.x + F.w < canvasW) {
-            rects.push({ x: F.w, y: 0, w: canvasW - F.x - F.w, h: botY, role: 'right' });
-        }
+        emit(ox, botY, canvasW, barH + Math.max(0, canvasH - F.y - F.h), 'bar');
+        if (F.y > 0) { emit(ox, oy, canvasW, F.y, 'top'); }
+        if (F.x > 0) { emit(ox, 0, F.x, botY, 'left'); }
+        if (F.x + F.w < canvasW) { emit(F.w, 0, canvasW - F.x - F.w, botY, 'right'); }
         return rects;
+    }
+
+    // Title-screen layout in frame space. The meadow art is full-bleed
+    // (canvas space) while the title block lives in the safe frame, so the
+    // metrics the layout avoids (Toudou, the ground line, the sky) are
+    // shifted into frame space HERE — one place, pinned by tests, instead of
+    // a hand-rolled shift in the UI layer.
+    function intro_screen_frame(F, scale, metrics, texts, measure) {
+        var m = {
+            groundY: metrics.groundY - F.y,
+            toudouTopY: metrics.toudouTopY - F.y,
+            skyBottomY: metrics.skyBottomY - F.y
+        };
+        return intro_screen(F.w, F.h, scale, m, texts, measure);
     }
 
     return {
@@ -698,9 +750,12 @@ var AGLayout = (function() {
         settings: settings, guide: guide, modal: modal,
         intro_screen: intro_screen, intro_button: intro_button,
         intro_title_y: intro_title_y, intro_scale: intro_scale,
+        intro_screen_frame: intro_screen_frame,
         clamp_offset: clamp_offset, reveal: reveal,
         rubber_band: rubber_band, resist_step: resist_step,
-        read_safe_insets: read_safe_insets, inset_frame: inset_frame,
-        chrome_rects: chrome_rects
+        clamp: clamp, canvas_insets: canvas_insets,
+        to_frame: to_frame, to_canvas: to_canvas,
+        point_in_rect: point_in_rect, pick_widget: pick_widget,
+        inset_frame: inset_frame, chrome_rects: chrome_rects
     };
 })();

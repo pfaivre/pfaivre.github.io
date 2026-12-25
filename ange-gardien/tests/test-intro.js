@@ -4,6 +4,20 @@ const H = new Function('read_src', read_src('tests/test-fake-dom.js')
 const recording_canvas = H.recording_canvas;
 const R = H.load_render_scope(read_src);
 
+// compute_ui_layout() reads renderer.ui_frame (the safe frame), not
+// viewW/viewH — since the full-bleed frame change. recording_canvas() has no
+// getBoundingClientRect, so the constructor's resize() falls back to a
+// 544x384 frame; poking ONLY viewW/viewH left every layout computed for
+// 544x384 while the test claimed another viewport (the suite stayed green
+// because the assertions are scale-agnostic relations — found in review).
+// Poke BOTH. compute_intro_transform() still reads viewW/viewH, so setting
+// both keeps every consumer correct.
+function poke_viewport(r, w, h) {
+    r.viewW = w; r.viewH = h;
+    r.ui_frame = { x: 0, y: 0, w: w, h: h };
+    return r;
+}
+
 const FRAMES = new Function(SPRITES_SRC + '\n;return SPRITES;')();
 
 // deterministic scripted rng: cycles through the given values
@@ -548,7 +562,7 @@ function approx(actual, expected, msg) {
 // background baked, and an arbitrary viewport.
 function intro_screen_renderer(w, h) {
     const r = record_draws(menu_bg('intro'));
-    r.viewW = w; r.viewH = h;
+    poke_viewport(r, w, h);
     r.frames = FRAMES;
     r.atlas = { fakeAtlas: true };
     r.elapsed = 0;
@@ -563,7 +577,7 @@ test('intro: compute_intro_transform — covers every viewport, ground line alwa
         const w = vp[0], h = vp[1];
         const tag = w + 'x' + h;
         const r = new R.Renderer(recording_canvas());
-        r.viewW = w; r.viewH = h;
+        poke_viewport(r, w, h);
         const t = r.compute_intro_transform();
         assertTrue(t.scaledW >= w - 1e-9 && t.scaledH >= h - 1e-9, 'covers the viewport ' + tag);
         approx(t.offsetX, (w - t.scaledW) / 2, 'horizontally centered ' + tag);
@@ -590,7 +604,7 @@ test('intro: compute_intro_transform — covers every viewport, ground line alwa
 
 test('intro: compute_intro_transform — exact pins on representative viewports', () => {
     const desk = new R.Renderer(recording_canvas());
-    desk.viewW = 1280; desk.viewH = 720;
+    poke_viewport(desk, 1280, 720);
     const td = desk.compute_intro_transform();
     approx(td.scale, 1280 / 544, 'desktop: scale = width fit');
     approx(td.offsetX, 0, 'desktop: full width visible');
@@ -598,7 +612,7 @@ test('intro: compute_intro_transform — exact pins on representative viewports'
     approx(td.scaledH, 903.5294117647059, 'desktop: scaled height overflows (cover)');
 
     const port = new R.Renderer(recording_canvas());
-    port.viewW = 390; port.viewH = 844;
+    poke_viewport(port, 390, 844);
     const tp = port.compute_intro_transform();
     approx(tp.scale, 844 / 384, 'portrait: scale = height fit');
     approx(tp.offsetX, -402.83333333333334, 'portrait: sides cropped, centered');
@@ -608,7 +622,7 @@ test('intro: compute_intro_transform — exact pins on representative viewports'
     // top-anchored and the whole drifting sky remains visible (the old
     // below-grass shift cropped it to slivers).
     const wide = new R.Renderer(recording_canvas());
-    wide.viewW = 2560; wide.viewH = 1080;
+    poke_viewport(wide, 2560, 1080);
     const tw = wide.compute_intro_transform();
     approx(tw.scale, 2560 / 544, 'ultrawide: scale = width fit');
     approx(tw.offsetY, 0, 'ultrawide: top-anchored, full sky visible');
@@ -618,7 +632,7 @@ test('intro: compute_intro_transform — exact pins on representative viewports'
     // wide AND short: the shift is forced; the ground line sits exactly at
     // the bottom edge rather than falling off it.
     const short = new R.Renderer(recording_canvas());
-    short.viewW = 2560; short.viewH = 800;
+    poke_viewport(short, 2560, 800);
     const ts = short.compute_intro_transform();
     approx(ts.offsetY, 800 - 214 * 2560 / 544, 'wide-short: shifted up just enough');
     approx(ts.offsetY + R.INTRO_GROUND_Y * ts.scale, 800,
@@ -641,7 +655,7 @@ test('intro: intro_ui_metrics — scene landmarks in viewport px, derived from t
     r.frames = { 'toudou-idle': { w: 24, h: 30 }, 'halo': { w: 16, h: 10 } };
     approx(r.intro_toudou_top_y(), 124, 'metric follows the loaded frames');
     r.frames = FRAMES;
-    r.viewW = 1280; r.viewH = 720;
+    poke_viewport(r, 1280, 720);
     const m2 = r.intro_ui_metrics();
     const t2 = r.compute_intro_transform();
     approx(m2.groundY, t2.offsetY + R.INTRO_GROUND_Y * t2.scale, 'groundY follows the transform');
@@ -738,7 +752,7 @@ test('intro: intro_screen — the real title layout keeps Jouer clear of Toudou,
         const w = c[0], h = c[1];
         const tag = w + 'x' + h + (c[2] ? '@' + c[2] : '');
         const r = new R.Renderer(recording_canvas());
-        r.viewW = w; r.viewH = h;
+        poke_viewport(r, w, h);
         r.compute_ui_layout();
         r.frames = FRAMES;
         const s = c[2] || r.uiLayout.scale;
@@ -791,7 +805,7 @@ test('intro: intro_screen — the height cap shrinks the title UI on short viewp
     r.frames = FRAMES;
     // short landscape phone with browser chrome: the raw touch scale (1.5)
     // is capped so the button fits between the title and Toudou's halo
-    r.viewW = 844; r.viewH = 250;
+    poke_viewport(r, 844, 250);
     r.compute_ui_layout();
     const m = r.intro_ui_metrics();
     const L = R.AGLayout.intro_screen(844, 250, 1.5, m, TEXTS, measure_from(r));
@@ -801,7 +815,7 @@ test('intro: intro_screen — the height cap shrinks the title UI on short viewp
     assertTrue(b.y + b.h <= m.toudouTopY + 1e-6, 'button clear of the halo even uncapped-proof');
     assertTrue(b.y >= L.title.y + 14 * L.title.scale, 'button clear of the title text');
     // a tall viewport keeps the raw scale untouched
-    r.viewW = 844; r.viewH = 390;
+    poke_viewport(r, 844, 390);
     r.compute_ui_layout();
     const L2 = R.AGLayout.intro_screen(844, 390, 1.5, r.intro_ui_metrics(), TEXTS, measure_from(r));
     assertEqual(L2.scale, 1.5, 'tall enough: raw scale preserved');
@@ -815,7 +829,7 @@ test('intro: intro_screen — the disclaimer moves above the halo when the botto
     // 844x250 phone landscape + browser chrome: the ground line sits at the
     // bottom edge, so the bottom-anchored disclaimer would run through
     // Toudou's sprite — it moves up just above his halo, under the button.
-    r.viewW = 844; r.viewH = 250;
+    poke_viewport(r, 844, 250);
     r.compute_ui_layout();
     const m = r.intro_ui_metrics();
     const L = R.AGLayout.intro_screen(844, 250, 1.5, m, TEXTS, measure_from(r));
@@ -828,7 +842,7 @@ test('intro: intro_screen — the disclaimer moves above the halo when the botto
     assertTrue(L.button.y + L.button.h <= L.footer.y - Math.round(10 * L.scale) + 1e-6,
         'button stacked above the moved footer');
     // a tall viewport keeps the disclaimer bottom-anchored
-    r.viewW = 1280; r.viewH = 720;
+    poke_viewport(r, 1280, 720);
     r.compute_ui_layout();
     const L2 = R.AGLayout.intro_screen(1280, 720, r.uiLayout.scale, r.intro_ui_metrics(),
         TEXTS, measure_from(r));

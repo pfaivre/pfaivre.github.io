@@ -1,16 +1,39 @@
 
 // Pure module (no DOM, no Renderer): the glue IIFE guards on typeof Renderer.
+// layout.js is prepended because toudou_screen_point/iris_anchors convert
+// through AGLayout.to_canvas since the full-bleed frame change.
 const T = new Function(
+    read_src('ange-gardien-layout.js') +
     read_src('ange-gardien-transition.js') +
-    '\n;return { AGTransition: AGTransition };')();
+    '\n;return { AGTransition: AGTransition, AGLayout: AGLayout };')();
 const AG = T.AGTransition;
 
 // Module + fake DOM (recording canvases) for the canvas-side helpers.
 const H = new Function('read_src', read_src('tests/test-fake-dom.js')
     + '\n;return { recording_canvas: recording_canvas, fake_document: fake_document };')(read_src);
-const AGD = new Function('document',
+const AGD_SCOPE = new Function('document',
+    read_src('ange-gardien-layout.js') +
     read_src('ange-gardien-transition.js') +
-    '\n;return { AGTransition: AGTransition };')(H.fake_document).AGTransition;
+    '\n;return { AGTransition: AGTransition, AGLayout: AGLayout };')(H.fake_document);
+const AGD = AGD_SCOPE.AGTransition;
+
+// The REAL frame-module methods (ange-gardien-frame.js), loaded against a
+// dummy Renderer so plain-object fakes can reuse the production
+// draw_ui_framed/read_insets instead of mirroring them.
+const FRAME = new Function('document', 'Renderer',
+    read_src('ange-gardien-layout.js') +
+    read_src('ange-gardien-frame.js') +
+    '\n;return { AGFrame: AGFrame, AGLayout: AGLayout,' +
+    ' draw_ui_framed: Renderer.prototype.draw_ui_framed,' +
+    ' read_insets: Renderer.prototype.read_insets,' +
+    ' compute_ui_layout: Renderer.prototype.compute_ui_layout };')(H.fake_document, function Renderer() {});
+
+// Install the production draw_ui_framed on a plain-object fake (it only reads
+// this.ctx / this.ui_frame / this.ui_draw, so it works on any object).
+function with_framed_ui(r) {
+    r.draw_ui_framed = FRAME.draw_ui_framed;
+    return r;
+}
 
 // Module + fake Renderer for the prototype glue (draw wrap, begin_transition).
 function FakeRenderer() {
@@ -34,17 +57,25 @@ function FakeRenderer() {
     this.toudou = { fx: 40, fy: 30 };
     this.camera = { x: 10, y: 5 };
     this.zoom = 2;
-    this.uiLayout = { worldY: 7 };
-    // Test-controlled resize: sets viewW/viewH from pending dimensions.
+    // Full uiLayout contract (worldX/worldY/worldW/worldH) + the UI frame:
+    // the production code reads them without defensive guards.
+    this.uiLayout = { worldX: 0, worldY: 7, worldW: 120, worldH: 73 };
+    this.ui_frame = { x: 0, y: 0, w: 120, h: 80 };
+    // Test-controlled resize: sets viewW/viewH (+ frame/dpr) from pending values.
     this._pendingW = 0; this._pendingH = 0;
+    this._pendingFrame = null; this._pendingDpr = 0;
 }
 FakeRenderer.prototype.resize = function() {
     if (this._pendingW) { this.viewW = this._pendingW; this.viewH = this._pendingH; }
+    if (this._pendingFrame) { this.ui_frame = this._pendingFrame; }
+    if (this._pendingDpr) { this.dpr = this._pendingDpr; }
 };
 FakeRenderer.prototype.draw = function(dt) { this.frames_drawn++; };
 const G = new Function('document', 'Renderer',
+    read_src('ange-gardien-layout.js') +
+    read_src('ange-gardien-frame.js') +
     read_src('ange-gardien-transition.js') +
-    '\n;return { AGTransition: AGTransition };')(H.fake_document, FakeRenderer);
+    '\n;return { AGTransition: AGTransition, AGLayout: AGLayout, AGFrame: AGFrame };')(H.fake_document, FakeRenderer);
 
 function fake_overlay_r() {
     const cv = H.recording_canvas();
@@ -66,13 +97,16 @@ function fake_overlay_r() {
     // dpr 2 / renderScale 1 -> baseScale 2; viewW 120 CSS px -> 240 device px.
     // Renderer fields used by the iris anchors (world px -> CSS px transform:
     // camera 10,5; zoom 2; worldY 7; Toudou at world 40,30 -> screen 60,57).
-    return { ctx: ctx, canvas: cv, dpr: 2, renderScale: 1, viewW: 120, viewH: 80,
+    // Full uiLayout contract + UI frame, and the production draw_ui_framed
+    // installed from the real frame module (see with_framed_ui).
+    return with_framed_ui({ ctx: ctx, canvas: cv, dpr: 2, renderScale: 1, viewW: 120, viewH: 80,
         screen_name: 'game',
         map: { start: { x: 2, y: 3 } },
         toudou: { fx: 40, fy: 30 },
         camera: { x: 10, y: 5 },
         zoom: 2,
-        uiLayout: { worldY: 7 } };
+        uiLayout: { worldX: 0, worldY: 7, worldW: 120, worldH: 73 },
+        ui_frame: { x: 0, y: 0, w: 120, h: 80 } });
 }
 
 test('transition: bayer_matrix matches the canonical 2x2 and 4x4 ordered dither', function() {
@@ -401,6 +435,18 @@ test('transition: toudou_screen_point mirrors the game draw transform', function
     assertEqual(AGD.toudou_screen_point(r), null, 'no map -> null');
 });
 
+test('transition: toudou_screen_point honours a non-zero worldX (landscape notches)', function() {
+    // Previously untested: every fake had worldX undefined, so the term was
+    // always || 0 and dropping it passed the whole suite.
+    const r = fake_overlay_r();
+    r.uiLayout.worldX = 47;                       // landscape left inset
+    assertDeepEqual(AGD.toudou_screen_point(r), { x: (40 - 10) * 2 + 47, y: (30 - 5) * 2 + 7 },
+        'world origin x added like the draw translate');
+    const a = AGD.iris_anchors(r, AGD.create('iris'));
+    assertDeepEqual(a.to, { x: (40 - 10) * 2 + 47, y: (30 - 5) * 2 + 7 },
+        'iris anchor follows the same origin');
+});
+
 test('transition: iris anchors default to the canvas center and follow Toudou', function() {
     const r = fake_overlay_r();
     const tr = AGD.create('iris');
@@ -566,12 +612,13 @@ test('transition: the scroll style is a single continuous phase', function() {
 });
 
 test('transition: capture_content re-renders ui_draw into a layer and restores ctx', function() {
-    const r = {
+    const r = with_framed_ui({
         ctx: { tag: 'main' },
         canvas: { width: 120, height: 80 },
         dpr: 1, renderScale: 1,
+        ui_frame: { x: 0, y: 0, w: 120, h: 80 },
         ui_draw: function(self) { self.ctx.fillRect(1, 2, 3, 4); }
-    };
+    });
     const layer = AGD.capture_content(r);
     assertTrue(!!layer, 'layer captured');
     assertEqual(layer.width, 120, 'device width');
@@ -582,6 +629,28 @@ test('transition: capture_content re-renders ui_draw into a layer and restores c
     assertDeepEqual(fills[0].slice(1, 5), [1, 2, 3, 4], 'the draw went to the layer');
     assertEqual(AGD.capture_content({ canvas: { width: 10, height: 10 }, dpr: 1, renderScale: 1 }),
         null, 'no ui_draw -> null, no crash');
+});
+
+test('transition: capture_content goes through draw_ui_framed (the choke point)', function() {
+    // The frame translate must reach the captured layer too, otherwise the
+    // push composite misaligns old vs new content on notched devices. The
+    // recording ctx does not log translate, so pin the ROUTING: capture must
+    // call draw_ui_framed (which owns the translate), not ui_draw directly.
+    let framed = 0, direct = 0;
+    const r = {
+        ctx: { tag: 'main' },
+        canvas: { width: 120, height: 80 },
+        dpr: 1, renderScale: 1,
+        ui_frame: { x: 47, y: 59, w: 26, h: 21 },   // landscape-notch style origin
+        draw_ui_framed: function(dt) { framed++; this.ui_draw(this, dt); },
+        ui_draw: function(self) { direct++; self.ctx.fillRect(1, 2, 3, 4); }
+    };
+    const layer = AGD.capture_content(r);
+    assertTrue(!!layer, 'layer captured');
+    assertEqual(framed, 1, 'capture routed through draw_ui_framed exactly once');
+    assertEqual(direct, 1, 'ui_draw ran exactly once (inside draw_ui_framed)');
+    const fills = layer.calls.filter(function(c) { return c[0] === 'fillRect'; });
+    assertEqual(fills.length, 1, 'ui_draw rendered into the layer ctx');
 });
 
 test('transition: draw_scroll_frame composites constant-scale background + sliding layers', function() {
@@ -708,6 +777,30 @@ test('transition: resize wrapper cancels active transition and re-clamps sway', 
     r2.resize(); // _pendingW is 0 -> viewW unchanged -> early return
     assertEqual(r2.transition.active, true, 'no-op resize keeps transition');
     assertEqual(r2.menuBgSway, 3, 'no-op resize keeps sway');
+});
+
+test('transition: resize wrapper also reacts to frame-only and dpr-only changes', function() {
+    // Previously unexercised: FakeRenderer had no ui_frame, so the frame
+    // comparison was '' == '' and the advertised check never ran; dpr/renderScale
+    // were not compared at all while the comment claimed "whole geometry".
+    const r = new FakeRenderer();
+    r.transition = { active: true, style: 'scroll' };
+    r._pendingFrame = { x: 47, y: 0, w: 26, h: 80 };   // insets moved, box unchanged
+    r.resize();
+    assertEqual(r.transition, null, 'frame-only change cancels the transition');
+
+    const r2 = new FakeRenderer();
+    r2.transition = { active: true, style: 'scroll' };
+    r2._pendingDpr = 2;                                 // monitor DPI switch, box unchanged
+    r2.resize();
+    assertEqual(r2.dpr, 2, 'dpr applied');
+    assertEqual(r2.transition, null, 'dpr-only change cancels the transition (stale device-sized capture)');
+
+    const r3 = new FakeRenderer();
+    r3.transition = { active: true, style: 'scroll' };
+    r3._pendingFrame = { x: 0, y: 0, w: 120, h: 80 };  // same frame as the constructor
+    r3.resize();
+    assertEqual(r3.transition.active, true, 'identical frame is still a no-op');
 });
 
 // ---- Regression tests for thermos review findings ----
