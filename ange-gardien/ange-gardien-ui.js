@@ -59,9 +59,28 @@
         else if (screen === 'game') { layout_cache = renderer.hudLayout || AGLayout.game(w, h, s); }
         else if (screen === 'shop') { layout_cache = AGLayout.shop(w, h, s, BUYABLES, status, wrap_text, renderer.text_line_height(ts(1))); }
         else if (screen === 'settings') { layout_cache = AGLayout.settings(w, h, s); }
+        else if (screen === 'intro') { layout_cache = intro_layout(); }
         else { layout_cache = null; }
         layout_cache_key = key;
         return layout_cache;
+    }
+
+    // Title screen geometry over the full-screen meadow (backlog): the whole
+    // layout lives in AGLayout.intro_screen (unit-tested in Node through the
+    // injected measure callbacks); ui.js only supplies the renderer's text
+    // measurement and the display strings. A pure function of the viewport +
+    // ui scale, so the standard layout cache key covers it.
+    var INTRO_TEXTS = { title: 'Ange gardien',
+        footer: 'Hommage non officiel au jeu Ange gardien de Prizee' };
+    function intro_layout() {
+        return AGLayout.intro_screen(vw(), vh(), ui_s(), renderer.intro_ui_metrics(),
+            INTRO_TEXTS, {
+                width: function(text, scale, big) { return renderer.text_width(text, scale, big); },
+                lineHeight: function(scale, big) { return renderer.text_line_height(scale, big); },
+                fit: function(text, maxW, desired, big) {
+                    return renderer.fit_text_scale(text, maxW, desired, big);
+                }
+            });
     }
     function scroll_offset() { return scroll_gesture.offset(screen); }
     function scroll_target() { return scroll_gesture.target(screen); }
@@ -407,12 +426,13 @@
         var i, n;
 
         if (screen === 'intro') {
-            var ibox = renderer.introBox || renderer.compute_intro_box();
-            var bw = ux(160), bh = ux(40);
+            var ib = layout.button;
             list.push({ action: 'jouer',
-                x: ibox.x + Math.round((ibox.w - bw) / 2),
-                y: ibox.y + Math.round(ibox.h * 0.66),
-                w: bw, h: bh, label: 'Jouer', accent: true, text_scale: 1, big: true });
+                x: ib.x, y: ib.y, w: ib.w, h: ib.h,
+                label: 'Jouer', accent: true, text_scale: 1, big: true,
+                // Draw the label at the layout's effective (height-capped)
+                // scale, not the raw ui scale, so it matches the button.
+                scale: Math.max(1, Math.round(layout.scale)) });
         } else if (screen === 'levels') {
             for (n = 1; n <= LEVELS.length; n++) {
                 list.push(make_widget('level_' + n, layout.cells[n - 1], offset, {
@@ -813,6 +833,8 @@
         AGAUDIO.set_music(true);
         persist();
         announce('Sauvegarde réinitialisée.');
+        // Back to the title screen: a fresh save starts its journey there.
+        show_screen('intro');
     }
 
 
@@ -1001,17 +1023,15 @@
     }
 
     function draw_intro(r) {
-        var box = r.introBox || r.compute_intro_box();
-        var cx = box.x + Math.round(box.w / 2);
-        var maxTextW = box.w - ux(24);
-        var title = 'Ange gardien';
-        var titleScale = r.fit_text_scale(title, maxTextW, ts(2), true);
-        r.draw_text_sh(cx, box.y + ux(20), title, '#ffffff', titleScale, true);
+        var layout = current_layout();
+        r.draw_text_sh(layout.title.cx, layout.title.y, layout.title.text,
+            '#ffffff', layout.title.scale, true);
         var w = widget_by_action('jouer');
         if (w) { r.draw_button(w); }
-        var footer = 'Hommage non officiel au jeu Ange gardien de Prizee';
-        var footerScale = r.fit_text_scale(footer, maxTextW, ts(1));
-        r.draw_text_sh(cx, box.y + box.h - ux(18), footer, '#eaf6ff', footerScale);
+        for (var i = 0; i < layout.footer.lines.length; i++) {
+            r.draw_text_sh(layout.footer.cx, layout.footer.y + i * layout.footer.lineH,
+                layout.footer.lines[i], '#eaf6ff', layout.footer.scale);
+        }
     }
 
     function draw_current_scroll_fade(r, layout) {

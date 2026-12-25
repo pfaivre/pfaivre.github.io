@@ -37,10 +37,9 @@ const GOLDEN = {
     intro_nomap_clouds: -1482478421
 };
 
-function intro_renderer() {
-    const r = new R.Renderer(recording_canvas());
-    r.frames = FRAMES;
-    r.atlas = { fakeAtlas: true };
+// Record the sprite/shadow draws of a renderer (shared by the intro renderer
+// helpers).
+function record_draws(r) {
     r.drawn = [];
     r.shadows = [];
     r.sprite = function(name, dx, dy, dw, dh) { r.drawn.push([name, dx, dy, dw, dh]); };
@@ -48,6 +47,13 @@ function intro_renderer() {
         r.shadows.push([cx, cy, rx, ry, alpha]);
     };
     return r;
+}
+
+function intro_renderer() {
+    const r = new R.Renderer(recording_canvas());
+    r.frames = FRAMES;
+    r.atlas = { fakeAtlas: true };
+    return record_draws(r);
 }
 
 function menu_bg(screenName, mapSeed) {
@@ -531,4 +537,354 @@ test('meadow: meadow_blade — plain, thick, lean, tips and region clamping', ()
         'top clamped to the region');
     assertDeepEqual(blade_calls({ x: 50, baseY: -5, bh: 3, tone: '#5cb544', tip: null, thick: false, lean: 0 }),
         [], 'rooted above the region: no mark');
+});
+
+function approx(actual, expected, msg) {
+    assertTrue(Math.abs(actual - expected) < 1e-6,
+        (msg || 'approx') + ': expected ' + expected + ', got ' + actual);
+}
+
+// A title-screen renderer with the sprite/shadow draws recorded, the meadow
+// background baked, and an arbitrary viewport.
+function intro_screen_renderer(w, h) {
+    const r = record_draws(menu_bg('intro'));
+    r.viewW = w; r.viewH = h;
+    r.frames = FRAMES;
+    r.atlas = { fakeAtlas: true };
+    r.elapsed = 0;
+    return r;
+}
+
+test('intro: compute_intro_transform — covers every viewport, ground line always visible, sky maximized', () => {
+    const viewports = [[544, 384], [1280, 720], [1920, 1080], [2560, 1080], [3440, 1440],
+        [2560, 800], [3840, 1080], [390, 844], [320, 568], [844, 390], [932, 280], [844, 250],
+        [568, 320], [480, 320], [500, 500], [1024, 768], [2760, 200], [5120, 1440]];
+    for (const vp of viewports) {
+        const w = vp[0], h = vp[1];
+        const tag = w + 'x' + h;
+        const r = new R.Renderer(recording_canvas());
+        r.viewW = w; r.viewH = h;
+        const t = r.compute_intro_transform();
+        assertTrue(t.scaledW >= w - 1e-9 && t.scaledH >= h - 1e-9, 'covers the viewport ' + tag);
+        approx(t.offsetX, (w - t.scaledW) / 2, 'horizontally centered ' + tag);
+        assertTrue(t.offsetY <= 1e-9 && t.offsetY >= h - t.scaledH - 1e-9, 'offsetY in cover range ' + tag);
+        // the visible world rect stays inside the 544x384 scene
+        const vx0 = -t.offsetX / t.scale, vx1 = (w - t.offsetX) / t.scale;
+        const vy0 = -t.offsetY / t.scale, vy1 = (h - t.offsetY) / t.scale;
+        assertTrue(vx0 >= -1e-9 && vx1 <= R.RENDER_W + 1e-9, 'visible x inside the scene ' + tag);
+        assertTrue(vy0 >= -1e-9 && vy1 <= R.RENDER_H + 1e-9, 'visible y inside the scene ' + tag);
+        // the ground line is visible on EVERY aspect ratio (Toudou never
+        // walks off-screen), and the shift is the smallest possible:
+        // top-anchored whenever the ground line allows (full drifting sky),
+        // ground line exactly at the bottom edge when the shift is forced.
+        const groundY = t.offsetY + R.INTRO_GROUND_Y * t.scale;
+        assertTrue(groundY >= -1e-9 && groundY <= h + 1e-9, 'ground line visible ' + tag);
+        if (h >= R.INTRO_GROUND_Y * t.scale - 1e-9) {
+            approx(t.offsetY, 0, 'top-anchored (full sky) ' + tag);
+            approx(vy0, 0, 'full sky strip visible ' + tag);
+        } else {
+            approx(groundY, h, 'shifted: ground line exactly at the bottom edge ' + tag);
+        }
+    }
+});
+
+test('intro: compute_intro_transform — exact pins on representative viewports', () => {
+    const desk = new R.Renderer(recording_canvas());
+    desk.viewW = 1280; desk.viewH = 720;
+    const td = desk.compute_intro_transform();
+    approx(td.scale, 1280 / 544, 'desktop: scale = width fit');
+    approx(td.offsetX, 0, 'desktop: full width visible');
+    approx(td.offsetY, 0, 'desktop: top-anchored, full sky, bottom cropped');
+    approx(td.scaledH, 903.5294117647059, 'desktop: scaled height overflows (cover)');
+
+    const port = new R.Renderer(recording_canvas());
+    port.viewW = 390; port.viewH = 844;
+    const tp = port.compute_intro_transform();
+    approx(tp.scale, 844 / 384, 'portrait: scale = height fit');
+    approx(tp.offsetX, -402.83333333333334, 'portrait: sides cropped, centered');
+    approx(tp.offsetY, 0, 'portrait: full height visible');
+
+    // ultrawide: the ground line fits unshifted, so the scene stays
+    // top-anchored and the whole drifting sky remains visible (the old
+    // below-grass shift cropped it to slivers).
+    const wide = new R.Renderer(recording_canvas());
+    wide.viewW = 2560; wide.viewH = 1080;
+    const tw = wide.compute_intro_transform();
+    approx(tw.scale, 2560 / 544, 'ultrawide: scale = width fit');
+    approx(tw.offsetY, 0, 'ultrawide: top-anchored, full sky visible');
+    approx(tw.offsetY + R.INTRO_GROUND_Y * tw.scale, 214 * 2560 / 544,
+        'ultrawide: ground line low but visible');
+
+    // wide AND short: the shift is forced; the ground line sits exactly at
+    // the bottom edge rather than falling off it.
+    const short = new R.Renderer(recording_canvas());
+    short.viewW = 2560; short.viewH = 800;
+    const ts = short.compute_intro_transform();
+    approx(ts.offsetY, 800 - 214 * 2560 / 544, 'wide-short: shifted up just enough');
+    approx(ts.offsetY + R.INTRO_GROUND_Y * ts.scale, 800,
+        'wide-short: ground line exactly at the bottom edge');
+});
+
+test('intro: intro_ui_metrics — scene landmarks in viewport px, derived from the real sprites', () => {
+    const r = new R.Renderer(recording_canvas()); // 544x384 fallback viewport
+    const m = r.intro_ui_metrics();
+    approx(m.groundY, R.INTRO_GROUND_Y, 'native viewport: ground line unmoved');
+    approx(m.toudouTopY, 144, 'native viewport: halo top (fallback sprite metrics)');
+    approx(m.skyBottomY, R.SKY_H, 'native viewport: sky bottom unmoved');
+    assertTrue(m.toudouTopY < m.groundY, 'halo top above the ground line');
+    // with the real frames loaded the derivation gives the same worst case
+    // (all toudou frames are 24x24, the halo 16x6 — pinned here so a sprite
+    // redraw that changes them fails loudly instead of desyncing the layout)
+    r.frames = FRAMES;
+    approx(r.intro_toudou_top_y(), 144, 'real sprites: same halo top');
+    // ...and it genuinely follows the frames, not a hardcoded constant
+    r.frames = { 'toudou-idle': { w: 24, h: 30 }, 'halo': { w: 16, h: 10 } };
+    approx(r.intro_toudou_top_y(), 124, 'metric follows the loaded frames');
+    r.frames = FRAMES;
+    r.viewW = 1280; r.viewH = 720;
+    const m2 = r.intro_ui_metrics();
+    const t2 = r.compute_intro_transform();
+    approx(m2.groundY, t2.offsetY + R.INTRO_GROUND_Y * t2.scale, 'groundY follows the transform');
+    approx(m2.toudouTopY, t2.offsetY + 144 * t2.scale, 'toudouTopY follows the transform');
+    approx(m2.skyBottomY, t2.offsetY + R.SKY_H * t2.scale, 'skyBottomY follows the transform');
+});
+
+test('intro: draw_intro_screen — full-screen meadow, no letterbox box', () => {
+    const r = intro_screen_renderer(1280, 720);
+    r.draw_intro_screen(r.ctx, 16);
+    const calls = r.canvas.calls;
+    assertTrue(!calls.some(c => c[0] === 'fillRect' && c[5] === '#000000'),
+        'no black letterbox fill (the old boxed title filled the viewport black)');
+    assertTrue(calls.some(c => c[0] === 'drawImage' && c[1] === r.bg),
+        'the meadow background is blitted');
+    approx(r.introVisX0, 0, 'desktop: visible world starts at x 0');
+    approx(r.introVisX1, R.RENDER_W, 'desktop: full world width visible');
+    const names = r.drawn.map(d => d[0]);
+    assertTrue(names.indexOf('sun') >= 0, 'sun drawn');
+    assertTrue(names.indexOf('toudou-idle') >= 0, 'Toudou drawn standing at elapsed 0');
+    assertTrue(names.indexOf('halo') >= 0, 'halo drawn');
+    assertEqual(names.filter(n => n.indexOf('cloud-') === 0).length, 4, 'the four clouds drawn');
+});
+
+test('intro: draw_intro_screen — the drifting sky stays visible on ultrawide viewports', () => {
+    const r = intro_screen_renderer(2560, 1080);
+    r.draw_intro_screen(r.ctx, 16);
+    const t = r.compute_intro_transform();
+    approx(t.offsetY, 0, 'ultrawide: top-anchored, no upward shift');
+    approx(-t.offsetY / t.scale, 0, 'visible world starts at the sky top');
+    const names = r.drawn.map(d => d[0]);
+    assertTrue(names.indexOf('sun') >= 0, 'sun drawn');
+    assertEqual(names.filter(n => n.indexOf('cloud-') === 0).length, 4, 'the four clouds drawn');
+});
+
+test('intro: draw_intro_screen — forced shift keeps the ground line at the bottom edge', () => {
+    const r = intro_screen_renderer(2560, 800);
+    r.draw_intro_screen(r.ctx, 16);
+    const m = r.intro_ui_metrics();
+    approx(m.groundY, 800, 'ground line exactly at the bottom edge');
+    assertTrue(m.toudouTopY > 0 && m.toudouTopY < m.groundY, 'Toudou fully on screen');
+});
+
+test('intro: draw_intro_screen — portrait crop exposes the visible x-range to the stroll clamp', () => {
+    const r = intro_screen_renderer(390, 844);
+    r.draw_intro_screen(r.ctx, 16);
+    assertTrue(r.introVisX0 > 0 && r.introVisX1 < R.RENDER_W,
+        'portrait: world x-range cropped on both sides');
+    approx(r.introVisX0, 183.27962085308057, 'portrait: visible left edge');
+    approx(r.introVisX1, 360.72037914691943, 'portrait: visible right edge');
+});
+
+test('intro: update_intro_stroll — Toudou stays inside the visible band on a cropped portrait viewport', () => {
+    const r = intro_screen_renderer(390, 844);
+    r.draw_intro_screen(r.ctx, 16);
+    const rng = R.make_rng(7);
+    r.update_intro_stroll(16, rng);
+    const st = r.introToudou;
+    const minX = Math.max(R.INTRO_MIN_X, r.introVisX0 + 48);
+    const maxX = Math.min(R.INTRO_MAX_X, r.introVisX1 - 48);
+    assertTrue(maxX > minX, 'the visible band is wide enough to stroll in');
+    for (let i = 0; i < 20000; i++) {
+        r.update_intro_stroll(16, rng);
+        assertTrue(st.x >= minX - 1e-9 && st.x <= maxX + 1e-9,
+            'x stays in the visible band (frame ' + i + ', x=' + st.x + ')');
+    }
+});
+
+// The renderer's own text measurement, injected into AGLayout.intro_screen
+// exactly like ui.js does — the test drives the REAL layout code, no mirror.
+function measure_from(r) {
+    return {
+        width: (t, s, big) => r.text_width(t, s, big),
+        lineHeight: (s, big) => r.text_line_height(s, big),
+        fit: (t, maxW, desired, big) => r.fit_text_scale(t, maxW, desired, big)
+    };
+}
+
+test('intro: intro_screen — the real title layout keeps Jouer clear of Toudou, footer and title across viewports', () => {
+    const TEXTS = { title: 'Ange gardien',
+        footer: 'Hommage non officiel au jeu Ange gardien de Prizee' };
+    // [w, h, uiScale] — 0 = the renderer's own (non-touch) scale; 1.5
+    // simulates a touch device. Includes short landscape phones with
+    // browser chrome (h ≈ 250-280), ultrawide monitors and a tiny window.
+    const cases = [
+        [544, 384, 0], [1024, 768, 0], [1280, 720, 0], [1920, 1080, 0],
+        [2560, 1080, 0], [3440, 1440, 0], [2560, 800, 0],
+        [844, 390, 0], [844, 390, 1.5], [568, 320, 1.5], [480, 320, 1.5],
+        [844, 250, 1.5], [932, 280, 1.5],
+        [390, 844, 0], [390, 844, 1.5], [320, 568, 0], [320, 568, 1.5],
+        [280, 200, 0]
+    ];
+    for (const c of cases) {
+        const w = c[0], h = c[1];
+        const tag = w + 'x' + h + (c[2] ? '@' + c[2] : '');
+        const r = new R.Renderer(recording_canvas());
+        r.viewW = w; r.viewH = h;
+        r.compute_ui_layout();
+        r.frames = FRAMES;
+        const s = c[2] || r.uiLayout.scale;
+        const m = r.intro_ui_metrics();
+        const L = R.AGLayout.intro_screen(w, h, s, m, TEXTS, measure_from(r));
+        const b = L.button;
+        const gap = Math.round(10 * L.scale);
+        assertEqual(b.x, Math.round((w - b.w) / 2), 'centered ' + tag);
+        assertTrue(b.x >= 0 && b.x + b.w <= w && b.y >= 0 && b.y + b.h <= h,
+            'in bounds ' + tag);
+        assertTrue(b.y + b.h <= L.footer.y - gap + 1e-6, 'button clear of the footer ' + tag);
+        // never cover Toudou: below his feet or above his halo — the core
+        // invariant the short-viewport fallback used to violate.
+        assertTrue(b.y >= m.groundY - 1e-6 || b.y + b.h <= m.toudouTopY + 1e-6,
+            'button clear of Toudou ' + tag + ' (button ' + b.y + '..' + (b.y + b.h) +
+            ', halo top ' + m.toudouTopY.toFixed(1) + ', ground ' + m.groundY.toFixed(1) + ')');
+        // the disclaimer never covers Toudou either (when his halo is on
+        // screen and the moved slot is reachable)
+        const footerH = L.footer.lines.length * L.footer.lineH;
+        if (m.toudouTopY > footerH + gap) {
+            assertTrue(L.footer.y >= m.groundY - 1e-6 || L.footer.y + footerH <= m.toudouTopY + 1e-6,
+                'footer clear of Toudou ' + tag + ' (footer ' + L.footer.y + '..' + (L.footer.y + footerH) +
+                ', halo top ' + m.toudouTopY.toFixed(1) + ', ground ' + m.groundY.toFixed(1) + ')');
+        }
+        // every footer line fits the text column (no bled-off disclaimer)
+        for (const ln of L.footer.lines) {
+            assertTrue(r.text_width(ln, L.footer.scale) <= L.maxTextW + 1e-6,
+                'footer line fits ' + tag);
+        }
+        if (h > w) {
+            assertTrue(L.title.y >= Math.round(m.skyBottomY), 'title below the sky strip ' + tag);
+            assertTrue(L.footer.scale >= 2, 'footer never shrinks below readable size ' + tag);
+            if (r.text_width(TEXTS.footer, L.footer.scale) > L.maxTextW) {
+                assertTrue(L.footer.lines.length >= 2,
+                    'footer wraps onto several lines when one line would not fit ' + tag);
+            }
+        }
+        // bottom-aligned just above the footer whenever that slot clears Toudou
+        const maxY = L.footer.y - gap - b.h;
+        if (maxY >= Math.round(m.groundY) + gap) {
+            assertEqual(b.y, maxY, 'bottom-aligned above the footer ' + tag);
+        }
+    }
+});
+
+test('intro: intro_screen — the height cap shrinks the title UI on short viewports', () => {
+    const TEXTS = { title: 'Ange gardien',
+        footer: 'Hommage non officiel au jeu Ange gardien de Prizee' };
+    const r = new R.Renderer(recording_canvas());
+    r.frames = FRAMES;
+    // short landscape phone with browser chrome: the raw touch scale (1.5)
+    // is capped so the button fits between the title and Toudou's halo
+    r.viewW = 844; r.viewH = 250;
+    r.compute_ui_layout();
+    const m = r.intro_ui_metrics();
+    const L = R.AGLayout.intro_screen(844, 250, 1.5, m, TEXTS, measure_from(r));
+    assertTrue(L.scale < 1.5, 'effective scale capped below the raw touch scale');
+    assertTrue(L.scale >= 1, 'never below 1');
+    const b = L.button;
+    assertTrue(b.y + b.h <= m.toudouTopY + 1e-6, 'button clear of the halo even uncapped-proof');
+    assertTrue(b.y >= L.title.y + 14 * L.title.scale, 'button clear of the title text');
+    // a tall viewport keeps the raw scale untouched
+    r.viewW = 844; r.viewH = 390;
+    r.compute_ui_layout();
+    const L2 = R.AGLayout.intro_screen(844, 390, 1.5, r.intro_ui_metrics(), TEXTS, measure_from(r));
+    assertEqual(L2.scale, 1.5, 'tall enough: raw scale preserved');
+});
+
+test('intro: intro_screen — the disclaimer moves above the halo when the bottom slot would cover Toudou', () => {
+    const TEXTS = { title: 'Ange gardien',
+        footer: 'Hommage non officiel au jeu Ange gardien de Prizee' };
+    const r = new R.Renderer(recording_canvas());
+    r.frames = FRAMES;
+    // 844x250 phone landscape + browser chrome: the ground line sits at the
+    // bottom edge, so the bottom-anchored disclaimer would run through
+    // Toudou's sprite — it moves up just above his halo, under the button.
+    r.viewW = 844; r.viewH = 250;
+    r.compute_ui_layout();
+    const m = r.intro_ui_metrics();
+    const L = R.AGLayout.intro_screen(844, 250, 1.5, m, TEXTS, measure_from(r));
+    const footerH = L.footer.lines.length * L.footer.lineH;
+    const bottomAnchoredTop = 250 - Math.round(14 * L.scale) - footerH;
+    assertTrue(bottomAnchoredTop < m.groundY && bottomAnchoredTop + footerH > m.toudouTopY,
+        'precondition: the bottom slot would cover Toudou');
+    assertTrue(L.footer.y < bottomAnchoredTop, 'footer moved up from the bottom slot');
+    assertTrue(L.footer.y + footerH <= m.toudouTopY + 1e-6, 'footer clear of the halo');
+    assertTrue(L.button.y + L.button.h <= L.footer.y - Math.round(10 * L.scale) + 1e-6,
+        'button stacked above the moved footer');
+    // a tall viewport keeps the disclaimer bottom-anchored
+    r.viewW = 1280; r.viewH = 720;
+    r.compute_ui_layout();
+    const L2 = R.AGLayout.intro_screen(1280, 720, r.uiLayout.scale, r.intro_ui_metrics(),
+        TEXTS, measure_from(r));
+    const footerH2 = L2.footer.lines.length * L2.footer.lineH;
+    assertEqual(L2.footer.y, 720 - Math.round(14 * L2.scale) - footerH2,
+        'desktop: footer stays bottom-anchored');
+});
+
+test('intro: draw_sky — clouds drift on the shared helper, frozen under reduced motion', () => {
+    const cloudX = (r) => r.drawn.filter(d => d[0].indexOf('cloud-') === 0).map(d => d[1]);
+    // title screen: clouds actually move with elapsed time
+    const r = intro_screen_renderer(1280, 720);
+    r.elapsed = 0;
+    r.draw_intro_screen(r.ctx, 16);
+    const at0 = cloudX(r);
+    assertEqual(at0.length, 4, 'four clouds drawn');
+    r.drawn = [];
+    r.elapsed = 10000;
+    r.draw_intro_screen(r.ctx, 16);
+    const at10s = cloudX(r);
+    for (let i = 0; i < at0.length; i++) {
+        assertTrue(at10s[i] !== at0[i], 'cloud ' + i + ' actually moved');
+        assertTrue(at10s[i] >= -40 && at10s[i] <= R.RENDER_W + 40,
+            'cloud ' + i + ' stays inside the wrap band');
+    }
+    // menu screens drift through the very same helper
+    const m = record_draws(menu_bg('levels'));
+    m.frames = FRAMES; m.atlas = { fakeAtlas: true };
+    m.elapsed = 0;
+    m.draw_menu_screen(m.ctx, 16);
+    const m0 = cloudX(m);
+    m.drawn = [];
+    m.elapsed = 10000;
+    m.draw_menu_screen(m.ctx, 16);
+    const m10 = cloudX(m);
+    for (let i = 0; i < m0.length; i++) {
+        assertTrue(m10[i] !== m0[i], 'menu cloud ' + i + ' actually moved');
+    }
+    // prefers-reduced-motion: the drift clock freezes on every screen
+    const rr = intro_screen_renderer(1280, 720);
+    rr.reduced = true;
+    rr.elapsed = 0;
+    rr.draw_intro_screen(rr.ctx, 16);
+    const reduced0 = cloudX(rr);
+    rr.drawn = [];
+    rr.elapsed = 10000;
+    rr.draw_intro_screen(rr.ctx, 16);
+    assertDeepEqual(cloudX(rr), reduced0, 'reduced motion: title clouds stay static');
+    const rm = record_draws(menu_bg('levels'));
+    rm.frames = FRAMES; rm.atlas = { fakeAtlas: true };
+    rm.reduced = true;
+    rm.elapsed = 0;
+    rm.draw_menu_screen(rm.ctx, 16);
+    const rm0 = cloudX(rm);
+    rm.drawn = [];
+    rm.elapsed = 10000;
+    rm.draw_menu_screen(rm.ctx, 16);
+    assertDeepEqual(cloudX(rm), rm0, 'reduced motion: menu clouds stay static too');
 });

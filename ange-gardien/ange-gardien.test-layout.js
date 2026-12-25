@@ -267,3 +267,160 @@ test('layout: rubber band resists overscroll and stays exact in bounds', functio
     assertEqual(L.rubber_band(50, 0, factor), 0, 'non-scrollable content does not move');
     assertEqual(L.rubber_band(-50, 0, factor), 0, 'non-scrollable content does not overscroll');
 });
+
+// Text measurement stub for AGLayout.intro_screen, mirroring the renderer's
+// font metrics (small: cell 6x8, glyph 5x8, shadow +1; big: cell 10x16,
+// glyph 8x14, shadow +2 — ange-gardien-render-text.js). Widths are
+// length-based, so letter case does not matter.
+function intro_measure_stub() {
+    const width = function(text, scale, big) {
+        const s = String(text);
+        return big ? (s.length - 1) * 10 * scale + 8 * scale
+                   : (s.length - 1) * 6 * scale + 5 * scale;
+    };
+    return {
+        width: width,
+        lineHeight: function(scale, big) { return big ? 14 * scale + 2 : 8 * scale + 1; },
+        fit: function(text, maxW, desired, big) {
+            const w = width(text, desired, big);
+            if (w <= maxW) { return desired; }
+            return Math.max(1, Math.floor(desired * maxW / w));
+        }
+    };
+}
+
+const INTRO_TEXTS = { title: 'Ange gardien',
+    footer: 'Hommage non officiel au jeu Ange gardien de Prizee' };
+
+test('layout: intro_button — bottom-aligned just above the footer when it clears Toudou', function() {
+    // 1280x720 desktop, ui scale 1: ground line at 503px, footer block top at
+    // 697px (scene landmarks from the cover transform)
+    const desk = L.intro_button(1280, 720, 1, 503.5, 338.8, 50, 697);
+    assertDeepEqual(desk, { x: 560, y: 647, w: 160, h: 40 },
+        'desktop: button bottom sits 10px above the footer text');
+    // 390x844 portrait, ui scale 1.5: two-line footer block top at 789px
+    const port = L.intro_button(390, 844, 1.5, 470.4, 316.5, 129, 789);
+    assertDeepEqual(port, { x: 75, y: 714, w: 240, h: 60 },
+        'portrait: button just above the wrapped footer block');
+});
+
+test('layout: intro_button — short landscape centers the button in the title..halo band', function() {
+    // 844x390 phone landscape, ui scale 1.5: bottom-aligning would cover
+    // Toudou (button top 277 < ground line 332), so it moves up into the
+    // title..halo band
+    const b = L.intro_button(844, 390, 1.5, 332, 223.4, 74, 352);
+    assertEqual(b.w, 240, 'button width scales with the ui scale');
+    assertEqual(b.h, 60, 'button height scales with the ui scale');
+    assertEqual(b.x, Math.round((844 - 240) / 2), 'horizontally centered');
+    assertEqual(b.y, 117, 'centered in the title..halo band (pin)');
+    assertTrue(b.y >= 74 + 12, 'clear of the title');
+    assertTrue(b.y + b.h <= 352 - 15, 'clear of the footer');
+    assertTrue(b.y + b.h <= Math.round(223.4) - 15, 'clear of Toudou halo');
+});
+
+test('layout: intro_button — never covers Toudou, even when the free band cannot fit the button', function() {
+    // 844x250 phone landscape + browser chrome at the RAW touch scale 1.5:
+    // the title..halo band is too short for the 60px button, so the policy
+    // grazes the title rather than covering the character (regression: the
+    // old fallback parked the button over Toudou's sprite).
+    const b = L.intro_button(844, 250, 1.5, 250, 141.4, 74, 212);
+    assertTrue(b.y + b.h <= Math.round(141.4), 'button bottom above the halo top');
+    assertTrue(b.y >= 0 && b.y + b.h <= 250, 'on screen');
+    assertTrue(b.y + b.h <= 212 - 15, 'clear of the footer');
+    // title bottom below the footer top: the old give-up branch put the
+    // button at maxY, straight over Toudou's band
+    const g = L.intro_button(500, 300, 1, 280, 100, 250, 260);
+    assertTrue(g.y + g.h <= 100 || g.y >= 280, 'give-up case still clear of Toudou');
+    assertTrue(g.y >= 0 && g.y + g.h <= 300, 'give-up case on screen');
+});
+
+test('layout: intro_button — on-screen, centered, clear of Toudou/footer across viewports', function() {
+    // [w, h, uiScale, groundY, toudouTopY, titleBottom, footerTop] — scene
+    // landmarks from the cover transform + intro text metrics
+    const cases = [
+        [1280, 720, 1, 503.5, 338.8, 50, 697],
+        [1920, 1080, 2, 755.3, 508.2, 98, 1035],
+        [2560, 1080, 2, 1007.1, 677.6, 98, 1035],
+        [3440, 1440, 3, 1353.2, 910.6, 146, 1373],
+        [2560, 800, 2, 800, 470.6, 98, 755],
+        [390, 844, 1.5, 470.4, 316.5, 129, 789],
+        [320, 568, 1.5, 316.5, 213, 92, 496],
+        [844, 390, 1.5, 332, 223.4, 74, 352],
+        [568, 320, 1.5, 223.4, 150.3, 74, 292],
+        [480, 320, 1.5, 188.8, 127.1, 74, 292],
+        [844, 250, 1.5, 250, 141.4, 74, 212],
+        [932, 280, 1.5, 280, 160.1, 74, 255]
+    ];
+    for (const c of cases) {
+        const w = c[0], h = c[1], s = c[2], groundY = c[3], toudouTopY = c[4];
+        const titleBottom = c[5], footerTop = c[6];
+        const tag = w + 'x' + h + '@' + s;
+        const gap = Math.round(10 * s);
+        const b = L.intro_button(w, h, s, groundY, toudouTopY, titleBottom, footerTop);
+        assertEqual(b.x, Math.round((w - b.w) / 2), 'centered ' + tag);
+        assertTrue(b.x >= 0 && b.x + b.w <= w, 'horizontally in bounds ' + tag);
+        assertTrue(b.y >= 0 && b.y + b.h <= h, 'vertically in bounds ' + tag);
+        assertTrue(b.y + b.h <= footerTop - gap + 1e-9, 'clear of the footer ' + tag);
+        assertTrue(b.y >= groundY - 1e-9 || b.y + b.h <= toudouTopY + 1e-9,
+            'clear of Toudou (below his feet or above his halo) ' + tag);
+        // when the bottom-aligned slot clears the ground line, it is used
+        const maxY = footerTop - gap - b.h;
+        if (maxY >= Math.round(groundY) + gap) {
+            assertEqual(b.y, maxY, 'bottom-aligned just above the footer ' + tag);
+        }
+    }
+});
+
+test('layout: intro_scale — the height cap shrinks short viewports only', function() {
+    assertEqual(L.intro_scale(250, 1.5), Math.max(1, 250 / 240), 'short phone landscape: capped');
+    assertEqual(L.intro_scale(390, 1.5), 1.5, 'phone landscape: raw touch scale kept');
+    assertEqual(L.intro_scale(844, 1.5), 1.5, 'portrait phone: untouched');
+    assertEqual(L.intro_scale(200, 3), 1, 'never below 1');
+    assertEqual(L.intro_scale(720, 1), 1, 'desktop scale 1 untouched');
+    assertEqual(L.intro_scale(1440, 3), 3, 'large desktop untouched');
+});
+
+test('layout: portrait — one canonical orientation predicate', function() {
+    assertEqual(L.portrait(390, 844), true, 'portrait phone');
+    assertEqual(L.portrait(844, 390), false, 'landscape phone');
+    assertEqual(L.portrait(500, 500), false, 'square is not portrait');
+});
+
+test('layout: intro_screen — portrait drops the title below the sky and wraps the footer', function() {
+    const m = { groundY: 470.4, toudouTopY: 316.5, skyBottomY: 70.3 };
+    const L2 = L.intro_screen(390, 844, 1.5, m, INTRO_TEXTS, intro_measure_stub());
+    assertEqual(L2.scale, 1.5, 'effective scale');
+    assertTrue(L2.title.y >= Math.round(70.3), 'title below the sky strip');
+    assertTrue(L2.footer.scale >= 2, 'footer at a readable size');
+    assertTrue(L2.footer.lines.length >= 2, 'footer wrapped onto several lines');
+    const maxTextW = 390 - Math.round(24 * 1.5);
+    for (const ln of L2.footer.lines) {
+        assertTrue(intro_measure_stub().width(ln, L2.footer.scale) <= maxTextW,
+            'every footer line fits: ' + ln);
+    }
+});
+
+test('layout: intro_screen — landscape wraps the footer instead of bleeding off-screen', function() {
+    // 280x200 tiny window: the disclaimer cannot fit on one line even at
+    // scale 1 (299px wide), so it wraps — the full-screen title has no clip
+    // rect to hide a bleed.
+    const m = { groundY: 111.5, toudouTopY: 75, skyBottomY: 16.7 };
+    const L2 = L.intro_screen(280, 200, 1, m, INTRO_TEXTS, intro_measure_stub());
+    assertTrue(L2.footer.lines.length >= 2, 'footer wrapped');
+    const maxTextW = 280 - 24;
+    for (const ln of L2.footer.lines) {
+        assertTrue(intro_measure_stub().width(ln, L2.footer.scale) <= maxTextW,
+            'every footer line fits: ' + ln);
+    }
+    // wide landscape: one fitted line, no wrap
+    const m2 = { groundY: 503.5, toudouTopY: 338.8, skyBottomY: 75.3 };
+    const L3 = L.intro_screen(1280, 720, 1, m2, INTRO_TEXTS, intro_measure_stub());
+    assertDeepEqual(L3.footer.lines, [INTRO_TEXTS.footer], 'wide landscape: single line');
+});
+
+test('layout: intro_title_y — portrait drops the title below the sky strip', function() {
+    assertEqual(L.intro_title_y(1, false, 75), 20, 'landscape: near the top edge whatever the sky');
+    assertEqual(L.intro_title_y(1.5, true, 70.3), 85, 'portrait: below the sky bottom + gap');
+    assertEqual(L.intro_title_y(1.5, true, 10), 30, 'portrait: never above the default top margin');
+    assertEqual(L.intro_title_y(2, true, 100), 120, 'portrait: scales with the ui scale');
+});

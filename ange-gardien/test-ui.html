@@ -101,7 +101,9 @@
         line += ' intro_glints=' + i0.menu_glints +
           ' stroll_init=' + i0.intro_stroll +
           ' stroll_advances=' + (i1.intro_stroll && i1.intro_phaseT > i0.intro_phaseT);
-        A.move(272, 300);
+        var jouerW = A.widgets().filter(function(w){ return w.action === 'jouer'; })[0];
+        if (!jouerW) { throw new Error('jouer widget missing on the title screen'); }
+        A.move(jouerW.x + jouerW.w / 2, jouerW.y + jouerW.h / 2);
         line += ' hover_jouer=' + A.state().hover + ' cursor=' + document.getElementById('board-canvas').style.cursor;
         A.move(10, 200);
         line += ' hover_clear=' + A.state().hover;
@@ -286,6 +288,21 @@
             mark_music('after_fail');
         }
         line += ' music_path=' + musicPath.join(',');
+        // save reset: confirmation modal, then back to the title screen
+        // (every tap asserted: a missed tap must fail the flow loudly)
+        if (!A.tap_action('levels')) { throw new Error('tap levels missed'); }
+        if (!A.tap_action('settings')) { throw new Error('tap settings missed'); }
+        if (!A.tap_action('reset')) { throw new Error('tap reset missed'); }
+        line += ' reset_modal=' + A.state().modal_title;
+        if (!A.tap_action('modal_0')) { throw new Error('tap modal confirm missed'); }
+        var rs = A.state();
+        var rawR = null;
+        try { rawR = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) {}
+        line += ' reset_screen=' + rs.screen +
+          ' reset_widgets=' + A.widgets().map(function(w){ return w.action; }).join(',') +
+          ' reset_unlocked=' + (rawR ? rawR.unlocked_level : 'none') +
+          ' reset_wallet=' + (rawR ? rawR.coin_wallet : 'none') +
+          ' reset_status=' + rs.status;
         finish(line);
       } catch (e) {
         finish('UIERR ' + e.message + ' | ' + (e.stack || '').split('\n')[1]);
