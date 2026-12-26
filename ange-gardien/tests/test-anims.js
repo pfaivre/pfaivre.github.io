@@ -1,7 +1,7 @@
 
 (function() {
     const A = { ANIMS: E.ANIMS, anim_frames: E.anim_frames, anim_frame: E.anim_frame, anim_frame_phase: E.anim_frame_phase, anim_duration: E.anim_duration };
-    const SPRITES = new Function(SPRITES_SRC + '\n;return SPRITES;')();
+    const SPRITES = E.SPRITES;
     const PX = new Function(read_src('tools/px_lib.js') + '\n;return PX_LIB;')();
 
     function allLists(name) {

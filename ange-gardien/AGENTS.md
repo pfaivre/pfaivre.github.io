@@ -27,7 +27,7 @@ version is pinned in `.nvmrc`; run `nvm use` from this directory if you use nvm.
 
 ```bash
 # From the repository root
-node --test ange-gardien/tests/test.js
+node --test ange-gardien/tests/test.mjs
 
 # Or from ange-gardien/
 cd ange-gardien
@@ -38,8 +38,9 @@ The suite covers game rules and generation, saves, layout, gestures, rendering, 
 PNG encoding/decoding, generator correspondence, and the service worker. Keep it fully
 green. Do not skip PNG or generator tests; they are expected to run in Node too.
 
-`tests/test.js` loads every case file listed in its `CASE_FILES` array. Register
-new test files there. Browser scripts are evaluated as classic scripts with `new Function`;
+`tests/test.mjs` loads every case file listed in its `CASE_FILES` array. Register
+new test files there. The harness builds the flat `E` environment from real ES module
+imports (no source transformation). Browser scripts are evaluated with `new Function`;
 return the symbols a test needs explicitly. The shared helpers are `read_src`, `test`,
 `assertEqual`, `assertTrue`, and `assertDeepEqual`.
 
@@ -255,10 +256,13 @@ written atomically (tmp file + rename, cleaned up on failure) through the inject
 - [x] Native ES-module migration (`.mjs`, no bundler): core, UI, and render layers
   converted; `app.mjs` imports all modules. Classic `.js` files retained for debug
   pages and test tooling during the transition.
-- [ ] Remove classic `.js` files: migrate `debug/*.html` and `tests/test-render.html`
-  to `.mjs` imports, update test infrastructure (`tests/test.js` loads classic sources
-  via `new Function`), then delete the 22 classic files.
-- [ ] Retire compatibility adapters: `src/core/version.mjs`, `src/core/storage.mjs`,
-  `src/generated/sprites-pixel-data.mjs` — move to proper `.mjs` sources.
+- [x] Remove classic `.js` files: all runtime code is native `.mjs`. Zero classic
+  `.js` files remain in `src/`. The service worker is a module SW (`{ type: 'module' }`).
+- [x] Retire compatibility adapters: `version.mjs`, `storage.mjs`, and
+  `sprites-pixel-data.mjs` are all self-contained ES modules. No `globalThis` reads
+  at module-eval time remain.
+- [x] Test harness uses real ESM imports: `tests/test.mjs` builds the flat `E`
+  environment from static module imports (no `mjsToClassic` source transformation
+  for the main harness; retained only as a utility for custom-scope test files).
 - [ ] Add real-browser smoke and screenshot coverage, including WebKit, safe areas,
   level select, and glow rendering.

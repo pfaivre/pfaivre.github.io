@@ -106,7 +106,7 @@
     });
 
     test('png pack: ONE atlas data-URI + frames table; every frame decodes pixel-exact to its .px source', function() {
-        const pack = new Function(SPRITES_SRC + '\n;return { atlas: SPRITES_ATLAS, frames: SPRITES };')();
+        const pack = { atlas: E.SPRITES_ATLAS, frames: E.SPRITES };
         assertTrue(typeof pack.atlas === 'string' && pack.atlas.indexOf('data:image/png;base64,') === 0,
             'SPRITES_ATLAS is a PNG data URI');
         const decoded = Buffer.from(pack.atlas.slice('data:image/png;base64,'.length), 'base64');
@@ -170,7 +170,7 @@
         const PX_PACK = new Function('require', read_src('tools/px_pack.js') + '\n;return PX_PACK;')(require);
         const built = PX_PACK.build(PX_PACK.makeIo(base_dir));
         const builtPack = new Function(mjsToClassic(built.js) + '\n;return { atlas: SPRITES_ATLAS, frames: SPRITES };')();
-        const checkedIn = new Function(SPRITES_SRC + '\n;return { atlas: SPRITES_ATLAS, frames: SPRITES };')();
+        const checkedIn = { atlas: E.SPRITES_ATLAS, frames: E.SPRITES };
         assertDeepEqual(Object.keys(builtPack.frames).sort(), Object.keys(checkedIn.frames).sort(),
             'Node packer sees the same sprite set as the checked-in atlas');
         assertDeepEqual(builtPack.frames, checkedIn.frames,

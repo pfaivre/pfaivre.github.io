@@ -97,7 +97,7 @@
     });
 
     test('autotile: every one of the 47x3 variants has a packed sprite + .px + frame size', function() {
-        const SPRITES = new Function(SPRITES_SRC + '\n;return SPRITES;')();
+        const SPRITES = E.SPRITES;
         for (const kind of KINDS) {
             for (let i = 0; i < 47; i++) {
                 const n = 'tile-' + kind + '-blob' + pad2(i);
@@ -397,7 +397,7 @@
     });
 
     test('autotile: real generated maps only use packed variants (and do use wall/cut)', function() {
-        const SPRITES = new Function(SPRITES_SRC + '\n;return SPRITES;')();
+        const SPRITES = E.SPRITES;
         let sawWall = 0, sawCut = 0, checked = 0;
         for (let tier = 0; tier <= 10; tier++) {
             for (let seed = 1; seed <= 4; seed++) {

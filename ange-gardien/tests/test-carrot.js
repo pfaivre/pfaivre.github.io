@@ -57,7 +57,7 @@ test('carrot flip: bush picking still works after the shared-hash refactor', fun
 });
 
 test('carrot sprite: packed at 24x24, .px source present', function() {
-    const SPRITES = new Function(SPRITES_SRC + '\n;return SPRITES;')();
+    const SPRITES = E.SPRITES;
     assertTrue(!!SPRITES['carrot'], 'SPRITES has carrot');
     assertTrue(SPRITES['carrot'] && typeof SPRITES['carrot'].x === 'number' && typeof SPRITES['carrot'].w === 'number',
         'carrot is a frames-table rect (M10 atlas)');

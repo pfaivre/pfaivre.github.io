@@ -4,7 +4,7 @@ const H = new Function('read_src', 'mjsToClassic', read_src('tests/test-fake-dom
 const recording_canvas = H.recording_canvas;
 const R = H.load_render_scope(read_src, mjsToClassic);
 
-const SHADOW_SPRITES = new Function(SPRITES_SRC + '\n;return SPRITES;')();
+const SHADOW_SPRITES = E.SPRITES;
 
 function decodeBots(f) {
     const bots = [];

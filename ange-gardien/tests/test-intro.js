@@ -18,7 +18,7 @@ function poke_viewport(r, w, h) {
     return r;
 }
 
-const FRAMES = new Function(SPRITES_SRC + '\n;return SPRITES;')();
+const FRAMES = E.SPRITES;
 
 // deterministic scripted rng: cycles through the given values
 function seq_rng(values) {
