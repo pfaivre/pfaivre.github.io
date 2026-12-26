@@ -237,18 +237,18 @@ test('sw install: complete shell caches every APP_SHELL entry then skipWaiting',
 
 test('sw shell: APP_SHELL carries the extracted ground module (loader sync pin)', function() {
     var env = make_sw_env();
-    assertTrue(env.api.APP_SHELL.indexOf('./src/render/grass.js') !== -1,
-        'render-grass.js is in the app shell');
-    assertTrue(env.api.APP_SHELL.indexOf('./src/render/background.js') !== -1,
-        'render-bg.js is still in the app shell');
+    assertTrue(env.api.APP_SHELL.indexOf('./src/render/grass.mjs') !== -1,
+        'render-grass.mjs is in the app shell');
+    assertTrue(env.api.APP_SHELL.indexOf('./src/render/background.mjs') !== -1,
+        'render-bg.mjs is still in the app shell');
     assertTrue(env.api.APP_SHELL.indexOf('./src/ui/guide.mjs') !== -1,
         'guide.mjs is in the app shell');
-    assertTrue(env.api.APP_SHELL.indexOf('./src/ui/layout.js') !== -1,
-        'layout.js is in the app shell');
-    assertTrue(env.api.APP_SHELL.indexOf('./src/ui/gestures.js') !== -1,
-        'gestures.js is in the app shell');
-    assertTrue(env.api.APP_SHELL.indexOf('./src/render/transition.js') !== -1,
-        'transition.js is in the app shell');
+    assertTrue(env.api.APP_SHELL.indexOf('./src/ui/layout.mjs') !== -1,
+        'layout.mjs is in the app shell');
+    assertTrue(env.api.APP_SHELL.indexOf('./src/ui/gestures.mjs') !== -1,
+        'gestures.mjs is in the app shell');
+    assertTrue(env.api.APP_SHELL.indexOf('./src/render/transition.mjs') !== -1,
+        'transition.mjs is in the app shell');
 });
 
 
