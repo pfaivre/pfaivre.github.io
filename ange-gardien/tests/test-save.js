@@ -248,13 +248,16 @@ test('fresh_save: native factory creates a complete valid save from an explicit 
     assertDeepEqual(E.fresh_save(seed), save, 'the same seed is deterministic');
 });
 
-test('fresh_save: app delegates construction and supplies a seed at both call sites', () => {
+test('fresh_save: app composition and menu actions supply a seed at both call sites', () => {
     const app = read_src('src/ui/app.mjs');
+    const menu = read_src('src/ui/menu-actions.mjs');
     assertTrue(app.includes('var fresh_save = AGSave.fresh_save;'),
         'app uses the native factory method');
+    assertTrue(app.includes('fresh_save: fresh_save,'),
+        'app supplies the native factory to menu actions');
     assertTrue(!app.includes('function fresh_save()'), 'app no longer owns the save shape');
     assertTrue(!app.includes('default_mechanics_seen'),
         'app has no reference to the factory-private default helper');
-    assertEqual(app.split('fresh_save(rand_seed())').length - 1, 2,
+    assertEqual(menu.split('fresh_save(rand_seed())').length - 1, 2,
         'load and reset both supply an explicit random seed');
 });

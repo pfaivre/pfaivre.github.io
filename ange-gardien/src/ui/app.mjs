@@ -6,6 +6,7 @@ import { createModalFlow } from './modal-flow.mjs';
 import { createNavigation } from './navigation.mjs';
 import { createAttemptFlow } from './attempt-flow.mjs';
 import { createFrameFlow } from './frame-flow.mjs';
+import { createMenuActions } from './menu-actions.mjs';
 import { createInput } from './input.mjs';
 import { createKeyboard } from './keyboard.mjs';
 import { createPointer } from './pointer.mjs';
@@ -66,7 +67,7 @@ import { createAudio } from '../audio/engine.mjs';
         AGLayout: AGLayout,
         AGWidgets: AGWidgets,
         scroll_gesture: scroll_gesture,
-        activate: activate,
+        activate: function(action) { AGMenuActions.activate(action); },
         get_screen: function() { return screen; },
         get_modal: function() { return modal; },
         get_save: function() { return save; },
@@ -117,7 +118,7 @@ import { createAudio } from '../audio/engine.mjs';
         wrap_text: AGWidgetFlow.wrap_text,
         announce: AGAccessibility.announce,
         announce_level: AGAccessibility.announce_level,
-        persist: persist
+        persist: function() { AGMenuActions.persist(); }
     });
     var AGModalFlow = createModalFlow({
         AGLayout: AGLayout,
@@ -185,9 +186,9 @@ import { createAudio } from '../audio/engine.mjs';
         update_mirror: AGAccessibility.update_mirror,
         announce_level: AGAccessibility.announce_level,
         announce: AGAccessibility.announce,
-        persist: persist,
+        persist: function() { AGMenuActions.persist(); },
         veg_label: AGAccessibility.veg_label,
-        seed_from_hash: seed_from_hash,
+        seed_from_hash: function() { return AGMenuActions.seed_from_hash(); },
         open_modal: AGModalFlow.open_modal,
         show_screen: AGNavigation.show_screen
     });
@@ -230,7 +231,7 @@ import { createAudio } from '../audio/engine.mjs';
         current_layout: AGWidgetFlow.current_layout,
         build_widgets: AGWidgetFlow.build_widgets,
         try_place: AGGameActions.try_place,
-        activate: activate,
+        activate: function(action) { AGMenuActions.activate(action); },
         announce: AGAccessibility.announce,
         coord_label: coord_label
     });
@@ -283,6 +284,34 @@ import { createAudio } from '../audio/engine.mjs';
         announce: AGAccessibility.announce,
         request_animation_frame: function(callback) { requestAnimationFrame(callback); }
     });
+    var AGMenuActions = createMenuActions({
+        LEVELS: LEVELS,
+        VEGETABLES: VEGETABLES,
+        SAVE_KEY: SAVE_KEY,
+        validate_save: validate_save,
+        fresh_save: fresh_save,
+        load_json: load_json,
+        save_json: save_json,
+        remove_raw: remove_raw,
+        roll_vegetable_levels: roll_vegetable_levels,
+        buy_option: buy_option,
+        get_save: function() { return save; },
+        set_save: function(value) { save = value; },
+        get_modal: function() { return modal; },
+        get_run: function() { return run; },
+        set_selected: function(value) { selected = value; },
+        get_hash: function() { return location.hash || ''; },
+        random: function() { return Math.random(); },
+        AGModalFlow: AGModalFlow,
+        AGNavigation: AGNavigation,
+        AGGuideFlow: AGGuideFlow,
+        AGGameActions: AGGameActions,
+        AGAttemptFlow: AGAttemptFlow,
+        AGWidgetFlow: AGWidgetFlow,
+        audio: AGAUDIO,
+        announce: AGAccessibility.announce,
+        refresh_hover: refresh_hover
+    });
 
     // Screen-pair transition policy lives in AGTransition.for_pair (src/render/transition.js)
     // — the single source of truth for which switches animate and in which
@@ -315,27 +344,6 @@ import { createAudio } from '../audio/engine.mjs';
     function input_blocked() {
         return renderer.transition_active();
     }
-
-    function rand_seed() { return (Math.random() * 0x7fffffff) >>> 0; }
-    function seed_from_hash() {
-        var m = /[#&]s=(\d+)/.exec(location.hash || '');
-        return m ? (parseInt(m[1], 10) >>> 0) : rand_seed();
-    }
-
-    function load_save() {
-        save = validate_save(load_json(SAVE_KEY)) || fresh_save(rand_seed());
-        if (Object.keys(save.vegetable_levels).length !== VEGETABLES.length) {
-            save.vegetable_levels = roll_vegetable_levels(rand_seed());
-            persist();
-        }
-        AGAUDIO.set_sound(save.settings.sound);
-        AGAUDIO.set_music(save.settings.music);
-    }
-
-    function persist() {
-        save_json(SAVE_KEY, save);
-    }
-
 
     function pick(clientX, clientY) {
         return AGInput.pick(clientX, clientY, {
@@ -400,19 +408,11 @@ import { createAudio } from '../audio/engine.mjs';
         });
     }
 
-    function toggle_sound() {
-        save.settings.sound = !save.settings.sound;
-        AGAUDIO.set_sound(save.settings.sound);
-        persist();
-        AGAccessibility.announce(save.settings.sound ? 'Son activé.' : 'Son coupé.');
-        if (save.settings.sound) { AGAUDIO.click(); }
-    }
-
     function on_key(e) {
         AGKeyboard.on_key(e, {
             unlock_audio: function() { AGAUDIO.unlock(); },
             input_blocked: input_blocked,
-            toggle_sound: toggle_sound,
+            toggle_sound: AGMenuActions.toggle_sound,
             modal: modal,
             set_modal: function(value) { modal = value; },
             close_guide: AGGuideFlow.close_guide,
@@ -431,111 +431,13 @@ import { createAudio } from '../audio/engine.mjs';
             do_stop: AGGameActions.do_stop,
             do_launch: AGGameActions.do_launch,
             new_attempt: AGAttemptFlow.new_attempt,
-            rand_seed: rand_seed,
+            rand_seed: AGMenuActions.rand_seed,
             show_screen: AGNavigation.show_screen,
             esc_back: AGNavigation.esc_back
         });
     }
 
 
-    function activate(action) {
-        if (modal) {
-            if (action === 'modal_0' || action === 'modal_1') { AGModalFlow.activate_modal_button(action === 'modal_0' ? 0 : 1); }
-            return;
-        }
-        if (action === 'jouer') { AGAUDIO.click(); AGNavigation.show_screen('levels'); return; }
-        if (action === 'rules') { AGAUDIO.click(); AGGuideFlow.open_guide('all', true); return; }
-        if (action === 'settings') { AGAUDIO.click(); AGNavigation.show_screen('settings'); return; }
-        if (action === 'shop') { AGAUDIO.click(); AGNavigation.show_screen('shop'); return; }
-        if (action === 'back') {
-            AGAUDIO.click();
-            AGNavigation.show_screen('levels');
-            return;
-        }
-        if (action === 'reset') {
-            AGAUDIO.click();
-            AGModalFlow.open_modal({
-                title: 'Réinitialiser ?',
-                text: 'Tout sera effacé : niveaux, étoiles, records, pièces, légumes.',
-                buttons: [
-                    { label: 'Confirmer', accent: true, fn: do_reset_save },
-                    { label: 'Annuler', fn: null }
-                ]
-            });
-            return;
-        }
-        if (action === 'launch_stop') {
-            if (run && run.state === 'running') { AGGameActions.do_stop(); } else { AGGameActions.do_launch(); }
-            return;
-        }
-        if (action === 'levels') {
-            AGAUDIO.click();
-            AGNavigation.show_screen('levels', AGWidgetFlow.widget_center(action));
-            return;
-        }
-        if (action === 'toggle_sound') { toggle_sound(); return; }
-        if (action === 'toggle_music') {
-            save.settings.music = !save.settings.music;
-            AGAUDIO.set_music(save.settings.music);
-            persist();
-            AGAccessibility.announce(save.settings.music ? 'Musique activée.' : 'Musique coupée.');
-            return;
-        }
-        if (action.indexOf('level_') === 0) {
-            var n = parseInt(action.slice(6), 10);
-            if (n >= 1 && n <= LEVELS.length && n <= save.unlocked_level) {
-                AGAUDIO.click();
-                AGAttemptFlow.start_level(n - 1, AGWidgetFlow.widget_center(action));
-            }
-            return;
-        }
-        if (action.indexOf('tool_') === 0) {
-            var d = parseInt(action.slice(5), 10);
-            if (d === 4) { selected = { type: 'katana' }; } else { selected = { type: 'arrow', dir: d }; }
-            refresh_hover();
-            AGAUDIO.click();
-            return;
-        }
-        if (action.indexOf('buy_') === 0) { buy_item(action.slice(4)); return; }
-    }
-
-    function do_reset_save() {
-        remove_raw(SAVE_KEY);
-        save = fresh_save(rand_seed());
-        AGAUDIO.set_sound(true);
-        AGAUDIO.set_music(true);
-        persist();
-        AGAccessibility.announce('Sauvegarde réinitialisée.');
-        // Back to the title screen: a fresh save starts its journey there.
-        AGNavigation.show_screen('intro');
-    }
-
-
-    function buy_item(id) {
-        var r = buy_option(save, id);
-        if (r.ok) {
-            AGAUDIO.buy();
-            persist();
-            AGAccessibility.announce(r.buyable.name + ' acheté pour ' + r.price + ' pièces — il s\'applique dès la prochaine partie !');
-        } else if (r.reason === 'funds') {
-            AGAUDIO.remove();
-            AGAccessibility.announce('Pas assez de pièces : il en faut ' + r.price + ', vous en avez ' + save.coin_wallet + '.');
-        } else {
-            AGAUDIO.remove();
-            AGAccessibility.announce('Option déjà au maximum.');
-        }
-    }
-
-
-    // Stars, wood text and scroll-viewport drawing live on Renderer
-    // (src/render/ui.js); text-scale fitting on Renderer too
-    // (src/render/text.js).
-
-    // Screen dispatch only. The safe-area frame translate is NOT here: it
-    // lives in Renderer.draw_ui_framed (src/ui/frame.js), the single
-    // choke point every ui_draw call path goes through (Renderer.draw x3 and
-    // the transition's capture_content / draw_scroll_frame), so no path can
-    // miss it.
     function slice_header_logo() {
         var imgs = document.querySelectorAll('.header-logo img');
         if (!imgs.length || !renderer.atlas) { return; }
@@ -556,7 +458,7 @@ import { createAudio } from '../audio/engine.mjs';
             status: $('game-status'),
             mirror: $('board-mirror')
         };
-        load_save();
+        AGMenuActions.load_save();
         renderer = new Renderer(els.canvas);
         renderer.ui_draw = AGFrameFlow.draw_ui;
         renderer.on_event = function(kind, ev) {

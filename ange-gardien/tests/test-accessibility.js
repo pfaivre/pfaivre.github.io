@@ -98,13 +98,14 @@ test('accessibility: mirror preserves singular wild, finite katana, and absent o
 
 test('accessibility: app consumers, loaders, offline shell, and documentation delegate', () => {
     const app = read_src('src/ui/app.mjs');
+    const menuActions = read_src('src/ui/menu-actions.mjs');
     assertTrue(app.includes("import { createAccessibility } from './accessibility.mjs';"));
     assertTrue(app.includes('var AGAccessibility = createAccessibility({'));
     assertTrue(app.includes('announce: AGAccessibility.announce'));
     assertTrue(app.includes('announce_level: AGAccessibility.announce_level'));
     assertTrue(app.includes('update_mirror: AGAccessibility.update_mirror'));
     assertTrue(app.includes('veg_label: AGAccessibility.veg_label'));
-    assertTrue(app.includes('AGAccessibility.announce('));
+    assertTrue(menuActions.includes('announce(save.settings.sound'));
     assertTrue(app.includes('AGAccessibility.update_mirror()'));
     ['veg_label', 'announce', 'update_mirror', 'announce_level'].forEach(name => {
         assertTrue(!app.includes('function ' + name + '('), name + ' moved out of app.mjs');

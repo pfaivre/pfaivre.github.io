@@ -253,14 +253,15 @@ test('guide flow: clearing, missing pages, and generic modals are safe no-ops', 
 test('guide flow: app, loaders, offline shell, and font audit delegate to the module', () => {
     const app = read_src('src/ui/app.mjs');
     const frame = read_src('src/ui/frame-flow.mjs');
+    const menu = read_src('src/ui/menu-actions.mjs');
     assertTrue(app.includes("import { createGuideFlow } from './guide-flow.mjs';"));
     assertTrue(app.includes('var AGGuideFlow = createGuideFlow({'));
     assertTrue(app.includes('guide_page: AGGuideFlow.guide_page'));
     assertTrue(app.includes('close_guide: AGGuideFlow.close_guide'));
     assertTrue(app.includes('set_guide_page: AGGuideFlow.set_guide_page'));
-    assertTrue(app.includes('AGGuideFlow.open_guide(\'all\', true)'));
-    assertTrue(app.includes('queue_guides: AGGuideFlow.queue_guides'));
     assertTrue(app.includes('AGGuideFlow: AGGuideFlow'));
+    assertTrue(menu.includes('AGGuideFlow.open_guide(\'all\', true)'));
+    assertTrue(app.includes('queue_guides: AGGuideFlow.queue_guides'));
     assertTrue(frame.includes('AGGuideFlow.open_next_guide()'));
     assertTrue(frame.includes('AGGuideFlow.ensure_guide_layout()'));
     assertTrue(!app.includes('var guide_queue'));

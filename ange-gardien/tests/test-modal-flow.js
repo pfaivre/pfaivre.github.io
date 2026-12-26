@@ -153,13 +153,15 @@ test('modal flow: keepOpen, missing widgets, and invalid buttons preserve activa
 
 test('modal flow: app, loaders, offline shell, and documentation delegate', () => {
     const app = read_src('src/ui/app.mjs');
+    const menu = read_src('src/ui/menu-actions.mjs');
     assertTrue(app.includes("import { createModalFlow } from './modal-flow.mjs';"));
     assertTrue(app.includes('var AGModalFlow = createModalFlow({'));
     assertTrue(app.includes('get_modal: function() { return modal; }'));
     assertTrue(app.includes('set_modal: function(value) { modal = value; }'));
     assertTrue(app.includes('set_focus_action: function(value) { focus_action = value; }'));
-    assertTrue(app.includes('AGModalFlow.activate_modal_button('));
-    assertTrue(app.includes('AGModalFlow.open_modal({'));
+    assertTrue(app.includes('AGModalFlow: AGModalFlow'));
+    assertTrue(menu.includes('AGModalFlow.activate_modal_button('));
+    assertTrue(menu.includes('AGModalFlow.open_modal({'));
     ['open_modal', 'activate_modal_button'].forEach(name => {
         assertTrue(!app.includes('function ' + name + '('), name + ' moved out of app.mjs');
     });
