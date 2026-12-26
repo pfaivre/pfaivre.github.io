@@ -48,6 +48,20 @@
         halo devient invisible, mesurée sur un bake à grande marge (marge 8×blur) — c'est la
         marge minimale qu'il faudrait. Les deux sont en pixels du backing store.
       </p>
+      <p class="info-label">
+        <code>shape</code> = ratio d'alpha entre des sondes en diagonale des coins du
+        frame et des sondes au milieu des bords, toutes <em>à l'extérieur</em> du frame
+        sur le grand bake : une ombre castée depuis le rectangle (bug WebKit
+        palette+tRNS) reste forte en diagonale (ratio ~0.8, verdict
+        <strong>CARRÉ</strong>) alors qu'une ombre silhouette de sprite rond
+        s'effondre en diagonale (verdict <strong>silhouette</strong>, seuil
+        heuristique 0.6 ; valeurs brutes edge/corner toujours affichées).
+        <code>atlasColorType</code> dans l'en-tête RESULT lit l'IHDR de l'atlas sans aucun
+        readback canvas (6 = RGBA, correctif v44 ; 3 = palette+tRNS, bug iOS / cache
+        périmé) — fiable donc aussi sur iOS. Toutes les lectures pixel passent par une
+        copie <code>willReadFrequently</code> pour contourner les getImageData à zéro
+        constatés sur iOS.
+      </p>
       <div class="group-label">E=1 — échelle menu (level select)</div>
       <div class="glow-grid" id="grid-e1"></div>
       <div class="group-label">E=2 — échelle plateau (zoom 2, iPhone)</div>
@@ -91,11 +105,33 @@
 
     function alphaAt(data, W, x, y) { return data[(y * W + x) * 4 + 3]; }
 
+    // Lecture pixel fiable : iOS Safari renvoie parfois un getImageData
+    // tout à zéro sur un canvas accéléré GPU (constaté sur iPhone, desktop
+    // OK). Copier dans un canvas willReadFrequently force un stockage CPU
+    // et une lecture fidèle ; sans effet sur desktop.
+    function readback(canvas) {
+      var W = canvas.width, H = canvas.height;
+      var copy = document.createElement('canvas');
+      copy.width = W; copy.height = H;
+      var c = copy.getContext('2d', { willReadFrequently: true });
+      c.drawImage(canvas, 0, 0);
+      return c.getImageData(0, 0, W, H).data;
+    }
+
+    // Color type PNG de l'atlas, lu dans l'IHDR (octet 25) : 6 = RGBA
+    // (correctif v44 du halo carré), 3 = palette+tRNS (bug iOS). Aucun
+    // readback canvas nécessaire : fonctionne aussi sur iOS, et signale
+    // un cache périmé si la valeur reste 3 après le correctif.
+    function atlasColorType() {
+      try {
+        var b64 = SPRITES_ATLAS.slice(SPRITES_ATLAS.indexOf(',') + 1);
+        return atob(b64.slice(0, 36)).charCodeAt(25);
+      } catch (e) { return -1; }
+    }
+
     // Alpha max sur le ring extérieur du canvas bake, par côté : le halo
     // touche-t-il le bord (donc est-il clippé) ?
-    function borderMax(canvas) {
-      var W = canvas.width, H = canvas.height;
-      var data = canvas.getContext('2d').getImageData(0, 0, W, H).data;
+    function borderMax(data, W, H) {
       var out = { L: 0, R: 0, T: 0, B: 0 };
       for (var x = 0; x < W; x++) {
         out.T = Math.max(out.T, alphaAt(data, W, x, 0));
@@ -154,6 +190,27 @@
       return { reach: worst, hitEdge: hitEdge };
     }
 
+    // Forme de l'ombre : ratio alpha en diagonale des coins / alpha au milieu
+    // des bords, sondes À L'EXTÉRIEUR du frame (distance d), sur le grand bake
+    // (marge généreuse, donc jamais clippées). Ombre castée depuis le RECT
+    // (bug WebKit palette+tRNS) : le coin diagonal n'est qu'à d√2 du rectangle,
+    // le ratio reste élevé (~0.8). Ombre silhouette d'un sprite rond : le coin
+    // diagonal est bien plus loin de la forme, le ratio s'effondre. Seuil
+    // heuristique, valeurs brutes toujours affichées pour juger.
+    var RATIO_SQUARE_TH = 0.6;
+    function shadowShape(data, W, pad, bw, bh, blur) {
+      var d = Math.max(2, Math.round(blur / 3));
+      var mx = pad + (bw >> 1), my = pad + (bh >> 1);
+      var x1 = pad + bw - 1, y1 = pad + bh - 1;
+      var edge = Math.max(
+        alphaAt(data, W, pad - d, my), alphaAt(data, W, x1 + d, my),
+        alphaAt(data, W, mx, pad - d), alphaAt(data, W, mx, y1 + d));
+      var corner = Math.max(
+        alphaAt(data, W, pad - d, pad - d), alphaAt(data, W, x1 + d, pad - d),
+        alphaAt(data, W, pad - d, y1 + d), alphaAt(data, W, x1 + d, y1 + d));
+      return { edge: edge, corner: corner, ratio: edge > 0 ? corner / edge : -1 };
+    }
+
     function fmtSides(obj, suffix) {
       return SIDES.map(function(s) {
         var v = obj[s];
@@ -187,6 +244,7 @@
       var sctx = scratch.getContext('2d');
       var worstBorder = { v: -1, label: '' };
       var worstReach = { v: -1, label: '' };
+      var worstShape = { v: -1, label: '' };
       var padSeen = 0;
 
       VEG_NAMES.forEach(function(name) {
@@ -208,11 +266,14 @@
         padSeen = pad;
         var bw = Math.round(f.w * E), bh = Math.round(f.h * E);
 
-        // 2) Mesures : border sur le bake de production, reach sur grand bake.
-        var border = borderMax(entry.canvas);
+        // 2) Mesures : border sur le bake de production, reach + shape sur
+        //    le grand bake. Toutes les lectures passent par readback().
+        var bakeData = readback(entry.canvas);
+        var border = borderMax(bakeData, W, H);
         var padBig = blur * 8 + 8;
         var big = bakeMeasure(f, bw, bh, blur, padBig);
-        var bdata = big.getContext('2d').getImageData(0, 0, big.width, big.height).data;
+        var bdata = readback(big);
+        var shape = shadowShape(bdata, big.width, padBig, bw, bh, blur);
         var reach = {};
         SIDES.forEach(function(s) {
           reach[s] = reachSide(bdata, big.width, big.height, padBig, bw, bh, s);
@@ -222,7 +283,11 @@
           if (border[s] > worstBorder.v) { worstBorder = { v: border[s], label: name + ':' + s }; }
           if (reach[s].reach > worstReach.v) { worstReach = { v: reach[s].reach, label: name + ':' + s }; }
         });
-        lines.push('  ' + name + ' border[' + fmtSides(border) + '] reach[' + fmtSides(reach) + ']');
+        if (shape.ratio > worstShape.v) { worstShape = { v: shape.ratio, label: name }; }
+        lines.push('  ' + name + ' border[' + fmtSides(border) + '] reach[' + fmtSides(reach) + ']' +
+          ' shape[edge=' + shape.edge + ' corner=' + shape.corner +
+          ' r=' + (shape.ratio < 0 ? 'n/a' : shape.ratio.toFixed(2)) + ']' +
+          (shape.ratio < 0 ? '' : shape.ratio >= RATIO_SQUARE_TH ? ' CARRÉ' : ' silhouette'));
 
         // 3) Vignettes : compose réelle de sprite_glow vs référence en ombre live.
         var gameCv = document.createElement('canvas');
@@ -234,7 +299,8 @@
         gctx.scale(E, E);
         r.sprite_glow(name, pad / E, pad / E, f.w, f.h);
         gctx.restore();
-        makeCell(grid, gameCv, name + ' — jeu', W + '×' + H + ' pad=' + pad);
+        makeCell(grid, gameCv, name + ' — jeu', W + '×' + H + ' pad=' + pad +
+          (shape.ratio < 0 ? '' : ' r=' + shape.ratio.toFixed(2)));
 
         var refCv = document.createElement('canvas');
         refCv.width = W; refCv.height = H;
@@ -251,15 +317,23 @@
       lines.splice(lineStart, 0, 'E=' + E + ' blur=' + blur + ' pad=' + padSeen +
         ' | border max=' + worstBorder.v + ' (' + worstBorder.label + ')' +
         ' | reach max=' + worstReach.v + ' (' + worstReach.label + ')' +
-        ' -> pad requis >= ' + (worstReach.v + 2));
+        ' -> pad requis >= ' + (worstReach.v + 2) +
+        ' | shape r max=' + (worstShape.v < 0 ? 'n/a' : worstShape.v.toFixed(2)) +
+        ' (' + worstShape.label + ')' +
+        (worstShape.v < 0 ? '' : worstShape.v >= RATIO_SQUARE_TH ?
+          ' -> CARRÉ (ombre rectangle, bug WebKit)' : ' -> silhouette OK'));
     }
 
     function main() {
       r = new Renderer(document.createElement('canvas'));
       r.frames = SPRITES;
       r.atlas = atlasImg;
+      var ct = atlasColorType();
       lines.push('RESULT ' + (typeof AG_VERSION !== 'undefined' ? AG_VERSION : '?') +
         ' dpr=' + (window.devicePixelRatio || 1) +
+        ' atlasColorType=' + ct +
+        (ct === 6 ? ' (RGBA = correctif v44)' :
+          ct === 3 ? ' (palette+tRNS = BUG halo carré iOS, cache périmé ?)' : '') +
         ' UA=' + navigator.userAgent);
       measureScale(1, document.getElementById('grid-e1'));
       measureScale(2, document.getElementById('grid-e2'));
