@@ -659,6 +659,20 @@ var AGLayout = (function() {
         };
     }
 
+    // Product policy (SPEC §8): the BOTTOM safe-area inset is RECLAIMED — the
+    // UI frame runs to the canvas bottom edge, so the HUD bar, menu content
+    // and modals use the space the home indicator used to reserve. The top
+    // and side insets are kept as read (status bar, notch, rounded corners).
+    // Pure; Renderer.resize applies it AFTER read_insets so every insets
+    // source — including test stubs — goes through the same policy. With the
+    // bottom inset zeroed, inset_frame always yields a frame that reaches the
+    // canvas bottom, so chrome_rects never emits a bottom strip.
+    function reclaim_bottom(insets) {
+        insets = insets || {};
+        return { top: insets.top || 0, right: insets.right || 0,
+            bottom: 0, left: insets.left || 0 };
+    }
+
     // Canvas space <-> UI-frame space. Widgets, layouts and scroll viewports
     // live in frame space; pointer coords, the game world and the iris anchors
     // live in canvas space. One canonical pair instead of hand-rolled +/-origin
@@ -699,14 +713,15 @@ var AGLayout = (function() {
     }
 
     // Full-bleed game chrome, in UI-frame coordinates (the UI draw runs
-    // translated by the frame origin): the HUD bar paints from botY to the
-    // canvas bottom across the whole canvas width, and the safe-area strips
-    // outside the frame get the same translucent fill, so the canvas covers
-    // the entire screen while every control stays inside the frame. With
-    // zero insets this is exactly the single legacy bar rect. Every rect is
-    // clamped to the canvas (translated by the frame origin) so even a
-    // degenerate frame — insets >= canvas — cannot paint off-canvas or with
-    // negative sizes. Pure so the geometry is pinned by tests.
+    // translated by the frame origin): the HUD bar paints from botY across the
+    // whole canvas width, and the safe-area strips outside the frame (top and
+    // sides — the bottom inset is reclaimed, so the frame reaches the canvas
+    // bottom and there is no bottom strip) get the same translucent fill, so
+    // the canvas covers the entire screen while every control stays inside
+    // the frame. With zero insets this is exactly the single legacy bar rect.
+    // Every rect is clamped to the canvas (translated by the frame origin) so
+    // even a degenerate frame — insets >= canvas — cannot paint off-canvas or
+    // with negative sizes. Pure so the geometry is pinned by tests.
     function chrome_rects(canvasW, canvasH, frame, botY, barH) {
         var F = frame || { x: 0, y: 0, w: canvasW, h: canvasH };
         var rects = [];
@@ -723,7 +738,7 @@ var AGLayout = (function() {
         // 0 - F.x rather than -F.x: keeps +0 (not -0) when the inset is zero,
         // so rects compare and serialize cleanly.
         var ox = 0 - F.x, oy = 0 - F.y;
-        emit(ox, botY, canvasW, barH + Math.max(0, canvasH - F.y - F.h), 'bar');
+        emit(ox, botY, canvasW, barH, 'bar');
         if (F.y > 0) { emit(ox, oy, canvasW, F.y, 'top'); }
         if (F.x > 0) { emit(ox, 0, F.x, botY, 'left'); }
         if (F.x + F.w < canvasW) { emit(F.w, 0, canvasW - F.x - F.w, botY, 'right'); }
@@ -753,7 +768,7 @@ var AGLayout = (function() {
         intro_screen_frame: intro_screen_frame,
         clamp_offset: clamp_offset, reveal: reveal,
         rubber_band: rubber_band, resist_step: resist_step,
-        clamp: clamp, canvas_insets: canvas_insets,
+        clamp: clamp, canvas_insets: canvas_insets, reclaim_bottom: reclaim_bottom,
         to_frame: to_frame, to_canvas: to_canvas,
         point_in_rect: point_in_rect, pick_widget: pick_widget,
         inset_frame: inset_frame, chrome_rects: chrome_rects

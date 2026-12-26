@@ -139,11 +139,19 @@ function Renderer(canvas) {
 
     this.viewW = 0;
     this.viewH = 0;
-    // Safe-area insets (CSS px, canvas-relative) and the UI frame derived from
-    // them — derivation lives in ange-gardien-frame.js. The canvas is
+    // Set by request_resize(); consumed at the top of frame(), BEFORE the
+    // draw, so the backing-store reset (assigning canvas.width/height clears
+    // the bitmap) and the repaint happen in the SAME animation-frame task.
+    // A composited frame in between would present the cleared — transparent —
+    // bitmap, i.e. the canvas CSS background: the blue flash on resize.
+    this.resize_pending = false;
+    // Safe-area insets (CSS px, canvas-relative, bottom reclaimed per
+    // SPEC §8) and the UI frame derived from them — derivation lives in
+    // ange-gardien-frame.js + AGLayout.reclaim_bottom. The canvas is
     // full-bleed; the interactive UI (menus, HUD, modals) is laid out and drawn
     // inside ui_frame, and the game world occupies the frame minus the HUD bar,
-    // so no cell or button ever hides under a system inset. Menu and title
+    // so no cell or button ever hides under the status bar, the notch or the
+    // rounded corners (the bottom edge is deliberately used). Menu and title
     // artwork paints edge to edge; on the game screen the strips outside the
     // frame are painted as chrome (AGLayout.chrome_rects), not artwork.
     this.insets = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -205,12 +213,16 @@ Renderer.prototype.resize = function() {
     // Full-bleed canvas: env() insets are viewport-relative, so read_insets
     // makes them canvas-relative (AGLayout.canvas_insets subtracts the
     // canvas's own viewport offset — the DOM header on large screens) before
-    // they shrink the UI frame. Zoom and UI scale come from the frame, which
-    // is exactly the size the canvas used to have when the stylesheet padded
-    // it. The inset probe is a forced style recalc: callers coalesce resize
-    // events (schedule_resize in ange-gardien-ui.js) so it runs once per frame
+    // they shrink the UI frame. Product policy (SPEC §8): the BOTTOM inset is
+    // then reclaimed (AGLayout.reclaim_bottom) — the frame runs to the canvas
+    // bottom edge, so the HUD bar, menu content and modals use the
+    // home-indicator space; the top and side insets are kept. Applied HERE,
+    // after read_insets, so every insets source — including test stubs — goes
+    // through the same policy. Zoom and UI scale come from the frame. The
+    // inset probe is a forced style recalc: callers coalesce resize events
+    // (schedule_resize in ange-gardien-ui.js) so it runs once per frame
     // at most, before this early-out.
-    var insets = this.read_insets(rect);
+    var insets = AGLayout.reclaim_bottom(this.read_insets(rect));
     var F = AGLayout.inset_frame(w, h, insets);
 
     var fitZoom = Math.min(F.w / RENDER_W, F.h / RENDER_H);
@@ -218,15 +230,21 @@ Renderer.prototype.resize = function() {
     var minZoom = this.isTouch ? TOUCH_MIN_ZOOM : MIN_ZOOM;
     var zoom = Math.max(minZoom, z);
 
-    var uiScale = this.compute_ui_scale(F.w, F.h);
-
     var renderScale = 1;
     if (typeof window !== 'undefined') {
-        var target = Math.max(1, Math.round(zoom * dpr));
-        var maxRS = Math.max(1, Math.floor(uiScale * dpr));
-        for (var rs = maxRS; rs >= 1; rs--) {
-            if (target % rs === 0) { renderScale = rs; break; }
-        }
+        // Integer resampling chain (the desktop "pixel line on one sprite
+        // edge" bug): the in-canvas scale baseScale = dpr/renderScale and the
+        // CSS upscale of the canvas (factor renderScale, via image-rendering:
+        // pixelated) must BOTH be whole numbers — otherwise nearest-neighbor
+        // sampling lands on half-texel offsets and duplicates one edge column.
+        // renderScale = dpr gives baseScale = 1 (backing store = CSS px, the
+        // CSS upscales by the integer dpr): the smallest backing store with an
+        // all-integer chain, and exactly what iOS already used. A fractional
+        // dpr (Windows display scaling) cannot be factored into whole numbers:
+        // renderScale = 1 renders at device px (no CSS resampling at all);
+        // sprite() still snaps dest rects to the backing grid (below).
+        var rdpr = Math.round(dpr);
+        renderScale = (dpr >= 1 && dpr === rdpr) ? rdpr : 1;
     }
 
     if (w === this.viewW && h === this.viewH && dpr === this.dpr &&
@@ -347,9 +365,42 @@ Renderer.prototype.load = function(on_done) {
     });
 };
 
+// Snap an axis-aligned dest rect to the BACKING-pixel grid of the current
+// ctx transform, returned in caller units. Nearest-neighbor sampling
+// (imageSmoothingEnabled = false) maps dest px to source texels with
+// floor(); when the dest rect sits on a fractional backing-px boundary —
+// non-integer scale (intro/menu cover scale, fractional dpr) or fractional
+// translation — one edge column is sampled twice (a duplicated pixel line on
+// one edge) and the far edge can sample OUTSIDE the source rect, bleeding
+// the adjacent atlas frame (the atlas is packed with no gutter). Rounding
+// the rect in backing px (then mapping back to caller units) puts every edge
+// on a whole backing px, so sampling never leaves the source rect. Returns
+// null when the transform cannot be read, is rotated/skewed, or the rect is
+// degenerate — the caller then keeps its own caller-unit rounding.
+// (sprite_rot draws under rotation and is intentionally not snapped.)
+Renderer.prototype._snap_rect_to_backing = function(dx, dy, dw, dh) {
+    var ctx = this.ctx;
+    if (!ctx || typeof ctx.getTransform !== 'function') { return null; }
+    if (!(dw > 0) || !(dh > 0)) { return null; }
+    var m;
+    try { m = ctx.getTransform(); } catch (e) { return null; }
+    if (!m || m.b !== 0 || m.c !== 0 || !(m.a > 0) || !(m.d > 0)) { return null; }
+    var bx = Math.round(m.a * dx + m.e);
+    var by = Math.round(m.d * dy + m.f);
+    var bw = Math.max(1, Math.round(m.a * dw));
+    var bh = Math.max(1, Math.round(m.d * dh));
+    return { x: (bx - m.e) / m.a, y: (by - m.f) / m.d,
+        w: bw / m.a, h: bh / m.d };
+};
+
 Renderer.prototype.sprite = function(name, dx, dy, dw, dh) {
     var f = this.frames && this.frames[name];
-    dx = Math.round(dx); dy = Math.round(dy); dw = Math.round(dw); dh = Math.round(dh);
+    var snap = this._snap_rect_to_backing(dx, dy, dw, dh);
+    if (snap) {
+        dx = snap.x; dy = snap.y; dw = snap.w; dh = snap.h;
+    } else {
+        dx = Math.round(dx); dy = Math.round(dy); dw = Math.round(dw); dh = Math.round(dh);
+    }
     if (f && this.atlas) {
         this.ctx.drawImage(this.atlas, f.x, f.y, f.w, f.h, dx, dy, dw, dh);
     } else {
@@ -395,17 +446,37 @@ Renderer.prototype.sprite_flat = function(name, color, dx, dy, dw, dh) {
 };
 
 // Glow effect behind collectible vegetables: a blurred halo in a shared
-// warm yellow, baked once per (sprite, size, blur radius) into a cached
+// warm yellow, baked once per (sprite, baked size, blur) into a cached
 // offscreen canvas; per-call cost is a single drawImage. Uses shadowBlur
 // only (supported in every modern browser) — the old ctx.filter path was
 // removed along with filters_supported(). The direct path is kept as a
 // fallback for DOM-less environments.
+//
+// UNITS INVARIANT (the iOS board bug): live canvas shadows ignore the CTM —
+// shadowBlur is in backing-store px — but a baked glow canvas is an IMAGE
+// and scales with the CTM like any drawImage. `effScale` is the
+// caller-units -> backing-px scale of the current ctx transform (board:
+// zoom * dpr/renderScale; menus: dpr/renderScale). The bake must therefore
+// happen at BACKING resolution (sprite and blur multiplied by effScale) and
+// be blitted back 1:1 (dest size = baked size / effScale), which reproduces
+// the direct path exactly: backing blur = GLOW_SHADOW_BLUR_BASE * effScale.
+// Baking at caller resolution instead double-scales the blur (once at bake
+// via effScale, once at draw via the CTM) and the nearest-neighbor upscale
+// turns the soft halo into square blocks — very visible on iOS where the
+// board runs at zoom 2 while menus run at scale 1 (which is why level
+// select always looked correct). The padding is sized in the same baked px
+// as the blur (2*blur + 2) so offscreen shadow clipping — WebKit included —
+// cannot cut the halo into a hard square.
 var GLOW_CACHE_MAX = 64;
 var GLOW_SHADOW_COLOR = 'rgba(255, 230, 130, 1.0)';
 var GLOW_SHADOW_BLUR_BASE = 7;   // px per effScale unit
 var GLOW_SHADOW_BLUR_MIN = 3;
 var GLOW_SHADOW_ALPHA = 1.0;
 
+// Reference semantics for the glow: a LIVE shadow on the main ctx. Live
+// shadows ignore the CTM, so shadowBlur here is already in backing px — the
+// cached path in sprite_glow must reproduce exactly this blur (units
+// invariant in the comment block above).
 Renderer.prototype._sprite_glow_direct = function(name, dx, dy, dw, dh, effScale) {
     var f = this.frames && this.frames[name];
     if (!f || !this.atlas) { return; }
@@ -428,33 +499,44 @@ Renderer.prototype.sprite_glow = function(name, dx, dy, dw, dh, effScale) {
     var ctx = this.ctx;
     if (!ctx.drawImage || !('shadowBlur' in ctx)) { return; }
     if (effScale === undefined) { effScale = this.zoom * (this.dpr / this.renderScale); }
-    if (typeof document === 'undefined' || !document.createElement) {
+    if (typeof document === 'undefined' || !document.createElement || !(effScale > 0)) {
         this._sprite_glow_direct(name, dx, dy, dw, dh, effScale);
         return;
     }
     var rdw = Math.round(dw), rdh = Math.round(dh);
     if (rdw <= 0 || rdh <= 0) { return; }
-    var blur = Math.max(GLOW_SHADOW_BLUR_MIN, Math.round(GLOW_SHADOW_BLUR_BASE * effScale));
+    var E = effScale;
+    // Bake at backing resolution: the blit below lands 1:1, so the halo is
+    // rasterized once at its final size — no double-scaled blur, no
+    // nearest-neighbor blocks.
+    var bw = Math.max(1, Math.round(rdw * E)), bh = Math.max(1, Math.round(rdh * E));
+    var blur = Math.max(GLOW_SHADOW_BLUR_MIN, Math.round(GLOW_SHADOW_BLUR_BASE * E));
     var pad = blur * 2 + 2;
-    var key = name + '|' + rdw + 'x' + rdh + '|' + blur;
+    var key = name + '|' + bw + 'x' + bh + '|' + blur + '|' + E;
     if (!this._glowCache) { this._glowCache = {}; }
     var entry = this._glowCache[key];
     if (!entry) {
         var cv = document.createElement('canvas');
-        cv.width = rdw + pad * 2;
-        cv.height = rdh + pad * 2;
+        cv.width = bw + pad * 2;
+        cv.height = bh + pad * 2;
         var c = cv.getContext('2d');
+        c.imageSmoothingEnabled = false;
         c.shadowColor = GLOW_SHADOW_COLOR;
         c.shadowBlur = blur;
         c.shadowOffsetX = 0;
         c.shadowOffsetY = 0;
         c.globalAlpha = GLOW_SHADOW_ALPHA;
-        c.drawImage(this.atlas, f.x, f.y, f.w, f.h, pad, pad, rdw, rdh);
+        c.drawImage(this.atlas, f.x, f.y, f.w, f.h, pad, pad, bw, bh);
         entry = { canvas: cv, pad: pad };
         if (Object.keys(this._glowCache).length >= GLOW_CACHE_MAX) { this._glowCache = {}; }
         this._glowCache[key] = entry;
     }
-    ctx.drawImage(entry.canvas, Math.round(dx) - entry.pad, Math.round(dy) - entry.pad);
+    // Blit back 1:1 in backing px: dest size = baked size / E (caller units),
+    // position aligned so the baked sprite lands exactly on (dx, dy).
+    var bx = Math.round(dx * E) - entry.pad;
+    var by = Math.round(dy * E) - entry.pad;
+    ctx.drawImage(entry.canvas, bx / E, by / E,
+        entry.canvas.width / E, entry.canvas.height / E);
 };
 
 // Ground shadow blob: an elliptical radial gradient (dark centre fading to
@@ -645,7 +727,15 @@ Renderer.prototype.flush_board = function() {
 };
 
 
+// Coalesced resize request: repeated calls just set the flag, which the next
+// frame() consumes at its top (before the draw) — never in a separate task.
+Renderer.prototype.request_resize = function() { this.resize_pending = true; };
+
 Renderer.prototype.frame = function(ts) {
+    if (this.resize_pending) {
+        this.resize_pending = false;
+        this.resize();
+    }
     if (this.lastTs < 0) { this.lastTs = ts; }
     var dt = Math.min(ts - this.lastTs, 100);
     this.lastTs = ts;

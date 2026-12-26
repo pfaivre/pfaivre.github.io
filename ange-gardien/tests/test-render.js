@@ -288,6 +288,212 @@ test('render: sprite_glow is a no-op without shadowBlur (never draws the ghost d
     assertEqual(drew, false, 'no glow drawn when shadowBlur is unsupported');
 });
 
+test('render: sprite_glow bakes at backing resolution and blits 1:1 (iOS square-glow bug)', () => {
+    // Regression: the cached path used to bake at CALLER resolution with the
+    // blur already multiplied by effScale, then draw under the CTM — the blur
+    // was scaled twice and the nearest-neighbor upscale turned the halo into
+    // square blocks (board zoom 2 on iOS; menus looked fine only because
+    // their scale is 1 there). Live shadows ignore the CTM, so the bake must
+    // happen at backing resolution and blit back 1:1.
+    const mainCalls = [];
+    const mainCtx = { shadowBlur: 0, shadowColor: '', shadowOffsetX: 0, shadowOffsetY: 0,
+        imageSmoothingEnabled: true, globalAlpha: 1,
+        save: function() {}, restore: function() {},
+        drawImage: function() { mainCalls.push(Array.prototype.slice.call(arguments)); } };
+    const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return mainCtx; } });
+    r.frames = { carrot: { x: 0, y: 0, w: 16, h: 16 } };
+    r.atlas = { fakeAtlas: true };
+
+    const bakes = [];
+    const origDocument = globalThis.document;
+    globalThis.document = { createElement: function() {
+        const bake = { canvas: null, ctx: null, calls: [] };
+        const ctx = { imageSmoothingEnabled: true, globalAlpha: 1, shadowBlur: 0,
+            shadowColor: '', shadowOffsetX: 0, shadowOffsetY: 0,
+            drawImage: function() { bake.calls.push(Array.prototype.slice.call(arguments)); } };
+        const cv = { width: 0, height: 0, getContext: function() { return ctx; } };
+        bake.canvas = cv; bake.ctx = ctx;
+        bakes.push(bake);
+        return cv;
+    } };
+    try {
+        const E = 2;                                   // iPhone board: zoom 2, baseScale 1
+        r.sprite_glow('carrot', 10, 20, 24, 24, E);
+        assertEqual(bakes.length, 1, 'one bake');
+        const blur = Math.round(7 * E);                // GLOW_SHADOW_BLUR_BASE * E
+        const pad = blur * 2 + 2;
+        const bw = Math.round(24 * E);
+        const b = bakes[0];
+        assertEqual(b.canvas.width, bw + pad * 2, 'baked canvas width at backing resolution');
+        assertEqual(b.canvas.height, bw + pad * 2, 'baked canvas height at backing resolution');
+        assertEqual(b.ctx.shadowBlur, blur, 'bake blur in backing px (live-shadow semantics)');
+        assertEqual(b.ctx.imageSmoothingEnabled, false, 'bake keeps the pixel-art sampling');
+        assertDeepEqual(b.calls[0].slice(1), [0, 0, 16, 16, pad, pad, bw, bw],
+            'bake draws the sprite at backing size inside the padding');
+
+        assertEqual(mainCalls.length, 1, 'one blit on the main ctx');
+        const blit = mainCalls[0];
+        assertEqual(blit.length, 5, 'blit with an explicit dest size');
+        assertEqual(blit[3] * E, b.canvas.width, 'dest width * E == baked width (1:1 blit)');
+        assertEqual(blit[4] * E, b.canvas.height, 'dest height * E == baked height (1:1 blit)');
+        assertEqual(blit[1] * E, Math.round(10 * E) - pad, 'blit x aligned in backing px');
+        assertEqual(blit[2] * E, Math.round(20 * E) - pad, 'blit y aligned in backing px');
+        assertEqual(blit[1] * E + pad, Math.round(10 * E),
+            'baked sprite lands exactly on the caller x (padding cancels)');
+
+        r.sprite_glow('carrot', 10, 20, 24, 24, E);
+        assertEqual(bakes.length, 1, 'same effScale reuses the cached bake');
+        r.sprite_glow('carrot', 10, 20, 24, 24, 3);
+        assertEqual(bakes.length, 2, 'a different effScale bakes a new entry (keyed)');
+        assertEqual(bakes[1].ctx.shadowBlur, Math.round(7 * 3), 'new blur for the new scale');
+        assertEqual(mainCalls.length, 3, 'every call blits exactly once');
+    } finally {
+        globalThis.document = origDocument;
+    }
+});
+
+test('render: sprite_glow direct path sets the live shadowBlur in backing px (reference)', () => {
+    // Live shadows ignore the CTM: shadowBlur is already in backing-store px.
+    // The cached path must reproduce this exact blur (pinned in the test above:
+    // bake shadowBlur == round(GLOW_SHADOW_BLUR_BASE * effScale), blitted 1:1).
+    const ctx = { shadowBlur: 0, shadowColor: '', shadowOffsetX: 0, shadowOffsetY: 0,
+        globalAlpha: 1, save: function() {}, restore: function() {},
+        drawImage: function() {} };
+    const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return ctx; } });
+    r.frames = { carrot: { x: 0, y: 0, w: 16, h: 16 } };
+    r.atlas = { fakeAtlas: true };
+    r._sprite_glow_direct('carrot', 0, 0, 24, 24, 2);
+    assertEqual(ctx.shadowBlur, Math.round(7 * 2), 'direct path blur for effScale 2');
+    r._sprite_glow_direct('carrot', 0, 0, 24, 24, 0.3);
+    assertEqual(ctx.shadowBlur, 3, 'blur clamped to GLOW_SHADOW_BLUR_MIN at small scales');
+});
+
+test('render: resize keeps an all-integer resampling chain (desktop edge-line bug)', () => {
+    // baseScale = dpr/renderScale (in-canvas) and renderScale (CSS upscale of
+    // the canvas) must both be whole numbers, or nearest-neighbor sampling
+    // lands on half-texel offsets and duplicates one sprite edge column.
+    function makeWithDpr(dpr) {
+        const origWindow = globalThis.window;
+        globalThis.window = { devicePixelRatio: dpr, innerWidth: 800, innerHeight: 600 };
+        try {
+            const cv = { width: 0, height: 0,
+                getContext: function() { return { imageSmoothingEnabled: true }; },
+                getBoundingClientRect: function() {
+                    return { left: 0, top: 0, width: 800, height: 600, right: 800, bottom: 600 };
+                } };
+            const r = new R.Renderer(cv);
+            return { r: r, cv: cv };
+        } finally {
+            globalThis.window = origWindow;
+        }
+    }
+    let t = makeWithDpr(2);
+    assertEqual(t.r.renderScale, 2, 'dpr 2 -> renderScale 2 (baseScale = 1)');
+    assertEqual(t.r.dpr / t.r.renderScale, 1, 'baseScale is a whole number');
+    assertEqual(t.cv.width, 800, 'backing store = CSS px (CSS upscales by the integer dpr)');
+    t = makeWithDpr(3);
+    assertEqual(t.r.renderScale, 3, 'dpr 3 -> renderScale 3 (iPhone behavior unchanged)');
+    assertEqual(t.cv.width, 800, 'backing = CSS px');
+    t = makeWithDpr(1);
+    assertEqual(t.r.renderScale, 1, 'dpr 1 -> renderScale 1');
+    assertEqual(t.cv.width, 800, 'backing = CSS px = device px');
+    t = makeWithDpr(1.5);
+    assertEqual(t.r.renderScale, 1, 'fractional dpr -> renderScale 1 (no CSS resampling)');
+    assertEqual(t.cv.width, 1200, 'backing store = device px (800 * 1.5)');
+});
+
+test('render: sprite snaps its dest rect to the backing-pixel grid', () => {
+    // CTM with a fractional scale AND a fractional translation — the case
+    // that used to duplicate one edge column (and bleed the adjacent atlas
+    // frame, which has no gutter).
+    const calls = [];
+    const m = { a: 1.5, b: 0, c: 0, d: 1.5, e: 0.5, f: 0.25 };
+    const ctx = { imageSmoothingEnabled: false,
+        getTransform: function() { return m; },
+        drawImage: function() { calls.push(Array.prototype.slice.call(arguments)); },
+        fillRect: function() {} };
+    const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return ctx; } });
+    r.frames = { carrot: { x: 0, y: 0, w: 16, h: 16 } };
+    r.atlas = { fakeAtlas: true };
+    r.sprite('carrot', 10.3, 20.7, 24, 24);
+    assertEqual(calls.length, 1, 'one drawImage');
+    const c = calls[0];
+    function close(a, b, msg) { assertTrue(Math.abs(a - b) < 1e-9, msg + ': ' + a + ' vs ' + b); }
+    close(m.a * c[5] + m.e, 16, 'dest x on backing px 16 (round(1.5*10.3+0.5))');
+    close(m.d * c[6] + m.f, 31, 'dest y on backing px 31 (round(1.5*20.7+0.25))');
+    close(m.a * c[7], 36, 'dest w on backing px 36 (round(1.5*24))');
+    close(m.d * c[8], 36, 'dest h on backing px 36');
+    assertDeepEqual(c.slice(1, 5), [0, 0, 16, 16], 'source rect untouched');
+});
+
+test('render: sprite keeps legacy rounding without getTransform, under rotation, or at identity', () => {
+    function drawWith(ctx) {
+        const calls = [];
+        ctx.drawImage = function() { calls.push(Array.prototype.slice.call(arguments)); };
+        const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return ctx; } });
+        r.frames = { carrot: { x: 0, y: 0, w: 16, h: 16 } };
+        r.atlas = { fakeAtlas: true };
+        r.sprite('carrot', 10.3, 20.7, 24.4, 24);
+        return calls[0];
+    }
+    let c = drawWith({ imageSmoothingEnabled: false, fillRect: function() {} });
+    assertDeepEqual(c.slice(5), [10, 21, 24, 24], 'no getTransform -> legacy caller-unit rounding');
+    c = drawWith({ imageSmoothingEnabled: false, fillRect: function() {},
+        getTransform: function() { return { a: 0.7, b: 0.7, c: -0.7, d: 0.7, e: 0, f: 0 }; } });
+    assertDeepEqual(c.slice(5), [10, 21, 24, 24], 'rotated CTM -> snapping skipped (sprite_rot owns rotation)');
+    c = drawWith({ imageSmoothingEnabled: false, fillRect: function() {},
+        getTransform: function() { return { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }; } });
+    assertDeepEqual(c.slice(5), [10, 21, 24, 24], 'identity CTM -> snap equals legacy rounding');
+});
+
+test('render: a pending resize is applied at the top of frame(), before the draw (no blue flash)', () => {
+    // Assigning canvas.width/height clears the bitmap; if a composited frame
+    // landed between that reset and the next draw, the canvas CSS background
+    // (the solid blue) would show for one frame. The reset must therefore
+    // happen inside the SAME frame() call as the repaint, and before it.
+    const log = [];
+    let w = 0, h = 0;
+    const rect = { left: 0, top: 0, width: 800, height: 600, right: 800, bottom: 600 };
+    const ctx = { imageSmoothingEnabled: true, globalAlpha: 1,
+        save: function() {}, restore: function() {}, scale: function() {}, translate: function() {},
+        clearRect: function() { log.push('clear'); },
+        drawImage: function() { log.push('draw'); },
+        fillRect: function() { log.push('fill'); } };
+    const cv = { getContext: function() { return ctx; },
+        getBoundingClientRect: function() { return rect; } };
+    Object.defineProperty(cv, 'width', { get: function() { return w; },
+        set: function(v) { w = v; log.push('width=' + v); } });
+    Object.defineProperty(cv, 'height', { get: function() { return h; },
+        set: function(v) { h = v; log.push('height=' + v); } });
+    const r = new R.Renderer(cv);
+    r.screen_name = 'levels';            // menu path: clearRect + draw_menu_screen
+    r.bg = { width: 544, height: 384 };  // give the menu draw something to blit
+    log.length = 0;
+
+    // No pending resize: frame() must not touch the backing store.
+    r.frame(16);
+    assertTrue(log.every(function(e) { return e.indexOf('width=') !== 0 && e.indexOf('height=') !== 0; }),
+        'no backing-store reset without a pending resize: ' + JSON.stringify(log));
+
+    // Pending resize with a changed box: reset AND repaint in the same call.
+    log.length = 0;
+    rect.width = 1024; rect.height = 768; rect.right = 1024; rect.bottom = 768;
+    r.request_resize();
+    r.request_resize();                  // coalesced: still a single resize
+    r.frame(32);
+    const wi = log.findIndex(function(e) { return e.indexOf('width=') === 0; });
+    const hi = log.findIndex(function(e) { return e.indexOf('height=') === 0; });
+    const ci = log.findIndex(function(e) { return e === 'clear'; });
+    const di = log.findIndex(function(e) { return e === 'draw'; });
+    assertTrue(wi >= 0 && hi >= 0, 'the pending resize reset the backing store: ' + JSON.stringify(log));
+    assertEqual(w, 1024, 'backing width follows the new box');
+    assertEqual(h, 768, 'backing height follows the new box');
+    assertTrue(ci > wi && ci > hi, 'the repaint starts after the reset, in the same call: ' + JSON.stringify(log));
+    assertTrue(di > ci, 'content is drawn after the clear, in the same call');
+    assertEqual(log.filter(function(e) { return e.indexOf('width=') === 0; }).length, 1,
+        'coalesced requests reset the backing store exactly once');
+});
+
 test('render: M11 one-shots expire after their ANIMS-derived duration, even with a large dt', () => {
     const r = new R.Renderer(fake_canvas());
     assertEqual(R.anim_duration('toudou_turn'), 125, 'turn duration derived from ANIMS');
