@@ -237,9 +237,13 @@ test('input: wheel normalizes line and page delta modes', () => {
 test('input: app delegates timing, coordinates, hit-testing, and wheel handling to the native module', () => {
     const app = read_src('src/ui/app.mjs');
     assertTrue(app.includes("import { createInput } from './input.mjs';"));
-    assertTrue(app.includes('AGInput.event_time('));
+    assertTrue(app.includes('input: AGInput'));
+    assertTrue(!app.includes('AGInput.event_time('));
     assertTrue(!app.includes('AGInput.fb_coords('));
-    assertTrue(app.includes('AGInput.fcoords('));
+    assertTrue(!app.includes('AGInput.fcoords('));
+    const pointer = read_src('src/ui/pointer.mjs');
+    assertTrue(pointer.includes('input.event_time('));
+    assertTrue(pointer.includes('input.fcoords('));
     assertTrue(app.includes('return AGInput.pick(clientX, clientY, {'));
     assertTrue(app.includes('AGInput.wheel(e, {'));
     assertTrue(app.includes('pick_widget: AGLayout.pick_widget'));

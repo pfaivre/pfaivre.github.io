@@ -35,7 +35,7 @@ const E = new Function(src + '\n;return {' +
     '};')();
 
 node_before(async () => {
-    const [runLoopModule, guideModule, saveModule, audioModule, widgetsModule, inputModule, keyboardModule, menuScreensModule, overlayScreensModule, gameScreenModule] = await Promise.all([
+    const [runLoopModule, guideModule, saveModule, audioModule, widgetsModule, inputModule, keyboardModule, pointerModule, menuScreensModule, overlayScreensModule, gameScreenModule] = await Promise.all([
         import(pathToFileURL(path.join(ROOT, 'src/core/run-loop.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/ui/guide.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/core/save.mjs')).href),
@@ -43,6 +43,7 @@ node_before(async () => {
         import(pathToFileURL(path.join(ROOT, 'src/ui/widgets.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/ui/input.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/ui/keyboard.mjs')).href),
+        import(pathToFileURL(path.join(ROOT, 'src/ui/pointer.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/ui/menu-screens.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/ui/overlay-screens.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/ui/game-screen.mjs')).href)
@@ -52,6 +53,7 @@ node_before(async () => {
     E.AGWidgets = widgetsModule.createWidgets({ LEVELS: E.LEVELS, option_level: E.option_level });
     E.createInput = inputModule.createInput;
     E.createKeyboard = keyboardModule.createKeyboard;
+    E.createPointer = pointerModule.createPointer;
     E.createMenuScreens = menuScreensModule.createMenuScreens;
     E.createOverlayScreens = overlayScreensModule.createOverlayScreens;
     E.createGameScreen = gameScreenModule.createGameScreen;
@@ -175,6 +177,7 @@ const CASE_FILES = [
     'test-game-screen.js',
     'test-input.js',
     'test-keyboard.js',
+    'test-pointer.js',
     'test-safe-area.js',
     'test-shell.js',
     'test-loaders.js',

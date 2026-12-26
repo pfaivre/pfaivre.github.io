@@ -90,11 +90,12 @@ scope; Node tools, tests, and debug-only scripts stay outside `src/`.
 | `src/core/version.mjs` | Native-module adapter exposing the classic version during the migration |
 | `src/ui/input.mjs` | Native input factory for event timestamps, coordinate conversion, UI/world hit-testing, and wheel-scroll orchestration |
 | `src/ui/keyboard.mjs` | Native keyboard mapping, modal/game navigation, and cursor movement with explicit event state and action callbacks |
+| `src/ui/pointer.mjs` | Native pointer, pan/scroll drag, hover, cancellation, and context-menu orchestration with owned transient tracking |
 | `src/ui/widgets.mjs` | Native widget factory for geometry, state, lookup, focus, scrollability, and iris anchors |
 | `src/ui/menu-screens.mjs` | Native intro, level-select, shop, and settings rendering with explicit state, widget, layout, and scaling dependencies |
 | `src/ui/overlay-screens.mjs` | Native guide and modal rendering with explicit modal, page, focus, and scaling dependencies |
 | `src/ui/game-screen.mjs` | Native game chrome and deck rendering with explicit run, map, selection, widget, and scaling dependencies |
-| `src/ui/app.mjs` | Screen dispatch, game/state coordination, widget scrolling and activation, pointer/event wiring, accessibility text, and app composition |
+| `src/ui/app.mjs` | Screen dispatch, game/state coordination, widget scrolling and activation, event wiring, accessibility text, and app composition |
 | `src/audio/engine.mjs` | Native audio factory with injectable audio-context and timer dependencies |
 | `sw.js` | Offline application-shell caching |
 

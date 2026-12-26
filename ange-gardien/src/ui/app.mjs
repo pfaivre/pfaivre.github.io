@@ -3,6 +3,7 @@ import { createRunLoop } from '../core/run-loop.mjs';
 import { createGuide } from './guide.mjs';
 import { createInput } from './input.mjs';
 import { createKeyboard } from './keyboard.mjs';
+import { createPointer } from './pointer.mjs';
 import { createWidgets } from './widgets.mjs';
 import { createMenuScreens } from './menu-screens.mjs';
 import { createOverlayScreens } from './overlay-screens.mjs';
@@ -50,7 +51,6 @@ import { createAudio } from '../audio/engine.mjs';
     var widgets_cache_key = null;
     var focus_action = null;
     var hover_action = null;
-    var last_pointer = null;
     var pressed_action = null;
     var pressed_at = 0;
     var modal = null;
@@ -67,6 +67,23 @@ import { createAudio } from '../audio/engine.mjs';
         point_in_rect: AGLayout.point_in_rect
     });
     var AGKeyboard = createKeyboard();
+    var AGPointer = createPointer({
+        get_canvas: function() { return els.canvas; },
+        input: AGInput,
+        pick: pick,
+        scroll_gesture: scroll_gesture,
+        placement_decision: placement_decision,
+        occupied_at: occupied_at,
+        remove_arrow: remove_arrow,
+        audio: AGAUDIO,
+        input_blocked: input_blocked,
+        current_layout: current_layout,
+        build_widgets: build_widgets,
+        try_place: try_place,
+        activate: activate,
+        announce: announce,
+        coord_label: coord_label
+    });
     var AGMenuScreens = createMenuScreens({
         VEGETABLES: VEGETABLES,
         option_level: option_level,
@@ -105,10 +122,6 @@ import { createAudio } from '../audio/engine.mjs';
     // direction. Nothing here duplicates it.
 
     var WIN_MODAL_DELAY_MS = 1200;
-    var PAN_THRESHOLD_PX = 8;
-    var pointer_down = false;
-    var pointer_start_x = 0;
-    var pointer_start_y = 0;
 
     var DIR_LABEL = ['haut', 'droite', 'bas', 'gauche'];
     var LOST_LABEL = {
@@ -556,154 +569,44 @@ import { createAudio } from '../audio/engine.mjs';
         });
     }
 
+    function pointer_event_state() {
+        return {
+            renderer: renderer,
+            screen: screen,
+            modal: modal,
+            run: run,
+            selected: selected,
+            set_hover_action: function(value) { hover_action = value; },
+            set_pressed: function(action, at) { pressed_action = action; pressed_at = at; }
+        };
+    }
+
     function on_pointer_down(e) {
-        if (e.button === 2) { return; }
-        AGAUDIO.unlock(); // idempotent, safe during transitions
-        if (input_blocked()) { return; }
-        renderer.cancel_pan();
-        scroll_gesture.cancel(screen, current_layout());
-        pointer_down = true;
-        pointer_start_x = e.clientX;
-        pointer_start_y = e.clientY;
-        els.canvas.setPointerCapture(e.pointerId);
+        AGPointer.on_pointer_down(e, pointer_event_state());
     }
 
     function on_pointer_move(e) {
-        // Gate motion too: a pan/scroll drag must not start or continue on the
-        // incoming screen while the overlay runs (a pointer held down before
-        // the transition began would otherwise hit-test the new screen).
-        if (input_blocked()) { return; }
-        // Keep the event time on synthetic re-fires (refresh_hover) so they
-        // stay on the same clock and carry no new motion sample.
-        last_pointer = { clientX: e.clientX, clientY: e.clientY, timeStamp: AGInput.event_time(e) };
-
-        if (pointer_down && screen === 'game' && !modal) {
-            var totalDx = e.clientX - pointer_start_x;
-            var totalDy = e.clientY - pointer_start_y;
-            if (!renderer.is_panning() &&
-                    (totalDx * totalDx + totalDy * totalDy) > PAN_THRESHOLD_PX * PAN_THRESHOLD_PX) {
-                renderer.start_pan(pointer_start_x, pointer_start_y, e.clientX, e.clientY, AGInput.event_time(e));
-                hover_action = null;
-                renderer.hover_cell = null;
-            }
-            if (renderer.is_panning()) {
-                renderer.move_pan(e.clientX, e.clientY, AGInput.event_time(e));
-                els.canvas.style.cursor = 'grabbing';
-                return;
-            }
-        }
-
-        if (pointer_down && !modal) {
-            var layout = current_layout();
-            if (layout && layout.viewportH !== undefined && layout.viewportH > 0) {
-                var sTotalDy = e.clientY - pointer_start_y;
-                if (!scroll_gesture.is_dragging(screen) && Math.abs(sTotalDy) > PAN_THRESHOLD_PX) {
-                    var fp = AGInput.fcoords(pointer_start_x, pointer_start_y);
-                    if (fp.y >= layout.viewportTop && fp.y < layout.viewportTop + layout.viewportH) {
-                        scroll_gesture.begin_drag(screen, pointer_start_y, e.clientY, AGInput.event_time(e));
-                        hover_action = null;
-                    }
-                }
-                if (scroll_gesture.is_dragging(screen)) {
-                    scroll_gesture.move_drag(screen, layout, e.clientY, AGInput.event_time(e));
-                    build_widgets();
-                    els.canvas.style.cursor = 'grabbing';
-                    return;
-                }
-            }
-        }
-
-        var p = pick(e.clientX, e.clientY);
-        var h = null;
-        if (p) {
-            h = p.type === 'ui' ? p.action :
-                (screen === 'game' && run && run.state === 'placing' ? 'cell' : null);
-        }
-        hover_action = h;
-        renderer.hover_cell = (p && p.type === 'cell' && placeable_at(p.x, p.y))
-            ? { x: p.x, y: p.y } : null;
-        els.canvas.style.cursor = h ? 'pointer' : '';
+        AGPointer.on_pointer_move(e, pointer_event_state());
     }
 
     function on_pointer_up(e) {
-        if (!pointer_down) { return; }
-        pointer_down = false;
-        try { els.canvas.releasePointerCapture(e.pointerId); } catch (err) {}
-        // A transition may have started AFTER this pointer went down (e.g.
-        // mousedown then Escape): the release must not hit-test the incoming
-        // screen's widgets through the overlay. Drop any pan/scroll drag too.
-        if (input_blocked()) {
-            renderer.cancel_pan();
-            scroll_gesture.cancel(screen, current_layout());
-            els.canvas.style.cursor = '';
-            return;
-        }
-        if (renderer.is_panning()) {
-            renderer.end_pan(AGInput.event_time(e), true);
-            els.canvas.style.cursor = '';
-            return;
-        }
-        if (scroll_gesture.is_dragging(screen)) {
-            scroll_gesture.end_drag(screen, current_layout(), AGInput.event_time(e), true, renderer.reduced);
-            els.canvas.style.cursor = '';
-            return;
-        }
-        var p = pick(e.clientX, e.clientY);
-        if (!p) { return; }
-        if (p.type === 'cell') { try_place(p.x, p.y); return; }
-        pressed_action = p.action;
-        pressed_at = renderer.elapsed;
-        activate(p.action);
-    }
-
-    function clear_pointer() {
-        pointer_down = false;
-        hover_action = null;
-        renderer.hover_cell = null;
-        last_pointer = null;
-        els.canvas.style.cursor = '';
+        AGPointer.on_pointer_up(e, pointer_event_state());
     }
 
     function on_pointer_leave() {
-        if (renderer.is_panning()) { renderer.end_pan(AGInput.event_time(null), false); }
-        if (scroll_gesture.is_dragging(screen)) {
-            scroll_gesture.end_drag(screen, current_layout(), AGInput.event_time(null), false, renderer.reduced);
-        }
-        clear_pointer();
+        AGPointer.on_pointer_leave(pointer_event_state());
     }
 
     function on_pointer_cancel(e) {
-        try { els.canvas.releasePointerCapture(e.pointerId); } catch (err) {}
-        renderer.cancel_pan();
-        scroll_gesture.cancel(screen, current_layout());
-        clear_pointer();
-    }
-
-    // would a click on this cell place the selected object (or remove an
-    // existing one)? Drives the mouse hover highlight on the board — the SAME
-    // canonical engine decision (placement_decision) that try_place mutates
-    // from, so hover and mutation can never disagree.
-    function placeable_at(x, y) {
-        return placement_decision(run, x, y, selected).action !== 'none';
+        AGPointer.on_pointer_cancel(e, pointer_event_state());
     }
 
     function refresh_hover() {
-        if (last_pointer) { on_pointer_move(last_pointer); }
+        AGPointer.refresh_hover(pointer_event_state());
     }
 
     function on_context(e) {
-        e.preventDefault();
-        if (input_blocked()) { return; }
-        var p = pick(e.clientX, e.clientY);
-        if (p && p.type === 'cell' && run && run.state === 'placing' &&
-            occupied_at(run, p.x, p.y) === 'arrow') {
-            var removedDir = run.arrows[p.y][p.x];
-            remove_arrow(run, p.x, p.y);
-            renderer.sync();
-            renderer.arrow_fx(p.x, p.y, 'fx_arrow_shrink', removedDir);
-            AGAUDIO.remove();
-            announce('Flèche retirée en ' + coord_label(p.x, p.y) + '.');
-        }
+        AGPointer.on_context(e, pointer_event_state());
     }
 
     function on_wheel(e) {
