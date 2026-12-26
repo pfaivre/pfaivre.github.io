@@ -77,7 +77,8 @@ scope; Node tools, tests, and debug-only scripts stay outside `src/`.
 | `src/core/save.js` | Save validation, migration, and persistence |
 | `src/ui/layout.js` | Responsive widget geometry, scroll metrics, modal fitting, and pure view geometry (`inset_frame`, `canvas_insets`, `reclaim_bottom` — the bottom-inset reclaim policy, `chrome_rects`, canvas↔frame converters, `pick_widget`) |
 | `src/ui/gestures.js` | Explicit scroll/pan state machines and motion physics |
-| `src/render/renderer.js` | Renderer, camera, frame loop, and board composition |
+| `src/render/renderer.js` | Renderer state, camera, frame loop, and board composition |
+| `src/render/sprites.js` | Atlas loading, sprite drawing/tinting, and glow/ground-shadow caches |
 | `src/ui/frame.js` | Viewport frame wiring: the safe-area probe (`AGFrame.read_safe_insets`), canvas-relative insets, `compute_ui_layout`, and `draw_ui_framed` — the single UI-draw transform choke point every UI-draw path uses |
 | `src/render/animations.js` | Sprite animation timing and frame selection |
 | `src/render/` — `background.js`, `board.js`, `grass.js`, `text.js`, `ui.js`, `particles.js`, `toudou.js`, `butterfly.js`, `effects.js` | Focused drawing and effect modules |
@@ -196,8 +197,8 @@ written atomically (tmp file + rename, cleaned up on failure) through the inject
 
 ### Architecture and tooling
 
-- [ ] Separate simulation timing from `Renderer`; extract cohesive sprite-cache and camera
-  responsibilities so rendering consumes game state rather than owning the run loop.
+- [ ] Separate simulation timing and camera responsibilities from `Renderer` so rendering
+  consumes game state rather than owning the run loop.
 - [ ] Reduce `src/ui/app.js` to application composition, with focused screen-rendering and
   input/widget modules, after establishing explicit shared dependencies.
 - [ ] Evaluate explicit dependency management: native ES modules without a bundler, or a
