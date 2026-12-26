@@ -4,6 +4,11 @@
     "node": ">=26"
   },
   "scripts": {
-    "test": "node --test tests/test.js"
+    "test": "node --test tests/test.js",
+    "verify": "npm test && git diff --check",
+    "generate": "npm run generate:pixels && npm run generate:icons",
+    "generate:primitives": "GRASS_EMIT=1 node graphics-lab/gen_grass.js && CUT_EMIT=lisiere node graphics-lab/gen_cut.js && WALL_EMIT=mossy node graphics-lab/gen_wall.js",
+    "generate:pixels": "npm run generate:primitives && node tools/px_pack.js",
+    "generate:icons": "node tools/gen_home_icon.js && node tools/gen_pwa_icons.js"
   }
 }
