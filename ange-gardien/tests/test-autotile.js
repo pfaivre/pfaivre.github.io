@@ -123,7 +123,7 @@
     });
 
     test('autotile: M12 slice 5 grass blobs are rim-only — transparent fill, rims kept toward walls', function() {
-        // the field interior comes from bake_grass_field (render-grass.js), not
+        // the field interior comes from bake_grass_field (grass.mjs), not
         // from the tiles: the fill primitive and the full-mask variant must be
         // fully transparent, while a rim variant (blob00, isolated cell) keeps
         // its border pixels; cut/wall fills are untouched
@@ -158,7 +158,7 @@
             '\n;return { repaint: repaint, NAMES: NAMES, TONES: TONES };')();
         const BG = { GRASS_LADDER: E.GRASS_LADDER };
         assertDeepEqual(BG.GRASS_LADDER.slice(0, GEN.TONES.length), GEN.TONES,
-            'render-grass.js GRASS_LADDER dark end == gen_grass.js TONES, in order');
+            'grass.mjs GRASS_LADDER dark end == gen_grass.js TONES, in order');
         for (const name of GEN.NAMES) {
             const committed = px_of('sprites-pixel/autotile/grass-' + name + '.px').colors;
             const once = GEN.repaint(name, committed);

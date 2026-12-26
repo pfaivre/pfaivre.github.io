@@ -1424,7 +1424,7 @@ test('render: draw_menu_screen uses the wider menuBg bleed — no edge-column st
 // ---- Regression tests for thermos review findings ----
 
 test('render: transition_active is a no-op default when the transition module is absent', () => {
-    // test-render.js loads render.js WITHOUT src/render/transition.js, so the
+    // test-render.js loads renderer.mjs WITHOUT src/render/transition.js, so the
     // no-op default on Renderer.prototype is what call sites invoke — no
     // `renderer.transition_active &&` guard needed anywhere.
     const r = new R.Renderer(fake_canvas());
@@ -1447,8 +1447,8 @@ test('render: simulation_paused is the canonical run-gate policy', () => {
     assertEqual(r.simulation_paused(), false, 'no-op transition_active -> not paused by transition field alone');
 });
 
-test('render: capture() fill color in transition.js matches W_BASE (cross-file pin)', () => {
-    // transition.js loads standalone in Node (no render.js), so its capture()
+test('render: capture() fill color in transition.mjs matches W_BASE (cross-file pin)', () => {
+    // transition.mjs loads standalone in Node (no renderer.mjs), so its capture()
     // fill color is a hardcoded literal. This test catches drift between the
     // literal and the canonical W_BASE / CSS background.
     const src = read_src('src/render/transition.mjs');

@@ -29,8 +29,8 @@ function loader_app_scripts(scripts) {
 
 function loader_shell() {
     const self = { addEventListener: function() {} };
-    // sw.js is a module service worker: strip the import and inject AG_VERSION.
-    const swSrc = mjsToClassic(read_src('sw.js'));
+    // sw.mjs is a module service worker: strip the import and inject AG_VERSION.
+    const swSrc = mjsToClassic(read_src('sw.mjs'));
     return new Function('self', 'AG_VERSION',
         swSrc + '\n;return APP_SHELL;'
     )(self, 'test');

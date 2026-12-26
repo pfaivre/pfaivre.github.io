@@ -1,6 +1,6 @@
 
 // Pure module (no DOM, no Renderer): the glue IIFE guards on typeof Renderer.
-// layout.js is prepended because toudou_screen_point/iris_anchors convert
+// layout.mjs is prepended because toudou_screen_point/iris_anchors convert
 // through AGLayout.to_canvas since the full-bleed frame change.
 const T = new Function(
     mjsToClassic(read_src('src/ui/layout.mjs')) +
@@ -17,7 +17,7 @@ const AGD_SCOPE = new Function('document',
     '\n;return { AGTransition: AGTransition, AGLayout: AGLayout };')(H.fake_document);
 const AGD = AGD_SCOPE.AGTransition;
 
-// The REAL frame-module methods (src/ui/frame.js), loaded against a
+// The REAL frame-module methods (src/ui/frame.mjs), loaded against a
 // dummy Renderer so plain-object fakes can reuse the production
 // draw_ui_framed/read_insets instead of mirroring them.
 const FRAME = new Function('document', 'Renderer',
@@ -759,7 +759,7 @@ test('transition: renderer glue switches instantly under reduced motion', functi
 test('transition: resize wrapper cancels active transition and re-clamps sway', function() {
     // Regression: a resize mid-push left the captured content layer at the old
     // device size and bgDelta recorded under the old viewW — stale bitmap at
-    // wrong scale. The resize wrapper (in the transition glue, not render.js)
+    // wrong scale. The resize wrapper (in the transition glue, not renderer.mjs)
     // cancels cleanly and re-clamps the persistent sway against the new width.
     const r = new FakeRenderer();
     r.menuBgSway = 100; // beyond one amplitude (0.05 * 120 = 6)
@@ -871,7 +871,7 @@ test('transition: reduced-motion flip mid-push cancels without committing sway',
     assertEqual(r.transition_active(), true, 'push running');
     r.draw(16.7);
     const swayBefore = r.menuBgSway;
-    // Flip reduced motion mid-push (the matchMedia listener in render.js
+    // Flip reduced motion mid-push (the matchMedia listener in renderer.mjs
     // updates renderer.reduced live; here we set it directly).
     r.reduced = true;
     r.draw(16.7);

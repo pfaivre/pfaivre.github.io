@@ -169,7 +169,7 @@ test('game screen: app and loaders delegate to the native module', () => {
     assertTrue(overlay >= 0 && game > overlay && entry > game);
     const harness = read_src('tests/test-ui.html');
     assertTrue(harness.includes('src="../src/ui/game-screen.mjs"'));
-    const sw = read_src('sw.js');
+    const sw = read_src('sw.mjs');
     assertTrue(sw.includes("'./src/ui/game-screen.mjs'"));
     assertTrue(sw.indexOf("'./src/ui/overlay-screens.mjs'") < sw.indexOf("'./src/ui/game-screen.mjs'"));
     assertTrue(sw.indexOf("'./src/ui/game-screen.mjs'") < sw.indexOf("'./src/ui/app.mjs'"));

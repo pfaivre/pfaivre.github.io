@@ -291,7 +291,7 @@ test('menu screens: app and loaders delegate to the native module', () => {
     const menu = index.indexOf('src="src/ui/menu-screens.mjs"');
     const entry = index.indexOf('src="src/ui/app.mjs"');
     assertTrue(menu >= 0 && entry > menu);
-    const sw = read_src('sw.js');
+    const sw = read_src('sw.mjs');
     assertTrue(sw.indexOf("'./src/ui/menu-screens.mjs'") < sw.indexOf("'./src/ui/app.mjs'"));
     assertTrue(sw.includes("'./src/ui/menu-screens.mjs'"));
 });

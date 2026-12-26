@@ -276,7 +276,7 @@ test('guide flow: app, loaders, offline shell, and font audit delegate to the mo
     const entry = index.indexOf('src="src/ui/app.mjs"');
     assertTrue(game >= 0 && flow > game && entry > flow);
     assertTrue(read_src('tests/test-ui.html').includes('src="../src/ui/guide-flow.mjs"'));
-    const sw = read_src('sw.js');
+    const sw = read_src('sw.mjs');
     assertTrue(sw.indexOf("'./src/ui/game-screen.mjs'") < sw.indexOf("'./src/ui/guide-flow.mjs'"));
     assertTrue(sw.indexOf("'./src/ui/guide-flow.mjs'") < sw.indexOf("'./src/ui/app.mjs'"));
     assertTrue(read_src('tests/test-font.js').includes("'src/ui/guide-flow.mjs'"));

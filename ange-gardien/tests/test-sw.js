@@ -187,7 +187,7 @@ function make_sw_env(opts) {
 
     env.console = { warn: function() { env.warnings.push(Array.prototype.join.call(arguments, ' ')); } };
 
-    var src = mjsToClassic(read_src('sw.js'));
+    var src = mjsToClassic(read_src('sw.mjs'));
     // Module SW: the import of version.mjs is stripped by mjsToClassic.
     // Inject AG_VERSION from the real module source.
     var versionSrc = mjsToClassic(read_src('src/core/version.mjs'));

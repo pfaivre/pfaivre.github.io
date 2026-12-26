@@ -116,7 +116,7 @@ test('accessibility: app consumers, loaders, offline shell, and documentation de
     const menu = index.indexOf('src="src/ui/menu-screens.mjs"');
     assertTrue(flow >= 0 && accessibility > flow && menu > accessibility);
     assertTrue(read_src('tests/test-ui.html').includes('src="../src/ui/accessibility.mjs"'));
-    const sw = read_src('sw.js');
+    const sw = read_src('sw.mjs');
     assertTrue(sw.indexOf("'./src/ui/widget-flow.mjs'") < sw.indexOf("'./src/ui/accessibility.mjs'"));
     assertTrue(sw.indexOf("'./src/ui/accessibility.mjs'") < sw.indexOf("'./src/ui/menu-screens.mjs'"));
     assertTrue(read_src('tests/test-font.js').includes("'src/ui/accessibility.mjs'"));

@@ -29,7 +29,7 @@ import { FONT_CHARSET } from './text.mjs';
 // The dither uses an 8x8 Bayer matrix at CELL_PX CSS pixels per cell, so the
 // fade reads as deliberate pixel-art texture instead of a smooth alpha blend.
 // prefers-reduced-motion skips the effect entirely (instant switch); the
-// renderer tracks the OS setting live (matchMedia listener in render.js), so
+// renderer tracks the OS setting live (matchMedia listener in renderer.mjs), so
 // flipping it mid-transition cancels the overlay on the next frame — without
 // committing a menu-push background offset (the sway stays where it was).
 //
@@ -291,7 +291,7 @@ const AGTransition = (function() {
         snap.height = Math.max(1, Math.round(canvas.height * SNAPSHOT_SCALE));
         var cx = snap.getContext('2d');
         cx.imageSmoothingEnabled = false;
-        cx.fillStyle = '#3f8fd2'; // = W_BASE (render.js) = #board-canvas CSS bg.
+        cx.fillStyle = '#3f8fd2'; // = W_BASE (renderer.mjs) = #board-canvas CSS bg.
         // Hardcoded because this module loads standalone in Node tests (no
         // render.js). Cross-pinned by test-render.js: capture fill == W_BASE.
         cx.fillRect(0, 0, snap.width, snap.height);
@@ -647,8 +647,8 @@ const AGTransition = (function() {
     // Resize wrapper: a resize mid-transition invalidates captured layers
     // (device-sized bitmaps) and recorded offsets (viewW-dependent deltas).
     // Cancel cleanly and re-clamp the persistent sway against the new width.
-    // Lives here (not in render.js's resize) so the dependency runs one way:
-    // transition.js depends on render.js, never the reverse.
+    // Lives here (not in renderer.mjs's resize) so the dependency runs one way:
+    // transition.mjs depends on renderer.mjs, never the reverse.
     // The no-op test compares everything that invalidates a capture: canvas
     // size, device pixel ratio / render scale (captures are device-sized
     // bitmaps) and the safe-area frame (it can move while the canvas box

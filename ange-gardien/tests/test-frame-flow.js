@@ -170,7 +170,7 @@ test('frame flow: app, attempt timestamp adapter, loaders, and documentation del
     const entry = index.indexOf('src="src/ui/app.mjs"');
     assertTrue(actions >= 0 && flow > actions && entry > flow);
     assertTrue(read_src('tests/test-ui.html').includes('src="../src/ui/frame-flow.mjs"'));
-    const sw = read_src('sw.js');
+    const sw = read_src('sw.mjs');
     assertTrue(sw.indexOf("'./src/ui/game-actions.mjs'") < sw.indexOf("'./src/ui/frame-flow.mjs'"));
     assertTrue(sw.indexOf("'./src/ui/frame-flow.mjs'") < sw.indexOf("'./src/ui/app.mjs'"));
     assertTrue(read_src('tests/test-font.js').includes("'src/ui/frame-flow.mjs'"));

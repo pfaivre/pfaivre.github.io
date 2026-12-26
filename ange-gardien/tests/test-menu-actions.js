@@ -249,7 +249,7 @@ test('menu actions: app composition, late-bound consumers, loaders, and document
     const entry = index.indexOf('src="src/ui/app.mjs"');
     assertTrue(frame >= 0 && menu > frame && entry > menu);
     assertTrue(read_src('tests/test-ui.html').includes('src="../src/ui/menu-actions.mjs"'));
-    const sw = read_src('sw.js');
+    const sw = read_src('sw.mjs');
     assertTrue(sw.indexOf("'./src/ui/frame-flow.mjs'") < sw.indexOf("'./src/ui/menu-actions.mjs'"));
     assertTrue(sw.indexOf("'./src/ui/menu-actions.mjs'") < sw.indexOf("'./src/ui/app.mjs'"));
     assertTrue(read_src('tests/test-font.js').includes("'src/ui/menu-actions.mjs'"));

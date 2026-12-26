@@ -1,7 +1,7 @@
 // Font tests: lowercase glyphs, mixed-case rendering, and the display-string
 // charset audit (backlog items 6 and 7). The font sheet is sprites-pixel/font.px,
 // packed into the atlas by tools/px_pack.js; metrics live in
-// src/render/text.js (FONT_CHARSET, FONT_GH = 8 with the descender row).
+// src/render/text.mjs (FONT_CHARSET, FONT_GH = 8 with the descender row).
 
 const PX = new Function(read_src('tools/px_lib.js') + '\n;return PX_LIB;')();
 
@@ -223,7 +223,7 @@ test('font: every display string literal is covered by the charset (audit)', () 
         'src/ui/guide-flow.mjs', 'src/ui/modal-flow.mjs', 'src/ui/navigation.mjs',
         'src/ui/attempt-flow.mjs', 'src/ui/game-actions.mjs',
         'src/ui/frame-flow.mjs', 'src/ui/menu-actions.mjs', 'src/ui/debug-flow.mjs', 'src/ui/app.mjs',
-        'sw.js'];
+        'sw.mjs'];
     // Non-display literals, per file. Add a literal here only when it provably
     // never reaches the canvas; display strings must stay in FONT_CHARSET.
     const ALLOWED = {

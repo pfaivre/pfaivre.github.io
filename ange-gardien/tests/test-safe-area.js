@@ -3,7 +3,7 @@
 // canvas paints edge to edge, the interactive UI stays inside the safe frame
 // — top and side insets kept, BOTTOM inset reclaimed per SPEC §8). Covers the
 // pure geometry in AGLayout (including reclaim_bottom), the DOM probe and
-// Renderer wiring in src/ui/frame.js, and the per-screen containment
+// Renderer wiring in src/ui/frame.mjs, and the per-screen containment
 // claim — with the REAL ui scale curve and the REAL text measurement (no
 // mirrored font metrics), across several device configurations.
 

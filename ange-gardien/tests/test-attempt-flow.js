@@ -293,7 +293,7 @@ test('attempt flow: app, game actions, frame loop, loaders, and documentation de
     const entry = index.indexOf('src="src/ui/app.mjs"');
     assertTrue(navigation >= 0 && attempt > navigation && actions > attempt && entry > actions);
     assertTrue(read_src('tests/test-ui.html').includes('src="../src/ui/attempt-flow.mjs"'));
-    const sw = read_src('sw.js');
+    const sw = read_src('sw.mjs');
     assertTrue(sw.indexOf("'./src/ui/navigation.mjs'") < sw.indexOf("'./src/ui/attempt-flow.mjs'"));
     assertTrue(sw.indexOf("'./src/ui/attempt-flow.mjs'") < sw.indexOf("'./src/ui/game-actions.mjs'"));
     assertTrue(read_src('tests/test-font.js').includes("'src/ui/attempt-flow.mjs'"));

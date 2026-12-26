@@ -1,5 +1,5 @@
 // App-icon tests: the icon is a centered 28x28 zoom into one board cell —
-// the game's own grass field (src/render/grass.js, baked at the
+// the game's own grass field (src/render/grass.mjs, baked at the
 // native 32x32 cell) with the carrot sprite centered like cell_sprite()
 // centers it, cropped without resampling any source pixel — deterministic,
 // maskable-safe, and the checked-in PNGs match the generators pixel-exact.

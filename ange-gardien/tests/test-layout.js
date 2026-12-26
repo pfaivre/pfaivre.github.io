@@ -8,7 +8,7 @@ function layout_text_width(text, scale) {
 
 // Height of one small-font text line including the unified shadow offset:
 // mirrors Renderer.text_line_height (FONT_GH = 8, TEXT_SHADOW_SMALL.offset = 1,
-// src/render/text.js).
+// src/render/text.mjs).
 function text_line_h(textScale) {
     return 8 * textScale + 1;
 }
@@ -270,7 +270,7 @@ test('layout: rubber band resists overscroll and stays exact in bounds', functio
 
 // Text measurement stub for AGLayout.intro_screen, mirroring the renderer's
 // font metrics (small: cell 6x8, glyph 5x8, shadow +1; big: cell 10x16,
-// glyph 8x14, shadow +2 — src/render/text.js). Widths are
+// glyph 8x14, shadow +2 — src/render/text.mjs). Widths are
 // length-based, so letter case does not matter.
 function intro_measure_stub() {
     const width = function(text, scale, big) {

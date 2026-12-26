@@ -77,7 +77,7 @@ the whole flow end to end.
 ## Architecture
 
 Browser runtime scripts live in `src/`, grouped into `core/`, `ui/`, `render/`,
-`audio/`, and `generated/`. `sw.js` remains at the app root for service-worker
+`audio/`, and `generated/`. `sw.mjs` remains at the app root for service-worker
 scope; Node tools, tests, and standalone debug pages stay outside `src/`.
 
 | File | Responsibility |
@@ -122,7 +122,7 @@ scope; Node tools, tests, and standalone debug pages stay outside `src/`.
 | `src/ui/game-actions.mjs` | Native placement, launch, and stop orchestration with explicit run, selection, renderer, engine, audio, and state-change dependencies |
 | `src/ui/app.mjs` | Event wiring, boot, and app composition — imports all runtime modules |
 | `src/audio/engine.mjs` | Native audio factory with injectable audio-context and timer dependencies |
-| `sw.js` | Offline application-shell caching |
+| `sw.mjs` | Offline application-shell caching |
 
 Keep game-rule decisions in the engine rather than duplicating them in UI or rendering.
 Prefer focused modules over adding substantial new responsibilities to `src/ui/app.mjs`
@@ -162,7 +162,7 @@ or `src/render/renderer.mjs`, which are already large.
 ## Scripts and generated assets
 
 When adding or moving a runtime script, update all relevant HTML loaders, test source
-arrays, and `APP_SHELL` in `sw.js`. Locally tested incremental slices can keep the same
+arrays, and `APP_SHELL` in `sw.mjs`. Locally tested incremental slices can keep the same
 `AG_VERSION`; bump `src/core/version.js` for a release or when offline clients must
 invalidate an existing cached shell. The service-worker `CACHE` name and title text follow
 that version automatically.
