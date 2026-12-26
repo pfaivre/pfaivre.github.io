@@ -31,7 +31,7 @@
 //
 // Integration: the IIFE at the bottom wraps Renderer.prototype.draw (this file
 // loads after src/render/renderer.js) to advance the timer and paint the
-// overlay after the regular frame. src/ui/app.js asks AGTransition.for_pair
+// overlay after the regular frame. src/ui/app.mjs asks AGTransition.for_pair
 // for the style/direction of each screen switch and gates pointer/keyboard input
 // while one runs. When this file is not loaded (Node unit tests, focused debug
 // pages) Renderer.prototype.draw stays the original and nothing changes.

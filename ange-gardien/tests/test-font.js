@@ -209,7 +209,7 @@ test('font: every display string literal is covered by the charset (audit)', () 
     // so a new display string can never escape the audit silently.
     // src/generated/sprites-pixel-data.js is excluded: generated atlas data, not text.
     const files = ['src/render/animations.js', 'src/core/engine.js', 'src/core/run-loop.js',
-        'src/core/version.js',
+        'src/core/version.js', 'src/core/version.mjs',
         'src/core/autotile.js', 'src/core/map-generator.js', 'src/ui/guide.js', 'src/core/save.js',
         'src/ui/layout.js', 'src/ui/gestures.js', 'src/render/renderer.js',
         'src/render/camera.js', 'src/render/sprites.js', 'src/ui/frame.js',
@@ -217,7 +217,7 @@ test('font: every display string literal is covered by the charset (audit)', () 
         'src/render/particles.js', 'src/render/text.js',
         'src/render/ui.js', 'src/render/grass.js',
         'src/render/background.js', 'src/render/board.js',
-        'src/render/effects.js', 'src/render/transition.js', 'src/audio/engine.js', 'src/ui/app.js',
+        'src/render/effects.js', 'src/render/transition.js', 'src/audio/engine.js', 'src/ui/app.mjs',
         'sw.js'];
     // Non-display literals, per file. Add a literal here only when it provably
     // never reaches the canvas; display strings must stay in FONT_CHARSET.
@@ -234,7 +234,7 @@ test('font: every display string literal is covered by the charset (audit)', () 
         'src/render/board.js': ['|mirror', 'fx_toggle_throw'],
         'src/render/effects.js': ['fx_arrow_pop', 'fx_sparkle', 'toudou_eat', 'toudou_turn', 'fx_carrot_pop', 'fx_veg_burst', 'fx_slash', 'fx_arrow_shrink', 'fx_toggle_throw', 'auto_launch', 'toudou_anticipate', 'toudou_win', 'fx_confetti', 'mine_boom', 'fx_boom', 'toudou_dizzy', 'off_grid', 'toudou_idle'],
         'src/audio/engine.js': ['C#', 'D#', 'F#', 'G#', 'A#', 'auto_launch', 'mine_boom', 'off_grid'],
-        'src/ui/app.js': ['|', 'level_', 'buy_', 'modal_', 'modal_0', 'tool_', 'launch_stop', 'fx_arrow_shrink', 'modal_1', 'toggle_sound', 'toggle_music', 'fx_arrow_pop', 'auto_launch']
+        'src/ui/app.mjs': ['../core/version.mjs', '|', 'level_', 'buy_', 'modal_', 'modal_0', 'tool_', 'launch_stop', 'fx_arrow_shrink', 'modal_1', 'toggle_sound', 'toggle_music', 'fx_arrow_pop', 'auto_launch']
     };
     const inCS = new Set([...CS]);
     const problems = [];

@@ -1,3 +1,4 @@
+import { AG_VERSION } from '../core/version.mjs';
 
 (function() {
     if (typeof document === 'undefined') { return; }

@@ -206,7 +206,7 @@ Renderer.prototype.resize = function() {
     // after read_insets, so every insets source — including test stubs — goes
     // through the same policy. Zoom and UI scale come from the frame. The
     // inset probe is a forced style recalc: callers coalesce resize events
-    // (schedule_resize in src/ui/app.js) so it runs once per frame
+    // (schedule_resize in src/ui/app.mjs) so it runs once per frame
     // at most, before this early-out.
     var insets = AGLayout.reclaim_bottom(this.read_insets(rect));
     var F = AGLayout.inset_frame(w, h, insets);

@@ -46,6 +46,7 @@
 
   <script src="../storage.js"></script>
   <script src="src/core/version.js"></script>
+  <script type="module" src="src/core/version.mjs"></script>
   <script src="src/generated/sprites-pixel-data.js"></script>
   <script src="src/render/animations.js"></script>
   <script src="src/core/engine.js"></script>
@@ -71,7 +72,7 @@
   <script src="src/render/effects.js"></script>
   <script src="src/render/transition.js"></script>
   <script src="src/audio/engine.js"></script>
-  <script src="src/ui/app.js"></script>
+  <script type="module" src="src/ui/app.mjs"></script>
   <script>
     if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
       window.addEventListener('load', function() {

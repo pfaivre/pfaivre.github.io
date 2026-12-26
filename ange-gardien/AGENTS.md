@@ -85,21 +85,23 @@ scope; Node tools, tests, and debug-only scripts stay outside `src/`.
 | `src/render/animations.js` | Sprite animation timing and frame selection |
 | `src/render/` — `background.js`, `board.js`, `grass.js`, `text.js`, `ui.js`, `particles.js`, `toudou.js`, `butterfly.js`, `effects.js` | Focused drawing and effect modules |
 | `src/render/transition.js` | Screen-transition state machine (dithered fade, iris wipe, parallax menu push), Bayer dither tiles, content-layer capture, and the `Renderer.prototype.draw` wrap that composites the frames |
-| `src/core/version.js` | Build version — single source for the sw cache name (via `importScripts`) and the title-screen version line |
-| `src/ui/app.js` | Screens, widgets, DOM events, accessibility text, and app orchestration |
+| `src/core/version.js` | Classic build-version single source for the service-worker cache and module adapter |
+| `src/core/version.mjs` | Native-module adapter exposing the classic version during the migration |
+| `src/ui/app.mjs` | Screens, widgets, DOM events, accessibility text, and app orchestration |
 | `src/audio/engine.js` | Synthesized effects and generative music |
 | `sw.js` | Offline application-shell caching |
 
 Keep game-rule decisions in the engine rather than duplicating them in UI or rendering.
-Prefer focused modules over adding substantial new responsibilities to `src/ui/app.js`
+Prefer focused modules over adding substantial new responsibilities to `src/ui/app.mjs`
 or `src/render/renderer.js`, which are already large.
 
 ## Development conventions
 
-- Production code uses classic browser scripts and shared globals such as `AGLayout`,
-  `AGGuide`, `AGGestures`, `Renderer`, and `AGAUDIO`; do not introduce a bundler or ES-module loading
-  without a deliberate migration. Follow the local `var`/function/prototype style in
-  production files. Tests use modern JavaScript.
+- Production is incrementally migrating to native ES modules without a bundler. Converted
+  entry points use `.mjs` and explicit imports; remaining `.js` classic scripts and shared
+  globals are compatibility boundaries. Keep classic `src/core/version.js` as the
+  service-worker source while `src/core/version.mjs` adapts it to modules. Follow the local
+  `var`/function/prototype style in classic files. Tests use modern JavaScript.
 - Gameplay uses a fixed 544×384 framebuffer and a 15×10 grid of 32×32 tiles, scaled with
   nearest-neighbor sampling. Use `AGLayout` for UI geometry and `Renderer.camera_bounds()`
   for camera limits instead of hardcoding viewport-specific positions. Check small screens.
@@ -199,11 +201,10 @@ written atomically (tmp file + rename, cleaned up on failure) through the inject
 
 ### Architecture and tooling
 
-- [ ] Reduce `src/ui/app.js` to application composition, with focused screen-rendering and
-  input/widget modules, after establishing explicit shared dependencies.
-- [ ] Evaluate explicit dependency management: native ES modules without a bundler, or a
-  single namespace with explicit initialization if classic scripts remain; include
-  `Renderer.prototype` extensions and the service-worker/`AG_VERSION` boundary.
+- [ ] Reduce `src/ui/app.mjs` to application composition, with focused screen-rendering and
+  input/widget modules, using explicit imports and compatibility boundaries for classic globals.
+- [ ] Continue the native ES-module migration (`.mjs`, no bundler): map remaining classic
+  globals, convert `Renderer.prototype` extensions, and retire compatibility adapters.
 - [ ] Add real-browser smoke and screenshot coverage, including WebKit, safe areas,
   level select, and glow rendering.
 - [ ] Add package scripts for recurring generator and verification workflows.

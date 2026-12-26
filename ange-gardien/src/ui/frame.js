@@ -2,12 +2,12 @@
 // Focused module (AGENTS.md): owns the Renderer-side half of the full-bleed
 // canvas work — the safe-area probe, the UI-frame derivation inputs, the UI
 // layout metrics and the UI draw transform — so src/render/renderer.js stays
-// focused on the frame loop/board and src/ui/app.js on screens.
+// focused on the frame loop/board and src/ui/app.mjs on screens.
 // Pure geometry lives in AGLayout (src/ui/layout.js); this file holds
 // the DOM probe and the Renderer prototype extensions.
 // Classic script, shared globals. Load AFTER src/render/renderer.js (it
 // extends Renderer.prototype) and BEFORE any Renderer is constructed;
-// src/render/transition.js and src/ui/app.js call draw_ui_framed.
+// src/render/transition.js and src/ui/app.mjs call draw_ui_framed.
 
 var AGFrame = (function() {
     // env(safe-area-inset-*), CSS px, read through a hidden probe. The game
@@ -18,7 +18,7 @@ var AGFrame = (function() {
     // indicator). Zeros when there is no DOM (Node tests) or no env() support.
     // The probe is appended and removed on every call: it is a forced style
     // recalc, so callers coalesce resize events (see schedule_resize in
-    // src/ui/app.js) instead of probing several times per change.
+    // src/ui/app.mjs) instead of probing several times per change.
     function read_safe_insets(doc) {
         var zero = { top: 0, right: 0, bottom: 0, left: 0 };
         if (!doc || !doc.createElement || !doc.body || !doc.defaultView ||
