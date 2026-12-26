@@ -193,3 +193,21 @@ written atomically (tmp file + rename, cleaned up on failure) through the inject
 - [ ] Zoom out the game board so the whole grid fits on small screens while preserving
   readability and correct camera bounds.
 - [ ] Improve the settings page layout, including margins, colors, and spacing.
+
+### Architecture and tooling
+
+- [ ] Pin the runtime loader contract: test the exact ordered scripts in `index.html`
+  against `APP_SHELL` in `sw.js`, validate debug/browser-test subsets and file existence,
+  and consider a single manifest if the lists keep drifting.
+- [ ] Separate simulation timing from `Renderer`; extract cohesive sprite-cache and camera
+  responsibilities so rendering consumes game state rather than owning the run loop.
+- [ ] Reduce `src/ui/app.js` to application composition, with focused screen-rendering and
+  input/widget modules, after establishing explicit shared dependencies.
+- [ ] Evaluate explicit dependency management: native ES modules without a bundler, or a
+  single namespace with explicit initialization if classic scripts remain; include
+  `Renderer.prototype` extensions and the service-worker/`AG_VERSION` boundary.
+- [ ] Add real-browser smoke and screenshot coverage, including WebKit, safe areas,
+  level select, and glow rendering.
+- [ ] Add package scripts for recurring generator and verification workflows.
+- [ ] Clarify generated `.px` ownership (`sprites-pixel/autotile/` and `wall-down.px`)
+  with documentation or generated-file markers; split directories only if needed.
