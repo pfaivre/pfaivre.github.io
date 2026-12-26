@@ -4,6 +4,7 @@ import { createGuide } from './guide.mjs';
 import { createInput } from './input.mjs';
 import { createWidgets } from './widgets.mjs';
 import { createMenuScreens } from './menu-screens.mjs';
+import { createOverlayScreens } from './overlay-screens.mjs';
 import { createSave, SAVE_KEY } from '../core/save.mjs';
 import { createAudio } from '../audio/engine.mjs';
 
@@ -75,6 +76,15 @@ import { createAudio } from '../audio/engine.mjs';
         ts: ts,
         scroll_offset: scroll_offset,
         clamp_current_scroll: clamp_current_scroll
+    });
+    var AGOverlayScreens = createOverlayScreens({
+        guide_title: AGGuide.TITLE,
+        get_modal: function() { return modal; },
+        guide_page: guide_page,
+        get_focus_action: function() { return focus_action; },
+        get_hover_action: function() { return hover_action; },
+        fw: fw,
+        ts: ts
     });
 
     // Screen-pair transition policy lives in AGTransition.for_pair (src/render/transition.js)
@@ -1024,28 +1034,12 @@ import { createAudio } from '../audio/engine.mjs';
     function draw_ui(r, dt) {
         if (modal && modal.guide) { ensure_guide_layout(); }
         build_widgets();
-        if (screen === 'intro') { draw_intro(r); }
+        if (screen === 'intro') { AGMenuScreens.draw_intro(r); }
         else if (screen === 'levels') { AGMenuScreens.draw_levels(r); }
         else if (screen === 'game') { draw_game_chrome(r); }
         else if (screen === 'shop') { AGMenuScreens.draw_shop(r); }
         else if (screen === 'settings') { AGMenuScreens.draw_settings(r); }
-        if (modal) { draw_modal(r); }
-    }
-
-    function draw_intro(r) {
-        var layout = current_layout();
-        r.draw_text_sh(layout.title.cx, layout.title.y, layout.title.text,
-            '#ffffff', layout.title.scale, true);
-        if (layout.version) {
-            r.draw_text_sh(layout.version.cx, layout.version.y, layout.version.text,
-                '#eaf6ff', layout.version.scale);
-        }
-        var w = widget_by_action('jouer');
-        if (w) { r.draw_button(w); }
-        for (var i = 0; i < layout.footer.lines.length; i++) {
-            r.draw_text_sh(layout.footer.cx, layout.footer.y + i * layout.footer.lineH,
-                layout.footer.lines[i], '#eaf6ff', layout.footer.scale);
-        }
+        if (modal) { AGOverlayScreens.draw_modal(r); }
     }
 
     function draw_game_chrome(r) {
@@ -1125,56 +1119,6 @@ import { createAudio } from '../audio/engine.mjs';
             if (w) { r.draw_button(w); }
         });
     }
-
-    function draw_guide(r) {
-        var page = guide_page();
-        if (!page) { return; }
-        var cx = Math.round(modal.x + modal.w / 2);
-        r.dim(0.55);
-        r.draw_panel(modal.x, modal.y, modal.w, modal.h);
-        var titleScale = r.fit_text_scale(AGGuide.TITLE, modal.headerW, modal.titleScale, true);
-        var subtitleScale = r.fit_text_scale(page.title, modal.headerW, modal.subtitleScale, true);
-        r.draw_text_sh(cx, modal.titleY, AGGuide.TITLE, '#3a2f26', titleScale, true);
-        r.draw_text_sh(cx, modal.subtitleY, page.title, '#8a5a1a', subtitleScale, true);
-        if (modal.preview) { r.draw_guide_preview(modal.preview, modal.scene); }
-        modal.lines.forEach(function(line) {
-            r.draw_text_left(modal.textX, line.y, line.text, '#3a2f26', modal.textScale);
-        });
-        r.draw_text(cx, modal.pageY, modal.pageLabel, '#8a5a1a', modal.textScale);
-        modal.widgets.forEach(function(w) {
-            r.draw_button({
-                action: w.action, x: w.x, y: w.y, w: w.w, h: w.h,
-                label: w.label, accent: w.accent, scale: w.scale,
-                focused: w.action === focus_action,
-                hover: w.action === hover_action
-            });
-        });
-    }
-
-    function draw_modal(r) {
-        if (modal.guide) { draw_guide(r); return; }
-        var W = fw();
-        var cx = Math.round(W / 2);
-        r.dim(0.55);
-        r.draw_panel(modal.x, modal.y, modal.w, modal.h);
-        modal.titleLines.forEach(function(t, i) {
-            r.draw_text_sh(cx, modal.titleY0 + i * modal.titleLineH, t,
-                '#3a2f26', ts(1), true);
-        });
-        modal.lines.forEach(function(ln) {
-            if (ln.stars !== undefined) { r.draw_stars(cx, ln.y, ln.stars, ln.size); }
-            else { r.draw_text(cx, ln.y, ln.text, ln.color, ts(ln.scale)); }
-        });
-        modal.widgets.forEach(function(w) {
-            r.draw_button({
-                action: w.action, x: w.x, y: w.y, w: w.w, h: w.h,
-                label: w.label, accent: w.accent,
-                focused: w.action === focus_action,
-                hover: w.action === hover_action
-            });
-        });
-    }
-
 
     function tick_once(ts) {
         var dt = last_ts < 0 ? 0 : Math.min(ts - last_ts, 100);

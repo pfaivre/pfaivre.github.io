@@ -69,6 +69,38 @@ function menuSave(overrides) {
     }, overrides);
 }
 
+test('menu screens: intro preserves title, optional version, play button, and footer', () => {
+    const layout = {
+        title: { cx: 160, y: 40, text: 'Ange gardien', scale: 2 },
+        version: { cx: 160, y: 70, text: 'beta build v55', scale: 1 },
+        footer: { cx: 160, y: 300, lineH: 12, scale: 1, lines: ['Line one', 'Line two'] }
+    };
+    const f = menuFixture({
+        save: menuSave({}),
+        widgets: [{ action: 'jouer', x: 130, y: 200, w: 60, h: 24 }],
+        layout
+    });
+    f.screens.draw_intro(f.renderer);
+    const texts = menuCalls(f.calls, 'draw_text_sh');
+    assertDeepEqual(texts.map(call => call[3]), ['Ange gardien', 'beta build v55', 'Line one', 'Line two']);
+    assertEqual(texts[3][2], 312);
+    assertEqual(menuCalls(f.calls, 'draw_button').length, 1);
+    assertEqual(menuCalls(f.calls, 'draw_button')[0][1].action, 'jouer');
+
+    const withoutOptionals = menuFixture({
+        save: menuSave({}),
+        widgets: [],
+        layout: {
+            title: layout.title,
+            version: null,
+            footer: { cx: 160, y: 300, lineH: 12, scale: 1, lines: [] }
+        }
+    });
+    withoutOptionals.screens.draw_intro(withoutOptionals.renderer);
+    assertDeepEqual(menuCalls(withoutOptionals.calls, 'draw_text_sh').map(call => call[3]), ['Ange gardien']);
+    assertEqual(menuCalls(withoutOptionals.calls, 'draw_button').length, 0);
+});
+
 test('menu screens: narrow levels preserve vegetables, level states, and scroll fading', () => {
     const widgets = [
         { action: 'level_1', x: 10, y: 110, w: 40, h: 60, data: { n: 1 }, focused: true, hover: true },
@@ -246,10 +278,11 @@ test('menu screens: app and loaders delegate to the native module', () => {
     assertTrue(app.includes('var AGMenuScreens = createMenuScreens({'));
     assertTrue(app.includes('get_save: function() { return save; }'));
     assertTrue(app.includes('get_widgets: function() { return widgets; }'));
+    assertTrue(app.includes("if (screen === 'intro') { AGMenuScreens.draw_intro(r); }"));
     assertTrue(app.includes("else if (screen === 'levels') { AGMenuScreens.draw_levels(r); }"));
     assertTrue(app.includes("else if (screen === 'shop') { AGMenuScreens.draw_shop(r); }"));
     assertTrue(app.includes("else if (screen === 'settings') { AGMenuScreens.draw_settings(r); }"));
-    ['draw_current_scroll_fade', 'draw_levels', 'draw_shop', 'draw_settings'].forEach(name => {
+    ['draw_intro', 'draw_current_scroll_fade', 'draw_levels', 'draw_shop', 'draw_settings'].forEach(name => {
         assertTrue(!app.includes('function ' + name + '('), name + ' moved out of app.mjs');
     });
     const index = read_src('index.html');

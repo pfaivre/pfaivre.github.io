@@ -1,0 +1,158 @@
+function overlayRecorder() {
+    const calls = [];
+    const target = {
+        fit_text_scale: (text, width, scale, big) => {
+            calls.push(['fit_text_scale', text, width, scale, big]);
+            return scale + 0.25;
+        }
+    };
+    const renderer = new Proxy(target, {
+        get: (object, property) => {
+            if (property in object) { return object[property]; }
+            return (...args) => { calls.push([property, ...args]); };
+        }
+    });
+    return { renderer, calls };
+}
+
+function overlayFixture(options) {
+    const record = overlayRecorder();
+    const scale = options.scale === undefined ? 1 : options.scale;
+    const screens = E.createOverlayScreens({
+        guide_title: options.guideTitle || 'Guide title',
+        get_modal: () => options.modal,
+        guide_page: () => options.page,
+        get_focus_action: () => options.focusAction || null,
+        get_hover_action: () => options.hoverAction || null,
+        fw: () => options.width === undefined ? 320 : options.width,
+        ts: value => Math.max(1, Math.round(value * scale))
+    });
+    return { screens, renderer: record.renderer, calls: record.calls };
+}
+
+function overlayCalls(calls, name) {
+    return calls.filter(call => call[0] === name);
+}
+
+test('overlay screens: guide preserves fitting, preview, page text, and widget state', () => {
+    const modal = {
+        guide: true,
+        x: 20,
+        y: 30,
+        w: 200,
+        h: 180,
+        headerW: 180,
+        titleScale: 1,
+        subtitleScale: 2,
+        titleY: 50,
+        subtitleY: 70,
+        preview: { x: 40, y: 80, w: 100, h: 50 },
+        scene: { items: [] },
+        textX: 40,
+        textScale: 1,
+        lines: [{ y: 140, text: 'First line' }],
+        pageY: 180,
+        pageLabel: '1 / 2',
+        widgets: [
+            { action: 'prev', x: 30, y: 190, w: 60, h: 20, label: 'Previous', accent: false, scale: 1 },
+            { action: 'next', x: 110, y: 190, w: 60, h: 20, label: 'Next', accent: true, scale: 1 }
+        ]
+    };
+    const f = overlayFixture({
+        modal,
+        page: { title: 'Mechanics' },
+        focusAction: 'next',
+        hoverAction: 'prev'
+    });
+    f.screens.draw_modal(f.renderer);
+    assertEqual(f.calls[0][0], 'dim');
+    assertEqual(f.calls[0][1], 0.55);
+    assertEqual(f.calls[1][0], 'draw_panel');
+    assertDeepEqual(overlayCalls(f.calls, 'fit_text_scale').map(call => call[1]), ['Guide title', 'Mechanics']);
+    const titles = overlayCalls(f.calls, 'draw_text_sh');
+    assertDeepEqual(titles.map(call => call[3]), ['Guide title', 'Mechanics']);
+    assertDeepEqual(titles.map(call => call[5]), [1.25, 2.25]);
+    const previews = overlayCalls(f.calls, 'draw_guide_preview');
+    assertEqual(previews.length, 1);
+    assertTrue(previews[0][1] === modal.preview && previews[0][2] === modal.scene);
+    assertEqual(overlayCalls(f.calls, 'draw_text_left')[0][3], 'First line');
+    assertEqual(overlayCalls(f.calls, 'draw_text')[0][3], '1 / 2');
+    const buttons = overlayCalls(f.calls, 'draw_button');
+    assertEqual(buttons.length, 2);
+    assertEqual(buttons[0][1].focused, false);
+    assertEqual(buttons[0][1].hover, true);
+    assertEqual(buttons[1][1].focused, true);
+    assertEqual(buttons[1][1].hover, false);
+    assertEqual(buttons[1][1].scale, 1);
+});
+
+test('overlay screens: regular modals preserve titles, lines, stars, and widget state', () => {
+    const f = overlayFixture({
+        width: 400,
+        scale: 2,
+        modal: {
+            guide: false,
+            x: 50,
+            y: 20,
+            w: 300,
+            h: 220,
+            titleLines: ['Level complete', 'Score'],
+            titleY0: 40,
+            titleLineH: 20,
+            lines: [
+                { y: 100, stars: 3, size: 16 },
+                { y: 130, text: 'Bonus', color: '#123456', scale: 2 }
+            ],
+            widgets: [
+                { action: 'next', x: 170, y: 180, w: 60, h: 24, label: 'Next', accent: true }
+            ]
+        },
+        focusAction: 'next'
+    });
+    f.screens.draw_modal(f.renderer);
+    const titles = overlayCalls(f.calls, 'draw_text_sh');
+    assertDeepEqual(titles.map(call => call[3]), ['Level complete', 'Score']);
+    assertDeepEqual(titles.map(call => call[2]), [40, 60]);
+    assertDeepEqual(titles.map(call => call[5]), [2, 2]);
+    assertEqual(overlayCalls(f.calls, 'draw_stars')[0][3], 3);
+    const text = overlayCalls(f.calls, 'draw_text')[0];
+    assertEqual(text[3], 'Bonus');
+    assertEqual(text[4], '#123456');
+    assertEqual(text[5], 4);
+    const button = overlayCalls(f.calls, 'draw_button')[0][1];
+    assertEqual(button.focused, true);
+    assertEqual(button.hover, false);
+    assertEqual(overlayCalls(f.calls, 'fit_text_scale').length, 0);
+    assertEqual(overlayCalls(f.calls, 'draw_guide_preview').length, 0);
+});
+
+test('overlay screens: a missing guide page draws nothing', () => {
+    const f = overlayFixture({ modal: { guide: true }, page: null });
+    f.screens.draw_modal(f.renderer);
+    assertDeepEqual(f.calls, []);
+});
+
+test('overlay screens: app and loaders delegate to the native module', () => {
+    const app = read_src('src/ui/app.mjs');
+    assertTrue(app.includes("import { createOverlayScreens } from './overlay-screens.mjs';"));
+    assertTrue(app.includes('var AGOverlayScreens = createOverlayScreens({'));
+    assertTrue(app.includes('guide_title: AGGuide.TITLE'));
+    assertTrue(app.includes('get_modal: function() { return modal; }'));
+    assertTrue(app.includes('get_focus_action: function() { return focus_action; }'));
+    assertTrue(app.includes('get_hover_action: function() { return hover_action; }'));
+    assertTrue(app.includes('if (modal) { AGOverlayScreens.draw_modal(r); }'));
+    ['draw_guide', 'draw_modal'].forEach(name => {
+        assertTrue(!app.includes('function ' + name + '('), name + ' moved out of app.mjs');
+    });
+    const index = read_src('index.html');
+    const menu = index.indexOf('src="src/ui/menu-screens.mjs"');
+    const overlay = index.indexOf('src="src/ui/overlay-screens.mjs"');
+    const entry = index.indexOf('src="src/ui/app.mjs"');
+    assertTrue(menu >= 0 && overlay > menu && entry > overlay);
+    const harness = read_src('tests/test-ui.html');
+    assertTrue(harness.includes('src="../src/ui/overlay-screens.mjs"'));
+    const sw = read_src('sw.js');
+    assertTrue(sw.includes("'./src/ui/overlay-screens.mjs'"));
+    assertTrue(sw.indexOf("'./src/ui/menu-screens.mjs'") < sw.indexOf("'./src/ui/overlay-screens.mjs'"));
+    assertTrue(sw.indexOf("'./src/ui/overlay-screens.mjs'") < sw.indexOf("'./src/ui/app.mjs'"));
+});

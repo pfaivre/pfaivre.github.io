@@ -2,6 +2,22 @@ export function createMenuScreens({
     VEGETABLES, option_level, get_save, get_widgets, widget_by_action,
     current_layout, fw, ux, ts, scroll_offset, clamp_current_scroll
 }) {
+    function draw_intro(r) {
+        var layout = current_layout();
+        r.draw_text_sh(layout.title.cx, layout.title.y, layout.title.text,
+            '#ffffff', layout.title.scale, true);
+        if (layout.version) {
+            r.draw_text_sh(layout.version.cx, layout.version.y, layout.version.text,
+                '#eaf6ff', layout.version.scale);
+        }
+        var w = widget_by_action('jouer');
+        if (w) { r.draw_button(w); }
+        for (var i = 0; i < layout.footer.lines.length; i++) {
+            r.draw_text_sh(layout.footer.cx, layout.footer.y + i * layout.footer.lineH,
+                layout.footer.lines[i], '#eaf6ff', layout.footer.scale);
+        }
+    }
+
     function draw_current_scroll_fade(r, layout) {
         var offset = scroll_offset();
         r.draw_scroll_fade(0, layout.viewportTop, fw(), layout.viewportH,
@@ -181,6 +197,7 @@ export function createMenuScreens({
     }
 
     return {
+        draw_intro: draw_intro,
         draw_levels: draw_levels,
         draw_shop: draw_shop,
         draw_settings: draw_settings
