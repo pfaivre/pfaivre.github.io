@@ -8,6 +8,7 @@
     var tier = 0;
     var map = null;
     var run = null;
+    var run_loop = AGRunLoop.create(null);
     var selected = { type: 'arrow', dir: 1 };
     var last_ts = -1;
     var prev_state = 'placing';
@@ -980,6 +981,7 @@
         if (vegId && save.vegetables.indexOf(vegId) >= 0) { vegId = null; }
         map = generate_map(tier, seed, vegId);
         run = new_run(map, save.options);
+        AGRunLoop.reset(run_loop, run);
         prev_state = 'placing';
         renderer.set_map(map, run);
         modal = null;
@@ -1467,22 +1469,21 @@
         var dt = last_ts < 0 ? 0 : Math.min(ts - last_ts, 100);
         last_ts = ts;
         scroll_gesture.update(screen, current_layout(), dt, renderer.reduced);
-        if (run && screen === 'game' && !renderer.simulation_paused()) {
-            // the run only advances on the game screen (never in a menu behind),
-            // and never under a guide or transition overlay (input is gated
-            // under each): the canonical policy lives on the renderer so this
-            // tick and renderer.frame() cannot drift apart.
-            var tick_evs = tick_timer(run, dt / 1000);
-            if (tick_evs.length) {
-                renderer.apply_events(tick_evs);
-                if (tick_evs.some(function(e) { return e.kind === 'auto_launch'; })) {
-                    renderer.cancel_pan();
-                    renderer.camera.mode = 'follow';
-                    announce('Temps écoulé — Toudou se met à courir !');
-                }
-            }
+        var simulation_active = run && screen === 'game' && !renderer.simulation_paused();
+        var tick_evs = AGRunLoop.advance_timer(run_loop, dt, simulation_active, function(evs) {
+            renderer.apply_events(evs);
+        });
+        if (tick_evs.some(function(e) { return e.kind === 'auto_launch'; })) {
+            renderer.cancel_pan();
+            renderer.camera.mode = 'follow';
+            announce('Temps écoulé — Toudou se met à courir !');
         }
-        renderer.frame(ts);
+        renderer.frame(ts, function(frame_dt) {
+            AGRunLoop.advance_steps(run_loop, frame_dt, simulation_active, function(evs) {
+                renderer.apply_events(evs);
+            });
+            renderer.move_progress = AGRunLoop.progress(run_loop);
+        });
         on_state_change();
         // Retry the guide queue every frame — open_next_guide() no-ops until
         // any transition overlay clears and no modal is open. The queue is

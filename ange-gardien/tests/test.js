@@ -14,7 +14,7 @@ function read_case(name) {
     return fs.readFileSync(path.join(__dirname, name), 'utf8');
 }
 
-const src = ['src/core/engine.js', 'src/core/autotile.js', 'src/core/map-generator.js',
+const src = ['src/core/engine.js', 'src/core/run-loop.js', 'src/core/autotile.js', 'src/core/map-generator.js',
     'src/ui/guide.js', 'src/core/save.js',
     'src/audio/engine.js']
     .map(read_src).join('\n');
@@ -29,7 +29,7 @@ const E = new Function(src + '\n;return {' +
     'BUSH_SPRITES, bush_sprite_index, cell_hash, carrot_flipped,' +
     'cell_blocks_item, occupied_at, placement_decision,' +
     'place_arrow, remove_arrow, can_place_katana, place_katana, remove_katana, launch_run, step_run, tick_timer,' +
-    'poof_back, stop_run,' +
+    'AGRunLoop, SIM_STEP_MS, poof_back, stop_run,' +
     'advance_core, score_run, stars_for, total_coins, validate_save, apply_win_rewards, AGAUDIO,' +
     'AUTOTILE_VARIANTS, autotile_mask, autotile_index, autotile_sprite_name,' +
     'autotile_flip_v, autotile_flip_h, autotile_kind, autotile_cell_mask, AGGuide' +
@@ -110,6 +110,7 @@ function solve_map(map) {
 const CASE_FILES = [
     'test-gen.js',
     'test-run.js',
+    'test-run-loop.js',
     'test-veg.js',
     'test-shop.js',
     'test-save.js',

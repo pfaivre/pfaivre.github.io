@@ -72,12 +72,13 @@ scope; Node tools, tests, and debug-only scripts stay outside `src/`.
 | File | Responsibility |
 | --- | --- |
 | `src/core/engine.js` | Canonical game rules, run state, placement, scoring, and levels |
+| `src/core/run-loop.js` | App-owned countdown, fixed-step advancement, and interpolation progress |
 | `src/core/map-generator.js` | Seeded, solvable map generation |
 | `src/ui/guide.js` | Paged onboarding content, first-appearance triggers, and illustrative scenes |
 | `src/core/save.js` | Save validation, migration, and persistence |
 | `src/ui/layout.js` | Responsive widget geometry, scroll metrics, modal fitting, and pure view geometry (`inset_frame`, `canvas_insets`, `reclaim_bottom` — the bottom-inset reclaim policy, `chrome_rects`, canvas↔frame converters, `pick_widget`) |
 | `src/ui/gestures.js` | Explicit scroll/pan state machines and motion physics |
-| `src/render/renderer.js` | Renderer state, frame loop, and board composition |
+| `src/render/renderer.js` | Renderer state, frame presentation, and board composition |
 | `src/render/camera.js` | Visibility, camera bounds/follow/pan, and screen-to-world conversion |
 | `src/render/sprites.js` | Atlas loading, sprite drawing/tinting, and glow/ground-shadow caches |
 | `src/ui/frame.js` | Viewport frame wiring: the safe-area probe (`AGFrame.read_safe_insets`), canvas-relative insets, `compute_ui_layout`, and `draw_ui_framed` — the single UI-draw transform choke point every UI-draw path uses |
@@ -198,8 +199,6 @@ written atomically (tmp file + rename, cleaned up on failure) through the inject
 
 ### Architecture and tooling
 
-- [ ] Separate simulation timing from `Renderer` so rendering consumes game state rather
-  than owning the run loop.
 - [ ] Reduce `src/ui/app.js` to application composition, with focused screen-rendering and
   input/widget modules, after establishing explicit shared dependencies.
 - [ ] Evaluate explicit dependency management: native ES modules without a bundler, or a

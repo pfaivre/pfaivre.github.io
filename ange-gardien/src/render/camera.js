@@ -67,7 +67,7 @@ Renderer.prototype.update_camera = function(dt) {
     if (pan === 'cancelled') { this.clamp_camera(); }
     if (this.camera.mode === 'follow' && this.run) {
         var td = this.toudou;
-        var t01 = this.reduced ? 1 : Math.max(0, Math.min(1, this.acc / SIM_STEP_MS));
+        var t01 = this.reduced ? 1 : Math.max(0, Math.min(1, this.move_progress));
         var e = ease_in_out(t01);
         var px = td.fx + (td.tx - td.fx) * e;
         var py = td.fy + (td.ty - td.fy) * e;

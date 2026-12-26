@@ -1,7 +1,6 @@
 
 var RENDER_W = 544;
 var RENDER_H = 384;
-var SIM_STEP_MS = 220;
 var CELL = 32;
 var SKY_H = 32;
 var BOARD_OX = 32;
@@ -84,7 +83,7 @@ function Renderer(canvas) {
     this.plunge = null;
     this.pendingPoof = false;
     this.toudouHidden = false;
-    this.acc = 0;
+    this.move_progress = 0;
     this.lastTs = -1;
     this.elapsed = 0;
     this.toudou = { fx: 0, fy: 0, tx: 0, ty: 0, angle: 0, targetAngle: 0,
@@ -165,9 +164,8 @@ function Renderer(canvas) {
 // instead of guarding each call site with `renderer.transition_active &&`.
 Renderer.prototype.transition_active = function() { return false; };
 
-// Canonical "may the run simulation advance this frame?" policy, owned here
-// so frame() and the ui tick cannot drift apart. A guide modal or a
-// transition overlay both pause the run (input is gated under each).
+// Guide modals and transition overlays pause the app-owned run loop.
+// Input is gated under each overlay as well.
 Renderer.prototype.simulation_paused = function() {
     return this.guide_open || this.transition_active();
 };
@@ -273,7 +271,7 @@ Renderer.prototype.set_map = function(map, run) {
     this.toudou.blinkAt = 2000;
     this.toudou.lastX = null;
     this.toudou.lastY = null;
-    this.acc = 0;
+    this.move_progress = 0;
     this.lastTs = -1;
     this.particles = [];
     this.texts = [];
@@ -379,7 +377,7 @@ Renderer.prototype.flush_board = function() {
 // frame() consumes at its top (before the draw) — never in a separate task.
 Renderer.prototype.request_resize = function() { this.resize_pending = true; };
 
-Renderer.prototype.frame = function(ts) {
+Renderer.prototype.frame = function(ts, on_simulation) {
     if (this.resize_pending) {
         this.resize_pending = false;
         this.resize();
@@ -391,31 +389,7 @@ Renderer.prototype.frame = function(ts) {
     this.update_toudou_anim(dt, this.toudou_dir_name());
     if (this.screen_name === 'intro') { this.update_intro_stroll(dt); }
     if (this.screen_name === 'game' && this.map) { this.update_butterfly(dt); }
-    if (this.run && this.screen_name === 'game' && !this.simulation_paused()) {
-        // no simulation under a guide or a transition overlay either (input
-        // is gated there, so the run must not advance)
-        var was_running = this.run.state === 'running';
-        if (was_running) {
-            this.acc += dt;
-            var guard = 0;
-            while (this.acc >= SIM_STEP_MS && this.run.state === 'running' && guard++ < 8) {
-                this.acc -= SIM_STEP_MS;
-                this.apply_events(step_run(this.run));
-            }
-        }
-        if (this.run.state === 'won') {
-            // the winning step's move must still play out: keep the interpolation
-            // running up to t01 = 1 so Toudou LANDS on the last carrot's cell
-            // (draw clamps t01 at 1, so he then holds there). On the transition
-            // frame dt was ALREADY added above — adding it again would start the
-            // winning glide one frame early (double-counted dt)
-            if (!was_running) { this.acc = Math.min(this.acc + dt, SIM_STEP_MS); }
-        } else if (this.run.state !== 'running') {
-            this.acc = 0;
-        }
-    } else {
-        this.acc = 0;
-    }
+    if (on_simulation) { on_simulation(dt); }
     this.check_toudou_landing();
     this.update_camera(dt);
     this.draw(dt);
