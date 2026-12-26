@@ -89,7 +89,7 @@ scope; Node tools, tests, and debug-only scripts stay outside `src/`.
 | `src/core/version.js` | Classic build-version single source for the service-worker cache and module adapter |
 | `src/core/version.mjs` | Native-module adapter exposing the classic version during the migration |
 | `src/ui/app.mjs` | Screens, widgets, DOM events, accessibility text, and app orchestration |
-| `src/audio/engine.js` | Synthesized effects and generative music |
+| `src/audio/engine.mjs` | Native audio factory with injectable audio-context and timer dependencies |
 | `sw.js` | Offline application-shell caching |
 
 Keep game-rule decisions in the engine rather than duplicating them in UI or rendering.

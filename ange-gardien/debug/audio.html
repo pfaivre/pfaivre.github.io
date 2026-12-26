@@ -86,9 +86,13 @@
     <div id="result">pending</div>
   </main>
 
-  <script src="../src/audio/engine.js"></script>
-  <script src="audio-debug.js"></script>
-  <script>
+  <script type="module" src="../src/audio/engine.mjs"></script>
+  <script type="module" src="audio-debug.mjs"></script>
+  <script type="module">
+    import { createAudio } from '../src/audio/engine.mjs';
+    import { createAudioDebug } from './audio-debug.mjs';
+    var AGAUDIO = createAudio();
+    var AGDEBUG = createAudioDebug({ AGAUDIO: AGAUDIO });
     window.onerror = function(msg, src, line) {
       document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + (src || '').split('/').pop() + ':' + line;
     };

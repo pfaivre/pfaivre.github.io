@@ -2,10 +2,12 @@ import { AG_VERSION } from '../core/version.mjs';
 import { createRunLoop } from '../core/run-loop.mjs';
 import { createGuide } from './guide.mjs';
 import { createSave, SAVE_VERSION, SAVE_KEY } from '../core/save.mjs';
+import { createAudio } from '../audio/engine.mjs';
 
 (function() {
     if (typeof document === 'undefined') { return; }
 
+    var AGAUDIO = createAudio();
     var AGSave = createSave({
         LEVELS: LEVELS,
         VEGETABLES: VEGETABLES,
@@ -1594,6 +1596,7 @@ import { createSave, SAVE_VERSION, SAVE_KEY } from '../core/save.mjs';
 
         if (/[#&]debug/.test(location.hash || '')) {
             window.__AG = {
+                audio: function() { return AGAUDIO; },
                 place_at: function(x, y, dir) { selected = { type: 'arrow', dir: dir !== undefined ? dir : 1 }; try_place(x, y); },
                 katana_at: function(x, y) { selected = { type: 'katana' }; try_place(x, y); },
                 launch_run: do_launch,

@@ -15,8 +15,7 @@ function read_case(name) {
     return fs.readFileSync(path.join(__dirname, name), 'utf8');
 }
 
-const src = ['src/core/engine.js', 'src/core/autotile.js', 'src/core/map-generator.js',
-    'src/audio/engine.js']
+const src = ['src/core/engine.js', 'src/core/autotile.js', 'src/core/map-generator.js']
     .map(read_src).join('\n');
 
 const E = new Function(src + '\n;return {' +
@@ -30,17 +29,20 @@ const E = new Function(src + '\n;return {' +
     'cell_blocks_item, occupied_at, placement_decision,' +
     'place_arrow, remove_arrow, can_place_katana, place_katana, remove_katana, launch_run, step_run, tick_timer,' +
     'poof_back, stop_run,' +
-    'advance_core, score_run, stars_for, total_coins, AGAUDIO,' +
+    'advance_core, score_run, stars_for, total_coins,' +
     'AUTOTILE_VARIANTS, autotile_mask, autotile_index, autotile_sprite_name,' +
     'autotile_flip_v, autotile_flip_h, autotile_kind, autotile_cell_mask' +
     '};')();
 
 node_before(async () => {
-    const [runLoopModule, guideModule, saveModule] = await Promise.all([
+    const [runLoopModule, guideModule, saveModule, audioModule] = await Promise.all([
         import(pathToFileURL(path.join(ROOT, 'src/core/run-loop.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/ui/guide.mjs')).href),
-        import(pathToFileURL(path.join(ROOT, 'src/core/save.mjs')).href)
+        import(pathToFileURL(path.join(ROOT, 'src/core/save.mjs')).href),
+        import(pathToFileURL(path.join(ROOT, 'src/audio/engine.mjs')).href)
     ]);
+    E.createAudio = audioModule.createAudio;
+    E.AGAUDIO = E.createAudio();
     E.AGRunLoop = runLoopModule.createRunLoop({
         step_run: E.step_run,
         tick_timer: E.tick_timer
