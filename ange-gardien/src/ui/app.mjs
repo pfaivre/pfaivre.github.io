@@ -2,6 +2,7 @@ import { AG_VERSION } from '../core/version.mjs';
 import { createRunLoop } from '../core/run-loop.mjs';
 import { createGuide } from './guide.mjs';
 import { createGuideFlow } from './guide-flow.mjs';
+import { createModalFlow } from './modal-flow.mjs';
 import { createInput } from './input.mjs';
 import { createKeyboard } from './keyboard.mjs';
 import { createPointer } from './pointer.mjs';
@@ -81,6 +82,20 @@ import { createAudio } from '../audio/engine.mjs';
         announce: announce,
         announce_level: announce_level,
         persist: persist
+    });
+    var AGModalFlow = createModalFlow({
+        AGLayout: AGLayout,
+        audio: AGAUDIO,
+        get_modal: function() { return modal; },
+        set_modal: function(value) { modal = value; },
+        set_focus_action: function(value) { focus_action = value; },
+        get_renderer: function() { return renderer; },
+        fw: fw,
+        fh: fh,
+        ui_s: ui_s,
+        ts: ts,
+        frame: frame,
+        wrap_text: wrap_text
     });
     var DIR_LABEL = ['haut', 'droite', 'bas', 'gauche'];
     var AGGameActions = createGameActions({
@@ -369,52 +384,6 @@ import { createAudio } from '../audio/engine.mjs';
         return lines;
     }
 
-    function open_modal(m) {
-        // The title union (string or array) is normalized once, here; every
-        // consumer (layout, drawing, debug state) uses modal.titleLines.
-        var titleLines = Array.isArray(m.title) ? m.title : [m.title];
-        var geo = AGLayout.modal(fw(), fh(), ui_s(), {
-            title: titleLines, stars: m.stars, text: m.text, extra: m.extra,
-            buttons: m.buttons
-        }, wrap_text, renderer.text_line_height(ts(1)));
-        modal = m;
-        modal.titleLines = titleLines;
-        modal.x = geo.x; modal.y = geo.y; modal.w = geo.w; modal.h = geo.h;
-        modal.titleY0 = geo.titleY0;
-        modal.titleLineH = geo.titleLineH;
-        modal.lines = geo.lines;
-        modal.widgets = geo.buttons.map(function(r, i) {
-            return {
-                action: 'modal_' + i, x: r.x, y: r.y, w: r.w, h: r.h,
-                label: m.buttons[i].label, accent: !!m.buttons[i].accent
-            };
-        });
-        focus_action = m.buttons.length ? 'modal_0' : null;
-    }
-
-    function activate_modal_button(i) {
-        if (!modal) { return; }
-        var b = modal.buttons[i];
-        AGAUDIO.click();
-        // The pressed button's center anchors the iris when the action
-        // re-enters a level (win "Suivant", fail "Niveau 1"). Only computed
-        // for buttons that opt in via wantsOrigin — the generic modal-button
-        // contract stays clean for the many callbacks that ignore it.
-        // Captured before modal is cleared.
-        var origin = null;
-        if (b && b.wantsOrigin) {
-            var w = modal.widgets && modal.widgets[i];
-            origin = w ? AGLayout.to_canvas({ x: w.x + w.w / 2, y: w.y + w.h / 2 }, frame()) : null;
-        }
-        if (b && b.keepOpen) {
-            if (b.fn) { b.fn(origin); }
-            return;
-        }
-        modal = null;
-        if (b && b.fn) { b.fn(origin); }
-    }
-
-
     function announce_level() {
         if (screen === 'game' && run) {
             announce('Niveau ' + (tier + 1) + ' — placez vos flèches, puis lancez Toudou (espace).');
@@ -574,7 +543,7 @@ import { createAudio } from '../audio/engine.mjs';
 
     function activate(action) {
         if (modal) {
-            if (action === 'modal_0' || action === 'modal_1') { activate_modal_button(action === 'modal_0' ? 0 : 1); }
+            if (action === 'modal_0' || action === 'modal_1') { AGModalFlow.activate_modal_button(action === 'modal_0' ? 0 : 1); }
             return;
         }
         if (action === 'jouer') { AGAUDIO.click(); show_screen('levels'); return; }
@@ -588,7 +557,7 @@ import { createAudio } from '../audio/engine.mjs';
         }
         if (action === 'reset') {
             AGAUDIO.click();
-            open_modal({
+            AGModalFlow.open_modal({
                 title: 'Réinitialiser ?',
                 text: 'Tout sera effacé : niveaux, étoiles, records, pièces, légumes.',
                 buttons: [
@@ -708,7 +677,7 @@ import { createAudio } from '../audio/engine.mjs';
                 (vegMsg ? ' ' + vegMsg : ''));
         } else if (run.state === 'lost') {
             var forfeit = !!run.stop_forfeit;
-            open_modal({
+            AGModalFlow.open_modal({
                 title: forfeit ? LOST_LABEL.stop : (LOST_LABEL[run.reason] || 'Perdu !'),
                 text: forfeit
                     ? 'Le temps est écoulé et vous avez arrêté la course : on retourne au niveau 1 (les niveaux restent débloqués).'
@@ -730,7 +699,7 @@ import { createAudio } from '../audio/engine.mjs';
 
     function open_win_modal(wp) {
         var s = wp.s, stars = wp.stars, level = wp.level, last = wp.last;
-        open_modal({
+        AGModalFlow.open_modal({
             title: last ? ['Partie', 'terminée !'] : ['Niveau ' + level, 'réussi !'],
             stars: stars,
             text: 'Pièces +' + s.coins + ' — temps +' + s.time_bonus + ' — niveau +' + s.completion,

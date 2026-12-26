@@ -35,10 +35,11 @@ const E = new Function(src + '\n;return {' +
     '};')();
 
 node_before(async () => {
-    const [runLoopModule, guideModule, guideFlowModule, saveModule, audioModule, widgetsModule, inputModule, keyboardModule, pointerModule, menuScreensModule, overlayScreensModule, gameScreenModule, gameActionsModule] = await Promise.all([
+    const [runLoopModule, guideModule, guideFlowModule, modalFlowModule, saveModule, audioModule, widgetsModule, inputModule, keyboardModule, pointerModule, menuScreensModule, overlayScreensModule, gameScreenModule, gameActionsModule] = await Promise.all([
         import(pathToFileURL(path.join(ROOT, 'src/core/run-loop.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/ui/guide.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/ui/guide-flow.mjs')).href),
+        import(pathToFileURL(path.join(ROOT, 'src/ui/modal-flow.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/core/save.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/audio/engine.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/ui/widgets.mjs')).href),
@@ -52,6 +53,7 @@ node_before(async () => {
     ]);
     E.createAudio = audioModule.createAudio;
     E.createGuideFlow = guideFlowModule.createGuideFlow;
+    E.createModalFlow = modalFlowModule.createModalFlow;
     E.AGAUDIO = E.createAudio();
     E.AGWidgets = widgetsModule.createWidgets({ LEVELS: E.LEVELS, option_level: E.option_level });
     E.createInput = inputModule.createInput;
@@ -170,6 +172,7 @@ const CASE_FILES = [
     'test-save.js',
     'test-guide.js',
     'test-guide-flow.js',
+    'test-modal-flow.js',
     'test-audio.js',
     'test-autotile.js',
     'test-bush.js',
