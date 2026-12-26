@@ -195,6 +195,16 @@ written atomically (tmp file + rename, cleaned up on failure) through the inject
   live-shadow path exactly; padding sized in the same baked px (2×blur+2) so offscreen
   shadow clipping (WebKit included) cannot square off the halo. Pinned in
   tests/test-render.js; verify on a real iPhone (game board and level select).
+- [x] Fix the iOS vegetable glow still rendering as a square after the v40 bake-resolution
+  fix, now also on level select. Root cause: `sprite_glow` computed the blit position from
+  the scale alone (`round(dx * effScale) / effScale`), ignoring the CTM translation
+  components — fractional camera offset on the board, fractional safe-area frame offset on
+  level select. The blit landed on a half-pixel boundary and nearest-neighbor sampling
+  blockified the halo. Fix (v43): read the full CTM via `ctx.getTransform()` and snap the
+  device-space dest rect to whole backing px (same strategy as `_snap_rect_to_backing` in
+  `sprite()`); the baked sprite size also follows the CTM (`round(m.a * dw)`) so glow and
+  sprite stay pixel-aligned. Without `getTransform` the legacy scale-only path is kept.
+  Pinned in tests/test-render.js; verify on a real iPhone (game board and level select).
 - [x] Fix the desktop « pixel line on one sprite edge » when a sprite is scaled by a
   non-integer factor. Two changes (v41): (1) `resize()` now picks `renderScale = dpr`
   for integer dpr, so both resampling steps — the in-canvas `baseScale = dpr/renderScale`

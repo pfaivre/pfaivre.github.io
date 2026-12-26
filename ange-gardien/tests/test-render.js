@@ -352,6 +352,108 @@ test('render: sprite_glow bakes at backing resolution and blits 1:1 (iOS square-
     }
 });
 
+test('render: sprite_glow snaps the blit to the backing-pixel grid under a translated CTM (iOS fractional-translation bug)', () => {
+    // Regression: sprite_glow computed the blit position from the scale alone
+    // (round(dx * E) / E), ignoring the CTM translation components (camera,
+    // safe-area frame, world offset). With a fractional translation the blit
+    // landed on a half-pixel boundary and nearest-neighbor sampling turned
+    // the halo into a square — on the iOS board (fractional camera) and on
+    // level select (fractional safe-area frame offset). The fix reads the
+    // full CTM via getTransform() and snaps the device-space dest rect to
+    // whole backing px, same strategy as _snap_rect_to_backing (sprite()).
+    const mainCalls = [];
+    // iPhone board: baseScale 1 * zoom 2, camera at a fractional offset.
+    const m = { a: 2, b: 0, c: 0, d: 2, e: 0.5, f: 1.25 };
+    const mainCtx = { shadowBlur: 0, shadowColor: '', shadowOffsetX: 0, shadowOffsetY: 0,
+        imageSmoothingEnabled: false, globalAlpha: 1,
+        save: function() {}, restore: function() {},
+        getTransform: function() { return m; },
+        drawImage: function() { mainCalls.push(Array.prototype.slice.call(arguments)); } };
+    const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return mainCtx; } });
+    r.frames = { carrot: { x: 0, y: 0, w: 16, h: 16 } };
+    r.atlas = { fakeAtlas: true };
+
+    const bakes = [];
+    const origDocument = globalThis.document;
+    globalThis.document = { createElement: function() {
+        const bake = { canvas: null, ctx: null, calls: [] };
+        const ctx = { imageSmoothingEnabled: true, globalAlpha: 1, shadowBlur: 0,
+            shadowColor: '', shadowOffsetX: 0, shadowOffsetY: 0,
+            drawImage: function() { bake.calls.push(Array.prototype.slice.call(arguments)); } };
+        const cv = { width: 0, height: 0, getContext: function() { return ctx; } };
+        bake.canvas = cv; bake.ctx = ctx;
+        bakes.push(bake);
+        return cv;
+    } };
+    try {
+        r.sprite_glow('carrot', 10.3, 20.7, 24, 24);
+        assertEqual(bakes.length, 1, 'one bake');
+        const b = bakes[0];
+        const blur = Math.round(7 * m.a);
+        const pad = blur * 2 + 2;
+        // Baked sprite size matches what sprite() snaps to: round(m.a * dw).
+        const bw = Math.round(m.a * 24);
+        assertEqual(b.canvas.width, bw + pad * 2, 'baked width uses the CTM scale');
+        assertEqual(b.ctx.shadowBlur, blur, 'bake blur from the CTM scale');
+
+        assertEqual(mainCalls.length, 1, 'one blit on the main ctx');
+        const blit = mainCalls[0];
+        // Device-space dest rect must be integer-aligned for a 1:1 blit.
+        const devX = m.a * blit[1] + m.e;
+        const devY = m.d * blit[2] + m.f;
+        const devW = m.a * blit[3];
+        const devH = m.d * blit[4];
+        assertEqual(devX, Math.round(devX), 'device dest x is a whole backing px');
+        assertEqual(devY, Math.round(devY), 'device dest y is a whole backing px');
+        assertEqual(devW, b.canvas.width, 'device dest width == baked width (1:1)');
+        assertEqual(devH, b.canvas.height, 'device dest height == baked height (1:1)');
+        // The sprite inside the glow canvas (at pad,pad) must land on the same
+        // device px that sprite() snaps to via _snap_rect_to_backing.
+        const spriteDevX = devX + pad;
+        const spriteDevY = devY + pad;
+        assertEqual(spriteDevX, Math.round(m.a * 10.3 + m.e),
+            'glow sprite lands on the same device x as sprite()');
+        assertEqual(spriteDevY, Math.round(m.d * 20.7 + m.f),
+            'glow sprite lands on the same device y as sprite()');
+    } finally {
+        globalThis.document = origDocument;
+    }
+});
+
+test('render: sprite_glow falls back to scale-only blit without getTransform', () => {
+    // Without getTransform (older browsers, DOM-less test envs) the legacy
+    // scale-only path is kept: dest size = baked size / effScale, position
+    // from round(dx * effScale) - pad.
+    const mainCalls = [];
+    const mainCtx = { shadowBlur: 0, shadowColor: '', shadowOffsetX: 0, shadowOffsetY: 0,
+        imageSmoothingEnabled: false, globalAlpha: 1,
+        save: function() {}, restore: function() {},
+        drawImage: function() { mainCalls.push(Array.prototype.slice.call(arguments)); } };
+    const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return mainCtx; } });
+    r.frames = { carrot: { x: 0, y: 0, w: 16, h: 16 } };
+    r.atlas = { fakeAtlas: true };
+
+    const origDocument = globalThis.document;
+    globalThis.document = { createElement: function() {
+        const ctx = { imageSmoothingEnabled: true, globalAlpha: 1, shadowBlur: 0,
+            shadowColor: '', shadowOffsetX: 0, shadowOffsetY: 0,
+            drawImage: function() {} };
+        return { width: 0, height: 0, getContext: function() { return ctx; } };
+    } };
+    try {
+        const E = 2;
+        r.sprite_glow('carrot', 10, 20, 24, 24, E);
+        assertEqual(mainCalls.length, 1, 'one blit');
+        const blit = mainCalls[0];
+        const blur = Math.round(7 * E);
+        const pad = blur * 2 + 2;
+        assertEqual(blit[1] * E, Math.round(10 * E) - pad, 'legacy blit x');
+        assertEqual(blit[2] * E, Math.round(20 * E) - pad, 'legacy blit y');
+    } finally {
+        globalThis.document = origDocument;
+    }
+});
+
 test('render: sprite_glow direct path sets the live shadowBlur in backing px (reference)', () => {
     // Live shadows ignore the CTM: shadowBlur is already in backing-store px.
     // The cached path must reproduce this exact blur (pinned in the test above:
