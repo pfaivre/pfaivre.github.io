@@ -67,6 +67,14 @@ export function shortest_angle_delta(from, to) {
 }
 
 
+// Minimum imports to construct a Renderer:
+//   import { Renderer } from './renderer.mjs';
+//   import '../ui/frame.mjs';    // read_insets, compute_ui_layout (resize calls them)
+//   import '../render/camera.mjs'; // clamp_camera (resize calls it)
+// The constructor calls this.resize(), which invokes those prototype methods.
+// Pages that also call frame(), set_map(), or draw() need the full extension
+// set (sprites, text, particles, effects, toudou, butterfly, board, background,
+// ui, transition) — see src/ui/app.mjs for the canonical import list.
 export function Renderer(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
@@ -266,6 +274,10 @@ Renderer.prototype.resize = function() {
     this.clamp_camera();
 };
 
+// set_map additionally calls: resync_pickups, build_decor, build_bg (background.mjs),
+// build_grass_field (grass.mjs/board.mjs), redraw_board (board.mjs),
+// visible_world_w/h and clamp_camera (camera.mjs). Import the full extension
+// set before calling set_map.
 Renderer.prototype.set_map = function(map, run) {
     this.pan_gesture.cancel();
     this.map = map;
