@@ -1,9 +1,18 @@
 import { AG_VERSION } from '../core/version.mjs';
 import { createRunLoop } from '../core/run-loop.mjs';
+import { createGuide } from './guide.mjs';
 
 (function() {
     if (typeof document === 'undefined') { return; }
 
+    var AGGuide = createGuide({
+        LEVELS: LEVELS,
+        CELL_CUT_GRASS: CELL_CUT_GRASS,
+        CELL_CARROT_CUT: CELL_CARROT_CUT,
+        CELL_BUSH_CUT: CELL_BUSH_CUT,
+        CELL_MINE: CELL_MINE,
+        CELL_TOGGLE: CELL_TOGGLE
+    });
     var AGRunLoop = createRunLoop({ step_run: step_run, tick_timer: tick_timer });
     var els = {};
     var renderer = null;

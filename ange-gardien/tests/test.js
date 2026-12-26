@@ -16,8 +16,7 @@ function read_case(name) {
 }
 
 const src = ['src/core/engine.js', 'src/core/autotile.js', 'src/core/map-generator.js',
-    'src/ui/guide.js', 'src/core/save.js',
-    'src/audio/engine.js']
+    'src/core/save.js', 'src/audio/engine.js']
     .map(read_src).join('\n');
 
 const E = new Function(src + '\n;return {' +
@@ -33,17 +32,27 @@ const E = new Function(src + '\n;return {' +
     'poof_back, stop_run,' +
     'advance_core, score_run, stars_for, total_coins, validate_save, apply_win_rewards, AGAUDIO,' +
     'AUTOTILE_VARIANTS, autotile_mask, autotile_index, autotile_sprite_name,' +
-    'autotile_flip_v, autotile_flip_h, autotile_kind, autotile_cell_mask, AGGuide' +
+    'autotile_flip_v, autotile_flip_h, autotile_kind, autotile_cell_mask' +
     '};')();
 
 node_before(async () => {
-    const moduleUrl = pathToFileURL(path.join(ROOT, 'src/core/run-loop.mjs')).href;
-    const runLoopModule = await import(moduleUrl);
+    const [runLoopModule, guideModule] = await Promise.all([
+        import(pathToFileURL(path.join(ROOT, 'src/core/run-loop.mjs')).href),
+        import(pathToFileURL(path.join(ROOT, 'src/ui/guide.mjs')).href)
+    ]);
     E.AGRunLoop = runLoopModule.createRunLoop({
         step_run: E.step_run,
         tick_timer: E.tick_timer
     });
     E.SIM_STEP_MS = runLoopModule.SIM_STEP_MS;
+    E.AGGuide = guideModule.createGuide({
+        LEVELS: E.LEVELS,
+        CELL_CUT_GRASS: E.CELL_CUT_GRASS,
+        CELL_CARROT_CUT: E.CELL_CARROT_CUT,
+        CELL_BUSH_CUT: E.CELL_BUSH_CUT,
+        CELL_MINE: E.CELL_MINE,
+        CELL_TOGGLE: E.CELL_TOGGLE
+    });
 });
 
 

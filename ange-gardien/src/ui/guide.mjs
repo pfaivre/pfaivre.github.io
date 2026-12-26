@@ -1,4 +1,6 @@
-var AGGuide = (function() {
+export function createGuide({
+    LEVELS, CELL_CUT_GRASS, CELL_CARROT_CUT, CELL_BUSH_CUT, CELL_MINE, CELL_TOGGLE
+}) {
     var TITLE = 'Ange gardien';
 
     function item(sprite, x, y, dir, options) {
@@ -168,4 +170,4 @@ var AGGuide = (function() {
         seen: seen, due: due, mark_seen: mark_seen, mark_viewed: mark_viewed,
         GENERAL: GENERAL, MECHANICS: MECHANICS, MECHANIC_ORDER: MECHANIC_ORDER
     };
-})();
+}

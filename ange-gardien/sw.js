@@ -18,7 +18,7 @@ var APP_SHELL = [
     './src/core/run-loop.mjs',
     './src/core/autotile.js',
     './src/core/map-generator.js',
-    './src/ui/guide.js',
+    './src/ui/guide.mjs',
     './src/core/save.js',
     './src/ui/layout.js',
     './src/ui/gestures.js',

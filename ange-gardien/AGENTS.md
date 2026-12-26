@@ -75,7 +75,7 @@ scope; Node tools, tests, and debug-only scripts stay outside `src/`.
 | `src/core/engine.js` | Canonical game rules, run state, placement, scoring, and levels |
 | `src/core/run-loop.mjs` | Native run-loop factory with injected engine timer/step dependencies |
 | `src/core/map-generator.js` | Seeded, solvable map generation |
-| `src/ui/guide.js` | Paged onboarding content, first-appearance triggers, and illustrative scenes |
+| `src/ui/guide.mjs` | Native guide factory with injected level data and cell constants |
 | `src/core/save.js` | Save validation, migration, and persistence |
 | `src/ui/layout.js` | Responsive widget geometry, scroll metrics, modal fitting, and pure view geometry (`inset_frame`, `canvas_insets`, `reclaim_bottom` — the bottom-inset reclaim policy, `chrome_rects`, canvas↔frame converters, `pick_widget`) |
 | `src/ui/gestures.js` | Explicit scroll/pan state machines and motion physics |
