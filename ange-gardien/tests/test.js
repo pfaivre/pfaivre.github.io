@@ -19,23 +19,23 @@ const src = ['src/core/engine.js', 'src/core/autotile.js', 'src/core/map-generat
     .map(read_src).join('\n');
 
 const E = new Function(src + '\n;return {' +
-    'DIR_NAMES, DX, DY, OPP, CELL_EMPTY, CELL_WALL, CELL_BUSH, CELL_CARROT, CELL_START, CELL_MINE,' +
+    'DIR_NAMES, DX, DY, OPP, NEIGH8, CELL_EMPTY, CELL_WALL, CELL_BUSH, CELL_CARROT, CELL_START, CELL_MINE,' +
     'CELL_CUT_GRASS, CELL_WALL_DOWN, CELL_TOGGLE, CELL_VEGETABLE, CELL_CARROT_CUT, CELL_BUSH_CUT,' +
     'is_carrot_cell, is_bush_cell, is_cut_cell,' +
-    'COIN_VALUES, LEVELS, VEGETABLES, VEGETABLE_BY_ID, roll_vegetable_levels,' +
+    'COIN_VALUES, POOF_REASON, LEVELS, VEGETABLES, VEGETABLE_BY_ID, roll_vegetable_levels,' +
     'BUYABLES, BUYABLE_BY_ID, OPTION_DEFAULTS, default_options, option_level, buy_option, apply_options, credit_coin_wallet,' +
-    'make_rng, fresh_grid, skey, dir_index, katana_front_cell, generate_map, new_run, can_place,' +
+    'make_rng, rand_int, shuffle_arr, fresh_grid, copy_grid, skey, dir_index, katana_front_cell, generate_map, new_run, can_place,' +
     'BUSH_SPRITES, bush_sprite_index, cell_hash, carrot_flipped,' +
     'cell_blocks_item, occupied_at, placement_decision,' +
     'place_arrow, remove_arrow, can_place_katana, place_katana, remove_katana, launch_run, step_run, tick_timer,' +
     'poof_back, stop_run,' +
-    'advance_core, score_run, stars_for, total_coins,' +
+    'advance_core, arm_mines_around, make_world, in_grid, score_run, stars_for, total_coins,' +
     'AUTOTILE_VARIANTS, autotile_mask, autotile_index, autotile_sprite_name,' +
     'autotile_flip_v, autotile_flip_h, autotile_kind, autotile_cell_mask' +
     '};')();
 
 node_before(async () => {
-    const [runLoopModule, guideModule, guideFlowModule, modalFlowModule, navigationModule, attemptFlowModule, frameFlowModule, menuActionsModule, debugFlowModule, saveModule, audioModule, widgetsModule, widgetFlowModule, accessibilityModule, inputModule, keyboardModule, pointerModule, menuScreensModule, overlayScreensModule, gameScreenModule, gameActionsModule] = await Promise.all([
+    const [runLoopModule, guideModule, guideFlowModule, modalFlowModule, navigationModule, attemptFlowModule, frameFlowModule, menuActionsModule, debugFlowModule, saveModule, audioModule, widgetsModule, widgetFlowModule, accessibilityModule, inputModule, keyboardModule, pointerModule, menuScreensModule, overlayScreensModule, gameScreenModule, gameActionsModule, levelsModule, engineModule, mapGeneratorModule, autotileModule, layoutModule, gesturesModule] = await Promise.all([
         import(pathToFileURL(path.join(ROOT, 'src/core/run-loop.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/ui/guide.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/ui/guide-flow.mjs')).href),
@@ -56,8 +56,28 @@ node_before(async () => {
         import(pathToFileURL(path.join(ROOT, 'src/ui/menu-screens.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/ui/overlay-screens.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/ui/game-screen.mjs')).href),
-        import(pathToFileURL(path.join(ROOT, 'src/ui/game-actions.mjs')).href)
+        import(pathToFileURL(path.join(ROOT, 'src/ui/game-actions.mjs')).href),
+        import(pathToFileURL(path.join(ROOT, 'src/core/levels.mjs')).href),
+        import(pathToFileURL(path.join(ROOT, 'src/core/engine.mjs')).href),
+        import(pathToFileURL(path.join(ROOT, 'src/core/map-generator.mjs')).href),
+        import(pathToFileURL(path.join(ROOT, 'src/core/autotile.mjs')).href),
+        import(pathToFileURL(path.join(ROOT, 'src/ui/layout.mjs')).href),
+        import(pathToFileURL(path.join(ROOT, 'src/ui/gestures.mjs')).href)
     ]);
+    E.mjs = {
+        levels: levelsModule,
+        engine: engineModule,
+        mapGenerator: mapGeneratorModule,
+        autotile: autotileModule,
+        layout: layoutModule,
+        gestures: gesturesModule
+    };
+    // Classic versions for consistency testing
+    E.classicLayout = new Function(read_src('src/ui/layout.js') + '\n;return AGLayout;')();
+    E.classicGestures = new Function(
+        read_src('src/ui/layout.js') + '\n' +
+        read_src('src/ui/gestures.js') +
+        '\n;return AGGestures;')();
     E.createAudio = audioModule.createAudio;
     E.createGuideFlow = guideFlowModule.createGuideFlow;
     E.createModalFlow = modalFlowModule.createModalFlow;
@@ -225,6 +245,7 @@ const CASE_FILES = [
     'test-png.js',
     'test-icons.js',
     'test-sw.js',
+    'test-mjs-consistency.js',
     'test-app.js'
 ];
 for (const name of CASE_FILES) {

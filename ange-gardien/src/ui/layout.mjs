@@ -1,0 +1,779 @@
+
+const AGLayout = (function() {
+    function ux(scale, n) { return Math.round(n * scale); }
+    function rect(x, y, w, h) { return { x: x, y: y, w: w, h: h }; }
+    function narrow(w, h, scale) { return w < 560 * scale && h > w; }
+    function guide_scale(h, scale) { return Math.min(scale, Math.max(1, h / 240)); }
+    function clamp_offset(layout, offset) {
+        return Math.max(0, Math.min(layout.maxScroll || 0, offset));
+    }
+    function rubber_band(raw, maxScroll, factor) {
+        if (maxScroll <= 0) { return 0; }
+        if (raw < 0) { return raw * factor; }
+        if (raw > maxScroll) { return maxScroll + (raw - maxScroll) * factor; }
+        return raw;
+    }
+    // Incremental rubber-band resistance for inertial motion: a step that
+    // crosses an edge, or pushes further out while already past it, is damped
+    // by the factor; steps back toward the content are unresisted. Unlike
+    // applying rubber_band() to the absolute position, this stays continuous
+    // when the motion starts from an already over-scrolled position (no
+    // double-damping jump). A locked axis (max <= min) never moves.
+    // Returns { value, resisted } so callers never infer edge contact from
+    // float comparison.
+    function resist_step(current, step, min, max, factor) {
+        if (max <= min) { return { value: current, resisted: step !== 0 }; }
+        var next = current + step;
+        if (step > 0) {
+            if (current >= max) { return { value: current + step * factor, resisted: true }; }
+            if (next > max) { return { value: max + (next - max) * factor, resisted: true }; }
+        } else if (step < 0) {
+            if (current <= min) { return { value: current + step * factor, resisted: true }; }
+            if (next < min) { return { value: min + (next - min) * factor, resisted: true }; }
+        }
+        return { value: next, resisted: false };
+    }
+    function scroll_metrics(layout, top, viewportH, contentH) {
+        layout.viewportTop = top;
+        layout.viewportH = Math.max(0, viewportH);
+        layout.contentH = Math.max(0, contentH);
+        layout.maxScroll = Math.max(0, layout.contentH - layout.viewportH);
+        return layout;
+    }
+    function reveal(layout, offset, r) {
+        var bottom = layout.viewportTop + layout.viewportH;
+        if (r.y < layout.viewportTop) {
+            offset -= layout.viewportTop - r.y;
+        } else if (r.y + r.h > bottom) {
+            offset += r.y + r.h - bottom;
+        }
+        return clamp_offset(layout, offset);
+    }
+
+    function game(w, h, scale) {
+        var margin = ux(scale, 8), gap = ux(scale, 12), actionGap = ux(scale, 8);
+        var singleTool = ux(scale, 36), singleGap = ux(scale, 4);
+        var singleToolsW = 5 * singleTool + 4 * singleGap;
+        var singleTimerW = ux(scale, 88), singleLaunchW = ux(scale, 88);
+        var singleLevelsW = ux(scale, 72);
+        var required = 2 * margin + singleToolsW + 2 * gap + singleTimerW +
+            singleLaunchW + actionGap + singleLevelsW;
+        var stacked = narrow(w, h, scale) || required > w;
+        var tools = [], i;
+
+        if (!stacked) {
+            var singleBarH = Math.min(ux(scale, 48), Math.round(h * 0.22));
+            var singleBotY = h - singleBarH;
+            var singleY = singleBotY + Math.round((singleBarH - singleTool) / 2);
+            var extra = Math.max(0, w - required);
+            for (i = 0; i < 5; i++) {
+                tools.push(rect(margin + i * (singleTool + singleGap), singleY, singleTool, singleTool));
+            }
+            var singleToolsEnd = margin + singleToolsW;
+            var extraBeforeTimer = Math.floor(extra / 2);
+            var extraBeforeLaunch = extra - extraBeforeTimer;
+            var singleTimerX = singleToolsEnd + gap + extraBeforeTimer;
+            var singleLaunchX = singleTimerX + singleTimerW + gap + extraBeforeLaunch;
+            var singleLevelsX = singleLaunchX + singleLaunchW + actionGap;
+            var singleTimerBarH = Math.min(ux(scale, 18), singleTool);
+            return {
+                mode: 'single', barH: singleBarH, botY: singleBotY, toolSize: singleTool,
+                tools: tools,
+                timer: rect(singleTimerX, singleY, singleTimerW, singleTool),
+                timerBar: rect(singleTimerX, singleBotY + Math.round((singleBarH - singleTimerBarH) / 2),
+                    singleTimerW, singleTimerBarH),
+                launch: rect(singleLaunchX, singleY, singleLaunchW, singleTool),
+                levels: rect(singleLevelsX, singleY, singleLevelsW, singleTool),
+                wild: { x: margin, y: Math.max(0, singleBotY - ux(scale, 24)) }
+            };
+        }
+
+        var toolSize = ux(scale, 32), toolGap = ux(scale, 4);
+        var topPad = ux(scale, 4), rowGap = ux(scale, 8), bottomPad = ux(scale, 8);
+        var desiredBarH = topPad + 2 * toolSize + rowGap + bottomPad;
+        var maxBarH = Math.round(h * (narrow(w, h, scale) ? 0.28 : 0.42));
+        var barH = Math.max(2 * toolSize + ux(scale, 4), Math.min(desiredBarH, maxBarH));
+        var botY = h - barH;
+        var toolsW = 5 * toolSize + 4 * toolGap;
+        var toolsX = Math.round((w - toolsW) / 2);
+        var toolsY = botY + topPad;
+        for (i = 0; i < 5; i++) {
+            tools.push(rect(toolsX + i * (toolSize + toolGap), toolsY, toolSize, toolSize));
+        }
+        var actionY = toolsY + toolSize + rowGap;
+        var actionGapStacked = ux(scale, 6);
+        var available = Math.max(1, w - 2 * margin - 2 * actionGapStacked);
+        var timerW = Math.round(available * 72 / 208);
+        var launchW = Math.round(available * 72 / 208);
+        var levelsW = Math.max(1, available - timerW - launchW);
+        var timerX = margin;
+        var launchX = timerX + timerW + actionGapStacked;
+        var levelsX = launchX + launchW + actionGapStacked;
+        var timerPad = ux(scale, 4);
+        var timerBarH = Math.max(1, Math.min(ux(scale, 18), toolSize - 2 * timerPad));
+        return {
+            mode: 'stacked', barH: barH, botY: botY, toolSize: toolSize,
+            tools: tools,
+            timer: rect(timerX, actionY, timerW, toolSize),
+            timerBar: rect(timerX + timerPad,
+                actionY + Math.round((toolSize - timerBarH) / 2),
+                Math.max(1, timerW - 2 * timerPad), timerBarH),
+            launch: rect(launchX, actionY, launchW, toolSize),
+            levels: rect(levelsX, actionY, levelsW, toolSize),
+            wild: { x: margin, y: margin }
+        };
+    }
+
+    function levels(w, h, scale, count) {
+        var isNarrow = narrow(w, h, scale);
+        var cols = isNarrow ? 2 : (w < ux(scale, 500) ? 3 : 6);
+        var cellW = ux(scale, 76), cellH = ux(scale, 56);
+        var gapX = ux(scale, 12), gapY = ux(scale, 12);
+        var gridW = cols * cellW + (cols - 1) * gapX;
+        var gx0 = Math.round((w - gridW) / 2);
+        var headerH = isNarrow ? ux(scale, 68) : ux(scale, 60);
+        var navH = isNarrow ? ux(scale, 44) : ux(scale, 50);
+        var rows = Math.ceil(count / cols);
+        var contentH = rows * cellH + Math.max(0, rows - 1) * gapY;
+        var cells = [], n;
+        for (n = 0; n < count; n++) {
+            var col = n % cols, row = Math.floor(n / cols);
+            cells.push(rect(gx0 + col * (cellW + gapX), headerH + row * (cellH + gapY), cellW, cellH));
+        }
+        var settings, shop;
+        if (isNarrow) {
+            var nbW = Math.round((w - ux(scale, 24)) / 2);
+            var navY = h - navH + ux(scale, 4);
+            settings = rect(ux(scale, 8), navY, nbW, ux(scale, 32));
+            shop = rect(ux(scale, 8) + nbW + ux(scale, 8), navY, nbW, ux(scale, 32));
+        } else {
+            var settingsW = ux(scale, 100), shopW = ux(scale, 104), navGap = ux(scale, 8);
+            var nx = Math.round((w - settingsW - shopW - navGap) / 2);
+            var wideY = h - ux(scale, 50);
+            settings = rect(nx, wideY, settingsW, ux(scale, 32));
+            shop = rect(nx + settingsW + navGap, wideY, shopW, ux(scale, 32));
+        }
+        return scroll_metrics({
+            narrow: isNarrow, cols: cols, cells: cells, settings: settings, shop: shop
+        }, headerH, h - headerH - navH - ux(scale, 8), contentH);
+    }
+
+    function shop(w, h, scale, items, status, wrap, minLineH) {
+        var isNarrow = narrow(w, h, scale);
+        var compact = isNarrow || w < ux(scale, 560);
+        var cardX = ux(scale, 8), cardW = w - 2 * cardX;
+        var buttonW = ux(scale, 72), buttonH = ux(scale, 32);
+        // minLineH is the real height of one text line (glyphs + shadow
+        // offset); stacked lines must never overlap, whatever the font metrics.
+        var lineH = Math.max(ux(scale, 10), minLineH || 0);
+        var statusY = isNarrow ? ux(scale, 92) : ux(scale, 64);
+        var statusLines = status ? wrap(status, Math.max(1, w - ux(scale, 32))) : [];
+        var baseHeaderH = isNarrow ? ux(scale, 104) : ux(scale, 80);
+        var headerH = baseHeaderH + Math.max(0, statusLines.length - 1) * lineH;
+        var textX = cardX + ux(scale, 42);
+        var textW = Math.max(1, cardW - ux(scale, 42) - (compact ? ux(scale, 16) : buttonW + ux(scale, 16)));
+        var rows = [], y = headerH;
+        items.forEach(function(item) {
+            var lines = wrap(item.desc, textW);
+            var nameY = ux(scale, 6), descY = Math.max(ux(scale, 17), nameY + (minLineH || 0));
+            var textH = descY + Math.max(1, lines.length) * lineH;
+            var rowH = compact ? Math.max(ux(scale, 72), textH + buttonH + ux(scale, 12))
+                : Math.max(ux(scale, 56), textH + ux(scale, 8));
+            var buttonY = compact ? rowH - buttonH - ux(scale, 6) : Math.round((rowH - buttonH) / 2);
+            rows.push({
+                item: item, y: y, h: rowH, lines: lines,
+                textX: textX, textW: textW, nameY: nameY, descY: descY, lineH: lineH,
+                iconX: cardX + ux(scale, 10), iconY: ux(scale, 8), iconSize: ux(scale, 24),
+                buttonX: cardX + cardW - buttonW - ux(scale, 8), buttonY: buttonY,
+                buttonW: buttonW, buttonH: buttonH
+            });
+            y += rowH;
+        });
+        var back = isNarrow
+            ? rect(Math.round((w - ux(scale, 88)) / 2), ux(scale, 56), ux(scale, 88), ux(scale, 28))
+            : rect(w - ux(scale, 96) - ux(scale, 8), ux(scale, 8), ux(scale, 88), ux(scale, 28));
+        var statusRows = statusLines.map(function(text, i) {
+            return { text: text, y: statusY + i * lineH };
+        });
+        return scroll_metrics({
+            narrow: isNarrow, compact: compact, cardX: cardX, cardW: cardW,
+            rows: rows, back: back, statusRows: statusRows
+        }, headerH, h - headerH - ux(scale, 8), y - headerH);
+    }
+
+    function settings(w, h, scale) {
+        var pw = Math.min(ux(scale, 360), w - ux(scale, 32));
+        var px = Math.round((w - pw) / 2);
+        var titleH = ux(scale, 56);
+        var panel = rect(px, titleH + ux(scale, 8), pw, ux(scale, 200));
+        var soundY = panel.y + ux(scale, 29);
+        var musicY = soundY + ux(scale, 48);
+        var extraY = soundY + ux(scale, 96);
+        var halfW = Math.round((pw - ux(scale, 8)) / 2);
+        var rows = [
+            { action: 'toggle_sound', label: 'Son', rect: rect(px, soundY, pw, ux(scale, 40)) },
+            { action: 'toggle_music', label: 'Musique', rect: rect(px, musicY, pw, ux(scale, 40)) }
+        ];
+        var back = rect(Math.round((w - ux(scale, 120)) / 2), h - ux(scale, 60), ux(scale, 120), ux(scale, 36));
+        return scroll_metrics({
+            panel: panel, rows: rows,
+            rules: rect(px, extraY, halfW, ux(scale, 36)),
+            reset: rect(px + halfW + ux(scale, 8), extraY, halfW, ux(scale, 36)),
+            back: back
+        }, titleH, back.y - ux(scale, 8) - titleH, ux(scale, 208));
+    }
+
+    function guide(W, H, scale, spec, wrap, minLineH) {
+        scale = guide_scale(H, scale);
+        var lineH = Math.max(ux(scale, 11), minLineH || 0);
+        if (spec.preview && W >= 320 && H < 180) {
+            var shortMargin = ux(scale, 4);
+            var shortW = Math.min(ux(scale, 460), Math.max(1, W - 2 * shortMargin));
+            var shortX = Math.round((W - shortW) / 2);
+            var shortMaxH = Math.max(1, H - 2 * shortMargin);
+            var shortPad = ux(scale, 4);
+            var shortGap = ux(scale, 2);
+            var shortTitleH = Math.max(ux(scale, 16), spec.titleLineH || 0);
+            var shortSubtitleH = Math.max(lineH, spec.subtitleLineH || 0, ux(scale, 10));
+            var shortTextH = Math.max(1, minLineH || lineH);
+            var shortPageH = shortTextH;
+            var shortButtonH = ux(scale, 20);
+            var shortInnerW = Math.max(1, shortW - 2 * shortPad);
+            var shortPreviewColW = Math.min(ux(scale, 140), Math.floor(shortInnerW * 0.42));
+            var shortColumnGap = ux(scale, 8);
+            var shortTextW = Math.max(1, shortInnerW - shortPreviewColW - shortColumnGap);
+            var shortWrapped = wrap(spec.text || '', shortTextW);
+            if (!shortWrapped.length) { shortWrapped = ['']; }
+            var shortLines = shortWrapped.map(function(text) {
+                return { text: text, h: shortTextH };
+            });
+            var shortTextHeight = shortLines.length * shortTextH;
+            var shortFixed = 2 * shortPad + shortTitleH + shortSubtitleH + shortPageH +
+                shortButtonH + shortGap * 4;
+            var shortAvailable = Math.max(0, shortMaxH - shortFixed);
+            var shortPreviewH = Math.max(0, Math.min(ux(scale, 48),
+                shortAvailable, Math.floor(shortPreviewColW / 2)));
+            var shortContentH = Math.max(shortPreviewH, shortTextHeight);
+            if (shortContentH <= shortAvailable) {
+                var shortTotal = shortFixed + shortContentH;
+                var shortY = Math.max(Math.round(shortMargin / 2),
+                    Math.round((H - shortTotal) / 2));
+                var shortCursor = shortY + shortPad;
+                var shortTitleY = shortCursor;
+                shortCursor += shortTitleH + shortGap;
+                var shortSubtitleY = shortCursor;
+                shortCursor += shortSubtitleH + shortGap;
+                var shortContentY = shortCursor;
+                var shortPreviewW = shortPreviewH * 2;
+                var shortPreview = shortPreviewH > 0 ? rect(
+                    shortX + shortPad + Math.floor((shortPreviewColW - shortPreviewW) / 2),
+                    shortContentY + Math.floor((shortContentH - shortPreviewH) / 2),
+                    shortPreviewW, shortPreviewH) : null;
+                var shortTextX = shortX + shortPad + shortPreviewColW + shortColumnGap;
+                var shortLineY = shortContentY;
+                shortLines.forEach(function(line) {
+                    line.y = shortLineY;
+                    shortLineY += line.h;
+                });
+                var shortPageY = shortContentY + shortContentH + shortGap;
+                var shortButtonsY = shortPageY + shortPageH + shortGap;
+                var shortButtons = [];
+                var shortCount = (spec.buttons || []).length;
+                if (shortCount) {
+                    var shortButtonGap = ux(scale, 10);
+                    var shortButtonW = Math.max(1, Math.min(ux(scale, 150),
+                        Math.floor((shortW - 2 * shortPad - shortButtonGap * (shortCount - 1)) / shortCount)));
+                    var shortButtonsW = shortCount * shortButtonW +
+                        (shortCount - 1) * shortButtonGap;
+                    var shortButtonsX = shortX + Math.round((shortW - shortButtonsW) / 2);
+                    for (var shortI = 0; shortI < shortCount; shortI++) {
+                        shortButtons.push(rect(shortButtonsX + shortI * (shortButtonW + shortButtonGap),
+                            shortButtonsY, shortButtonW, shortButtonH));
+                    }
+                }
+                return {
+                    x: shortX, y: shortY, w: shortW, h: shortTotal,
+                    titleY: shortTitleY, subtitleY: shortSubtitleY,
+                    preview: shortPreview, textX: shortTextX, textW: shortTextW,
+                    headerW: shortInnerW, lines: shortLines, pageY: shortPageY,
+                    buttons: shortButtons, lineH: shortTextH, sideBySide: true,
+                    titleH: shortTitleH, subtitleH: shortSubtitleH
+                };
+            }
+        }
+        var margin = ux(scale, 10);
+        var w = Math.min(ux(scale, 460), Math.max(1, W - 2 * margin));
+        var x = Math.round((W - w) / 2);
+        var maxH = Math.max(1, H - 2 * margin);
+        var chosen = null;
+        for (var si = 0; si < 3 && !chosen; si++) {
+            var compact = si === 1, minimal = si === 2;
+            var pad = ux(scale, minimal ? 4 : (compact ? 8 : 14));
+            var gap = ux(scale, minimal ? 2 : (compact ? 4 : 8));
+            var titleH = Math.max(ux(scale, minimal ? 16 : (compact ? 24 : 30)),
+                spec.titleLineH || 0);
+            var subtitleH = Math.max(lineH, spec.subtitleLineH || 0,
+                ux(scale, minimal ? 10 : (compact ? 14 : 18)));
+            var pageH = lineH;
+            var buttonH = ux(scale, minimal ? 20 : (compact ? 26 : 32));
+            var maxPreview = ux(scale, minimal ? 48 : (compact ? 80 : 150));
+            var minPreview = ux(scale, minimal ? 24 : (compact ? 36 : 64));
+            var textW = Math.max(1, w - 2 * pad);
+            var wrapped = wrap(spec.text || '', textW);
+            if (!wrapped.length) { wrapped = ['']; }
+            var lines = wrapped.map(function(text) { return { text: text, h: lineH }; });
+            var textH = lines.length * lineH;
+            var gapCount = spec.preview ? 5 : 4;
+            var fixed = 2 * pad + titleH + subtitleH + pageH + buttonH + gap * gapCount;
+            var available = Math.max(0, maxH - fixed);
+            var previewH = 0;
+            if (spec.preview) {
+                previewH = Math.max(0, Math.min(maxPreview, available - textH, Math.floor(textW / 2)));
+            }
+            var total = fixed + textH + previewH;
+            var fits = total <= maxH && (!spec.preview || previewH >= minPreview);
+            if (fits || si === 2) {
+                chosen = { pad: pad, gap: gap, titleH: titleH, subtitleH: subtitleH,
+                    pageH: pageH, buttonH: buttonH, textW: textW, lines: lines,
+                    textH: textH, fixed: fixed, previewH: previewH, total: total,
+                    minPreview: minPreview, previewRequested: !!spec.preview };
+            }
+        }
+        var excess = chosen.total - maxH;
+        if (excess > 0 && chosen.previewH > chosen.minPreview) {
+            var reduction = Math.min(chosen.previewH - chosen.minPreview, excess);
+            chosen.previewH -= reduction;
+            excess -= reduction;
+        }
+        if (excess > 0 && chosen.textH > 0) {
+            var availableText = Math.max(0, maxH - chosen.fixed - chosen.previewH);
+            var factor = availableText / chosen.textH;
+            chosen.textH = 0;
+            chosen.lines.forEach(function(line) {
+                line.h = Math.max(1, Math.floor(line.h * factor));
+                chosen.textH += line.h;
+            });
+            excess = chosen.fixed + chosen.previewH + chosen.textH - maxH;
+        }
+        if (excess > 0 && chosen.previewH > 1) {
+            chosen.previewH = Math.max(1, chosen.previewH - excess);
+        }
+        var hasPreview = chosen.previewRequested && chosen.previewH > 0;
+        var fixed = chosen.fixed - (chosen.previewRequested && !hasPreview ? chosen.gap : 0);
+        var h = Math.min(maxH, fixed + chosen.textH + chosen.previewH);
+        var y = Math.max(Math.round(margin / 2), Math.round((H - h) / 2));
+        var cursor = y + chosen.pad;
+        var titleY = cursor;
+        cursor += chosen.titleH + chosen.gap;
+        var subtitleY = cursor;
+        cursor += chosen.subtitleH + chosen.gap;
+        var preview = null;
+        if (hasPreview) {
+            var pw = Math.min(chosen.textW, chosen.previewH * 2);
+            var ph = Math.round(pw / 2);
+            preview = rect(x + Math.round((w - pw) / 2), cursor, pw, ph);
+            cursor += ph + chosen.gap;
+        }
+        chosen.lines.forEach(function(line) {
+            line.y = cursor;
+            cursor += line.h;
+        });
+        var pageY = cursor + chosen.gap;
+        cursor = pageY + chosen.pageH + chosen.gap;
+        var buttons = [];
+        var count = (spec.buttons || []).length;
+        if (count) {
+            var buttonGap = ux(scale, 10);
+            var bw = Math.max(1, Math.min(ux(scale, 150),
+                Math.floor((w - 2 * chosen.pad - buttonGap * (count - 1)) / count)));
+            var totalB = count * bw + (count - 1) * buttonGap;
+            var bx = x + Math.round((w - totalB) / 2);
+            for (var bi = 0; bi < count; bi++) {
+                buttons.push(rect(bx + bi * (bw + buttonGap), cursor, bw, chosen.buttonH));
+            }
+        }
+        return {
+            x: x, y: y, w: w, h: h, titleY: titleY, subtitleY: subtitleY,
+            preview: preview, textX: x + chosen.pad, textW: chosen.textW,
+            lines: chosen.lines, pageY: pageY, buttons: buttons, lineH: lineH
+        };
+    }
+
+    // Modal geometry: title lines, content lines and buttons fitted into the
+    // viewport. Two metric sets are tried in order — standard, then compact
+    // for short screens — and content lines are guaranteed to stay above the
+    // button row (in pathological cases gaps drop to zero and line heights
+    // are squeezed proportionally rather than overlap the buttons).
+    // minLineH is the real height of one text line (glyphs + shadow offset).
+    function modal(W, H, scale, spec, wrap, minLineH) {
+        var minTextH = minLineH || 0;
+        var titleLines = spec.title || [];
+        var buttonCount = (spec.buttons || []).length;
+        function metrics(compact) {
+            return compact ? {
+                titleLineH: ux(scale, 20), padTop: ux(scale, 6), padBot: ux(scale, 4),
+                gap: ux(scale, 1), textH: Math.max(ux(scale, 11), minTextH),
+                starsH: ux(scale, 30), starsSize: ux(scale, 26),
+                footerH: ux(scale, 50), buttonH: ux(scale, 28), buttonOff: ux(scale, 40),
+                margin: ux(scale, 16)
+            } : {
+                titleLineH: ux(scale, 22), padTop: ux(scale, 10), padBot: ux(scale, 6),
+                gap: ux(scale, 2), textH: Math.max(ux(scale, 11), minTextH),
+                starsH: ux(scale, 36), starsSize: ux(scale, 32),
+                footerH: ux(scale, 60), buttonH: ux(scale, 32), buttonOff: ux(scale, 46),
+                margin: ux(scale, 40)
+            };
+        }
+        var chosen = null, si, M, mw, headerH, lines, h, maxH;
+        for (si = 0; si < 2 && !chosen; si++) {
+            M = metrics(si === 1);
+            mw = Math.min(ux(scale, 380), W - ux(scale, 24));
+            headerH = M.padTop + titleLines.length * M.titleLineH + M.padBot;
+            lines = [];
+            if (spec.stars) {
+                lines.push({ stars: spec.stars, h: M.starsH, size: M.starsSize });
+            }
+            if (spec.text) {
+                wrap(spec.text, Math.max(1, mw - ux(scale, 40))).forEach(function(ln) {
+                    lines.push({ text: ln, color: '#3a2f26', scale: 1, h: M.textH });
+                });
+            }
+            if (spec.extra) {
+                spec.extra.forEach(function(ln) {
+                    lines.push({ text: ln.text, color: ln.color, scale: ln.scale || 1,
+                        h: Math.round(M.textH * (ln.scale || 1)) });
+                });
+            }
+            h = headerH + ux(scale, 2);
+            lines.forEach(function(ln) { h += ln.h + M.gap; });
+            h += M.footerH;
+            maxH = H - M.margin;
+            if (h <= maxH || si === 1) {
+                chosen = { M: M, mw: mw, headerH: headerH, lines: lines,
+                    h: Math.min(h, maxH) };
+            }
+        }
+        M = chosen.M;
+        var modalH = chosen.h;
+        var x = Math.round((W - chosen.mw) / 2);
+        var y = Math.max(Math.round(M.margin / 2), Math.round((H - modalH) / 2));
+        var buttons = [], i;
+        if (buttonCount) {
+            var bw = Math.min(ux(scale, 150),
+                Math.round((chosen.mw - ux(scale, 24)) / buttonCount) - ux(scale, 8));
+            var gapB = ux(scale, 12);
+            var total = buttonCount * bw + (buttonCount - 1) * gapB;
+            var x0 = Math.round((W - total) / 2);
+            for (i = 0; i < buttonCount; i++) {
+                buttons.push({ x: x0 + i * (bw + gapB), y: y + modalH - M.buttonOff,
+                    w: bw, h: M.buttonH });
+            }
+        }
+        // Hard guarantee: content lines never run into the button row.
+        var gap = M.gap;
+        if (buttonCount && lines.length) {
+            var avail = (y + modalH - M.buttonOff) - (y + chosen.headerH);
+            var need = 0, sumH = 0;
+            lines.forEach(function(ln) { need += ln.h + gap; sumH += ln.h; });
+            if (need > avail) {
+                gap = 0;
+                if (sumH > avail && sumH > 0) {
+                    var factor = Math.max(0, avail) / sumH;
+                    lines.forEach(function(ln) {
+                        ln.h = Math.max(1, Math.floor(ln.h * factor));
+                        if (ln.size !== undefined) { ln.size = Math.min(ln.size, ln.h); }
+                    });
+                }
+            }
+        }
+        var ly = y + chosen.headerH;
+        lines.forEach(function(ln) { ln.y = ly; ly += ln.h + gap; });
+        return {
+            x: x, y: y, w: chosen.mw, h: modalH, headerH: chosen.headerH,
+            titleY0: y + M.padTop, titleLineH: M.titleLineH,
+            lines: lines, buttons: buttons
+        };
+    }
+
+    // Canonical orientation predicate: portrait means taller than wide.
+    // (narrow() is a different notion — small AND portrait — used by the
+    // list screens; the title screen only cares about orientation.)
+    function portrait(w, h) { return h > w; }
+
+    // Title-screen ui scale: like guide_scale, never let a touch scale make
+    // the title UI taller than a short viewport can host (phone landscape
+    // with browser chrome) — the Jouer button and the texts shrink together
+    // instead of colliding with Toudou or the title.
+    function intro_scale(h, scale) { return Math.min(scale, Math.max(1, h / 240)); }
+
+    // Title text top on the title screen: near the top edge, except in
+    // portrait where it drops below the sky strip (skyBottomY, viewport px)
+    // so the title never sits in front of the sky.
+    function intro_title_y(scale, isPortrait, skyBottomY) {
+        var y = ux(scale, 20);
+        if (isPortrait) { y = Math.max(y, Math.round(skyBottomY) + ux(scale, 10)); }
+        return y;
+    }
+
+    // Jouer button placement on the title screen. Hard invariants, in
+    // priority order: (1) on-screen and clear of the footer text; (2) never
+    // cover Toudou — his forbidden band runs from his halo top down to the
+    // ground line; (3) clear of the title text, grazed only when 1 and 2
+    // cannot all hold (a grazed title beats a covered character). groundY /
+    // toudouTopY are viewport px (renderer.intro_ui_metrics); titleBottom /
+    // footerTop are the raw text edges — the gaps are applied here, inside.
+    function intro_button(w, h, scale, groundY, toudouTopY, titleBottom, footerTop) {
+        var bw = ux(scale, 160), bh = ux(scale, 40);
+        var gap = ux(scale, 10);
+        var maxY = footerTop - gap - bh;
+        var y;
+        if (maxY >= Math.round(groundY) + gap) {
+            y = maxY; // bottom-aligned just above the footer, below Toudou
+        } else {
+            // Above his halo instead: center in the free band when it fits.
+            var lo = titleBottom + ux(scale, 8);
+            var hi = Math.min(Math.round(toudouTopY) - gap - bh, maxY);
+            if (hi >= lo) { y = Math.round((lo + hi) / 2); }
+            else { y = Math.max(0, Math.min(lo, hi)); } // graze the title, never Toudou
+        }
+        y = Math.max(0, Math.min(y, h - bh));
+        return rect(Math.round((w - bw) / 2), y, bw, bh);
+    }
+
+    // Greedy word wrap over the injected width measure — the same algorithm
+    // ui.js wrap_text() uses, kept here so the title layout needs no wrap
+    // callback (and tests need no wrap mirror).
+    function wrap_lines(text, maxW, scale, measure) {
+        var words = String(text).split(/\s+/);
+        var lines = [], cur = '';
+        for (var i = 0; i < words.length; i++) {
+            var t = cur ? cur + ' ' + words[i] : words[i];
+            if (!cur || measure.width(t, scale) <= maxW) { cur = t; }
+            else { lines.push(cur); cur = words[i]; }
+        }
+        if (cur) { lines.push(cur); }
+        return lines;
+    }
+
+    // Full title-screen geometry over the cover-scaled meadow: viewport-
+    // anchored title and disclaimer plus the Jouer button placed from the
+    // renderer's scene landmarks (metrics = renderer.intro_ui_metrics()).
+    // All text measurement goes through the injected `measure` callbacks
+    // (the AGLayout.shop precedent), so the real wiring is unit-testable in
+    // Node and ui.js keeps only the cache plumbing. `texts` carries the
+    // display strings; the effective (height-capped) ui scale is returned as
+    // `scale` so callers draw with the same scale the geometry used.
+    // In portrait the title drops below the sky strip and the disclaimer
+    // wraps onto several lines at a readable size; in landscape the
+    // disclaimer fits on one line, wrapping only when even the fitted scale
+    // overflows (the full-screen title has no clip rect to hide a bleed).
+    function intro_screen(w, h, scale, metrics, texts, measure) {
+        var s = intro_scale(h, scale);
+        var isPortrait = portrait(w, h);
+        var maxTextW = w - ux(s, 24);
+        var titleScale = measure.fit(texts.title, maxTextW,
+            Math.max(1, Math.round(2 * s)), true);
+        var titleY = intro_title_y(s, isPortrait, metrics.skyBottomY);
+        var titleBottom = titleY + measure.lineHeight(titleScale, true);
+        // Optional build-version line under the title (small font). It extends
+        // the title block downward: the Jouer button takes the block bottom as
+        // its lower bound, so it never covers the version line either.
+        var version = null;
+        var blockBottom = titleBottom;
+        if (texts.version) {
+            var versionScale = measure.fit(texts.version, maxTextW,
+                Math.max(1, Math.round(s)));
+            var versionY = titleBottom + ux(s, 4);
+            version = { cx: Math.round(w / 2), y: versionY,
+                scale: versionScale, text: texts.version };
+            blockBottom = versionY + measure.lineHeight(versionScale);
+        }
+        var footerScale, footerLines;
+        if (isPortrait) {
+            // Never shrink the disclaimer below a readable pixel size (scale
+            // 1 glyphs are 5x8): wrap it onto several lines instead.
+            footerScale = Math.max(Math.max(1, Math.round(s)), 2);
+            footerLines = wrap_lines(texts.footer, maxTextW, footerScale, measure);
+        } else {
+            footerScale = measure.fit(texts.footer, maxTextW,
+                Math.max(1, Math.round(s)));
+            footerLines = [texts.footer];
+            if (measure.width(texts.footer, footerScale) > maxTextW) {
+                // fit bottoms out at scale 1: wrap instead of bleeding off
+                // both viewport edges.
+                footerLines = wrap_lines(texts.footer, maxTextW, footerScale, measure);
+            }
+        }
+        var footerLineH = measure.lineHeight(footerScale);
+        var footerH = footerLines.length * footerLineH;
+        var gap = ux(s, 10);
+        var footerTop = h - ux(s, 14) - footerH;
+        // The disclaimer never covers Toudou either: when the bottom-anchored
+        // slot would cross his band (halo top .. ground line — short/wide
+        // viewports where he stands near the bottom edge), it moves up just
+        // above his halo, under the button, which stacks above it.
+        if (footerTop < metrics.groundY && footerTop + footerH > metrics.toudouTopY) {
+            footerTop = Math.max(0, Math.round(metrics.toudouTopY) - gap - footerH);
+        }
+        return {
+            scale: s,
+            maxTextW: maxTextW,
+            title: { cx: Math.round(w / 2), y: titleY, scale: titleScale, text: texts.title },
+            version: version,
+            footer: { cx: Math.round(w / 2), y: footerTop, scale: footerScale,
+                lines: footerLines, lineH: footerLineH },
+            button: intro_button(w, h, s, metrics.groundY, metrics.toudouTopY,
+                blockBottom, footerTop)
+        };
+    }
+
+    function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+    // env() insets are VIEWPORT-relative, but the canvas may not start at the
+    // viewport origin (the DOM header on large screens): subtract the canvas's
+    // own offset so the insets can be applied canvas-relative. Without this,
+    // a visible header double-counts the top inset (iPad standalone). Pure;
+    // the renderer feeds it the getBoundingClientRect rect + viewport size.
+    // Unknown viewport (Node tests) means "the canvas fills the viewport".
+    function canvas_insets(insets, rect, viewportW, viewportH) {
+        insets = insets || {};
+        rect = rect || {};
+        // No rect info at all (null/{}): no offset info either -> identity.
+        var hasRect = typeof rect.width === 'number' || typeof rect.height === 'number' ||
+            typeof rect.left === 'number' || typeof rect.top === 'number';
+        if (!hasRect) {
+            return { top: insets.top || 0, right: insets.right || 0,
+                bottom: insets.bottom || 0, left: insets.left || 0 };
+        }
+        var left = Math.max(0, rect.left || 0);
+        var top = Math.max(0, rect.top || 0);
+        var right = typeof rect.right === 'number' ? rect.right : left + (rect.width || 0);
+        var bottom = typeof rect.bottom === 'number' ? rect.bottom : top + (rect.height || 0);
+        var vw = viewportW > 0 ? viewportW : right;
+        var vh = viewportH > 0 ? viewportH : bottom;
+        return {
+            top: Math.max(0, (insets.top || 0) - top),
+            left: Math.max(0, (insets.left || 0) - left),
+            bottom: Math.max(0, (insets.bottom || 0) - Math.max(0, vh - bottom)),
+            right: Math.max(0, (insets.right || 0) - Math.max(0, vw - right))
+        };
+    }
+
+    // Product policy (SPEC §8): the BOTTOM safe-area inset is RECLAIMED — the
+    // UI frame runs to the canvas bottom edge, so the HUD bar, menu content
+    // and modals use the space the home indicator used to reserve. The top
+    // and side insets are kept as read (status bar, notch, rounded corners).
+    // Pure; Renderer.resize applies it AFTER read_insets so every insets
+    // source — including test stubs — goes through the same policy. With the
+    // bottom inset zeroed, inset_frame always yields a frame that reaches the
+    // canvas bottom, so chrome_rects never emits a bottom strip.
+    function reclaim_bottom(insets) {
+        insets = insets || {};
+        return { top: insets.top || 0, right: insets.right || 0,
+            bottom: 0, left: insets.left || 0 };
+    }
+
+    // Canvas space <-> UI-frame space. Widgets, layouts and scroll viewports
+    // live in frame space; pointer coords, the game world and the iris anchors
+    // live in canvas space. One canonical pair instead of hand-rolled +/-origin
+    // arithmetic at every call site.
+    function to_frame(p, F) { return { x: p.x - F.x, y: p.y - F.y }; }
+    function to_canvas(p, F) { return { x: p.x + F.x, y: p.y + F.y }; }
+
+    function point_in_rect(p, r) {
+        return p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h;
+    }
+
+    // Widget hit-test policy, pure and frame-space: disabled widgets are
+    // skipped; widgets the caller flags as scrollable must also lie inside the
+    // scroll viewport (given as {y, h} — the gate is vertical, as in the UI).
+    // Returns the first hit widget or null. The caller wraps it with the
+    // screen policy (which widgets are scrollable) and the action mapping.
+    function pick_widget(list, fp, viewport, is_scrollable) {
+        for (var i = 0; i < list.length; i++) {
+            var w = list[i];
+            if (w.disabled) { continue; }
+            if (viewport && is_scrollable && is_scrollable(w) &&
+                    (fp.y < viewport.y || fp.y >= viewport.y + viewport.h)) { continue; }
+            if (point_in_rect(fp, w)) { return w; }
+        }
+        return null;
+    }
+
+    // The safe frame inside a w x h canvas once the insets are removed.
+    // Pure (no DOM): the renderer derives ui_frame from it and tests pin it.
+    // Insets are clamped so the frame always keeps at least 1px per axis.
+    function inset_frame(w, h, insets) {
+        insets = insets || {};
+        var l = clamp(insets.left || 0, 0, Math.max(0, w - 1));
+        var r = clamp(insets.right || 0, 0, Math.max(0, w - 1 - l));
+        var t = clamp(insets.top || 0, 0, Math.max(0, h - 1));
+        var b = clamp(insets.bottom || 0, 0, Math.max(0, h - 1 - t));
+        return { x: l, y: t, w: Math.max(1, w - l - r), h: Math.max(1, h - t - b) };
+    }
+
+    // Full-bleed game chrome, in UI-frame coordinates (the UI draw runs
+    // translated by the frame origin): the HUD bar paints from botY across the
+    // whole canvas width, and the safe-area strips outside the frame (top and
+    // sides — the bottom inset is reclaimed, so the frame reaches the canvas
+    // bottom and there is no bottom strip) get the same translucent fill, so
+    // the canvas covers the entire screen while every control stays inside
+    // the frame. With zero insets this is exactly the single legacy bar rect.
+    // Every rect is clamped to the canvas (translated by the frame origin) so
+    // even a degenerate frame — insets >= canvas — cannot paint off-canvas or
+    // with negative sizes. Pure so the geometry is pinned by tests.
+    function chrome_rects(canvasW, canvasH, frame, botY, barH) {
+        var F = frame || { x: 0, y: 0, w: canvasW, h: canvasH };
+        var rects = [];
+        function emit(x, y, w, h, role) {
+            // Clamp in canvas space, then convert back to frame space so the
+            // caller can fillRect directly under the frame translate.
+            var cx = clamp(F.x + x, 0, canvasW);
+            var cy = clamp(F.y + y, 0, canvasH);
+            var cw = clamp(F.x + x + w, 0, canvasW) - cx;
+            var ch = clamp(F.y + y + h, 0, canvasH) - cy;
+            if (cw <= 0 || ch <= 0) { return; }
+            rects.push({ x: cx - F.x, y: cy - F.y, w: cw, h: ch, role: role });
+        }
+        // 0 - F.x rather than -F.x: keeps +0 (not -0) when the inset is zero,
+        // so rects compare and serialize cleanly.
+        var ox = 0 - F.x, oy = 0 - F.y;
+        emit(ox, botY, canvasW, barH, 'bar');
+        if (F.y > 0) { emit(ox, oy, canvasW, F.y, 'top'); }
+        if (F.x > 0) { emit(ox, 0, F.x, botY, 'left'); }
+        if (F.x + F.w < canvasW) { emit(F.w, 0, canvasW - F.x - F.w, botY, 'right'); }
+        return rects;
+    }
+
+    // Title-screen layout in frame space. The meadow art is full-bleed
+    // (canvas space) while the title block lives in the safe frame, so the
+    // metrics the layout avoids (Toudou, the ground line, the sky) are
+    // shifted into frame space HERE — one place, pinned by tests, instead of
+    // a hand-rolled shift in the UI layer.
+    function intro_screen_frame(F, scale, metrics, texts, measure) {
+        var m = {
+            groundY: metrics.groundY - F.y,
+            toudouTopY: metrics.toudouTopY - F.y,
+            skyBottomY: metrics.skyBottomY - F.y
+        };
+        return intro_screen(F.w, F.h, scale, m, texts, measure);
+    }
+
+    return {
+        narrow: narrow, portrait: portrait, guide_scale: guide_scale,
+        game: game, levels: levels, shop: shop,
+        settings: settings, guide: guide, modal: modal,
+        intro_screen: intro_screen, intro_button: intro_button,
+        intro_title_y: intro_title_y, intro_scale: intro_scale,
+        intro_screen_frame: intro_screen_frame,
+        clamp_offset: clamp_offset, reveal: reveal,
+        rubber_band: rubber_band, resist_step: resist_step,
+        clamp: clamp, canvas_insets: canvas_insets, reclaim_bottom: reclaim_bottom,
+        to_frame: to_frame, to_canvas: to_canvas,
+        point_in_rect: point_in_rect, pick_widget: pick_widget,
+        inset_frame: inset_frame, chrome_rects: chrome_rects
+    };
+})();
+
+export { AGLayout };
+export default AGLayout;

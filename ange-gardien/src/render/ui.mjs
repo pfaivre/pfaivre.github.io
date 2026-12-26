@@ -1,0 +1,482 @@
+import { Renderer } from './renderer.mjs';
+import { font_metrics, text_shadow_style } from './text.mjs';
+import { AGLayout } from '../ui/layout.mjs';
+import { autotile_cell_mask, autotile_sprite_name } from '../core/autotile.mjs';
+import { bake_grass_field, GRASS_BASE } from './grass.mjs';
+import {
+    CELL_CUT_GRASS, CELL_EMPTY, CELL_WALL, CELL_WALL_DOWN, make_rng
+} from '../core/engine.mjs';
+
+
+
+const WOOD_TEXTURE_PALETTE = {
+    outer: '#2e2118', frame: '#5f4326', base: '#a97f52',
+    light: '#bb9160', hi: '#caa36f', dark: '#8a6240', deep: '#6f4c30'
+};
+const WOOD_TEXTURE_CACHE_MAX = 24;
+
+export function bake_wood_texture(c, rng, w, h) {
+    var P = WOOD_TEXTURE_PALETTE;
+    function fill(x, y, ww, hh, col) {
+        c.fillStyle = col;
+        c.fillRect(x, y, ww, hh);
+    }
+    function set(x, y, col) { fill(x, y, 1, 1, col); }
+    var x, y, i, k;
+    fill(2, 2, w - 4, h - 4, P.base);
+    for (y = 2; y < h - 2; y++) {
+        for (x = 2; x < w - 2; x++) {
+            var tone = Math.sin(x / 14 + y * 0.38) + 0.45 * Math.sin(x / 5.5 - y * 0.17);
+            var r = rng();
+            if (tone > 0.9 && r < 0.22) { set(x, y, P.light); }
+            else if (tone < -0.9 && r < 0.22) { set(x, y, P.dark); }
+        }
+    }
+    for (i = 0; i < 7; i++) {
+        var gy = 4 + ((rng() * (h - 8)) | 0);
+        var gx = 2 + ((rng() * 8) | 0);
+        var col = rng() < 0.65 ? P.dark : P.light;
+        while (gx < w - 2) {
+            var len = 8 + ((rng() * 17) | 0);
+            for (k = 0; k < len && gx + k < w - 2; k++) {
+                if (rng() < 0.10) {
+                    gy = Math.max(3, Math.min(h - 4, gy + (rng() < 0.5 ? -1 : 1)));
+                }
+                if (rng() < 0.88) { set(gx + k, gy, col); }
+            }
+            gx += len + 1 + ((rng() * 5) | 0);
+        }
+    }
+    var speckles = (w * h / 100) | 0;
+    for (i = 0; i < speckles; i++) {
+        set(2 + ((rng() * (w - 4)) | 0), 2 + ((rng() * (h - 4)) | 0),
+            rng() < 0.5 ? P.dark : P.light);
+    }
+    if (rng() < 0.65) {
+        var kx = 8 + ((rng() * (w - 16)) | 0);
+        var ky = 6 + ((rng() * (h - 12)) | 0);
+        for (var dy = -2; dy <= 2; dy++) {
+            for (var dx = -3; dx <= 3; dx++) {
+                var d = (dx * dx) / 9 + (dy * dy) / 4;
+                if (d <= 1) { set(kx + dx, ky + dy, d < 0.28 ? P.deep : (d < 0.62 ? P.dark : P.light)); }
+            }
+        }
+    }
+    fill(2, 2, w - 4, 1, P.hi);
+    fill(2, 3, w - 4, 1, P.light);
+    fill(2, h - 3, w - 4, 1, P.dark);
+    fill(2, 2, 1, h - 4, P.light);
+    fill(w - 3, 2, 1, h - 4, P.dark);
+    fill(0, 0, w, 1, P.outer);
+    fill(0, h - 1, w, 1, P.outer);
+    fill(0, 1, 1, h - 2, P.outer);
+    fill(w - 1, 1, 1, h - 2, P.outer);
+    fill(1, 1, w - 2, 1, P.frame);
+    fill(1, h - 2, w - 2, 1, P.frame);
+    fill(1, 2, 1, h - 4, P.frame);
+    fill(w - 2, 2, 1, h - 4, P.frame);
+}
+
+Renderer.prototype.wood_texture = function(w, h, seed) {
+    if (!this._woodTextures) { this._woodTextures = {}; }
+    seed = (seed === undefined ? 0 : seed) >>> 0;
+    var key = w + 'x' + h + ':' + seed;
+    if (this._woodTextures[key]) { return this._woodTextures[key]; }
+    if (Object.keys(this._woodTextures).length >= WOOD_TEXTURE_CACHE_MAX) { this._woodTextures = {}; }
+    var cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    var c = cv.getContext('2d');
+    c.imageSmoothingEnabled = false;
+    bake_wood_texture(c, make_rng(seed ^ 0x1eafb00b), w, h);
+    this._woodTextures[key] = cv;
+    return cv;
+};
+
+Renderer.prototype.draw_wood_face = function(x, y, w, h, hover, seed) {
+    this.ctx.drawImage(this.wood_texture(w, h, seed), x, y);
+    if (hover) {
+        this.ctx.fillStyle = 'rgba(255,255,255,0.10)';
+        this.ctx.fillRect(x, y, w, h);
+    }
+};
+
+Renderer.prototype.upx = function(n) {
+    var s = this.uiLayout ? this.uiLayout.scale : 1;
+    return Math.max(1, Math.round(n * s));
+};
+
+Renderer.prototype.draw_button = function(b) {
+    var ctx = this.ctx;
+    var x = Math.round(b.x), y = Math.round(b.y), w = Math.round(b.w), h = Math.round(b.h);
+    var u2 = this.upx(2), u1 = this.upx(1), u3 = this.upx(3), u5 = this.upx(5);
+    var dy = b.pressed ? u1 : 0;
+    var hover = b.hover && !b.disabled;
+    var wood = b.wood && w >= 16 && h >= 12;
+    if (wood) {
+        this.draw_wood_face(x, y + dy, w, h, hover, b.wood_seed);
+    } else {
+        var face = b.accent ? (hover ? '#f7bd63' : '#e8a33d') : (hover ? '#fff6e2' : '#f2ead8');
+        ctx.fillStyle = '#5b4636';
+        ctx.fillRect(x, y + dy, w, h);
+        ctx.fillStyle = face;
+        ctx.fillRect(x + u2, y + dy + u2, w - u2 * 2, h - u2 * 2);
+        ctx.fillStyle = hover ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.5)';
+        ctx.fillRect(x + u2, y + dy + u2, w - u2 * 2, hover ? u3 : u2);
+        if (hover) {
+            ctx.fillStyle = 'rgba(255,255,255,0.35)';
+            ctx.fillRect(x + u2, y + dy + u5, w - u2 * 2, u1);
+        }
+    }
+    if (b.selected) {
+        ctx.strokeStyle = '#f2c14e';
+        ctx.lineWidth = u2;
+        ctx.strokeRect(x + u1, y + dy + u1, w - u2, h - u2);
+    }
+    if (b.disabled) {
+        ctx.fillStyle = 'rgba(16,26,38,0.5)';
+        ctx.fillRect(x, y + dy, w, h);
+    }
+    var uiScale = this.uiLayout ? this.uiLayout.scale : 1;
+    var scale = b.scale || Math.max(1, Math.round((b.text_scale || 1) * uiScale));
+    var label = b.label || '';
+    var gh = font_metrics(b.big).gh;
+    var tw = label ? this.text_width(label, scale, b.big) : 0;
+    var f = b.icon && this.frames && this.atlas ? this.frames[b.icon] : null;
+    var iw = f ? f.w : 0, ih = f ? f.h : 0;
+    var iconGap = this.upx(4);
+    var total = (f && label) ? iw + iconGap + tw : (f ? iw : tw);
+    var cx0 = x + Math.round((w - total) / 2);
+    var cy = y + dy + Math.round((h - (f ? ih : gh * scale)) / 2);
+    var ty = f ? cy + Math.round((ih - gh * scale) / 2) : cy;
+    if (f) {
+        this.ctx.save();
+        this.ctx.translate(cx0 + iw / 2, cy + ih / 2);
+        if (b.rot) { this.ctx.rotate(b.rot * Math.PI / 180); }
+        this.ctx.drawImage(this.atlas, f.x, f.y, f.w, f.h, -iw / 2, -ih / 2, iw, ih);
+        this.ctx.restore();
+        cx0 += iw + iconGap;
+    }
+    if (label) {
+        this.draw_text_left(cx0, ty, label, b.disabled ? '#9a94a0' : (b.label_color || '#3a2f26'), scale, b.big);
+    }
+    if (b.focused) { // in-canvas focus ring (drawn on top, never clipped)
+        ctx.strokeStyle = '#ffd166';
+        ctx.lineWidth = u2;
+        ctx.strokeRect(x - u3, y - u3, w + u3 * 2, h + u3 * 2);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = u1;
+        ctx.strokeRect(x - u5, y - u5, w + u5 * 2, h + u5 * 2);
+    }
+};
+
+Renderer.prototype.draw_panel = function(x, y, w, h) {
+    var ctx = this.ctx;
+    var u2 = this.upx(2);
+    ctx.fillStyle = '#5b4636';
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = '#f2ead8';
+    ctx.fillRect(x + u2, y + u2, w - u2 * 2, h - u2 * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    ctx.fillRect(x + u2, y + u2, w - u2 * 2, u2);
+};
+
+Renderer.prototype.draw_checkbox = function(x, y, on, size) {
+    size = size || 14;
+    var ctx = this.ctx;
+    var p2 = Math.max(1, Math.round(size * 2 / 14));
+    var p4 = Math.max(2, Math.round(size * 4 / 14));
+    var inner = size - p2 * 2;
+    var dot = Math.max(2, size - p4 * 2);
+    ctx.fillStyle = '#5b4636';
+    ctx.fillRect(x, y, size, size);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(x + p2, y + p2, inner, inner);
+    if (on) {
+        ctx.fillStyle = '#2e9e4f';
+        ctx.fillRect(x + p4, y + p4, dot, dot);
+    }
+};
+
+Renderer.prototype.dim = function(alpha) {
+    // Covers the WHOLE canvas, not just the UI frame: the UI draw runs
+    // translated by the frame origin (Renderer.draw_ui_framed), so the fill
+    // starts at the negated origin and runs one full canvas — modals dim the
+    // full-bleed artwork too. 0 - F.x keeps +0 (not -0) at zero insets.
+    var F = this.ui_frame;
+    this.ctx.fillStyle = 'rgba(8,14,26,' + alpha + ')';
+    this.ctx.fillRect(0 - F.x, 0 - F.y, this.viewW, this.viewH);
+};
+
+// Full-bleed game chrome (geometry pinned in AGLayout.chrome_rects): the HUD
+// bar paints from its frame position across the whole canvas width, and the
+// safe-area strips outside the frame (top and sides — the bottom inset is
+// reclaimed, so the frame reaches the canvas bottom and there is no bottom
+// strip) get the same translucent fill (over the canvas background, exactly
+// like the bar), so the screen reads as one continuous frame while every
+// control stays inside the safe frame. With zero insets this is byte-identical
+// to the old inset-canvas rendering.
+Renderer.prototype.draw_chrome = function(layout) {
+    var ctx = this.ctx;
+    var F = this.ui_frame;
+    ctx.fillStyle = 'rgba(14, 26, 38, 0.68)';
+    var rects = AGLayout.chrome_rects(this.viewW, this.viewH, F, layout.botY, layout.barH);
+    for (var i = 0; i < rects.length; i++) {
+        ctx.fillRect(rects[i].x, rects[i].y, rects[i].w, rects[i].h);
+    }
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+    ctx.fillRect(0 - F.x, layout.botY, this.viewW, 1);
+};
+
+// Stars row (0-3) centered on cx, top at y; level cells and modals.
+Renderer.prototype.draw_stars = function(cx, y, n, size) {
+    var gap = Math.max(1, Math.round(size / 8));
+    var total = 3 * size + 2 * gap;
+    var x0 = Math.round(cx - total / 2);
+    for (var i = 0; i < 3; i++) {
+        var name = i < n ? 'ui-star' : 'ui-star-off';
+        var x = x0 + i * (size + gap);
+        this.sprite(name, x, y, size, size);
+    }
+};
+
+// Text on wood with the unified per-font shadow (see TEXT_SHADOW_SMALL /
+// TEXT_SHADOW_BIG in src/render/text.js). scale is in UI units
+// (see upx); big selects the dedicated large-text font. Both variants take
+// the same parameters so the pair stays symmetric.
+Renderer.prototype.draw_wood_text = function(cx, y, text, color, scale, big) {
+    this.draw_text_sh(cx, y, text, color, this.upx(scale), big);
+};
+Renderer.prototype.draw_wood_text_left = function(x, y, text, color, scale, big) {
+    this.draw_text_left_sh(x, y, text, color, this.upx(scale), big);
+};
+
+// Scroll-viewport helpers: fade the top/bottom edges and clip content to
+// the viewport rectangle of an AGLayout scroll layout.
+// The edge shadows take the current scroll offset and maxScroll and ramp
+// their strength over one fade height of scrolling, so they appear and
+// disappear progressively with the scroll position instead of popping in
+// and out when overflow starts or ends. The ramp distance is capped at
+// maxScroll so short lists still reach full fade strength at the edges.
+// Over-scrolled offsets (rubber band) clamp to the nearest end state.
+Renderer.prototype.draw_scroll_fade = function(x, y, w, h, offset, maxScroll) {
+    var ctx = this.ctx;
+    if (!ctx.createLinearGradient || !ctx.fillRect) { return; }
+    var fadeH = Math.min(this.upx(20), Math.round(h / 3));
+    if (fadeH <= 0 || maxScroll <= 0) { return; }
+    var rampH = Math.min(fadeH, maxScroll);
+    var topStrength = Math.max(0, Math.min(1, offset / rampH));
+    var bottomStrength = Math.max(0, Math.min(1, (maxScroll - offset) / rampH));
+    var prevAlpha = ctx.globalAlpha;
+    if (topStrength > 0) {
+        var g = ctx.createLinearGradient(0, y, 0, y + fadeH);
+        g.addColorStop(0, 'rgba(0, 0, 0, 0.35)');
+        g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = g;
+        ctx.globalAlpha = prevAlpha * topStrength;
+        ctx.fillRect(x, y, w, fadeH);
+        ctx.globalAlpha = prevAlpha;
+    }
+    if (bottomStrength > 0) {
+        var g2 = ctx.createLinearGradient(0, y + h - fadeH, 0, y + h);
+        g2.addColorStop(0, 'rgba(0, 0, 0, 0)');
+        g2.addColorStop(1, 'rgba(0, 0, 0, 0.35)');
+        ctx.fillStyle = g2;
+        ctx.globalAlpha = prevAlpha * bottomStrength;
+        ctx.fillRect(x, y + h - fadeH, w, fadeH);
+        ctx.globalAlpha = prevAlpha;
+    }
+};
+Renderer.prototype.clip_scroll = function(layout) {
+    var ctx = this.ctx;
+    if (!ctx.save || !ctx.beginPath || !ctx.rect || !ctx.clip) { return false; }
+    // Clip to the UI frame width (the draw runs translated by the frame
+    // origin): scroll content must not bleed into the safe-area strips.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, layout.viewportTop, this.ui_frame.w, layout.viewportH);
+    ctx.clip();
+    return true;
+};
+Renderer.prototype.restore_scroll_clip = function(clipped) {
+    if (clipped) { this.ctx.restore(); }
+};
+
+Renderer.prototype._guide_grass_field = function(cols, rows) {
+    if (typeof document === 'undefined' || !document.createElement ||
+        typeof bake_grass_field !== 'function' || typeof make_rng !== 'function') { return null; }
+    var key = cols + 'x' + rows;
+    var cache = this._guideGrassFields || (this._guideGrassFields = {});
+    if (cache[key]) { return cache[key]; }
+    var cv = document.createElement('canvas');
+    cv.width = cols * 32;
+    cv.height = rows * 32;
+    var c = cv.getContext('2d');
+    c.imageSmoothingEnabled = false;
+    bake_grass_field(c, make_rng(0x6a55), 0, 0, cv.width, cv.height);
+    cache[key] = cv;
+    return cv;
+};
+
+Renderer.prototype.draw_guide_preview = function(box, scene) {
+    var ctx = this.ctx, self = this;
+    var border = Math.max(1, this.upx(2));
+    ctx.fillStyle = '#5b4636';
+    ctx.fillRect(box.x - border, box.y - border, box.w + 2 * border, box.h + 2 * border);
+    if (!scene) { return; }
+    var cols = scene.w || 6, rows = scene.h || 3, cell = 32;
+    var canClip = ctx.save && ctx.restore;
+    if (canClip) { ctx.save(); }
+    if (ctx.beginPath && ctx.rect && ctx.clip) {
+        ctx.beginPath();
+        ctx.rect(box.x, box.y, box.w, box.h);
+        ctx.clip();
+    }
+    if (ctx.translate && ctx.scale) {
+        ctx.translate(box.x, box.y);
+        ctx.scale(box.w / (cols * cell), box.h / (rows * cell));
+    }
+    ctx.imageSmoothingEnabled = false;
+    var grass = this.grassField || this._guide_grass_field(cols, rows);
+    if (grass && ctx.drawImage) {
+        var gw = Math.min(grass.width || cols * cell, cols * cell);
+        var gh = Math.min(grass.height || rows * cell, rows * cell);
+        ctx.drawImage(grass, 0, 0, gw, gh, 0, 0, cols * cell, rows * cell);
+    } else {
+        ctx.fillStyle = typeof GRASS_BASE !== 'undefined' ? GRASS_BASE : '#5cb544';
+        ctx.fillRect(0, 0, cols * cell, rows * cell);
+    }
+    var cells = [], objects = {}, grounds = {};
+    for (var gy = 0; gy < rows; gy++) {
+        cells[gy] = [];
+        for (var gx = 0; gx < cols; gx++) { cells[gy][gx] = CELL_EMPTY; }
+    }
+    function cell_key(x, y) { return x + ',' + y; }
+    function set_terrain(it, value) {
+        if (it && it.x >= 0 && it.y >= 0 && it.x < cols && it.y < rows) {
+            cells[it.y][it.x] = value;
+        }
+    }
+    (scene.ground || []).forEach(function(it) {
+        grounds[cell_key(it.x, it.y)] = it;
+        set_terrain(it, CELL_CUT_GRASS);
+    });
+    (scene.items || []).forEach(function(it) {
+        objects[cell_key(it.x, it.y)] = it;
+        if (it.sprite.indexOf('tile-wall-') === 0) { set_terrain(it, CELL_WALL); }
+        else if (it.sprite === 'wall-down') { set_terrain(it, CELL_WALL_DOWN); }
+    });
+    function cell_px(x, y) { return { x: (x + 0.5) * cell, y: (y + 0.5) * cell }; }
+    function lift_for(it) {
+        if (it.lift !== undefined) { return it.lift; }
+        if (it.sprite.indexOf('toudou-') === 0 && typeof TOUDOU_LIFT !== 'undefined') {
+            return TOUDOU_LIFT;
+        }
+        return it.sprite.indexOf('bush-') === 0 ? cell / 4 : 0;
+    }
+    function shadow_for(it) {
+        if (it.shadow) { return it.shadow; }
+        if (it.sprite === 'wall-down') { return 'none'; }
+        if (it.sprite.indexOf('toudou-') === 0 || it.sprite === 'arrow' || it.sprite === 'katana') {
+            return 'ground';
+        }
+        return 'band';
+    }
+    function draw_sprite(name, x, y, rot, lift, flip, dxOff) {
+        var p = cell_px(x, y), f = self.frames && self.frames[name];
+        var dw = f ? f.w : cell, dh = f ? f.h : cell;
+        var top = dh > cell ? p.y + cell / 2 - dh - lift : p.y - dh / 2 - lift;
+        dxOff = dxOff || 0;
+        if (rot && self.sprite_rot) {
+            self.sprite_rot(name, p.x + dxOff, top + dh / 2, rot, dw, dh);
+        } else if (flip && f && self.atlas && ctx.drawImage) {
+            ctx.save();
+            ctx.translate(p.x + dxOff, p.y);
+            ctx.scale(-1, 1);
+            ctx.drawImage(self.atlas, f.x, f.y, f.w, f.h, -dw / 2, top - p.y, dw, dh);
+            ctx.restore();
+        } else {
+            self.sprite(name, p.x - dw / 2 + dxOff, top, dw, dh);
+        }
+    }
+    function draw_ground_shadow(it, x, y) {
+        var p = cell_px(x, y), f = self.frames && self.frames[it.sprite];
+        if (it.sprite.indexOf('toudou-') === 0) {
+            var size = f ? f.w : cell * 1.28;
+            var rx = typeof TOUDOU_SHADOW_RX !== 'undefined' ? TOUDOU_SHADOW_RX : 10;
+            var ry = typeof TOUDOU_SHADOW_RY !== 'undefined' ? TOUDOU_SHADOW_RY : 4;
+            self.ground_shadow(ctx, p.x, p.y + size / 2, rx, ry);
+        } else {
+            self.ground_shadow(ctx, p.x, p.y + 10, 8, 4);
+        }
+    }
+    function draw_band(it, x, y, nextRow) {
+        if (!self.shadow_band) { return; }
+        var f = self.frames && self.frames[it.sprite];
+        if (!f || !self.atlas) { return; }
+        var band = self.shadow_band(it.sprite, !!it.flip);
+        if (!band) { return; }
+        var p = cell_px(x, y), lift = lift_for(it);
+        var top = f.h > cell ? p.y + cell / 2 - f.h - lift : p.y - f.h / 2 - lift;
+        var bandTop = top + band.top, bandBot = bandTop + band.cv.height;
+        var cellBottom = p.y + cell / 2;
+        var sdx = Math.round(p.x + (it.dxOff || 0) - f.w / 2);
+        if (bandTop < cellBottom) {
+            var ownH = Math.min(bandBot, cellBottom) - bandTop;
+            ctx.drawImage(band.cv, 0, 0, band.cv.width, ownH, sdx, bandTop, band.cv.width, ownH);
+        }
+        if (bandBot > cellBottom && y + 1 < rows) {
+            (nextRow[x] || (nextRow[x] = [])).push({
+                img: band.cv, sy: cellBottom - bandTop, sh: bandBot - cellBottom,
+                dx: sdx, dy: cellBottom
+            });
+        }
+    }
+    var canAutotile = typeof autotile_sprite_name === 'function' &&
+        typeof autotile_cell_mask === 'function';
+    var nextRowShadowOps = {};
+    for (var y = 0; y < rows; y++) {
+        var rowShadowOps = nextRowShadowOps;
+        nextRowShadowOps = {};
+        for (var x = 0; x < cols; x++) {
+            if (canAutotile) {
+                draw_sprite(autotile_sprite_name('grass',
+                    autotile_cell_mask(cols, rows, cells, x, y, 'grass')), x, y, 0, 0, false, 0);
+            }
+            if ((x + y) % 2 === 1) {
+                ctx.fillStyle = 'rgba(10,40,5,0.08)';
+                ctx.fillRect(x * cell, y * cell, cell, cell);
+            }
+            var ground = grounds[cell_key(x, y)];
+            if (ground) {
+                var groundName = canAutotile ? autotile_sprite_name('cut',
+                    autotile_cell_mask(cols, rows, cells, x, y)) : ground.sprite;
+                draw_sprite(groundName, x, y, 0, 0, false, 0);
+            }
+            var received = rowShadowOps[x];
+            if (received) {
+                for (var ri = 0; ri < received.length; ri++) {
+                    var rop = received[ri];
+                    ctx.drawImage(rop.img, 0, rop.sy, rop.img.width, rop.sh,
+                        rop.dx, rop.dy, rop.img.width, rop.sh);
+                }
+            }
+            var it = objects[cell_key(x, y)];
+            var shadow = it ? shadow_for(it) : 'none';
+            if (it && shadow === 'band') { draw_band(it, x, y, nextRowShadowOps); }
+            if (it && shadow === 'ground') { draw_ground_shadow(it, x, y); }
+            if (it) {
+                draw_sprite(it.sprite, x, y, it.sprite === 'arrow' ? (it.dir || 0) * 90 : 0,
+                    lift_for(it), !!it.flip, it.dxOff || 0);
+            }
+        }
+    }
+    if (canClip) { ctx.restore(); }
+    if (ctx.strokeRect) {
+        ctx.strokeStyle = '#5b4636';
+        ctx.lineWidth = border;
+        ctx.strokeRect(box.x, box.y, box.w, box.h);
+    }
+};
+
+
+export { WOOD_TEXTURE_CACHE_MAX, WOOD_TEXTURE_PALETTE };
