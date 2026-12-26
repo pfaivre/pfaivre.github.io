@@ -6,6 +6,24 @@ export function createWidgets({ LEVELS, option_level }) {
         }
         return w;
     }
+    function by_action(list, action) {
+        for (var i = 0; i < list.length; i++) {
+            if (list[i].action === action) { return list[i]; }
+        }
+        return null;
+    }
+
+    function next_focus(list, current_action, dir) {
+        var enabled = list.filter(function(w) { return !w.disabled; });
+        if (!enabled.length) { return null; }
+        var idx = -1;
+        for (var i = 0; i < enabled.length; i++) {
+            if (enabled[i].action === current_action) { idx = i; break; }
+        }
+        idx = (idx + dir + enabled.length) % enabled.length;
+        return enabled[idx];
+    }
+
     function apply_dynamic(list, state) {
         var focus_action = state.focus_action, hover_action = state.hover_action;
         var pressed_action = state.pressed_action, pressed_at = state.pressed_at;
@@ -101,5 +119,8 @@ export function createWidgets({ LEVELS, option_level }) {
         return list;
     }
 
-    return { build_structural: build_structural, cache_key: cache_key, apply_dynamic: apply_dynamic };
+    return {
+        build_structural: build_structural, cache_key: cache_key,
+        apply_dynamic: apply_dynamic, by_action: by_action, next_focus: next_focus
+    };
 }

@@ -490,9 +490,7 @@ import { createAudio } from '../audio/engine.mjs';
     }
 
     function widget_by_action(action) {
-        var list = current_list();
-        for (var i = 0; i < list.length; i++) { if (list[i].action === action) { return list[i]; } }
-        return null;
+        return AGWidgets.by_action(current_list(), action);
     }
 
     // Center of a widget in canvas CSS px — the iris origin when a button
@@ -508,15 +506,12 @@ import { createAudio } from '../audio/engine.mjs';
     }
 
     function move_focus(dir) {
-        var list = current_list().filter(function(w) { return !w.disabled; });
-        if (!list.length) { return; }
-        var idx = -1;
-        for (var i = 0; i < list.length; i++) { if (list[i].action === focus_action) { idx = i; break; } }
-        idx = (idx + dir + list.length) % list.length;
-        focus_action = list[idx].action;
-        if (scrollable_widget(list[idx])) {
+        var next = AGWidgets.next_focus(current_list(), focus_action, dir);
+        if (!next) { return; }
+        focus_action = next.action;
+        if (scrollable_widget(next)) {
             var layout = current_layout();
-            var offset = scroll_gesture.reveal(screen, layout, list[idx], scroll_offset());
+            var offset = scroll_gesture.reveal(screen, layout, next, scroll_offset());
             set_scroll_target(screen, offset, false);
             build_widgets();
         }

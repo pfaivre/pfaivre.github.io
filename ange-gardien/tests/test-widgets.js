@@ -167,12 +167,41 @@ test('widgets: dynamic refresh preserves disabled and pressed-timing rules', () 
     assertEqual(list[1].pressed, false, 'pressed expires outside the 150 ms window');
 });
 
-test('widgets: app delegates construction, cache, and dynamic policy to the module', () => {
+test('widgets: action lookup returns the first match or null', () => {
+    const first = { action: 'same' };
+    const second = { action: 'same' };
+    const list = [first, second, { action: 'other' }];
+    assertTrue(E.AGWidgets.by_action(list, 'same') === first);
+    assertTrue(E.AGWidgets.by_action(list, 'other') === list[2]);
+    assertEqual(E.AGWidgets.by_action(list, 'missing'), null);
+    assertEqual(E.AGWidgets.by_action([], 'same'), null);
+});
+
+test('widgets: focus navigation skips disabled widgets and wraps in both directions', () => {
+    const list = [
+        { action: 'a', disabled: false },
+        { action: 'b', disabled: true },
+        { action: 'c', disabled: false },
+        { action: 'd', disabled: false }
+    ];
+    assertTrue(E.AGWidgets.next_focus(list, 'a', 1) === list[2]);
+    assertTrue(E.AGWidgets.next_focus(list, 'c', 1) === list[3]);
+    assertTrue(E.AGWidgets.next_focus(list, 'd', 1) === list[0]);
+    assertTrue(E.AGWidgets.next_focus(list, 'a', -1) === list[3]);
+    assertTrue(E.AGWidgets.next_focus(list, 'c', -1) === list[0]);
+    assertTrue(E.AGWidgets.next_focus(list, null, 1) === list[0]);
+    assertEqual(E.AGWidgets.next_focus([], null, 1), null);
+    assertEqual(E.AGWidgets.next_focus([{ action: 'x', disabled: true }], null, 1), null);
+});
+
+test('widgets: app delegates construction, state, lookup, and focus policy', () => {
     const app = read_src('src/ui/app.mjs');
     assertTrue(app.includes("import { createWidgets } from './widgets.mjs';"));
     assertTrue(app.includes('AGWidgets.cache_key(widget_state, offset)'));
     assertTrue(app.includes('AGWidgets.build_structural(widget_state, layout, offset)'));
     assertTrue(app.includes('AGWidgets.apply_dynamic(widgets, widget_state)'));
+    assertTrue(app.includes('AGWidgets.by_action(current_list(), action)'));
+    assertTrue(app.includes('AGWidgets.next_focus(current_list(), focus_action, dir)'));
     assertTrue(!app.includes('function build_widgets_structural'));
     assertTrue(!app.includes('function make_widget'));
     assertTrue(!app.includes('function widget_cache_key'));
