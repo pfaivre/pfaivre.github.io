@@ -1,33 +1,33 @@
+import { LEVELS } from './levels.mjs';
 
+export const DIR_NAMES = ['up', 'right', 'down', 'left'];
+export const DX = [0, 1, 0, -1];
+export const DY = [-1, 0, 1, 0];
+export const OPP = [2, 3, 0, 1];
+export const NEIGH8 = [[-1,-1],[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1],[1,1]];
 
-var DIR_NAMES = ['up', 'right', 'down', 'left'];
-var DX = [0, 1, 0, -1];
-var DY = [-1, 0, 1, 0];
-var OPP = [2, 3, 0, 1];
-var NEIGH8 = [[-1,-1],[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1],[1,1]];
+export const CELL_EMPTY = 0;
+export const CELL_WALL = 1;
+export const CELL_BUSH = 2;
+export const CELL_CARROT = 3;
+export const CELL_START = 4;
+export const CELL_MINE = 5;
+export const CELL_CUT_GRASS = 6;
+export const CELL_WALL_DOWN = 7;
+export const CELL_TOGGLE = 8;
+export const CELL_VEGETABLE = 9;
+export const CELL_CARROT_CUT = 10;
+export const CELL_BUSH_CUT = 11;
 
-var CELL_EMPTY = 0;
-var CELL_WALL = 1;
-var CELL_BUSH = 2;
-var CELL_CARROT = 3;
-var CELL_START = 4;
-var CELL_MINE = 5;
-var CELL_CUT_GRASS = 6;
-var CELL_WALL_DOWN = 7;
-var CELL_TOGGLE = 8;
-var CELL_VEGETABLE = 9;
-var CELL_CARROT_CUT = 10;
-var CELL_BUSH_CUT = 11;
+export function is_carrot_cell(c) { return c === CELL_CARROT || c === CELL_CARROT_CUT; }
+export function is_bush_cell(c) { return c === CELL_BUSH || c === CELL_BUSH_CUT; }
+export function is_cut_cell(c) { return c === CELL_CUT_GRASS || c === CELL_CARROT_CUT || c === CELL_BUSH_CUT; }
 
-function is_carrot_cell(c) { return c === CELL_CARROT || c === CELL_CARROT_CUT; }
-function is_bush_cell(c) { return c === CELL_BUSH || c === CELL_BUSH_CUT; }
-function is_cut_cell(c) { return c === CELL_CUT_GRASS || c === CELL_CARROT_CUT || c === CELL_BUSH_CUT; }
+export const COIN_VALUES = [0, 10, 25, 50];
 
-var COIN_VALUES = [0, 10, 25, 50];
+export const POOF_REASON = { loop: 'boucle', wall: 'mur', mine: 'mine', mine_boom: 'mine', off_grid: 'sortie' };
 
-var POOF_REASON = { loop: 'boucle', wall: 'mur', mine: 'mine', mine_boom: 'mine', off_grid: 'sortie' };
-
-var BUYABLES = [
+export const BUYABLES = [
     { id: 'fleche_plus',    name: 'Flèche +',   icon: 'shop-fleche',        max: 3, prices: [50, 100, 200],
       desc: '+1 flèche joker par niveau acheté (direction au choix)' },
     { id: 'katana_plus',    name: 'Katana +',   icon: 'shop-katana',        max: 3, prices: [50, 100, 200],
@@ -39,12 +39,12 @@ var BUYABLES = [
     { id: 'aimant',         name: 'Aimant',     icon: 'shop-aimant',        max: 1, prices: [150],
       desc: 'Les pièces à 1 case autour de Toudou sont ramassées automatiquement' }
 ];
-var OPTION_DEFAULTS = { fleche_plus: 0, katana_plus: 0, katana_infini: false, sablier: 0, aimant: false };
+export const OPTION_DEFAULTS = { fleche_plus: 0, katana_plus: 0, katana_infini: false, sablier: 0, aimant: false };
 
-var BUYABLE_BY_ID = {};
+export const BUYABLE_BY_ID = {};
 for (var bi = 0; bi < BUYABLES.length; bi++) { BUYABLE_BY_ID[BUYABLES[bi].id] = BUYABLES[bi]; }
 
-function default_options() {
+export function default_options() {
     var o = {};
     for (var k in OPTION_DEFAULTS) { o[k] = OPTION_DEFAULTS[k]; }
     return o;
@@ -52,12 +52,12 @@ function default_options() {
 
 // int level of an owned option: leveled options are ints, one-shot (max 1)
 // options are booleans; junk (negative, NaN, non-number) counts as 0
-function option_level(raw) {
+export function option_level(raw) {
     var lv = (typeof raw === 'boolean') ? (raw ? 1 : 0) : (raw | 0);
     return lv < 0 ? 0 : lv;
 }
 
-function buy_option(save, id) {
+export function buy_option(save, id) {
     var b = BUYABLE_BY_ID[id];
     if (!b) { return { ok: false, reason: 'unknown' }; }
     var cur = option_level(save.options ? save.options[id] : undefined);
@@ -71,7 +71,7 @@ function buy_option(save, id) {
     return { ok: true, price: price, level: save.options[id], buyable: b };
 }
 
-function apply_options(options) {
+export function apply_options(options) {
     var o = options || {};
     var f = option_level(o.fleche_plus);
     var kat = o.katana_infini ? Infinity : option_level(o.katana_plus);
@@ -83,7 +83,7 @@ function apply_options(options) {
     };
 }
 
-function credit_coin_wallet(save, value) {
+export function credit_coin_wallet(save, value) {
     if (!(value > 0)) { return save.coin_wallet; }
     var w = (typeof save.coin_wallet === 'number' && isFinite(save.coin_wallet)) ? save.coin_wallet : 0;
     save.coin_wallet = w + value;
@@ -92,7 +92,7 @@ function credit_coin_wallet(save, value) {
 
 
 // mulberry32: tiny seeded PRNG, deterministic across runs and engines.
-function make_rng(seed) {
+export function make_rng(seed) {
     var a = seed >>> 0;
     return function() {
         a |= 0; a = (a + 0x6D2B79F5) | 0;
@@ -102,23 +102,23 @@ function make_rng(seed) {
     };
 }
 
-function rand_int(rng, n) { return Math.floor(rng() * n); }
+export function rand_int(rng, n) { return Math.floor(rng() * n); }
 
-var BUSH_SPRITES = ['bush-a', 'bush-b', 'bush-c', 'bush-d'];
-function cell_hash(seed, x, y) {
+export const BUSH_SPRITES = ['bush-a', 'bush-b', 'bush-c', 'bush-d'];
+export function cell_hash(seed, x, y) {
     var h = ((seed >>> 0) ^ Math.imul(x + 1, 0x9e3779b1) ^ Math.imul(y + 1, 0x85ebca6b)) >>> 0;
     h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
     return (h ^ (h >>> 16)) >>> 0;
 }
-function bush_sprite_index(seed, x, y) {
+export function bush_sprite_index(seed, x, y) {
     return cell_hash(seed, x, y) % BUSH_SPRITES.length;
 }
 
-function carrot_flipped(seed, x, y) {
+export function carrot_flipped(seed, x, y) {
     return (cell_hash(seed, x, y) >>> 1) % 2;
 }
 
-function shuffle_arr(arr, rng) {
+export function shuffle_arr(arr, rng) {
     for (var i = arr.length - 1; i > 0; i--) {
         var j = rand_int(rng, i + 1);
         var tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp;
@@ -126,7 +126,7 @@ function shuffle_arr(arr, rng) {
     return arr;
 }
 
-function fresh_grid(w, h, fill) {
+export function fresh_grid(w, h, fill) {
     var g = [];
     for (var y = 0; y < h; y++) {
         var row = [];
@@ -136,17 +136,17 @@ function fresh_grid(w, h, fill) {
     return g;
 }
 
-function copy_grid(g) {
+export function copy_grid(g) {
     var c = [];
     for (var y = 0; y < g.length; y++) { c.push(g[y].slice()); }
     return c;
 }
 
-function skey(x, y, d) { return x + ',' + y + ',' + d; }
+export function skey(x, y, d) { return x + ',' + y + ',' + d; }
 
-function dir_index(name) { return DIR_NAMES.indexOf(name); }
+export function dir_index(name) { return DIR_NAMES.indexOf(name); }
 
-function total_coins(map) {
+export function total_coins(map) {
     var n = 0;
     for (var y = 0; y < map.h; y++) {
         for (var x = 0; x < map.w; x++) {
@@ -156,14 +156,14 @@ function total_coins(map) {
     return n;
 }
 
-function in_grid(w, h, x, y) { return x >= 0 && y >= 0 && x < w && y < h; }
+export function in_grid(w, h, x, y) { return x >= 0 && y >= 0 && x < w && y < h; }
 
-function katana_front_cell(x, y, dir) {
+export function katana_front_cell(x, y, dir) {
     return { x: x + DX[dir], y: y + DY[dir] };
 }
 
 
-function make_world(map, arrows, katanas) {
+export function make_world(map, arrows, katanas) {
     return {
         w: map.w, h: map.h, cells: map.cells,
         coins: map.coins, arrows: arrows, katanas: katanas,
@@ -171,7 +171,7 @@ function make_world(map, arrows, katanas) {
     };
 }
 
-function advance_core(st, world) {
+export function advance_core(st, world) {
     var nx = st.x + DX[st.dir];
     var ny = st.y + DY[st.dir];
     if (!in_grid(world.w, world.h, nx, ny)) {
@@ -293,7 +293,7 @@ function advance_core(st, world) {
 }
 
 // arm mines adjacent to a position (used at launch; cannot explode yet)
-function arm_mines_around(st, map) {
+export function arm_mines_around(st, map) {
     for (var dd = 0; dd < 4; dd++) {
         var ax = st.x + DX[dd], ay = st.y + DY[dd];
         if (in_grid(map.w, map.h, ax, ay) && map.cells[ay][ax] === CELL_MINE) {
@@ -303,7 +303,7 @@ function arm_mines_around(st, map) {
 }
 
 
-function new_run(map, options) {
+export function new_run(map, options) {
     var bonus = apply_options(options);
     var run = {
         map: map,
@@ -335,18 +335,18 @@ function new_run(map, options) {
     return run;
 }
 
-function cell_blocks_item(c) {
+export function cell_blocks_item(c) {
     return c !== CELL_EMPTY && c !== CELL_CARROT && c !== CELL_VEGETABLE;
 }
 
-function occupied_at(run, x, y) {
+export function occupied_at(run, x, y) {
     if (!in_grid(run.map.w, run.map.h, x, y)) { return null; }
     if (run.arrows[y][x] >= 0) { return 'arrow'; }
     if (run.katanas[y][x]) { return 'katana'; }
     return null;
 }
 
-function can_place(run, x, y) {
+export function can_place(run, x, y) {
     if (run.state !== 'placing') { return false; }
     if (!in_grid(run.map.w, run.map.h, x, y)) { return false; }
     if (cell_blocks_item(run.map.cells[y][x])) { return false; }
@@ -354,7 +354,7 @@ function can_place(run, x, y) {
     return true;
 }
 
-function place_arrow(run, x, y, dir) {
+export function place_arrow(run, x, y, dir) {
     if (dir < 0 || dir > 3) { return false; }
     if (!can_place(run, x, y)) { return false; }
     if (run.stock[dir] > 0) {
@@ -371,7 +371,7 @@ function place_arrow(run, x, y, dir) {
     return true;
 }
 
-function can_place_katana(run, x, y) {
+export function can_place_katana(run, x, y) {
     if (run.state !== 'placing') { return false; }
     if (!in_grid(run.map.w, run.map.h, x, y)) { return false; }
     if (cell_blocks_item(run.map.cells[y][x])) { return false; }
@@ -379,7 +379,7 @@ function can_place_katana(run, x, y) {
     return run.katana_stock > 0;
 }
 
-function place_katana(run, x, y) {
+export function place_katana(run, x, y) {
     if (!can_place_katana(run, x, y)) { return false; }
     if (run.arrows[y][x] >= 0) { remove_arrow(run, x, y); }
     run.katanas[y][x] = true;
@@ -387,7 +387,7 @@ function place_katana(run, x, y) {
     return true;
 }
 
-function remove_katana(run, x, y) {
+export function remove_katana(run, x, y) {
     if (run.state !== 'placing') { return false; }
     if (!in_grid(run.map.w, run.map.h, x, y)) { return false; }
     if (!run.katanas[y][x]) { return false; }
@@ -396,7 +396,7 @@ function remove_katana(run, x, y) {
     return true;
 }
 
-function remove_arrow(run, x, y) {
+export function remove_arrow(run, x, y) {
     if (run.state !== 'placing') { return false; }
     if (!in_grid(run.map.w, run.map.h, x, y)) { return false; }
     var a = run.arrows[y][x];
@@ -407,7 +407,7 @@ function remove_arrow(run, x, y) {
     return true;
 }
 
-function placement_decision(run, x, y, sel) {
+export function placement_decision(run, x, y, sel) {
     if (!run || run.state !== 'placing') { return { action: 'none', reason: 'state' }; }
     var occ = occupied_at(run, x, y);
     if (sel && sel.type === 'katana') {
@@ -425,7 +425,7 @@ function placement_decision(run, x, y, sel) {
     return { action: 'none', reason: 'cell' };
 }
 
-function launch_run(run) {
+export function launch_run(run) {
     if (run.state !== 'placing') { return false; }
     run.state = 'running';
     run.reason = null;
@@ -446,7 +446,7 @@ function launch_run(run) {
     return true;
 }
 
-function poof_back(run, reason, x, y) {
+export function poof_back(run, reason, x, y) {
     run.reason = reason;
     run.state = 'placing';
     run.x = run.map.start.x;
@@ -468,7 +468,7 @@ function poof_back(run, reason, x, y) {
     return { kind: 'poof', reason: reason, x: x, y: y };
 }
 
-function stop_run(run) {
+export function stop_run(run) {
     if (!run || run.state !== 'running') { return null; }
     if (run.time_left > 0) {
         return poof_back(run, 'stop', run.x, run.y);
@@ -479,7 +479,7 @@ function stop_run(run) {
     return { kind: 'lost', reason: 'temps', x: run.x, y: run.y, forfeit: true };
 }
 
-function step_run(run) {
+export function step_run(run) {
     if (run.state !== 'running') { return []; }
     var world = make_world(run.map, run.arrows, run.katanas);
     world.aimant = !!run.aimant;
@@ -518,7 +518,7 @@ function step_run(run) {
     return evs;
 }
 
-function tick_timer(run, dt) {
+export function tick_timer(run, dt) {
     if (run.state !== 'placing' && run.state !== 'running') { return []; }
     run.time_left -= dt;
     if (run.time_left <= 0) {
@@ -534,7 +534,7 @@ function tick_timer(run, dt) {
 }
 
 
-function score_run(map, run) {
+export function score_run(map, run) {
     if (run.state !== 'won') { return null; }
     var coins = 0;
     for (var i = 0; i < run.coins_collected.length; i++) {
@@ -550,7 +550,7 @@ function score_run(map, run) {
     };
 }
 
-function stars_for(map, run) {
+export function stars_for(map, run) {
     if (run.state !== 'won') { return 0; }
     var s = 1;
     if (run.coins_collected.length === total_coins(map)) { s++; }

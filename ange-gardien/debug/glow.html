@@ -70,28 +70,15 @@
 
     <div id="result">pending</div>
   </main>
+  <script type="module">
+    import { SPRITES, SPRITES_ATLAS } from '../src/generated/sprites-pixel-data.mjs';
+    import { AG_VERSION } from '../src/core/version.mjs';
+    import { Renderer } from '../src/render/renderer.mjs';
+    import '../src/ui/frame.mjs';    // read_insets, compute_ui_layout (ctor calls resize)
+    import '../src/render/camera.mjs'; // clamp_camera (resize calls it)
+    import { GLOW_SHADOW_COLOR, GLOW_SHADOW_ALPHA, GLOW_SHADOW_BLUR_MIN, GLOW_SHADOW_BLUR_BASE }
+      from '../src/render/sprites.mjs';
 
-  <script src="../src/generated/sprites-pixel-data.js"></script>
-  <script src="../src/render/animations.js"></script>
-  <script src="../src/core/engine.js"></script>
-  <script src="../src/core/autotile.js"></script>
-  <script src="../src/ui/layout.js"></script>
-  <script src="../src/ui/gestures.js"></script>
-  <script src="../src/render/renderer.js"></script>
-  <script src="../src/render/camera.js"></script>
-  <script src="../src/render/sprites.js"></script>
-  <script src="../src/ui/frame.js"></script>
-  <script src="../src/render/toudou.js"></script>
-  <script src="../src/render/butterfly.js"></script>
-  <script src="../src/render/particles.js"></script>
-  <script src="../src/render/text.js"></script>
-  <script src="../src/render/ui.js"></script>
-  <script src="../src/render/grass.js"></script>
-  <script src="../src/render/background.js"></script>
-  <script src="../src/render/board.js"></script>
-  <script src="../src/render/effects.js"></script>
-  <script src="../src/core/version.js"></script>
-  <script>
     window.onerror = function(msg, src, line) {
       document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + (src || '').split('/').pop() + ':' + line;
     };
@@ -344,7 +331,7 @@
       r.frames = SPRITES;
       r.atlas = atlasImg;
       var ct = atlasColorType();
-      lines.push('RESULT ' + (typeof AG_VERSION !== 'undefined' ? AG_VERSION : '?') +
+      lines.push('RESULT ' + AG_VERSION +
         ' dpr=' + (window.devicePixelRatio || 1) +
         ' atlasColorType=' + ct +
         (ct === 6 ? ' (RGBA)' :

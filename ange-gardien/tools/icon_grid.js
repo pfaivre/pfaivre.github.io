@@ -2,7 +2,7 @@
 // and tools/gen_home_icon.js). Classic script: defines the AGIconGrid global.
 //
 // The icon is a centered 28x28 zoom into ONE BOARD CELL: the game's own grass
-// field (baked through src/render/grass.js at the cell's native
+// field (baked through src/render/grass.mjs at the cell's native
 // 32x32) with the carrot sprite centered like the board's cell_sprite()
 // centers it, then cropped to the middle 28x28 window. The crop is a plain
 // zoom — no source pixel is resampled — so the carrot fills more of the icon

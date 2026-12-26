@@ -1,22 +1,24 @@
+import { rand_int } from '../core/engine.mjs';
 
 
-var GRASS_BASE = '#5cb544', GRASS_SHADE = '#51a53c', GRASS_DEEP = '#438935',
+
+const GRASS_BASE = '#5cb544', GRASS_SHADE = '#51a53c', GRASS_DEEP = '#438935',
     GRASS_SUN = '#6ec653', GRASS_HI = '#85d561';
-var GRASS_DEEP2 = '#4a9739', GRASS_SHADE2 = '#56ad41',
+const GRASS_DEEP2 = '#4a9739', GRASS_SHADE2 = '#56ad41',
     GRASS_BASE2 = '#65bd4c', GRASS_SUN2 = '#79ce5a';
-var GRASS_LADDER = [GRASS_DEEP, GRASS_DEEP2, GRASS_SHADE, GRASS_SHADE2, GRASS_BASE,
+const GRASS_LADDER = [GRASS_DEEP, GRASS_DEEP2, GRASS_SHADE, GRASS_SHADE2, GRASS_BASE,
     GRASS_BASE2, GRASS_SUN, GRASS_SUN2, GRASS_HI];
-var GRASS_INDEX = {};
+const GRASS_INDEX = {};
 GRASS_LADDER.forEach(function(t, i) { GRASS_INDEX[t] = i; });
 
-function grass_hash2(ix, iy, seed) {
+export function grass_hash2(ix, iy, seed) {
     var h = Math.imul(ix | 0, 0x27d4eb2d) ^ Math.imul(iy | 0, 0x165667b1) ^ Math.imul(seed | 0, 0x9e3779b1);
     h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
     h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
     return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-function grass_vnoise(x, y, cell, seed) {
+export function grass_vnoise(x, y, cell, seed) {
     var fx = x / cell, fy = y / cell;
     var ix = Math.floor(fx), iy = Math.floor(fy);
     var tx = fx - ix, ty = fy - iy;
@@ -27,13 +29,13 @@ function grass_vnoise(x, y, cell, seed) {
     return a + (b - a) * sy;
 }
 
-function grass_fbm(x, y, seed) {
+export function grass_fbm(x, y, seed) {
     return 0.55 * grass_vnoise(x, y, 96, seed)
          + 0.30 * grass_vnoise(x, y, 48, seed ^ 0x9e37)
          + 0.15 * grass_vnoise(x, y, 24, seed ^ 0x51ab);
 }
 
-function emit_tone_row(c, x0, y, w, toneAt) {
+export function emit_tone_row(c, x0, y, w, toneAt) {
     if (w <= 0) { return; }
     var runX = 0, runCol = toneAt(0);
     for (var x = 1; x <= w; x++) {
@@ -46,7 +48,7 @@ function emit_tone_row(c, x0, y, w, toneAt) {
     }
 }
 
-function bake_grass_field_body(c, rng, x0, y0, w, h, sample) {
+export function bake_grass_field_body(c, rng, x0, y0, w, h, sample) {
     var patchAt = sample;
     var noiseSeed = (rng() * 4294967296) | 0;
     function toneAt(px, py) {
@@ -123,7 +125,7 @@ function bake_grass_field_body(c, rng, x0, y0, w, h, sample) {
     }
 }
 
-function bake_grass_field(c, rng, x0, y0, w, h) {
+export function bake_grass_field(c, rng, x0, y0, w, h) {
     var seed = (rng() * 4294967296) | 0;
     bake_grass_field_body(c, rng, x0, y0, w, h, function(px, py) {
         var v = (grass_fbm(px, py, seed) - 0.5) * 3.5;
@@ -132,18 +134,18 @@ function bake_grass_field(c, rng, x0, y0, w, h) {
 }
 
 
-var MEADOW_HAZE = '#9bd5ab';
-var MEADOW_FAR = '#84c985';
-var MEADOW_MID = '#71bf66';
-var MEADOW_MID2 = '#68bb57';
-var MEADOW_SPECK = '#b9e1c4';
-var MEADOW_HILL_A = '#8fc89e', MEADOW_HILL_B = '#99d5a6';
-var MEADOW_SEED = 0x51ab1e ^ 0x6a55;
+const MEADOW_HAZE = '#9bd5ab';
+const MEADOW_FAR = '#84c985';
+const MEADOW_MID = '#71bf66';
+const MEADOW_MID2 = '#68bb57';
+const MEADOW_SPECK = '#b9e1c4';
+const MEADOW_HILL_A = '#8fc89e', MEADOW_HILL_B = '#99d5a6';
+const MEADOW_SEED = 0x51ab1e ^ 0x6a55;
 
-var MEADOW_LADDER = [MEADOW_HAZE, MEADOW_FAR, MEADOW_MID, MEADOW_MID2,
+const MEADOW_LADDER = [MEADOW_HAZE, MEADOW_FAR, MEADOW_MID, MEADOW_MID2,
     GRASS_BASE, GRASS_SHADE];
 
-var MEADOW_BANDS = [
+const MEADOW_BANDS = [
     { frac: 0.09, cell: 2, density: 0.70, hMin: 1, hMax: 1,
       tones: [MEADOW_FAR, MEADOW_SPECK], tip: null, dark: null, darkChance: 0, thick: 0, lean: 0 },
     { frac: 0.14, cell: 3, density: 0.90, hMin: 1, hMax: 3,
@@ -158,7 +160,7 @@ var MEADOW_BANDS = [
       darkChance: 0.25, thick: 0.30, lean: 0.35 }
 ];
 
-function meadow_blade(c, rng, blade, region) {
+export function meadow_blade(c, rng, blade, region) {
     var x0 = region.x0, y0 = region.y0, w = region.w, h = region.h;
     var cols = blade.thick ? 2 : 1;
     for (var k = 0; k < cols; k++) {
@@ -191,7 +193,7 @@ function meadow_blade(c, rng, blade, region) {
 // ground-gap dashes first in the near zones so the blades overlay them.
 // Blade heights scale with depth (small toward the horizon, tall at the
 // bottom); deterministic per rng, every mark inside the region.
-function bake_meadow_field(c, rng, x0, y0, w, h) {
+export function bake_meadow_field(c, rng, x0, y0, w, h) {
     var i, x, y;
     var last = MEADOW_LADDER.length - 1;
     for (y = 0; y < h; y++) {
@@ -243,3 +245,12 @@ function bake_meadow_field(c, rng, x0, y0, w, h) {
         }
     }
 }
+
+export {
+    GRASS_BASE, GRASS_SHADE, GRASS_DEEP, GRASS_SUN, GRASS_HI,
+    GRASS_DEEP2, GRASS_SHADE2, GRASS_BASE2, GRASS_SUN2,
+    GRASS_LADDER, GRASS_INDEX,
+    MEADOW_HAZE, MEADOW_FAR, MEADOW_MID, MEADOW_MID2, MEADOW_SPECK,
+    MEADOW_HILL_A, MEADOW_HILL_B, MEADOW_SEED,
+    MEADOW_LADDER, MEADOW_BANDS
+};

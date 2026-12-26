@@ -1,20 +1,29 @@
+import {
+    Renderer, RENDER_W, RENDER_H, SKY_H, DECK_TOP_Y,
+    ease_in_out, angle_for_dir
+} from './renderer.mjs';
+import { AGLayout } from '../ui/layout.mjs';
+import { anim_frame, anim_frame_phase, anim_duration, ANIMS } from './animations.mjs';
+import { DIR_NAMES, rand_int } from '../core/engine.mjs';
+import { plunge_pos } from './effects.mjs';
 
-var TOUDOU_SHADOW_RX = 10;
-var TOUDOU_SHADOW_RY = 4;
-var TOUDOU_SHADOW_SHRINK = 0.4;
-var TOUDOU_SHADOW_FADE = 0.5;
-var TOUDOU_LIFT = 7;
+
+const TOUDOU_SHADOW_RX = 10;
+const TOUDOU_SHADOW_RY = 4;
+const TOUDOU_SHADOW_SHRINK = 0.4;
+const TOUDOU_SHADOW_FADE = 0.5;
+const TOUDOU_LIFT = 7;
 
 
-var HALO_BOB_MS = 320;
-var HALO_BOB_PX = 2;
+const HALO_BOB_MS = 320;
+const HALO_BOB_PX = 2;
 
-function hop_pose(t01, peakPx, dirName, reduced) {
+export function hop_pose(t01, peakPx, dirName, reduced) {
     return { hop: Math.round(Math.sin(Math.PI * t01) * peakPx),
         frame: anim_frame_phase('toudou_hop', dirName, t01, reduced) || 'toudou-air' };
 }
 
-function toudou_shadow_metrics(liftPx, peakPx, scale) {
+export function toudou_shadow_metrics(liftPx, peakPx, scale) {
     var shK = Math.min(1, liftPx / peakPx);
     var shScale = 1 - TOUDOU_SHADOW_SHRINK * shK;
     return { rx: Math.max(1, Math.round(TOUDOU_SHADOW_RX * scale * shScale)),
@@ -22,7 +31,6 @@ function toudou_shadow_metrics(liftPx, peakPx, scale) {
         alpha: 1 - TOUDOU_SHADOW_FADE * shK };
 }
 
-function angle_for_dir(dir) { return dir * 90 - 90; }
 
 
 Renderer.prototype.toudou_anim = function(name, then) {
@@ -160,18 +168,18 @@ Renderer.prototype.draw_toudou = function(ctx, in_game) {
 };
 
 
-var INTRO_GROUND_Y = 214;
-var INTRO_CENTER_X = RENDER_W / 2;
-var INTRO_STEP_MS = 340;
-var INTRO_STEP_PX = 20;
-var INTRO_HOP_PX = 6;
-var INTRO_MIN_X = 72;
-var INTRO_MAX_X = RENDER_W - 72;
-var INTRO_PAUSE_MS = 1300;
-var INTRO_PAUSE_RAND_MS = 1500;
-var INTRO_BURST_STEPS = 2;
-var INTRO_BURST_RAND = 3;
-var INTRO_TURN_CHANCE = 0.25;
+const INTRO_GROUND_Y = 214;
+const INTRO_CENTER_X = RENDER_W / 2;
+const INTRO_STEP_MS = 340;
+const INTRO_STEP_PX = 20;
+const INTRO_HOP_PX = 6;
+const INTRO_MIN_X = 72;
+const INTRO_MAX_X = RENDER_W - 72;
+const INTRO_PAUSE_MS = 1300;
+const INTRO_PAUSE_RAND_MS = 1500;
+const INTRO_BURST_STEPS = 2;
+const INTRO_BURST_RAND = 3;
+const INTRO_TURN_CHANCE = 0.25;
 // Full-screen title (backlog): the 544x384 meadow scene COVERS the whole
 // viewport — the scale is the max of the two axis fits, so no letterbox band
 // ever appears. The scene is centered horizontally (in portrait this crops
@@ -228,7 +236,7 @@ Renderer.prototype.intro_ui_metrics = function() {
     };
 };
 
-function intro_step_target(x, dir, minX, maxX) {
+export function intro_step_target(x, dir, minX, maxX) {
     if (minX === undefined) { minX = INTRO_MIN_X; }
     if (maxX === undefined) { maxX = INTRO_MAX_X; }
     var to = x + dir * INTRO_STEP_PX;
@@ -328,3 +336,5 @@ Renderer.prototype.draw_intro_toudou = function(ctx) {
     var hw = hf ? hf.w * 2 : 32, hh = hf ? hf.h * 2 : 12;
     this.sprite('halo', Math.round(x - hw / 2), dy - hh - 2 + haloBob, hw, hh);
 };
+
+export { HALO_BOB_MS, HALO_BOB_PX, INTRO_BURST_RAND, INTRO_BURST_STEPS, INTRO_CENTER_X, INTRO_GROUND_Y, INTRO_HOP_PX, INTRO_MAX_X, INTRO_MIN_X, INTRO_PAUSE_MS, INTRO_PAUSE_RAND_MS, INTRO_STEP_MS, INTRO_STEP_PX, INTRO_TURN_CHANCE, TOUDOU_LIFT, TOUDOU_SHADOW_FADE, TOUDOU_SHADOW_RX, TOUDOU_SHADOW_RY, TOUDOU_SHADOW_SHRINK };

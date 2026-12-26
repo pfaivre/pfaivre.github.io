@@ -1,5 +1,15 @@
+import {
+    Renderer, RENDER_W, RENDER_H, SKY_H, BOARD_OX, BOARD_OY, CELL,
+    W_BASE, W_DEEP, W_CREST, W_CREST_HI
+} from './renderer.mjs';
+import {
+    bake_grass_field, bake_meadow_field,
+    MEADOW_HILL_A, MEADOW_HILL_B, MEADOW_SEED
+} from './grass.mjs';
+import { make_rng } from '../core/engine.mjs';
 
-var CLOUD_SPRITES = ['cloud-1', 'cloud-2', 'cloud-1-f2', 'cloud-2-f2'];
+
+const CLOUD_SPRITES = ['cloud-1', 'cloud-2', 'cloud-1-f2', 'cloud-2-f2'];
 
 // Horizontal bleed (px) baked into the menu background on each side. The menu
 // bg is (RENDER_W + 2*MENU_BG_BLEED) wide; draw_menu_screen center-crops the
@@ -7,7 +17,7 @@ var CLOUD_SPRITES = ['cloud-1', 'cloud-2', 'cloud-1-f2', 'cloud-2-f2'];
 // is ever exposed — no edge-column stretching. BLEED/RENDER_W = 32/544 ≈ 5.9%
 // > PARALLAX_FRAC = 5%, so the bleed always covers the maximum sway at any
 // viewport size (cover scale >= W/RENDER_W guarantees BLEED*scale >= sway).
-var MENU_BG_BLEED = 32;
+const MENU_BG_BLEED = 32;
 
 
 // Bakes the calm pond texture into the rect (x0,y0,w,h): flat base + loose
@@ -16,7 +26,7 @@ var MENU_BG_BLEED = 32;
 // and runs broken after 2-4 dashes by a wider gap, so no continuous ruled
 // lines form (aligned rows read as a grid). Deterministic per rng. Pure
 // apart from the 2d-context calls.
-function bake_pond_water(c, rng, x0, y0, w, h) {
+export function bake_pond_water(c, rng, x0, y0, w, h) {
     c.fillStyle = W_BASE;
     c.fillRect(x0, y0, w, h);
     for (var y = y0 + 2; y < y0 + h - 2; y += 2 + ((rng() * 4) | 0)) {
@@ -43,7 +53,7 @@ function bake_pond_water(c, rng, x0, y0, w, h) {
     }
 }
 
-function gen_glitter_column(rng, cx, yTop, yBot, halfwTop, halfwBot, out) {
+export function gen_glitter_column(rng, cx, yTop, yBot, halfwTop, halfwBot, out) {
     out = out || [];
     for (var y = yTop; y < yBot; y += 2) {
         var halfw = halfwTop + (halfwBot - halfwTop) * (y - yTop) / (yBot - yTop);
@@ -60,7 +70,7 @@ function gen_glitter_column(rng, cx, yTop, yBot, halfwTop, halfwBot, out) {
     return out;
 }
 
-function gen_ambient_glints(rng, x0, y0, x1, y1, step, density, excl, out) {
+export function gen_ambient_glints(rng, x0, y0, x1, y1, step, density, excl, out) {
     out = out || [];
     for (var y = y0; y < y1; y += step) {
         for (var x = x0; x < x1; x += step) {
@@ -84,7 +94,7 @@ function gen_ambient_glints(rng, x0, y0, x1, y1, step, density, excl, out) {
 }
 
 
-function bake_sky_strip(c, horizon, hillA, hillB, spill, width, x0) {
+export function bake_sky_strip(c, horizon, hillA, hillB, spill, width, x0) {
     width = width || RENDER_W;
     x0 = x0 || 0; // world-x offset: hill pattern is computed at (x + x0) so
                   // bleed strips continue the center's hill silhouette seamlessly
@@ -103,7 +113,7 @@ function bake_sky_strip(c, horizon, hillA, hillB, spill, width, x0) {
     if (horizon) { c.fillStyle = horizon; c.fillRect(0, SKY_H - 1, width, 1); }
 }
 
-var INTRO_CLOUD_SEED = 0x51ab1e;
+const INTRO_CLOUD_SEED = 0x51ab1e;
 
 Renderer.prototype.build_bg = function() {
     var menu = this.menu_bg || !this.map;
@@ -328,3 +338,5 @@ Renderer.prototype.build_grass_field = function() {
     this.grassField = gf;
 };
 
+
+export { CLOUD_SPRITES, INTRO_CLOUD_SEED, MENU_BG_BLEED };

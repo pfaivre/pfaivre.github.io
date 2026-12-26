@@ -1,5 +1,7 @@
+import { AGLayout } from './layout.mjs';
 
-var AGGestures = (function() {
+
+const AGGestures = (function() {
     var SCROLL_LERP = 0.25;
     var SCROLL_EPSILON = 0.5;
     var RUBBER_BAND_FACTOR = 0.35;
@@ -454,3 +456,6 @@ var AGGestures = (function() {
 
     return { create_scroll: create_scroll, create_pan: create_pan };
 })();
+
+export { AGGestures };
+export default AGGestures;

@@ -258,7 +258,7 @@ test('game actions: app, harnesses, loaders, offline shell, and font audit deleg
     const entry = index.indexOf('src="src/ui/app.mjs"');
     assertTrue(flow >= 0 && actions > flow && entry > actions);
     assertTrue(read_src('tests/test-ui.html').includes('src="../src/ui/game-actions.mjs"'));
-    const sw = read_src('sw.js');
+    const sw = read_src('sw.mjs');
     assertTrue(sw.indexOf("'./src/ui/guide-flow.mjs'") < sw.indexOf("'./src/ui/game-actions.mjs'"));
     assertTrue(sw.indexOf("'./src/ui/game-actions.mjs'") < sw.indexOf("'./src/ui/app.mjs'"));
     assertTrue(read_src('tests/test-font.js').includes("'src/ui/game-actions.mjs'"));

@@ -1,3 +1,7 @@
+import { Renderer, angle_for_dir } from './renderer.mjs';
+import { anim_frame, anim_duration, ANIMS } from './animations.mjs';
+import { bush_sprite_index, BUSH_SPRITES, carrot_flipped, CELL_WALL, CELL_WALL_DOWN } from '../core/engine.mjs';
+
 
 
 Renderer.prototype.float_text = function(px, py, text, color, scale) {
@@ -51,9 +55,9 @@ Renderer.prototype.fx_active_at = function(name, gx, gy) {
 };
 
 
-var BUSH_SHAKE_MS = 350;
+const BUSH_SHAKE_MS = 350;
 
-function bush_shake_dx(tMs) {
+export function bush_shake_dx(tMs) {
     if (tMs >= BUSH_SHAKE_MS) { return 0; }
     return Math.round(3 * Math.sin(tMs / 30) * (1 - tMs / BUSH_SHAKE_MS));
 }
@@ -317,9 +321,9 @@ Renderer.prototype.apply_events = function(evs) {
 
 
 
-var PLUNGE_HOP_MS = 200, PLUNGE_SINK_MS = 150, PLUNGE_BEAT_MS = 140;
+const PLUNGE_HOP_MS = 200, PLUNGE_SINK_MS = 150, PLUNGE_BEAT_MS = 140;
 
-function plunge_pos(pl, reduced) {
+export function plunge_pos(pl, reduced) {
     var t = pl.t;
     if (t < PLUNGE_HOP_MS) {
         var u = reduced ? 1 : t / PLUNGE_HOP_MS;
@@ -390,3 +394,5 @@ Renderer.prototype.poof_visual = function(px, py) {
     this.toudou.landed = false;
     this.toudou.poof = { x: px, y: py, t: 0 };
 };
+
+export { BUSH_SHAKE_MS, PLUNGE_HOP_MS };

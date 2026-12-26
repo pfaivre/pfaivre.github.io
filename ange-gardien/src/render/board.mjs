@@ -1,6 +1,13 @@
+import { Renderer, RENDER_W, RENDER_H, COIN_LIFT } from './renderer.mjs';
+import { autotile_cell_mask, autotile_kind, autotile_sprite_name } from '../core/autotile.mjs';
+import {
+    bush_sprite_index, BUSH_SPRITES, is_bush_cell, is_carrot_cell,
+    CELL_MINE, CELL_START, CELL_TOGGLE, CELL_VEGETABLE, CELL_WALL_DOWN
+} from '../core/engine.mjs';
 
-var SHADOW_LEN = 6;
-var SHADOW_COLOR = 'rgba(25, 45, 18, 0.28)';
+
+const SHADOW_LEN = 6;
+const SHADOW_COLOR = 'rgba(25, 45, 18, 0.28)';
 
 Renderer.prototype.shadow_band = function(name, flip) {
     if (!this._shadowBands) { this._shadowBands = {}; }
@@ -229,3 +236,5 @@ Renderer.prototype.redraw_board = function() {
     }
 };
 
+
+export { SHADOW_COLOR, SHADOW_LEN };

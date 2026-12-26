@@ -1,4 +1,7 @@
-function load_sprites(on_done) {
+import { Renderer } from './renderer.mjs';
+import { SPRITES, SPRITES_ATLAS } from '../generated/sprites-pixel-data.mjs';
+
+export function load_sprites(on_done) {
     var frames = {};
     var names = Object.keys(SPRITES);
     for (var i = 0; i < names.length; i++) { frames[names[i]] = SPRITES[names[i]]; }
@@ -129,11 +132,11 @@ Renderer.prototype.sprite_flat = function(name, color, dx, dy, dw, dh) {
 // draw remained). The fix is _glowSource below: every shadow draw uses a
 // standalone extracted canvas instead of the atlas sub-rect. Debug evidence:
 // debug-shadow.html (removed after use) and the v44 on-device report.
-var GLOW_CACHE_MAX = 64;
-var GLOW_SHADOW_COLOR = 'rgba(255, 230, 130, 1.0)';
-var GLOW_SHADOW_BLUR_BASE = 7;   // px per effScale unit
-var GLOW_SHADOW_BLUR_MIN = 3;
-var GLOW_SHADOW_ALPHA = 1.0;
+const GLOW_CACHE_MAX = 64;
+const GLOW_SHADOW_COLOR = 'rgba(255, 230, 130, 1.0)';
+const GLOW_SHADOW_BLUR_BASE = 7;   // px per effScale unit
+const GLOW_SHADOW_BLUR_MIN = 3;
+const GLOW_SHADOW_ALPHA = 1.0;
 
 // Reference semantics for the glow: a LIVE shadow on the main ctx. Live
 // shadows ignore the CTM, so shadowBlur here is already in backing px — the
@@ -277,7 +280,7 @@ Renderer.prototype.sprite_glow = function(name, dx, dy, dw, dh, effScale) {
 // gradient (createRadialGradient + 3 addColorStop) and re-rasterized the
 // arc fill — pure waste since the blob only ever changes size and alpha.
 // A direct gradient path is kept as a fallback for DOM-less environments.
-var GROUND_SHADOW_COLOR_STOPS = [
+const GROUND_SHADOW_COLOR_STOPS = [
     [0, 'rgba(25, 45, 18, 0.30)'],
     [0.6, 'rgba(25, 45, 18, 0.13)'],
     [1, 'rgba(25, 45, 18, 0)']
@@ -334,4 +337,10 @@ Renderer.prototype.ground_shadow = function(c, cx, cy, rx, ry, alpha) {
     if (alpha !== undefined && alpha < 1) { c.globalAlpha = prevAlpha * alpha; }
     c.drawImage(cv, Math.round(cx - rx), Math.round(cy - ry), rx * 2, ry * 2);
     c.globalAlpha = prevAlpha;
+};
+
+export {
+    GLOW_CACHE_MAX, GLOW_SHADOW_COLOR, GLOW_SHADOW_BLUR_BASE,
+    GLOW_SHADOW_BLUR_MIN, GLOW_SHADOW_ALPHA,
+    GROUND_SHADOW_COLOR_STOPS
 };

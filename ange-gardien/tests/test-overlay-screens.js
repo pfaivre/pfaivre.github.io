@@ -152,7 +152,7 @@ test('overlay screens: app and loaders delegate to the native module', () => {
     assertTrue(menu >= 0 && overlay > menu && entry > overlay);
     const harness = read_src('tests/test-ui.html');
     assertTrue(harness.includes('src="../src/ui/overlay-screens.mjs"'));
-    const sw = read_src('sw.js');
+    const sw = read_src('sw.mjs');
     assertTrue(sw.includes("'./src/ui/overlay-screens.mjs'"));
     assertTrue(sw.indexOf("'./src/ui/menu-screens.mjs'") < sw.indexOf("'./src/ui/overlay-screens.mjs'"));
     assertTrue(sw.indexOf("'./src/ui/overlay-screens.mjs'") < sw.indexOf("'./src/ui/app.mjs'"));

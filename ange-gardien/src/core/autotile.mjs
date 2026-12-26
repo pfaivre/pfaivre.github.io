@@ -1,5 +1,6 @@
+import { CELL_WALL, is_cut_cell } from './engine.mjs';
 
-var AUTOTILE_DIRS = [
+export const AUTOTILE_DIRS = [
     { dx: 0, dy: -1, bit: 1 },
     { dx: 1, dy: -1, bit: 2 },
     { dx: 1, dy: 0, bit: 4 },
@@ -9,8 +10,8 @@ var AUTOTILE_DIRS = [
     { dx: -1, dy: 0, bit: 64 },
     { dx: -1, dy: -1, bit: 128 }
 ];
-var AUTOTILE_CARDINAL_BITS = [1, 4, 16, 64];
-var AUTOTILE_CORNERS = [
+const AUTOTILE_CARDINAL_BITS = [1, 4, 16, 64];
+const AUTOTILE_CORNERS = [
     { bit: 2, a: 1, b: 4 },
     { bit: 8, a: 4, b: 16 },
     { bit: 32, a: 16, b: 64 },
@@ -20,7 +21,7 @@ var AUTOTILE_CORNERS = [
 // Canonicalize a raw 8-bit mask: keep the cardinal bits, and keep a corner
 // bit only when both adjacent cardinal bits are set (otherwise the corner
 // area is decided by the cardinal edges alone). Idempotent.
-function autotile_mask(mask) {
+export function autotile_mask(mask) {
     mask &= 0xFF;
     var m = 0;
     for (var i = 0; i < AUTOTILE_CARDINAL_BITS.length; i++) {
@@ -33,7 +34,7 @@ function autotile_mask(mask) {
     return m;
 }
 
-var AUTOTILE_VARIANTS = (function() {
+export const AUTOTILE_VARIANTS = (function() {
     var seen = {}, list = [];
     for (var mask = 0; mask < 256; mask++) {
         var c = autotile_mask(mask);
@@ -42,22 +43,22 @@ var AUTOTILE_VARIANTS = (function() {
     list.sort(function(a, b) { return a - b; });
     return list;
 })();
-var AUTOTILE_INDEX = (function() {
+const AUTOTILE_INDEX = (function() {
     var t = {};
     for (var i = 0; i < AUTOTILE_VARIANTS.length; i++) { t[AUTOTILE_VARIANTS[i]] = i; }
     return t;
 })();
 
-function autotile_index(mask) {
+export function autotile_index(mask) {
     return AUTOTILE_INDEX[autotile_mask(mask)];
 }
 
-function autotile_sprite_name(kind, mask) {
+export function autotile_sprite_name(kind, mask) {
     var i = autotile_index(mask);
     return 'tile-' + kind + '-blob' + (i < 10 ? '0' + i : '' + i);
 }
 
-function autotile_flip_v(mask) {
+export function autotile_flip_v(mask) {
     var m = 0;
     for (var i = 0; i < AUTOTILE_DIRS.length; i++) {
         var d = AUTOTILE_DIRS[i];
@@ -73,7 +74,7 @@ function flip_v_bit(bit) {
         default: return bit;
     }
 }
-function autotile_flip_h(mask) {
+export function autotile_flip_h(mask) {
     var m = 0;
     for (var i = 0; i < AUTOTILE_DIRS.length; i++) {
         var d = AUTOTILE_DIRS[i];
@@ -90,13 +91,13 @@ function flip_h_bit(bit) {
     }
 }
 
-function autotile_kind(cell) {
+export function autotile_kind(cell) {
     if (cell === CELL_WALL) { return 'wall'; }
     if (is_cut_cell(cell)) { return 'cut'; }
     return 'grass';
 }
 
-function autotile_cell_mask(w, h, cells, x, y, asKind) {
+export function autotile_cell_mask(w, h, cells, x, y, asKind) {
     var kind = asKind || autotile_kind(cells[y][x]);
     var mask = 0;
     for (var i = 0; i < AUTOTILE_DIRS.length; i++) {

@@ -1,6 +1,11 @@
 
-const renderSrc = ['src/core/engine.js', 'src/core/autotile.js', 'src/render/animations.js', 'src/ui/layout.js', 'src/ui/gestures.js', 'src/render/renderer.js', 'src/render/camera.js', 'src/render/sprites.js', 'src/ui/frame.js', 'src/render/toudou.js', 'src/render/butterfly.js', 'src/render/particles.js', 'src/render/effects.js', 'src/render/grass.js', 'src/render/background.js', 'src/render/text.js', 'src/render/ui.js']
-    .map(read_src).join('\n');
+const renderSrc = ['src/core/levels.mjs', 'src/core/engine.mjs', 'src/ui/layout.mjs', 'src/ui/gestures.mjs',
+    'src/render/animations.mjs', 'src/render/grass.mjs', 'src/core/autotile.mjs',
+    'src/render/renderer.mjs', 'src/render/camera.mjs', 'src/render/sprites.mjs',
+    'src/render/text.mjs', 'src/render/particles.mjs', 'src/render/effects.mjs',
+    'src/render/toudou.mjs', 'src/render/butterfly.mjs', 'src/render/background.mjs',
+    'src/render/ui.mjs', 'src/ui/frame.mjs']
+    .map(f => mjsToClassic(read_src(f))).join('\n');
 const R = new Function(renderSrc + '\n;return { Renderer: Renderer, anim_duration: anim_duration, ANIMS: ANIMS,'
     + ' make_rng: make_rng, bake_wood_texture: bake_wood_texture, WOOD_TEXTURE_PALETTE: WOOD_TEXTURE_PALETTE, bake_pond_water: bake_pond_water,'
     + ' gen_glitter_column: gen_glitter_column, gen_ambient_glints: gen_ambient_glints,'
@@ -1419,7 +1424,7 @@ test('render: draw_menu_screen uses the wider menuBg bleed — no edge-column st
 // ---- Regression tests for thermos review findings ----
 
 test('render: transition_active is a no-op default when the transition module is absent', () => {
-    // test-render.js loads render.js WITHOUT src/render/transition.js, so the
+    // test-render.js loads renderer.mjs WITHOUT src/render/transition.js, so the
     // no-op default on Renderer.prototype is what call sites invoke — no
     // `renderer.transition_active &&` guard needed anywhere.
     const r = new R.Renderer(fake_canvas());
@@ -1442,11 +1447,11 @@ test('render: simulation_paused is the canonical run-gate policy', () => {
     assertEqual(r.simulation_paused(), false, 'no-op transition_active -> not paused by transition field alone');
 });
 
-test('render: capture() fill color in transition.js matches W_BASE (cross-file pin)', () => {
-    // transition.js loads standalone in Node (no render.js), so its capture()
+test('render: capture() fill color in transition.mjs matches W_BASE (cross-file pin)', () => {
+    // transition.mjs loads standalone in Node (no renderer.mjs), so its capture()
     // fill color is a hardcoded literal. This test catches drift between the
     // literal and the canonical W_BASE / CSS background.
-    const src = read_src('src/render/transition.js');
+    const src = read_src('src/render/transition.mjs');
     const m = src.match(/cx\.fillStyle = '(#[0-9a-f]{6})'; \/\/ = W_BASE/);
     assertTrue(!!m, 'capture() fill literal found with W_BASE cross-reference');
     assertEqual(m[1], R.W_BASE, 'capture fill == W_BASE (canvas CSS background)');

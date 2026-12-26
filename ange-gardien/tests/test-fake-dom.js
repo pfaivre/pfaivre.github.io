@@ -85,9 +85,14 @@ const fake_document = { createElement: function(tag) {
     return recording_canvas();
 } };
 
-function load_render_scope(read_src) {
-    const renderSrc = ['src/core/engine.js', 'src/core/autotile.js', 'src/render/animations.js', 'src/ui/layout.js', 'src/ui/gestures.js', 'src/render/renderer.js', 'src/render/camera.js', 'src/render/sprites.js', 'src/ui/frame.js', 'src/render/toudou.js', 'src/render/butterfly.js', 'src/render/particles.js', 'src/render/text.js', 'src/render/effects.js', 'src/render/grass.js', 'src/render/background.js', 'src/render/board.js']
-        .map(read_src).join('\n');
+function load_render_scope(read_src, mjsToClassic) {
+    const renderSrc = ['src/core/levels.mjs', 'src/core/engine.mjs', 'src/ui/layout.mjs', 'src/ui/gestures.mjs',
+        'src/render/animations.mjs', 'src/render/grass.mjs', 'src/core/autotile.mjs',
+        'src/render/renderer.mjs', 'src/render/camera.mjs', 'src/render/sprites.mjs',
+        'src/render/text.mjs', 'src/render/particles.mjs', 'src/render/effects.mjs',
+        'src/render/toudou.mjs', 'src/render/butterfly.mjs', 'src/render/board.mjs',
+        'src/render/background.mjs', 'src/render/ui.mjs', 'src/ui/frame.mjs']
+        .map(f => mjsToClassic(read_src(f))).join('\n');
     return new Function('document', renderSrc + '\n;return { Renderer: Renderer, AGLayout: AGLayout, anim_duration: anim_duration, ANIMS: ANIMS,'
         + ' anim_frame: anim_frame, anim_frame_phase: anim_frame_phase,'
         + ' make_rng: make_rng, bake_pond_water: bake_pond_water,'

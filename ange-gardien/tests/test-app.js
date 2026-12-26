@@ -2,18 +2,15 @@
 // fake browser, then drives the game through the hash-gated window.__AG
 // harness exactly like tests/test-ui.html does in a real browser. Where the
 // unit suite tests each factory in isolation, this file proves the wiring
-// between them: classic globals, module imports, factory adapters, boot,
-// input dispatch, and the frame loop all compose without exceptions.
+// between them: module imports, factory adapters, boot, input dispatch, and
+// the frame loop all compose without exceptions.
 //
 // The fake browser is deliberately minimal: a Proxy-based 2D context that
 // no-ops every method (and counts calls), fake DOM elements, a Map-backed
 // localStorage, and an Image whose data: URI src is parsed for the real PNG
-// dimensions. Classic scripts are loaded with vm.runInThisContext in the
-// exact order index.html lists them, so their top-level vars become the same
-// globals the browser provides. Everything installed on globalThis is
-// removed again in an after() hook.
+// dimensions. All runtime code is native ES modules loaded via import().
+// Everything installed on globalThis is removed again in an after() hook.
 
-const vm = require('node:vm');
 const node_path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { after } = require('node:test');
@@ -203,19 +200,6 @@ function boot_app() {
             install('Image', FakeImage);
             install('localStorage', fake_local_storage);
             console.warn = function(msg) { warnings.push(String(msg)); };
-
-            // Classic scripts, in the exact order index.html lists them:
-            // their top-level vars become the globals app.mjs reads.
-            const html = read_src('index.html');
-            const re = /<script\b([^>]*)>/gi;
-            let m;
-            while ((m = re.exec(html)) !== null) {
-                const attrs = m[1];
-                const src_m = /\bsrc\s*=\s*["']([^"']+)["']/i.exec(attrs);
-                if (!src_m) { continue; }
-                if (/\btype\s*=\s*["']module["']/i.test(attrs)) { continue; }
-                vm.runInThisContext(read_src(src_m[1]), { filename: src_m[1] });
-            }
 
             await import(pathToFileURL(node_path.join(base_dir, 'src/ui/app.mjs')).href);
             const A = fake_window.__AG;

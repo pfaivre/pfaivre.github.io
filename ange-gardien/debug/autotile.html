@@ -41,7 +41,7 @@
         bord du plateau, murs baissés à côté d'un mur levé, touffe au-dessus et en dessous d'un mur
         (profondeur), herbe coupée seule / en bloc / en diagonale (coins internes), bord de zone.
       </p>
-      <!-- width/height must match RENDER_W/RENDER_H in src/render/renderer.js (544x384) -->
+      <!-- width/height must match RENDER_W/RENDER_H in src/render/renderer.mjs (544x384) -->
       <canvas id="scene" class="board" width="544" height="384"></canvas>
     </div>
 
@@ -64,27 +64,29 @@
 
     <div id="result">pending</div>
   </main>
+  <script type="module">
+    import {
+      CELL_EMPTY, CELL_WALL, CELL_WALL_DOWN, CELL_BUSH, CELL_CUT_GRASS,
+      CELL_TOGGLE, CELL_MINE, CELL_START, CELL_CARROT,
+    } from '../src/core/engine.mjs';
+    import {
+      AUTOTILE_VARIANTS, AUTOTILE_DIRS, autotile_sprite_name, autotile_cell_mask,
+    } from '../src/core/autotile.mjs';
+    import { Renderer } from '../src/render/renderer.mjs';
+    // Full Renderer prototype: frame() draws through every extension module.
+    import '../src/render/camera.mjs';
+    import '../src/render/sprites.mjs';
+    import '../src/render/text.mjs';
+    import '../src/render/particles.mjs';
+    import '../src/render/effects.mjs';
+    import '../src/render/toudou.mjs';
+    import '../src/render/butterfly.mjs';
+    import '../src/render/board.mjs';
+    import '../src/render/background.mjs';
+    import '../src/render/ui.mjs';
+    import '../src/render/transition.mjs';
+    import '../src/ui/frame.mjs';
 
-  <script src="../src/generated/sprites-pixel-data.js"></script>
-  <script src="../src/render/animations.js"></script>
-  <script src="../src/core/engine.js"></script>
-  <script src="../src/core/autotile.js"></script>
-  <script src="../src/ui/layout.js"></script>
-  <script src="../src/ui/gestures.js"></script>
-  <script src="../src/render/renderer.js"></script>
-  <script src="../src/render/camera.js"></script>
-  <script src="../src/render/sprites.js"></script>
-  <script src="../src/ui/frame.js"></script>
-  <script src="../src/render/toudou.js"></script>
-  <script src="../src/render/butterfly.js"></script>
-  <script src="../src/render/particles.js"></script>
-  <script src="../src/render/text.js"></script>
-  <script src="../src/render/ui.js"></script>
-  <script src="../src/render/grass.js"></script>
-  <script src="../src/render/background.js"></script>
-  <script src="../src/render/board.js"></script>
-  <script src="../src/render/effects.js"></script>
-  <script>
     window.onerror = function(msg, src, line) {
       document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + (src || '').split('/').pop() + ':' + line;
     };

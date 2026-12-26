@@ -1,24 +1,26 @@
+import { Renderer } from './renderer.mjs';
 
-var FONT_CHARSET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 +!?,.:-\'()/%ÉÈÀÇ★☆●○∞ÂÊÎÔÙÛabcdefghijklmnopqrstuvwxyzàâçéèêëîïôùûü—=;';
-var FONT_COLS = 16, FONT_CELL_W = 6, FONT_CELL_H = 8, FONT_GW = 5, FONT_GH = 8;
-var FONT_BIG_COLS = 16, FONT_BIG_CELL_W = 10, FONT_BIG_CELL_H = 16, FONT_BIG_GW = 8, FONT_BIG_GH = 14;
+
+const FONT_CHARSET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 +!?,.:-\'()/%ÉÈÀÇ★☆●○∞ÂÊÎÔÙÛabcdefghijklmnopqrstuvwxyzàâçéèêëîïôùûü—=;';
+const FONT_COLS = 16, FONT_CELL_W = 6, FONT_CELL_H = 8, FONT_GW = 5, FONT_GH = 8;
+const FONT_BIG_COLS = 16, FONT_BIG_CELL_W = 10, FONT_BIG_CELL_H = 16, FONT_BIG_GW = 8, FONT_BIG_GH = 14;
 
 // O(1) charset lookup: precomputed once at load, replacing the per-glyph
 // FONT_CHARSET.indexOf() scan that was O(charset) per character per frame.
-var FONT_INDEX = {};
+const FONT_INDEX = {};
 for (var FONT_I = 0; FONT_I < FONT_CHARSET.length; FONT_I++) {
     FONT_INDEX[FONT_CHARSET.charAt(FONT_I)] = FONT_I;
 }
-var FONT_FALLBACK_INDEX = FONT_INDEX['?'];
+const FONT_FALLBACK_INDEX = FONT_INDEX['?'];
 
 // Both fonts share FONT_CHARSET and the same sheet layout (16 columns);
 // the big font is the dedicated large-text face (backlog 7): cap height 12,
 // x-height rows 4-11, descenders rows 12-13, vs the small font's cap height 7.
 // Metric descriptors are hoisted and shared: no per-call allocation in the
 // render path. Callers must treat them as immutable.
-var FONT_SMALL_METRICS = { sheet: 'font', cols: FONT_COLS, cw: FONT_CELL_W, ch: FONT_CELL_H, gw: FONT_GW, gh: FONT_GH };
-var FONT_BIG_METRICS = { sheet: 'font-big', cols: FONT_BIG_COLS, cw: FONT_BIG_CELL_W, ch: FONT_BIG_CELL_H, gw: FONT_BIG_GW, gh: FONT_BIG_GH };
-function font_metrics(big) {
+const FONT_SMALL_METRICS = { sheet: 'font', cols: FONT_COLS, cw: FONT_CELL_W, ch: FONT_CELL_H, gw: FONT_GW, gh: FONT_GH };
+const FONT_BIG_METRICS = { sheet: 'font-big', cols: FONT_BIG_COLS, cw: FONT_BIG_CELL_W, ch: FONT_BIG_CELL_H, gw: FONT_BIG_GW, gh: FONT_BIG_GH };
+export function font_metrics(big) {
     return big ? FONT_BIG_METRICS : FONT_SMALL_METRICS;
 }
 
@@ -26,13 +28,13 @@ function font_metrics(big) {
 // in the game. The shadow is pre-rendered once into a cached offscreen
 // canvas (text_canvas below) so the per-frame cost is a single drawImage
 // instead of a ctx.filter='blur()' set plus one drawImage per glyph.
-var TEXT_SHADOW_SMALL = { color: '#000000', blur: 1, opacity: 0.5, offset: 1 };
-var TEXT_SHADOW_BIG = { color: '#000000', blur: 2, opacity: 0.5, offset: 2 };
-function text_shadow_style(big) {
+const TEXT_SHADOW_SMALL = { color: '#000000', blur: 1, opacity: 0.5, offset: 1 };
+const TEXT_SHADOW_BIG = { color: '#000000', blur: 2, opacity: 0.5, offset: 2 };
+export function text_shadow_style(big) {
     return big ? TEXT_SHADOW_BIG : TEXT_SHADOW_SMALL;
 }
 
-var TEXT_CANVAS_CACHE_MAX = 512;
+const TEXT_CANVAS_CACHE_MAX = 512;
 
 Renderer.prototype.font_tint = function(color, big) {
     if (!this._fontCache) { this._fontCache = {}; }
@@ -190,4 +192,12 @@ Renderer.prototype.sprite_rot = function(name, cx, cy, rot, dw, dh) {
         this.ctx.fillStyle = '#c0c';
         this.ctx.fillRect(cx - w / 2, cy - h / 2, w, h);
     }
+};
+
+export {
+    FONT_CHARSET, FONT_COLS, FONT_CELL_W, FONT_CELL_H, FONT_GW, FONT_GH,
+    FONT_BIG_COLS, FONT_BIG_CELL_W, FONT_BIG_CELL_H, FONT_BIG_GW, FONT_BIG_GH,
+    FONT_INDEX, FONT_FALLBACK_INDEX,
+    FONT_SMALL_METRICS, FONT_BIG_METRICS,
+    TEXT_SHADOW_SMALL, TEXT_SHADOW_BIG, TEXT_CANVAS_CACHE_MAX
 };

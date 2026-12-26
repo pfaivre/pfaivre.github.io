@@ -1,3 +1,6 @@
+import { Renderer } from '../render/renderer.mjs';
+import { AGLayout } from './layout.mjs';
+
 // Ange Gardien — viewport frame wiring.
 // Focused module (AGENTS.md): owns the Renderer-side half of the full-bleed
 // canvas work — the safe-area probe, the UI-frame derivation inputs, the UI
@@ -9,7 +12,7 @@
 // extends Renderer.prototype) and BEFORE any Renderer is constructed;
 // src/render/transition.js and src/ui/app.mjs call draw_ui_framed.
 
-var AGFrame = (function() {
+const AGFrame = (function() {
     // env(safe-area-inset-*), CSS px, read through a hidden probe. The game
     // canvas is full-bleed: the insets the stylesheet used to apply as padding
     // on #main-content are read here instead and handed to the renderer,
@@ -108,3 +111,5 @@ Renderer.prototype.draw_ui_framed = function(dt) {
         if (framed) { ctx.restore(); }
     }
 };
+
+export { AGFrame };

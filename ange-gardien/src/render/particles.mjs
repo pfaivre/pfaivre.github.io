@@ -1,3 +1,5 @@
+import { Renderer, W_BASE, W_GLINT_STEPS } from './renderer.mjs';
+
 
 
 Renderer.prototype.burst = function(px, py, colors, n, speed, shape) {
@@ -45,8 +47,8 @@ Renderer.prototype.dust_puff = function(px, py) {
     }
 };
 
-var LEAF_COLORS = ['#58b368', '#6cc47a', '#a5e3ae', '#3f7d46'];
-var LEAF_RIM = '#2e4a26';
+const LEAF_COLORS = ['#58b368', '#6cc47a', '#a5e3ae', '#3f7d46'];
+const LEAF_RIM = '#2e4a26';
 Renderer.prototype.leaf_burst = function(px, py, groundY) {
     var n = this.reduced ? 3 : 10;
     for (var i = 0; i < n; i++) {
@@ -71,7 +73,7 @@ Renderer.prototype.leaf_burst = function(px, py, groundY) {
     }
 };
 
-var SPLASH_COLORS = [W_BASE, W_GLINT_STEPS[1], W_GLINT_STEPS[2],
+const SPLASH_COLORS = [W_BASE, W_GLINT_STEPS[1], W_GLINT_STEPS[2],
     W_GLINT_STEPS[3], W_GLINT_STEPS[4]];
 Renderer.prototype.splash = function(px, py) {
     var n = this.reduced ? 5 : 14;
@@ -94,7 +96,7 @@ Renderer.prototype.splash = function(px, py) {
     }
 };
 
-var SMOKE_COLORS = ['#ffffff', '#eceef5', '#cfd0dd', '#f8f8fc'];
+const SMOKE_COLORS = ['#ffffff', '#eceef5', '#cfd0dd', '#f8f8fc'];
 Renderer.prototype.smoke_burst = function(px, py) {
     var n = this.reduced ? 3 : 12;
     for (var i = 0; i < n; i++) {
@@ -157,7 +159,7 @@ Renderer.prototype.update_particles = function(dt) {
 // lifetime; instead of beginPath+arc+fill per particle per frame, we bake
 // one 32x32 circle per color and scale it at draw time. Returns null when
 // the DOM is unavailable (callers fall back to direct arc rendering).
-var PARTICLE_CIRCLE_SIZE = 32;
+const PARTICLE_CIRCLE_SIZE = 32;
 
 Renderer.prototype._particle_circle = function(color) {
     if (!this.ctx || !this.ctx.drawImage) { return null; }
@@ -244,4 +246,8 @@ Renderer.prototype.draw_particles = function() {
         }
     }
     ctx.globalAlpha = 1;
+};
+
+export {
+    LEAF_COLORS, LEAF_RIM, SPLASH_COLORS, SMOKE_COLORS, PARTICLE_CIRCLE_SIZE
 };

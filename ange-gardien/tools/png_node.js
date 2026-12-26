@@ -38,12 +38,16 @@ function loadPng(rootDir) {
 // tools/gen_home_icon.js) and pinned by tests/test-icons.js: the px/png libs,
 // the game's own grass baker and rng, and the carrot sprite source. The
 // contract is documented in tools/icon_grid.js (AGIconGrid.build_source).
+// Node 26 supports require() of ES modules, so the .mjs game modules load
+// directly — no source transformation needed.
 function loadIconDeps(rootDir) {
+    const grassModule = require(path.join(rootDir, 'src/render/grass.mjs'));
+    const engineModule = require(path.join(rootDir, 'src/core/engine.mjs'));
     return {
         PX: loadPx(rootDir),
         PNG: loadPng(rootDir),
-        bake_grass_field: loadLib(path.join(rootDir, 'src/render/grass.js'), 'bake_grass_field'),
-        make_rng: loadLib(path.join(rootDir, 'src/core/engine.js'), 'make_rng'),
+        bake_grass_field: grassModule.bake_grass_field,
+        make_rng: engineModule.make_rng,
         carrotSrc: fs.readFileSync(path.join(rootDir, 'sprites-pixel', 'carrot.px'), 'utf8')
     };
 }

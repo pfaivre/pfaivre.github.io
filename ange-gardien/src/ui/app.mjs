@@ -1,4 +1,35 @@
 import { AG_VERSION } from '../core/version.mjs';
+import { load_json, save_json, remove_raw } from '../core/storage.mjs';
+import { LEVELS, VEGETABLES, VEGETABLE_BY_ID } from '../core/levels.mjs';
+import {
+    CELL_WALL, CELL_WALL_DOWN, CELL_CUT_GRASS, CELL_CARROT_CUT, CELL_BUSH_CUT,
+    CELL_MINE, CELL_TOGGLE,
+    BUYABLES, default_options, credit_coin_wallet, option_level, buy_option,
+    step_run, tick_timer, new_run, score_run, stars_for,
+    placement_decision, occupied_at,
+    place_arrow, remove_arrow, place_katana, remove_katana,
+    launch_run, stop_run
+} from '../core/engine.mjs';
+import { generate_map, roll_vegetable_levels } from '../core/map-generator.mjs';
+import { AGLayout } from './layout.mjs';
+import { AGGestures } from './gestures.mjs';
+// Render layer: import Renderer and all prototype extension modules.
+// The extension modules import Renderer from renderer.mjs and add methods
+// to its prototype as a side effect. Import order ensures all extensions
+// are applied before boot() constructs the first Renderer.
+import { Renderer, arrow_angle_for } from '../render/renderer.mjs';
+import '../render/camera.mjs';
+import '../render/sprites.mjs';
+import '../render/text.mjs';
+import '../render/particles.mjs';
+import '../render/effects.mjs';
+import '../render/toudou.mjs';
+import '../render/butterfly.mjs';
+import '../render/board.mjs';
+import '../render/background.mjs';
+import '../render/ui.mjs';
+import { AGTransition } from '../render/transition.mjs';
+import '../ui/frame.mjs';
 import { createRunLoop } from '../core/run-loop.mjs';
 import { createGuide } from './guide.mjs';
 import { createGuideFlow } from './guide-flow.mjs';
@@ -136,7 +167,7 @@ import { createAudio } from '../audio/engine.mjs';
         wrap_text: AGWidgetFlow.wrap_text
     });
     var AGNavigation = createNavigation({
-        get_transition: function() { return typeof AGTransition !== 'undefined' ? AGTransition : null; },
+        get_transition: function() { return AGTransition; },
         get_screen: function() { return screen; },
         set_screen: function(value) { screen = value; },
         get_renderer: function() { return renderer; },

@@ -187,17 +187,15 @@ function make_sw_env(opts) {
 
     env.console = { warn: function() { env.warnings.push(Array.prototype.join.call(arguments, ' ')); } };
 
-    var src = read_src('sw.js');
-    // importScripts mirror: the real worker evaluates the script top-level,
-    // making its vars globals — the fake does the same through globalThis.
-    function fake_importScripts(url) {
-        var v = new Function(read_src(url.replace(/^\.\//, '')) + '\n;return AG_VERSION;')();
-        globalThis.AG_VERSION = v;
-    }
+    var src = mjsToClassic(read_src('sw.mjs'));
+    // Module SW: the import of version.mjs is stripped by mjsToClassic.
+    // Inject AG_VERSION from the real module source.
+    var versionSrc = mjsToClassic(read_src('src/core/version.mjs'));
+    var AG_VERSION = new Function(versionSrc + '\n;return AG_VERSION;')();
     env.api = new Function(
-        'self', 'caches', 'fetch', 'Response', 'URL', 'console', 'Promise', 'importScripts',
+        'self', 'caches', 'fetch', 'Response', 'URL', 'console', 'Promise', 'AG_VERSION',
         src + '\n;return { CACHE: CACHE, APP_SHELL: APP_SHELL };'
-    )(env.self, env.caches, fetch_fn, FakeResponse, FakeURL, env.console, SPromise, fake_importScripts);
+    )(env.self, env.caches, fetch_fn, FakeResponse, FakeURL, env.console, SPromise, AG_VERSION);
 
     env.fetch_event = function(request) {
         return {
@@ -237,39 +235,34 @@ test('sw install: complete shell caches every APP_SHELL entry then skipWaiting',
 
 test('sw shell: APP_SHELL carries the extracted ground module (loader sync pin)', function() {
     var env = make_sw_env();
-    assertTrue(env.api.APP_SHELL.indexOf('./src/render/grass.js') !== -1,
-        'render-grass.js is in the app shell');
-    assertTrue(env.api.APP_SHELL.indexOf('./src/render/background.js') !== -1,
-        'render-bg.js is still in the app shell');
+    assertTrue(env.api.APP_SHELL.indexOf('./src/render/grass.mjs') !== -1,
+        'render-grass.mjs is in the app shell');
+    assertTrue(env.api.APP_SHELL.indexOf('./src/render/background.mjs') !== -1,
+        'render-bg.mjs is still in the app shell');
     assertTrue(env.api.APP_SHELL.indexOf('./src/ui/guide.mjs') !== -1,
         'guide.mjs is in the app shell');
-    assertTrue(env.api.APP_SHELL.indexOf('./src/ui/layout.js') !== -1,
-        'layout.js is in the app shell');
-    assertTrue(env.api.APP_SHELL.indexOf('./src/ui/gestures.js') !== -1,
-        'gestures.js is in the app shell');
-    assertTrue(env.api.APP_SHELL.indexOf('./src/render/transition.js') !== -1,
-        'transition.js is in the app shell');
+    assertTrue(env.api.APP_SHELL.indexOf('./src/ui/layout.mjs') !== -1,
+        'layout.mjs is in the app shell');
+    assertTrue(env.api.APP_SHELL.indexOf('./src/ui/gestures.mjs') !== -1,
+        'gestures.mjs is in the app shell');
+    assertTrue(env.api.APP_SHELL.indexOf('./src/render/transition.mjs') !== -1,
+        'transition.mjs is in the app shell');
 });
 
 
-test('sw shell: classic and native module versions share one source', async function() {
-    var previousVersion = globalThis.AG_VERSION;
+test('sw shell: version.mjs is the single source of truth', async function() {
     var env = make_sw_env();
-    var v = new Function(read_src('src/core/version.js') + '\n;return AG_VERSION;')();
-    try {
-        globalThis.AG_VERSION = v;
-        var pathToFileURL = require('node:url').pathToFileURL;
-        var modulePath = require('node:path').join(base_dir, 'src/core/version.mjs');
-        var versionModule = await import(pathToFileURL(modulePath).href + '?sw-version-test');
-        assertEqual(versionModule.AG_VERSION, v, 'named module export reads the classic version');
-        assertEqual(versionModule.default, v, 'default module export reads the classic version');
-    } finally {
-        if (previousVersion === undefined) { delete globalThis.AG_VERSION; }
-        else { globalThis.AG_VERSION = previousVersion; }
-    }
+    var moduleSrc = read_src('src/core/version.mjs');
+    var moduleMatch = moduleSrc.match(/AG_VERSION = '([^']+)'/);
+    assertTrue(!!moduleMatch, 'version.mjs declares AG_VERSION');
+    var v = moduleMatch[1];
+    // The module exports work as real ES module exports.
+    var pathToFileURL = require('node:url').pathToFileURL;
+    var modulePath = require('node:path').join(base_dir, 'src/core/version.mjs');
+    var versionModule = await import(pathToFileURL(modulePath).href + '?sw-version-test');
+    assertEqual(versionModule.AG_VERSION, v, 'named module export');
+    assertEqual(versionModule.default, v, 'default module export');
     assertEqual(env.api.CACHE, 'ange-gardien-' + v, 'CACHE derives from AG_VERSION');
-    assertTrue(env.api.APP_SHELL.indexOf('./src/core/version.js') !== -1,
-        'version.js is in the app shell (importScripts works offline)');
     assertTrue(env.api.APP_SHELL.indexOf('./src/core/version.mjs') !== -1,
         'version.mjs is in the app shell (module import works offline)');
 });

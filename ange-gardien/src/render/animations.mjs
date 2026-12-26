@@ -1,5 +1,5 @@
 
-var ANIMS = {
+const ANIMS = {
     toudou_idle: {
         frames: ['toudou-idle', 'toudou-idle-f2'], fps: 1.5, loop: true
     },
@@ -105,7 +105,7 @@ var ANIMS = {
 
 // Frame list for an anim, optionally dir-specific. Returns null for an
 // unknown anim (callers take their missing-sprite path — never a crash).
-function anim_frames(name, dirName) {
+export function anim_frames(name, dirName) {
     var a = ANIMS[name];
     if (!a) { return null; }
     if (dirName && dirName !== 'down' && a.dirs && a.dirs[dirName]) {
@@ -114,7 +114,7 @@ function anim_frames(name, dirName) {
     return a.frames;
 }
 
-function anim_frame(name, dirName, tMs, reduced) {
+export function anim_frame(name, dirName, tMs, reduced) {
     var frames = anim_frames(name, dirName);
     if (!frames || frames.length === 0) { return null; }
     if (reduced) { return frames[0]; }
@@ -127,7 +127,7 @@ function anim_frame(name, dirName, tMs, reduced) {
     return frames[idx];
 }
 
-function anim_frame_phase(name, dirName, phase01, reduced) {
+export function anim_frame_phase(name, dirName, phase01, reduced) {
     var frames = anim_frames(name, dirName);
     if (!frames || frames.length === 0) { return null; }
     if (reduced) { return frames[0]; }
@@ -135,8 +135,10 @@ function anim_frame_phase(name, dirName, phase01, reduced) {
     return frames[Math.min(frames.length - 1, idx)];
 }
 
-function anim_duration(name, dirName) {
+export function anim_duration(name, dirName) {
     var frames = anim_frames(name, dirName);
     if (!frames || !frames.length) { return 0; }
     return frames.length / ANIMS[name].fps * 1000;
 }
+
+export { ANIMS };

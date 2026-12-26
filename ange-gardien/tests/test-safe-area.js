@@ -3,12 +3,17 @@
 // canvas paints edge to edge, the interactive UI stays inside the safe frame
 // — top and side insets kept, BOTTOM inset reclaimed per SPEC §8). Covers the
 // pure geometry in AGLayout (including reclaim_bottom), the DOM probe and
-// Renderer wiring in src/ui/frame.js, and the per-screen containment
+// Renderer wiring in src/ui/frame.mjs, and the per-screen containment
 // claim — with the REAL ui scale curve and the REAL text measurement (no
 // mirrored font metrics), across several device configurations.
 
-const renderSrc = ['src/core/engine.js', 'src/core/autotile.js', 'src/render/animations.js', 'src/ui/layout.js', 'src/ui/gestures.js', 'src/render/renderer.js', 'src/render/camera.js', 'src/render/sprites.js', 'src/ui/frame.js', 'src/render/toudou.js', 'src/render/butterfly.js', 'src/render/particles.js', 'src/render/effects.js', 'src/render/grass.js', 'src/render/background.js', 'src/render/text.js', 'src/render/ui.js']
-    .map(read_src).join('\n');
+const renderSrc = ['src/core/levels.mjs', 'src/core/engine.mjs', 'src/ui/layout.mjs', 'src/ui/gestures.mjs',
+    'src/render/animations.mjs', 'src/render/grass.mjs', 'src/core/autotile.mjs',
+    'src/render/renderer.mjs', 'src/render/camera.mjs', 'src/render/sprites.mjs',
+    'src/render/text.mjs', 'src/render/particles.mjs', 'src/render/effects.mjs',
+    'src/render/toudou.mjs', 'src/render/butterfly.mjs', 'src/render/background.mjs',
+    'src/render/ui.mjs', 'src/ui/frame.mjs']
+    .map(f => mjsToClassic(read_src(f))).join('\n');
 const R = new Function(renderSrc + '\n;return { Renderer: Renderer, RENDER_W: RENDER_W, RENDER_H: RENDER_H,' +
     ' AGLayout: AGLayout, AGFrame: AGFrame,' +
     ' draw_ui_framed: Renderer.prototype.draw_ui_framed };')();

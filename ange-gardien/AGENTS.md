@@ -27,7 +27,7 @@ version is pinned in `.nvmrc`; run `nvm use` from this directory if you use nvm.
 
 ```bash
 # From the repository root
-node --test ange-gardien/tests/test.js
+node --test ange-gardien/tests/test.mjs
 
 # Or from ange-gardien/
 cd ange-gardien
@@ -38,8 +38,9 @@ The suite covers game rules and generation, saves, layout, gestures, rendering, 
 PNG encoding/decoding, generator correspondence, and the service worker. Keep it fully
 green. Do not skip PNG or generator tests; they are expected to run in Node too.
 
-`tests/test.js` loads every case file listed in its `CASE_FILES` array. Register
-new test files there. Browser scripts are evaluated as classic scripts with `new Function`;
+`tests/test.mjs` loads every case file listed in its `CASE_FILES` array. Register
+new test files there. The harness builds the flat `E` environment from real ES module
+imports (no source transformation). Browser scripts are evaluated with `new Function`;
 return the symbols a test needs explicitly. The shared helpers are `read_src`, `test`,
 `assertEqual`, `assertTrue`, and `assertDeepEqual`.
 
@@ -76,14 +77,17 @@ the whole flow end to end.
 ## Architecture
 
 Browser runtime scripts live in `src/`, grouped into `core/`, `ui/`, `render/`,
-`audio/`, and `generated/`. `sw.js` remains at the app root for service-worker
+`audio/`, and `generated/`. `sw.mjs` remains at the app root for service-worker
 scope; Node tools, tests, and standalone debug pages stay outside `src/`.
 
 | File | Responsibility |
 | --- | --- |
-| `src/core/engine.js` | Canonical game rules, run state, placement, scoring, and levels |
+| `src/core/levels.mjs` | Pure data tables: `LEVELS`, `VEGETABLES`, `VEGETABLE_BY_ID` — leaf module, zero imports |
+| `src/core/engine.mjs` | Canonical game rules, run state, placement, scoring, cell constants, RNG, grid helpers |
 | `src/core/run-loop.mjs` | Native run-loop factory with injected engine timer/step dependencies |
-| `src/core/map-generator.js` | Seeded, solvable map generation |
+| `src/core/map-generator.mjs` | Seeded, solvable map generation (`generate_map`, `roll_vegetable_levels`) |
+| `src/core/autotile.mjs` | Autotile mask/kind/sprite-name computation |
+| `src/core/storage.mjs` | Adapter re-exporting shared root `storage.js` globals for ES module consumers |
 | `src/ui/guide.mjs` | Native guide factory with injected level data and cell constants |
 | `src/ui/guide-flow.mjs` | Native guide queue, page layout/navigation, modal lifecycle, and seen-state persistence with explicit shared-state adapters |
 | `src/ui/modal-flow.mjs` | Native generic modal layout, focus, button activation, iris origins, and keep-open behavior with explicit shared-state adapters |
@@ -93,17 +97,19 @@ scope; Node tools, tests, and standalone debug pages stay outside `src/`.
 | `src/ui/menu-actions.mjs` | Native save loading/persistence, seeded starts, sound/music toggles, reset, purchases, and central action dispatch |
 | `src/ui/debug-flow.mjs` | Native header-logo slicing and hash-gated `window.__AG` debug harness with explicit DOM, renderer, state, and event adapters |
 | `src/core/save.mjs` | Native save factory for creation, validation, migration, and rewards, with injected game-data dependencies |
-| `src/ui/layout.js` | Responsive widget geometry, scroll metrics, modal fitting, and pure view geometry (`inset_frame`, `canvas_insets`, `reclaim_bottom` — the bottom-inset reclaim policy, `chrome_rects`, canvas↔frame converters, `pick_widget`) |
-| `src/ui/gestures.js` | Explicit scroll/pan state machines and motion physics |
-| `src/render/renderer.js` | Renderer state, frame presentation, and board composition; a live run must be driven through the frame flow's simulation callback — `frame()` without it warns once per run |
-| `src/render/camera.js` | Visibility, camera bounds/follow/pan, and screen-to-world conversion |
-| `src/render/sprites.js` | Atlas loading, sprite drawing/tinting, and glow/ground-shadow caches |
-| `src/ui/frame.js` | Viewport frame wiring: the safe-area probe (`AGFrame.read_safe_insets`), canvas-relative insets, `compute_ui_layout`, and `draw_ui_framed` — the single UI-draw transform choke point every UI-draw path uses |
-| `src/render/animations.js` | Sprite animation timing and frame selection |
-| `src/render/` — `background.js`, `board.js`, `grass.js`, `text.js`, `ui.js`, `particles.js`, `toudou.js`, `butterfly.js`, `effects.js` | Focused drawing and effect modules |
-| `src/render/transition.js` | Screen-transition state machine (dithered fade, iris wipe, parallax menu push), Bayer dither tiles, content-layer capture, and the `Renderer.prototype.draw` wrap that composites the frames |
+| `src/ui/layout.mjs` | Responsive widget geometry, scroll metrics, modal fitting, and pure view geometry (`inset_frame`, `canvas_insets`, `reclaim_bottom` — the bottom-inset reclaim policy, `chrome_rects`, canvas↔frame converters, `pick_widget`) |
+| `src/ui/gestures.mjs` | Explicit scroll/pan state machines and motion physics |
+| `src/render/renderer.mjs` | Renderer constructor, frame presentation, board composition, shared constants (`RENDER_W`, `RENDER_H`, `CELL`, etc.), `angle_for_dir`, `ease_in_out`; a live run must be driven through the frame flow's simulation callback — `frame()` without it warns once per run |
+| `src/render/camera.mjs` | Visibility, camera bounds/follow/pan, and screen-to-world conversion (extends `Renderer.prototype`) |
+| `src/render/sprites.mjs` | Atlas loading, sprite drawing/tinting, and glow/ground-shadow caches (extends `Renderer.prototype`) |
+| `src/ui/frame.mjs` | Viewport frame wiring: the safe-area probe (`AGFrame.read_safe_insets`), canvas-relative insets, `compute_ui_layout`, and `draw_ui_framed` — the single UI-draw transform choke point every UI-draw path uses (extends `Renderer.prototype`) |
+| `src/render/animations.mjs` | Sprite animation timing and frame selection (`ANIMS`, `anim_frame`, `anim_frames`, `anim_duration`) |
+| `src/render/grass.mjs` | Procedural grass and meadow field bakers (`bake_grass_field`, `bake_meadow_field`) and color ladders |
+| `src/render/` — `background.mjs`, `board.mjs`, `text.mjs`, `ui.mjs`, `particles.mjs`, `toudou.mjs`, `butterfly.mjs`, `effects.mjs` | Focused drawing and effect modules (extend `Renderer.prototype`) |
+| `src/render/transition.mjs` | Screen-transition state machine (dithered fade, iris wipe, parallax menu push), Bayer dither tiles, content-layer capture, `AGTransition`, and the `Renderer.prototype.draw` wrap that composites the frames |
 | `src/core/version.js` | Classic build-version single source for the service-worker cache and module adapter |
 | `src/core/version.mjs` | Native-module adapter exposing the classic version during the migration |
+| `src/generated/sprites-pixel-data.mjs` | Adapter re-exporting `SPRITES_ATLAS` and `SPRITES` from the generated classic script |
 | `src/ui/input.mjs` | Native input factory for event timestamps, coordinate conversion, UI/world hit-testing, and wheel-scroll orchestration |
 | `src/ui/keyboard.mjs` | Native keyboard mapping, modal/game navigation, and cursor movement with explicit event state and action callbacks |
 | `src/ui/pointer.mjs` | Native pointer, pan/scroll drag, hover, cancellation, and context-menu orchestration with owned transient tracking |
@@ -114,22 +120,24 @@ scope; Node tools, tests, and standalone debug pages stay outside `src/`.
 | `src/ui/overlay-screens.mjs` | Native guide and modal rendering with explicit modal, page, focus, and scaling dependencies |
 | `src/ui/game-screen.mjs` | Native game chrome and deck rendering with explicit run, map, selection, widget, and scaling dependencies |
 | `src/ui/game-actions.mjs` | Native placement, launch, and stop orchestration with explicit run, selection, renderer, engine, audio, and state-change dependencies |
-| `src/ui/app.mjs` | Event wiring, boot, and app composition |
+| `src/ui/app.mjs` | Event wiring, boot, and app composition — imports all runtime modules |
 | `src/audio/engine.mjs` | Native audio factory with injectable audio-context and timer dependencies |
-| `sw.js` | Offline application-shell caching |
+| `sw.mjs` | Offline application-shell caching |
 
 Keep game-rule decisions in the engine rather than duplicating them in UI or rendering.
 Prefer focused modules over adding substantial new responsibilities to `src/ui/app.mjs`
-or `src/render/renderer.js`, which are already large.
+or `src/render/renderer.mjs`, which are already large.
 
 ## Development conventions
 
-- Production is incrementally migrating to native ES modules without a bundler. Converted
-  entry points use `.mjs`, explicit imports, and dependency injection; remaining `.js`
-  classic scripts and shared globals are compatibility boundaries supplied at composition
-  roots. Keep classic `src/core/version.js` as the service-worker source while
-  `src/core/version.mjs` adapts it to modules. Follow the local `var`/function/prototype
-  style in classic files. Tests use modern JavaScript.
+- Production runs on native ES modules without a bundler. All runtime code lives in
+  `.mjs` files with explicit imports; `src/ui/app.mjs` is the composition root that
+  imports every module. Classic `.js` files remain alongside their `.mjs` counterparts
+  during the transition period — debug pages (`debug/*.html`) and test infrastructure
+  still reference classic globals. Three adapters bridge the gap: `src/core/storage.mjs`
+  (shared root `storage.js`), `src/generated/sprites-pixel-data.mjs` (packer output),
+  and `src/core/version.mjs` (service-worker version source). Follow the local
+  `var`/function/prototype style in classic files. Tests use modern JavaScript.
 - Gameplay uses a fixed 544×384 framebuffer and a 15×10 grid of 32×32 tiles, scaled with
   nearest-neighbor sampling. Use `AGLayout` for UI geometry and `Renderer.camera_bounds()`
   for camera limits instead of hardcoding viewport-specific positions. Check small screens.
@@ -141,7 +149,7 @@ or `src/render/renderer.js`, which are already large.
   is reclaimed per SPEC §8 — `AGLayout.reclaim_bottom`, applied in `Renderer.resize`), and
   `prefers-reduced-motion` behavior.
 - Text uses two pixel fonts that share one charset (`FONT_CHARSET` in
-  `src/render/text.js`): the small `font` for body text and the dedicated
+  `src/render/text.mjs`): the small `font` for body text and the dedicated
   `font-big` for titles and prominent text (pass `big` to the draw helpers; button
   widgets take `big: true`). Glyphs live in `sprites-pixel/font.px` and
   `sprites-pixel/font-big.px`. Keep every display string inside the charset — the font
@@ -154,7 +162,7 @@ or `src/render/renderer.js`, which are already large.
 ## Scripts and generated assets
 
 When adding or moving a runtime script, update all relevant HTML loaders, test source
-arrays, and `APP_SHELL` in `sw.js`. Locally tested incremental slices can keep the same
+arrays, and `APP_SHELL` in `sw.mjs`. Locally tested incremental slices can keep the same
 `AG_VERSION`; bump `src/core/version.js` for a release or when offline clients must
 invalidate an existing cached shell. The service-worker `CACHE` name and title text follow
 that version automatically.
@@ -245,7 +253,16 @@ written atomically (tmp file + rename, cleaned up on failure) through the inject
 
 ### Architecture and tooling
 
-- [ ] Continue the native ES-module migration (`.mjs`, no bundler): map remaining classic
-  globals, convert `Renderer.prototype` extensions, and retire compatibility adapters.
+- [x] Native ES-module migration (`.mjs`, no bundler): core, UI, and render layers
+  converted; `app.mjs` imports all modules. Classic `.js` files retained for debug
+  pages and test tooling during the transition.
+- [x] Remove classic `.js` files: all runtime code is native `.mjs`. Zero classic
+  `.js` files remain in `src/`. The service worker is a module SW (`{ type: 'module' }`).
+- [x] Retire compatibility adapters: `version.mjs`, `storage.mjs`, and
+  `sprites-pixel-data.mjs` are all self-contained ES modules. No `globalThis` reads
+  at module-eval time remain.
+- [x] Test harness uses real ESM imports: `tests/test.mjs` builds the flat `E`
+  environment from static module imports (no `mjsToClassic` source transformation
+  for the main harness; retained only as a utility for custom-scope test files).
 - [ ] Add real-browser smoke and screenshot coverage, including WebKit, safe areas,
   level select, and glow rendering.

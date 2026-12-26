@@ -317,7 +317,7 @@ test('debug flow: app boot composition, loaders, offline shell, and documentatio
     const entry = index.indexOf('src="src/ui/app.mjs"');
     assertTrue(menu >= 0 && flow > menu && entry > flow);
     assertTrue(read_src('tests/test-ui.html').includes('src="../src/ui/debug-flow.mjs"'));
-    const sw = read_src('sw.js');
+    const sw = read_src('sw.mjs');
     assertTrue(sw.indexOf("'./src/ui/menu-actions.mjs'") < sw.indexOf("'./src/ui/debug-flow.mjs'"));
     assertTrue(sw.indexOf("'./src/ui/debug-flow.mjs'") < sw.indexOf("'./src/ui/app.mjs'"));
     assertTrue(read_src('tests/test-font.js').includes("'src/ui/debug-flow.mjs'"));

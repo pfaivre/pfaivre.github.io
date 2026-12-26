@@ -209,7 +209,7 @@ test('keyboard: app and loaders delegate to the native module', () => {
     assertTrue(input >= 0 && keyboard > input && widgets > keyboard);
     const harness = read_src('tests/test-ui.html');
     assertTrue(harness.includes('src="../src/ui/keyboard.mjs"'));
-    const sw = read_src('sw.js');
+    const sw = read_src('sw.mjs');
     assertTrue(sw.includes("'./src/ui/keyboard.mjs'"));
     assertTrue(sw.indexOf("'./src/ui/input.mjs'") < sw.indexOf("'./src/ui/keyboard.mjs'"));
     assertTrue(sw.indexOf("'./src/ui/keyboard.mjs'") < sw.indexOf("'./src/ui/widgets.mjs'"));

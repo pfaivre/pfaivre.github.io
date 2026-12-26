@@ -43,34 +43,33 @@
     <div id="kbd-help" class="sr-only">Raccourcis clavier : 1 à 4 pour choisir une flèche, 5 pour le katana, flèches du clavier pour déplacer le curseur ou le focus, Entrée pour activer, Espace pour lancer ou arrêter Toudou, N pour une nouvelle carte, M pour couper ou remettre le son, Échap pour revenir en arrière.</div>
 
   </main>
-
-  <script src="../storage.js"></script>
-  <script src="src/core/version.js"></script>
   <script type="module" src="src/core/version.mjs"></script>
-  <script src="src/generated/sprites-pixel-data.js"></script>
-  <script src="src/render/animations.js"></script>
-  <script src="src/core/engine.js"></script>
+  <script type="module" src="src/core/levels.mjs"></script>
+  <script type="module" src="src/core/storage.mjs"></script>
+  <script type="module" src="src/generated/sprites-pixel-data.mjs"></script>
+  <script type="module" src="src/render/animations.mjs"></script>
+  <script type="module" src="src/core/engine.mjs"></script>
   <script type="module" src="src/core/run-loop.mjs"></script>
-  <script src="src/core/autotile.js"></script>
-  <script src="src/core/map-generator.js"></script>
+  <script type="module" src="src/core/autotile.mjs"></script>
+  <script type="module" src="src/core/map-generator.mjs"></script>
   <script type="module" src="src/ui/guide.mjs"></script>
   <script type="module" src="src/core/save.mjs"></script>
-  <script src="src/ui/layout.js"></script>
-  <script src="src/ui/gestures.js"></script>
-  <script src="src/render/renderer.js"></script>
-  <script src="src/render/camera.js"></script>
-  <script src="src/render/sprites.js"></script>
-  <script src="src/ui/frame.js"></script>
-  <script src="src/render/toudou.js"></script>
-  <script src="src/render/butterfly.js"></script>
-  <script src="src/render/particles.js"></script>
-  <script src="src/render/text.js"></script>
-  <script src="src/render/ui.js"></script>
-  <script src="src/render/grass.js"></script>
-  <script src="src/render/background.js"></script>
-  <script src="src/render/board.js"></script>
-  <script src="src/render/effects.js"></script>
-  <script src="src/render/transition.js"></script>
+  <script type="module" src="src/ui/layout.mjs"></script>
+  <script type="module" src="src/ui/gestures.mjs"></script>
+  <script type="module" src="src/render/renderer.mjs"></script>
+  <script type="module" src="src/render/camera.mjs"></script>
+  <script type="module" src="src/render/sprites.mjs"></script>
+  <script type="module" src="src/ui/frame.mjs"></script>
+  <script type="module" src="src/render/toudou.mjs"></script>
+  <script type="module" src="src/render/butterfly.mjs"></script>
+  <script type="module" src="src/render/particles.mjs"></script>
+  <script type="module" src="src/render/text.mjs"></script>
+  <script type="module" src="src/render/ui.mjs"></script>
+  <script type="module" src="src/render/grass.mjs"></script>
+  <script type="module" src="src/render/background.mjs"></script>
+  <script type="module" src="src/render/board.mjs"></script>
+  <script type="module" src="src/render/effects.mjs"></script>
+  <script type="module" src="src/render/transition.mjs"></script>
   <script type="module" src="src/audio/engine.mjs"></script>
   <script type="module" src="src/ui/input.mjs"></script>
   <script type="module" src="src/ui/keyboard.mjs"></script>
@@ -93,7 +92,7 @@
   <script>
     if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
       window.addEventListener('load', function() {
-        navigator.serviceWorker.register('sw.js').catch(function(err) {
+        navigator.serviceWorker.register('sw.mjs', { type: 'module' }).catch(function(err) {
           console.warn('SW registration failed:', err);
         });
       });

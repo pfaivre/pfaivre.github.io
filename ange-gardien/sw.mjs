@@ -1,41 +1,43 @@
 
-// The build version lives in one place (src/core/version.js): the cache
-// name derives from it, and the title screen displays the same string.
-importScripts('./src/core/version.js');
+// Module service worker (registered with { type: 'module' } in index.html).
+// Requires Chrome 91+, Firefox 114+, Safari 16.4+.
+// The build version is imported from the single source of truth.
+import { AG_VERSION } from './src/core/version.mjs';
 
-var CACHE = 'ange-gardien-' + AG_VERSION;
+const CACHE = 'ange-gardien-' + AG_VERSION;
 
-var APP_SHELL = [
+const APP_SHELL = [
     './',
     './index.html',
     './ange-gardien.css',
     './manifest.webmanifest',
-    './src/core/version.js',
     './src/core/version.mjs',
-    './src/generated/sprites-pixel-data.js',
-    './src/render/animations.js',
-    './src/core/engine.js',
+    './src/core/levels.mjs',
+    './src/core/storage.mjs',
+    './src/generated/sprites-pixel-data.mjs',
+    './src/render/animations.mjs',
+    './src/core/engine.mjs',
     './src/core/run-loop.mjs',
-    './src/core/autotile.js',
-    './src/core/map-generator.js',
+    './src/core/autotile.mjs',
+    './src/core/map-generator.mjs',
     './src/ui/guide.mjs',
     './src/core/save.mjs',
-    './src/ui/layout.js',
-    './src/ui/gestures.js',
-    './src/render/renderer.js',
-    './src/render/camera.js',
-    './src/render/sprites.js',
-    './src/ui/frame.js',
-    './src/render/toudou.js',
-    './src/render/butterfly.js',
-    './src/render/particles.js',
-    './src/render/text.js',
-    './src/render/ui.js',
-    './src/render/grass.js',
-    './src/render/background.js',
-    './src/render/board.js',
-    './src/render/effects.js',
-    './src/render/transition.js',
+    './src/ui/layout.mjs',
+    './src/ui/gestures.mjs',
+    './src/render/renderer.mjs',
+    './src/render/camera.mjs',
+    './src/render/sprites.mjs',
+    './src/ui/frame.mjs',
+    './src/render/toudou.mjs',
+    './src/render/butterfly.mjs',
+    './src/render/particles.mjs',
+    './src/render/text.mjs',
+    './src/render/ui.mjs',
+    './src/render/grass.mjs',
+    './src/render/background.mjs',
+    './src/render/board.mjs',
+    './src/render/effects.mjs',
+    './src/render/transition.mjs',
     './src/audio/engine.mjs',
     './src/ui/input.mjs',
     './src/ui/keyboard.mjs',
@@ -57,7 +59,6 @@ var APP_SHELL = [
     './src/ui/app.mjs',
     '../index.css',
     '../components.css',
-    '../storage.js',
     '../favicon.png',
     './icons/icon-180.png',
     './icons/icon-192.png',

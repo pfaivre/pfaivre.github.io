@@ -1,3 +1,5 @@
+import { Renderer, RENDER_W, RENDER_H, ease_in_out } from './renderer.mjs';
+
 Renderer.prototype.visible_world_w = function() {
     return this.uiLayout.worldW / this.zoom;
 };

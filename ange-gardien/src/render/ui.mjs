@@ -1,12 +1,21 @@
+import { Renderer } from './renderer.mjs';
+import { font_metrics, text_shadow_style } from './text.mjs';
+import { AGLayout } from '../ui/layout.mjs';
+import { autotile_cell_mask, autotile_sprite_name } from '../core/autotile.mjs';
+import { bake_grass_field, GRASS_BASE } from './grass.mjs';
+import {
+    CELL_CUT_GRASS, CELL_EMPTY, CELL_WALL, CELL_WALL_DOWN, make_rng
+} from '../core/engine.mjs';
 
 
-var WOOD_TEXTURE_PALETTE = {
+
+const WOOD_TEXTURE_PALETTE = {
     outer: '#2e2118', frame: '#5f4326', base: '#a97f52',
     light: '#bb9160', hi: '#caa36f', dark: '#8a6240', deep: '#6f4c30'
 };
-var WOOD_TEXTURE_CACHE_MAX = 24;
+const WOOD_TEXTURE_CACHE_MAX = 24;
 
-function bake_wood_texture(c, rng, w, h) {
+export function bake_wood_texture(c, rng, w, h) {
     var P = WOOD_TEXTURE_PALETTE;
     function fill(x, y, ww, hh, col) {
         c.fillStyle = col;
@@ -469,3 +478,5 @@ Renderer.prototype.draw_guide_preview = function(box, scene) {
     }
 };
 
+
+export { WOOD_TEXTURE_CACHE_MAX, WOOD_TEXTURE_PALETTE };

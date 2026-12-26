@@ -1,24 +1,38 @@
+import {
+    CELL_EMPTY, CELL_VEGETABLE, DIR_NAMES,
+    is_carrot_cell, make_rng, rand_int
+} from '../core/engine.mjs';
+import { VEGETABLE_BY_ID } from '../core/levels.mjs';
+import { AGLayout } from '../ui/layout.mjs';
+import { AGGestures } from '../ui/gestures.mjs';
+import { anim_frame, anim_duration, ANIMS } from './animations.mjs';
 
-var RENDER_W = 544;
-var RENDER_H = 384;
-var CELL = 32;
-var SKY_H = 32;
-var BOARD_OX = 32;
-var BOARD_OY = 32;
-var DECK_TOP_Y = RENDER_H - 16;
+// angle_for_dir is defined here (moved from toudou.js) since it is used by
+// renderer.js, toudou.js and effects.js — renderer.mjs is the foundation
+// module that all render extensions import from.
+export function angle_for_dir(dir) { return dir * 90 - 90; }
 
-var MIN_ZOOM = 1;
-var TOUCH_MIN_ZOOM = 2;
-var W_BASE = '#3f8fd2', W_DEEP = '#3584c8', W_CREST = '#4f9cda', W_CREST_HI = '#5aa8e0';
+
+const RENDER_W = 544;
+const RENDER_H = 384;
+const CELL = 32;
+const SKY_H = 32;
+const BOARD_OX = 32;
+const BOARD_OY = 32;
+const DECK_TOP_Y = RENDER_H - 16;
+
+const MIN_ZOOM = 1;
+const TOUCH_MIN_ZOOM = 2;
+const W_BASE = '#3f8fd2', W_DEEP = '#3584c8', W_CREST = '#4f9cda', W_CREST_HI = '#5aa8e0';
 // W_BASE is also the #board-canvas CSS background (ange-gardien.css) and is
 // hardcoded in src/render/transition.js capture() (which loads standalone
 // in Node). Cross-pinned by test-render.js: 'capture() fill color matches W_BASE'.
 // Sun-glint fade steps, index 0 = hidden (never drawn). Each glint brightens
 // and dims on its OWN clock, one on-palette step at a time — the fade never
 // leaves the palette and no two glints jump in lockstep.
-var W_GLINT_STEPS = [null, '#6cbce8', '#a5d8f2', '#d8f0ff', '#ffffff'];
+const W_GLINT_STEPS = [null, '#6cbce8', '#a5d8f2', '#d8f0ff', '#ffffff'];
 
-function water_glint_level(tMs, ph) {
+export function water_glint_level(tMs, ph) {
     var s = Math.sin(tMs / 500 + ph);
     if (s < -0.55) { return 0; }
     if (s < -0.05) { return 1; }
@@ -28,24 +42,24 @@ function water_glint_level(tMs, ph) {
 }
 
 
-function ease_in_out(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
+export function ease_in_out(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
 
 // hover lift for a per-frame entity (arrows, katanas, vegetables): base + bob,
 // but REFLECTED at the board's top edge (maxLift) instead of clamped flat — a
 // top-row item keeps its full bob instead of freezing against the clamp.
 // Never pokes above the board, never negative.
-function hover_lift(base, bob, maxLift) {
+export function hover_lift(base, bob, maxLift) {
     if (maxLift <= 0) { return 0; }
     var v = base + bob;
     if (v > maxLift) { v = 2 * maxLift - v; }
     return v < 0 ? 0 : v;
 }
 
-var COIN_LIFT = 7;
+const COIN_LIFT = 7;
 
-function arrow_angle_for(dir) { return dir * 90; }
+export function arrow_angle_for(dir) { return dir * 90; }
 
-function shortest_angle_delta(from, to) {
+export function shortest_angle_delta(from, to) {
     var d = (to - from) % 360;
     if (d > 180) { d -= 360; }
     if (d < -180) { d += 360; }
@@ -53,7 +67,15 @@ function shortest_angle_delta(from, to) {
 }
 
 
-function Renderer(canvas) {
+// Minimum imports to construct a Renderer:
+//   import { Renderer } from './renderer.mjs';
+//   import '../ui/frame.mjs';    // read_insets, compute_ui_layout (resize calls them)
+//   import '../render/camera.mjs'; // clamp_camera (resize calls it)
+// The constructor calls this.resize(), which invokes those prototype methods.
+// Pages that also call frame(), set_map(), or draw() need the full extension
+// set (sprites, text, particles, effects, toudou, butterfly, board, background,
+// ui, transition) — see src/ui/app.mjs for the canonical import list.
+export function Renderer(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.ctx.imageSmoothingEnabled = false;
@@ -252,6 +274,10 @@ Renderer.prototype.resize = function() {
     this.clamp_camera();
 };
 
+// set_map additionally calls: resync_pickups, build_decor, build_bg (background.mjs),
+// build_grass_field (grass.mjs/board.mjs), redraw_board (board.mjs),
+// visible_world_w/h and clamp_camera (camera.mjs). Import the full extension
+// set before calling set_map.
 Renderer.prototype.set_map = function(map, run) {
     this.pan_gesture.cancel();
     this.map = map;
@@ -671,7 +697,7 @@ Renderer.prototype.draw = function(dt) {
     if (in_game && this.map) { this.draw_butterfly(); }
     this.draw_particles();
     for (i = 0; i < this.texts.length; i++) {
-        t = this.texts[i];
+        var t = this.texts[i];
         var ta = 1 - t.life / t.max;
         var ty = Math.round(t.y - Math.floor(t.life / 60) * 2);
         var ts = t.scale || 1;
@@ -700,4 +726,11 @@ Renderer.prototype.draw = function(dt) {
         this.draw_ui_framed(dt);
         ctx.restore();
     }
+};
+
+export {
+    RENDER_W, RENDER_H, CELL, SKY_H, BOARD_OX, BOARD_OY, DECK_TOP_Y,
+    MIN_ZOOM, TOUCH_MIN_ZOOM,
+    W_BASE, W_DEEP, W_CREST, W_CREST_HI, W_GLINT_STEPS,
+    COIN_LIFT
 };

@@ -313,7 +313,7 @@ test('pointer: app and loaders delegate to the native module', () => {
     assertTrue(keyboard >= 0 && pointer > keyboard && widgets > pointer);
     const harness = read_src('tests/test-ui.html');
     assertTrue(harness.includes('src="../src/ui/pointer.mjs"'));
-    const sw = read_src('sw.js');
+    const sw = read_src('sw.mjs');
     assertTrue(sw.includes("'./src/ui/pointer.mjs'"));
     assertTrue(sw.indexOf("'./src/ui/keyboard.mjs'") < sw.indexOf("'./src/ui/pointer.mjs'"));
     assertTrue(sw.indexOf("'./src/ui/pointer.mjs'") < sw.indexOf("'./src/ui/widgets.mjs'"));

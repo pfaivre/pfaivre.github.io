@@ -1,5 +1,5 @@
 
-var AGLayout = (function() {
+const AGLayout = (function() {
     function ux(scale, n) { return Math.round(n * scale); }
     function rect(x, y, w, h) { return { x: x, y: y, w: w, h: h }; }
     function narrow(w, h, scale) { return w < 560 * scale && h > w; }
@@ -774,3 +774,6 @@ var AGLayout = (function() {
         inset_frame: inset_frame, chrome_rects: chrome_rects
     };
 })();
+
+export { AGLayout };
+export default AGLayout;
