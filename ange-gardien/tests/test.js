@@ -35,14 +35,16 @@ const E = new Function(src + '\n;return {' +
     '};')();
 
 node_before(async () => {
-    const [runLoopModule, guideModule, saveModule, audioModule] = await Promise.all([
+    const [runLoopModule, guideModule, saveModule, audioModule, widgetsModule] = await Promise.all([
         import(pathToFileURL(path.join(ROOT, 'src/core/run-loop.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/ui/guide.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/core/save.mjs')).href),
-        import(pathToFileURL(path.join(ROOT, 'src/audio/engine.mjs')).href)
+        import(pathToFileURL(path.join(ROOT, 'src/audio/engine.mjs')).href),
+        import(pathToFileURL(path.join(ROOT, 'src/ui/widgets.mjs')).href)
     ]);
     E.createAudio = audioModule.createAudio;
     E.AGAUDIO = E.createAudio();
+    E.AGWidgets = widgetsModule.createWidgets({ LEVELS: E.LEVELS, option_level: E.option_level });
     E.AGRunLoop = runLoopModule.createRunLoop({
         step_run: E.step_run,
         tick_timer: E.tick_timer
@@ -157,6 +159,7 @@ const CASE_FILES = [
     'test-carrot.js',
     'test-placement.js',
     'test-layout.js',
+    'test-widgets.js',
     'test-safe-area.js',
     'test-shell.js',
     'test-loaders.js',
