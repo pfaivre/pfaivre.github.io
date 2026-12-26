@@ -114,10 +114,10 @@ function main() {
         const HEADERS = {
             idle: 'mine.px — 24x24. Round-2 thick disc, oblique view (top face + side skirt), grey with beige/brown tint,\n' +
                 '# red light indicator in the center of the top face: dark red (idle).\n' +
-                '# Variant lisse (smooth top face). The renderer must pick mine-armed.px for armed cells (src/render/renderer.js). Regenerate with graphics-lab/gen_mine2.js (MINE2_EMIT=mine2-a).',
+                '# Variant lisse (smooth top face). The renderer must pick mine-armed.px for armed cells (src/render/renderer.mjs). Regenerate with graphics-lab/gen_mine2.js (MINE2_EMIT=mine2-a).',
             armed: 'mine-armed.px — 24x24. Round-2 thick disc, oblique view (top face + side skirt), grey with beige/brown tint,\n' +
                 '# red light indicator in the center of the top face: BRIGHT (armed).\n' +
-                '# Variant lisse (smooth top face). The renderer must pick mine-armed.px for armed cells (src/render/renderer.js). Regenerate with graphics-lab/gen_mine2.js (MINE2_EMIT=mine2-a).'
+                '# Variant lisse (smooth top face). The renderer must pick mine-armed.px for armed cells (src/render/renderer.mjs). Regenerate with graphics-lab/gen_mine2.js (MINE2_EMIT=mine2-a).'
         };
         for (const f of frames) {
             const file = f[0] === 'armed' ? 'mine-armed' : 'mine';

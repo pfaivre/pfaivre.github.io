@@ -64,8 +64,29 @@
 
     <div id="result">pending</div>
   </main>
-  <script type="module" src="global-shim.mjs"></script>
   <script type="module">
+    import {
+      CELL_EMPTY, CELL_WALL, CELL_WALL_DOWN, CELL_BUSH, CELL_CUT_GRASS,
+      CELL_TOGGLE, CELL_MINE, CELL_START, CELL_CARROT,
+    } from '../src/core/engine.mjs';
+    import {
+      AUTOTILE_VARIANTS, AUTOTILE_DIRS, autotile_sprite_name, autotile_cell_mask,
+    } from '../src/core/autotile.mjs';
+    import { Renderer } from '../src/render/renderer.mjs';
+    // Full Renderer prototype: frame() draws through every extension module.
+    import '../src/render/camera.mjs';
+    import '../src/render/sprites.mjs';
+    import '../src/render/text.mjs';
+    import '../src/render/particles.mjs';
+    import '../src/render/effects.mjs';
+    import '../src/render/toudou.mjs';
+    import '../src/render/butterfly.mjs';
+    import '../src/render/board.mjs';
+    import '../src/render/background.mjs';
+    import '../src/render/ui.mjs';
+    import '../src/render/transition.mjs';
+    import '../src/ui/frame.mjs';
+
     window.onerror = function(msg, src, line) {
       document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + (src || '').split('/').pop() + ':' + line;
     };

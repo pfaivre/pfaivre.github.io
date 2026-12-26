@@ -5,14 +5,35 @@
   <title>test-render</title>
 </head>
 <body>
-  <!-- width/height must match RENDER_W/RENDER_H in src/render/renderer.js (544x384) -->
+  <!-- width/height must match RENDER_W/RENDER_H in src/render/renderer.mjs (544x384) -->
   <canvas id="c" width="544" height="384"></canvas>
   <div id="result">pending</div>
-  <script type="module" src="../debug/global-shim.mjs"></script>
-  <script type="module" src="../src/core/run-loop.mjs"></script>
-  <script type="module" src="../src/core/save.mjs"></script>
   <script type="module">
     import { createRunLoop } from '../src/core/run-loop.mjs';
+    import {
+      step_run, tick_timer, new_run, place_arrow, place_katana, launch_run,
+    } from '../src/core/engine.mjs';
+    import { VEGETABLE_BY_ID } from '../src/core/levels.mjs';
+    import { generate_map } from '../src/core/map-generator.mjs';
+    import { SPRITES } from '../src/generated/sprites-pixel-data.mjs';
+    import {
+      FONT_CHARSET, FONT_COLS, FONT_CELL_W, FONT_CELL_H, FONT_GW, FONT_GH,
+    } from '../src/render/text.mjs';
+    import { Renderer } from '../src/render/renderer.mjs';
+    // Full Renderer prototype: frame() draws through every extension module.
+    import '../src/render/camera.mjs';
+    import '../src/render/sprites.mjs';
+    import '../src/render/text.mjs';
+    import '../src/render/particles.mjs';
+    import '../src/render/effects.mjs';
+    import '../src/render/toudou.mjs';
+    import '../src/render/butterfly.mjs';
+    import '../src/render/board.mjs';
+    import '../src/render/background.mjs';
+    import '../src/render/ui.mjs';
+    import '../src/render/transition.mjs';
+    import '../src/ui/frame.mjs';
+
     const AGRunLoop = createRunLoop({ step_run: step_run, tick_timer: tick_timer });
     window.onerror = function(msg, src, line) {
       document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + line;
@@ -50,7 +71,7 @@
     try {
     var canvas = document.getElementById('c');
     var R = new Renderer(canvas);
-    document.getElementById('result').textContent = 'boot sprites=' + (typeof SPRITES !== 'undefined' ? Object.keys(SPRITES).length : 'MISSING');
+    document.getElementById('result').textContent = 'boot sprites=' + Object.keys(SPRITES).length;
     R.load(function(frames) {
       var atlas = R.atlas;
       try {

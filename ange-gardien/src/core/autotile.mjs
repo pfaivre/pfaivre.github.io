@@ -1,6 +1,6 @@
 import { CELL_WALL, is_cut_cell } from './engine.mjs';
 
-const AUTOTILE_DIRS = [
+export const AUTOTILE_DIRS = [
     { dx: 0, dy: -1, bit: 1 },
     { dx: 1, dy: -1, bit: 2 },
     { dx: 1, dy: 0, bit: 4 },

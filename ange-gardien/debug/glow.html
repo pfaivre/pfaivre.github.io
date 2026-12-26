@@ -70,8 +70,13 @@
 
     <div id="result">pending</div>
   </main>
-  <script type="module" src="global-shim.mjs"></script>
   <script type="module">
+    import { SPRITES, SPRITES_ATLAS } from '../src/generated/sprites-pixel-data.mjs';
+    import { AG_VERSION } from '../src/core/version.mjs';
+    import { Renderer } from '../src/render/renderer.mjs';
+    import { GLOW_SHADOW_COLOR, GLOW_SHADOW_ALPHA, GLOW_SHADOW_BLUR_MIN, GLOW_SHADOW_BLUR_BASE }
+      from '../src/render/sprites.mjs';
+
     window.onerror = function(msg, src, line) {
       document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + (src || '').split('/').pop() + ':' + line;
     };
@@ -324,7 +329,7 @@
       r.frames = SPRITES;
       r.atlas = atlasImg;
       var ct = atlasColorType();
-      lines.push('RESULT ' + (typeof AG_VERSION !== 'undefined' ? AG_VERSION : '?') +
+      lines.push('RESULT ' + AG_VERSION +
         ' dpr=' + (window.devicePixelRatio || 1) +
         ' atlasColorType=' + ct +
         (ct === 6 ? ' (RGBA)' :

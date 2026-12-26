@@ -80,8 +80,10 @@
 
     <div id="result">pending</div>
   </main>
-  <script type="module" src="global-shim.mjs"></script>
   <script type="module">
+    import { SPRITES, SPRITES_ATLAS } from '../src/generated/sprites-pixel-data.mjs';
+    import { ANIMS, anim_duration, anim_frame } from '../src/render/animations.mjs';
+
     window.onerror = function(msg, src, line) {
       document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + (src || '').split('/').pop() + ':' + line;
     };

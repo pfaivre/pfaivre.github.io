@@ -67,8 +67,11 @@
 
     <div id="result">pending</div>
   </main>
-  <script type="module" src="global-shim.mjs"></script>
   <script type="module">
+    import { Renderer } from '../src/render/renderer.mjs';
+    import '../src/render/sprites.mjs';    // Renderer.prototype.load
+    import '../src/render/particles.mjs';  // burst, dust_puff, leaf_burst, splash, etc.
+
     window.onerror = function(msg, src, line) {
       document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + (src || '').split('/').pop() + ':' + line;
     };
