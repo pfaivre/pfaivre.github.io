@@ -242,7 +242,7 @@ test('game actions: app, harnesses, loaders, offline shell, and font audit deleg
     assertTrue(app.includes('get_run: function() { return run; }'));
     assertTrue(app.includes('get_selected: function() { return selected; }'));
     assertTrue(app.includes('get_renderer: function() { return renderer; }'));
-    assertTrue(app.includes('on_state_change: on_state_change'));
+    assertTrue(app.includes('on_state_change: AGAttemptFlow.on_state_change'));
     assertTrue(app.includes('try_place: AGGameActions.try_place'));
     assertTrue(app.includes('do_stop: AGGameActions.do_stop'));
     assertTrue(app.includes('do_launch: AGGameActions.do_launch'));

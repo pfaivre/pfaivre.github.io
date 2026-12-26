@@ -258,7 +258,7 @@ test('guide flow: app, loaders, offline shell, and font audit delegate to the mo
     assertTrue(app.includes('close_guide: AGGuideFlow.close_guide'));
     assertTrue(app.includes('set_guide_page: AGGuideFlow.set_guide_page'));
     assertTrue(app.includes('AGGuideFlow.open_guide(\'all\', true)'));
-    assertTrue(app.includes('AGGuideFlow.queue_guides()'));
+    assertTrue(app.includes('queue_guides: AGGuideFlow.queue_guides'));
     assertTrue(app.includes('AGGuideFlow.open_next_guide()'));
     assertTrue(app.includes('AGGuideFlow.ensure_guide_layout()'));
     assertTrue(!app.includes('var guide_queue'));

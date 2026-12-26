@@ -4,6 +4,7 @@ import { createGuide } from './guide.mjs';
 import { createGuideFlow } from './guide-flow.mjs';
 import { createModalFlow } from './modal-flow.mjs';
 import { createNavigation } from './navigation.mjs';
+import { createAttemptFlow } from './attempt-flow.mjs';
 import { createInput } from './input.mjs';
 import { createKeyboard } from './keyboard.mjs';
 import { createPointer } from './pointer.mjs';
@@ -49,7 +50,6 @@ import { createAudio } from '../audio/engine.mjs';
     var run_loop = AGRunLoop.create(null);
     var selected = { type: 'arrow', dir: 1 };
     var last_ts = -1;
-    var prev_state = 'placing';
     var screen = 'intro';
     var widgets = [];
     var widgets_cache_key = null;
@@ -58,7 +58,6 @@ import { createAudio } from '../audio/engine.mjs';
     var pressed_action = null;
     var pressed_at = 0;
     var modal = null;
-    var win_pending = null;
     var scroll_gesture = AGGestures.create_scroll(['levels', 'shop', 'settings']);
     var layout_cache_key = null;
     var layout_cache = null;
@@ -111,6 +110,51 @@ import { createAudio } from '../audio/engine.mjs';
         set_focus_action: function(value) { focus_action = value; },
         audio: AGAUDIO
     });
+    var LOST_LABEL = {
+        mur: 'Toudou a heurté un mur !',
+        mine: 'Toudou a fait exploser une mine !',
+        sortie: 'Toudou est sorti du plateau !',
+        boucle: 'Toudou tourne en rond !',
+        stop: 'Course arrêtée !',
+        temps: 'Temps écoulé !'
+    };
+    var AGAttemptFlow = createAttemptFlow({
+        LEVELS: LEVELS,
+        VEGETABLES: VEGETABLES,
+        LOST_LABEL: LOST_LABEL,
+        AGRunLoop: AGRunLoop,
+        run_loop: run_loop,
+        generate_map: generate_map,
+        new_run: new_run,
+        score_run: score_run,
+        stars_for: stars_for,
+        apply_win_rewards: apply_win_rewards,
+        get_save: function() { return save; },
+        get_tier: function() { return tier; },
+        set_tier: function(value) { tier = value; },
+        get_map: function() { return map; },
+        set_map: function(value) { map = value; },
+        get_run: function() { return run; },
+        set_run: function(value) { run = value; },
+        get_renderer: function() { return renderer; },
+        get_screen: function() { return screen; },
+        get_modal: function() { return modal; },
+        set_modal: function(value) { modal = value; },
+        get_last_ts: function() { return last_ts; },
+        set_focus_action: function(value) { focus_action = value; },
+        set_hover_action: function(value) { hover_action = value; },
+        set_pressed_action: function(value) { pressed_action = value; },
+        clear_guides: AGGuideFlow.clear_guides,
+        queue_guides: AGGuideFlow.queue_guides,
+        update_mirror: update_mirror,
+        announce_level: announce_level,
+        announce: announce,
+        persist: persist,
+        veg_label: veg_label,
+        seed_from_hash: seed_from_hash,
+        open_modal: AGModalFlow.open_modal,
+        show_screen: AGNavigation.show_screen
+    });
     var DIR_LABEL = ['haut', 'droite', 'bas', 'gauche'];
     var AGGameActions = createGameActions({
         get_run: function() { return run; },
@@ -128,7 +172,7 @@ import { createAudio } from '../audio/engine.mjs';
         announce: announce,
         coord_label: coord_label,
         DIR_LABEL: DIR_LABEL,
-        on_state_change: on_state_change
+        on_state_change: AGAttemptFlow.on_state_change
     });
     var AGInput = createInput({
         get_canvas: function() { return els.canvas; },
@@ -191,17 +235,6 @@ import { createAudio } from '../audio/engine.mjs';
     // Screen-pair transition policy lives in AGTransition.for_pair (src/render/transition.js)
     // — the single source of truth for which switches animate and in which
     // direction. Nothing here duplicates it.
-
-    var WIN_MODAL_DELAY_MS = 1200;
-
-    var LOST_LABEL = {
-        mur: 'Toudou a heurté un mur !',
-        mine: 'Toudou a fait exploser une mine !',
-        sortie: 'Toudou est sorti du plateau !',
-        boucle: 'Toudou tourne en rond !',
-        stop: 'Course arrêtée !',
-        temps: 'Temps écoulé !'
-    };
 
     function $(id) { return document.getElementById(id); }
     function coord_label(x, y) { return String.fromCharCode(65 + x) + (y + 1); }
@@ -505,7 +538,7 @@ import { createAudio } from '../audio/engine.mjs';
             try_place: AGGameActions.try_place,
             do_stop: AGGameActions.do_stop,
             do_launch: AGGameActions.do_launch,
-            new_attempt: new_attempt,
+            new_attempt: AGAttemptFlow.new_attempt,
             rand_seed: rand_seed,
             show_screen: AGNavigation.show_screen,
             esc_back: AGNavigation.esc_back
@@ -560,7 +593,7 @@ import { createAudio } from '../audio/engine.mjs';
             var n = parseInt(action.slice(6), 10);
             if (n >= 1 && n <= LEVELS.length && n <= save.unlocked_level) {
                 AGAUDIO.click();
-                start_level(n - 1, widget_center(action));
+                AGAttemptFlow.start_level(n - 1, widget_center(action));
             }
             return;
         }
@@ -599,90 +632,6 @@ import { createAudio } from '../audio/engine.mjs';
             AGAUDIO.remove();
             announce('Option déjà au maximum.');
         }
-    }
-
-
-    function start_level(t, origin) {
-        tier = t;
-        AGNavigation.show_screen('game', origin);
-        new_attempt(seed_from_hash());
-    }
-
-    function new_attempt(seed) {
-        var vegId = save.vegetable_levels[String(tier + 1)] || null;
-        if (vegId && save.vegetables.indexOf(vegId) >= 0) { vegId = null; }
-        map = generate_map(tier, seed, vegId);
-        run = new_run(map, save.options);
-        AGRunLoop.reset(run_loop, run);
-        prev_state = 'placing';
-        renderer.set_map(map, run);
-        modal = null;
-        renderer.guide_open = false;
-        focus_action = null;
-        hover_action = null;
-        pressed_action = null;
-        AGGuideFlow.clear_guides();
-        update_mirror();
-        announce_level();
-        AGGuideFlow.queue_guides();
-    }
-
-    function on_state_change() {
-        if (!run || run.state === prev_state) { return; }
-        var from_state = prev_state;
-        prev_state = run.state;
-        if (run.state === 'won') {
-            var s = score_run(map, run);
-            var stars = stars_for(map, run);
-            var level = tier + 1;
-            var wr = apply_win_rewards(save, level, s.total, stars, s.coins,
-                (run.vegetable_taken && map.vegetable) ? map.vegetable.id : null);
-            persist();
-            var last = tier === LEVELS.length - 1;
-            win_pending = { run: run, at: last_ts + WIN_MODAL_DELAY_MS,
-                last: last, level: level, s: s, stars: stars };
-            var vegMsg = wr.veg ? (wr.jackpotager
-                ? 'Jackpotager accompli — les 8 légumes sont récoltés ! ★'
-                : 'Légume récolté : ' + veg_label(wr.veg) + ' ! (' + wr.count + '/' + VEGETABLES.length + ')')
-                : null;
-            announce('Niveau ' + level + ' réussi ! ' + s.total + ' points, ' + stars + ' étoiles.' +
-                (vegMsg ? ' ' + vegMsg : ''));
-        } else if (run.state === 'lost') {
-            var forfeit = !!run.stop_forfeit;
-            AGModalFlow.open_modal({
-                title: forfeit ? LOST_LABEL.stop : (LOST_LABEL[run.reason] || 'Perdu !'),
-                text: forfeit
-                    ? 'Le temps est écoulé et vous avez arrêté la course : on retourne au niveau 1 (les niveaux restent débloqués).'
-                    : 'Le temps est écoulé et la dernière course a échoué : on retourne au niveau 1 (les niveaux restent débloqués).',
-                buttons: [
-                    { label: 'Niveau 1', accent: true, wantsOrigin: true,
-                      fn: function(origin) { start_level(0, origin); } },
-                    { label: 'Niveaux', wantsOrigin: true,
-                      fn: function(origin) { AGNavigation.show_screen('levels', origin); } }
-                ]
-            });
-            announce(forfeit ? 'Course arrêtée — temps écoulé, retour au niveau 1.'
-                : (LOST_LABEL[run.reason] || 'Perdu !'));
-        } else if (run.state === 'placing' && from_state === 'running') {
-            announce((LOST_LABEL[run.reason] || 'Perdu !') + ' Toudou revient au départ — vous pouvez retenter.');
-        }
-        update_mirror();
-    }
-
-    function open_win_modal(wp) {
-        var s = wp.s, stars = wp.stars, level = wp.level, last = wp.last;
-        AGModalFlow.open_modal({
-            title: last ? ['Partie', 'terminée !'] : ['Niveau ' + level, 'réussi !'],
-            stars: stars,
-            text: 'Pièces +' + s.coins + ' — temps +' + s.time_bonus + ' — niveau +' + s.completion,
-            extra: [{ text: 'Total : ' + s.total + ' points', color: '#8a5a1a', scale: 1 }],
-            buttons: [
-                { label: last ? 'Niveaux' : 'Suivant', accent: true, wantsOrigin: true,
-                  fn: function(origin) { last ? AGNavigation.show_screen('levels', origin) : start_level(tier + 1, origin); } },
-                { label: 'Niveaux', wantsOrigin: true,
-                  fn: function(origin) { AGNavigation.show_screen('levels', origin); } }
-            ]
-        });
     }
 
 
@@ -725,18 +674,12 @@ import { createAudio } from '../audio/engine.mjs';
             });
             renderer.move_progress = AGRunLoop.progress(run_loop);
         });
-        on_state_change();
+        AGAttemptFlow.on_state_change();
         // Retry the guide queue every frame — open_next_guide() no-ops until
         // any transition overlay clears and no modal is open. The queue is
         // emptied on screen exit (show_screen), so non-game screens no-op.
         AGGuideFlow.open_next_guide();
-        if (win_pending && ts >= win_pending.at) {
-            var wp = win_pending;
-            win_pending = null;
-            if (run === wp.run && run.state === 'won' && screen === 'game' && !modal) {
-                open_win_modal(wp);
-            }
-        }
+        AGAttemptFlow.open_pending_win(ts);
     }
 
     function loop(ts) {
@@ -821,7 +764,7 @@ import { createAudio } from '../audio/engine.mjs';
                 transitioning: function() {
                     return renderer.transition_active();
                 },
-                start_level: start_level,
+                start_level: AGAttemptFlow.start_level,
                 tap: function(fx, fy) {
                     var r = els.canvas.getBoundingClientRect();
                     on_pointer_down({ button: 0, clientX: r.left + fx, clientY: r.top + fy, pointerId: 1 });
