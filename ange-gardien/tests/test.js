@@ -35,7 +35,7 @@ const E = new Function(src + '\n;return {' +
     '};')();
 
 node_before(async () => {
-    const [runLoopModule, guideModule, guideFlowModule, modalFlowModule, navigationModule, attemptFlowModule, saveModule, audioModule, widgetsModule, widgetFlowModule, inputModule, keyboardModule, pointerModule, menuScreensModule, overlayScreensModule, gameScreenModule, gameActionsModule] = await Promise.all([
+    const [runLoopModule, guideModule, guideFlowModule, modalFlowModule, navigationModule, attemptFlowModule, saveModule, audioModule, widgetsModule, widgetFlowModule, accessibilityModule, inputModule, keyboardModule, pointerModule, menuScreensModule, overlayScreensModule, gameScreenModule, gameActionsModule] = await Promise.all([
         import(pathToFileURL(path.join(ROOT, 'src/core/run-loop.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/ui/guide.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/ui/guide-flow.mjs')).href),
@@ -46,6 +46,7 @@ node_before(async () => {
         import(pathToFileURL(path.join(ROOT, 'src/audio/engine.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/ui/widgets.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/ui/widget-flow.mjs')).href),
+        import(pathToFileURL(path.join(ROOT, 'src/ui/accessibility.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/ui/input.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/ui/keyboard.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/ui/pointer.mjs')).href),
@@ -62,6 +63,7 @@ node_before(async () => {
     E.AGAUDIO = E.createAudio();
     E.AGWidgets = widgetsModule.createWidgets({ LEVELS: E.LEVELS, option_level: E.option_level });
     E.createWidgetFlow = widgetFlowModule.createWidgetFlow;
+    E.createAccessibility = accessibilityModule.createAccessibility;
     E.createInput = inputModule.createInput;
     E.createKeyboard = keyboardModule.createKeyboard;
     E.createPointer = pointerModule.createPointer;
@@ -190,6 +192,7 @@ const CASE_FILES = [
     'test-layout.js',
     'test-widgets.js',
     'test-widget-flow.js',
+    'test-accessibility.js',
     'test-menu-screens.js',
     'test-overlay-screens.js',
     'test-game-screen.js',
