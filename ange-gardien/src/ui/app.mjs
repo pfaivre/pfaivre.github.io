@@ -58,7 +58,9 @@ import { createAudio } from '../audio/engine.mjs';
     var AGInput = createInput({
         get_canvas: function() { return els.canvas; },
         get_frame: frame,
-        to_frame: AGLayout.to_frame
+        to_frame: AGLayout.to_frame,
+        pick_widget: AGLayout.pick_widget,
+        point_in_rect: AGLayout.point_in_rect
     });
 
     // Screen-pair transition policy lives in AGTransition.for_pair (src/render/transition.js)
@@ -506,29 +508,15 @@ import { createAudio } from '../audio/engine.mjs';
 
 
     function pick(clientX, clientY) {
-        // One getBoundingClientRect read per pick: canvas space for the world
-        // gate, frame space (AGLayout.to_frame) for the widget hit-test. The
-        // hit-test policy itself is pure and pinned in AGLayout.pick_widget.
-        // Note the world gate checks BOTH axes: a tap that drifts outside the
-        // canvas horizontally (pointer capture) must not place a cell — this
-        // is a deliberate behavior change from the pre-full-bleed code, which
-        // only gated vertically.
-        var p = AGInput.fb_coords(clientX, clientY);
-        var fp = AGLayout.to_frame(p, frame());
-        var layout = current_layout();
-        var viewport = layout && layout.viewportH !== undefined
-            ? { y: layout.viewportTop, h: layout.viewportH } : null;
-        var w = AGLayout.pick_widget(current_list(), fp, viewport, scrollable_widget);
-        if (w) { return { type: 'ui', action: w.action, widget: w }; }
-        if (!modal && screen === 'game' && run) {
-            var L = renderer.uiLayout;
-            if (!AGLayout.point_in_rect(p, { x: L.worldX, y: L.worldY, w: L.worldW, h: L.worldH })) {
-                return null;
-            }
-            var c = renderer.pick(clientX, clientY);
-            if (c) { return { type: 'cell', x: c.x, y: c.y }; }
-        }
-        return null;
+        return AGInput.pick(clientX, clientY, {
+            current_layout: current_layout,
+            current_list: current_list,
+            scrollable_widget: scrollable_widget,
+            modal: modal,
+            screen: screen,
+            run: run,
+            renderer: renderer
+        });
     }
 
     function on_pointer_down(e) {

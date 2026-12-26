@@ -1,5 +1,6 @@
 export function createInput({
-    get_canvas, get_frame, to_frame, performance: performanceImpl, date_now: dateNowImpl
+    get_canvas, get_frame, to_frame, pick_widget, point_in_rect,
+    performance: performanceImpl, date_now: dateNowImpl
 } = {}) {
     // Gesture timing must stay on one clock: event.timeStamp shares its time
     // origin with performance.now() in modern browsers, but not with
@@ -23,5 +24,34 @@ export function createInput({
         return to_frame(fb_coords(clientX, clientY), get_frame());
     }
 
-    return { event_time: event_time, fb_coords: fb_coords, fcoords: fcoords };
+    // One getBoundingClientRect read per pick: canvas space for the world
+    // gate, frame space (to_frame) for the widget hit-test. The widget policy
+    // itself stays pure and pinned in AGLayout.pick_widget. The world gate
+    // checks BOTH axes so pointer capture cannot place a cell outside the
+    // canvas horizontally.
+    function pick(clientX, clientY, state) {
+        var p = fb_coords(clientX, clientY);
+        var fp = to_frame(p, get_frame());
+        var layout = state.current_layout();
+        var viewport = layout && layout.viewportH !== undefined
+            ? { y: layout.viewportTop, h: layout.viewportH } : null;
+        var w = pick_widget(state.current_list(), fp, viewport, state.scrollable_widget);
+        if (w) { return { type: 'ui', action: w.action, widget: w }; }
+        if (!state.modal && state.screen === 'game' && state.run) {
+            var L = state.renderer.uiLayout;
+            if (!point_in_rect(p, { x: L.worldX, y: L.worldY, w: L.worldW, h: L.worldH })) {
+                return null;
+            }
+            var c = state.renderer.pick(clientX, clientY);
+            if (c) { return { type: 'cell', x: c.x, y: c.y }; }
+        }
+        return null;
+    }
+
+    return {
+        event_time: event_time,
+        fb_coords: fb_coords,
+        fcoords: fcoords,
+        pick: pick
+    };
 }
