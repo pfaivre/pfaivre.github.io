@@ -11,7 +11,7 @@
   <script src="../src/generated/sprites-pixel-data.js"></script>
   <script src="../src/render/animations.js"></script>
   <script src="../src/core/engine.js"></script>
-  <script src="../src/core/run-loop.js"></script>
+  <script type="module" src="../src/core/run-loop.mjs"></script>
   <script src="../src/core/autotile.js"></script>
   <script src="../src/core/map-generator.js"></script>
   <script src="../src/core/save.js"></script>
@@ -30,7 +30,9 @@
   <script src="../src/render/background.js"></script>
   <script src="../src/render/board.js"></script>
   <script src="../src/render/effects.js"></script>
-  <script>
+  <script type="module">
+    import { createRunLoop } from '../src/core/run-loop.mjs';
+    const AGRunLoop = createRunLoop({ step_run: step_run, tick_timer: tick_timer });
     window.onerror = function(msg, src, line) {
       document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + line;
     };

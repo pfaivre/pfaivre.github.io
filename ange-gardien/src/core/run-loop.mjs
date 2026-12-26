@@ -1,6 +1,6 @@
-var SIM_STEP_MS = 220;
+export const SIM_STEP_MS = 220;
 
-var AGRunLoop = (function() {
+export function createRunLoop({ step_run, tick_timer }) {
     function create(run) {
         return { run: run || null, acc: 0 };
     }
@@ -52,4 +52,4 @@ var AGRunLoop = (function() {
         advance_steps: advance_steps,
         progress: progress
     };
-})();
+}

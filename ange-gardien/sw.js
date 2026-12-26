@@ -15,7 +15,7 @@ var APP_SHELL = [
     './src/generated/sprites-pixel-data.js',
     './src/render/animations.js',
     './src/core/engine.js',
-    './src/core/run-loop.js',
+    './src/core/run-loop.mjs',
     './src/core/autotile.js',
     './src/core/map-generator.js',
     './src/ui/guide.js',

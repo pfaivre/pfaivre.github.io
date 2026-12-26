@@ -73,7 +73,7 @@ scope; Node tools, tests, and debug-only scripts stay outside `src/`.
 | File | Responsibility |
 | --- | --- |
 | `src/core/engine.js` | Canonical game rules, run state, placement, scoring, and levels |
-| `src/core/run-loop.js` | App-owned countdown, fixed-step advancement, and interpolation progress |
+| `src/core/run-loop.mjs` | Native run-loop factory with injected engine timer/step dependencies |
 | `src/core/map-generator.js` | Seeded, solvable map generation |
 | `src/ui/guide.js` | Paged onboarding content, first-appearance triggers, and illustrative scenes |
 | `src/core/save.js` | Save validation, migration, and persistence |
@@ -99,10 +99,11 @@ or `src/render/renderer.js`, which are already large.
 ## Development conventions
 
 - Production is incrementally migrating to native ES modules without a bundler. Converted
-  entry points use `.mjs` and explicit imports; remaining `.js` classic scripts and shared
-  globals are compatibility boundaries. Keep classic `src/core/version.js` as the
-  service-worker source while `src/core/version.mjs` adapts it to modules. Follow the local
-  `var`/function/prototype style in classic files. Tests use modern JavaScript.
+  entry points use `.mjs`, explicit imports, and dependency injection; remaining `.js`
+  classic scripts and shared globals are compatibility boundaries supplied at composition
+  roots. Keep classic `src/core/version.js` as the service-worker source while
+  `src/core/version.mjs` adapts it to modules. Follow the local `var`/function/prototype
+  style in classic files. Tests use modern JavaScript.
 - Gameplay uses a fixed 544×384 framebuffer and a 15×10 grid of 32×32 tiles, scaled with
   nearest-neighbor sampling. Use `AGLayout` for UI geometry and `Renderer.camera_bounds()`
   for camera limits instead of hardcoding viewport-specific positions. Check small screens.

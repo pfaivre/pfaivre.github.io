@@ -1,8 +1,10 @@
 import { AG_VERSION } from '../core/version.mjs';
+import { createRunLoop } from '../core/run-loop.mjs';
 
 (function() {
     if (typeof document === 'undefined') { return; }
 
+    var AGRunLoop = createRunLoop({ step_run: step_run, tick_timer: tick_timer });
     var els = {};
     var renderer = null;
     var save = null;

@@ -208,7 +208,7 @@ test('font: every display string literal is covered by the charset (audit)', () 
     // separators, audio note names) is allowlisted explicitly per file below,
     // so a new display string can never escape the audit silently.
     // src/generated/sprites-pixel-data.js is excluded: generated atlas data, not text.
-    const files = ['src/render/animations.js', 'src/core/engine.js', 'src/core/run-loop.js',
+    const files = ['src/render/animations.js', 'src/core/engine.js', 'src/core/run-loop.mjs',
         'src/core/version.js', 'src/core/version.mjs',
         'src/core/autotile.js', 'src/core/map-generator.js', 'src/ui/guide.js', 'src/core/save.js',
         'src/ui/layout.js', 'src/ui/gestures.js', 'src/render/renderer.js',
@@ -234,7 +234,7 @@ test('font: every display string literal is covered by the charset (audit)', () 
         'src/render/board.js': ['|mirror', 'fx_toggle_throw'],
         'src/render/effects.js': ['fx_arrow_pop', 'fx_sparkle', 'toudou_eat', 'toudou_turn', 'fx_carrot_pop', 'fx_veg_burst', 'fx_slash', 'fx_arrow_shrink', 'fx_toggle_throw', 'auto_launch', 'toudou_anticipate', 'toudou_win', 'fx_confetti', 'mine_boom', 'fx_boom', 'toudou_dizzy', 'off_grid', 'toudou_idle'],
         'src/audio/engine.js': ['C#', 'D#', 'F#', 'G#', 'A#', 'auto_launch', 'mine_boom', 'off_grid'],
-        'src/ui/app.mjs': ['../core/version.mjs', '|', 'level_', 'buy_', 'modal_', 'modal_0', 'tool_', 'launch_stop', 'fx_arrow_shrink', 'modal_1', 'toggle_sound', 'toggle_music', 'fx_arrow_pop', 'auto_launch']
+        'src/ui/app.mjs': ['../core/version.mjs', '../core/run-loop.mjs', '|', 'level_', 'buy_', 'modal_', 'modal_0', 'tool_', 'launch_stop', 'fx_arrow_shrink', 'modal_1', 'toggle_sound', 'toggle_music', 'fx_arrow_pop', 'auto_launch']
     };
     const inCS = new Set([...CS]);
     const problems = [];
