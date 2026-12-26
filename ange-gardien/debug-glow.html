@@ -105,17 +105,24 @@
 
     function alphaAt(data, W, x, y) { return data[(y * W + x) * 4 + 3]; }
 
-    // Lecture pixel fiable : iOS Safari renvoie parfois un getImageData
-    // tout à zéro sur un canvas accéléré GPU (constaté sur iPhone, desktop
-    // OK). Copier dans un canvas willReadFrequently force un stockage CPU
-    // et une lecture fidèle ; sans effet sur desktop.
+    // Lecture pixel fiable : sur iOS les getImageData renvoyaient tout à
+    // zéro (desktop OK), même avec willReadFrequently seul. On copie donc
+    // dans un canvas willReadFrequently ATTACHÉ au document (hors écran) :
+    // un canvas hors DOM semble ne jamais être rastérisé par WebKit, donc
+    // illisible. Sans effet sur desktop. Non revérifié sur iOS à ce jour.
     function readback(canvas) {
       var W = canvas.width, H = canvas.height;
       var copy = document.createElement('canvas');
       copy.width = W; copy.height = H;
+      copy.style.position = 'fixed';
+      copy.style.left = '-10000px';
+      copy.style.top = '0';
+      document.body.appendChild(copy);
       var c = copy.getContext('2d', { willReadFrequently: true });
       c.drawImage(canvas, 0, 0);
-      return c.getImageData(0, 0, W, H).data;
+      var data = c.getImageData(0, 0, W, H).data;
+      document.body.removeChild(copy);
+      return data;
     }
 
     // Color type PNG de l'atlas, lu dans l'IHDR (octet 25) : 6 = RGBA
@@ -145,9 +152,10 @@
     }
 
     // Bake de mesure : même recette que sprite_glow (mêmes constantes de
-    // production) mais avec une marge généreuse, pour mesurer la portée réelle
-    // du halo sans clippage.
-    function bakeMeasure(f, bw, bh, blur, padBig) {
+    // production, y compris la source extraite _glowSource — sans quoi on
+    // mesurerait l'ombre rectangle du bug au lieu du halo corrigé) mais avec
+    // une marge généreuse, pour mesurer la portée réelle du halo sans clippage.
+    function bakeMeasure(name, f, bw, bh, blur, padBig) {
       var cv = document.createElement('canvas');
       cv.width = bw + padBig * 2;
       cv.height = bh + padBig * 2;
@@ -158,7 +166,12 @@
       c.shadowOffsetX = 0;
       c.shadowOffsetY = 0;
       c.globalAlpha = GLOW_SHADOW_ALPHA;
-      c.drawImage(atlasImg, f.x, f.y, f.w, f.h, padBig, padBig, bw, bh);
+      var src = r._glowSource(name);
+      if (src) {
+        c.drawImage(src, 0, 0, f.w, f.h, padBig, padBig, bw, bh);
+      } else {
+        c.drawImage(atlasImg, f.x, f.y, f.w, f.h, padBig, padBig, bw, bh);
+      }
       return cv;
     }
 
@@ -271,7 +284,7 @@
         var bakeData = readback(entry.canvas);
         var border = borderMax(bakeData, W, H);
         var padBig = blur * 8 + 8;
-        var big = bakeMeasure(f, bw, bh, blur, padBig);
+        var big = bakeMeasure(name, f, bw, bh, blur, padBig);
         var bdata = readback(big);
         var shape = shadowShape(bdata, big.width, padBig, bw, bh, blur);
         var reach = {};
@@ -332,7 +345,7 @@
       lines.push('RESULT ' + (typeof AG_VERSION !== 'undefined' ? AG_VERSION : '?') +
         ' dpr=' + (window.devicePixelRatio || 1) +
         ' atlasColorType=' + ct +
-        (ct === 6 ? ' (RGBA = correctif v44)' :
+        (ct === 6 ? ' (RGBA)' :
           ct === 3 ? ' (palette+tRNS = BUG halo carré iOS, cache périmé ?)' : '') +
         ' UA=' + navigator.userAgent);
       measureScale(1, document.getElementById('grid-e1'));
