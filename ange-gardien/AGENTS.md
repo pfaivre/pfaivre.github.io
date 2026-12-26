@@ -21,8 +21,9 @@ Then open <http://127.0.0.1:8000/ange-gardien/>.
 
 ## Test
 
-Node 18 or newer is required for the unit tests and for every generator/packer script
-(GJS is not required anywhere), and `npm install` is not needed.
+Node 26 or newer is required for the unit tests and for every generator/packer script
+(GJS is not required anywhere), and `npm install` is not needed. The recommended LTS
+version is pinned in `.nvmrc`; run `nvm use` from this directory if you use nvm.
 
 ```bash
 # From the repository root
