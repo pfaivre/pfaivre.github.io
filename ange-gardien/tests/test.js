@@ -35,7 +35,7 @@ const E = new Function(src + '\n;return {' +
     '};')();
 
 node_before(async () => {
-    const [runLoopModule, guideModule, saveModule, audioModule, widgetsModule, inputModule, menuScreensModule, overlayScreensModule] = await Promise.all([
+    const [runLoopModule, guideModule, saveModule, audioModule, widgetsModule, inputModule, menuScreensModule, overlayScreensModule, gameScreenModule] = await Promise.all([
         import(pathToFileURL(path.join(ROOT, 'src/core/run-loop.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/ui/guide.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/core/save.mjs')).href),
@@ -43,7 +43,8 @@ node_before(async () => {
         import(pathToFileURL(path.join(ROOT, 'src/ui/widgets.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/ui/input.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/ui/menu-screens.mjs')).href),
-        import(pathToFileURL(path.join(ROOT, 'src/ui/overlay-screens.mjs')).href)
+        import(pathToFileURL(path.join(ROOT, 'src/ui/overlay-screens.mjs')).href),
+        import(pathToFileURL(path.join(ROOT, 'src/ui/game-screen.mjs')).href)
     ]);
     E.createAudio = audioModule.createAudio;
     E.AGAUDIO = E.createAudio();
@@ -51,6 +52,7 @@ node_before(async () => {
     E.createInput = inputModule.createInput;
     E.createMenuScreens = menuScreensModule.createMenuScreens;
     E.createOverlayScreens = overlayScreensModule.createOverlayScreens;
+    E.createGameScreen = gameScreenModule.createGameScreen;
     E.AGRunLoop = runLoopModule.createRunLoop({
         step_run: E.step_run,
         tick_timer: E.tick_timer
@@ -168,6 +170,7 @@ const CASE_FILES = [
     'test-widgets.js',
     'test-menu-screens.js',
     'test-overlay-screens.js',
+    'test-game-screen.js',
     'test-input.js',
     'test-safe-area.js',
     'test-shell.js',

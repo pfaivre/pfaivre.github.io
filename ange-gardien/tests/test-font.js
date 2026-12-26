@@ -218,7 +218,7 @@ test('font: every display string literal is covered by the charset (audit)', () 
         'src/render/ui.js', 'src/render/grass.js',
         'src/render/background.js', 'src/render/board.js',
         'src/render/effects.js', 'src/render/transition.js', 'src/audio/engine.mjs', 'src/ui/input.mjs', 'src/ui/widgets.mjs',
-        'src/ui/menu-screens.mjs', 'src/ui/overlay-screens.mjs', 'src/ui/app.mjs',
+        'src/ui/menu-screens.mjs', 'src/ui/overlay-screens.mjs', 'src/ui/game-screen.mjs', 'src/ui/app.mjs',
         'sw.js'];
     // Non-display literals, per file. Add a literal here only when it provably
     // never reaches the canvas; display strings must stay in FONT_CHARSET.
@@ -237,7 +237,8 @@ test('font: every display string literal is covered by the charset (audit)', () 
         'src/audio/engine.mjs': ['C#', 'D#', 'F#', 'G#', 'A#', 'auto_launch', 'mine_boom', 'off_grid'],
         'src/ui/widgets.mjs': ['level_', 'tool_', 'launch_stop', 'buy_', '|'],
         'src/ui/menu-screens.mjs': ['level_', 'buy_', 'toggle_sound', 'toggle_music'],
-        'src/ui/app.mjs': ['../core/version.mjs', '../core/run-loop.mjs', './guide.mjs', './input.mjs', './widgets.mjs', './menu-screens.mjs', './overlay-screens.mjs', '../core/save.mjs', '../audio/engine.mjs', '|', 'level_', 'buy_', 'modal_', 'modal_0', 'tool_', 'launch_stop', 'fx_arrow_shrink', 'modal_1', 'toggle_sound', 'toggle_music', 'fx_arrow_pop', 'auto_launch']
+        'src/ui/game-screen.mjs': ['tool_', 'launch_stop'],
+        'src/ui/app.mjs': ['../core/version.mjs', '../core/run-loop.mjs', './guide.mjs', './input.mjs', './widgets.mjs', './menu-screens.mjs', './overlay-screens.mjs', './game-screen.mjs', '../core/save.mjs', '../audio/engine.mjs', '|', 'level_', 'buy_', 'modal_', 'modal_0', 'tool_', 'launch_stop', 'fx_arrow_shrink', 'modal_1', 'toggle_sound', 'toggle_music', 'fx_arrow_pop', 'auto_launch']
     };
     const inCS = new Set([...CS]);
     const problems = [];

@@ -92,7 +92,8 @@ scope; Node tools, tests, and debug-only scripts stay outside `src/`.
 | `src/ui/widgets.mjs` | Native widget factory for geometry, state, lookup, focus, scrollability, and iris anchors |
 | `src/ui/menu-screens.mjs` | Native intro, level-select, shop, and settings rendering with explicit state, widget, layout, and scaling dependencies |
 | `src/ui/overlay-screens.mjs` | Native guide and modal rendering with explicit modal, page, focus, and scaling dependencies |
-| `src/ui/app.mjs` | Game screen/deck, widget scrolling and activation, DOM event handling, accessibility text, and app composition |
+| `src/ui/game-screen.mjs` | Native game chrome and deck rendering with explicit run, map, selection, widget, and scaling dependencies |
+| `src/ui/app.mjs` | Screen dispatch, game/state coordination, widget scrolling and activation, DOM event handling, accessibility text, and app composition |
 | `src/audio/engine.mjs` | Native audio factory with injectable audio-context and timer dependencies |
 | `sw.js` | Offline application-shell caching |
 
