@@ -38,6 +38,7 @@ var APP_SHELL = [
     './src/render/transition.js',
     './src/audio/engine.mjs',
     './src/ui/input.mjs',
+    './src/ui/keyboard.mjs',
     './src/ui/widgets.mjs',
     './src/ui/menu-screens.mjs',
     './src/ui/overlay-screens.mjs',

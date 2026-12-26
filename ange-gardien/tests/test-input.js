@@ -254,7 +254,7 @@ test('input: app delegates timing, coordinates, hit-testing, and wheel handling 
     assertTrue(!pick.includes('renderer.pick('));
     assertTrue(!pick.includes('getBoundingClientRect'));
     const wheelStart = app.indexOf('    function on_wheel(e) {');
-    const wheelEnd = app.indexOf('    function move_cursor', wheelStart);
+    const wheelEnd = app.indexOf('    function toggle_sound', wheelStart);
     const wheel = app.slice(wheelStart, wheelEnd);
     assertTrue(!wheel.includes('AGInput.fcoords('));
     assertTrue(!wheel.includes('deltaMode'));

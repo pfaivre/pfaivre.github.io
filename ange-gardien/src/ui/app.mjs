@@ -2,6 +2,7 @@ import { AG_VERSION } from '../core/version.mjs';
 import { createRunLoop } from '../core/run-loop.mjs';
 import { createGuide } from './guide.mjs';
 import { createInput } from './input.mjs';
+import { createKeyboard } from './keyboard.mjs';
 import { createWidgets } from './widgets.mjs';
 import { createMenuScreens } from './menu-screens.mjs';
 import { createOverlayScreens } from './overlay-screens.mjs';
@@ -65,6 +66,7 @@ import { createAudio } from '../audio/engine.mjs';
         pick_widget: AGLayout.pick_widget,
         point_in_rect: AGLayout.point_in_rect
     });
+    var AGKeyboard = createKeyboard();
     var AGMenuScreens = createMenuScreens({
         VEGETABLES: VEGETABLES,
         option_level: option_level,
@@ -715,14 +717,6 @@ import { createAudio } from '../audio/engine.mjs';
         });
     }
 
-    function move_cursor(dx, dy) {
-        if (!map) { return; }
-        var c = renderer.cursor || { x: map.start.x, y: map.start.y };
-        renderer.set_cursor(
-            Math.max(0, Math.min(map.w - 1, c.x + dx)),
-            Math.max(0, Math.min(map.h - 1, c.y + dy)));
-    }
-
     function toggle_sound() {
         save.settings.sound = !save.settings.sound;
         AGAUDIO.set_sound(save.settings.sound);
@@ -732,58 +726,32 @@ import { createAudio } from '../audio/engine.mjs';
     }
 
     function on_key(e) {
-        AGAUDIO.unlock(); // idempotent, safe during transitions
-        if (input_blocked()) { return; }
-        var k = e.key;
-        if (k === 'm' || k === 'M') { toggle_sound(); e.preventDefault(); return; }
-        if (modal) {
-            if (k === 'Escape') {
-                if (modal.guide) { close_guide(); } else { modal = null; }
-                e.preventDefault();
-                return;
-            }
-            if (modal.guide && (k === 'ArrowLeft' || k === 'ArrowRight')) {
-                set_guide_page(modal.pageIndex + (k === 'ArrowRight' ? 1 : -1));
-                e.preventDefault();
-                return;
-            }
-            if (modal.guide && (k === 'Home' || k === 'End')) {
-                set_guide_page(k === 'Home' ? 0 : modal.pages.length - 1);
-                e.preventDefault();
-                return;
-            }
-            if (k === 'Tab' || k === 'ArrowRight' || k === 'ArrowDown') { move_focus(e.shiftKey ? -1 : 1); e.preventDefault(); return; }
-            if (k === 'ArrowLeft' || k === 'ArrowUp') { move_focus(-1); e.preventDefault(); return; }
-            if (k === 'Enter' || k === ' ') { activate_focused(); e.preventDefault(); return; }
-            return;
-        }
-        if (screen === 'game' && run) {
-            if (k >= '1' && k <= '4') { selected = { type: 'arrow', dir: parseInt(k, 10) - 1 }; refresh_hover(); e.preventDefault(); }
-            else if (k === '5') { selected = { type: 'katana' }; refresh_hover(); e.preventDefault(); }
-            else if (k === 'ArrowUp') { move_cursor(0, -1); focus_action = null; e.preventDefault(); }
-            else if (k === 'ArrowDown') { move_cursor(0, 1); focus_action = null; e.preventDefault(); }
-            else if (k === 'ArrowLeft') { move_cursor(-1, 0); focus_action = null; e.preventDefault(); }
-            else if (k === 'ArrowRight') { move_cursor(1, 0); focus_action = null; e.preventDefault(); }
-            else if (k === 'Tab') { move_focus(e.shiftKey ? -1 : 1); e.preventDefault(); }
-            else if (k === 'Enter') {
-                if (focus_action) { activate_focused(); }
-                else if (renderer.cursor && run.state === 'placing') { try_place(renderer.cursor.x, renderer.cursor.y); }
-                e.preventDefault();
-            }
-            else if (k === ' ') {
-                if (!e.repeat) {
-                    if (run && run.state === 'running') { do_stop(); } else { do_launch(); }
-                }
-                e.preventDefault();
-            }
-            else if (k === 'n' || k === 'N') { new_attempt(rand_seed()); }
-            else if (k === 'Escape') { show_screen('levels'); }
-        } else {
-            if (k === 'Tab' || k === 'ArrowRight' || k === 'ArrowDown') { move_focus(e.shiftKey ? -1 : 1); e.preventDefault(); }
-            else if (k === 'ArrowLeft' || k === 'ArrowUp') { move_focus(-1); e.preventDefault(); }
-            else if (k === 'Enter' || k === ' ') { activate_focused(); e.preventDefault(); }
-            else if (k === 'Escape') { esc_back(); }
-        }
+        AGKeyboard.on_key(e, {
+            unlock_audio: function() { AGAUDIO.unlock(); },
+            input_blocked: input_blocked,
+            toggle_sound: toggle_sound,
+            modal: modal,
+            set_modal: function(value) { modal = value; },
+            close_guide: close_guide,
+            set_guide_page: set_guide_page,
+            move_focus: move_focus,
+            activate_focused: activate_focused,
+            screen: screen,
+            run: run,
+            renderer: renderer,
+            map: map,
+            set_selected: function(value) { selected = value; },
+            refresh_hover: refresh_hover,
+            focus_action: focus_action,
+            set_focus_action: function(value) { focus_action = value; },
+            try_place: try_place,
+            do_stop: do_stop,
+            do_launch: do_launch,
+            new_attempt: new_attempt,
+            rand_seed: rand_seed,
+            show_screen: show_screen,
+            esc_back: esc_back
+        });
     }
 
 
