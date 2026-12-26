@@ -274,14 +274,16 @@ test('menu screens: settings preserves toggles, focus rings, and panel scrolling
 
 test('menu screens: app and loaders delegate to the native module', () => {
     const app = read_src('src/ui/app.mjs');
+    const frame = read_src('src/ui/frame-flow.mjs');
     assertTrue(app.includes("import { createMenuScreens } from './menu-screens.mjs';"));
     assertTrue(app.includes('var AGMenuScreens = createMenuScreens({'));
     assertTrue(app.includes('get_save: function() { return save; }'));
     assertTrue(app.includes('get_widgets: AGWidgetFlow.get_widgets'));
-    assertTrue(app.includes("if (screen === 'intro') { AGMenuScreens.draw_intro(r); }"));
-    assertTrue(app.includes("else if (screen === 'levels') { AGMenuScreens.draw_levels(r); }"));
-    assertTrue(app.includes("else if (screen === 'shop') { AGMenuScreens.draw_shop(r); }"));
-    assertTrue(app.includes("else if (screen === 'settings') { AGMenuScreens.draw_settings(r); }"));
+    assertTrue(app.includes('renderer.ui_draw = AGFrameFlow.draw_ui'));
+    assertTrue(frame.includes("if (screen === 'intro') { AGMenuScreens.draw_intro(r); }"));
+    assertTrue(frame.includes("else if (screen === 'levels') { AGMenuScreens.draw_levels(r); }"));
+    assertTrue(frame.includes("else if (screen === 'shop') { AGMenuScreens.draw_shop(r); }"));
+    assertTrue(frame.includes("else if (screen === 'settings') { AGMenuScreens.draw_settings(r); }"));
     ['draw_intro', 'draw_current_scroll_fade', 'draw_levels', 'draw_shop', 'draw_settings'].forEach(name => {
         assertTrue(!app.includes('function ' + name + '('), name + ' moved out of app.mjs');
     });

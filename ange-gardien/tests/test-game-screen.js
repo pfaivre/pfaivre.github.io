@@ -151,13 +151,14 @@ test('game screen: missing tools and empty optional stock are skipped', () => {
 
 test('game screen: app and loaders delegate to the native module', () => {
     const app = read_src('src/ui/app.mjs');
+    const frame = read_src('src/ui/frame-flow.mjs');
     assertTrue(app.includes("import { createGameScreen } from './game-screen.mjs';"));
     assertTrue(app.includes('var AGGameScreen = createGameScreen({'));
     assertTrue(app.includes('get_run: function() { return run; }'));
     assertTrue(app.includes('get_map: function() { return map; }'));
     assertTrue(app.includes('get_selected: function() { return selected; }'));
     assertTrue(app.includes('arrow_angle_for: arrow_angle_for'));
-    assertTrue(app.includes("else if (screen === 'game') { AGGameScreen.draw_game_chrome(r); }"));
+    assertTrue(frame.includes("else if (screen === 'game') { AGGameScreen.draw_game_chrome(r); }"));
     ['draw_game_chrome', 'draw_deck'].forEach(name => {
         assertTrue(!app.includes('function ' + name + '('), name + ' moved out of app.mjs');
     });

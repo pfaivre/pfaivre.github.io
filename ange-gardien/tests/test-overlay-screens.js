@@ -134,13 +134,14 @@ test('overlay screens: a missing guide page draws nothing', () => {
 
 test('overlay screens: app and loaders delegate to the native module', () => {
     const app = read_src('src/ui/app.mjs');
+    const frame = read_src('src/ui/frame-flow.mjs');
     assertTrue(app.includes("import { createOverlayScreens } from './overlay-screens.mjs';"));
     assertTrue(app.includes('var AGOverlayScreens = createOverlayScreens({'));
     assertTrue(app.includes('guide_title: AGGuide.TITLE'));
     assertTrue(app.includes('get_modal: function() { return modal; }'));
     assertTrue(app.includes('get_focus_action: function() { return focus_action; }'));
     assertTrue(app.includes('get_hover_action: function() { return hover_action; }'));
-    assertTrue(app.includes('if (modal) { AGOverlayScreens.draw_modal(r); }'));
+    assertTrue(frame.includes('if (get_modal()) { AGOverlayScreens.draw_modal(r); }'));
     ['draw_guide', 'draw_modal'].forEach(name => {
         assertTrue(!app.includes('function ' + name + '('), name + ' moved out of app.mjs');
     });

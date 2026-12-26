@@ -80,6 +80,7 @@ scope; Node tools, tests, and debug-only scripts stay outside `src/`.
 | `src/ui/modal-flow.mjs` | Native generic modal layout, focus, button activation, iris origins, and keep-open behavior with explicit shared-state adapters |
 | `src/ui/navigation.mjs` | Native screen transitions, Escape back-policy, guide/status cleanup, cache invalidation, and renderer/audio screen resets |
 | `src/ui/attempt-flow.mjs` | Native attempt creation, run-state progression, rewards, loss/win modals, and delayed win delivery with explicit shared-state adapters |
+| `src/ui/frame-flow.mjs` | Native UI dispatch and frame loop owning frame timestamps, scroll/run-loop advancement, auto-launch, guide retries, and delayed wins |
 | `src/core/save.mjs` | Native save factory for creation, validation, migration, and rewards, with injected game-data dependencies |
 | `src/ui/layout.js` | Responsive widget geometry, scroll metrics, modal fitting, and pure view geometry (`inset_frame`, `canvas_insets`, `reclaim_bottom` — the bottom-inset reclaim policy, `chrome_rects`, canvas↔frame converters, `pick_widget`) |
 | `src/ui/gestures.js` | Explicit scroll/pan state machines and motion physics |
@@ -102,7 +103,7 @@ scope; Node tools, tests, and debug-only scripts stay outside `src/`.
 | `src/ui/overlay-screens.mjs` | Native guide and modal rendering with explicit modal, page, focus, and scaling dependencies |
 | `src/ui/game-screen.mjs` | Native game chrome and deck rendering with explicit run, map, selection, widget, and scaling dependencies |
 | `src/ui/game-actions.mjs` | Native placement, launch, and stop orchestration with explicit run, selection, renderer, engine, audio, and state-change dependencies |
-| `src/ui/app.mjs` | Event wiring, frame dispatch, menu actions, debug helpers, and app composition |
+| `src/ui/app.mjs` | Event wiring, menu actions, debug helpers, boot, and app composition |
 | `src/audio/engine.mjs` | Native audio factory with injectable audio-context and timer dependencies |
 | `sw.js` | Offline application-shell caching |
 

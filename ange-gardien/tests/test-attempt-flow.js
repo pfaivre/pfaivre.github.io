@@ -267,13 +267,16 @@ test('attempt flow: suppressed pending wins are discarded and final level uses c
 
 test('attempt flow: app, game actions, frame loop, loaders, and documentation delegate', () => {
     const app = read_src('src/ui/app.mjs');
+    const frame = read_src('src/ui/frame-flow.mjs');
     assertTrue(app.includes("import { createAttemptFlow } from './attempt-flow.mjs';"));
     assertTrue(app.includes('var AGAttemptFlow = createAttemptFlow({'));
     assertTrue(app.includes('on_state_change: AGAttemptFlow.on_state_change'));
     assertTrue(app.includes('new_attempt: AGAttemptFlow.new_attempt'));
     assertTrue(app.includes('AGAttemptFlow.start_level('));
-    assertTrue(app.includes('AGAttemptFlow.on_state_change()'));
-    assertTrue(app.includes('AGAttemptFlow.open_pending_win(ts)'));
+    assertTrue(app.includes('AGAttemptFlow: AGAttemptFlow'));
+    assertTrue(app.includes('get_last_ts: function() { return AGFrameFlow.get_last_ts(); }'));
+    assertTrue(frame.includes('AGAttemptFlow.on_state_change()'));
+    assertTrue(frame.includes('AGAttemptFlow.open_pending_win(ts)'));
     assertTrue(app.includes('start_level: AGAttemptFlow.start_level'));
     ['start_level', 'new_attempt', 'on_state_change', 'open_win_modal'].forEach(name => {
         assertTrue(!app.includes('function ' + name + '('), name + ' moved out of app.mjs');

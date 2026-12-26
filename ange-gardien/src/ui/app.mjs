@@ -5,6 +5,7 @@ import { createGuideFlow } from './guide-flow.mjs';
 import { createModalFlow } from './modal-flow.mjs';
 import { createNavigation } from './navigation.mjs';
 import { createAttemptFlow } from './attempt-flow.mjs';
+import { createFrameFlow } from './frame-flow.mjs';
 import { createInput } from './input.mjs';
 import { createKeyboard } from './keyboard.mjs';
 import { createPointer } from './pointer.mjs';
@@ -51,7 +52,6 @@ import { createAudio } from '../audio/engine.mjs';
     var run = null;
     var run_loop = AGRunLoop.create(null);
     var selected = { type: 'arrow', dir: 1 };
-    var last_ts = -1;
     var screen = 'intro';
     var focus_action = null;
     var hover_action = null;
@@ -176,7 +176,7 @@ import { createAudio } from '../audio/engine.mjs';
         get_screen: function() { return screen; },
         get_modal: function() { return modal; },
         set_modal: function(value) { modal = value; },
-        get_last_ts: function() { return last_ts; },
+        get_last_ts: function() { return AGFrameFlow.get_last_ts(); },
         set_focus_action: function(value) { focus_action = value; },
         set_hover_action: function(value) { hover_action = value; },
         set_pressed_action: function(value) { pressed_action = value; },
@@ -265,6 +265,23 @@ import { createAudio } from '../audio/engine.mjs';
         get_map: function() { return map; },
         get_selected: function() { return selected; },
         arrow_angle_for: arrow_angle_for
+    });
+    var AGFrameFlow = createFrameFlow({
+        AGRunLoop: AGRunLoop,
+        run_loop: run_loop,
+        scroll_gesture: scroll_gesture,
+        AGWidgetFlow: AGWidgetFlow,
+        AGMenuScreens: AGMenuScreens,
+        AGOverlayScreens: AGOverlayScreens,
+        AGGameScreen: AGGameScreen,
+        AGGuideFlow: AGGuideFlow,
+        AGAttemptFlow: AGAttemptFlow,
+        get_screen: function() { return screen; },
+        get_run: function() { return run; },
+        get_modal: function() { return modal; },
+        get_renderer: function() { return renderer; },
+        announce: AGAccessibility.announce,
+        request_animation_frame: function(callback) { requestAnimationFrame(callback); }
     });
 
     // Screen-pair transition policy lives in AGTransition.for_pair (src/render/transition.js)
@@ -519,50 +536,6 @@ import { createAudio } from '../audio/engine.mjs';
     // choke point every ui_draw call path goes through (Renderer.draw x3 and
     // the transition's capture_content / draw_scroll_frame), so no path can
     // miss it.
-    function draw_ui(r, dt) {
-        if (modal && modal.guide) { AGGuideFlow.ensure_guide_layout(); }
-        AGWidgetFlow.build_widgets();
-        if (screen === 'intro') { AGMenuScreens.draw_intro(r); }
-        else if (screen === 'levels') { AGMenuScreens.draw_levels(r); }
-        else if (screen === 'game') { AGGameScreen.draw_game_chrome(r); }
-        else if (screen === 'shop') { AGMenuScreens.draw_shop(r); }
-        else if (screen === 'settings') { AGMenuScreens.draw_settings(r); }
-        if (modal) { AGOverlayScreens.draw_modal(r); }
-    }
-
-    function tick_once(ts) {
-        var dt = last_ts < 0 ? 0 : Math.min(ts - last_ts, 100);
-        last_ts = ts;
-        scroll_gesture.update(screen, AGWidgetFlow.current_layout(), dt, renderer.reduced);
-        var simulation_active = run && screen === 'game' && !renderer.simulation_paused();
-        var tick_evs = AGRunLoop.advance_timer(run_loop, dt, simulation_active, function(evs) {
-            renderer.apply_events(evs);
-        });
-        if (tick_evs.some(function(e) { return e.kind === 'auto_launch'; })) {
-            renderer.cancel_pan();
-            renderer.camera.mode = 'follow';
-            AGAccessibility.announce('Temps écoulé — Toudou se met à courir !');
-        }
-        renderer.frame(ts, function(frame_dt) {
-            AGRunLoop.advance_steps(run_loop, frame_dt, simulation_active, function(evs) {
-                renderer.apply_events(evs);
-            });
-            renderer.move_progress = AGRunLoop.progress(run_loop);
-        });
-        AGAttemptFlow.on_state_change();
-        // Retry the guide queue every frame — open_next_guide() no-ops until
-        // any transition overlay clears and no modal is open. The queue is
-        // emptied on screen exit (show_screen), so non-game screens no-op.
-        AGGuideFlow.open_next_guide();
-        AGAttemptFlow.open_pending_win(ts);
-    }
-
-    function loop(ts) {
-        requestAnimationFrame(loop);
-        tick_once(ts);
-    }
-
-
     function slice_header_logo() {
         var imgs = document.querySelectorAll('.header-logo img');
         if (!imgs.length || !renderer.atlas) { return; }
@@ -585,7 +558,7 @@ import { createAudio } from '../audio/engine.mjs';
         };
         load_save();
         renderer = new Renderer(els.canvas);
-        renderer.ui_draw = draw_ui;
+        renderer.ui_draw = AGFrameFlow.draw_ui;
         renderer.on_event = function(kind, ev) {
             AGAUDIO.event(kind, ev);
             if (kind === 'toggle' || kind === 'move' || kind === 'auto_launch') { AGAccessibility.update_mirror(); }
@@ -626,7 +599,7 @@ import { createAudio } from '../audio/engine.mjs';
             AGNavigation.show_screen('intro');
             // Attempt title autoplay when enabled; pointer/key retry if suspended.
             if (save.settings.music) { AGAUDIO.unlock(); }
-            requestAnimationFrame(loop);
+            requestAnimationFrame(AGFrameFlow.loop);
         });
 
         if (/[#&]debug/.test(location.hash || '')) {
@@ -635,7 +608,7 @@ import { createAudio } from '../audio/engine.mjs';
                 place_at: function(x, y, dir) { selected = { type: 'arrow', dir: dir !== undefined ? dir : 1 }; AGGameActions.try_place(x, y); },
                 katana_at: function(x, y) { selected = { type: 'katana' }; AGGameActions.try_place(x, y); },
                 launch_run: AGGameActions.do_launch,
-                frame: tick_once,
+                frame: AGFrameFlow.tick_once,
                 transitioning: function() {
                     return renderer.transition_active();
                 },
