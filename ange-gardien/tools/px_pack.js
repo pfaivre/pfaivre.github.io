@@ -272,7 +272,17 @@ function build(io) {
         throw new Error('no atlas layout fits the ' + MAX_ATLAS_W + 'x' + MAX_ATLAS_H + ' budget');
     }
     const layout = best.layout;
-    const enc = encode_png(layout.w, layout.h, layout.pixels, { color_type: 'auto' });
+    // FORCED RGBA (colorType 6), not 'auto'/indexed: the atlas used to be
+    // palette + tRNS (binary transparency, no alpha channel in IHDR). WebKit
+    // ignores tRNS when computing canvas shadows with imageSmoothingEnabled
+    // off and casts the shadow of the whole source RECT — the iOS vegetable
+    // glow rendered as a blurred square on both the baked and the live-shadow
+    // paths (Chrome/Firefox honor tRNS and were always correct). A real alpha
+    // channel makes WebKit cast the silhouette shadow. Verified on device with
+    // debug-shadow.html (variant A square vs variant B RGBA silhouette).
+    // Cost: ~1.8x PNG bytes; pixels, frame positions and desktop rendering are
+    // unchanged. Do not switch back to 'auto' without re-checking iOS shadows.
+    const enc = encode_png(layout.w, layout.h, layout.pixels, { color_type: 'rgba' });
     const b64 = Buffer.from(enc.bytes).toString('base64');
 
     const frameParts = keys.map(function(key) {

@@ -205,6 +205,20 @@ written atomically (tmp file + rename, cleaned up on failure) through the inject
   `sprite()`); the baked sprite size also follows the CTM (`round(m.a * dw)`) so glow and
   sprite stay pixel-aligned. Without `getTransform` the legacy scale-only path is kept.
   Pinned in tests/test-render.js; verify on a real iPhone (game board and level select).
+- [x] Fix the iOS vegetable glow rendering as a blurred SQUARE (root cause, v44). Device
+  screenshots showed the identical square on the baked path and the live-shadow reference,
+  so neither bake clipping nor blit scaling was the cause: WebKit was casting the shadow
+  of the sprite's whole RECT. The atlas PNG was colorType 3 (palette) with a 1-byte tRNS
+  chunk — binary transparency, no alpha channel in IHDR — and WebKit ignores tRNS when
+  computing canvas shadows with `imageSmoothingEnabled = false` (Chrome/Firefox honor it,
+  which is why desktop was always correct). Fix: `tools/px_pack.js` now forces
+  `{ color_type: 'rgba' }` for the atlas (real alpha channel, colorType 6), regenerated
+  via `node ange-gardien/tools/px_pack.js`. Verified pixel-identical atlas, identical
+  frame positions, 443 tests green, +~14 KB PNG. On-device A/B proof in
+  `debug-shadow.html` (variant A paletted = square, variant B RGBA = silhouette; offscreen
+  canvas extraction also works). Do not switch the atlas back to 'auto'/indexed without
+  re-checking iOS shadows. Note: `getImageData` readback on iOS returned all zeros in
+  `debug-glow.html` (desktop reads fine) — prefer screenshots for on-device pixel checks.
 - [x] Fix the desktop « pixel line on one sprite edge » when a sprite is scaled by a
   non-integer factor. Two changes (v41): (1) `resize()` now picks `renderScale = dpr`
   for integer dpr, so both resampling steps — the in-canvas `baseScale = dpr/renderScale`
