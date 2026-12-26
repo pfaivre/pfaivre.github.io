@@ -142,13 +142,106 @@ test('input: pick suppresses cell fallback while a modal is open', () => {
     assertEqual(f.calls.renderer, 0);
 });
 
-test('input: app delegates timing, coordinates, and hit-testing to the native module', () => {
+function wheelFixture(options) {
+    const opts = options || {};
+    const calls = { rect: 0, blocked: 0, layout: 0, prevent: 0, target: 0, scroll: 0 };
+    const layout = opts.layout === undefined
+        ? { viewportTop: 40, viewportH: 100, maxScroll: 200 }
+        : opts.layout;
+    const input = E.createInput({
+        get_canvas: () => ({
+            getBoundingClientRect: () => { calls.rect++; return { left: 10, top: 20 }; }
+        }),
+        get_frame: () => ({ x: 3, y: 4 }),
+        to_frame: (point, frame) => ({ x: point.x - frame.x, y: point.y - frame.y })
+    });
+    const state = {
+        input_blocked: () => { calls.blocked++; return !!opts.blocked; },
+        modal: opts.modal || null,
+        screen: opts.screen || 'levels',
+        current_layout: () => { calls.layout++; return layout; },
+        scroll_target: () => { calls.target++; return opts.target === undefined ? 50 : opts.target; },
+        set_scroll_target: (screen, target, immediate) => {
+            calls.scroll++;
+            calls.args = [screen, target, immediate];
+        }
+    };
+    function event(overrides) {
+        return Object.assign({
+            clientX: 15,
+            clientY: 127,
+            deltaY: 5,
+            deltaMode: 0,
+            preventDefault: () => { calls.prevent++; }
+        }, overrides);
+    }
+    return { input, state, calls, event };
+}
+
+function assertWheelIdle(f, layoutCalls, rectCalls) {
+    assertEqual(f.calls.layout, layoutCalls);
+    assertEqual(f.calls.rect, rectCalls);
+    assertEqual(f.calls.prevent, 0);
+    assertEqual(f.calls.target, 0);
+    assertEqual(f.calls.scroll, 0);
+}
+
+test('input: wheel respects transition, modal, and screen gates', () => {
+    const blocked = wheelFixture({ blocked: true });
+    blocked.input.wheel(blocked.event(), blocked.state);
+    assertEqual(blocked.calls.blocked, 1);
+    assertWheelIdle(blocked, 0, 0);
+    [{ modal: {} }, { screen: 'game' }, { screen: 'intro' }].forEach(options => {
+        const f = wheelFixture(options);
+        f.input.wheel(f.event(), f.state);
+        assertEqual(f.calls.blocked, 1);
+        assertWheelIdle(f, 0, 0);
+    });
+});
+
+test('input: wheel ignores unavailable scroll layouts and points outside the viewport', () => {
+    [
+        { options: { layout: null }, rect: 0 },
+        { options: { layout: { viewportTop: 40, viewportH: 100 } }, rect: 0 },
+        { options: { layout: { viewportTop: 40, viewportH: 100, maxScroll: 0 } }, rect: 0 },
+        { options: {}, event: { clientY: 50 }, rect: 1 },
+        { options: {}, event: { clientY: 200 }, rect: 1 }
+    ].forEach(scenario => {
+        const f = wheelFixture(scenario.options);
+        f.input.wheel(f.event(scenario.event), f.state);
+        assertWheelIdle(f, 1, scenario.rect);
+    });
+});
+
+test('input: wheel applies pixel deltas inside the viewport', () => {
+    const f = wheelFixture({ target: 50 });
+    f.input.wheel(f.event({ deltaY: -7, deltaMode: 0 }), f.state);
+    assertEqual(f.calls.rect, 1);
+    assertEqual(f.calls.prevent, 1);
+    assertEqual(f.calls.target, 1);
+    assertEqual(f.calls.scroll, 1);
+    assertDeepEqual(f.calls.args, ['levels', 43, false]);
+});
+
+test('input: wheel normalizes line and page delta modes', () => {
+    const line = wheelFixture({ target: 10 });
+    line.input.wheel(line.event({ deltaY: 2, deltaMode: 1 }), line.state);
+    assertDeepEqual(line.calls.args, ['levels', 42, false]);
+    assertEqual(line.calls.prevent, 1);
+    const page = wheelFixture({ target: 50 });
+    page.input.wheel(page.event({ deltaY: 2, deltaMode: 2 }), page.state);
+    assertDeepEqual(page.calls.args, ['levels', 250, false]);
+    assertEqual(page.calls.prevent, 1);
+});
+
+test('input: app delegates timing, coordinates, hit-testing, and wheel handling to the native module', () => {
     const app = read_src('src/ui/app.mjs');
     assertTrue(app.includes("import { createInput } from './input.mjs';"));
     assertTrue(app.includes('AGInput.event_time('));
     assertTrue(!app.includes('AGInput.fb_coords('));
     assertTrue(app.includes('AGInput.fcoords('));
     assertTrue(app.includes('return AGInput.pick(clientX, clientY, {'));
+    assertTrue(app.includes('AGInput.wheel(e, {'));
     assertTrue(app.includes('pick_widget: AGLayout.pick_widget'));
     assertTrue(app.includes('point_in_rect: AGLayout.point_in_rect'));
     assertTrue(!app.includes('function event_time'));
@@ -160,4 +253,10 @@ test('input: app delegates timing, coordinates, and hit-testing to the native mo
     assertTrue(!pick.includes('AGLayout.pick_widget('));
     assertTrue(!pick.includes('renderer.pick('));
     assertTrue(!pick.includes('getBoundingClientRect'));
+    const wheelStart = app.indexOf('    function on_wheel(e) {');
+    const wheelEnd = app.indexOf('    function move_cursor', wheelStart);
+    const wheel = app.slice(wheelStart, wheelEnd);
+    assertTrue(!wheel.includes('AGInput.fcoords('));
+    assertTrue(!wheel.includes('deltaMode'));
+    assertTrue(!wheel.includes('preventDefault'));
 });

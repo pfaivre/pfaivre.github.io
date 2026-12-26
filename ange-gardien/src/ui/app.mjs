@@ -670,17 +670,14 @@ import { createAudio } from '../audio/engine.mjs';
     }
 
     function on_wheel(e) {
-        if (input_blocked()) { return; }
-        if (modal || screen === 'game' || screen === 'intro') { return; }
-        var layout = current_layout();
-        if (!layout || layout.maxScroll === undefined || layout.maxScroll <= 0) { return; }
-        var fp = AGInput.fcoords(e.clientX, e.clientY);
-        if (fp.y < layout.viewportTop || fp.y >= layout.viewportTop + layout.viewportH) { return; }
-        e.preventDefault();
-        var delta = e.deltaY;
-        if (e.deltaMode === 1) { delta *= 16; }
-        else if (e.deltaMode === 2) { delta *= layout.viewportH; }
-        set_scroll_target(screen, scroll_target() + delta, false);
+        AGInput.wheel(e, {
+            input_blocked: input_blocked,
+            modal: modal,
+            screen: screen,
+            current_layout: current_layout,
+            scroll_target: scroll_target,
+            set_scroll_target: set_scroll_target
+        });
     }
 
     function move_cursor(dx, dy) {
