@@ -146,13 +146,11 @@ function fake_audio(context, options) {
             return Promise.resolve();
         }
     }
-    const source = read_src('src/audio/engine.js');
-    const A = new Function('AudioContext', 'setInterval', 'clearInterval',
-        source + '\n;return AGAUDIO;')(
-            FakeAudioContext,
-            fn => { timer_fn = fn; timer_id = next_id++; return timer_id; },
-            id => { if (id === timer_id) { timer_fn = null; timer_id = null; } }
-        );
+    const A = E.createAudio({
+        AudioContext: FakeAudioContext,
+        setInterval: fn => { timer_fn = fn; timer_id = next_id++; return timer_id; },
+        clearInterval: id => { if (id === timer_id) { timer_fn = null; timer_id = null; } }
+    });
     A.set_context(context);
     A.unlock();
     return {

@@ -21,8 +21,9 @@ Then open <http://127.0.0.1:8000/ange-gardien/>.
 
 ## Test
 
-Node 18 or newer is required for the unit tests and for every generator/packer script
-(GJS is not required anywhere), and `npm install` is not needed.
+Node 26 or newer is required for the unit tests and for every generator/packer script
+(GJS is not required anywhere), and `npm install` is not needed. The recommended LTS
+version is pinned in `.nvmrc`; run `nvm use` from this directory if you use nvm.
 
 ```bash
 # From the repository root
@@ -67,36 +68,59 @@ the whole flow end to end.
 
 Browser runtime scripts live in `src/`, grouped into `core/`, `ui/`, `render/`,
 `audio/`, and `generated/`. `sw.js` remains at the app root for service-worker
-scope; Node tools, tests, and debug-only scripts stay outside `src/`.
+scope; Node tools, tests, and standalone debug pages stay outside `src/`.
 
 | File | Responsibility |
 | --- | --- |
 | `src/core/engine.js` | Canonical game rules, run state, placement, scoring, and levels |
+| `src/core/run-loop.mjs` | Native run-loop factory with injected engine timer/step dependencies |
 | `src/core/map-generator.js` | Seeded, solvable map generation |
-| `src/ui/guide.js` | Paged onboarding content, first-appearance triggers, and illustrative scenes |
-| `src/core/save.js` | Save validation, migration, and persistence |
+| `src/ui/guide.mjs` | Native guide factory with injected level data and cell constants |
+| `src/ui/guide-flow.mjs` | Native guide queue, page layout/navigation, modal lifecycle, and seen-state persistence with explicit shared-state adapters |
+| `src/ui/modal-flow.mjs` | Native generic modal layout, focus, button activation, iris origins, and keep-open behavior with explicit shared-state adapters |
+| `src/ui/navigation.mjs` | Native screen transitions, Escape back-policy, guide/status cleanup, cache invalidation, and renderer/audio screen resets |
+| `src/ui/attempt-flow.mjs` | Native attempt creation, run-state progression, rewards, loss/win modals, and delayed win delivery with explicit shared-state adapters |
+| `src/ui/frame-flow.mjs` | Native UI dispatch and frame loop owning frame timestamps, scroll/run-loop advancement, auto-launch, guide retries, and delayed wins |
+| `src/ui/menu-actions.mjs` | Native save loading/persistence, seeded starts, sound/music toggles, reset, purchases, and central action dispatch |
+| `src/ui/debug-flow.mjs` | Native header-logo slicing and hash-gated `window.__AG` debug harness with explicit DOM, renderer, state, and event adapters |
+| `src/core/save.mjs` | Native save factory for creation, validation, migration, and rewards, with injected game-data dependencies |
 | `src/ui/layout.js` | Responsive widget geometry, scroll metrics, modal fitting, and pure view geometry (`inset_frame`, `canvas_insets`, `reclaim_bottom` — the bottom-inset reclaim policy, `chrome_rects`, canvas↔frame converters, `pick_widget`) |
 | `src/ui/gestures.js` | Explicit scroll/pan state machines and motion physics |
-| `src/render/renderer.js` | Renderer, camera, frame loop, and board composition |
+| `src/render/renderer.js` | Renderer state, frame presentation, and board composition |
+| `src/render/camera.js` | Visibility, camera bounds/follow/pan, and screen-to-world conversion |
+| `src/render/sprites.js` | Atlas loading, sprite drawing/tinting, and glow/ground-shadow caches |
 | `src/ui/frame.js` | Viewport frame wiring: the safe-area probe (`AGFrame.read_safe_insets`), canvas-relative insets, `compute_ui_layout`, and `draw_ui_framed` — the single UI-draw transform choke point every UI-draw path uses |
 | `src/render/animations.js` | Sprite animation timing and frame selection |
 | `src/render/` — `background.js`, `board.js`, `grass.js`, `text.js`, `ui.js`, `particles.js`, `toudou.js`, `butterfly.js`, `effects.js` | Focused drawing and effect modules |
 | `src/render/transition.js` | Screen-transition state machine (dithered fade, iris wipe, parallax menu push), Bayer dither tiles, content-layer capture, and the `Renderer.prototype.draw` wrap that composites the frames |
-| `src/core/version.js` | Build version — single source for the sw cache name (via `importScripts`) and the title-screen version line |
-| `src/ui/app.js` | Screens, widgets, DOM events, accessibility text, and app orchestration |
-| `src/audio/engine.js` | Synthesized effects and generative music |
+| `src/core/version.js` | Classic build-version single source for the service-worker cache and module adapter |
+| `src/core/version.mjs` | Native-module adapter exposing the classic version during the migration |
+| `src/ui/input.mjs` | Native input factory for event timestamps, coordinate conversion, UI/world hit-testing, and wheel-scroll orchestration |
+| `src/ui/keyboard.mjs` | Native keyboard mapping, modal/game navigation, and cursor movement with explicit event state and action callbacks |
+| `src/ui/pointer.mjs` | Native pointer, pan/scroll drag, hover, cancellation, and context-menu orchestration with owned transient tracking |
+| `src/ui/widgets.mjs` | Native widget factory for geometry, state, lookup, focus, scrollability, and iris anchors |
+| `src/ui/widget-flow.mjs` | Native layout/widget coordinator owning layout and widget caches, text wrapping, scrolling, lookup, and focus reveal |
+| `src/ui/accessibility.mjs` | Native live announcements, level instructions, vegetable labels, and screen-reader board mirror text |
+| `src/ui/menu-screens.mjs` | Native intro, level-select, shop, and settings rendering with explicit state, widget, layout, and scaling dependencies |
+| `src/ui/overlay-screens.mjs` | Native guide and modal rendering with explicit modal, page, focus, and scaling dependencies |
+| `src/ui/game-screen.mjs` | Native game chrome and deck rendering with explicit run, map, selection, widget, and scaling dependencies |
+| `src/ui/game-actions.mjs` | Native placement, launch, and stop orchestration with explicit run, selection, renderer, engine, audio, and state-change dependencies |
+| `src/ui/app.mjs` | Event wiring, boot, and app composition |
+| `src/audio/engine.mjs` | Native audio factory with injectable audio-context and timer dependencies |
 | `sw.js` | Offline application-shell caching |
 
 Keep game-rule decisions in the engine rather than duplicating them in UI or rendering.
-Prefer focused modules over adding substantial new responsibilities to `src/ui/app.js`
+Prefer focused modules over adding substantial new responsibilities to `src/ui/app.mjs`
 or `src/render/renderer.js`, which are already large.
 
 ## Development conventions
 
-- Production code uses classic browser scripts and shared globals such as `AGLayout`,
-  `AGGuide`, `AGGestures`, `Renderer`, and `AGAUDIO`; do not introduce a bundler or ES-module loading
-  without a deliberate migration. Follow the local `var`/function/prototype style in
-  production files. Tests use modern JavaScript.
+- Production is incrementally migrating to native ES modules without a bundler. Converted
+  entry points use `.mjs`, explicit imports, and dependency injection; remaining `.js`
+  classic scripts and shared globals are compatibility boundaries supplied at composition
+  roots. Keep classic `src/core/version.js` as the service-worker source while
+  `src/core/version.mjs` adapts it to modules. Follow the local `var`/function/prototype
+  style in classic files. Tests use modern JavaScript.
 - Gameplay uses a fixed 544×384 framebuffer and a 15×10 grid of 32×32 tiles, scaled with
   nearest-neighbor sampling. Use `AGLayout` for UI geometry and `Renderer.camera_bounds()`
   for camera limits instead of hardcoding viewport-specific positions. Check small screens.
@@ -115,19 +139,34 @@ or `src/render/renderer.js`, which are already large.
   tests audit the string literals of every runtime script (both quote styles) against
   FONT_CHARSET and fail on any missing glyph; non-display literals (ids, colors,
   separators) sit in an explicit per-file allowlist in `tests/test-font.js`.
-- If the save shape changes, update validation and migration in `src/core/save.js` and
+- If the save shape changes, update validation and migration in `src/core/save.mjs` and
   test compatible older saves. Do not discard valid progress.
 
 ## Scripts and generated assets
 
 When adding or moving a runtime script, update all relevant HTML loaders, test source
-arrays, and `APP_SHELL` in `sw.js`. Bump the service-worker `CACHE` version
-when the cached shell changes.
+arrays, and `APP_SHELL` in `sw.js`. Locally tested incremental slices can keep the same
+`AG_VERSION`; bump `src/core/version.js` for a release or when offline clients must
+invalidate an existing cached shell. The service-worker `CACHE` name and title text follow
+that version automatically.
 
 `src/generated/sprites-pixel-data.js` is generated by `tools/px_pack.js`; do not edit it by
 hand. Edit the `.px` sources or their generators and regenerate instead. The raw
 `sprites-atlas.png` and graphics-lab preview outputs are development artifacts and are
-gitignored.
+gitignored. See `sprites-pixel/README.md` for the ownership and regeneration command for
+each primitive and computed `.px` family.
+
+From `ange-gardien/`, the recurring workflows are:
+
+```bash
+npm run verify               # full tests + git diff --check
+npm run generate             # pixels + icons
+npm run generate:primitives  # grass/cut/wall primitive sources
+npm run generate:pixels      # primitives + computed variants + atlas
+npm run generate:icons       # home and PWA icons
+```
+
+From the repository root, use `npm --prefix ange-gardien run <script>`.
 
 The unit tests evaluate generator logic in Node through `new Function`, which provides
 neither `require` nor `module`: generator top levels must stay free of Node-only
@@ -181,10 +220,11 @@ pixelated downscale is an exact integer ratio at both card display sizes
 `tests/test-icons.js` pins the grid composition and verifies the checked-in
 PNGs against the generators pixel-exact.
 
-It regenerates the autotile `.px` variants, then packs every top-level
-`sprites-pixel/*.px` into the atlas. `PX_PACK.build(PX_PACK.makeIo(root))` runs the whole
-build in memory without writing files; the unit tests use it to verify that the checked-in
-atlas and the generated autotile files stay in sync with their sources. Every output is
+The packer regenerates the computed top-level `tile-*.px` variants and `wall-down.px`,
+then packs every top-level `sprites-pixel/*.px` into the atlas.
+`PX_PACK.build(PX_PACK.makeIo(root))` runs the whole build in memory without writing files;
+the unit tests use it to verify that the checked-in atlas and the generated autotile files
+stay in sync with their sources. Every output is
 written atomically (tmp file + rename, cleaned up on failure) through the injectable
 `io` object, so a crashed run never leaves a half-regenerated `sprites-pixel/` behind.
 
@@ -196,18 +236,7 @@ written atomically (tmp file + rename, cleaned up on failure) through the inject
 
 ### Architecture and tooling
 
-- [ ] Pin the runtime loader contract: test the exact ordered scripts in `index.html`
-  against `APP_SHELL` in `sw.js`, validate debug/browser-test subsets and file existence,
-  and consider a single manifest if the lists keep drifting.
-- [ ] Separate simulation timing from `Renderer`; extract cohesive sprite-cache and camera
-  responsibilities so rendering consumes game state rather than owning the run loop.
-- [ ] Reduce `src/ui/app.js` to application composition, with focused screen-rendering and
-  input/widget modules, after establishing explicit shared dependencies.
-- [ ] Evaluate explicit dependency management: native ES modules without a bundler, or a
-  single namespace with explicit initialization if classic scripts remain; include
-  `Renderer.prototype` extensions and the service-worker/`AG_VERSION` boundary.
+- [ ] Continue the native ES-module migration (`.mjs`, no bundler): map remaining classic
+  globals, convert `Renderer.prototype` extensions, and retire compatibility adapters.
 - [ ] Add real-browser smoke and screenshot coverage, including WebKit, safe areas,
   level select, and glow rendering.
-- [ ] Add package scripts for recurring generator and verification workflows.
-- [ ] Clarify generated `.px` ownership (`sprites-pixel/autotile/` and `wall-down.px`)
-  with documentation or generated-file markers; split directories only if needed.

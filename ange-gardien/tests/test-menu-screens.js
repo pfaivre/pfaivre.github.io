@@ -1,0 +1,297 @@
+function menuRecorder() {
+    const calls = [];
+    const ctx = {
+        fillStyle: '',
+        strokeStyle: '',
+        lineWidth: 1,
+        fillRect: (...args) => { calls.push(['fillRect', ctx.fillStyle, ...args]); },
+        strokeRect: (...args) => { calls.push(['strokeRect', ctx.strokeStyle, ctx.lineWidth, ...args]); }
+    };
+    const target = {
+        calls,
+        ctx,
+        dpr: 3,
+        renderScale: 1.5,
+        text_width: (text, scale) => {
+            calls.push(['text_width', text, scale]);
+            return text.length * 5 + scale;
+        },
+        clip_scroll: layout => {
+            calls.push(['clip_scroll', layout]);
+            return 'clip';
+        }
+    };
+    return new Proxy(target, {
+        get: (object, property) => {
+            if (property in object) { return object[property]; }
+            return (...args) => { calls.push([property, ...args]); };
+        }
+    });
+}
+
+function menuFixture(options) {
+    const widgets = options.widgets || [];
+    const lookupWidgets = options.lookupWidgets || widgets;
+    const scale = options.scale === undefined ? 1 : options.scale;
+    const scrollOffset = options.scrollOffset === undefined ? 0 : options.scrollOffset;
+    const clampedOffset = options.clampedOffset === undefined ? scrollOffset : options.clampedOffset;
+    const renderer = menuRecorder();
+    const screens = E.createMenuScreens({
+        VEGETABLES: options.vegetables || E.VEGETABLES,
+        option_level: E.option_level,
+        get_save: () => options.save,
+        get_widgets: () => widgets,
+        widget_by_action: action => lookupWidgets.find(widget => widget.action === action) || null,
+        current_layout: () => options.layout,
+        fw: () => options.width === undefined ? 320 : options.width,
+        ux: value => Math.round(value * scale),
+        ts: value => Math.max(1, Math.round(value * scale)),
+        scroll_offset: () => scrollOffset,
+        clamp_current_scroll: () => clampedOffset
+    });
+    return { screens, renderer, calls: renderer.calls };
+}
+
+function menuCalls(calls, name) {
+    return calls.filter(call => call[0] === name);
+}
+
+function menuSave(overrides) {
+    return Object.assign({
+        vegetables: [],
+        unlocked_level: 1,
+        stars: {},
+        best: {},
+        jackpotager: false,
+        coin_wallet: 0,
+        options: {},
+        settings: { sound: true, music: true }
+    }, overrides);
+}
+
+test('menu screens: intro preserves title, optional version, play button, and footer', () => {
+    const layout = {
+        title: { cx: 160, y: 40, text: 'Ange gardien', scale: 2 },
+        version: { cx: 160, y: 70, text: 'beta build v55', scale: 1 },
+        footer: { cx: 160, y: 300, lineH: 12, scale: 1, lines: ['Line one', 'Line two'] }
+    };
+    const f = menuFixture({
+        save: menuSave({}),
+        widgets: [{ action: 'jouer', x: 130, y: 200, w: 60, h: 24 }],
+        layout
+    });
+    f.screens.draw_intro(f.renderer);
+    const texts = menuCalls(f.calls, 'draw_text_sh');
+    assertDeepEqual(texts.map(call => call[3]), ['Ange gardien', 'beta build v55', 'Line one', 'Line two']);
+    assertEqual(texts[3][2], 312);
+    assertEqual(menuCalls(f.calls, 'draw_button').length, 1);
+    assertEqual(menuCalls(f.calls, 'draw_button')[0][1].action, 'jouer');
+
+    const withoutOptionals = menuFixture({
+        save: menuSave({}),
+        widgets: [],
+        layout: {
+            title: layout.title,
+            version: null,
+            footer: { cx: 160, y: 300, lineH: 12, scale: 1, lines: [] }
+        }
+    });
+    withoutOptionals.screens.draw_intro(withoutOptionals.renderer);
+    assertDeepEqual(menuCalls(withoutOptionals.calls, 'draw_text_sh').map(call => call[3]), ['Ange gardien']);
+    assertEqual(menuCalls(withoutOptionals.calls, 'draw_button').length, 0);
+});
+
+test('menu screens: narrow levels preserve vegetables, level states, and scroll fading', () => {
+    const widgets = [
+        { action: 'level_1', x: 10, y: 110, w: 40, h: 60, data: { n: 1 }, focused: true, hover: true },
+        { action: 'level_2', x: 60, y: 110, w: 40, h: 60, data: { n: 2 } },
+        { action: 'level_3', x: 110, y: 110, w: 40, h: 60, data: { n: 3 } },
+        { action: 'level_4', x: 160, y: 300, w: 40, h: 60, data: { n: 4 } },
+        { action: 'settings', x: 10, y: 220, w: 60, h: 20 },
+        { action: 'shop', x: 80, y: 220, w: 60, h: 20 }
+    ];
+    const save = menuSave({
+        vegetables: [E.VEGETABLES[0].id],
+        unlocked_level: 2,
+        stars: { 1: 2, 2: 1, 3: 3 },
+        best: { 1: 120, 2: 0, 3: 999 }
+    });
+    const f = menuFixture({
+        save,
+        widgets,
+        layout: { narrow: true, viewportTop: 100, viewportH: 100, maxScroll: 500 },
+        scrollOffset: 7
+    });
+    f.screens.draw_levels(f.renderer);
+    const titleTexts = menuCalls(f.calls, 'draw_text_sh').map(call => call[3]);
+    assertTrue(titleTexts.includes('Niveaux'));
+    assertTrue(titleTexts.includes('Jackpotager : 1/' + E.VEGETABLES.length));
+    const glows = menuCalls(f.calls, 'sprite_glow');
+    assertEqual(glows.length, 1);
+    assertEqual(glows[0][1], E.VEGETABLES[0].sprite);
+    assertEqual(glows[0][6], 2);
+    assertEqual(menuCalls(f.calls, 'sprite_flat').length, E.VEGETABLES.length - 1);
+    const levelButtons = menuCalls(f.calls, 'draw_button').filter(call => call[1].wood_seed !== undefined);
+    assertEqual(levelButtons.length, 3);
+    assertEqual(levelButtons[0][1].disabled, false);
+    assertEqual(levelButtons[2][1].disabled, true);
+    assertDeepEqual(menuCalls(f.calls, 'draw_stars').map(call => call[3]), [2, 1, 0]);
+    const woodTexts = menuCalls(f.calls, 'draw_wood_text').map(call => call[3]);
+    assertTrue(woodTexts.includes('120'));
+    assertTrue(!woodTexts.includes('999'));
+    const fade = menuCalls(f.calls, 'draw_scroll_fade');
+    assertEqual(fade.length, 1);
+    assertDeepEqual(fade[0].slice(1), [0, 100, 320, 100, 7, 500]);
+    const clip = f.calls.findIndex(call => call[0] === 'clip_scroll');
+    const restore = f.calls.findIndex(call => call[0] === 'restore_scroll_clip');
+    const fadeIndex = f.calls.findIndex(call => call[0] === 'draw_scroll_fade');
+    assertTrue(clip >= 0 && restore > clip && fadeIndex > restore);
+    const actions = menuCalls(f.calls, 'draw_button').map(call => call[1].action);
+    assertTrue(actions.includes('settings') && actions.includes('shop'));
+});
+
+test('menu screens: wide levels preserve jackpot text and the completion star', () => {
+    const f = menuFixture({
+        save: menuSave({ jackpotager: true }),
+        widgets: [
+            { action: 'level_1', x: 10, y: 110, w: 40, h: 60, data: { n: 1 } }
+        ],
+        layout: { narrow: false, viewportTop: 100, viewportH: 100, maxScroll: 0 }
+    });
+    f.screens.draw_levels(f.renderer);
+    const texts = menuCalls(f.calls, 'draw_text_left_sh').map(call => call[3]);
+    assertTrue(texts.includes('Niveaux'));
+    assertTrue(texts.includes('Jackpotager : 0/' + E.VEGETABLES.length + ' légumes'));
+    assertTrue(menuCalls(f.calls, 'sprite').some(call => call[1] === 'ui-star'));
+    assertEqual(menuCalls(f.calls, 'sprite_flat').length, E.VEGETABLES.length);
+});
+
+function shopRow(item, y, index) {
+    return {
+        item,
+        y,
+        h: 60,
+        iconX: 20,
+        iconY: 5,
+        iconSize: 24,
+        nameY: 6,
+        textX: 50,
+        textW: 100,
+        descY: 25,
+        lineH: 8,
+        lines: ['Description ' + index]
+    };
+}
+
+test('menu screens: shop preserves wallet, visible rows, pips, and buy actions', () => {
+    const first = E.BUYABLES[0];
+    const hidden = E.BUYABLES[1];
+    const last = E.BUYABLES[2];
+    const options = {};
+    options[first.id] = 2;
+    options[last.id] = 1;
+    const widgets = [
+        { action: 'buy_' + first.id },
+        { action: 'buy_' + last.id },
+        { action: 'back' }
+    ];
+    const f = menuFixture({
+        save: menuSave({ coin_wallet: 42, options }),
+        widgets,
+        layout: {
+            narrow: true,
+            viewportTop: 100,
+            viewportH: 120,
+            maxScroll: 300,
+            statusRows: [{ y: 80, text: 'Status message' }],
+            cardX: 5,
+            cardW: 200,
+            rows: [shopRow(first, 110, 0), shopRow(hidden, 300, 1), shopRow(last, 150, 2)]
+        },
+        scrollOffset: 9,
+        clampedOffset: 4
+    });
+    f.screens.draw_shop(f.renderer);
+    assertTrue(menuCalls(f.calls, 'draw_text_left_sh').some(call => call[3] === 'Pièces : 42'));
+    assertTrue(menuCalls(f.calls, 'draw_text_sh').some(call => call[3] === 'Status message'));
+    assertTrue(menuCalls(f.calls, 'sprite').some(call => call[1] === 'coin-1'));
+    const faces = menuCalls(f.calls, 'draw_wood_face');
+    assertDeepEqual(faces.map(call => call[6]), [100, 102]);
+    assertDeepEqual(faces.map(call => call[2]), [106, 146]);
+    const woodTexts = menuCalls(f.calls, 'draw_wood_text_left').map(call => call[3]);
+    const firstPips = '●'.repeat(E.option_level(2)) + '○'.repeat(first.max - E.option_level(2));
+    const lastPips = '●'.repeat(E.option_level(1)) + '○'.repeat(last.max - E.option_level(1));
+    assertTrue(woodTexts.includes(firstPips) && woodTexts.includes(lastPips));
+    assertTrue(woodTexts.includes('Description 0') && woodTexts.includes('Description 2'));
+    assertTrue(!woodTexts.includes('Description 1'));
+    const actions = menuCalls(f.calls, 'draw_button').map(call => call[1].action);
+    assertTrue(actions.includes('buy_' + first.id) && actions.includes('buy_' + last.id));
+    assertTrue(!actions.includes('buy_' + hidden.id));
+    assertTrue(actions.includes('back'));
+    assertDeepEqual(menuCalls(f.calls, 'draw_scroll_fade')[0].slice(1), [0, 100, 320, 120, 9, 300]);
+});
+
+test('menu screens: settings preserves toggles, focus rings, and panel scrolling', () => {
+    const widgets = [
+        { action: 'toggle_sound', focused: true },
+        { action: 'toggle_music', focused: false },
+        { action: 'rules' },
+        { action: 'reset' },
+        { action: 'back' }
+    ];
+    const f = menuFixture({
+        save: menuSave({ settings: { sound: true, music: false } }),
+        widgets,
+        layout: {
+            viewportTop: 100,
+            viewportH: 100,
+            maxScroll: 50,
+            panel: { x: 20, y: 100, w: 200, h: 150 },
+            rows: [
+                { action: 'toggle_sound', rect: { y: 120 }, label: 'Sound label' },
+                { action: 'toggle_music', rect: { y: 160 }, label: 'Music label' }
+            ]
+        },
+        scrollOffset: 8,
+        clampedOffset: 3
+    });
+    f.screens.draw_settings(f.renderer);
+    assertTrue(menuCalls(f.calls, 'draw_text_sh').some(call => call[3] === 'Réglages'));
+    assertEqual(menuCalls(f.calls, 'draw_panel')[0][2], 97);
+    const checkboxes = menuCalls(f.calls, 'draw_checkbox');
+    assertDeepEqual(checkboxes.map(call => call[3]), [true, false]);
+    assertDeepEqual(checkboxes.map(call => call[2]), [117, 157]);
+    const labels = menuCalls(f.calls, 'draw_text_left').map(call => call[3]);
+    assertTrue(labels.includes('Sound label') && labels.includes('Music label'));
+    const rings = menuCalls(f.calls, 'strokeRect');
+    assertEqual(rings.length, 2);
+    assertEqual(rings[0][1], '#ffd166');
+    assertEqual(rings[1][1], '#ffffff');
+    const actions = menuCalls(f.calls, 'draw_button').map(call => call[1].action);
+    assertDeepEqual(actions, ['rules', 'reset', 'back']);
+    assertDeepEqual(menuCalls(f.calls, 'draw_scroll_fade')[0].slice(1), [0, 100, 320, 100, 8, 50]);
+});
+
+test('menu screens: app and loaders delegate to the native module', () => {
+    const app = read_src('src/ui/app.mjs');
+    const frame = read_src('src/ui/frame-flow.mjs');
+    assertTrue(app.includes("import { createMenuScreens } from './menu-screens.mjs';"));
+    assertTrue(app.includes('var AGMenuScreens = createMenuScreens({'));
+    assertTrue(app.includes('get_save: function() { return save; }'));
+    assertTrue(app.includes('get_widgets: AGWidgetFlow.get_widgets'));
+    assertTrue(app.includes('renderer.ui_draw = AGFrameFlow.draw_ui'));
+    assertTrue(frame.includes("if (screen === 'intro') { AGMenuScreens.draw_intro(r); }"));
+    assertTrue(frame.includes("else if (screen === 'levels') { AGMenuScreens.draw_levels(r); }"));
+    assertTrue(frame.includes("else if (screen === 'shop') { AGMenuScreens.draw_shop(r); }"));
+    assertTrue(frame.includes("else if (screen === 'settings') { AGMenuScreens.draw_settings(r); }"));
+    ['draw_intro', 'draw_current_scroll_fade', 'draw_levels', 'draw_shop', 'draw_settings'].forEach(name => {
+        assertTrue(!app.includes('function ' + name + '('), name + ' moved out of app.mjs');
+    });
+    const index = read_src('index.html');
+    const menu = index.indexOf('src="src/ui/menu-screens.mjs"');
+    const entry = index.indexOf('src="src/ui/app.mjs"');
+    assertTrue(menu >= 0 && entry > menu);
+    const sw = read_src('sw.js');
+    assertTrue(sw.indexOf("'./src/ui/menu-screens.mjs'") < sw.indexOf("'./src/ui/app.mjs'"));
+    assertTrue(sw.includes("'./src/ui/menu-screens.mjs'"));
+});

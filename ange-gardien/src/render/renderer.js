@@ -1,7 +1,6 @@
 
 var RENDER_W = 544;
 var RENDER_H = 384;
-var SIM_STEP_MS = 220;
 var CELL = 32;
 var SKY_H = 32;
 var BOARD_OX = 32;
@@ -54,18 +53,6 @@ function shortest_angle_delta(from, to) {
 }
 
 
-function load_sprites(on_done) {
-    var frames = {};
-    var names = Object.keys(SPRITES);
-    for (var i = 0; i < names.length; i++) { frames[names[i]] = SPRITES[names[i]]; }
-    if (names.length === 0 || typeof SPRITES_ATLAS === 'undefined') { on_done({}, null); return; }
-    var img = new Image();
-    img.onload = function() { on_done(frames, img); };
-    img.onerror = function() { on_done({}, null); };
-    img.src = SPRITES_ATLAS;
-}
-
-
 function Renderer(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
@@ -96,7 +83,7 @@ function Renderer(canvas) {
     this.plunge = null;
     this.pendingPoof = false;
     this.toudouHidden = false;
-    this.acc = 0;
+    this.move_progress = 0;
     this.lastTs = -1;
     this.elapsed = 0;
     this.toudou = { fx: 0, fy: 0, tx: 0, ty: 0, angle: 0, targetAngle: 0,
@@ -177,9 +164,8 @@ function Renderer(canvas) {
 // instead of guarding each call site with `renderer.transition_active &&`.
 Renderer.prototype.transition_active = function() { return false; };
 
-// Canonical "may the run simulation advance this frame?" policy, owned here
-// so frame() and the ui tick cannot drift apart. A guide modal or a
-// transition overlay both pause the run (input is gated under each).
+// Guide modals and transition overlays pause the app-owned run loop.
+// Input is gated under each overlay as well.
 Renderer.prototype.simulation_paused = function() {
     return this.guide_open || this.transition_active();
 };
@@ -220,7 +206,7 @@ Renderer.prototype.resize = function() {
     // after read_insets, so every insets source — including test stubs — goes
     // through the same policy. Zoom and UI scale come from the frame. The
     // inset probe is a forced style recalc: callers coalesce resize events
-    // (schedule_resize in src/ui/app.js) so it runs once per frame
+    // (schedule_resize in src/ui/app.mjs) so it runs once per frame
     // at most, before this early-out.
     var insets = AGLayout.reclaim_bottom(this.read_insets(rect));
     var F = AGLayout.inset_frame(w, h, insets);
@@ -265,423 +251,6 @@ Renderer.prototype.resize = function() {
     this.clamp_camera();
 };
 
-Renderer.prototype.visible_world_w = function() {
-    return this.uiLayout.worldW / this.zoom;
-};
-
-Renderer.prototype.visible_world_h = function() {
-    return this.uiLayout.worldH / this.zoom;
-};
-
-Renderer.prototype.camera_bounds = function() {
-    var visW = this.visible_world_w();
-    var visH = this.visible_world_h();
-    var minX, maxX, minY, maxY;
-    if (visW >= RENDER_W) {
-        minX = maxX = (RENDER_W - visW) / 2;
-    } else {
-        minX = 0; maxX = RENDER_W - visW;
-    }
-    if (visH >= RENDER_H) {
-        minY = maxY = (RENDER_H - visH) / 2;
-    } else {
-        minY = 0; maxY = RENDER_H - visH;
-    }
-    return { minX: minX, maxX: maxX, minY: minY, maxY: maxY };
-};
-
-Renderer.prototype.pan_mode = function() {
-    return this.pan_gesture.mode();
-};
-
-Renderer.prototype.is_panning = function() {
-    return this.pan_gesture.is_dragging();
-};
-
-Renderer.prototype.start_pan = function(pointer_start_x, pointer_start_y, current_x, current_y, time) {
-    this.camera.mode = 'manual';
-    this.pan_gesture.start(this.camera, pointer_start_x, pointer_start_y, current_x, current_y, time);
-};
-
-Renderer.prototype.move_pan = function(current_x, current_y, time) {
-    this.pan_gesture.move(this.camera, this.camera_bounds(), this.zoom, current_x, current_y, time);
-};
-
-Renderer.prototype.end_pan = function(time, allow_fling) {
-    var mode = this.pan_gesture.end(this.camera, this.camera_bounds(), time, allow_fling, this.reduced);
-    if (mode === 'idle') { this.clamp_camera(); }
-};
-
-Renderer.prototype.cancel_pan = function() {
-    this.pan_gesture.cancel();
-    this.clamp_camera();
-};
-
-Renderer.prototype.clamp_camera = function() {
-    // Dragging, snapping and flinging own the camera position — a fling may
-    // legitimately over-scroll past the bounds before springing back.
-    if (this.pan_gesture.owns_position()) { return; }
-    var b = this.camera_bounds();
-    this.camera.x = Math.max(b.minX, Math.min(b.maxX, this.camera.x));
-    this.camera.y = Math.max(b.minY, Math.min(b.maxY, this.camera.y));
-    this.camera.targetX = Math.max(b.minX, Math.min(b.maxX, this.camera.targetX));
-    this.camera.targetY = Math.max(b.minY, Math.min(b.maxY, this.camera.targetY));
-};
-
-Renderer.prototype.update_camera = function(dt) {
-    var pan = this.pan_gesture.update(this.camera, this.camera_bounds(), this.zoom, dt,
-        this.reduced, this.screen_name === 'game' && this.camera.mode === 'manual');
-    if (pan === 'cancelled') { this.clamp_camera(); }
-    if (this.camera.mode === 'follow' && this.run) {
-        var td = this.toudou;
-        var t01 = this.reduced ? 1 : Math.max(0, Math.min(1, this.acc / SIM_STEP_MS));
-        var e = ease_in_out(t01);
-        var px = td.fx + (td.tx - td.fx) * e;
-        var py = td.fy + (td.ty - td.fy) * e;
-        this.camera.targetX = px - this.visible_world_w() / 2;
-        this.camera.targetY = py - this.visible_world_h() / 2;
-    }
-    var k = Math.min(1, dt / 120);
-    this.camera.x += (this.camera.targetX - this.camera.x) * k;
-    this.camera.y += (this.camera.targetY - this.camera.y) * k;
-    this.pan_gesture.finish_snap(this.camera);
-    this.clamp_camera();
-};
-
-Renderer.prototype.screen_to_world = function(sx, sy) {
-    var L = this.uiLayout;
-    return {
-        x: (sx - L.worldX) / this.zoom + this.camera.x,
-        y: (sy - L.worldY) / this.zoom + this.camera.y
-    };
-};
-
-Renderer.prototype.load = function(on_done) {
-    var self = this;
-    load_sprites(function(frames, atlas) {
-        self.frames = frames;
-        self.atlas = atlas;
-        on_done(frames);
-    });
-};
-
-// Snap an axis-aligned dest rect to the BACKING-pixel grid of the current
-// ctx transform, returned in caller units. Nearest-neighbor sampling
-// (imageSmoothingEnabled = false) maps dest px to source texels with
-// floor(); when the dest rect sits on a fractional backing-px boundary —
-// non-integer scale (intro/menu cover scale, fractional dpr) or fractional
-// translation — one edge column is sampled twice (a duplicated pixel line on
-// one edge) and the far edge can sample OUTSIDE the source rect, bleeding
-// the adjacent atlas frame (the atlas is packed with no gutter). Rounding
-// the rect in backing px (then mapping back to caller units) puts every edge
-// on a whole backing px, so sampling never leaves the source rect. Returns
-// null when the transform cannot be read, is rotated/skewed, or the rect is
-// degenerate — the caller then keeps its own caller-unit rounding.
-// (sprite_rot draws under rotation and is intentionally not snapped.)
-Renderer.prototype._snap_rect_to_backing = function(dx, dy, dw, dh) {
-    var ctx = this.ctx;
-    if (!ctx || typeof ctx.getTransform !== 'function') { return null; }
-    if (!(dw > 0) || !(dh > 0)) { return null; }
-    var m;
-    try { m = ctx.getTransform(); } catch (e) { return null; }
-    if (!m || m.b !== 0 || m.c !== 0 || !(m.a > 0) || !(m.d > 0)) { return null; }
-    var bx = Math.round(m.a * dx + m.e);
-    var by = Math.round(m.d * dy + m.f);
-    var bw = Math.max(1, Math.round(m.a * dw));
-    var bh = Math.max(1, Math.round(m.d * dh));
-    return { x: (bx - m.e) / m.a, y: (by - m.f) / m.d,
-        w: bw / m.a, h: bh / m.d };
-};
-
-Renderer.prototype.sprite = function(name, dx, dy, dw, dh) {
-    var f = this.frames && this.frames[name];
-    var snap = this._snap_rect_to_backing(dx, dy, dw, dh);
-    if (snap) {
-        dx = snap.x; dy = snap.y; dw = snap.w; dh = snap.h;
-    } else {
-        dx = Math.round(dx); dy = Math.round(dy); dw = Math.round(dw); dh = Math.round(dh);
-    }
-    if (f && this.atlas) {
-        this.ctx.drawImage(this.atlas, f.x, f.y, f.w, f.h, dx, dy, dw, dh);
-    } else {
-        this.ctx.fillStyle = '#c0c';
-        this.ctx.fillRect(dx, dy, dw, dh);
-    }
-};
-
-Renderer.prototype.tinted_frame = function(name, color, cache, maxEntries) {
-    var f = this.frames && this.frames[name];
-    if (!f || !this.atlas) { return null; }
-    var key = name + '|' + color;
-    if (cache[key]) { return cache[key]; }
-    if (maxEntries === undefined) { maxEntries = 32; }
-    if (maxEntries > 0 && Object.keys(cache).length > maxEntries) {
-        for (var k in cache) { delete cache[k]; }
-    }
-    var cv = document.createElement('canvas');
-    cv.width = f.w; cv.height = f.h;
-    var c = cv.getContext('2d');
-    c.imageSmoothingEnabled = false;
-    c.drawImage(this.atlas, f.x, f.y, f.w, f.h, 0, 0, f.w, f.h);
-    c.globalCompositeOperation = 'source-in';
-    c.fillStyle = color;
-    c.fillRect(0, 0, f.w, f.h);
-    cache[key] = cv;
-    return cv;
-};
-
-Renderer.prototype.sprite_tint = function(name, color) {
-    if (!this._tintCache) { this._tintCache = {}; }
-    return this.tinted_frame(name, color, this._tintCache);
-};
-
-Renderer.prototype.sprite_flat = function(name, color, dx, dy, dw, dh) {
-    var cv = this.sprite_tint(name, color);
-    if (cv) {
-        this.ctx.drawImage(cv, 0, 0, cv.width, cv.height,
-            Math.round(dx), Math.round(dy), Math.round(dw), Math.round(dh));
-    } else {
-        this.sprite(name, dx, dy, dw, dh);
-    }
-};
-
-// Glow effect behind collectible vegetables: a blurred halo in a shared
-// warm yellow, baked once per (sprite, baked size, blur) into a cached
-// offscreen canvas; per-call cost is a single drawImage. Uses shadowBlur
-// only (supported in every modern browser) — the old ctx.filter path was
-// removed along with filters_supported(). The direct path is kept as a
-// fallback for DOM-less environments.
-//
-// UNITS INVARIANT (the iOS board bug): live canvas shadows ignore the CTM —
-// shadowBlur is in backing-store px — but a baked glow canvas is an IMAGE
-// and scales with the CTM like any drawImage. `effScale` is the
-// caller-units -> backing-px scale of the current ctx transform (board:
-// zoom * dpr/renderScale; menus: dpr/renderScale). The bake must therefore
-// happen at BACKING resolution (sprite and blur multiplied by effScale) and
-// be blitted back 1:1 (dest size = baked size / effScale), which reproduces
-// the direct path exactly: backing blur = GLOW_SHADOW_BLUR_BASE * effScale.
-// Baking at caller resolution instead double-scales the blur (once at bake
-// via effScale, once at draw via the CTM) and the nearest-neighbor upscale
-// turns the soft halo into square blocks — very visible on iOS where the
-// board runs at zoom 2 while menus run at scale 1 (which is why level
-// select always looked correct). The padding is sized in the same baked px
-// as the blur (2*blur + 2) so offscreen shadow clipping — WebKit included —
-// cannot cut the halo into a hard square.
-//
-// ROOT CAUSE of the iOS square halo (found after v40/v43 failed): WebKit
-// casts the shadow of the whole source RECT when drawImage draws an atlas
-// SUB-RECT with imageSmoothingEnabled=false — not a clipping or scaling
-// problem. The v44 RGBA atlas re-encode alone did NOT fix it (the sub-rect
-// draw remained). The fix is _glowSource below: every shadow draw uses a
-// standalone extracted canvas instead of the atlas sub-rect. Debug evidence:
-// debug-shadow.html (removed after use) and the v44 on-device report.
-var GLOW_CACHE_MAX = 64;
-var GLOW_SHADOW_COLOR = 'rgba(255, 230, 130, 1.0)';
-var GLOW_SHADOW_BLUR_BASE = 7;   // px per effScale unit
-var GLOW_SHADOW_BLUR_MIN = 3;
-var GLOW_SHADOW_ALPHA = 1.0;
-
-// Reference semantics for the glow: a LIVE shadow on the main ctx. Live
-// shadows ignore the CTM, so shadowBlur here is already in backing px — the
-// cached path in sprite_glow must reproduce exactly this blur (units
-// invariant in the comment block above).
-// Source autonome pour les ombres : extrait le frame de l'atlas dans un
-// canvas à part (résolution native, SANS ombre), mis en cache par sprite.
-// Nécessaire sur WebKit : drawImage d'un SOUS-RECT de l'atlas avec
-// imageSmoothingEnabled=false caste l'ombre du rectangle entier au lieu de
-// la silhouette — le halo carré iOS, qui a persisté en v44 malgré l'atlas
-// RGBA car le sous-rect était le vrai déclencheur (l'encodage PNG était une
-// variable confondue dans debug-shadow.html). Dessiner un canvas autonome
-// COMPLET avec l'ombre caste la silhouette (variantes C/F vérifiées sur
-// iPhone, y compris depuis l'ancien atlas palette+tRNS). Retourne null sans
-// document : l'appelant garde alors l'ancien drawImage direct de l'atlas.
-Renderer.prototype._glowSource = function(name) {
-    var f = this.frames && this.frames[name];
-    if (!f || !this.atlas) { return null; }
-    if (typeof document === 'undefined' || !document.createElement) { return null; }
-    if (!this._glowSrcCache) { this._glowSrcCache = {}; }
-    var src = this._glowSrcCache[name];
-    if (!src) {
-        src = document.createElement('canvas');
-        src.width = f.w; src.height = f.h;
-        var c = src.getContext('2d');
-        c.imageSmoothingEnabled = false;
-        c.drawImage(this.atlas, f.x, f.y, f.w, f.h, 0, 0, f.w, f.h);
-        if (Object.keys(this._glowSrcCache).length >= GLOW_CACHE_MAX) { this._glowSrcCache = {}; }
-        this._glowSrcCache[name] = src;
-    }
-    return src;
-};
-
-Renderer.prototype._sprite_glow_direct = function(name, dx, dy, dw, dh, effScale) {
-    var f = this.frames && this.frames[name];
-    if (!f || !this.atlas) { return; }
-    var ctx = this.ctx;
-    if (!ctx.drawImage || !('shadowBlur' in ctx)) { return; }
-    ctx.save();
-    ctx.shadowColor = GLOW_SHADOW_COLOR;
-    ctx.shadowBlur = Math.max(GLOW_SHADOW_BLUR_MIN, Math.round(GLOW_SHADOW_BLUR_BASE * effScale));
-    ctx.shadowOffsetX = 0;
-    ctx.shadowOffsetY = 0;
-    ctx.globalAlpha = GLOW_SHADOW_ALPHA;
-    var src = this._glowSource(name);
-    if (src) {
-        ctx.drawImage(src, 0, 0, f.w, f.h,
-            Math.round(dx), Math.round(dy), Math.round(dw), Math.round(dh));
-    } else {
-        ctx.drawImage(this.atlas, f.x, f.y, f.w, f.h,
-            Math.round(dx), Math.round(dy), Math.round(dw), Math.round(dh));
-    }
-    ctx.restore();
-};
-
-Renderer.prototype.sprite_glow = function(name, dx, dy, dw, dh, effScale) {
-    var f = this.frames && this.frames[name];
-    if (!f || !this.atlas) { return; }
-    var ctx = this.ctx;
-    if (!ctx.drawImage || !('shadowBlur' in ctx)) { return; }
-    if (effScale === undefined) { effScale = this.zoom * (this.dpr / this.renderScale); }
-    if (typeof document === 'undefined' || !document.createElement || !(effScale > 0)) {
-        this._sprite_glow_direct(name, dx, dy, dw, dh, effScale);
-        return;
-    }
-    // Read the full CTM so the blit can be snapped to the backing-pixel grid.
-    // The scale-only path below ignores the CTM translation components
-    // (camera, safe-area frame, world offset, shake); when any of those is
-    // fractional the blit lands on a half-pixel boundary and nearest-neighbor
-    // sampling blockifies the halo into a square — the iOS board and level
-    // select bug. Same snap strategy as _snap_rect_to_backing (sprite()).
-    var m = null;
-    if (typeof ctx.getTransform === 'function') {
-        try { m = ctx.getTransform(); } catch (e) { m = null; }
-        if (m && (m.b !== 0 || m.c !== 0 || !(m.a > 0) || !(m.d > 0))) { m = null; }
-    }
-    var E = m ? m.a : effScale;
-    var rdw = Math.round(dw), rdh = Math.round(dh);
-    if (rdw <= 0 || rdh <= 0) { return; }
-    // Bake at backing resolution: the blit below lands 1:1, so the halo is
-    // rasterized once at its final size — no double-scaled blur, no
-    // nearest-neighbor blocks. When the CTM is known, the baked sprite size
-    // matches what sprite() snaps to (round(m.a * dw)), so glow and sprite
-    // stay pixel-aligned.
-    var bw = m ? Math.max(1, Math.round(m.a * dw)) : Math.max(1, Math.round(rdw * E));
-    var bh = m ? Math.max(1, Math.round(m.d * dh)) : Math.max(1, Math.round(rdh * E));
-    var blur = Math.max(GLOW_SHADOW_BLUR_MIN, Math.round(GLOW_SHADOW_BLUR_BASE * E));
-    var pad = blur * 2 + 2;
-    var key = name + '|' + bw + 'x' + bh + '|' + blur + '|' + E;
-    if (!this._glowCache) { this._glowCache = {}; }
-    var entry = this._glowCache[key];
-    if (!entry) {
-        var src = this._glowSource(name);
-        var cv = document.createElement('canvas');
-        cv.width = bw + pad * 2;
-        cv.height = bh + pad * 2;
-        var c = cv.getContext('2d');
-        c.imageSmoothingEnabled = false;
-        c.shadowColor = GLOW_SHADOW_COLOR;
-        c.shadowBlur = blur;
-        c.shadowOffsetX = 0;
-        c.shadowOffsetY = 0;
-        c.globalAlpha = GLOW_SHADOW_ALPHA;
-        if (src) {
-            // Ombre castée depuis le canvas autonome complet (silhouette),
-            // jamais depuis le sous-rect de l'atlas (rectangle sur WebKit).
-            c.drawImage(src, 0, 0, f.w, f.h, pad, pad, bw, bh);
-        } else {
-            c.drawImage(this.atlas, f.x, f.y, f.w, f.h, pad, pad, bw, bh);
-        }
-        entry = { canvas: cv, pad: pad };
-        if (Object.keys(this._glowCache).length >= GLOW_CACHE_MAX) { this._glowCache = {}; }
-        this._glowCache[key] = entry;
-    }
-    if (m) {
-        // Snap the sprite's device position to whole backing px (same target
-        // sprite() hits via _snap_rect_to_backing), then place the baked
-        // canvas so its inner sprite lands exactly there. Device-space dest
-        // = (snapped sprite pos - pad, baked size), all integers, so the
-        // blit is 1:1 regardless of fractional CTM translations.
-        var sdx = Math.round(m.a * dx + m.e);
-        var sdy = Math.round(m.d * dy + m.f);
-        ctx.drawImage(entry.canvas,
-            (sdx - entry.pad - m.e) / m.a,
-            (sdy - entry.pad - m.f) / m.d,
-            entry.canvas.width / m.a,
-            entry.canvas.height / m.d);
-    } else {
-        // Fallback (no getTransform): scale-only approximation, legacy behavior.
-        var bx = Math.round(dx * E) - entry.pad;
-        var by = Math.round(dy * E) - entry.pad;
-        ctx.drawImage(entry.canvas, bx / E, by / E,
-            entry.canvas.width / E, entry.canvas.height / E);
-    }
-};
-
-// Ground shadow blob: an elliptical radial gradient (dark centre fading to
-// transparent). The gradient + arc + fill are baked ONCE per (rx, ry) pair
-// into a cached offscreen canvas; per-call cost is a single drawImage with
-// an optional globalAlpha fade. Previously every call re-created the
-// gradient (createRadialGradient + 3 addColorStop) and re-rasterized the
-// arc fill — pure waste since the blob only ever changes size and alpha.
-// A direct gradient path is kept as a fallback for DOM-less environments.
-var GROUND_SHADOW_COLOR_STOPS = [
-    [0, 'rgba(25, 45, 18, 0.30)'],
-    [0.6, 'rgba(25, 45, 18, 0.13)'],
-    [1, 'rgba(25, 45, 18, 0)']
-];
-
-Renderer.prototype._ground_shadow_direct = function(c, cx, cy, rx, ry, alpha) {
-    c.save();
-    if (alpha !== undefined && alpha < 1) { c.globalAlpha *= alpha; }
-    c.translate(cx, cy);
-    c.scale(1, ry / rx);
-    var g = c.createRadialGradient(0, 0, 1, 0, 0, rx);
-    for (var i = 0; i < GROUND_SHADOW_COLOR_STOPS.length; i++) {
-        g.addColorStop(GROUND_SHADOW_COLOR_STOPS[i][0], GROUND_SHADOW_COLOR_STOPS[i][1]);
-    }
-    c.fillStyle = g;
-    c.beginPath();
-    c.arc(0, 0, rx, 0, Math.PI * 2);
-    c.fill();
-    c.restore();
-};
-
-Renderer.prototype._ground_shadow_canvas = function(rx, ry) {
-    var key = rx + 'x' + ry;
-    if (!this._groundShadowCache) { this._groundShadowCache = {}; }
-    var cv = this._groundShadowCache[key];
-    if (cv) { return cv; }
-    cv = document.createElement('canvas');
-    cv.width = rx * 2;
-    cv.height = ry * 2;
-    var cc = cv.getContext('2d');
-    cc.imageSmoothingEnabled = false;
-    cc.translate(rx, ry);
-    cc.scale(1, ry / rx);
-    var g = cc.createRadialGradient(0, 0, 1, 0, 0, rx);
-    for (var i = 0; i < GROUND_SHADOW_COLOR_STOPS.length; i++) {
-        g.addColorStop(GROUND_SHADOW_COLOR_STOPS[i][0], GROUND_SHADOW_COLOR_STOPS[i][1]);
-    }
-    cc.fillStyle = g;
-    cc.beginPath();
-    cc.arc(0, 0, rx, 0, Math.PI * 2);
-    cc.fill();
-    this._groundShadowCache[key] = cv;
-    return cv;
-};
-
-Renderer.prototype.ground_shadow = function(c, cx, cy, rx, ry, alpha) {
-    if (rx <= 0 || ry <= 0) { return; }
-    if (typeof document === 'undefined' || !document.createElement) {
-        this._ground_shadow_direct(c, cx, cy, rx, ry, alpha);
-        return;
-    }
-    var cv = this._ground_shadow_canvas(rx, ry);
-    var prevAlpha = c.globalAlpha;
-    if (alpha !== undefined && alpha < 1) { c.globalAlpha = prevAlpha * alpha; }
-    c.drawImage(cv, Math.round(cx - rx), Math.round(cy - ry), rx * 2, ry * 2);
-    c.globalAlpha = prevAlpha;
-};
-
 Renderer.prototype.set_map = function(map, run) {
     this.pan_gesture.cancel();
     this.map = map;
@@ -702,7 +271,7 @@ Renderer.prototype.set_map = function(map, run) {
     this.toudou.blinkAt = 2000;
     this.toudou.lastX = null;
     this.toudou.lastY = null;
-    this.acc = 0;
+    this.move_progress = 0;
     this.lastTs = -1;
     this.particles = [];
     this.texts = [];
@@ -808,7 +377,7 @@ Renderer.prototype.flush_board = function() {
 // frame() consumes at its top (before the draw) — never in a separate task.
 Renderer.prototype.request_resize = function() { this.resize_pending = true; };
 
-Renderer.prototype.frame = function(ts) {
+Renderer.prototype.frame = function(ts, on_simulation) {
     if (this.resize_pending) {
         this.resize_pending = false;
         this.resize();
@@ -820,31 +389,7 @@ Renderer.prototype.frame = function(ts) {
     this.update_toudou_anim(dt, this.toudou_dir_name());
     if (this.screen_name === 'intro') { this.update_intro_stroll(dt); }
     if (this.screen_name === 'game' && this.map) { this.update_butterfly(dt); }
-    if (this.run && this.screen_name === 'game' && !this.simulation_paused()) {
-        // no simulation under a guide or a transition overlay either (input
-        // is gated there, so the run must not advance)
-        var was_running = this.run.state === 'running';
-        if (was_running) {
-            this.acc += dt;
-            var guard = 0;
-            while (this.acc >= SIM_STEP_MS && this.run.state === 'running' && guard++ < 8) {
-                this.acc -= SIM_STEP_MS;
-                this.apply_events(step_run(this.run));
-            }
-        }
-        if (this.run.state === 'won') {
-            // the winning step's move must still play out: keep the interpolation
-            // running up to t01 = 1 so Toudou LANDS on the last carrot's cell
-            // (draw clamps t01 at 1, so he then holds there). On the transition
-            // frame dt was ALREADY added above — adding it again would start the
-            // winning glide one frame early (double-counted dt)
-            if (!was_running) { this.acc = Math.min(this.acc + dt, SIM_STEP_MS); }
-        } else if (this.run.state !== 'running') {
-            this.acc = 0;
-        }
-    } else {
-        this.acc = 0;
-    }
+    if (on_simulation) { on_simulation(dt); }
     this.check_toudou_landing();
     this.update_camera(dt);
     this.draw(dt);

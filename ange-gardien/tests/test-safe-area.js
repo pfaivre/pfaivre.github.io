@@ -7,7 +7,7 @@
 // claim — with the REAL ui scale curve and the REAL text measurement (no
 // mirrored font metrics), across several device configurations.
 
-const renderSrc = ['src/core/engine.js', 'src/core/autotile.js', 'src/render/animations.js', 'src/ui/layout.js', 'src/ui/gestures.js', 'src/render/renderer.js', 'src/ui/frame.js', 'src/render/toudou.js', 'src/render/butterfly.js', 'src/render/particles.js', 'src/render/effects.js', 'src/render/grass.js', 'src/render/background.js', 'src/render/text.js', 'src/render/ui.js']
+const renderSrc = ['src/core/engine.js', 'src/core/autotile.js', 'src/render/animations.js', 'src/ui/layout.js', 'src/ui/gestures.js', 'src/render/renderer.js', 'src/render/camera.js', 'src/render/sprites.js', 'src/ui/frame.js', 'src/render/toudou.js', 'src/render/butterfly.js', 'src/render/particles.js', 'src/render/effects.js', 'src/render/grass.js', 'src/render/background.js', 'src/render/text.js', 'src/render/ui.js']
     .map(read_src).join('\n');
 const R = new Function(renderSrc + '\n;return { Renderer: Renderer, RENDER_W: RENDER_W, RENDER_H: RENDER_H,' +
     ' AGLayout: AGLayout, AGFrame: AGFrame,' +

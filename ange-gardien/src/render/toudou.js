@@ -75,7 +75,7 @@ Renderer.prototype.check_toudou_landing = function() {
     var td = this.toudou;
     if (!this.run || this.run.state !== 'won' || this.reduced ||
         this.screen_name !== 'game') { return; }
-    var t01 = Math.max(0, Math.min(1, this.acc / SIM_STEP_MS));
+    var t01 = Math.max(0, Math.min(1, this.move_progress));
     if (t01 >= 1 && !td.landed && td.anim === 'toudou_win') {
         td.landed = true;
         this.toudou_anim('toudou_land', 'toudou_win');
@@ -86,7 +86,7 @@ Renderer.prototype.check_toudou_landing = function() {
 Renderer.prototype.draw_toudou = function(ctx, in_game) {
     var td = this.toudou;
     if (in_game && this.run && !this.toudouHidden) {
-        var t01 = this.reduced ? 1 : Math.max(0, Math.min(1, this.acc / SIM_STEP_MS));
+        var t01 = this.reduced ? 1 : Math.max(0, Math.min(1, this.move_progress));
         var e = ease_in_out(t01);
         var px = td.fx + (td.tx - td.fx) * e;
         var py = td.fy + (td.ty - td.fy) * e;

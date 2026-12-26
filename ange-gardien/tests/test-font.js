@@ -208,32 +208,47 @@ test('font: every display string literal is covered by the charset (audit)', () 
     // separators, audio note names) is allowlisted explicitly per file below,
     // so a new display string can never escape the audit silently.
     // src/generated/sprites-pixel-data.js is excluded: generated atlas data, not text.
-    const files = ['src/render/animations.js', 'src/core/engine.js',
-        'src/core/version.js',
-        'src/core/autotile.js', 'src/core/map-generator.js', 'src/ui/guide.js', 'src/core/save.js',
+    const files = ['src/render/animations.js', 'src/core/engine.js', 'src/core/run-loop.mjs',
+        'src/core/version.js', 'src/core/version.mjs',
+        'src/core/autotile.js', 'src/core/map-generator.js', 'src/ui/guide.mjs', 'src/core/save.mjs',
         'src/ui/layout.js', 'src/ui/gestures.js', 'src/render/renderer.js',
-        'src/ui/frame.js',
+        'src/render/camera.js', 'src/render/sprites.js', 'src/ui/frame.js',
         'src/render/toudou.js', 'src/render/butterfly.js',
         'src/render/particles.js', 'src/render/text.js',
         'src/render/ui.js', 'src/render/grass.js',
         'src/render/background.js', 'src/render/board.js',
-        'src/render/effects.js', 'src/render/transition.js', 'src/audio/engine.js', 'src/ui/app.js',
+        'src/render/effects.js', 'src/render/transition.js', 'src/audio/engine.mjs', 'src/ui/input.mjs', 'src/ui/keyboard.mjs', 'src/ui/pointer.mjs', 'src/ui/widgets.mjs', 'src/ui/widget-flow.mjs', 'src/ui/accessibility.mjs',
+        'src/ui/menu-screens.mjs', 'src/ui/overlay-screens.mjs', 'src/ui/game-screen.mjs',
+        'src/ui/guide-flow.mjs', 'src/ui/modal-flow.mjs', 'src/ui/navigation.mjs',
+        'src/ui/attempt-flow.mjs', 'src/ui/game-actions.mjs',
+        'src/ui/frame-flow.mjs', 'src/ui/menu-actions.mjs', 'src/ui/debug-flow.mjs', 'src/ui/app.mjs',
         'sw.js'];
     // Non-display literals, per file. Add a literal here only when it provably
     // never reaches the canvas; display strings must stay in FONT_CHARSET.
     const ALLOWED = {
         'src/core/engine.js': ['fleche_plus', 'katana_plus', 'katana_infini', 'off_grid', 'mine_boom', 'auto_launch'],
-        'src/ui/guide.js': ['cut_grass'],
-        'src/core/save.js': ['cut_grass'],
+        'src/ui/guide.mjs': ['cut_grass'],
+        'src/core/save.mjs': ['cut_grass'],
         'src/ui/layout.js': ['toggle_sound', 'toggle_music'],
-        'src/render/renderer.js': ['toudou_idle', '|', 'ambient_tuft', 'ambient_flower_1', 'ambient_flower_2', 'ambient_sun', 'mine_blink', 'coin_spin_', 'fx_arrow_shrink'],
+        'src/render/renderer.js': ['toudou_idle', 'ambient_tuft', 'ambient_flower_1', 'ambient_flower_2', 'ambient_sun', 'mine_blink', 'coin_spin_', 'fx_arrow_shrink'],
+        'src/render/sprites.js': ['|'],
         'src/render/text.js': ['|', '|sh'],
         'src/render/toudou.js': ['toudou_hop', 'toudou_poof', 'toudou_idle', 'toudou_blink', 'toudou_win', 'toudou_land'],
         'src/render/butterfly.js': ['ambient_butterfly_fly', 'ambient_butterfly_rest'],
         'src/render/board.js': ['|mirror', 'fx_toggle_throw'],
         'src/render/effects.js': ['fx_arrow_pop', 'fx_sparkle', 'toudou_eat', 'toudou_turn', 'fx_carrot_pop', 'fx_veg_burst', 'fx_slash', 'fx_arrow_shrink', 'fx_toggle_throw', 'auto_launch', 'toudou_anticipate', 'toudou_win', 'fx_confetti', 'mine_boom', 'fx_boom', 'toudou_dizzy', 'off_grid', 'toudou_idle'],
-        'src/audio/engine.js': ['C#', 'D#', 'F#', 'G#', 'A#', 'auto_launch', 'mine_boom', 'off_grid'],
-        'src/ui/app.js': ['|', 'level_', 'buy_', 'modal_', 'modal_0', 'tool_', 'launch_stop', 'fx_arrow_shrink', 'modal_1', 'toggle_sound', 'toggle_music', 'fx_arrow_pop', 'auto_launch']
+        'src/audio/engine.mjs': ['C#', 'D#', 'F#', 'G#', 'A#', 'auto_launch', 'mine_boom', 'off_grid'],
+        'src/ui/pointer.mjs': ['fx_arrow_shrink'],
+        'src/ui/widgets.mjs': ['level_', 'tool_', 'launch_stop', 'buy_', '|'],
+        'src/ui/widget-flow.mjs': ['|'],
+        'src/ui/menu-screens.mjs': ['level_', 'buy_', 'toggle_sound', 'toggle_music'],
+        'src/ui/game-screen.mjs': ['tool_', 'launch_stop'],
+        'src/ui/guide-flow.mjs': ['modal_', 'modal_1', '|'],
+        'src/ui/modal-flow.mjs': ['modal_', 'modal_0'],
+        'src/ui/game-actions.mjs': ['fx_arrow_shrink', 'fx_arrow_pop'],
+        'src/ui/frame-flow.mjs': ['auto_launch'],
+        'src/ui/menu-actions.mjs': ['modal_0', 'modal_1', 'launch_stop', 'toggle_sound', 'toggle_music', 'level_', 'tool_', 'buy_'],
+        'src/ui/app.mjs': ['../core/version.mjs', '../core/run-loop.mjs', './guide.mjs', './guide-flow.mjs', './modal-flow.mjs', './navigation.mjs', './attempt-flow.mjs', './input.mjs', './keyboard.mjs', './pointer.mjs', './widgets.mjs', './widget-flow.mjs', './accessibility.mjs', './menu-screens.mjs', './overlay-screens.mjs', './game-screen.mjs', './game-actions.mjs', './frame-flow.mjs', './menu-actions.mjs', './debug-flow.mjs', '../core/save.mjs', '../audio/engine.mjs', 'auto_launch']
     };
     const inCS = new Set([...CS]);
     const problems = [];

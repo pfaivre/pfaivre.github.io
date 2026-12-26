@@ -1,0 +1,205 @@
+export function createMenuScreens({
+    VEGETABLES, option_level, get_save, get_widgets, widget_by_action,
+    current_layout, fw, ux, ts, scroll_offset, clamp_current_scroll
+}) {
+    function draw_intro(r) {
+        var layout = current_layout();
+        r.draw_text_sh(layout.title.cx, layout.title.y, layout.title.text,
+            '#ffffff', layout.title.scale, true);
+        if (layout.version) {
+            r.draw_text_sh(layout.version.cx, layout.version.y, layout.version.text,
+                '#eaf6ff', layout.version.scale);
+        }
+        var w = widget_by_action('jouer');
+        if (w) { r.draw_button(w); }
+        for (var i = 0; i < layout.footer.lines.length; i++) {
+            r.draw_text_sh(layout.footer.cx, layout.footer.y + i * layout.footer.lineH,
+                layout.footer.lines[i], '#eaf6ff', layout.footer.scale);
+        }
+    }
+
+    function draw_current_scroll_fade(r, layout) {
+        var offset = scroll_offset();
+        r.draw_scroll_fade(0, layout.viewportTop, fw(), layout.viewportH,
+            offset, layout.maxScroll);
+    }
+
+    function draw_levels(r) {
+        var W = fw();
+        var cx = Math.round(W / 2);
+        var layout = current_layout();
+        var narrow = layout.narrow;
+        var save = get_save();
+        var widgets = get_widgets();
+
+        if (narrow) {
+            r.draw_text_sh(cx, ux(8), 'Niveaux', '#ffffff', ts(1), true);
+            var jtxt2 = 'Jackpotager : ' + save.vegetables.length + '/' + VEGETABLES.length;
+            r.draw_text_sh(cx, ux(30), jtxt2, '#ffffff', ts(1));
+            var vegSize2 = ux(20);
+            var vegGap2 = ux(3);
+            var vegTotal2 = VEGETABLES.length * vegSize2 + (VEGETABLES.length - 1) * vegGap2;
+            var vx02 = Math.round((W - vegTotal2) / 2);
+            for (var vi2 = 0; vi2 < VEGETABLES.length; vi2++) {
+                var v2 = VEGETABLES[vi2];
+                var ix2 = vx02 + vi2 * (vegSize2 + vegGap2), iy2 = ux(40);
+                var collected2 = save.vegetables.indexOf(v2.id) >= 0;
+                if (collected2) {
+                    r.sprite_glow(v2.sprite, ix2, iy2, vegSize2, vegSize2, r.dpr / r.renderScale);
+                    r.sprite(v2.sprite, ix2, iy2, vegSize2, vegSize2);
+                } else {
+                    r.sprite_flat(v2.sprite, 'rgba(0,0,0,0.35)', ix2, iy2, vegSize2, vegSize2);
+                }
+            }
+        } else {
+            var titleY = ux(12);
+            r.draw_text_left_sh(ux(24), titleY, 'Niveaux', '#ffffff', ts(2), true);
+            var jtxt = 'Jackpotager : ' + save.vegetables.length + '/' + VEGETABLES.length + ' légumes';
+            var jw = r.text_width(jtxt, ts(1));
+            var vegSize = ux(24);
+            var vegGap = ux(4);
+            var vegTotal = VEGETABLES.length * vegSize + (VEGETABLES.length - 1) * vegGap;
+            var blockW = Math.max(jw, vegTotal);
+            var blockX = W - ux(24) - blockW;
+            r.draw_text_left_sh(blockX, titleY + ux(4), jtxt, '#ffffff', ts(1));
+            if (save.jackpotager) {
+                r.sprite('ui-star', blockX + jw + ux(4), titleY + ux(2), ux(16), ux(16));
+            }
+            var vx0 = blockX + Math.round((blockW - vegTotal) / 2);
+            for (var vi = 0; vi < VEGETABLES.length; vi++) {
+                var v = VEGETABLES[vi];
+                var ix = vx0 + vi * (vegSize + vegGap), iy = titleY + ux(16);
+                var collected = save.vegetables.indexOf(v.id) >= 0;
+                if (collected) {
+                    r.sprite_glow(v.sprite, ix, iy, vegSize, vegSize, r.dpr / r.renderScale);
+                    r.sprite(v.sprite, ix, iy, vegSize, vegSize);
+                } else {
+                    r.sprite_flat(v.sprite, 'rgba(0,0,0,0.35)', ix, iy, vegSize, vegSize);
+                }
+            }
+        }
+
+        var clipped = r.clip_scroll(layout);
+        for (var i = 0; i < widgets.length; i++) {
+            var w = widgets[i];
+            if (w.action.indexOf('level_') !== 0) { continue; }
+            if (w.y + w.h < layout.viewportTop || w.y > layout.viewportTop + layout.viewportH) { continue; }
+            var n = w.data.n;
+            var locked = n > save.unlocked_level;
+            var stars = save.stars[n] || 0;
+            var best = save.best[n];
+            r.draw_button({ x: w.x, y: w.y, w: w.w, h: w.h, disabled: locked, focused: w.focused, pressed: w.pressed, hover: w.hover, wood: true, wood_seed: n });
+            if (locked) {
+                r.draw_wood_text(w.x + w.w / 2, w.y + ux(6), String(n), '#9a94a0', 1, true);
+                r.draw_stars(w.x + w.w / 2, w.y + ux(23), 0, ux(16));
+            } else {
+                r.draw_wood_text(w.x + w.w / 2, w.y + ux(6), String(n), '#fff6e2', 1, true);
+                r.draw_stars(w.x + w.w / 2, w.y + ux(23), stars, ux(16));
+                if (best) { r.draw_wood_text(w.x + w.w / 2, w.y + ux(43), String(best), '#f2ead8', 1); }
+            }
+        }
+        r.restore_scroll_clip(clipped);
+        draw_current_scroll_fade(r, layout);
+
+        ['settings', 'shop'].forEach(function(a) {
+            var w = widget_by_action(a);
+            if (w) { r.draw_button(w); }
+        });
+    }
+
+    function draw_shop(r) {
+        var W = fw();
+        var cx = Math.round(W / 2);
+        var layout = current_layout();
+        var offset = clamp_current_scroll();
+        var save = get_save();
+
+        if (layout.narrow) {
+            r.draw_text_sh(cx, ux(12), 'Boutique', '#ffffff', ts(1), true);
+            var wtxt2 = 'Pièces : ' + save.coin_wallet;
+            var tw2 = r.text_width(wtxt2, ts(1));
+            var x02 = Math.round(cx - (ux(16) + ux(4) + tw2) / 2);
+            r.sprite('coin-1', x02, ux(34), ux(16), ux(16));
+            r.draw_text_left_sh(x02 + ux(20), ux(36), wtxt2, '#ffd166', ts(1));
+        } else {
+            r.draw_text_sh(cx, ux(16), 'Boutique', '#ffffff', ts(2), true);
+            var wtxt = 'Pièces : ' + save.coin_wallet;
+            var tw = r.text_width(wtxt, ts(1));
+            var x0 = Math.round(cx - (ux(16) + ux(4) + tw) / 2);
+            r.sprite('coin-1', x0, ux(44), ux(16), ux(16));
+            r.draw_text_left_sh(x0 + ux(20), ux(46), wtxt, '#ffd166', ts(1));
+        }
+        layout.statusRows.forEach(function(line) {
+            r.draw_text_sh(cx, line.y, line.text, '#eaf6ff', ts(1));
+        });
+
+        var clipped = r.clip_scroll(layout);
+        layout.rows.forEach(function(row, rowIndex) {
+            var b = row.item;
+            var ry = row.y - offset;
+            if (ry + row.h < layout.viewportTop || ry > layout.viewportTop + layout.viewportH) { return; }
+            var lvl = option_level(save.options[b.id]);
+            r.draw_wood_face(layout.cardX, ry, layout.cardW, row.h - ux(4), false, 100 + rowIndex);
+            r.sprite(b.icon, row.iconX, ry + row.iconY, row.iconSize, row.iconSize);
+            var nameY = ry + row.nameY;
+            r.draw_wood_text_left(row.textX, nameY, b.name, '#fff6e2', 1);
+            var pips = '●'.repeat(lvl) + '○'.repeat(b.max - lvl);
+            var pipsW = r.text_width(pips, ts(1));
+            r.draw_wood_text_left(row.textX + row.textW - pipsW, nameY, pips, '#ffd166', 1);
+            row.lines.forEach(function(line, li) {
+                r.draw_wood_text_left(row.textX, ry + row.descY + li * row.lineH, line, '#f2ead8', 1);
+            });
+            var w = widget_by_action('buy_' + b.id);
+            if (w) { r.draw_button(w); }
+        });
+        r.restore_scroll_clip(clipped);
+        draw_current_scroll_fade(r, layout);
+
+        var back = widget_by_action('back');
+        if (back) { r.draw_button(back); }
+    }
+
+    function draw_settings(r) {
+        var cx = Math.round(fw() / 2);
+        var layout = current_layout();
+        var offset = clamp_current_scroll();
+        var save = get_save();
+        var ctx = r.ctx;
+        r.draw_text_sh(cx, ux(32), 'Réglages', '#ffffff', ts(2), true);
+
+        var clipped = r.clip_scroll(layout);
+        var panel = layout.panel;
+        r.draw_panel(panel.x, panel.y - offset, panel.w, panel.h);
+        layout.rows.forEach(function(row) {
+            var w = widget_by_action(row.action);
+            var ry = row.rect.y - offset;
+            var on = row.action === 'toggle_sound' ? save.settings.sound : save.settings.music;
+            r.draw_checkbox(panel.x + ux(44), ry, on, ux(14));
+            r.draw_text_left(panel.x + ux(68), ry - ux(1), row.label, '#3a2f26', ts(1), true);
+            if (w && w.focused) {
+                ctx.strokeStyle = '#ffd166';
+                ctx.lineWidth = Math.max(1, ux(2));
+                ctx.strokeRect(panel.x + ux(36), ry - ux(8), panel.w - ux(72), ux(30));
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 1;
+                ctx.strokeRect(panel.x + ux(34), ry - ux(10), panel.w - ux(68), ux(34));
+            }
+        });
+        ['rules', 'reset'].forEach(function(a) {
+            var w = widget_by_action(a);
+            if (w) { r.draw_button(w); }
+        });
+        r.restore_scroll_clip(clipped);
+        draw_current_scroll_fade(r, layout);
+
+        var back = widget_by_action('back');
+        if (back) { r.draw_button(back); }
+    }
+
+    return {
+        draw_intro: draw_intro,
+        draw_levels: draw_levels,
+        draw_shop: draw_shop,
+        draw_settings: draw_settings
+    };
+}

@@ -22,16 +22,20 @@
   <div id="result">pending</div>
   <script src="../../storage.js"></script>
   <script src="../src/core/version.js"></script>
+  <script type="module" src="../src/core/version.mjs"></script>
   <script src="../src/generated/sprites-pixel-data.js"></script>
   <script src="../src/render/animations.js"></script>
   <script src="../src/core/engine.js"></script>
+  <script type="module" src="../src/core/run-loop.mjs"></script>
   <script src="../src/core/autotile.js"></script>
   <script src="../src/core/map-generator.js"></script>
-  <script src="../src/ui/guide.js"></script>
-  <script src="../src/core/save.js"></script>
+  <script type="module" src="../src/ui/guide.mjs"></script>
+  <script type="module" src="../src/core/save.mjs"></script>
   <script src="../src/ui/layout.js"></script>
   <script src="../src/ui/gestures.js"></script>
   <script src="../src/render/renderer.js"></script>
+  <script src="../src/render/camera.js"></script>
+  <script src="../src/render/sprites.js"></script>
   <script src="../src/ui/frame.js"></script>
   <script src="../src/render/toudou.js"></script>
   <script src="../src/render/butterfly.js"></script>
@@ -43,9 +47,26 @@
   <script src="../src/render/board.js"></script>
   <script src="../src/render/effects.js"></script>
   <script src="../src/render/transition.js"></script>
-  <script src="../src/audio/engine.js"></script>
-  <script src="../src/ui/app.js"></script>
-  <script>
+  <script type="module" src="../src/audio/engine.mjs"></script>
+  <script type="module" src="../src/ui/input.mjs"></script>
+  <script type="module" src="../src/ui/keyboard.mjs"></script>
+  <script type="module" src="../src/ui/pointer.mjs"></script>
+  <script type="module" src="../src/ui/widgets.mjs"></script>
+  <script type="module" src="../src/ui/widget-flow.mjs"></script>
+  <script type="module" src="../src/ui/accessibility.mjs"></script>
+  <script type="module" src="../src/ui/menu-screens.mjs"></script>
+  <script type="module" src="../src/ui/overlay-screens.mjs"></script>
+  <script type="module" src="../src/ui/game-screen.mjs"></script>
+  <script type="module" src="../src/ui/guide-flow.mjs"></script>
+  <script type="module" src="../src/ui/modal-flow.mjs"></script>
+  <script type="module" src="../src/ui/navigation.mjs"></script>
+  <script type="module" src="../src/ui/attempt-flow.mjs"></script>
+  <script type="module" src="../src/ui/game-actions.mjs"></script>
+  <script type="module" src="../src/ui/frame-flow.mjs"></script>
+  <script type="module" src="../src/ui/menu-actions.mjs"></script>
+  <script type="module" src="../src/ui/debug-flow.mjs"></script>
+  <script type="module">
+    import { SAVE_KEY } from '../src/core/save.mjs';
     window.onerror = function(msg, src, line) {
       document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + (src || '').split('/').pop() + ':' + line;
     };
@@ -82,6 +103,7 @@
     function drive() {
       try {
         var A = window.__AG;
+        var audio = A.audio();
         // Pump frames until any running screen transition finishes: pointer
         // and keyboard input are gated while the overlay covers the canvas.
         // Two helpers because the flow uses two clock variables (tsIntro
@@ -93,11 +115,11 @@
             for (var k = 0; k < 90 && A.transitioning(); k++) { ts += 16.7; A.frame(ts); }
         }
         var musicPath = [];
-        function mark_music(tag) { musicPath.push(tag + ':' + AGAUDIO.current_context()); }
+        function mark_music(tag) { musicPath.push(tag + ':' + audio.current_context()); }
         var line = 'boot_screen=' + A.state().screen;
         mark_music('intro');
         line += ' screen0=' + A.state().screen + ' widgets0=' + A.widgets().map(function(w){return w.action;}).join(',') +
-          ' audio0=' + AGAUDIO._dev.state() + '/' + AGAUDIO._dev.running() + '/' + AGAUDIO._dev.music_beat();
+          ' audio0=' + audio._dev.state() + '/' + audio._dev.running() + '/' + audio._dev.music_beat();
         var animsOk = Object.keys(ANIMS).every(function(name) {
           var a = ANIMS[name];
           var lists = [a.frames];
@@ -344,5 +366,6 @@
       }
     }
   </script>
+  <script type="module" src="../src/ui/app.mjs"></script>
 </body>
 </html>

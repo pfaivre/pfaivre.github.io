@@ -215,7 +215,7 @@ function make_sw_env(opts) {
 
 
 test('sw install: one failed shell file rejects the install atomically (no skipWaiting, nothing cached)', function() {
-    var env = make_sw_env({ fail_urls: [resolve_url('./src/ui/app.js')] });
+    var env = make_sw_env({ fail_urls: [resolve_url('./src/ui/app.mjs')] });
     var e = env.lifecycle_event();
     env.listeners.install(e);
     assertEqual(e._waitUntil._state, 'rejected', 'install rejects');
@@ -241,8 +241,8 @@ test('sw shell: APP_SHELL carries the extracted ground module (loader sync pin)'
         'render-grass.js is in the app shell');
     assertTrue(env.api.APP_SHELL.indexOf('./src/render/background.js') !== -1,
         'render-bg.js is still in the app shell');
-    assertTrue(env.api.APP_SHELL.indexOf('./src/ui/guide.js') !== -1,
-        'guide.js is in the app shell');
+    assertTrue(env.api.APP_SHELL.indexOf('./src/ui/guide.mjs') !== -1,
+        'guide.mjs is in the app shell');
     assertTrue(env.api.APP_SHELL.indexOf('./src/ui/layout.js') !== -1,
         'layout.js is in the app shell');
     assertTrue(env.api.APP_SHELL.indexOf('./src/ui/gestures.js') !== -1,
@@ -252,12 +252,26 @@ test('sw shell: APP_SHELL carries the extracted ground module (loader sync pin)'
 });
 
 
-test('sw shell: the cache name derives from the shared build version', function() {
+test('sw shell: classic and native module versions share one source', async function() {
+    var previousVersion = globalThis.AG_VERSION;
     var env = make_sw_env();
     var v = new Function(read_src('src/core/version.js') + '\n;return AG_VERSION;')();
+    try {
+        globalThis.AG_VERSION = v;
+        var pathToFileURL = require('node:url').pathToFileURL;
+        var modulePath = require('node:path').join(base_dir, 'src/core/version.mjs');
+        var versionModule = await import(pathToFileURL(modulePath).href + '?sw-version-test');
+        assertEqual(versionModule.AG_VERSION, v, 'named module export reads the classic version');
+        assertEqual(versionModule.default, v, 'default module export reads the classic version');
+    } finally {
+        if (previousVersion === undefined) { delete globalThis.AG_VERSION; }
+        else { globalThis.AG_VERSION = previousVersion; }
+    }
     assertEqual(env.api.CACHE, 'ange-gardien-' + v, 'CACHE derives from AG_VERSION');
     assertTrue(env.api.APP_SHELL.indexOf('./src/core/version.js') !== -1,
         'version.js is in the app shell (importScripts works offline)');
+    assertTrue(env.api.APP_SHELL.indexOf('./src/core/version.mjs') !== -1,
+        'version.mjs is in the app shell (module import works offline)');
 });
 
 test('sw fetch offline: shared file is matched in own cache only, never a sibling cache', function() {

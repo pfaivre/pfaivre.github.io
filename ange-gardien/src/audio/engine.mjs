@@ -1,5 +1,9 @@
-
-var AGAUDIO = (function() {
+export function createAudio({
+    AudioContext: AudioContextImpl = globalThis.AudioContext,
+    webkitAudioContext: webkitAudioContextImpl = globalThis.webkitAudioContext,
+    setInterval: setIntervalImpl = globalThis.setInterval.bind(globalThis),
+    clearInterval: clearIntervalImpl = globalThis.clearInterval.bind(globalThis)
+} = {}) {
     var ctx = null;
     var master = null, sfx_gain = null, music_gain = null;
     var sound_on = true, music_on = true;
@@ -249,8 +253,8 @@ var AGAUDIO = (function() {
     // promise settling after resume(); music starts only once ctx is running.
     function unlock() {
         if (!ctx) {
-            var AC = (typeof AudioContext !== 'undefined') ? AudioContext
-                : (typeof webkitAudioContext !== 'undefined' ? webkitAudioContext : null);
+            var AC = (typeof AudioContextImpl !== 'undefined') ? AudioContextImpl
+                : (typeof webkitAudioContextImpl !== 'undefined' ? webkitAudioContextImpl : null);
             if (!AC) { return Promise.resolve(); }
             ctx = new AC();
             master = ctx.createGain();
@@ -448,7 +452,7 @@ var AGAUDIO = (function() {
         event_ptr = 0;
         loop_index = 0;
         music_origin = ctx.currentTime + 0.1;
-        music_timer = setInterval(schedule, 100);
+        music_timer = setIntervalImpl(schedule, 100);
         schedule();
     }
     function silence_music() {
@@ -468,7 +472,7 @@ var AGAUDIO = (function() {
         music_voices = [];
     }
     function stop_music() {
-        if (music_timer) { clearInterval(music_timer); music_timer = null; }
+        if (music_timer) { clearIntervalImpl(music_timer); music_timer = null; }
         active = null;
         event_ptr = 0;
         loop_index = 0;
@@ -547,4 +551,4 @@ var AGAUDIO = (function() {
             silence_music: silence_music
         }
     };
-})();
+}

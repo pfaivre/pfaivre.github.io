@@ -1,5 +1,5 @@
 
-const renderSrc = ['src/core/engine.js', 'src/core/autotile.js', 'src/render/animations.js', 'src/ui/layout.js', 'src/ui/gestures.js', 'src/render/renderer.js', 'src/ui/frame.js', 'src/render/toudou.js', 'src/render/butterfly.js', 'src/render/particles.js', 'src/render/effects.js', 'src/render/grass.js', 'src/render/background.js', 'src/render/text.js', 'src/render/ui.js']
+const renderSrc = ['src/core/engine.js', 'src/core/autotile.js', 'src/render/animations.js', 'src/ui/layout.js', 'src/ui/gestures.js', 'src/render/renderer.js', 'src/render/camera.js', 'src/render/sprites.js', 'src/ui/frame.js', 'src/render/toudou.js', 'src/render/butterfly.js', 'src/render/particles.js', 'src/render/effects.js', 'src/render/grass.js', 'src/render/background.js', 'src/render/text.js', 'src/render/ui.js']
     .map(read_src).join('\n');
 const R = new Function(renderSrc + '\n;return { Renderer: Renderer, anim_duration: anim_duration, ANIMS: ANIMS,'
     + ' make_rng: make_rng, bake_wood_texture: bake_wood_texture, WOOD_TEXTURE_PALETTE: WOOD_TEXTURE_PALETTE, bake_pond_water: bake_pond_water,'
@@ -1279,19 +1279,40 @@ test('render: guide grass fallback is baked once without a map', () => {
 
 test('render: guide_open pauses run simulation without stopping drawing', () => {
     const r = new R.Renderer(fake_canvas());
+    const loop = E.AGRunLoop.create({ state: 'running' });
     let draws = 0;
     r.screen_name = 'game';
-    r.run = { state: 'running' };
+    r.run = loop.run;
     r.guide_open = true;
     r.update_toudou_anim = function() {};
     r.check_toudou_landing = function() {};
     r.update_camera = function() {};
     r.draw = function() { draws++; };
     r.update_fx_anims = function() {};
-    r.frame(0);
-    r.frame(500);
-    assertEqual(r.acc, 0, 'no simulation time accumulates behind the guide');
+    function frame(ts) {
+        r.frame(ts, function(dt) {
+            E.AGRunLoop.advance_steps(loop, dt, !r.simulation_paused(), function() {});
+            r.move_progress = E.AGRunLoop.progress(loop);
+        });
+    }
+    frame(0);
+    frame(500);
+    assertEqual(loop.acc, 0, 'no simulation time accumulates behind the guide');
+    assertEqual(r.move_progress, 0, 'interpolation resets behind the guide');
     assertEqual(draws, 2, 'the guide and board still render');
+});
+
+test('render: frame clamps the simulation callback delta to 100 ms', () => {
+    const r = new R.Renderer(fake_canvas());
+    const deltas = [];
+    r.update_toudou_anim = function() {};
+    r.check_toudou_landing = function() {};
+    r.update_camera = function() {};
+    r.draw = function() {};
+    r.update_fx_anims = function() {};
+    r.frame(0, function(dt) { deltas.push(dt); });
+    r.frame(500, function(dt) { deltas.push(dt); });
+    assertDeepEqual(deltas, [0, 100], 'first delta is zero and long frames clamp to 100 ms');
 });
 
 test('render: draw_menu_screen uses the wider menuBg bleed — no edge-column stretching', () => {

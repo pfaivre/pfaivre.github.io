@@ -1,5 +1,4 @@
-
-var AGDEBUG = (function() {
+export function createAudioDebug({ AGAUDIO }) {
     function perc_score(c) {
         return c.perc.map(function(n) {
             var kick = n.f < 200;
@@ -40,4 +39,4 @@ var AGDEBUG = (function() {
         context_playing: context_playing,
         context_beat: context_beat
     };
-})();
+}
