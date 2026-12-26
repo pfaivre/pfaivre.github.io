@@ -66,26 +66,8 @@
   </main>
 
   <script src="../src/generated/sprites-pixel-data.js"></script>
-  <script src="../src/render/animations.js"></script>
-  <script src="../src/core/engine.js"></script>
-  <script src="../src/core/autotile.js"></script>
-  <script src="../src/ui/layout.js"></script>
-  <script src="../src/ui/gestures.js"></script>
-  <script src="../src/render/renderer.js"></script>
-  <script src="../src/render/camera.js"></script>
-  <script src="../src/render/sprites.js"></script>
-  <script src="../src/ui/frame.js"></script>
-  <script src="../src/render/toudou.js"></script>
-  <script src="../src/render/butterfly.js"></script>
-  <script src="../src/render/particles.js"></script>
-  <script src="../src/render/text.js"></script>
-  <script src="../src/render/ui.js"></script>
-  <script src="../src/render/grass.js"></script>
-  <script src="../src/render/background.js"></script>
-  <script src="../src/render/board.js"></script>
-  <script src="../src/render/effects.js"></script>
-  <script src="../src/render/transition.js"></script>
-  <script>
+  <script type="module" src="global-shim.mjs"></script>
+  <script type="module">
     window.onerror = function(msg, src, line) {
       document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + (src || '').split('/').pop() + ':' + line;
     };

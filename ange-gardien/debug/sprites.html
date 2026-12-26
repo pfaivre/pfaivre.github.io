@@ -82,8 +82,8 @@
   </main>
 
   <script src="../src/generated/sprites-pixel-data.js"></script>
-  <script src="../src/render/animations.js"></script>
-  <script>
+  <script type="module" src="global-shim.mjs"></script>
+  <script type="module">
     window.onerror = function(msg, src, line) {
       document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + (src || '').split('/').pop() + ':' + line;
     };
