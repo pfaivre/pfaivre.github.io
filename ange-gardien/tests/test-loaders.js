@@ -29,9 +29,11 @@ function loader_app_scripts(scripts) {
 
 function loader_shell() {
     const self = { addEventListener: function() {} };
-    return new Function('self', 'AG_VERSION', 'importScripts',
-        read_src('sw.js') + '\n;return APP_SHELL;'
-    )(self, 'test', function() {});
+    // sw.js is a module service worker: strip the import and inject AG_VERSION.
+    const swSrc = mjsToClassic(read_src('sw.js'));
+    return new Function('self', 'AG_VERSION',
+        swSrc + '\n;return APP_SHELL;'
+    )(self, 'test');
 }
 
 function loader_shell_path(entry) {
@@ -42,16 +44,10 @@ const LOADER_INDEX_SCRIPTS = loader_page_scripts('index.html');
 const LOADER_RUNTIME = loader_app_scripts(LOADER_INDEX_SCRIPTS);
 const LOADER_SHELL = loader_shell();
 const LOADER_SHELL_PATHS = LOADER_SHELL.map(loader_shell_path);
-// Files in APP_SHELL that are not page scripts: version.js is loaded only by
-// the SW via importScripts (it cannot parse ESM), never by index.html.
-const LOADER_SW_ONLY = new Set(['src/core/version.js']);
-const LOADER_ORDER_INDEPENDENT = new Set(['src/core/version.js']);
 
 test('loaders: index runtime scripts and APP_SHELL match exactly in order', function() {
     assertTrue(LOADER_RUNTIME.length > 0, 'index has runtime scripts');
-    const shellRuntime = loader_app_scripts(LOADER_SHELL_PATHS)
-        .filter(function(source) { return !LOADER_SW_ONLY.has(source); });
-    assertDeepEqual(shellRuntime, LOADER_RUNTIME,
+    assertDeepEqual(loader_app_scripts(LOADER_SHELL_PATHS), LOADER_RUNTIME,
         'APP_SHELL preserves the index runtime order');
     const shell = new Set(LOADER_SHELL_PATHS);
     LOADER_INDEX_SCRIPTS.forEach(function(source) {
@@ -88,9 +84,7 @@ test('loaders: debug and browser-test scripts are valid ordered subsets', functi
             .filter(function(name) { return name.endsWith('.html'); })
             .map(function(name) { return dir + '/' + name; });
     });
-    const canonical = LOADER_RUNTIME.filter(function(source) {
-        return !LOADER_ORDER_INDEPENDENT.has(source);
-    });
+    const canonical = LOADER_RUNTIME;
     assertTrue(pages.length > 0, 'debug and browser-test pages discovered');
     pages.forEach(function(page) {
         const scripts = loader_page_scripts(page);
@@ -107,9 +101,7 @@ test('loaders: debug and browser-test scripts are valid ordered subsets', functi
                 page + ' uses a known runtime script: ' + source);
         });
         let previous = -1;
-        runtime.filter(function(source) {
-            return !LOADER_ORDER_INDEPENDENT.has(source);
-        }).forEach(function(source) {
+        runtime.forEach(function(source) {
             const index = canonical.indexOf(source);
             assertTrue(index > previous, page + ' preserves runtime order: ' + source);
             previous = index;

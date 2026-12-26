@@ -187,17 +187,15 @@ function make_sw_env(opts) {
 
     env.console = { warn: function() { env.warnings.push(Array.prototype.join.call(arguments, ' ')); } };
 
-    var src = read_src('sw.js');
-    // importScripts mirror: the real worker evaluates the script top-level,
-    // making its vars globals — the fake does the same through globalThis.
-    function fake_importScripts(url) {
-        var v = new Function(read_src(url.replace(/^\.\//, '')) + '\n;return AG_VERSION;')();
-        globalThis.AG_VERSION = v;
-    }
+    var src = mjsToClassic(read_src('sw.js'));
+    // Module SW: the import of version.mjs is stripped by mjsToClassic.
+    // Inject AG_VERSION from the real module source.
+    var versionSrc = mjsToClassic(read_src('src/core/version.mjs'));
+    var AG_VERSION = new Function(versionSrc + '\n;return AG_VERSION;')();
     env.api = new Function(
-        'self', 'caches', 'fetch', 'Response', 'URL', 'console', 'Promise', 'importScripts',
+        'self', 'caches', 'fetch', 'Response', 'URL', 'console', 'Promise', 'AG_VERSION',
         src + '\n;return { CACHE: CACHE, APP_SHELL: APP_SHELL };'
-    )(env.self, env.caches, fetch_fn, FakeResponse, FakeURL, env.console, SPromise, fake_importScripts);
+    )(env.self, env.caches, fetch_fn, FakeResponse, FakeURL, env.console, SPromise, AG_VERSION);
 
     env.fetch_event = function(request) {
         return {
@@ -252,18 +250,11 @@ test('sw shell: APP_SHELL carries the extracted ground module (loader sync pin)'
 });
 
 
-test('sw shell: version.js mirrors version.mjs (pinned)', async function() {
+test('sw shell: version.mjs is the single source of truth', async function() {
     var env = make_sw_env();
-    // version.mjs is the single source of truth for modules.
-    // version.js mirrors it for the SW's importScripts (which cannot parse ESM).
-    var classicSrc = read_src('src/core/version.js');
     var moduleSrc = read_src('src/core/version.mjs');
-    var classicMatch = classicSrc.match(/AG_VERSION = '([^']+)'/);
     var moduleMatch = moduleSrc.match(/AG_VERSION = '([^']+)'/);
-    assertTrue(!!classicMatch, 'version.js declares AG_VERSION');
     assertTrue(!!moduleMatch, 'version.mjs declares AG_VERSION');
-    assertEqual(classicMatch[1], moduleMatch[1],
-        'version.js and version.mjs declare the same version');
     var v = moduleMatch[1];
     // The module exports work as real ES module exports.
     var pathToFileURL = require('node:url').pathToFileURL;
@@ -272,8 +263,6 @@ test('sw shell: version.js mirrors version.mjs (pinned)', async function() {
     assertEqual(versionModule.AG_VERSION, v, 'named module export');
     assertEqual(versionModule.default, v, 'default module export');
     assertEqual(env.api.CACHE, 'ange-gardien-' + v, 'CACHE derives from AG_VERSION');
-    assertTrue(env.api.APP_SHELL.indexOf('./src/core/version.js') !== -1,
-        'version.js is in the app shell (importScripts works offline)');
     assertTrue(env.api.APP_SHELL.indexOf('./src/core/version.mjs') !== -1,
         'version.mjs is in the app shell (module import works offline)');
 });

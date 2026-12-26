@@ -1,18 +1,16 @@
 
-// The build version lives in src/core/version.mjs (single source of truth
-// for modules). The service worker loads src/core/version.js via
-// importScripts, which cannot parse ES module syntax; tests/test-sw.js pins
-// both files to the same version string.
-importScripts('./src/core/version.js');
+// Module service worker (registered with { type: 'module' } in index.html).
+// Requires Chrome 91+, Firefox 114+, Safari 16.4+.
+// The build version is imported from the single source of truth.
+import { AG_VERSION } from './src/core/version.mjs';
 
-var CACHE = 'ange-gardien-' + AG_VERSION;
+const CACHE = 'ange-gardien-' + AG_VERSION;
 
-var APP_SHELL = [
+const APP_SHELL = [
     './',
     './index.html',
     './ange-gardien.css',
     './manifest.webmanifest',
-    './src/core/version.js',
     './src/core/version.mjs',
     './src/core/levels.mjs',
     './src/core/storage.mjs',
