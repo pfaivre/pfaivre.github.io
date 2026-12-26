@@ -88,8 +88,8 @@ scope; Node tools, tests, and debug-only scripts stay outside `src/`.
 | `src/render/transition.js` | Screen-transition state machine (dithered fade, iris wipe, parallax menu push), Bayer dither tiles, content-layer capture, and the `Renderer.prototype.draw` wrap that composites the frames |
 | `src/core/version.js` | Classic build-version single source for the service-worker cache and module adapter |
 | `src/core/version.mjs` | Native-module adapter exposing the classic version during the migration |
-| `src/ui/widgets.mjs` | Native structural widget factory for screen geometry and static widget properties |
-| `src/ui/app.mjs` | Screens, dynamic widget state, DOM events, accessibility text, and app orchestration |
+| `src/ui/widgets.mjs` | Native widget factory for structural geometry, cache keys, and dynamic display state |
+| `src/ui/app.mjs` | Screens, widget selection, DOM events, accessibility text, and app orchestration |
 | `src/audio/engine.mjs` | Native audio factory with injectable audio-context and timer dependencies |
 | `sw.js` | Offline application-shell caching |
 

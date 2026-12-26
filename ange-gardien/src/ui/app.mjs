@@ -464,45 +464,23 @@ import { createAudio } from '../audio/engine.mjs';
     }
 
 
-    function base_widget(w) {
-        w.focused = (w.action === focus_action && !w.disabled);
-        w.hover = (w.action === hover_action && !w.disabled);
-        w.pressed = (w.action === pressed_action && renderer && renderer.elapsed - pressed_at < 150);
-        return w;
-    }
-
-    // Cache key for the structural widget list: captures every input that
-    // affects widget geometry or static properties (disabled, label, data).
-    // Dynamic state (focused/hover/pressed) is NOT in the key — it is
-    // re-applied to every widget on every build_widgets() call.
-    function widget_cache_key(offset) {
-        var parts = [screen, fw(), fh(), ui_s(), offset];
-        if (screen === 'shop' && els.status) { parts.push(els.status.textContent); }
-        if (screen === 'levels') {
-            parts.push(save.unlocked_level);
-        } else if (screen === 'game' && run) {
-            parts.push(run.state, run.stock.join(','), run.stock_wild, run.katana_stock);
-        } else if (screen === 'shop') {
-            parts.push(save.coin_wallet);
-            for (var id in save.options) { parts.push(save.options[id]); }
-        }
-        return parts.join('|');
-    }
-
     function build_widgets() {
         var layout = current_layout();
         var offset = clamp_current_scroll();
-        var key = widget_cache_key(offset);
+        var widget_state = {
+            screen: screen, width: fw(), height: fh(), scale: ui_s(),
+            status: els.status ? els.status.textContent : null,
+            save: save, run: run,
+            focus_action: focus_action, hover_action: hover_action,
+            pressed_action: pressed_action, pressed_at: pressed_at,
+            renderer: renderer
+        };
+        var key = AGWidgets.cache_key(widget_state, offset);
         if (key !== widgets_cache_key) {
-            widgets = AGWidgets.build_structural({
-                screen: screen, save: save, run: run
-            }, layout, offset);
+            widgets = AGWidgets.build_structural(widget_state, layout, offset);
             widgets_cache_key = key;
         }
-        // Dynamic state (focused/hover/pressed) is refreshed every call —
-        // it changes on pointer/keyboard events and on the 150ms pressed
-        // window, independently of the structural cache key.
-        for (var i = 0; i < widgets.length; i++) { base_widget(widgets[i]); }
+        AGWidgets.apply_dynamic(widgets, widget_state);
         return widgets;
     }
 

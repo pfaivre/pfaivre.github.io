@@ -116,10 +116,65 @@ test('widgets: settings construction preserves row and fixed-button offsets', ()
     assertEqual(widget_action(list, 'back').label, 'Retour');
 });
 
-test('widgets: app delegates structural construction to the native module', () => {
+test('widgets: cache key captures structural inputs but not dynamic state', () => {
+    const base = {
+        screen: 'levels', width: 390, height: 844, scale: 1.5, status: null,
+        save: { unlocked_level: 2 }, run: null, focus_action: 'level_1'
+    };
+    const expected = 'levels|390|844|1.5|20|2';
+    assertEqual(E.AGWidgets.cache_key(base, 20), expected);
+    assertEqual(E.AGWidgets.cache_key({
+        ...base, focus_action: 'level_2', hover_action: 'shop', pressed_action: 'level_1'
+    }, 20), expected);
+
+    assertEqual(E.AGWidgets.cache_key({
+        ...base, screen: 'game', save: {},
+        run: { state: 'placing', stock: [1, 2, 3, 4], stock_wild: 5, katana_stock: 6 }
+    }, 20), 'game|390|844|1.5|20|placing|1,2,3,4|5|6');
+
+    const shop = {
+        ...base, screen: 'shop', status: '',
+        save: { coin_wallet: 50, options: { fleche_plus: 1, katana_infini: false } }
+    };
+    assertEqual(E.AGWidgets.cache_key(shop, 20), 'shop|390|844|1.5|20||50|1|false');
+    assertEqual(E.AGWidgets.cache_key({ ...shop, status: null }, 20),
+        'shop|390|844|1.5|20|50|1|false');
+});
+
+test('widgets: dynamic refresh preserves disabled and pressed-timing rules', () => {
+    const list = [
+        { action: 'a', disabled: false },
+        { action: 'b', disabled: true },
+        { action: 'c', disabled: false }
+    ];
+    const state = {
+        focus_action: 'a', hover_action: 'b', pressed_action: 'a',
+        pressed_at: 900, renderer: { elapsed: 1000 }
+    };
+    const result = E.AGWidgets.apply_dynamic(list, state);
+    assertTrue(result === list, 'the existing widget objects are refreshed in place');
+    assertDeepEqual(list.map(widget => [widget.focused, widget.hover, widget.pressed]),
+        [[true, false, true], [false, false, false], [false, false, false]]);
+
+    state.hover_action = 'c';
+    state.pressed_action = 'b';
+    E.AGWidgets.apply_dynamic(list, state);
+    assertDeepEqual(list.map(widget => [widget.focused, widget.hover, widget.pressed]),
+        [[true, false, false], [false, false, true], [false, true, false]]);
+
+    state.renderer.elapsed = 1100;
+    E.AGWidgets.apply_dynamic(list, state);
+    assertEqual(list[1].pressed, false, 'pressed expires outside the 150 ms window');
+});
+
+test('widgets: app delegates construction, cache, and dynamic policy to the module', () => {
     const app = read_src('src/ui/app.mjs');
     assertTrue(app.includes("import { createWidgets } from './widgets.mjs';"));
-    assertTrue(app.includes('AGWidgets.build_structural({'));
+    assertTrue(app.includes('AGWidgets.cache_key(widget_state, offset)'));
+    assertTrue(app.includes('AGWidgets.build_structural(widget_state, layout, offset)'));
+    assertTrue(app.includes('AGWidgets.apply_dynamic(widgets, widget_state)'));
     assertTrue(!app.includes('function build_widgets_structural'));
     assertTrue(!app.includes('function make_widget'));
+    assertTrue(!app.includes('function widget_cache_key'));
+    assertTrue(!app.includes('function base_widget'));
 });

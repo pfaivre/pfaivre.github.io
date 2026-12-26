@@ -6,6 +6,38 @@ export function createWidgets({ LEVELS, option_level }) {
         }
         return w;
     }
+    function apply_dynamic(list, state) {
+        var focus_action = state.focus_action, hover_action = state.hover_action;
+        var pressed_action = state.pressed_action, pressed_at = state.pressed_at;
+        var renderer = state.renderer;
+        for (var i = 0; i < list.length; i++) {
+            var w = list[i];
+            w.focused = (w.action === focus_action && !w.disabled);
+            w.hover = (w.action === hover_action && !w.disabled);
+            w.pressed = (w.action === pressed_action && renderer && renderer.elapsed - pressed_at < 150);
+        }
+        return list;
+    }
+
+    // Cache key for the structural widget list: captures every input that
+    // affects widget geometry or static properties (disabled, label, data).
+    // Dynamic state (focused/hover/pressed) is NOT in the key — it is
+    // re-applied to every widget on every build_widgets() call.
+    function cache_key(state, offset) {
+        var screen = state.screen, save = state.save, run = state.run;
+        var parts = [screen, state.width, state.height, state.scale, offset];
+        if (screen === 'shop' && state.status !== null) { parts.push(state.status); }
+        if (screen === 'levels') {
+            parts.push(save.unlocked_level);
+        } else if (screen === 'game' && run) {
+            parts.push(run.state, run.stock.join(','), run.stock_wild, run.katana_stock);
+        } else if (screen === 'shop') {
+            parts.push(save.coin_wallet);
+            for (var id in save.options) { parts.push(save.options[id]); }
+        }
+        return parts.join('|');
+    }
+
     // Structural widget build: pure geometry + static properties, no dynamic
     // state. Called only when the cache key changes (screen/resize/scroll/
     // game-state change), not every frame.
@@ -69,5 +101,5 @@ export function createWidgets({ LEVELS, option_level }) {
         return list;
     }
 
-    return { build_structural: build_structural };
+    return { build_structural: build_structural, cache_key: cache_key, apply_dynamic: apply_dynamic };
 }
