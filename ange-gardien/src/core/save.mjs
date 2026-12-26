@@ -2,10 +2,29 @@ export const SAVE_VERSION = 4;
 export const SAVE_KEY = 'ange-gardien-save-v1';
 
 export function createSave({
-    LEVELS, VEGETABLES, BUYABLES, default_options, credit_coin_wallet
+    LEVELS, VEGETABLES, BUYABLES, default_options, credit_coin_wallet,
+    roll_vegetable_levels
 }) {
     function default_mechanics_seen() {
         return { cut_grass: false, katana: false, mine: false, toggle: false };
+    }
+
+    function fresh_save(seed) {
+        return {
+            version: SAVE_VERSION,
+            unlocked_level: 1,
+            stars: {},
+            best: {},
+            total_score: 0,
+            coin_wallet: 0,
+            vegetable_levels: roll_vegetable_levels(seed),
+            vegetables: [],
+            jackpotager: false,
+            options: default_options(),
+            settings: { sound: true, music: true },
+            help_seen: false,
+            mechanics_seen: default_mechanics_seen()
+        };
     }
 
     function normalize_mechanics_seen(raw) {
@@ -182,5 +201,5 @@ export function createSave({
         }
         return { veg: veg, count: save.vegetables.length, jackpotager: save.jackpotager === true };
     }
-    return { validate_save: validate_save, apply_win_rewards: apply_win_rewards };
+    return { validate_save: validate_save, apply_win_rewards: apply_win_rewards, fresh_save: fresh_save };
 }

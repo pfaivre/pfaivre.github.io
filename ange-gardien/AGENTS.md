@@ -76,7 +76,7 @@ scope; Node tools, tests, and debug-only scripts stay outside `src/`.
 | `src/core/run-loop.mjs` | Native run-loop factory with injected engine timer/step dependencies |
 | `src/core/map-generator.js` | Seeded, solvable map generation |
 | `src/ui/guide.mjs` | Native guide factory with injected level data and cell constants |
-| `src/core/save.mjs` | Native save factory with injected level, vegetable, option, and wallet dependencies |
+| `src/core/save.mjs` | Native save factory for creation, validation, migration, and rewards, with injected game-data dependencies |
 | `src/ui/layout.js` | Responsive widget geometry, scroll metrics, modal fitting, and pure view geometry (`inset_frame`, `canvas_insets`, `reclaim_bottom` — the bottom-inset reclaim policy, `chrome_rects`, canvas↔frame converters, `pick_widget`) |
 | `src/ui/gestures.js` | Explicit scroll/pan state machines and motion physics |
 | `src/render/renderer.js` | Renderer state, frame presentation, and board composition |

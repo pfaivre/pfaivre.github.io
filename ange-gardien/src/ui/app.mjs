@@ -1,7 +1,7 @@
 import { AG_VERSION } from '../core/version.mjs';
 import { createRunLoop } from '../core/run-loop.mjs';
 import { createGuide } from './guide.mjs';
-import { createSave, SAVE_VERSION, SAVE_KEY } from '../core/save.mjs';
+import { createSave, SAVE_KEY } from '../core/save.mjs';
 import { createAudio } from '../audio/engine.mjs';
 
 (function() {
@@ -13,10 +13,12 @@ import { createAudio } from '../audio/engine.mjs';
         VEGETABLES: VEGETABLES,
         BUYABLES: BUYABLES,
         default_options: default_options,
-        credit_coin_wallet: credit_coin_wallet
+        credit_coin_wallet: credit_coin_wallet,
+        roll_vegetable_levels: roll_vegetable_levels
     });
     var validate_save = AGSave.validate_save;
     var apply_win_rewards = AGSave.apply_win_rewards;
+    var fresh_save = AGSave.fresh_save;
     var AGGuide = createGuide({
         LEVELS: LEVELS,
         CELL_CUT_GRASS: CELL_CUT_GRASS,
@@ -182,27 +184,8 @@ import { createAudio } from '../audio/engine.mjs';
         return m ? (parseInt(m[1], 10) >>> 0) : rand_seed();
     }
 
-
-    function fresh_save() {
-        return {
-            version: SAVE_VERSION,
-            unlocked_level: 1,
-            stars: {},
-            best: {},
-            total_score: 0,
-            coin_wallet: 0,
-            vegetable_levels: roll_vegetable_levels(rand_seed()),
-            vegetables: [],
-            jackpotager: false,
-            options: default_options(),
-            settings: { sound: true, music: true },
-            help_seen: false,
-            mechanics_seen: default_mechanics_seen()
-        };
-    }
-
     function load_save() {
-        save = validate_save(load_json(SAVE_KEY)) || fresh_save();
+        save = validate_save(load_json(SAVE_KEY)) || fresh_save(rand_seed());
         if (Object.keys(save.vegetable_levels).length !== VEGETABLES.length) {
             save.vegetable_levels = roll_vegetable_levels(rand_seed());
             persist();
@@ -968,7 +951,7 @@ import { createAudio } from '../audio/engine.mjs';
 
     function do_reset_save() {
         remove_raw(SAVE_KEY);
-        save = fresh_save();
+        save = fresh_save(rand_seed());
         AGAUDIO.set_sound(true);
         AGAUDIO.set_music(true);
         persist();

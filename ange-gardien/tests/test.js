@@ -61,12 +61,14 @@ node_before(async () => {
         VEGETABLES: E.VEGETABLES,
         BUYABLES: E.BUYABLES,
         default_options: E.default_options,
-        credit_coin_wallet: E.credit_coin_wallet
+        credit_coin_wallet: E.credit_coin_wallet,
+        roll_vegetable_levels: E.roll_vegetable_levels
     });
     E.SAVE_VERSION = saveModule.SAVE_VERSION;
     E.SAVE_KEY = saveModule.SAVE_KEY;
     E.validate_save = AGSave.validate_save;
     E.apply_win_rewards = AGSave.apply_win_rewards;
+    E.fresh_save = AGSave.fresh_save;
 });
 
 
