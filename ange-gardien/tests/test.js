@@ -122,6 +122,7 @@ const CASE_FILES = [
     'test-layout.js',
     'test-safe-area.js',
     'test-shell.js',
+    'test-loaders.js',
     'test-gestures.js',
     'test-transition.js',
     'test-render.js',

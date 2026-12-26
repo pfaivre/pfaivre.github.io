@@ -196,9 +196,6 @@ written atomically (tmp file + rename, cleaned up on failure) through the inject
 
 ### Architecture and tooling
 
-- [ ] Pin the runtime loader contract: test the exact ordered scripts in `index.html`
-  against `APP_SHELL` in `sw.js`, validate debug/browser-test subsets and file existence,
-  and consider a single manifest if the lists keep drifting.
 - [ ] Separate simulation timing from `Renderer`; extract cohesive sprite-cache and camera
   responsibilities so rendering consumes game state rather than owning the run loop.
 - [ ] Reduce `src/ui/app.js` to application composition, with focused screen-rendering and
