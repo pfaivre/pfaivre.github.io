@@ -467,6 +467,14 @@ Renderer.prototype.sprite_flat = function(name, color, dx, dy, dw, dh) {
 // select always looked correct). The padding is sized in the same baked px
 // as the blur (2*blur + 2) so offscreen shadow clipping — WebKit included —
 // cannot cut the halo into a hard square.
+//
+// ROOT CAUSE of the iOS square halo (found after v40/v43 failed): WebKit
+// casts the shadow of the whole source RECT when drawImage draws an atlas
+// SUB-RECT with imageSmoothingEnabled=false — not a clipping or scaling
+// problem. The v44 RGBA atlas re-encode alone did NOT fix it (the sub-rect
+// draw remained). The fix is _glowSource below: every shadow draw uses a
+// standalone extracted canvas instead of the atlas sub-rect. Debug evidence:
+// debug-shadow.html (removed after use) and the v44 on-device report.
 var GLOW_CACHE_MAX = 64;
 var GLOW_SHADOW_COLOR = 'rgba(255, 230, 130, 1.0)';
 var GLOW_SHADOW_BLUR_BASE = 7;   // px per effScale unit
@@ -477,6 +485,34 @@ var GLOW_SHADOW_ALPHA = 1.0;
 // shadows ignore the CTM, so shadowBlur here is already in backing px — the
 // cached path in sprite_glow must reproduce exactly this blur (units
 // invariant in the comment block above).
+// Source autonome pour les ombres : extrait le frame de l'atlas dans un
+// canvas à part (résolution native, SANS ombre), mis en cache par sprite.
+// Nécessaire sur WebKit : drawImage d'un SOUS-RECT de l'atlas avec
+// imageSmoothingEnabled=false caste l'ombre du rectangle entier au lieu de
+// la silhouette — le halo carré iOS, qui a persisté en v44 malgré l'atlas
+// RGBA car le sous-rect était le vrai déclencheur (l'encodage PNG était une
+// variable confondue dans debug-shadow.html). Dessiner un canvas autonome
+// COMPLET avec l'ombre caste la silhouette (variantes C/F vérifiées sur
+// iPhone, y compris depuis l'ancien atlas palette+tRNS). Retourne null sans
+// document : l'appelant garde alors l'ancien drawImage direct de l'atlas.
+Renderer.prototype._glowSource = function(name) {
+    var f = this.frames && this.frames[name];
+    if (!f || !this.atlas) { return null; }
+    if (typeof document === 'undefined' || !document.createElement) { return null; }
+    if (!this._glowSrcCache) { this._glowSrcCache = {}; }
+    var src = this._glowSrcCache[name];
+    if (!src) {
+        src = document.createElement('canvas');
+        src.width = f.w; src.height = f.h;
+        var c = src.getContext('2d');
+        c.imageSmoothingEnabled = false;
+        c.drawImage(this.atlas, f.x, f.y, f.w, f.h, 0, 0, f.w, f.h);
+        if (Object.keys(this._glowSrcCache).length >= GLOW_CACHE_MAX) { this._glowSrcCache = {}; }
+        this._glowSrcCache[name] = src;
+    }
+    return src;
+};
+
 Renderer.prototype._sprite_glow_direct = function(name, dx, dy, dw, dh, effScale) {
     var f = this.frames && this.frames[name];
     if (!f || !this.atlas) { return; }
@@ -488,8 +524,14 @@ Renderer.prototype._sprite_glow_direct = function(name, dx, dy, dw, dh, effScale
     ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = 0;
     ctx.globalAlpha = GLOW_SHADOW_ALPHA;
-    ctx.drawImage(this.atlas, f.x, f.y, f.w, f.h,
-        Math.round(dx), Math.round(dy), Math.round(dw), Math.round(dh));
+    var src = this._glowSource(name);
+    if (src) {
+        ctx.drawImage(src, 0, 0, f.w, f.h,
+            Math.round(dx), Math.round(dy), Math.round(dw), Math.round(dh));
+    } else {
+        ctx.drawImage(this.atlas, f.x, f.y, f.w, f.h,
+            Math.round(dx), Math.round(dy), Math.round(dw), Math.round(dh));
+    }
     ctx.restore();
 };
 
@@ -530,6 +572,7 @@ Renderer.prototype.sprite_glow = function(name, dx, dy, dw, dh, effScale) {
     if (!this._glowCache) { this._glowCache = {}; }
     var entry = this._glowCache[key];
     if (!entry) {
+        var src = this._glowSource(name);
         var cv = document.createElement('canvas');
         cv.width = bw + pad * 2;
         cv.height = bh + pad * 2;
@@ -540,7 +583,13 @@ Renderer.prototype.sprite_glow = function(name, dx, dy, dw, dh, effScale) {
         c.shadowOffsetX = 0;
         c.shadowOffsetY = 0;
         c.globalAlpha = GLOW_SHADOW_ALPHA;
-        c.drawImage(this.atlas, f.x, f.y, f.w, f.h, pad, pad, bw, bh);
+        if (src) {
+            // Ombre castée depuis le canvas autonome complet (silhouette),
+            // jamais depuis le sous-rect de l'atlas (rectangle sur WebKit).
+            c.drawImage(src, 0, 0, f.w, f.h, pad, pad, bw, bh);
+        } else {
+            c.drawImage(this.atlas, f.x, f.y, f.w, f.h, pad, pad, bw, bh);
+        }
         entry = { canvas: cv, pad: pad };
         if (Object.keys(this._glowCache).length >= GLOW_CACHE_MAX) { this._glowCache = {}; }
         this._glowCache[key] = entry;
