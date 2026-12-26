@@ -1,188 +1,48 @@
-# Agent guide — Ange Gardien
+# Repository guide
 
-This guide applies to the Ange Gardien app in `ange-gardien/`. The other top-level
-directories are independent static apps with their own code and conventions.
-
-Read [the product specification](ange-gardien/SPEC.md) before changing game rules,
-progression, controls, accessibility, or presentation. Ange Gardien is a French-language,
-non-commercial homage with original art and audio; do not introduce Prizee assets or
-trademarks.
+This repository contains independent static sites served directly from the repository
+root. There is no repository-wide build step or package manifest.
 
 ## Run locally
 
-There is no application build step and there are no runtime package dependencies. Serve
-the repository root with any static HTTP server, for example:
+From the repository root:
 
 ```bash
 python3 -m http.server 8000 --bind 127.0.0.1
 ```
 
-Then open <http://127.0.0.1:8000/ange-gardien/>.
+Each site is then available under its top-level directory, for example
+<http://127.0.0.1:8000/ange-gardien/>.
 
-## Test
+## Project guidance
 
-Node 18 or newer is required for the unit tests and for every generator/packer script
-(GJS is not required anywhere), and `npm install` is not needed.
+Read the guidance inside a project before changing it:
 
-```bash
-# From the repository root
-node --test ange-gardien/tests/test.js
+- Ange Gardien: [app guide](ange-gardien/AGENTS.md) and
+  [product specification](ange-gardien/SPEC.md).
+- Other top-level directories are independent projects; inspect their own files and
+  tests for conventions.
 
-# Or from ange-gardien/
-cd ange-gardien
-npm test
-```
+## Shared root files
 
-The suite covers game rules and generation, saves, layout, gestures, rendering, audio,
-PNG encoding/decoding, generator correspondence, and the service worker. Keep it fully
-green. Do not skip PNG or generator tests; they are expected to run in Node too.
+Several apps reference files outside their own directory:
 
-`tests/test.js` loads every case file listed in its `CASE_FILES` array. Register
-new test files there. Browser scripts are evaluated as classic scripts with `new Function`;
-return the symbols a test needs explicitly. The shared helpers are `read_src`, `test`,
-`assertEqual`, `assertTrue`, and `assertDeepEqual`.
-
-For browser-level checks, use:
-
-- `ange-gardien/tests/test-ui.html` for the UI flow;
-- `ange-gardien/tests/test-render.html` for rendering;
-- `ange-gardien/debug.html`, `debug-sprites.html`, `debug-autotile.html`,
-  `debug-particles.html`, and `debug-transitions.html` for focused visual
-  debugging (each reports a self-check on its RESULT line).
-
-Append `#debug` to the app URL to expose `window.__AG`, which provides frame stepping,
-tapping, keyboard input, widget inspection, and state inspection helpers.
-
-Browser-flow caveat: `tests/test-ui.html` rolls a random map per load (pin it with `#s=<seed>`
-in the URL hash, e.g. `tests/test-ui.html#debug&s=5`) and drives the game with hardcoded
-544×384 framebuffer coordinates, so it is seed- and window-size sensitive. Open it at
-exactly 544×384 (the header auto-hides at that height, making the canvas exactly
-544×384 CSS px); at other sizes its blind taps miss. Some seeds also poof before the
-win check when the follow camera has panned (start cell near the bottom rows) — a
-harness limitation, not a game bug; retry with another seed. `#debug&s=5` completes
-the whole flow end to end.
-
-## Architecture
-
-| File | Responsibility |
+| Path | Purpose |
 | --- | --- |
-| `ange-gardien-engine.js` | Canonical game rules, run state, placement, scoring, and levels |
-| `ange-gardien-gen.js` | Seeded, solvable map generation |
-| `ange-gardien-guide.js` | Paged onboarding content, first-appearance triggers, and illustrative scenes |
-| `ange-gardien-save.js` | Save validation, migration, and persistence |
-| `ange-gardien-layout.js` | Responsive widget geometry, scroll metrics, modal fitting, and pure view geometry (`inset_frame`, `canvas_insets`, `reclaim_bottom` — the bottom-inset reclaim policy, `chrome_rects`, canvas↔frame converters, `pick_widget`) |
-| `ange-gardien-gestures.js` | Explicit scroll/pan state machines and motion physics |
-| `ange-gardien-render.js` | Renderer, camera, frame loop, and board composition |
-| `ange-gardien-frame.js` | Viewport frame wiring: the safe-area probe (`AGFrame.read_safe_insets`), canvas-relative insets, `compute_ui_layout`, and `draw_ui_framed` — the single UI-draw transform choke point every UI-draw path uses |
-| `ange-gardien-render-*.js` | Focused drawing, animation, background, and effect modules |
-| `ange-gardien-transition.js` | Screen-transition state machine (dithered fade, iris wipe, parallax menu push), Bayer dither tiles, content-layer capture, and the `Renderer.prototype.draw` wrap that composites the frames |
-| `ange-gardien-version.js` | Build version — single source for the sw cache name (via `importScripts`) and the title-screen version line |
-| `ange-gardien-ui.js` | Screens, widgets, DOM events, accessibility text, and app orchestration |
-| `ange-gardien-audio.js` | Synthesized effects and generative music |
-| `sw.js` | Offline application-shell caching |
+| `index.css` | Shared base/layout styles and the home page |
+| `components.css`, `components.js` | Shared page styling and behaviors |
+| `clocks.css` | Styles shared by the clock apps |
+| `storage.js` | Shared localStorage helpers for game apps |
+| `fx.js` | Shared decorative animation helpers |
+| `images/` | Shared icons and home-page images |
 
-Keep game-rule decisions in the engine rather than duplicating them in UI or rendering.
-Prefer focused modules over adding substantial new responsibilities to `ange-gardien-ui.js`
-or `ange-gardien-render.js`, which are already large.
+Before changing or moving these files, search HTML, CSS, JavaScript, and service-worker
+cache lists for references. Keep affected cache lists and versions in sync.
 
-## Development conventions
+## Conventions
 
-- Production code uses classic browser scripts and shared globals such as `AGLayout`,
-  `AGGuide`, `AGGestures`, `Renderer`, and `AGAUDIO`; do not introduce a bundler or ES-module loading
-  without a deliberate migration. Follow the local `var`/function/prototype style in
-  production files. Tests use modern JavaScript.
-- Gameplay uses a fixed 544×384 framebuffer and a 15×10 grid of 32×32 tiles, scaled with
-  nearest-neighbor sampling. Use `AGLayout` for UI geometry and `Renderer.camera_bounds()`
-  for camera limits instead of hardcoding viewport-specific positions. Check small screens.
-- Gesture changes must preserve explicit ownership and cancellation on new pointers,
-  `pointercancel`, screen/map changes, follow mode, and reduced-motion changes. Add
-  regression tests for interrupted drags, flings, and snap-back.
-- Preserve keyboard operation, visible focus, the screen-reader board mirror, polite live
-  announcements, touch targets, safe-area handling (top/side insets kept; the bottom inset
-  is reclaimed per SPEC §8 — `AGLayout.reclaim_bottom`, applied in `Renderer.resize`), and
-  `prefers-reduced-motion` behavior.
-- Text uses two pixel fonts that share one charset (`FONT_CHARSET` in
-  `ange-gardien-render-text.js`): the small `font` for body text and the dedicated
-  `font-big` for titles and prominent text (pass `big` to the draw helpers; button
-  widgets take `big: true`). Glyphs live in `sprites-pixel/font.px` and
-  `sprites-pixel/font-big.px`. Keep every display string inside the charset — the font
-  tests audit the string literals of every runtime script (both quote styles) against
-  FONT_CHARSET and fail on any missing glyph; non-display literals (ids, colors,
-  separators) sit in an explicit per-file allowlist in `tests/test-font.js`.
-- If the save shape changes, update validation and migration in `ange-gardien-save.js` and
-  test compatible older saves. Do not discard valid progress.
-
-## Scripts and generated assets
-
-When adding or moving a runtime script, update all relevant HTML loaders, test source
-arrays, and `APP_SHELL` in `ange-gardien/sw.js`. Bump the service-worker `CACHE` version
-when the cached shell changes.
-
-`ange-gardien/sprites-pixel-data.js` is generated by `tools/px_pack.js`; do not edit it by
-hand. Edit the `.px` sources or their generators and regenerate instead. The raw
-`sprites-atlas.png` and graphics-lab preview outputs are development artifacts and are
-gitignored.
-
-The unit tests evaluate generator logic in Node through `new Function`, which provides
-neither `require` nor `module`: generator top levels must stay free of Node-only
-references, and `.js` entrypoint guards must remain safe there (guard on
-`typeof module !== 'undefined' && require.main === module`). Generators load
-`gen_shared.js`/`pxdraw.js` through a short-circuiting idiom that only touches `require`
-when the lib global is not already defined; all side effects (file writes, previews,
-`*_EMIT` reads) live inside `main()`. Node-only code paths load `tools/png_lib.js`
-through `tools/png_node.js` (`loadPng`), which injects the `PX_ZLIB_DEFLATE`
-implementation (zlib level 9). `gen_shared.js` stays platform-free: its `encodeSheet`
-takes the writer as an injected parameter. Deflate bytes can vary across Node/zlib
-versions, but the packer chooses shelf layouts from uncompressed sizes only, so frame
-positions are deterministic and pinned exactly by the tests.
-
-The sprite packer runs in Node, from `ange-gardien/` or the repository root:
-
-```bash
-node tools/px_pack.js                    # from ange-gardien/
-node ange-gardien/tools/px_pack.js       # from the repository root
-```
-
-The graphics-lab sprite generators and the icon generators run in Node the same way.
-A plain run prints ASCII previews and writes the gitignored `graphics-lab/.sheet/` PNGs;
-set the `*_EMIT` environment variable documented in each script to also write the
-`sprites-pixel/*.px` sources, then re-run the packer:
-
-```bash
-node graphics-lab/gen_fx.js                 # preview only
-FX_EMIT=1 node graphics-lab/gen_fx.js       # also emit sprites-pixel/*.px
-node tools/gen_home_icon.js                 # writes images/ange-gardien.png
-node tools/gen_pwa_icons.js                 # writes ange-gardien/icons/icon-*.png
-```
-
-Both icon generators share `tools/icon_grid.js` (pure grid building via
-`AGIconGrid.build_source`) and get their injected deps from
-`PNG_NODE.loadIconDeps` in `tools/png_node.js`: the icon is a centered 28×28
-zoom into one board cell — the game's own `bake_grass_field` grass (fixed
-seed, baked at the native 32×32 cell) with the `carrot.px` sprite centered
-like `cell_sprite()` centers it, then cropped to the middle 28×28 window. The
-crop is a plain zoom (no source pixel is resampled), so the carrot fills more
-of the icon while every source pixel stays native. The final PNGs are
-rescaled nearest-neighbor only; 28 divides neither 192 nor 512, so those
-output upscales are non-integer and pixel blocks vary by ±1px (still sharp —
-the 180px icon has always worked this way). All sizes are full-bleed grass;
-the maskable variant relies on the centered carrot staying inside the 0.8
-safe circle. The home-page card image (`images/ange-gardien.png`) is the same
-grid emitted at 448×448 (16×, and 448 = lcm(28, 64)) so the browser's
-pixelated downscale is an exact integer ratio at both card display sizes
-(32px desktop, 64px phones — see the `.icon` rules in `index.css`).
-`tests/test-icons.js` pins the grid composition and verifies the checked-in
-PNGs against the generators pixel-exact.
-
-It regenerates the autotile `.px` variants, then packs every top-level
-`sprites-pixel/*.px` into the atlas. `PX_PACK.build(PX_PACK.makeIo(root))` runs the whole
-build in memory without writing files; the unit tests use it to verify that the checked-in
-atlas and the generated autotile files stay in sync with their sources. Every output is
-written atomically (tmp file + rename, cleaned up on failure) through the injectable
-`io` object, so a crashed run never leaves a half-regenerated `sprites-pixel/` behind.
-
-## Backlog
-
-- [ ] Zoom out the game board so the whole grid fits on small screens while preserving
-  readability and correct camera bounds.
-- [ ] Improve the settings page layout, including margins, colors, and spacing.
+- Keep projects independent; do not introduce a repository-wide framework, bundler, or
+  runtime dependency.
+- Preserve existing relative asset paths so every site works when the repository root is
+  served.
+- Follow each project's own instructions for tests, generators, and generated files.
