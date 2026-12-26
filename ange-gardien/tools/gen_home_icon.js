@@ -49,7 +49,9 @@ function main() {
     const PNG_NODE = require(path.join(ROOT, 'tools', 'png_node.js'));
     const built = build_home_icon(PNG_NODE.loadIconDeps(ROOT));
     console.log(ICON.ascii(built.grid));
-    const outPath = ROOT + '/icons/ange-gardien.png';
+    const ICONS_DIR = ROOT + '/icons';
+    fs.mkdirSync(ICONS_DIR, { recursive: true });
+    const outPath = ICONS_DIR + '/ange-gardien.png';
     fs.writeFileSync(outPath, Buffer.from(built.bytes));
     console.log('wrote ' + outPath + ' (' + built.bytes.length + ' bytes, ' +
         HOME_SIZE + 'x' + HOME_SIZE + ' = ' + built.scale + 'x the ' +

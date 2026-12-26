@@ -10,7 +10,9 @@
 (function() {
     const zlib = require('node:zlib');
     const Buffer = require('node:buffer').Buffer;
+    const childProcess = require('node:child_process');
     const fs = require('node:fs');
+    const os = require('node:os');
     const path = require('node:path');
 
     // The shared deps contract (tools/png_node.js loadIconDeps): the px/png
@@ -216,5 +218,42 @@
         }
         assertEqual(bad, 0, 'every home-image pixel equals its ' + s + 'x' + s +
             ' grid block (' + bad + ' mismatches)');
+    });
+
+    test('home generator recreates icons/ange-gardien.png from scratch', function() {
+        const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ange-home-icon-'));
+        const sources = [
+            'tools/gen_home_icon.js',
+            'tools/icon_grid.js',
+            'tools/png_node.js',
+            'tools/px_lib.js',
+            'tools/png_lib.js',
+            'ange-gardien-render-grass.js',
+            'ange-gardien-engine.js',
+            'sprites-pixel/carrot.px'
+        ];
+        try {
+            for (const name of sources) {
+                const destination = path.join(tempRoot, name);
+                fs.mkdirSync(path.dirname(destination), { recursive: true });
+                fs.copyFileSync(path.join(base_dir, name), destination);
+            }
+            const result = childProcess.spawnSync(process.execPath, ['tools/gen_home_icon.js'], {
+                cwd: tempRoot,
+                encoding: 'utf8'
+            });
+            assertEqual(result.status, 0, 'generator succeeds without pre-existing icons/: ' +
+                (result.error ? result.error.message : result.stderr));
+            const iconsDir = path.join(tempRoot, 'icons');
+            assertDeepEqual(fs.readdirSync(iconsDir), ['ange-gardien.png'],
+                'generator creates the home image at its new path');
+            const generated = decode_png(readPng(path.join(iconsDir, 'ange-gardien.png')));
+            const checked = decode_png(readPng(path.join(base_dir, 'icons', 'ange-gardien.png')));
+            assertEqual(generated.w, checked.w, 'recreated home image width');
+            assertEqual(generated.h, checked.h, 'recreated home image height');
+            assertDeepEqual(generated.rgba, checked.rgba, 'recreated home image pixels');
+        } finally {
+            fs.rmSync(tempRoot, { recursive: true, force: true });
+        }
     });
 })();
