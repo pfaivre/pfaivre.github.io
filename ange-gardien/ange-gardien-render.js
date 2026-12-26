@@ -503,13 +503,27 @@ Renderer.prototype.sprite_glow = function(name, dx, dy, dw, dh, effScale) {
         this._sprite_glow_direct(name, dx, dy, dw, dh, effScale);
         return;
     }
+    // Read the full CTM so the blit can be snapped to the backing-pixel grid.
+    // The scale-only path below ignores the CTM translation components
+    // (camera, safe-area frame, world offset, shake); when any of those is
+    // fractional the blit lands on a half-pixel boundary and nearest-neighbor
+    // sampling blockifies the halo into a square — the iOS board and level
+    // select bug. Same snap strategy as _snap_rect_to_backing (sprite()).
+    var m = null;
+    if (typeof ctx.getTransform === 'function') {
+        try { m = ctx.getTransform(); } catch (e) { m = null; }
+        if (m && (m.b !== 0 || m.c !== 0 || !(m.a > 0) || !(m.d > 0))) { m = null; }
+    }
+    var E = m ? m.a : effScale;
     var rdw = Math.round(dw), rdh = Math.round(dh);
     if (rdw <= 0 || rdh <= 0) { return; }
-    var E = effScale;
     // Bake at backing resolution: the blit below lands 1:1, so the halo is
     // rasterized once at its final size — no double-scaled blur, no
-    // nearest-neighbor blocks.
-    var bw = Math.max(1, Math.round(rdw * E)), bh = Math.max(1, Math.round(rdh * E));
+    // nearest-neighbor blocks. When the CTM is known, the baked sprite size
+    // matches what sprite() snaps to (round(m.a * dw)), so glow and sprite
+    // stay pixel-aligned.
+    var bw = m ? Math.max(1, Math.round(m.a * dw)) : Math.max(1, Math.round(rdw * E));
+    var bh = m ? Math.max(1, Math.round(m.d * dh)) : Math.max(1, Math.round(rdh * E));
     var blur = Math.max(GLOW_SHADOW_BLUR_MIN, Math.round(GLOW_SHADOW_BLUR_BASE * E));
     var pad = blur * 2 + 2;
     var key = name + '|' + bw + 'x' + bh + '|' + blur + '|' + E;
@@ -531,12 +545,26 @@ Renderer.prototype.sprite_glow = function(name, dx, dy, dw, dh, effScale) {
         if (Object.keys(this._glowCache).length >= GLOW_CACHE_MAX) { this._glowCache = {}; }
         this._glowCache[key] = entry;
     }
-    // Blit back 1:1 in backing px: dest size = baked size / E (caller units),
-    // position aligned so the baked sprite lands exactly on (dx, dy).
-    var bx = Math.round(dx * E) - entry.pad;
-    var by = Math.round(dy * E) - entry.pad;
-    ctx.drawImage(entry.canvas, bx / E, by / E,
-        entry.canvas.width / E, entry.canvas.height / E);
+    if (m) {
+        // Snap the sprite's device position to whole backing px (same target
+        // sprite() hits via _snap_rect_to_backing), then place the baked
+        // canvas so its inner sprite lands exactly there. Device-space dest
+        // = (snapped sprite pos - pad, baked size), all integers, so the
+        // blit is 1:1 regardless of fractional CTM translations.
+        var sdx = Math.round(m.a * dx + m.e);
+        var sdy = Math.round(m.d * dy + m.f);
+        ctx.drawImage(entry.canvas,
+            (sdx - entry.pad - m.e) / m.a,
+            (sdy - entry.pad - m.f) / m.d,
+            entry.canvas.width / m.a,
+            entry.canvas.height / m.d);
+    } else {
+        // Fallback (no getTransform): scale-only approximation, legacy behavior.
+        var bx = Math.round(dx * E) - entry.pad;
+        var by = Math.round(dy * E) - entry.pad;
+        ctx.drawImage(entry.canvas, bx / E, by / E,
+            entry.canvas.width / E, entry.canvas.height / E);
+    }
 };
 
 // Ground shadow blob: an elliptical radial gradient (dark centre fading to
