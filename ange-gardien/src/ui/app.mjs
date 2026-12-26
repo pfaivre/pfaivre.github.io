@@ -9,6 +9,7 @@ import { createWidgets } from './widgets.mjs';
 import { createMenuScreens } from './menu-screens.mjs';
 import { createOverlayScreens } from './overlay-screens.mjs';
 import { createGameScreen } from './game-screen.mjs';
+import { createGameActions } from './game-actions.mjs';
 import { createSave, SAVE_KEY } from '../core/save.mjs';
 import { createAudio } from '../audio/engine.mjs';
 
@@ -81,6 +82,25 @@ import { createAudio } from '../audio/engine.mjs';
         announce_level: announce_level,
         persist: persist
     });
+    var DIR_LABEL = ['haut', 'droite', 'bas', 'gauche'];
+    var AGGameActions = createGameActions({
+        get_run: function() { return run; },
+        get_selected: function() { return selected; },
+        get_renderer: function() { return renderer; },
+        placement_decision: placement_decision,
+        occupied_at: occupied_at,
+        place_arrow: place_arrow,
+        remove_arrow: remove_arrow,
+        place_katana: place_katana,
+        remove_katana: remove_katana,
+        launch_run: launch_run,
+        stop_run: stop_run,
+        audio: AGAUDIO,
+        announce: announce,
+        coord_label: coord_label,
+        DIR_LABEL: DIR_LABEL,
+        on_state_change: on_state_change
+    });
     var AGInput = createInput({
         get_canvas: function() { return els.canvas; },
         get_frame: frame,
@@ -101,7 +121,7 @@ import { createAudio } from '../audio/engine.mjs';
         input_blocked: input_blocked,
         current_layout: current_layout,
         build_widgets: build_widgets,
-        try_place: try_place,
+        try_place: AGGameActions.try_place,
         activate: activate,
         announce: announce,
         coord_label: coord_label
@@ -145,7 +165,6 @@ import { createAudio } from '../audio/engine.mjs';
 
     var WIN_MODAL_DELAY_MS = 1200;
 
-    var DIR_LABEL = ['haut', 'droite', 'bas', 'gauche'];
     var LOST_LABEL = {
         mur: 'Toudou a heurté un mur !',
         mine: 'Toudou a fait exploser une mine !',
@@ -542,9 +561,9 @@ import { createAudio } from '../audio/engine.mjs';
             refresh_hover: refresh_hover,
             focus_action: focus_action,
             set_focus_action: function(value) { focus_action = value; },
-            try_place: try_place,
-            do_stop: do_stop,
-            do_launch: do_launch,
+            try_place: AGGameActions.try_place,
+            do_stop: AGGameActions.do_stop,
+            do_launch: AGGameActions.do_launch,
             new_attempt: new_attempt,
             rand_seed: rand_seed,
             show_screen: show_screen,
@@ -580,7 +599,7 @@ import { createAudio } from '../audio/engine.mjs';
             return;
         }
         if (action === 'launch_stop') {
-            if (run && run.state === 'running') { do_stop(); } else { do_launch(); }
+            if (run && run.state === 'running') { AGGameActions.do_stop(); } else { AGGameActions.do_launch(); }
             return;
         }
         if (action === 'levels') {
@@ -666,79 +685,6 @@ import { createAudio } from '../audio/engine.mjs';
         announce_level();
         AGGuideFlow.queue_guides();
     }
-
-    function try_place(x, y) {
-        var d = placement_decision(run, x, y, selected);
-        var had = occupied_at(run, x, y);
-        if (d.action === 'none') {
-            if (d.reason === 'stock') {
-                announce(selected.type === 'katana' ? 'Plus de katana.'
-                    : 'Plus de flèches ' + DIR_LABEL[selected.dir] + ' disponibles.');
-            } else if (d.reason === 'cell') {
-                announce(selected.type === 'katana'
-                    ? 'On ne peut poser le katana que sur une case libre (pas un mur, un buisson, une mine, une herbe tondue ou le départ).'
-                    : 'On ne peut pas poser de flèche ici.');
-            }
-            return;
-        }
-        if (selected.type === 'katana') {
-            var swapDir = run.arrows[y][x];
-            if (d.action === 'remove' ? remove_katana(run, x, y) : place_katana(run, x, y)) {
-                renderer.sync();
-                if (d.action !== 'remove' && swapDir >= 0) {
-                    renderer.arrow_fx(x, y, 'fx_arrow_shrink', swapDir);
-                }
-                if (d.action === 'remove') {
-                    AGAUDIO.remove();
-                    announce('Katana retiré en ' + coord_label(x, y) + '.');
-                } else if (had === 'arrow') {
-                    AGAUDIO.place();
-                    announce('Katana posé en ' + coord_label(x, y) + ' — la flèche est retirée (remboursée).');
-                } else {
-                    AGAUDIO.place();
-                    announce('Katana posé en ' + coord_label(x, y) + ' — Toudou coupera le buisson devant lui en marchant dessus.');
-                }
-            }
-            return;
-        }
-        var prevDir = run.arrows[y][x];
-        if (d.action === 'remove' ? remove_arrow(run, x, y) : place_arrow(run, x, y, selected.dir)) {
-            renderer.sync();
-            if (d.action !== 'remove') {
-                renderer.arrow_fx(x, y, 'fx_arrow_pop', selected.dir);
-            }
-            if (d.action === 'remove') {
-                if (prevDir >= 0) { renderer.arrow_fx(x, y, 'fx_arrow_shrink', prevDir); }
-                AGAUDIO.remove();
-                announce('Flèche retirée en ' + coord_label(x, y) + '.');
-            } else if (had === 'katana') {
-                AGAUDIO.place();
-                announce('Flèche ' + DIR_LABEL[selected.dir] + ' posée en ' + coord_label(x, y) + ' — le katana est retiré (remboursé).');
-            } else {
-                AGAUDIO.place();
-                announce('Flèche ' + DIR_LABEL[selected.dir] + ' posée en ' + coord_label(x, y) + '.');
-            }
-        }
-    }
-
-    function do_launch() {
-        if (!run || run.state !== 'placing') { return; }
-        if (launch_run(run)) {
-            renderer.cancel_pan();
-            renderer.camera.mode = 'follow';
-            renderer.apply_events([{ kind: 'launch' }]);
-            AGAUDIO.launch_run();
-            announce('Toudou est parti !');
-        }
-    }
-
-    function do_stop() {
-        var ev = stop_run(run);
-        if (!ev) { return; }
-        renderer.apply_events([ev]);
-        on_state_change();
-    }
-
 
     function on_state_change() {
         if (!run || run.state === prev_state) { return; }
@@ -927,9 +873,9 @@ import { createAudio } from '../audio/engine.mjs';
         if (/[#&]debug/.test(location.hash || '')) {
             window.__AG = {
                 audio: function() { return AGAUDIO; },
-                place_at: function(x, y, dir) { selected = { type: 'arrow', dir: dir !== undefined ? dir : 1 }; try_place(x, y); },
-                katana_at: function(x, y) { selected = { type: 'katana' }; try_place(x, y); },
-                launch_run: do_launch,
+                place_at: function(x, y, dir) { selected = { type: 'arrow', dir: dir !== undefined ? dir : 1 }; AGGameActions.try_place(x, y); },
+                katana_at: function(x, y) { selected = { type: 'katana' }; AGGameActions.try_place(x, y); },
+                launch_run: AGGameActions.do_launch,
                 frame: tick_once,
                 transitioning: function() {
                     return renderer.transition_active();

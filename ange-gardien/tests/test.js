@@ -35,7 +35,7 @@ const E = new Function(src + '\n;return {' +
     '};')();
 
 node_before(async () => {
-    const [runLoopModule, guideModule, guideFlowModule, saveModule, audioModule, widgetsModule, inputModule, keyboardModule, pointerModule, menuScreensModule, overlayScreensModule, gameScreenModule] = await Promise.all([
+    const [runLoopModule, guideModule, guideFlowModule, saveModule, audioModule, widgetsModule, inputModule, keyboardModule, pointerModule, menuScreensModule, overlayScreensModule, gameScreenModule, gameActionsModule] = await Promise.all([
         import(pathToFileURL(path.join(ROOT, 'src/core/run-loop.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/ui/guide.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/ui/guide-flow.mjs')).href),
@@ -47,7 +47,8 @@ node_before(async () => {
         import(pathToFileURL(path.join(ROOT, 'src/ui/pointer.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/ui/menu-screens.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/ui/overlay-screens.mjs')).href),
-        import(pathToFileURL(path.join(ROOT, 'src/ui/game-screen.mjs')).href)
+        import(pathToFileURL(path.join(ROOT, 'src/ui/game-screen.mjs')).href),
+        import(pathToFileURL(path.join(ROOT, 'src/ui/game-actions.mjs')).href)
     ]);
     E.createAudio = audioModule.createAudio;
     E.createGuideFlow = guideFlowModule.createGuideFlow;
@@ -59,6 +60,7 @@ node_before(async () => {
     E.createMenuScreens = menuScreensModule.createMenuScreens;
     E.createOverlayScreens = overlayScreensModule.createOverlayScreens;
     E.createGameScreen = gameScreenModule.createGameScreen;
+    E.createGameActions = gameActionsModule.createGameActions;
     E.AGRunLoop = runLoopModule.createRunLoop({
         step_run: E.step_run,
         tick_timer: E.tick_timer
@@ -173,6 +175,7 @@ const CASE_FILES = [
     'test-bush.js',
     'test-carrot.js',
     'test-placement.js',
+    'test-game-actions.js',
     'test-layout.js',
     'test-widgets.js',
     'test-menu-screens.js',
