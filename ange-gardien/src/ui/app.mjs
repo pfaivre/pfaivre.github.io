@@ -7,6 +7,7 @@ import { createNavigation } from './navigation.mjs';
 import { createAttemptFlow } from './attempt-flow.mjs';
 import { createFrameFlow } from './frame-flow.mjs';
 import { createMenuActions } from './menu-actions.mjs';
+import { createDebugFlow } from './debug-flow.mjs';
 import { createInput } from './input.mjs';
 import { createKeyboard } from './keyboard.mjs';
 import { createPointer } from './pointer.mjs';
@@ -312,6 +313,34 @@ import { createAudio } from '../audio/engine.mjs';
         announce: AGAccessibility.announce,
         refresh_hover: refresh_hover
     });
+    var AGDebugFlow = createDebugFlow({
+        document: document,
+        window: window,
+        get_hash: function() { return location.hash || ''; },
+        AGLayout: AGLayout,
+        AGAUDIO: AGAUDIO,
+        AGGameActions: AGGameActions,
+        AGFrameFlow: AGFrameFlow,
+        AGAttemptFlow: AGAttemptFlow,
+        AGWidgetFlow: AGWidgetFlow,
+        get_renderer: function() { return renderer; },
+        get_elements: function() { return els; },
+        get_screen: function() { return screen; },
+        get_run: function() { return run; },
+        get_map: function() { return map; },
+        get_save: function() { return save; },
+        get_tier: function() { return tier; },
+        get_modal: function() { return modal; },
+        get_focus_action: function() { return focus_action; },
+        get_hover_action: function() { return hover_action; },
+        set_selected: function(value) { selected = value; },
+        on_pointer_down: on_pointer_down,
+        on_pointer_up: on_pointer_up,
+        on_pointer_move: on_pointer_move,
+        on_key: on_key,
+        pick: pick,
+        frame: frame
+    });
 
     // Screen-pair transition policy lives in AGTransition.for_pair (src/render/transition.js)
     // — the single source of truth for which switches animate and in which
@@ -438,20 +467,6 @@ import { createAudio } from '../audio/engine.mjs';
     }
 
 
-    function slice_header_logo() {
-        var imgs = document.querySelectorAll('.header-logo img');
-        if (!imgs.length || !renderer.atlas) { return; }
-        var f = renderer.frames && renderer.frames['toudou-idle'];
-        if (!f) { return; }
-        var c = document.createElement('canvas');
-        c.width = f.w; c.height = f.h;
-        var cx = c.getContext('2d');
-        cx.imageSmoothingEnabled = false;
-        cx.drawImage(renderer.atlas, f.x, f.y, f.w, f.h, 0, 0, f.w, f.h);
-        var uri = c.toDataURL('image/png');
-        for (var i = 0; i < imgs.length; i++) { imgs[i].src = uri; }
-    }
-
     function boot() {
         els = {
             canvas: $('board-canvas'),
@@ -497,92 +512,14 @@ import { createAudio } from '../audio/engine.mjs';
         window.addEventListener('resize', schedule_resize);
 
         renderer.load(function() {
-            slice_header_logo();
+            AGDebugFlow.slice_header_logo();
             AGNavigation.show_screen('intro');
             // Attempt title autoplay when enabled; pointer/key retry if suspended.
             if (save.settings.music) { AGAUDIO.unlock(); }
             requestAnimationFrame(AGFrameFlow.loop);
         });
 
-        if (/[#&]debug/.test(location.hash || '')) {
-            window.__AG = {
-                audio: function() { return AGAUDIO; },
-                place_at: function(x, y, dir) { selected = { type: 'arrow', dir: dir !== undefined ? dir : 1 }; AGGameActions.try_place(x, y); },
-                katana_at: function(x, y) { selected = { type: 'katana' }; AGGameActions.try_place(x, y); },
-                launch_run: AGGameActions.do_launch,
-                frame: AGFrameFlow.tick_once,
-                transitioning: function() {
-                    return renderer.transition_active();
-                },
-                start_level: AGAttemptFlow.start_level,
-                tap: function(fx, fy) {
-                    var r = els.canvas.getBoundingClientRect();
-                    on_pointer_down({ button: 0, clientX: r.left + fx, clientY: r.top + fy, pointerId: 1 });
-                    on_pointer_up({ button: 0, clientX: r.left + fx, clientY: r.top + fy, pointerId: 1 });
-                },
-                tap_world: function(wx, wy) {
-                    var r = els.canvas.getBoundingClientRect();
-                    // World px -> canvas px via the canonical converter, with
-                    // the world origin (worldX/worldY) as the offset.
-                    var p = AGLayout.to_canvas({
-                        x: (wx - renderer.camera.x) * renderer.zoom,
-                        y: (wy - renderer.camera.y) * renderer.zoom
-                    }, { x: renderer.uiLayout.worldX, y: renderer.uiLayout.worldY });
-                    on_pointer_down({ button: 0, clientX: r.left + p.x, clientY: r.top + p.y, pointerId: 1 });
-                    on_pointer_up({ button: 0, clientX: r.left + p.x, clientY: r.top + p.y, pointerId: 1 });
-                },
-                tap_action: function(action) {
-                    var w = AGWidgetFlow.widget_by_action(action);
-                    if (!w || w.disabled) { return false; }
-                    var c = AGLayout.to_canvas({ x: w.x + w.w / 2, y: w.y + w.h / 2 }, frame());
-                    window.__AG.tap(c.x, c.y);
-                    return true;
-                },
-                key: function(k, opts) { on_key({ key: k, repeat: !!(opts && opts.repeat), preventDefault: function() {} }); },
-                move: function(fx, fy) {
-                    var r = els.canvas.getBoundingClientRect();
-                    on_pointer_move({
-                        clientX: r.left + fx,
-                        clientY: r.top + fy
-                    });
-                },
-                pick_fb: function(fx, fy) {
-                    var r = els.canvas.getBoundingClientRect();
-                    return pick(r.left + fx, r.top + fy);
-                },
-                widgets: function() {
-                    // Canvas CSS px (AGLayout.to_canvas) so debug taps line up.
-                    return AGWidgetFlow.current_list().map(function(w) {
-                        var c = AGLayout.to_canvas({ x: w.x, y: w.y }, frame());
-                        return { action: w.action, x: c.x, y: c.y, w: w.w, h: w.h, disabled: !!w.disabled, label: w.label || '' };
-                    });
-                },
-                state: function() {
-                    return {
-                        screen: screen,
-                        state: run && run.state,
-                        reason: run && run.reason,
-                        map: map,
-                        run: run,
-                        save: save,
-                        level_label: 'Niveau ' + (tier + 1),
-                        status: els.status.textContent,
-                        modal_title: modal ? modal.titleLines.join(' ') : '',
-                        modal_hidden: !modal,
-                        focus: focus_action,
-                        hover: hover_action,
-                        toudou_anim: renderer ? renderer.toudou.anim : null,
-                        toudou_poof: !!(renderer && renderer.toudou.poof),
-                        intro_stroll: !!(renderer && renderer.introToudou),
-                        intro_phaseT: renderer && renderer.introToudou ? renderer.introToudou.phaseT : null,
-                        menu_glints: renderer ? renderer.waterGlints.length : -1,
-                        butterfly: !!(renderer && renderer.butterfly),
-                        butterfly_phaseT: renderer && renderer.butterfly ? renderer.butterfly.phaseT : null,
-                        butterfly_mode: renderer && renderer.butterfly ? renderer.butterfly.mode : null
-                    };
-                }
-            };
-        }
+        AGDebugFlow.install_debug_harness();
     }
 
     if (document.readyState === 'loading') {

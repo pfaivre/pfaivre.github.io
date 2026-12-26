@@ -150,12 +150,13 @@ test('frame flow: simulation gates and loop scheduling preserve active-state and
 test('frame flow: app, attempt timestamp adapter, loaders, and documentation delegate', () => {
     const app = read_src('src/ui/app.mjs');
     const frame = read_src('src/ui/frame-flow.mjs');
+    const debug = read_src('src/ui/debug-flow.mjs');
     assertTrue(app.includes("import { createFrameFlow } from './frame-flow.mjs';"));
     assertTrue(app.includes('var AGFrameFlow = createFrameFlow({'));
     assertTrue(app.includes('get_last_ts: function() { return AGFrameFlow.get_last_ts(); }'));
     assertTrue(app.includes('renderer.ui_draw = AGFrameFlow.draw_ui'));
     assertTrue(app.includes('requestAnimationFrame(AGFrameFlow.loop)'));
-    assertTrue(app.includes('frame: AGFrameFlow.tick_once'));
+    assertTrue(debug.includes('frame: AGFrameFlow.tick_once'));
     assertTrue(frame.includes('AGAttemptFlow.on_state_change()'));
     assertTrue(frame.includes('AGGuideFlow.open_next_guide()'));
     assertTrue(frame.includes('AGAttemptFlow.open_pending_win(ts)'));

@@ -229,6 +229,7 @@ test('widget flow: invalidation recomputes both layout and structural widget cac
 test('widget flow: app consumers, loaders, offline shell, and documentation delegate', () => {
     const app = read_src('src/ui/app.mjs');
     const menuActions = read_src('src/ui/menu-actions.mjs');
+    const debug = read_src('src/ui/debug-flow.mjs');
     assertTrue(app.includes("import { createWidgetFlow } from './widget-flow.mjs';"));
     assertTrue(app.includes('var AGWidgetFlow = createWidgetFlow({'));
     assertTrue(app.includes('wrap_text: AGWidgetFlow.wrap_text'));
@@ -241,7 +242,7 @@ test('widget flow: app consumers, loaders, offline shell, and documentation dele
     assertTrue(app.includes('activate_focused: AGWidgetFlow.activate_focused'));
     assertTrue(app.includes('AGWidgetFlow: AGWidgetFlow'));
     assertTrue(menuActions.includes('AGWidgetFlow.widget_center(action)'));
-    assertTrue(app.includes('AGWidgetFlow.current_list()'));
+    assertTrue(debug.includes('AGWidgetFlow.current_list()'));
     ['current_layout', 'intro_layout', 'wrap_text', 'build_widgets', 'current_list',
         'widget_by_action', 'widget_center', 'move_focus', 'activate_focused'].forEach(name => {
         assertTrue(!app.includes('function ' + name + '('), name + ' moved out of app.mjs');

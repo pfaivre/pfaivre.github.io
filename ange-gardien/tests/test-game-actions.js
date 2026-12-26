@@ -237,6 +237,7 @@ test('game actions: stop preserves poof and forfeit events before state notifica
 
 test('game actions: app, harnesses, loaders, offline shell, and font audit delegate', () => {
     const app = read_src('src/ui/app.mjs');
+    const debug = read_src('src/ui/debug-flow.mjs');
     assertTrue(app.includes("import { createGameActions } from './game-actions.mjs';"));
     assertTrue(app.includes('var AGGameActions = createGameActions({'));
     assertTrue(app.includes('get_run: function() { return run; }'));
@@ -246,8 +247,8 @@ test('game actions: app, harnesses, loaders, offline shell, and font audit deleg
     assertTrue(app.includes('try_place: AGGameActions.try_place'));
     assertTrue(app.includes('do_stop: AGGameActions.do_stop'));
     assertTrue(app.includes('do_launch: AGGameActions.do_launch'));
-    assertTrue(app.includes('launch_run: AGGameActions.do_launch'));
-    assertTrue(app.includes('AGGameActions.try_place(x, y)'));
+    assertTrue(debug.includes('launch_run: AGGameActions.do_launch'));
+    assertTrue(debug.includes('AGGameActions.try_place(x, y)'));
     ['try_place', 'do_launch', 'do_stop'].forEach(name => {
         assertTrue(!app.includes('function ' + name + '('), name + ' moved out of app.mjs');
     });

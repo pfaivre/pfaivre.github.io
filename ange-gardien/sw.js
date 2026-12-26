@@ -53,6 +53,7 @@ var APP_SHELL = [
     './src/ui/game-actions.mjs',
     './src/ui/frame-flow.mjs',
     './src/ui/menu-actions.mjs',
+    './src/ui/debug-flow.mjs',
     './src/ui/app.mjs',
     '../index.css',
     '../components.css',

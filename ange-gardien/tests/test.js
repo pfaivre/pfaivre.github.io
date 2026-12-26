@@ -35,7 +35,7 @@ const E = new Function(src + '\n;return {' +
     '};')();
 
 node_before(async () => {
-    const [runLoopModule, guideModule, guideFlowModule, modalFlowModule, navigationModule, attemptFlowModule, frameFlowModule, menuActionsModule, saveModule, audioModule, widgetsModule, widgetFlowModule, accessibilityModule, inputModule, keyboardModule, pointerModule, menuScreensModule, overlayScreensModule, gameScreenModule, gameActionsModule] = await Promise.all([
+    const [runLoopModule, guideModule, guideFlowModule, modalFlowModule, navigationModule, attemptFlowModule, frameFlowModule, menuActionsModule, debugFlowModule, saveModule, audioModule, widgetsModule, widgetFlowModule, accessibilityModule, inputModule, keyboardModule, pointerModule, menuScreensModule, overlayScreensModule, gameScreenModule, gameActionsModule] = await Promise.all([
         import(pathToFileURL(path.join(ROOT, 'src/core/run-loop.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/ui/guide.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/ui/guide-flow.mjs')).href),
@@ -44,6 +44,7 @@ node_before(async () => {
         import(pathToFileURL(path.join(ROOT, 'src/ui/attempt-flow.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/ui/frame-flow.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/ui/menu-actions.mjs')).href),
+        import(pathToFileURL(path.join(ROOT, 'src/ui/debug-flow.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/core/save.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/audio/engine.mjs')).href),
         import(pathToFileURL(path.join(ROOT, 'src/ui/widgets.mjs')).href),
@@ -64,6 +65,7 @@ node_before(async () => {
     E.createAttemptFlow = attemptFlowModule.createAttemptFlow;
     E.createFrameFlow = frameFlowModule.createFrameFlow;
     E.createMenuActions = menuActionsModule.createMenuActions;
+    E.createDebugFlow = debugFlowModule.createDebugFlow;
     E.AGAUDIO = E.createAudio();
     E.AGWidgets = widgetsModule.createWidgets({ LEVELS: E.LEVELS, option_level: E.option_level });
     E.createWidgetFlow = widgetFlowModule.createWidgetFlow;
@@ -189,6 +191,7 @@ const CASE_FILES = [
     'test-attempt-flow.js',
     'test-frame-flow.js',
     'test-menu-actions.js',
+    'test-debug-flow.js',
     'test-audio.js',
     'test-autotile.js',
     'test-bush.js',

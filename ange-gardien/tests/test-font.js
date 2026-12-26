@@ -221,7 +221,7 @@ test('font: every display string literal is covered by the charset (audit)', () 
         'src/ui/menu-screens.mjs', 'src/ui/overlay-screens.mjs', 'src/ui/game-screen.mjs',
         'src/ui/guide-flow.mjs', 'src/ui/modal-flow.mjs', 'src/ui/navigation.mjs',
         'src/ui/attempt-flow.mjs', 'src/ui/game-actions.mjs',
-        'src/ui/frame-flow.mjs', 'src/ui/menu-actions.mjs', 'src/ui/app.mjs',
+        'src/ui/frame-flow.mjs', 'src/ui/menu-actions.mjs', 'src/ui/debug-flow.mjs', 'src/ui/app.mjs',
         'sw.js'];
     // Non-display literals, per file. Add a literal here only when it provably
     // never reaches the canvas; display strings must stay in FONT_CHARSET.
@@ -248,7 +248,7 @@ test('font: every display string literal is covered by the charset (audit)', () 
         'src/ui/game-actions.mjs': ['fx_arrow_shrink', 'fx_arrow_pop'],
         'src/ui/frame-flow.mjs': ['auto_launch'],
         'src/ui/menu-actions.mjs': ['modal_0', 'modal_1', 'launch_stop', 'toggle_sound', 'toggle_music', 'level_', 'tool_', 'buy_'],
-        'src/ui/app.mjs': ['../core/version.mjs', '../core/run-loop.mjs', './guide.mjs', './guide-flow.mjs', './modal-flow.mjs', './navigation.mjs', './attempt-flow.mjs', './input.mjs', './keyboard.mjs', './pointer.mjs', './widgets.mjs', './widget-flow.mjs', './accessibility.mjs', './menu-screens.mjs', './overlay-screens.mjs', './game-screen.mjs', './game-actions.mjs', './frame-flow.mjs', './menu-actions.mjs', '../core/save.mjs', '../audio/engine.mjs', 'auto_launch']
+        'src/ui/app.mjs': ['../core/version.mjs', '../core/run-loop.mjs', './guide.mjs', './guide-flow.mjs', './modal-flow.mjs', './navigation.mjs', './attempt-flow.mjs', './input.mjs', './keyboard.mjs', './pointer.mjs', './widgets.mjs', './widget-flow.mjs', './accessibility.mjs', './menu-screens.mjs', './overlay-screens.mjs', './game-screen.mjs', './game-actions.mjs', './frame-flow.mjs', './menu-actions.mjs', './debug-flow.mjs', '../core/save.mjs', '../audio/engine.mjs', 'auto_launch']
     };
     const inCS = new Set([...CS]);
     const problems = [];

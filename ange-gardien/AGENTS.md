@@ -68,7 +68,7 @@ the whole flow end to end.
 
 Browser runtime scripts live in `src/`, grouped into `core/`, `ui/`, `render/`,
 `audio/`, and `generated/`. `sw.js` remains at the app root for service-worker
-scope; Node tools, tests, and debug-only scripts stay outside `src/`.
+scope; Node tools, tests, and standalone debug pages stay outside `src/`.
 
 | File | Responsibility |
 | --- | --- |
@@ -82,6 +82,7 @@ scope; Node tools, tests, and debug-only scripts stay outside `src/`.
 | `src/ui/attempt-flow.mjs` | Native attempt creation, run-state progression, rewards, loss/win modals, and delayed win delivery with explicit shared-state adapters |
 | `src/ui/frame-flow.mjs` | Native UI dispatch and frame loop owning frame timestamps, scroll/run-loop advancement, auto-launch, guide retries, and delayed wins |
 | `src/ui/menu-actions.mjs` | Native save loading/persistence, seeded starts, sound/music toggles, reset, purchases, and central action dispatch |
+| `src/ui/debug-flow.mjs` | Native header-logo slicing and hash-gated `window.__AG` debug harness with explicit DOM, renderer, state, and event adapters |
 | `src/core/save.mjs` | Native save factory for creation, validation, migration, and rewards, with injected game-data dependencies |
 | `src/ui/layout.js` | Responsive widget geometry, scroll metrics, modal fitting, and pure view geometry (`inset_frame`, `canvas_insets`, `reclaim_bottom` — the bottom-inset reclaim policy, `chrome_rects`, canvas↔frame converters, `pick_widget`) |
 | `src/ui/gestures.js` | Explicit scroll/pan state machines and motion physics |
@@ -104,7 +105,7 @@ scope; Node tools, tests, and debug-only scripts stay outside `src/`.
 | `src/ui/overlay-screens.mjs` | Native guide and modal rendering with explicit modal, page, focus, and scaling dependencies |
 | `src/ui/game-screen.mjs` | Native game chrome and deck rendering with explicit run, map, selection, widget, and scaling dependencies |
 | `src/ui/game-actions.mjs` | Native placement, launch, and stop orchestration with explicit run, selection, renderer, engine, audio, and state-change dependencies |
-| `src/ui/app.mjs` | Event wiring, debug helpers, boot, and app composition |
+| `src/ui/app.mjs` | Event wiring, boot, and app composition |
 | `src/audio/engine.mjs` | Native audio factory with injectable audio-context and timer dependencies |
 | `sw.js` | Offline application-shell caching |
 
