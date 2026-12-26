@@ -1,6 +1,7 @@
 import { AG_VERSION } from '../core/version.mjs';
 import { createRunLoop } from '../core/run-loop.mjs';
 import { createGuide } from './guide.mjs';
+import { createInput } from './input.mjs';
 import { createWidgets } from './widgets.mjs';
 import { createSave, SAVE_KEY } from '../core/save.mjs';
 import { createAudio } from '../audio/engine.mjs';
@@ -54,6 +55,11 @@ import { createAudio } from '../audio/engine.mjs';
     var layout_cache_key = null;
     var layout_cache = null;
     var guide_queue = [];
+    var AGInput = createInput({
+        get_canvas: function() { return els.canvas; },
+        get_frame: frame,
+        to_frame: AGLayout.to_frame
+    });
 
     // Screen-pair transition policy lives in AGTransition.for_pair (src/render/transition.js)
     // — the single source of truth for which switches animate and in which
@@ -149,17 +155,6 @@ import { createAudio } from '../audio/engine.mjs';
     function scroll_target() { return scroll_gesture.target(screen); }
     function set_scroll_target(name, offset, immediate) {
         scroll_gesture.set_target(name, current_layout(), offset, immediate, renderer && renderer.reduced);
-    }
-    // Gesture timing must stay on one clock: event.timeStamp shares its time
-    // origin with performance.now() in modern browsers, but not with
-    // Date.now() — mixing them corrupts drag velocity windows.
-    function event_time(e) {
-        if (e && typeof e.timeStamp === 'number' && e.timeStamp > 0) { return e.timeStamp; }
-        if (typeof performance !== 'undefined' && performance &&
-                typeof performance.now === 'function') {
-            return performance.now();
-        }
-        return Date.now();
     }
     function clamp_current_scroll() {
         var layout = current_layout();
@@ -510,18 +505,6 @@ import { createAudio } from '../audio/engine.mjs';
     }
 
 
-    function fb_coords(clientX, clientY) {
-        var r = els.canvas.getBoundingClientRect();
-        return { x: clientX - r.left, y: clientY - r.top };
-    }
-
-    // Same point in UI-frame coordinates: the space widgets, layouts and
-    // scroll viewports are expressed in (the UI draw is translated by the
-    // frame origin). Canvas-space users (the game world) keep fb_coords.
-    function fcoords(clientX, clientY) {
-        return AGLayout.to_frame(fb_coords(clientX, clientY), frame());
-    }
-
     function pick(clientX, clientY) {
         // One getBoundingClientRect read per pick: canvas space for the world
         // gate, frame space (AGLayout.to_frame) for the widget hit-test. The
@@ -530,7 +513,7 @@ import { createAudio } from '../audio/engine.mjs';
         // canvas horizontally (pointer capture) must not place a cell — this
         // is a deliberate behavior change from the pre-full-bleed code, which
         // only gated vertically.
-        var p = fb_coords(clientX, clientY);
+        var p = AGInput.fb_coords(clientX, clientY);
         var fp = AGLayout.to_frame(p, frame());
         var layout = current_layout();
         var viewport = layout && layout.viewportH !== undefined
@@ -567,19 +550,19 @@ import { createAudio } from '../audio/engine.mjs';
         if (input_blocked()) { return; }
         // Keep the event time on synthetic re-fires (refresh_hover) so they
         // stay on the same clock and carry no new motion sample.
-        last_pointer = { clientX: e.clientX, clientY: e.clientY, timeStamp: event_time(e) };
+        last_pointer = { clientX: e.clientX, clientY: e.clientY, timeStamp: AGInput.event_time(e) };
 
         if (pointer_down && screen === 'game' && !modal) {
             var totalDx = e.clientX - pointer_start_x;
             var totalDy = e.clientY - pointer_start_y;
             if (!renderer.is_panning() &&
                     (totalDx * totalDx + totalDy * totalDy) > PAN_THRESHOLD_PX * PAN_THRESHOLD_PX) {
-                renderer.start_pan(pointer_start_x, pointer_start_y, e.clientX, e.clientY, event_time(e));
+                renderer.start_pan(pointer_start_x, pointer_start_y, e.clientX, e.clientY, AGInput.event_time(e));
                 hover_action = null;
                 renderer.hover_cell = null;
             }
             if (renderer.is_panning()) {
-                renderer.move_pan(e.clientX, e.clientY, event_time(e));
+                renderer.move_pan(e.clientX, e.clientY, AGInput.event_time(e));
                 els.canvas.style.cursor = 'grabbing';
                 return;
             }
@@ -590,14 +573,14 @@ import { createAudio } from '../audio/engine.mjs';
             if (layout && layout.viewportH !== undefined && layout.viewportH > 0) {
                 var sTotalDy = e.clientY - pointer_start_y;
                 if (!scroll_gesture.is_dragging(screen) && Math.abs(sTotalDy) > PAN_THRESHOLD_PX) {
-                    var fp = fcoords(pointer_start_x, pointer_start_y);
+                    var fp = AGInput.fcoords(pointer_start_x, pointer_start_y);
                     if (fp.y >= layout.viewportTop && fp.y < layout.viewportTop + layout.viewportH) {
-                        scroll_gesture.begin_drag(screen, pointer_start_y, e.clientY, event_time(e));
+                        scroll_gesture.begin_drag(screen, pointer_start_y, e.clientY, AGInput.event_time(e));
                         hover_action = null;
                     }
                 }
                 if (scroll_gesture.is_dragging(screen)) {
-                    scroll_gesture.move_drag(screen, layout, e.clientY, event_time(e));
+                    scroll_gesture.move_drag(screen, layout, e.clientY, AGInput.event_time(e));
                     build_widgets();
                     els.canvas.style.cursor = 'grabbing';
                     return;
@@ -631,12 +614,12 @@ import { createAudio } from '../audio/engine.mjs';
             return;
         }
         if (renderer.is_panning()) {
-            renderer.end_pan(event_time(e), true);
+            renderer.end_pan(AGInput.event_time(e), true);
             els.canvas.style.cursor = '';
             return;
         }
         if (scroll_gesture.is_dragging(screen)) {
-            scroll_gesture.end_drag(screen, current_layout(), event_time(e), true, renderer.reduced);
+            scroll_gesture.end_drag(screen, current_layout(), AGInput.event_time(e), true, renderer.reduced);
             els.canvas.style.cursor = '';
             return;
         }
@@ -657,9 +640,9 @@ import { createAudio } from '../audio/engine.mjs';
     }
 
     function on_pointer_leave() {
-        if (renderer.is_panning()) { renderer.end_pan(event_time(null), false); }
+        if (renderer.is_panning()) { renderer.end_pan(AGInput.event_time(null), false); }
         if (scroll_gesture.is_dragging(screen)) {
-            scroll_gesture.end_drag(screen, current_layout(), event_time(null), false, renderer.reduced);
+            scroll_gesture.end_drag(screen, current_layout(), AGInput.event_time(null), false, renderer.reduced);
         }
         clear_pointer();
     }
@@ -703,7 +686,7 @@ import { createAudio } from '../audio/engine.mjs';
         if (modal || screen === 'game' || screen === 'intro') { return; }
         var layout = current_layout();
         if (!layout || layout.maxScroll === undefined || layout.maxScroll <= 0) { return; }
-        var fp = fcoords(e.clientX, e.clientY);
+        var fp = AGInput.fcoords(e.clientX, e.clientY);
         if (fp.y < layout.viewportTop || fp.y >= layout.viewportTop + layout.viewportH) { return; }
         e.preventDefault();
         var delta = e.deltaY;

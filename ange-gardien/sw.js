@@ -37,6 +37,7 @@ var APP_SHELL = [
     './src/render/effects.js',
     './src/render/transition.js',
     './src/audio/engine.mjs',
+    './src/ui/input.mjs',
     './src/ui/widgets.mjs',
     './src/ui/app.mjs',
     '../index.css',
