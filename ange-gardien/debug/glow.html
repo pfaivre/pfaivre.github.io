@@ -74,6 +74,8 @@
     import { SPRITES, SPRITES_ATLAS } from '../src/generated/sprites-pixel-data.mjs';
     import { AG_VERSION } from '../src/core/version.mjs';
     import { Renderer } from '../src/render/renderer.mjs';
+    import '../src/ui/frame.mjs';    // read_insets, compute_ui_layout (ctor calls resize)
+    import '../src/render/camera.mjs'; // clamp_camera (resize calls it)
     import { GLOW_SHADOW_COLOR, GLOW_SHADOW_ALPHA, GLOW_SHADOW_BLUR_MIN, GLOW_SHADOW_BLUR_BASE }
       from '../src/render/sprites.mjs';
 

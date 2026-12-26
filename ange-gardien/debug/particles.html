@@ -69,6 +69,8 @@
   </main>
   <script type="module">
     import { Renderer } from '../src/render/renderer.mjs';
+    import '../src/ui/frame.mjs';         // read_insets, compute_ui_layout (ctor calls resize)
+    import '../src/render/camera.mjs';    // clamp_camera (resize calls it)
     import '../src/render/sprites.mjs';    // Renderer.prototype.load
     import '../src/render/particles.mjs';  // burst, dust_puff, leaf_burst, splash, etc.
 
