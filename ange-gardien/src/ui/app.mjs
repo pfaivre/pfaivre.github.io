@@ -3,6 +3,7 @@ import { createRunLoop } from '../core/run-loop.mjs';
 import { createGuide } from './guide.mjs';
 import { createGuideFlow } from './guide-flow.mjs';
 import { createModalFlow } from './modal-flow.mjs';
+import { createNavigation } from './navigation.mjs';
 import { createInput } from './input.mjs';
 import { createKeyboard } from './keyboard.mjs';
 import { createPointer } from './pointer.mjs';
@@ -96,6 +97,19 @@ import { createAudio } from '../audio/engine.mjs';
         ts: ts,
         frame: frame,
         wrap_text: wrap_text
+    });
+    var AGNavigation = createNavigation({
+        get_transition: function() { return typeof AGTransition !== 'undefined' ? AGTransition : null; },
+        get_screen: function() { return screen; },
+        set_screen: function(value) { screen = value; },
+        get_renderer: function() { return renderer; },
+        get_elements: function() { return els; },
+        set_modal: function(value) { modal = value; },
+        scroll_gesture: scroll_gesture,
+        clear_guides: AGGuideFlow.clear_guides,
+        invalidate_caches: function() { layout_cache_key = null; widgets_cache_key = null; },
+        set_focus_action: function(value) { focus_action = value; },
+        audio: AGAUDIO
     });
     var DIR_LABEL = ['haut', 'droite', 'bas', 'gauche'];
     var AGGameActions = createGameActions({
@@ -329,48 +343,6 @@ import { createAudio } from '../audio/engine.mjs';
     }
 
 
-    function show_screen(name, origin) {
-        // The transition policy (style + push direction) comes from the
-        // transition module's single source of truth; unmapped pairs and
-        // pages without the module loaded switch instantly.
-        if (typeof AGTransition !== 'undefined') {
-            var policy = AGTransition.for_pair(screen, name);
-            if (policy) {
-                // Capture the old screen BEFORE any state changes; the switch
-                // itself stays synchronous for callers. `origin` (the pressed
-                // button's center, canvas CSS px) anchors the iris.
-                renderer.begin_transition(policy.style, origin, policy.dir);
-            }
-        }
-        if (screen === 'game' && name !== 'game') {
-            // leaving a level: the run's last status message must not leak into
-            // other screens (the boutique draws it) — reset it
-            els.status.textContent = '';
-        }
-        if (name !== 'game') { AGGuideFlow.clear_guides(); }
-        screen = name;
-        modal = null;
-        scroll_gesture.cancel();
-        scroll_gesture.reset(name);
-        els.canvas.style.cursor = '';
-        layout_cache_key = null;
-        widgets_cache_key = null;
-        renderer.screen_name = name;
-        renderer.guide_open = false;
-        renderer.menu_bg = (name !== 'game');
-        renderer.compute_ui_layout();
-        renderer.cancel_pan();
-        renderer.build_bg();
-        focus_action = null;
-        AGAUDIO.set_level(name === 'game');
-    }
-
-    function esc_back() {
-        if (screen === 'levels') { show_screen('intro'); }
-        else if (screen !== 'intro') { show_screen('levels'); }
-    }
-
-
     function wrap_text(text, max_w, text_scale) {
         var words = String(text).split(/\s+/);
         var lines = [], cur = '';
@@ -535,8 +507,8 @@ import { createAudio } from '../audio/engine.mjs';
             do_launch: AGGameActions.do_launch,
             new_attempt: new_attempt,
             rand_seed: rand_seed,
-            show_screen: show_screen,
-            esc_back: esc_back
+            show_screen: AGNavigation.show_screen,
+            esc_back: AGNavigation.esc_back
         });
     }
 
@@ -546,13 +518,13 @@ import { createAudio } from '../audio/engine.mjs';
             if (action === 'modal_0' || action === 'modal_1') { AGModalFlow.activate_modal_button(action === 'modal_0' ? 0 : 1); }
             return;
         }
-        if (action === 'jouer') { AGAUDIO.click(); show_screen('levels'); return; }
+        if (action === 'jouer') { AGAUDIO.click(); AGNavigation.show_screen('levels'); return; }
         if (action === 'rules') { AGAUDIO.click(); AGGuideFlow.open_guide('all', true); return; }
-        if (action === 'settings') { AGAUDIO.click(); show_screen('settings'); return; }
-        if (action === 'shop') { AGAUDIO.click(); show_screen('shop'); return; }
+        if (action === 'settings') { AGAUDIO.click(); AGNavigation.show_screen('settings'); return; }
+        if (action === 'shop') { AGAUDIO.click(); AGNavigation.show_screen('shop'); return; }
         if (action === 'back') {
             AGAUDIO.click();
-            show_screen('levels');
+            AGNavigation.show_screen('levels');
             return;
         }
         if (action === 'reset') {
@@ -573,7 +545,7 @@ import { createAudio } from '../audio/engine.mjs';
         }
         if (action === 'levels') {
             AGAUDIO.click();
-            show_screen('levels', widget_center(action));
+            AGNavigation.show_screen('levels', widget_center(action));
             return;
         }
         if (action === 'toggle_sound') { toggle_sound(); return; }
@@ -610,7 +582,7 @@ import { createAudio } from '../audio/engine.mjs';
         persist();
         announce('Sauvegarde réinitialisée.');
         // Back to the title screen: a fresh save starts its journey there.
-        show_screen('intro');
+        AGNavigation.show_screen('intro');
     }
 
 
@@ -632,7 +604,7 @@ import { createAudio } from '../audio/engine.mjs';
 
     function start_level(t, origin) {
         tier = t;
-        show_screen('game', origin);
+        AGNavigation.show_screen('game', origin);
         new_attempt(seed_from_hash());
     }
 
@@ -686,7 +658,7 @@ import { createAudio } from '../audio/engine.mjs';
                     { label: 'Niveau 1', accent: true, wantsOrigin: true,
                       fn: function(origin) { start_level(0, origin); } },
                     { label: 'Niveaux', wantsOrigin: true,
-                      fn: function(origin) { show_screen('levels', origin); } }
+                      fn: function(origin) { AGNavigation.show_screen('levels', origin); } }
                 ]
             });
             announce(forfeit ? 'Course arrêtée — temps écoulé, retour au niveau 1.'
@@ -706,9 +678,9 @@ import { createAudio } from '../audio/engine.mjs';
             extra: [{ text: 'Total : ' + s.total + ' points', color: '#8a5a1a', scale: 1 }],
             buttons: [
                 { label: last ? 'Niveaux' : 'Suivant', accent: true, wantsOrigin: true,
-                  fn: function(origin) { last ? show_screen('levels', origin) : start_level(tier + 1, origin); } },
+                  fn: function(origin) { last ? AGNavigation.show_screen('levels', origin) : start_level(tier + 1, origin); } },
                 { label: 'Niveaux', wantsOrigin: true,
-                  fn: function(origin) { show_screen('levels', origin); } }
+                  fn: function(origin) { AGNavigation.show_screen('levels', origin); } }
             ]
         });
     }
@@ -833,7 +805,7 @@ import { createAudio } from '../audio/engine.mjs';
 
         renderer.load(function() {
             slice_header_logo();
-            show_screen('intro');
+            AGNavigation.show_screen('intro');
             // Attempt title autoplay when enabled; pointer/key retry if suspended.
             if (save.settings.music) { AGAUDIO.unlock(); }
             requestAnimationFrame(loop);

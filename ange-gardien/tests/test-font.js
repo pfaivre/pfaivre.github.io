@@ -219,7 +219,7 @@ test('font: every display string literal is covered by the charset (audit)', () 
         'src/render/background.js', 'src/render/board.js',
         'src/render/effects.js', 'src/render/transition.js', 'src/audio/engine.mjs', 'src/ui/input.mjs', 'src/ui/keyboard.mjs', 'src/ui/pointer.mjs', 'src/ui/widgets.mjs',
         'src/ui/menu-screens.mjs', 'src/ui/overlay-screens.mjs', 'src/ui/game-screen.mjs',
-        'src/ui/guide-flow.mjs', 'src/ui/modal-flow.mjs',
+        'src/ui/guide-flow.mjs', 'src/ui/modal-flow.mjs', 'src/ui/navigation.mjs',
         'src/ui/game-actions.mjs', 'src/ui/app.mjs',
         'sw.js'];
     // Non-display literals, per file. Add a literal here only when it provably
@@ -244,7 +244,7 @@ test('font: every display string literal is covered by the charset (audit)', () 
         'src/ui/guide-flow.mjs': ['modal_', 'modal_1', '|'],
         'src/ui/modal-flow.mjs': ['modal_', 'modal_0'],
         'src/ui/game-actions.mjs': ['fx_arrow_shrink', 'fx_arrow_pop'],
-        'src/ui/app.mjs': ['../core/version.mjs', '../core/run-loop.mjs', './guide.mjs', './guide-flow.mjs', './modal-flow.mjs', './input.mjs', './keyboard.mjs', './pointer.mjs', './widgets.mjs', './menu-screens.mjs', './overlay-screens.mjs', './game-screen.mjs', './game-actions.mjs', '../core/save.mjs', '../audio/engine.mjs', '|', 'level_', 'buy_', 'modal_', 'modal_0', 'tool_', 'launch_stop', 'modal_1', 'toggle_sound', 'toggle_music', 'auto_launch']
+        'src/ui/app.mjs': ['../core/version.mjs', '../core/run-loop.mjs', './guide.mjs', './guide-flow.mjs', './modal-flow.mjs', './navigation.mjs', './input.mjs', './keyboard.mjs', './pointer.mjs', './widgets.mjs', './menu-screens.mjs', './overlay-screens.mjs', './game-screen.mjs', './game-actions.mjs', '../core/save.mjs', '../audio/engine.mjs', '|', 'level_', 'buy_', 'modal_', 'modal_0', 'tool_', 'launch_stop', 'modal_1', 'toggle_sound', 'toggle_music', 'auto_launch']
     };
     const inCS = new Set([...CS]);
     const problems = [];
