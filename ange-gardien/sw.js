@@ -39,6 +39,7 @@ var APP_SHELL = [
     './src/audio/engine.mjs',
     './src/ui/input.mjs',
     './src/ui/widgets.mjs',
+    './src/ui/menu-screens.mjs',
     './src/ui/app.mjs',
     '../index.css',
     '../components.css',
