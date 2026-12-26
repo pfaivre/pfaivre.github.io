@@ -1,7 +1,7 @@
 
 const G = new Function(
-    read_src('ange-gardien-layout.js') + '\n' +
-    read_src('ange-gardien-gestures.js') +
+    read_src('src/ui/layout.js') + '\n' +
+    read_src('src/ui/gestures.js') +
     '\n;return { AGLayout: AGLayout, AGGestures: AGGestures };')();
 
 // Shared pan fixture: a fresh pan gesture, a manual-mode camera and bounds.

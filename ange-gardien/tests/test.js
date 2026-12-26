@@ -14,9 +14,9 @@ function read_case(name) {
     return fs.readFileSync(path.join(__dirname, name), 'utf8');
 }
 
-const src = ['ange-gardien-engine.js', 'ange-gardien-autotile.js', 'ange-gardien-gen.js',
-    'ange-gardien-guide.js', 'ange-gardien-save.js',
-    'ange-gardien-audio.js']
+const src = ['src/core/engine.js', 'src/core/autotile.js', 'src/core/map-generator.js',
+    'src/ui/guide.js', 'src/core/save.js',
+    'src/audio/engine.js']
     .map(read_src).join('\n');
 
 const E = new Function(src + '\n;return {' +
@@ -143,5 +143,5 @@ for (const name of CASE_FILES) {
         'SPRITES_SRC', 'read_src', 'require', 'base_dir',
         read_case(name));
     run_cases(E, test, assertEqual, assertTrue, assertDeepEqual, hand_map, solve_map,
-        read_src('sprites-pixel-data.js'), read_src, require, ROOT);
+        read_src('src/generated/sprites-pixel-data.js'), read_src, require, ROOT);
 }

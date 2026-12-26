@@ -1,13 +1,13 @@
 // Font tests: lowercase glyphs, mixed-case rendering, and the display-string
 // charset audit (backlog items 6 and 7). The font sheet is sprites-pixel/font.px,
 // packed into the atlas by tools/px_pack.js; metrics live in
-// ange-gardien-render-text.js (FONT_CHARSET, FONT_GH = 8 with the descender row).
+// src/render/text.js (FONT_CHARSET, FONT_GH = 8 with the descender row).
 
 const PX = new Function(read_src('tools/px_lib.js') + '\n;return PX_LIB;')();
 
 function FontRenderer() {}
 const T = new Function('Renderer',
-    read_src('ange-gardien-render-text.js') +
+    read_src('src/render/text.js') +
     '\n;return { FONT_CHARSET: FONT_CHARSET, FONT_COLS: FONT_COLS, FONT_CELL_W: FONT_CELL_W,' +
     ' FONT_CELL_H: FONT_CELL_H, FONT_GW: FONT_GW, FONT_GH: FONT_GH,' +
     ' FONT_BIG_COLS: FONT_BIG_COLS, FONT_BIG_CELL_W: FONT_BIG_CELL_W, FONT_BIG_CELL_H: FONT_BIG_CELL_H,' +
@@ -207,33 +207,33 @@ test('font: every display string literal is covered by the charset (audit)', () 
     // every other non-display literal (sprite/action/event ids, cache
     // separators, audio note names) is allowlisted explicitly per file below,
     // so a new display string can never escape the audit silently.
-    // sprites-pixel-data.js is excluded: generated atlas data, not text.
-    const files = ['ange-gardien-anims.js', 'ange-gardien-engine.js',
-        'ange-gardien-version.js',
-        'ange-gardien-autotile.js', 'ange-gardien-gen.js', 'ange-gardien-guide.js', 'ange-gardien-save.js',
-        'ange-gardien-layout.js', 'ange-gardien-gestures.js', 'ange-gardien-render.js',
-        'ange-gardien-frame.js',
-        'ange-gardien-render-toudou.js', 'ange-gardien-render-butterfly.js',
-        'ange-gardien-render-particles.js', 'ange-gardien-render-text.js',
-        'ange-gardien-render-ui.js', 'ange-gardien-render-grass.js',
-        'ange-gardien-render-bg.js', 'ange-gardien-render-board.js',
-        'ange-gardien-render-fx.js', 'ange-gardien-transition.js', 'ange-gardien-audio.js', 'ange-gardien-ui.js',
+    // src/generated/sprites-pixel-data.js is excluded: generated atlas data, not text.
+    const files = ['src/render/animations.js', 'src/core/engine.js',
+        'src/core/version.js',
+        'src/core/autotile.js', 'src/core/map-generator.js', 'src/ui/guide.js', 'src/core/save.js',
+        'src/ui/layout.js', 'src/ui/gestures.js', 'src/render/renderer.js',
+        'src/ui/frame.js',
+        'src/render/toudou.js', 'src/render/butterfly.js',
+        'src/render/particles.js', 'src/render/text.js',
+        'src/render/ui.js', 'src/render/grass.js',
+        'src/render/background.js', 'src/render/board.js',
+        'src/render/effects.js', 'src/render/transition.js', 'src/audio/engine.js', 'src/ui/app.js',
         'sw.js'];
     // Non-display literals, per file. Add a literal here only when it provably
     // never reaches the canvas; display strings must stay in FONT_CHARSET.
     const ALLOWED = {
-        'ange-gardien-engine.js': ['fleche_plus', 'katana_plus', 'katana_infini', 'off_grid', 'mine_boom', 'auto_launch'],
-        'ange-gardien-guide.js': ['cut_grass'],
-        'ange-gardien-save.js': ['cut_grass'],
-        'ange-gardien-layout.js': ['toggle_sound', 'toggle_music'],
-        'ange-gardien-render.js': ['toudou_idle', '|', 'ambient_tuft', 'ambient_flower_1', 'ambient_flower_2', 'ambient_sun', 'mine_blink', 'coin_spin_', 'fx_arrow_shrink'],
-        'ange-gardien-render-text.js': ['|', '|sh'],
-        'ange-gardien-render-toudou.js': ['toudou_hop', 'toudou_poof', 'toudou_idle', 'toudou_blink', 'toudou_win', 'toudou_land'],
-        'ange-gardien-render-butterfly.js': ['ambient_butterfly_fly', 'ambient_butterfly_rest'],
-        'ange-gardien-render-board.js': ['|mirror', 'fx_toggle_throw'],
-        'ange-gardien-render-fx.js': ['fx_arrow_pop', 'fx_sparkle', 'toudou_eat', 'toudou_turn', 'fx_carrot_pop', 'fx_veg_burst', 'fx_slash', 'fx_arrow_shrink', 'fx_toggle_throw', 'auto_launch', 'toudou_anticipate', 'toudou_win', 'fx_confetti', 'mine_boom', 'fx_boom', 'toudou_dizzy', 'off_grid', 'toudou_idle'],
-        'ange-gardien-audio.js': ['C#', 'D#', 'F#', 'G#', 'A#', 'auto_launch', 'mine_boom', 'off_grid'],
-        'ange-gardien-ui.js': ['|', 'level_', 'buy_', 'modal_', 'modal_0', 'tool_', 'launch_stop', 'fx_arrow_shrink', 'modal_1', 'toggle_sound', 'toggle_music', 'fx_arrow_pop', 'auto_launch']
+        'src/core/engine.js': ['fleche_plus', 'katana_plus', 'katana_infini', 'off_grid', 'mine_boom', 'auto_launch'],
+        'src/ui/guide.js': ['cut_grass'],
+        'src/core/save.js': ['cut_grass'],
+        'src/ui/layout.js': ['toggle_sound', 'toggle_music'],
+        'src/render/renderer.js': ['toudou_idle', '|', 'ambient_tuft', 'ambient_flower_1', 'ambient_flower_2', 'ambient_sun', 'mine_blink', 'coin_spin_', 'fx_arrow_shrink'],
+        'src/render/text.js': ['|', '|sh'],
+        'src/render/toudou.js': ['toudou_hop', 'toudou_poof', 'toudou_idle', 'toudou_blink', 'toudou_win', 'toudou_land'],
+        'src/render/butterfly.js': ['ambient_butterfly_fly', 'ambient_butterfly_rest'],
+        'src/render/board.js': ['|mirror', 'fx_toggle_throw'],
+        'src/render/effects.js': ['fx_arrow_pop', 'fx_sparkle', 'toudou_eat', 'toudou_turn', 'fx_carrot_pop', 'fx_veg_burst', 'fx_slash', 'fx_arrow_shrink', 'fx_toggle_throw', 'auto_launch', 'toudou_anticipate', 'toudou_win', 'fx_confetti', 'mine_boom', 'fx_boom', 'toudou_dizzy', 'off_grid', 'toudou_idle'],
+        'src/audio/engine.js': ['C#', 'D#', 'F#', 'G#', 'A#', 'auto_launch', 'mine_boom', 'off_grid'],
+        'src/ui/app.js': ['|', 'level_', 'buy_', 'modal_', 'modal_0', 'tool_', 'launch_stop', 'fx_arrow_shrink', 'modal_1', 'toggle_sound', 'toggle_music', 'fx_arrow_pop', 'auto_launch']
     };
     const inCS = new Set([...CS]);
     const problems = [];

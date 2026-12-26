@@ -6,10 +6,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#acadae">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1f1f1f">
-  <link rel="icon" href="../images/favicon.png" type="image/png">
-  <link rel="stylesheet" href="../index.css">
-  <link rel="stylesheet" href="../components.css">
-  <link rel="stylesheet" href="ange-gardien.css">
+  <link rel="icon" href="../../favicon.png" type="image/png">
+  <link rel="stylesheet" href="../../index.css">
+  <link rel="stylesheet" href="../../components.css">
+  <link rel="stylesheet" href="../ange-gardien.css">
   <style>
     .debug-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
     .debug-card { display: block; padding: 14px 16px; border-radius: 10px; text-decoration: none;
@@ -26,7 +26,7 @@
 <body>
   <a class="skip-link" href="#main-content">Aller au contenu principal</a>
   <header>
-    <a class="header-back" href="index.html" title="Retour au jeu" aria-label="Retour au jeu">&#8592;</a>
+    <a class="header-back" href="../index.html" title="Retour au jeu" aria-label="Retour au jeu">&#8592;</a>
     <h1>Ange gardien — debug (dev)</h1>
   </header>
 
@@ -38,25 +38,25 @@
       </div>
       <p class="info-label">Une page par sujet, pour inspecter les ressources du jeu hors du canvas.</p>
       <div class="debug-list">
-        <a class="debug-card" href="debug-sprites.html">
+        <a class="debug-card" href="sprites.html">
           <div class="name">Sprites et tiles</div>
-          <div class="desc">Tous les sprites packés (PNG data-URI de sprites-pixel-data.js) en grille
+          <div class="desc">Tous les sprites packés (PNG data-URI de src/generated/sprites-pixel-data.js) en grille
             pixelated, groupés par catégorie — les 141 tiles d'autotiling comprises — avec leurs
             dimensions, plus la bande d'animation de Toudou.</div>
         </a>
-        <a class="debug-card" href="debug-autotile.html">
+        <a class="debug-card" href="autotile.html">
           <div class="name">Autotiling</div>
           <div class="desc">Le plateau de démonstration rendu par le vrai renderer, puis les 47 variantes
             blob de chaque espèce (herbe, herbe coupée, mur) montrées chacune dans sa situation réelle
             3×3 — masques 8 voisins calculés par autotile_cell_mask.</div>
         </a>
-        <a class="debug-card" href="debug-audio.html">
+        <a class="debug-card" href="audio.html">
           <div class="name">Sons et musique</div>
           <div class="desc">Un bouton par effet sonore et un lecteur par contexte musical
             (navigation / placement / course), avec portées lead, arpège, basse et percussions,
             et mixage solo/mute des quatre voix. Les lecteurs utilisent le moteur audio du jeu.</div>
         </a>
-        <a class="debug-card" href="debug-particles.html">
+        <a class="debug-card" href="particles.html">
           <div class="name">Particules</div>
           <div class="desc">Une grille de petites vignettes 192×128 animées par le vrai code de
             particules du jeu (update_particles + draw_particles) : une par émetteur (poussière,
@@ -64,14 +64,14 @@
             exacts des appels du jeu, clic sur chaque canvas pour déclencher à volonté, mode
             mouvement réduit et compteurs par vignette et par forme.</div>
         </a>
-        <a class="debug-card" href="debug-transitions.html">
+        <a class="debug-card" href="transitions.html">
           <div class="name">Transitions</div>
           <div class="desc">Les styles de transition du jeu (fondu tramé, iris noir avec pause
             sur noir, push parallaxe) joués par le vrai moteur entre trois écrans neutres
             A/B/C par-dessus le vrai fond de menu — un bouton par style et par direction,
             recentrage du fond, mode mouvement réduit et auto-vérification sur la ligne RESULT.</div>
         </a>
-        <a class="debug-card" href="debug-glow.html">
+        <a class="debug-card" href="glow.html">
           <div class="name">Lueur des légumes</div>
           <div class="desc">Pour chaque légume, aux échelles menu (E=1) et plateau (E=2) : la lueur
             composée par le vrai sprite_glow comparée à la référence en ombre live, plus les
@@ -87,8 +87,8 @@
       </div>
       <p class="info-label">Harnais automatisés de vérification du jeu.</p>
       <ul class="legacy-list">
-        <li><a href="tests/test-render.html">tests/test-render.html</a> — résout une carte via le renderer (images pilotées à la main)</li>
-        <li><a href="tests/test-ui.html#debug">tests/test-ui.html#debug</a> — fumée de bout en bout via le hook window.__AG</li>
+        <li><a href="../tests/test-render.html">tests/test-render.html</a> — résout une carte via le renderer (images pilotées à la main)</li>
+        <li><a href="../tests/test-ui.html#debug">tests/test-ui.html#debug</a> — fumée de bout en bout via le hook window.__AG</li>
       </ul>
     </div>
 

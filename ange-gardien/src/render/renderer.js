@@ -12,7 +12,7 @@ var MIN_ZOOM = 1;
 var TOUCH_MIN_ZOOM = 2;
 var W_BASE = '#3f8fd2', W_DEEP = '#3584c8', W_CREST = '#4f9cda', W_CREST_HI = '#5aa8e0';
 // W_BASE is also the #board-canvas CSS background (ange-gardien.css) and is
-// hardcoded in ange-gardien-transition.js capture() (which loads standalone
+// hardcoded in src/render/transition.js capture() (which loads standalone
 // in Node). Cross-pinned by test-render.js: 'capture() fill color matches W_BASE'.
 // Sun-glint fade steps, index 0 = hidden (never drawn). Each glint brightens
 // and dims on its OWN clock, one on-palette step at a time — the fade never
@@ -113,7 +113,7 @@ function Renderer(canvas) {
     this.butterfly = null;
     this.ui_draw = null;
     this.guide_open = false;
-    this.transition = null; // screen-transition state, driven by ange-gardien-transition.js
+    this.transition = null; // screen-transition state, driven by src/render/transition.js
     this.menuBgSway = 0;    // persistent menu-background offset (CSS px): a push
                             // leaves the background where its sway ended, and the
                             // regular frames keep drawing it there (the menu bg's
@@ -147,7 +147,7 @@ function Renderer(canvas) {
     this.resize_pending = false;
     // Safe-area insets (CSS px, canvas-relative, bottom reclaimed per
     // SPEC §8) and the UI frame derived from them — derivation lives in
-    // ange-gardien-frame.js + AGLayout.reclaim_bottom. The canvas is
+    // src/ui/frame.js + AGLayout.reclaim_bottom. The canvas is
     // full-bleed; the interactive UI (menus, HUD, modals) is laid out and drawn
     // inside ui_frame, and the game world occupies the frame minus the HUD bar,
     // so no cell or button ever hides under the status bar, the notch or the
@@ -162,7 +162,7 @@ function Renderer(canvas) {
     this.camera = { x: 0, y: 0, targetX: 0, targetY: 0, mode: 'manual' };
     this.pan_gesture = AGGestures.create_pan();
     this.hudLayout = null;
-    // Fully populated by compute_ui_layout (ange-gardien-frame.js); test fakes
+    // Fully populated by compute_ui_layout (src/ui/frame.js); test fakes
     // must provide worldX/worldY/worldW/worldH as well — no defensive guards
     // here, the contract is defined once.
     this.uiLayout = { scale: 1, worldX: 0, worldY: 0, worldW: RENDER_W, worldH: RENDER_H };
@@ -172,7 +172,7 @@ function Renderer(canvas) {
     this.resize();
 }
 
-// Default no-op: ange-gardien-transition.js overrides this when loaded.
+// Default no-op: src/render/transition.js overrides this when loaded.
 // Defining it here lets every caller invoke transition_active() unconditionally
 // instead of guarding each call site with `renderer.transition_active &&`.
 Renderer.prototype.transition_active = function() { return false; };
@@ -220,7 +220,7 @@ Renderer.prototype.resize = function() {
     // after read_insets, so every insets source — including test stubs — goes
     // through the same policy. Zoom and UI scale come from the frame. The
     // inset probe is a forced style recalc: callers coalesce resize events
-    // (schedule_resize in ange-gardien-ui.js) so it runs once per frame
+    // (schedule_resize in src/ui/app.js) so it runs once per frame
     // at most, before this early-out.
     var insets = AGLayout.reclaim_bottom(this.read_insets(rect));
     var F = AGLayout.inset_frame(w, h, insets);
@@ -853,7 +853,7 @@ Renderer.prototype.frame = function(ts) {
 
 // Full-screen title: the meadow scene covers the whole viewport edge to edge
 // (backlog) — no black letterbox, no border box. The cover transform comes
-// from compute_intro_transform (ange-gardien-render-toudou.js); the visible
+// from compute_intro_transform (src/render/toudou.js); the visible
 // world x-range feeds the stroll clamp in update_intro_stroll so Toudou never
 // walks off the visible meadow on cropped (portrait) viewports.
 Renderer.prototype.draw_intro_screen = function(ctx, dt) {

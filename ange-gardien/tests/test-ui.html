@@ -10,7 +10,7 @@
 <body>
   <main id="main-content">
     <div class="canvas-wrap">
-      <!-- width/height must match RENDER_W/RENDER_H in ange-gardien-render.js (544x384) -->
+      <!-- width/height must match RENDER_W/RENDER_H in src/render/renderer.js (544x384) -->
       <canvas id="board-canvas" width="544" height="384" tabindex="0" role="application"
               aria-label="Jeu Ange gardien"></canvas>
     </div>
@@ -21,30 +21,30 @@
 
   <div id="result">pending</div>
   <script src="../../storage.js"></script>
-  <script src="../ange-gardien-version.js"></script>
-  <script src="../sprites-pixel-data.js"></script>
-  <script src="../ange-gardien-anims.js"></script>
-  <script src="../ange-gardien-engine.js"></script>
-  <script src="../ange-gardien-autotile.js"></script>
-  <script src="../ange-gardien-gen.js"></script>
-  <script src="../ange-gardien-guide.js"></script>
-  <script src="../ange-gardien-save.js"></script>
-  <script src="../ange-gardien-layout.js"></script>
-  <script src="../ange-gardien-gestures.js"></script>
-  <script src="../ange-gardien-render.js"></script>
-  <script src="../ange-gardien-frame.js"></script>
-  <script src="../ange-gardien-render-toudou.js"></script>
-  <script src="../ange-gardien-render-butterfly.js"></script>
-  <script src="../ange-gardien-render-particles.js"></script>
-  <script src="../ange-gardien-render-text.js"></script>
-  <script src="../ange-gardien-render-ui.js"></script>
-  <script src="../ange-gardien-render-grass.js"></script>
-  <script src="../ange-gardien-render-bg.js"></script>
-  <script src="../ange-gardien-render-board.js"></script>
-  <script src="../ange-gardien-render-fx.js"></script>
-  <script src="../ange-gardien-transition.js"></script>
-  <script src="../ange-gardien-audio.js"></script>
-  <script src="../ange-gardien-ui.js"></script>
+  <script src="../src/core/version.js"></script>
+  <script src="../src/generated/sprites-pixel-data.js"></script>
+  <script src="../src/render/animations.js"></script>
+  <script src="../src/core/engine.js"></script>
+  <script src="../src/core/autotile.js"></script>
+  <script src="../src/core/map-generator.js"></script>
+  <script src="../src/ui/guide.js"></script>
+  <script src="../src/core/save.js"></script>
+  <script src="../src/ui/layout.js"></script>
+  <script src="../src/ui/gestures.js"></script>
+  <script src="../src/render/renderer.js"></script>
+  <script src="../src/ui/frame.js"></script>
+  <script src="../src/render/toudou.js"></script>
+  <script src="../src/render/butterfly.js"></script>
+  <script src="../src/render/particles.js"></script>
+  <script src="../src/render/text.js"></script>
+  <script src="../src/render/ui.js"></script>
+  <script src="../src/render/grass.js"></script>
+  <script src="../src/render/background.js"></script>
+  <script src="../src/render/board.js"></script>
+  <script src="../src/render/effects.js"></script>
+  <script src="../src/render/transition.js"></script>
+  <script src="../src/audio/engine.js"></script>
+  <script src="../src/ui/app.js"></script>
   <script>
     window.onerror = function(msg, src, line) {
       document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + (src || '').split('/').pop() + ':' + line;

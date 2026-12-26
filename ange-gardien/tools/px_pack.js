@@ -6,7 +6,7 @@
 //
 // Phase 1 regenerates the M8 autotile .px variants from their primitives;
 // phase 2 packs every top-level sprites-pixel/*.px into ONE atlas PNG and
-// writes sprites-pixel-data.js (+ the gitignored sprites-atlas.png dev
+// writes src/generated/sprites-pixel-data.js (+ the gitignored sprites-atlas.png dev
 // artifact). The packing algorithm, frame metadata (t/b/bot) and output
 // format are unchanged from the GJS version.
 //
@@ -117,7 +117,7 @@ function generateAutotiles(io, PX) {
     const parse_px = PX.parse_px;
     const px_colors = PX.px_colors;
     const serialize_px = PX.serialize_px;
-    const AT = new Function(io.readText('ange-gardien-autotile.js') +
+    const AT = new Function(io.readText('src/core/autotile.js') +
         '\n;return { AUTOTILE_VARIANTS: AUTOTILE_VARIANTS };')();
     const variants = AT.AUTOTILE_VARIANTS;
     if (variants.length !== 47) { throw new Error('expected 47 autotile variants, got ' + variants.length); }
@@ -328,14 +328,14 @@ function main(io) {
     for (const name of Object.keys(built.generated)) {
         writeAtomic(io, 'sprites-pixel/' + name, built.generated[name]);
     }
-    writeAtomic(io, 'sprites-pixel-data.js', built.js);
+    writeAtomic(io, 'src/generated/sprites-pixel-data.js', built.js);
     writeAtomic(io, 'sprites-atlas.png', Buffer.from(built.pngBytes));
     const i = built.info;
     console.log('px_pack: ' + Object.keys(built.generated).length + ' autotile .px files regenerated (47 x grass/cut/wall + wall-down slab)');
     console.log('px_pack: ' + i.sprites + ' sprites -> ONE atlas ' + i.w + 'x' + i.h +
         ' (shelfW=' + i.shelfW + ', colorType=' + i.colorType +
         (i.colorType === 3 ? ', palette=' + i.colors : '') + ', png=' + i.pngBytes + 'B)' +
-        ' -> sprites-pixel-data.js (' + i.jsBytes + ' bytes)' +
+        ' -> src/generated/sprites-pixel-data.js (' + i.jsBytes + ' bytes)' +
         ' + sprites-atlas.png (' + i.pngBytes + ' bytes, dev artifact, gitignored)');
 }
 

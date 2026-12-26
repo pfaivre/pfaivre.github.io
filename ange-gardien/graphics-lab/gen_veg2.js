@@ -430,7 +430,7 @@ function main() {
         for (const v of VEGGIES) {
             const name = v[0], fn = v[2], gameName = v[3];
             const gameHeader = gameName + '.px — 24x24, redrawn in the graphics lab (gen_veg2.js, ' + name + ').\n' +
-                '# Jackpotager vegetable (A18); sprite name is "veg-"+id (ange-gardien-gen.js).';
+                '# Jackpotager vegetable (A18); sprite name is "veg-"+id (src/core/map-generator.js).';
             fs.writeFileSync(path.join(rootDir, 'sprites-pixel', gameName + '.px'),
                 PX.serialize_px(gameHeader, fn().px));
             console.log('emitted ' + gameName + '.px to sprites-pixel/ (' + name + ') — re-run tools/px_pack.js');

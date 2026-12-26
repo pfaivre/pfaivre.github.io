@@ -159,7 +159,7 @@
         // Frame positions are deflate-INDEPENDENT since the deterministic
         // shelf choice (smallest uncompressed footprint, not deflate output
         // size), so the whole frames table must match the checked-in
-        // sprites-pixel-data.js EXACTLY on any Node/zlib version.
+        // src/generated/sprites-pixel-data.js EXACTLY on any Node/zlib version.
         //
         // PNG BYTES may still differ across Node/zlib versions: the deflate
         // stream itself, and the indexed-vs-RGBA 'auto' color-type choice

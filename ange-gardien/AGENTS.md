@@ -1,0 +1,213 @@
+# Agent guide — Ange Gardien
+
+This guide applies to the Ange Gardien app in this directory. See the
+[repository guide](../AGENTS.md) for cross-project conventions and shared root files.
+
+Read [the product specification](SPEC.md) before changing game rules,
+progression, controls, accessibility, or presentation. Ange Gardien is a French-language,
+non-commercial homage with original art and audio; do not introduce Prizee assets or
+trademarks.
+
+## Run locally
+
+There is no application build step and there are no runtime package dependencies. From the
+repository root, serve the site with any static HTTP server, for example:
+
+```bash
+python3 -m http.server 8000 --bind 127.0.0.1
+```
+
+Then open <http://127.0.0.1:8000/ange-gardien/>.
+
+## Test
+
+Node 18 or newer is required for the unit tests and for every generator/packer script
+(GJS is not required anywhere), and `npm install` is not needed.
+
+```bash
+# From the repository root
+node --test ange-gardien/tests/test.js
+
+# Or from ange-gardien/
+cd ange-gardien
+npm test
+```
+
+The suite covers game rules and generation, saves, layout, gestures, rendering, audio,
+PNG encoding/decoding, generator correspondence, and the service worker. Keep it fully
+green. Do not skip PNG or generator tests; they are expected to run in Node too.
+
+`tests/test.js` loads every case file listed in its `CASE_FILES` array. Register
+new test files there. Browser scripts are evaluated as classic scripts with `new Function`;
+return the symbols a test needs explicitly. The shared helpers are `read_src`, `test`,
+`assertEqual`, `assertTrue`, and `assertDeepEqual`.
+
+For browser-level checks, use:
+
+- `tests/test-ui.html` for the UI flow;
+- `tests/test-render.html` for rendering;
+- `debug/index.html` for the debug-page index and browser harness links;
+- `debug/sprites.html`, `debug/autotile.html`, `debug/audio.html`,
+  `debug/particles.html`, `debug/transitions.html`, and `debug/glow.html`
+  for focused visual debugging (each reports a self-check on its RESULT line).
+
+Append `#debug` to the app URL to expose `window.__AG`, which provides frame stepping,
+tapping, keyboard input, widget inspection, and state inspection helpers.
+
+Browser-flow caveat: `tests/test-ui.html` rolls a random map per load (pin it with `#s=<seed>`
+in the URL hash, e.g. `tests/test-ui.html#debug&s=5`) and drives the game with hardcoded
+544×384 framebuffer coordinates, so it is seed- and window-size sensitive. Open it at
+exactly 544×384 (the header auto-hides at that height, making the canvas exactly
+544×384 CSS px); at other sizes its blind taps miss. Some seeds also poof before the
+win check when the follow camera has panned (start cell near the bottom rows) — a
+harness limitation, not a game bug; retry with another seed. `#debug&s=5` completes
+the whole flow end to end.
+
+## Architecture
+
+Browser runtime scripts live in `src/`, grouped into `core/`, `ui/`, `render/`,
+`audio/`, and `generated/`. `sw.js` remains at the app root for service-worker
+scope; Node tools, tests, and debug-only scripts stay outside `src/`.
+
+| File | Responsibility |
+| --- | --- |
+| `src/core/engine.js` | Canonical game rules, run state, placement, scoring, and levels |
+| `src/core/map-generator.js` | Seeded, solvable map generation |
+| `src/ui/guide.js` | Paged onboarding content, first-appearance triggers, and illustrative scenes |
+| `src/core/save.js` | Save validation, migration, and persistence |
+| `src/ui/layout.js` | Responsive widget geometry, scroll metrics, modal fitting, and pure view geometry (`inset_frame`, `canvas_insets`, `reclaim_bottom` — the bottom-inset reclaim policy, `chrome_rects`, canvas↔frame converters, `pick_widget`) |
+| `src/ui/gestures.js` | Explicit scroll/pan state machines and motion physics |
+| `src/render/renderer.js` | Renderer, camera, frame loop, and board composition |
+| `src/ui/frame.js` | Viewport frame wiring: the safe-area probe (`AGFrame.read_safe_insets`), canvas-relative insets, `compute_ui_layout`, and `draw_ui_framed` — the single UI-draw transform choke point every UI-draw path uses |
+| `src/render/animations.js` | Sprite animation timing and frame selection |
+| `src/render/` — `background.js`, `board.js`, `grass.js`, `text.js`, `ui.js`, `particles.js`, `toudou.js`, `butterfly.js`, `effects.js` | Focused drawing and effect modules |
+| `src/render/transition.js` | Screen-transition state machine (dithered fade, iris wipe, parallax menu push), Bayer dither tiles, content-layer capture, and the `Renderer.prototype.draw` wrap that composites the frames |
+| `src/core/version.js` | Build version — single source for the sw cache name (via `importScripts`) and the title-screen version line |
+| `src/ui/app.js` | Screens, widgets, DOM events, accessibility text, and app orchestration |
+| `src/audio/engine.js` | Synthesized effects and generative music |
+| `sw.js` | Offline application-shell caching |
+
+Keep game-rule decisions in the engine rather than duplicating them in UI or rendering.
+Prefer focused modules over adding substantial new responsibilities to `src/ui/app.js`
+or `src/render/renderer.js`, which are already large.
+
+## Development conventions
+
+- Production code uses classic browser scripts and shared globals such as `AGLayout`,
+  `AGGuide`, `AGGestures`, `Renderer`, and `AGAUDIO`; do not introduce a bundler or ES-module loading
+  without a deliberate migration. Follow the local `var`/function/prototype style in
+  production files. Tests use modern JavaScript.
+- Gameplay uses a fixed 544×384 framebuffer and a 15×10 grid of 32×32 tiles, scaled with
+  nearest-neighbor sampling. Use `AGLayout` for UI geometry and `Renderer.camera_bounds()`
+  for camera limits instead of hardcoding viewport-specific positions. Check small screens.
+- Gesture changes must preserve explicit ownership and cancellation on new pointers,
+  `pointercancel`, screen/map changes, follow mode, and reduced-motion changes. Add
+  regression tests for interrupted drags, flings, and snap-back.
+- Preserve keyboard operation, visible focus, the screen-reader board mirror, polite live
+  announcements, touch targets, safe-area handling (top/side insets kept; the bottom inset
+  is reclaimed per SPEC §8 — `AGLayout.reclaim_bottom`, applied in `Renderer.resize`), and
+  `prefers-reduced-motion` behavior.
+- Text uses two pixel fonts that share one charset (`FONT_CHARSET` in
+  `src/render/text.js`): the small `font` for body text and the dedicated
+  `font-big` for titles and prominent text (pass `big` to the draw helpers; button
+  widgets take `big: true`). Glyphs live in `sprites-pixel/font.px` and
+  `sprites-pixel/font-big.px`. Keep every display string inside the charset — the font
+  tests audit the string literals of every runtime script (both quote styles) against
+  FONT_CHARSET and fail on any missing glyph; non-display literals (ids, colors,
+  separators) sit in an explicit per-file allowlist in `tests/test-font.js`.
+- If the save shape changes, update validation and migration in `src/core/save.js` and
+  test compatible older saves. Do not discard valid progress.
+
+## Scripts and generated assets
+
+When adding or moving a runtime script, update all relevant HTML loaders, test source
+arrays, and `APP_SHELL` in `sw.js`. Bump the service-worker `CACHE` version
+when the cached shell changes.
+
+`src/generated/sprites-pixel-data.js` is generated by `tools/px_pack.js`; do not edit it by
+hand. Edit the `.px` sources or their generators and regenerate instead. The raw
+`sprites-atlas.png` and graphics-lab preview outputs are development artifacts and are
+gitignored.
+
+The unit tests evaluate generator logic in Node through `new Function`, which provides
+neither `require` nor `module`: generator top levels must stay free of Node-only
+references, and `.js` entrypoint guards must remain safe there (guard on
+`typeof module !== 'undefined' && require.main === module`). Generators load
+`gen_shared.js`/`pxdraw.js` through a short-circuiting idiom that only touches `require`
+when the lib global is not already defined; all side effects (file writes, previews,
+`*_EMIT` reads) live inside `main()`. Node-only code paths load `tools/png_lib.js`
+through `tools/png_node.js` (`loadPng`), which injects the `PX_ZLIB_DEFLATE`
+implementation (zlib level 9). `gen_shared.js` stays platform-free: its `encodeSheet`
+takes the writer as an injected parameter. Deflate bytes can vary across Node/zlib
+versions, but the packer chooses shelf layouts from uncompressed sizes only, so frame
+positions are deterministic and pinned exactly by the tests.
+
+The sprite packer runs in Node, from `ange-gardien/` or the repository root:
+
+```bash
+node tools/px_pack.js                    # from ange-gardien/
+node ange-gardien/tools/px_pack.js       # from the repository root
+```
+
+From `ange-gardien/`, the graphics-lab sprite generators and the icon generators run in
+Node the same way.
+A plain run prints ASCII previews and writes the gitignored `graphics-lab/.sheet/` PNGs;
+set the `*_EMIT` environment variable documented in each script to also write the
+`sprites-pixel/*.px` sources, then re-run the packer:
+
+```bash
+node graphics-lab/gen_fx.js                 # preview only
+FX_EMIT=1 node graphics-lab/gen_fx.js       # also emit sprites-pixel/*.px
+node tools/gen_home_icon.js                 # writes icons/ange-gardien.png
+node tools/gen_pwa_icons.js                 # writes icons/icon-*.png
+```
+
+Both icon generators share `tools/icon_grid.js` (pure grid building via
+`AGIconGrid.build_source`) and get their injected deps from
+`PNG_NODE.loadIconDeps` in `tools/png_node.js`: the icon is a centered 28×28
+zoom into one board cell — the game's own `bake_grass_field` grass (fixed
+seed, baked at the native 32×32 cell) with the `carrot.px` sprite centered
+like `cell_sprite()` centers it, then cropped to the middle 28×28 window. The
+crop is a plain zoom (no source pixel is resampled), so the carrot fills more
+of the icon while every source pixel stays native. The final PNGs are
+rescaled nearest-neighbor only; 28 divides neither 192 nor 512, so those
+output upscales are non-integer and pixel blocks vary by ±1px (still sharp —
+the 180px icon has always worked this way). All sizes are full-bleed grass;
+the maskable variant relies on the centered carrot staying inside the 0.8
+safe circle. The home-page card image (`icons/ange-gardien.png`) is the same
+grid emitted at 448×448 (16×, and 448 = lcm(28, 64)) so the browser's
+pixelated downscale is an exact integer ratio at both card display sizes
+(32px desktop, 64px phones — see the `.icon` rules in `../index.css`).
+`tests/test-icons.js` pins the grid composition and verifies the checked-in
+PNGs against the generators pixel-exact.
+
+It regenerates the autotile `.px` variants, then packs every top-level
+`sprites-pixel/*.px` into the atlas. `PX_PACK.build(PX_PACK.makeIo(root))` runs the whole
+build in memory without writing files; the unit tests use it to verify that the checked-in
+atlas and the generated autotile files stay in sync with their sources. Every output is
+written atomically (tmp file + rename, cleaned up on failure) through the injectable
+`io` object, so a crashed run never leaves a half-regenerated `sprites-pixel/` behind.
+
+## Backlog
+
+- [ ] Zoom out the game board so the whole grid fits on small screens while preserving
+  readability and correct camera bounds.
+- [ ] Improve the settings page layout, including margins, colors, and spacing.
+
+### Architecture and tooling
+
+- [ ] Pin the runtime loader contract: test the exact ordered scripts in `index.html`
+  against `APP_SHELL` in `sw.js`, validate debug/browser-test subsets and file existence,
+  and consider a single manifest if the lists keep drifting.
+- [ ] Separate simulation timing from `Renderer`; extract cohesive sprite-cache and camera
+  responsibilities so rendering consumes game state rather than owning the run loop.
+- [ ] Reduce `src/ui/app.js` to application composition, with focused screen-rendering and
+  input/widget modules, after establishing explicit shared dependencies.
+- [ ] Evaluate explicit dependency management: native ES modules without a bundler, or a
+  single namespace with explicit initialization if classic scripts remain; include
+  `Renderer.prototype` extensions and the service-worker/`AG_VERSION` boundary.
+- [ ] Add real-browser smoke and screenshot coverage, including WebKit, safe areas,
+  level select, and glow rendering.
+- [ ] Add package scripts for recurring generator and verification workflows.
+- [ ] Clarify generated `.px` ownership (`sprites-pixel/autotile/` and `wall-down.px`)
+  with documentation or generated-file markers; split directories only if needed.

@@ -215,7 +215,7 @@ function make_sw_env(opts) {
 
 
 test('sw install: one failed shell file rejects the install atomically (no skipWaiting, nothing cached)', function() {
-    var env = make_sw_env({ fail_urls: [resolve_url('./ange-gardien-ui.js')] });
+    var env = make_sw_env({ fail_urls: [resolve_url('./src/ui/app.js')] });
     var e = env.lifecycle_event();
     env.listeners.install(e);
     assertEqual(e._waitUntil._state, 'rejected', 'install rejects');
@@ -237,26 +237,26 @@ test('sw install: complete shell caches every APP_SHELL entry then skipWaiting',
 
 test('sw shell: APP_SHELL carries the extracted ground module (loader sync pin)', function() {
     var env = make_sw_env();
-    assertTrue(env.api.APP_SHELL.indexOf('./ange-gardien-render-grass.js') !== -1,
+    assertTrue(env.api.APP_SHELL.indexOf('./src/render/grass.js') !== -1,
         'render-grass.js is in the app shell');
-    assertTrue(env.api.APP_SHELL.indexOf('./ange-gardien-render-bg.js') !== -1,
+    assertTrue(env.api.APP_SHELL.indexOf('./src/render/background.js') !== -1,
         'render-bg.js is still in the app shell');
-    assertTrue(env.api.APP_SHELL.indexOf('./ange-gardien-guide.js') !== -1,
+    assertTrue(env.api.APP_SHELL.indexOf('./src/ui/guide.js') !== -1,
         'guide.js is in the app shell');
-    assertTrue(env.api.APP_SHELL.indexOf('./ange-gardien-layout.js') !== -1,
+    assertTrue(env.api.APP_SHELL.indexOf('./src/ui/layout.js') !== -1,
         'layout.js is in the app shell');
-    assertTrue(env.api.APP_SHELL.indexOf('./ange-gardien-gestures.js') !== -1,
+    assertTrue(env.api.APP_SHELL.indexOf('./src/ui/gestures.js') !== -1,
         'gestures.js is in the app shell');
-    assertTrue(env.api.APP_SHELL.indexOf('./ange-gardien-transition.js') !== -1,
+    assertTrue(env.api.APP_SHELL.indexOf('./src/render/transition.js') !== -1,
         'transition.js is in the app shell');
 });
 
 
 test('sw shell: the cache name derives from the shared build version', function() {
     var env = make_sw_env();
-    var v = new Function(read_src('ange-gardien-version.js') + '\n;return AG_VERSION;')();
+    var v = new Function(read_src('src/core/version.js') + '\n;return AG_VERSION;')();
     assertEqual(env.api.CACHE, 'ange-gardien-' + v, 'CACHE derives from AG_VERSION');
-    assertTrue(env.api.APP_SHELL.indexOf('./ange-gardien-version.js') !== -1,
+    assertTrue(env.api.APP_SHELL.indexOf('./src/core/version.js') !== -1,
         'version.js is in the app shell (importScripts works offline)');
 });
 
