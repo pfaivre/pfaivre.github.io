@@ -1,6 +1,7 @@
 import { AG_VERSION } from '../core/version.mjs';
 import { createRunLoop } from '../core/run-loop.mjs';
 import { createGuide } from './guide.mjs';
+import { createGuideFlow } from './guide-flow.mjs';
 import { createInput } from './input.mjs';
 import { createKeyboard } from './keyboard.mjs';
 import { createPointer } from './pointer.mjs';
@@ -58,7 +59,28 @@ import { createAudio } from '../audio/engine.mjs';
     var scroll_gesture = AGGestures.create_scroll(['levels', 'shop', 'settings']);
     var layout_cache_key = null;
     var layout_cache = null;
-    var guide_queue = [];
+    var AGGuideFlow = createGuideFlow({
+        AGGuide: AGGuide,
+        AGLayout: AGLayout,
+        scroll_gesture: scroll_gesture,
+        input_blocked: input_blocked,
+        get_save: function() { return save; },
+        get_map: function() { return map; },
+        get_modal: function() { return modal; },
+        set_modal: function(value) { modal = value; },
+        get_focus_action: function() { return focus_action; },
+        set_focus_action: function(value) { focus_action = value; },
+        set_hover_action: function(value) { hover_action = value; },
+        set_pressed_action: function(value) { pressed_action = value; },
+        get_renderer: function() { return renderer; },
+        fw: fw,
+        fh: fh,
+        guide_scale: guide_scale,
+        wrap_text: wrap_text,
+        announce: announce,
+        announce_level: announce_level,
+        persist: persist
+    });
     var AGInput = createInput({
         get_canvas: function() { return els.canvas; },
         get_frame: frame,
@@ -100,7 +122,7 @@ import { createAudio } from '../audio/engine.mjs';
     var AGOverlayScreens = createOverlayScreens({
         guide_title: AGGuide.TITLE,
         get_modal: function() { return modal; },
-        guide_page: guide_page,
+        guide_page: AGGuideFlow.guide_page,
         get_focus_action: function() { return focus_action; },
         get_hover_action: function() { return hover_action; },
         fw: fw,
@@ -291,7 +313,7 @@ import { createAudio } from '../audio/engine.mjs';
             // other screens (the boutique draws it) — reset it
             els.status.textContent = '';
         }
-        if (name !== 'game') { guide_queue = []; }
+        if (name !== 'game') { AGGuideFlow.clear_guides(); }
         screen = name;
         modal = null;
         scroll_gesture.cancel();
@@ -374,138 +396,11 @@ import { createAudio } from '../audio/engine.mjs';
     }
 
 
-    function guide_page() {
-        return modal && modal.guide ? modal.pages[modal.pageIndex] : null;
-    }
-
     function announce_level() {
         if (screen === 'game' && run) {
             announce('Niveau ' + (tier + 1) + ' — placez vos flèches, puis lancez Toudou (espace).');
         }
     }
-
-    function layout_guide(preserveFocus) {
-        if (!modal || !modal.guide) { return; }
-        var previousFocus = focus_action;
-        var page = guide_page();
-        if (modal.manual && page.group) { modal.viewedGroups[page.group] = true; }
-        var scale = guide_scale();
-        var textScale = Math.max(1, Math.round(scale));
-        var titleScale = scale <= 1 ? 1 : Math.max(1, Math.floor(scale * 2));
-        var scene = page.scene || null;
-        modal.buttons = [
-            { label: modal.pageIndex === 0 ? 'Fermer' : 'Précédent',
-                fn: guide_previous, keepOpen: true },
-            { label: modal.pageIndex === modal.pages.length - 1 ? 'Compris' : 'Suivant',
-                accent: true, fn: guide_next, keepOpen: true }
-        ];
-        modal.pageLabel = (modal.pageIndex + 1) + ' / ' + modal.pages.length;
-        var geo = AGLayout.guide(fw(), fh(), scale, {
-            title: AGGuide.TITLE, subtitle: page.title, text: page.text,
-            titleLineH: renderer.text_line_height(titleScale, true),
-            subtitleLineH: renderer.text_line_height(textScale, true),
-            pageLabel: modal.pageLabel, preview: !!scene, buttons: modal.buttons
-        }, function(text, maxW) { return wrap_text(text, maxW, textScale); },
-            renderer.text_line_height(textScale));
-        modal.x = geo.x; modal.y = geo.y; modal.w = geo.w; modal.h = geo.h;
-        modal.titleY = geo.titleY; modal.subtitleY = geo.subtitleY;
-        modal.preview = geo.preview; modal.scene = scene;
-        modal.textX = geo.textX; modal.lines = geo.lines; modal.pageY = geo.pageY;
-        modal.headerW = geo.headerW || geo.textW;
-        modal.textScale = textScale; modal.titleScale = titleScale; modal.subtitleScale = textScale;
-        modal.widgets = geo.buttons.map(function(r, i) {
-            return { action: 'modal_' + i, x: r.x, y: r.y, w: r.w, h: r.h,
-                label: modal.buttons[i].label, accent: !!modal.buttons[i].accent,
-                scale: textScale };
-        });
-        modal.titleLines = [AGGuide.TITLE, page.title];
-        modal.layoutKey = [fw(), fh(), scale, modal.pageIndex].join('|');
-        focus_action = preserveFocus && previousFocus ? previousFocus : 'modal_1';
-    }
-
-    function ensure_guide_layout() {
-        if (!modal || !modal.guide) { return; }
-        var key = [fw(), fh(), guide_scale(), modal.pageIndex].join('|');
-        if (key !== modal.layoutKey) { layout_guide(true); }
-    }
-
-    function announce_guide_page() {
-        var page = guide_page();
-        if (page) { announce(page.title + '. ' + page.text); }
-    }
-
-    function open_guide(group, manual) {
-        var pages = AGGuide.pages(group);
-        if (!pages.length) { return; }
-        scroll_gesture.cancel();
-        renderer.cancel_pan();
-        renderer.hover_cell = null;
-        renderer.guide_open = true;
-        modal = { guide: true, group: group, manual: !!manual, pages: pages,
-            pageIndex: 0, titleLines: [AGGuide.TITLE], buttons: [], viewedGroups: {} };
-        layout_guide(false);
-        announce_guide_page();
-    }
-
-    // Single owner of "may a guide open now": no modal already open, queue
-    // non-empty, and no transition overlay running (the iris into a level must
-    // reveal the level itself, not a dimmed guide modal over it). All callers
-    // invoke this unconditionally — it no-ops when the answer is no.
-    function open_next_guide() {
-        while (guide_queue.length && AGGuide.seen(save, guide_queue[0])) { guide_queue.shift(); }
-        if (modal || !guide_queue.length || input_blocked()) { return; }
-        open_guide(guide_queue.shift(), false);
-    }
-
-    function queue_guides() {
-        guide_queue = AGGuide.due(map, save);
-        open_next_guide(); // no-ops while a transition runs; tick_once retries
-    }
-
-    function set_guide_page(index) {
-        if (!modal || !modal.guide) { return; }
-        var next = Math.max(0, Math.min(modal.pages.length - 1, index));
-        if (next === modal.pageIndex) { return; }
-        modal.pageIndex = next;
-        layout_guide(false);
-        announce_guide_page();
-    }
-
-    function guide_previous() {
-        if (!modal || !modal.guide) { return; }
-        if (modal.pageIndex === 0) { close_guide(); }
-        else { set_guide_page(modal.pageIndex - 1); }
-    }
-
-    function guide_next() {
-        if (!modal || !modal.guide) { return; }
-        if (modal.pageIndex >= modal.pages.length - 1) { close_guide(); }
-        else { set_guide_page(modal.pageIndex + 1); }
-    }
-
-    function close_guide() {
-        if (!modal || !modal.guide) { return; }
-        var group = modal.group;
-        var automatic = !modal.manual;
-        var viewedGroups = modal.viewedGroups || {};
-        modal = null;
-        renderer.guide_open = false;
-        focus_action = null;
-        hover_action = null;
-        pressed_action = null;
-        var changed = false;
-        if (automatic) {
-            changed = AGGuide.mark_seen(save, group);
-        } else {
-            changed = AGGuide.mark_viewed(save, viewedGroups);
-        }
-        if (changed) { persist(); }
-        if (automatic) {
-            if (guide_queue.length) { open_next_guide(); }
-            else { announce_level(); }
-        }
-    }
-
 
     function build_widgets() {
         var layout = current_layout();
@@ -635,8 +530,8 @@ import { createAudio } from '../audio/engine.mjs';
             toggle_sound: toggle_sound,
             modal: modal,
             set_modal: function(value) { modal = value; },
-            close_guide: close_guide,
-            set_guide_page: set_guide_page,
+            close_guide: AGGuideFlow.close_guide,
+            set_guide_page: AGGuideFlow.set_guide_page,
             move_focus: move_focus,
             activate_focused: activate_focused,
             screen: screen,
@@ -664,7 +559,7 @@ import { createAudio } from '../audio/engine.mjs';
             return;
         }
         if (action === 'jouer') { AGAUDIO.click(); show_screen('levels'); return; }
-        if (action === 'rules') { AGAUDIO.click(); open_guide('all', true); return; }
+        if (action === 'rules') { AGAUDIO.click(); AGGuideFlow.open_guide('all', true); return; }
         if (action === 'settings') { AGAUDIO.click(); show_screen('settings'); return; }
         if (action === 'shop') { AGAUDIO.click(); show_screen('shop'); return; }
         if (action === 'back') {
@@ -766,10 +661,10 @@ import { createAudio } from '../audio/engine.mjs';
         focus_action = null;
         hover_action = null;
         pressed_action = null;
-        guide_queue = [];
+        AGGuideFlow.clear_guides();
         update_mirror();
         announce_level();
-        queue_guides();
+        AGGuideFlow.queue_guides();
     }
 
     function try_place(x, y) {
@@ -914,7 +809,7 @@ import { createAudio } from '../audio/engine.mjs';
     // the transition's capture_content / draw_scroll_frame), so no path can
     // miss it.
     function draw_ui(r, dt) {
-        if (modal && modal.guide) { ensure_guide_layout(); }
+        if (modal && modal.guide) { AGGuideFlow.ensure_guide_layout(); }
         build_widgets();
         if (screen === 'intro') { AGMenuScreens.draw_intro(r); }
         else if (screen === 'levels') { AGMenuScreens.draw_levels(r); }
@@ -947,7 +842,7 @@ import { createAudio } from '../audio/engine.mjs';
         // Retry the guide queue every frame — open_next_guide() no-ops until
         // any transition overlay clears and no modal is open. The queue is
         // emptied on screen exit (show_screen), so non-game screens no-op.
-        open_next_guide();
+        AGGuideFlow.open_next_guide();
         if (win_pending && ts >= win_pending.at) {
             var wp = win_pending;
             win_pending = null;

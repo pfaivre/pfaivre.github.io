@@ -76,6 +76,7 @@ scope; Node tools, tests, and debug-only scripts stay outside `src/`.
 | `src/core/run-loop.mjs` | Native run-loop factory with injected engine timer/step dependencies |
 | `src/core/map-generator.js` | Seeded, solvable map generation |
 | `src/ui/guide.mjs` | Native guide factory with injected level data and cell constants |
+| `src/ui/guide-flow.mjs` | Native guide queue, page layout/navigation, modal lifecycle, and seen-state persistence with explicit shared-state adapters |
 | `src/core/save.mjs` | Native save factory for creation, validation, migration, and rewards, with injected game-data dependencies |
 | `src/ui/layout.js` | Responsive widget geometry, scroll metrics, modal fitting, and pure view geometry (`inset_frame`, `canvas_insets`, `reclaim_bottom` — the bottom-inset reclaim policy, `chrome_rects`, canvas↔frame converters, `pick_widget`) |
 | `src/ui/gestures.js` | Explicit scroll/pan state machines and motion physics |
@@ -95,7 +96,7 @@ scope; Node tools, tests, and debug-only scripts stay outside `src/`.
 | `src/ui/menu-screens.mjs` | Native intro, level-select, shop, and settings rendering with explicit state, widget, layout, and scaling dependencies |
 | `src/ui/overlay-screens.mjs` | Native guide and modal rendering with explicit modal, page, focus, and scaling dependencies |
 | `src/ui/game-screen.mjs` | Native game chrome and deck rendering with explicit run, map, selection, widget, and scaling dependencies |
-| `src/ui/app.mjs` | Screen dispatch, game/state coordination, widget scrolling and activation, event wiring, accessibility text, and app composition |
+| `src/ui/app.mjs` | Screen dispatch, game/state coordination, generic modals, widget scrolling and activation, event wiring, accessibility text, and app composition |
 | `src/audio/engine.mjs` | Native audio factory with injectable audio-context and timer dependencies |
 | `sw.js` | Offline application-shell caching |
 

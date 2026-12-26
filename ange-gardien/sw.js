@@ -44,6 +44,7 @@ var APP_SHELL = [
     './src/ui/menu-screens.mjs',
     './src/ui/overlay-screens.mjs',
     './src/ui/game-screen.mjs',
+    './src/ui/guide-flow.mjs',
     './src/ui/app.mjs',
     '../index.css',
     '../components.css',
