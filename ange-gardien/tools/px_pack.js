@@ -272,16 +272,16 @@ function build(io) {
         throw new Error('no atlas layout fits the ' + MAX_ATLAS_W + 'x' + MAX_ATLAS_H + ' budget');
     }
     const layout = best.layout;
-    // FORCED RGBA (colorType 6), not 'auto'/indexed: the atlas used to be
-    // palette + tRNS (binary transparency, no alpha channel in IHDR). WebKit
-    // ignores tRNS when computing canvas shadows with imageSmoothingEnabled
-    // off and casts the shadow of the whole source RECT — the iOS vegetable
-    // glow rendered as a blurred square on both the baked and the live-shadow
-    // paths (Chrome/Firefox honor tRNS and were always correct). A real alpha
-    // channel makes WebKit cast the silhouette shadow. Verified on device with
-    // debug-shadow.html (variant A square vs variant B RGBA silhouette).
-    // Cost: ~1.8x PNG bytes; pixels, frame positions and desktop rendering are
-    // unchanged. Do not switch back to 'auto' without re-checking iOS shadows.
+    // FORCED RGBA (colorType 6), not 'auto'/indexed. HISTORY: the atlas used
+    // to be palette + tRNS and this was suspected of causing the iOS square
+    // glow (WebKit + shadows). The v44 on-device report disproved that as the
+    // root cause: the real trigger is drawing an atlas SUB-RECT with
+    // imageSmoothingEnabled=false (fixed in the renderer via _glowSource,
+    // which draws standalone canvases). This RGBA forcing is now only
+    // defense-in-depth, NOT the fix. It costs ~14 KB of PNG; once the
+    // renderer fix is confirmed on iOS, switching back to 'auto' restores the
+    // smaller indexed atlas with no effect on the glow (extraction works from
+    // either encoding — proven on device).
     const enc = encode_png(layout.w, layout.h, layout.pixels, { color_type: 'rgba' });
     const b64 = Buffer.from(enc.bytes).toString('base64');
 

@@ -319,11 +319,20 @@ test('render: sprite_glow bakes at backing resolution and blits 1:1 (iOS square-
     try {
         const E = 2;                                   // iPhone board: zoom 2, baseScale 1
         r.sprite_glow('carrot', 10, 20, 24, 24, E);
-        assertEqual(bakes.length, 1, 'one bake');
+        assertEqual(bakes.length, 2, 'one extraction + one bake');
         const blur = Math.round(7 * E);                // GLOW_SHADOW_BLUR_BASE * E
         const pad = blur * 2 + 2;
         const bw = Math.round(24 * E);
-        const b = bakes[0];
+        const x = bakes[0], b = bakes[1];
+        // _glowSource: the frame is extracted standalone, WITHOUT shadow, so
+        // WebKit casts the silhouette shadow instead of the atlas sub-rect.
+        assertEqual(x.canvas.width, 16, 'extraction at native frame width');
+        assertEqual(x.canvas.height, 16, 'extraction at native frame height');
+        assertEqual(x.ctx.shadowBlur, 0, 'extraction sets no shadow');
+        assertDeepEqual(x.calls[0].slice(1), [0, 0, 16, 16, 0, 0, 16, 16],
+            'extraction copies the frame 1:1 out of the atlas');
+        assertEqual(b.calls[0][0], x.canvas,
+            'bake draws from the extracted canvas, not the atlas sub-rect');
         assertEqual(b.canvas.width, bw + pad * 2, 'baked canvas width at backing resolution');
         assertEqual(b.canvas.height, bw + pad * 2, 'baked canvas height at backing resolution');
         assertEqual(b.ctx.shadowBlur, blur, 'bake blur in backing px (live-shadow semantics)');
@@ -342,10 +351,10 @@ test('render: sprite_glow bakes at backing resolution and blits 1:1 (iOS square-
             'baked sprite lands exactly on the caller x (padding cancels)');
 
         r.sprite_glow('carrot', 10, 20, 24, 24, E);
-        assertEqual(bakes.length, 1, 'same effScale reuses the cached bake');
+        assertEqual(bakes.length, 2, 'same effScale reuses extraction and bake caches');
         r.sprite_glow('carrot', 10, 20, 24, 24, 3);
-        assertEqual(bakes.length, 2, 'a different effScale bakes a new entry (keyed)');
-        assertEqual(bakes[1].ctx.shadowBlur, Math.round(7 * 3), 'new blur for the new scale');
+        assertEqual(bakes.length, 3, 'a different effScale bakes a new entry (extraction cached)');
+        assertEqual(bakes[2].ctx.shadowBlur, Math.round(7 * 3), 'new blur for the new scale');
         assertEqual(mainCalls.length, 3, 'every call blits exactly once');
     } finally {
         globalThis.document = origDocument;
@@ -387,8 +396,8 @@ test('render: sprite_glow snaps the blit to the backing-pixel grid under a trans
     } };
     try {
         r.sprite_glow('carrot', 10.3, 20.7, 24, 24);
-        assertEqual(bakes.length, 1, 'one bake');
-        const b = bakes[0];
+        assertEqual(bakes.length, 2, 'one extraction + one bake');
+        const b = bakes[1];
         const blur = Math.round(7 * m.a);
         const pad = blur * 2 + 2;
         // Baked sprite size matches what sprite() snaps to: round(m.a * dw).
