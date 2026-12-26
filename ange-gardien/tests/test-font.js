@@ -7,7 +7,7 @@ const PX = new Function(read_src('tools/px_lib.js') + '\n;return PX_LIB;')();
 
 function FontRenderer() {}
 const T = new Function('Renderer',
-    read_src('src/render/text.js') +
+    mjsToClassic(read_src('src/render/text.mjs')) +
     '\n;return { FONT_CHARSET: FONT_CHARSET, FONT_COLS: FONT_COLS, FONT_CELL_W: FONT_CELL_W,' +
     ' FONT_CELL_H: FONT_CELL_H, FONT_GW: FONT_GW, FONT_GH: FONT_GH,' +
     ' FONT_BIG_COLS: FONT_BIG_COLS, FONT_BIG_CELL_W: FONT_BIG_CELL_W, FONT_BIG_CELL_H: FONT_BIG_CELL_H,' +
@@ -208,16 +208,17 @@ test('font: every display string literal is covered by the charset (audit)', () 
     // separators, audio note names) is allowlisted explicitly per file below,
     // so a new display string can never escape the audit silently.
     // src/generated/sprites-pixel-data.js is excluded: generated atlas data, not text.
-    const files = ['src/render/animations.js', 'src/core/engine.js', 'src/core/run-loop.mjs',
+    const files = ['src/render/animations.mjs', 'src/core/engine.mjs', 'src/core/run-loop.mjs',
         'src/core/version.js', 'src/core/version.mjs',
-        'src/core/autotile.js', 'src/core/map-generator.js', 'src/ui/guide.mjs', 'src/core/save.mjs',
-        'src/ui/layout.js', 'src/ui/gestures.js', 'src/render/renderer.js',
-        'src/render/camera.js', 'src/render/sprites.js', 'src/ui/frame.js',
-        'src/render/toudou.js', 'src/render/butterfly.js',
-        'src/render/particles.js', 'src/render/text.js',
-        'src/render/ui.js', 'src/render/grass.js',
-        'src/render/background.js', 'src/render/board.js',
-        'src/render/effects.js', 'src/render/transition.js', 'src/audio/engine.mjs', 'src/ui/input.mjs', 'src/ui/keyboard.mjs', 'src/ui/pointer.mjs', 'src/ui/widgets.mjs', 'src/ui/widget-flow.mjs', 'src/ui/accessibility.mjs',
+        'src/core/levels.mjs',
+        'src/core/autotile.mjs', 'src/core/map-generator.mjs', 'src/ui/guide.mjs', 'src/core/save.mjs',
+        'src/ui/layout.mjs', 'src/ui/gestures.mjs', 'src/render/renderer.mjs',
+        'src/render/camera.mjs', 'src/render/sprites.mjs', 'src/ui/frame.mjs',
+        'src/render/toudou.mjs', 'src/render/butterfly.mjs',
+        'src/render/particles.mjs', 'src/render/text.mjs',
+        'src/render/ui.mjs', 'src/render/grass.mjs',
+        'src/render/background.mjs', 'src/render/board.mjs',
+        'src/render/effects.mjs', 'src/render/transition.mjs', 'src/audio/engine.mjs', 'src/ui/input.mjs', 'src/ui/keyboard.mjs', 'src/ui/pointer.mjs', 'src/ui/widgets.mjs', 'src/ui/widget-flow.mjs', 'src/ui/accessibility.mjs',
         'src/ui/menu-screens.mjs', 'src/ui/overlay-screens.mjs', 'src/ui/game-screen.mjs',
         'src/ui/guide-flow.mjs', 'src/ui/modal-flow.mjs', 'src/ui/navigation.mjs',
         'src/ui/attempt-flow.mjs', 'src/ui/game-actions.mjs',
@@ -226,17 +227,17 @@ test('font: every display string literal is covered by the charset (audit)', () 
     // Non-display literals, per file. Add a literal here only when it provably
     // never reaches the canvas; display strings must stay in FONT_CHARSET.
     const ALLOWED = {
-        'src/core/engine.js': ['fleche_plus', 'katana_plus', 'katana_infini', 'off_grid', 'mine_boom', 'auto_launch'],
+        'src/core/engine.mjs': ['fleche_plus', 'katana_plus', 'katana_infini', 'off_grid', 'mine_boom', 'auto_launch'],
         'src/ui/guide.mjs': ['cut_grass'],
         'src/core/save.mjs': ['cut_grass'],
-        'src/ui/layout.js': ['toggle_sound', 'toggle_music'],
-        'src/render/renderer.js': ['toudou_idle', 'ambient_tuft', 'ambient_flower_1', 'ambient_flower_2', 'ambient_sun', 'mine_blink', 'coin_spin_', 'fx_arrow_shrink'],
-        'src/render/sprites.js': ['|'],
-        'src/render/text.js': ['|', '|sh'],
-        'src/render/toudou.js': ['toudou_hop', 'toudou_poof', 'toudou_idle', 'toudou_blink', 'toudou_win', 'toudou_land'],
-        'src/render/butterfly.js': ['ambient_butterfly_fly', 'ambient_butterfly_rest'],
-        'src/render/board.js': ['|mirror', 'fx_toggle_throw'],
-        'src/render/effects.js': ['fx_arrow_pop', 'fx_sparkle', 'toudou_eat', 'toudou_turn', 'fx_carrot_pop', 'fx_veg_burst', 'fx_slash', 'fx_arrow_shrink', 'fx_toggle_throw', 'auto_launch', 'toudou_anticipate', 'toudou_win', 'fx_confetti', 'mine_boom', 'fx_boom', 'toudou_dizzy', 'off_grid', 'toudou_idle'],
+        'src/ui/layout.mjs': ['toggle_sound', 'toggle_music'],
+        'src/render/renderer.mjs': ['toudou_idle', 'ambient_tuft', 'ambient_flower_1', 'ambient_flower_2', 'ambient_sun', 'mine_blink', 'coin_spin_', 'fx_arrow_shrink'],
+        'src/render/sprites.mjs': ['|'],
+        'src/render/text.mjs': ['|', '|sh'],
+        'src/render/toudou.mjs': ['toudou_hop', 'toudou_poof', 'toudou_idle', 'toudou_blink', 'toudou_win', 'toudou_land'],
+        'src/render/butterfly.mjs': ['ambient_butterfly_fly', 'ambient_butterfly_rest'],
+        'src/render/board.mjs': ['|mirror', 'fx_toggle_throw'],
+        'src/render/effects.mjs': ['fx_arrow_pop', 'fx_sparkle', 'toudou_eat', 'toudou_turn', 'fx_carrot_pop', 'fx_veg_burst', 'fx_slash', 'fx_arrow_shrink', 'fx_toggle_throw', 'auto_launch', 'toudou_anticipate', 'toudou_win', 'fx_confetti', 'mine_boom', 'fx_boom', 'toudou_dizzy', 'off_grid', 'toudou_idle'],
         'src/audio/engine.mjs': ['C#', 'D#', 'F#', 'G#', 'A#', 'auto_launch', 'mine_boom', 'off_grid'],
         'src/ui/pointer.mjs': ['fx_arrow_shrink'],
         'src/ui/widgets.mjs': ['level_', 'tool_', 'launch_stop', 'buy_', '|'],
@@ -248,13 +249,17 @@ test('font: every display string literal is covered by the charset (audit)', () 
         'src/ui/game-actions.mjs': ['fx_arrow_shrink', 'fx_arrow_pop'],
         'src/ui/frame-flow.mjs': ['auto_launch'],
         'src/ui/menu-actions.mjs': ['modal_0', 'modal_1', 'launch_stop', 'toggle_sound', 'toggle_music', 'level_', 'tool_', 'buy_'],
-        'src/ui/app.mjs': ['../core/version.mjs', '../core/run-loop.mjs', './guide.mjs', './guide-flow.mjs', './modal-flow.mjs', './navigation.mjs', './attempt-flow.mjs', './input.mjs', './keyboard.mjs', './pointer.mjs', './widgets.mjs', './widget-flow.mjs', './accessibility.mjs', './menu-screens.mjs', './overlay-screens.mjs', './game-screen.mjs', './game-actions.mjs', './frame-flow.mjs', './menu-actions.mjs', './debug-flow.mjs', '../core/save.mjs', '../audio/engine.mjs', 'auto_launch']
+        'src/ui/app.mjs': ['auto_launch']
     };
     const inCS = new Set([...CS]);
     const problems = [];
     for (const file of files) {
         let src = read_src(file);
         src = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+        // Strip module syntax: import specifiers and export lists are not display strings.
+        src = src.replace(/^import\s+.*$/gm, '')
+            .replace(/^export\s*\{.*$/gm, '')
+            .replace(/^export\s+default\s+.*$/gm, '');
         const re = /'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"/g;
         let m;
         while ((m = re.exec(src))) {

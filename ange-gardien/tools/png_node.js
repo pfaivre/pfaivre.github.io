@@ -20,6 +20,21 @@ function loadLib(file, name) {
     return new Function(fs.readFileSync(file, 'utf8') + '\n;return ' + name + ';')();
 }
 
+// Strip ES module syntax to make a .mjs source loadable via new Function().
+function mjsToClassic(src) {
+    src = src.replace(/^import\s+[\s\S]*?from\s+['"][^'"]+['"];?\s*$/gm, '');
+    src = src.replace(/^import\s+['"][^'"]+['"];?\s*$/gm, '');
+    src = src.replace(/^export\s*\{[\s\S]*?\};?\s*$/gm, '');
+    src = src.replace(/^export\s+default\s+.*?;?\s*$/gm, '');
+    src = src.replace(/^export\s+(const|let|var|function|class)\s/gm, '$1 ');
+    return src;
+}
+
+// Evaluates a .mjs module source and returns its named export.
+function loadModule(file, name) {
+    return new Function(mjsToClassic(fs.readFileSync(file, 'utf8')) + '\n;return ' + name + ';')();
+}
+
 // tools/px_lib.js -> PX_LIB.
 function loadPx(rootDir) {
     return loadLib(path.join(rootDir, 'tools', 'px_lib.js'), 'PX_LIB');
@@ -39,11 +54,16 @@ function loadPng(rootDir) {
 // the game's own grass baker and rng, and the carrot sprite source. The
 // contract is documented in tools/icon_grid.js (AGIconGrid.build_source).
 function loadIconDeps(rootDir) {
+    // Concatenate in dependency order: levels -> engine -> grass.
+    const coreSrc = ['src/core/levels.mjs', 'src/core/engine.mjs', 'src/render/grass.mjs']
+        .map(f => mjsToClassic(fs.readFileSync(path.join(rootDir, f), 'utf8')))
+        .join('\n');
+    const scope = new Function(coreSrc + '\n;return { bake_grass_field: bake_grass_field, make_rng: make_rng };')();
     return {
         PX: loadPx(rootDir),
         PNG: loadPng(rootDir),
-        bake_grass_field: loadLib(path.join(rootDir, 'src/render/grass.js'), 'bake_grass_field'),
-        make_rng: loadLib(path.join(rootDir, 'src/core/engine.js'), 'make_rng'),
+        bake_grass_field: scope.bake_grass_field,
+        make_rng: scope.make_rng,
         carrotSrc: fs.readFileSync(path.join(rootDir, 'sprites-pixel', 'carrot.px'), 'utf8')
     };
 }
@@ -60,6 +80,9 @@ module.exports = {
     loadLib: loadLib,
     loadPx: loadPx,
     loadPng: loadPng,
+    loadLib: loadLib,
+    loadModule: loadModule,
+    mjsToClassic: mjsToClassic,
     loadIconDeps: loadIconDeps,
     sheetWriter: sheetWriter
 };

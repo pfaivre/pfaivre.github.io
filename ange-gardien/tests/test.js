@@ -7,6 +7,17 @@ const assert = require('node:assert/strict');
 
 const ROOT = path.join(__dirname, '..');
 
+// Strip ES module syntax to make a source loadable via new Function().
+// Used to build the flat test environment E from native .mjs sources.
+function mjsToClassic(src) {
+    src = src.replace(/^import\s+[\s\S]*?from\s+['"][^'"]+['"];?\s*$/gm, '');
+    src = src.replace(/^import\s+['"][^'"]+['"];?\s*$/gm, '');
+    src = src.replace(/^export\s*\{[\s\S]*?\};?\s*$/gm, '');
+    src = src.replace(/^export\s+default\s+.*?;?\s*$/gm, '');
+    src = src.replace(/^export\s+(const|let|var|function|class)\s/gm, '$1 ');
+    return src;
+}
+
 function read_src(name) {
     return fs.readFileSync(path.join(ROOT, name), 'utf8');
 }
@@ -15,8 +26,40 @@ function read_case(name) {
     return fs.readFileSync(path.join(__dirname, name), 'utf8');
 }
 
-const src = ['src/core/engine.js', 'src/core/autotile.js', 'src/core/map-generator.js']
-    .map(read_src).join('\n');
+// Topological order: each module's dependencies come before it.
+const RUNTIME_MODULES = [
+    'src/core/levels.mjs',
+    'src/core/engine.mjs',
+    'src/ui/layout.mjs',
+    'src/ui/gestures.mjs',
+    'src/render/animations.mjs',
+    'src/render/grass.mjs',
+    'src/core/autotile.mjs',
+    'src/core/map-generator.mjs',
+    'src/render/renderer.mjs',
+    'src/render/camera.mjs',
+    'src/render/sprites.mjs',
+    'src/render/text.mjs',
+    'src/render/particles.mjs',
+    'src/render/effects.mjs',
+    'src/render/toudou.mjs',
+    'src/render/butterfly.mjs',
+    'src/render/board.mjs',
+    'src/render/background.mjs',
+    'src/render/ui.mjs',
+    'src/render/transition.mjs',
+    'src/ui/frame.mjs',
+];
+
+// Classic files that remain (shared root file, SW-only, generated data).
+const CLASSIC_FILES = [
+    '../storage.js',
+    'src/core/version.js',
+    'src/generated/sprites-pixel-data.js',
+];
+
+const src = CLASSIC_FILES.map(read_src).join('\n') + '\n' +
+    RUNTIME_MODULES.map(f => mjsToClassic(read_src(f))).join('\n');
 
 const E = new Function(src + '\n;return {' +
     'DIR_NAMES, DX, DY, OPP, NEIGH8, CELL_EMPTY, CELL_WALL, CELL_BUSH, CELL_CARROT, CELL_START, CELL_MINE,' +
@@ -31,7 +74,15 @@ const E = new Function(src + '\n;return {' +
     'poof_back, stop_run,' +
     'advance_core, arm_mines_around, make_world, in_grid, score_run, stars_for, total_coins,' +
     'AUTOTILE_VARIANTS, autotile_mask, autotile_index, autotile_sprite_name,' +
-    'autotile_flip_v, autotile_flip_h, autotile_kind, autotile_cell_mask' +
+    'autotile_flip_v, autotile_flip_h, autotile_kind, autotile_cell_mask,' +
+    'Renderer, AGLayout, AGGestures, AGFrame, AGTransition,' +
+    'ANIMS, anim_frames, anim_frame, anim_frame_phase, anim_duration,' +
+    'GRASS_LADDER, bake_grass_field,' +
+    'FONT_CHARSET, FONT_COLS, FONT_CELL_W, FONT_CELL_H, FONT_GW, FONT_GH,' +
+    'FONT_BIG_COLS, FONT_BIG_CELL_W, FONT_BIG_CELL_H, FONT_BIG_GW, FONT_BIG_GH,' +
+    'font_metrics, text_shadow_style,' +
+    'plunge_pos, arrow_angle_for, angle_for_dir,' +
+    'load_json, save_json, remove_raw, AG_VERSION, SPRITES_ATLAS, SPRITES' +
     '};')();
 
 node_before(async () => {
@@ -72,12 +123,6 @@ node_before(async () => {
         layout: layoutModule,
         gestures: gesturesModule
     };
-    // Classic versions for consistency testing
-    E.classicLayout = new Function(read_src('src/ui/layout.js') + '\n;return AGLayout;')();
-    E.classicGestures = new Function(
-        read_src('src/ui/layout.js') + '\n' +
-        read_src('src/ui/gestures.js') +
-        '\n;return AGGestures;')();
     E.createAudio = audioModule.createAudio;
     E.createGuideFlow = guideFlowModule.createGuideFlow;
     E.createModalFlow = modalFlowModule.createModalFlow;
@@ -245,14 +290,13 @@ const CASE_FILES = [
     'test-png.js',
     'test-icons.js',
     'test-sw.js',
-    'test-mjs-consistency.js',
     'test-app.js'
 ];
 for (const name of CASE_FILES) {
     const run_cases = new Function(
         'E', 'test', 'assertEqual', 'assertTrue', 'assertDeepEqual', 'hand_map', 'solve_map',
-        'SPRITES_SRC', 'read_src', 'require', 'base_dir',
+        'SPRITES_SRC', 'read_src', 'mjsToClassic', 'require', 'base_dir',
         read_case(name));
     run_cases(E, test, assertEqual, assertTrue, assertDeepEqual, hand_map, solve_map,
-        read_src('src/generated/sprites-pixel-data.js'), read_src, require, ROOT);
+        read_src('src/generated/sprites-pixel-data.js'), read_src, mjsToClassic, require, ROOT);
 }

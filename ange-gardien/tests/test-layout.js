@@ -1,5 +1,5 @@
 
-const L = new Function(read_src('src/ui/layout.js') + '\n;return AGLayout;')();
+const L = E.AGLayout;
 
 function layout_text_width(text, scale) {
     const s = String(text).toUpperCase();

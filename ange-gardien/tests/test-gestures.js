@@ -1,8 +1,5 @@
 
-const G = new Function(
-    read_src('src/ui/layout.js') + '\n' +
-    read_src('src/ui/gestures.js') +
-    '\n;return { AGLayout: AGLayout, AGGestures: AGGestures };')();
+const G = { AGLayout: E.AGLayout, AGGestures: E.AGGestures };
 
 // Shared pan fixture: a fresh pan gesture, a manual-mode camera and bounds.
 function fresh_pan(camX, camY, maxX, maxY) {

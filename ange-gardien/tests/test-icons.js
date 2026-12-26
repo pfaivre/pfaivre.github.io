@@ -40,7 +40,7 @@
     const ICON = PWA.ICON;
 
     // The game grass palette (the baker and rng themselves come in deps).
-    const GRASS_LADDER = new Function(read_src('src/render/grass.js') +
+    const GRASS_LADDER = new Function(mjsToClassic(read_src('src/render/grass.mjs')) +
         '\n;return GRASS_LADDER;')();
     const carrotPx = PX.parse_px('carrot', deps.carrotSrc);
     const carrotColors = PX.px_colors(carrotPx);
@@ -228,8 +228,9 @@
             'tools/png_node.js',
             'tools/px_lib.js',
             'tools/png_lib.js',
-            'src/render/grass.js',
-            'src/core/engine.js',
+            'src/render/grass.mjs',
+            'src/core/engine.mjs',
+            'src/core/levels.mjs',
             'sprites-pixel/carrot.px'
         ];
         try {

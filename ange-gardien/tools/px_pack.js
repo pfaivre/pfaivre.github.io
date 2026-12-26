@@ -117,7 +117,10 @@ function generateAutotiles(io, PX) {
     const parse_px = PX.parse_px;
     const px_colors = PX.px_colors;
     const serialize_px = PX.serialize_px;
-    const AT = new Function(io.readText('src/core/autotile.js') +
+    const PNG_NODE = require(path.join(io.root, 'tools', 'png_node.js'));
+    const atSrc = ['src/core/levels.mjs', 'src/core/engine.mjs', 'src/core/autotile.mjs']
+        .map(f => PNG_NODE.mjsToClassic(io.readText(f))).join('\n');
+    const AT = new Function(atSrc +
         '\n;return { AUTOTILE_VARIANTS: AUTOTILE_VARIANTS };')();
     const variants = AT.AUTOTILE_VARIANTS;
     if (variants.length !== 47) { throw new Error('expected 47 autotile variants, got ' + variants.length); }
