@@ -1,13 +1,13 @@
 // Ange Gardien — viewport frame wiring.
 // Focused module (AGENTS.md): owns the Renderer-side half of the full-bleed
 // canvas work — the safe-area probe, the UI-frame derivation inputs, the UI
-// layout metrics and the UI draw transform — so ange-gardien-render.js stays
-// focused on the frame loop/board and ange-gardien-ui.js on screens.
-// Pure geometry lives in AGLayout (ange-gardien-layout.js); this file holds
+// layout metrics and the UI draw transform — so src/render/renderer.js stays
+// focused on the frame loop/board and src/ui/app.js on screens.
+// Pure geometry lives in AGLayout (src/ui/layout.js); this file holds
 // the DOM probe and the Renderer prototype extensions.
-// Classic script, shared globals. Load AFTER ange-gardien-render.js (it
+// Classic script, shared globals. Load AFTER src/render/renderer.js (it
 // extends Renderer.prototype) and BEFORE any Renderer is constructed;
-// ange-gardien-transition.js and ange-gardien-ui.js call draw_ui_framed.
+// src/render/transition.js and src/ui/app.js call draw_ui_framed.
 
 var AGFrame = (function() {
     // env(safe-area-inset-*), CSS px, read through a hidden probe. The game
@@ -18,7 +18,7 @@ var AGFrame = (function() {
     // indicator). Zeros when there is no DOM (Node tests) or no env() support.
     // The probe is appended and removed on every call: it is a forced style
     // recalc, so callers coalesce resize events (see schedule_resize in
-    // ange-gardien-ui.js) instead of probing several times per change.
+    // src/ui/app.js) instead of probing several times per change.
     function read_safe_insets(doc) {
         var zero = { top: 0, right: 0, bottom: 0, left: 0 };
         if (!doc || !doc.createElement || !doc.body || !doc.defaultView ||
@@ -65,7 +65,7 @@ Renderer.prototype.read_insets = function(rect) {
 // UI layout metrics in FRAME space. The world starts below the top inset and
 // ends above the HUD bar, both measured inside the frame; the HUD bar sits at
 // the frame bottom — which is the canvas bottom (bottom inset reclaimed,
-// SPEC §8) — and Renderer.draw_chrome (ange-gardien-render-ui.js) extends its
+// SPEC §8) — and Renderer.draw_chrome (src/render/ui.js) extends its
 // paint to the canvas left/right edges. uiLayout is always fully populated
 // after this runs — test fakes must provide worldX/worldY/worldW/worldH too.
 Renderer.prototype.compute_ui_layout = function() {
@@ -92,7 +92,7 @@ Renderer.prototype.compute_ui_layout = function() {
 // missed on one path. The callers keep their own baseScale/slide transforms;
 // this adds only the frame origin around ui_draw. Reads this.ctx at call time
 // (the transition swaps it to an offscreen context for the capture) — the
-// load-bearing invariant documented in ange-gardien-transition.js.
+// load-bearing invariant documented in src/render/transition.js.
 Renderer.prototype.draw_ui_framed = function(dt) {
     var ctx = this.ctx;
     var F = this.ui_frame;

@@ -1,5 +1,5 @@
 // App-icon tests: the icon is a centered 28x28 zoom into one board cell —
-// the game's own grass field (ange-gardien-render-grass.js, baked at the
+// the game's own grass field (src/render/grass.js, baked at the
 // native 32x32 cell) with the carrot sprite centered like cell_sprite()
 // centers it, cropped without resampling any source pixel — deterministic,
 // maskable-safe, and the checked-in PNGs match the generators pixel-exact.
@@ -40,7 +40,7 @@
     const ICON = PWA.ICON;
 
     // The game grass palette (the baker and rng themselves come in deps).
-    const GRASS_LADDER = new Function(read_src('ange-gardien-render-grass.js') +
+    const GRASS_LADDER = new Function(read_src('src/render/grass.js') +
         '\n;return GRASS_LADDER;')();
     const carrotPx = PX.parse_px('carrot', deps.carrotSrc);
     const carrotColors = PX.px_colors(carrotPx);
@@ -228,8 +228,8 @@
             'tools/png_node.js',
             'tools/px_lib.js',
             'tools/png_lib.js',
-            'ange-gardien-render-grass.js',
-            'ange-gardien-engine.js',
+            'src/render/grass.js',
+            'src/core/engine.js',
             'sprites-pixel/carrot.px'
         ];
         try {

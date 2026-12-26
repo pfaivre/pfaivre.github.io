@@ -14,9 +14,9 @@ function read_case(name) {
     return fs.readFileSync(path.join(__dirname, name), 'utf8');
 }
 
-const src = ['ange-gardien-engine.js', 'ange-gardien-autotile.js', 'ange-gardien-gen.js',
-    'ange-gardien-guide.js', 'ange-gardien-save.js',
-    'ange-gardien-audio.js']
+const src = ['src/core/engine.js', 'src/core/autotile.js', 'src/core/map-generator.js',
+    'src/ui/guide.js', 'src/core/save.js',
+    'src/audio/engine.js']
     .map(read_src).join('\n');
 
 const E = new Function(src + '\n;return {' +

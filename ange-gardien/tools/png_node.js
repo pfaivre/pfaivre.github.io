@@ -42,8 +42,8 @@ function loadIconDeps(rootDir) {
     return {
         PX: loadPx(rootDir),
         PNG: loadPng(rootDir),
-        bake_grass_field: loadLib(path.join(rootDir, 'ange-gardien-render-grass.js'), 'bake_grass_field'),
-        make_rng: loadLib(path.join(rootDir, 'ange-gardien-engine.js'), 'make_rng'),
+        bake_grass_field: loadLib(path.join(rootDir, 'src/render/grass.js'), 'bake_grass_field'),
+        make_rng: loadLib(path.join(rootDir, 'src/core/engine.js'), 'make_rng'),
         carrotSrc: fs.readFileSync(path.join(rootDir, 'sprites-pixel', 'carrot.px'), 'utf8')
     };
 }

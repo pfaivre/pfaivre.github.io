@@ -3,8 +3,8 @@
 // layout.js is prepended because toudou_screen_point/iris_anchors convert
 // through AGLayout.to_canvas since the full-bleed frame change.
 const T = new Function(
-    read_src('ange-gardien-layout.js') +
-    read_src('ange-gardien-transition.js') +
+    read_src('src/ui/layout.js') +
+    read_src('src/render/transition.js') +
     '\n;return { AGTransition: AGTransition, AGLayout: AGLayout };')();
 const AG = T.AGTransition;
 
@@ -12,17 +12,17 @@ const AG = T.AGTransition;
 const H = new Function('read_src', read_src('tests/test-fake-dom.js')
     + '\n;return { recording_canvas: recording_canvas, fake_document: fake_document };')(read_src);
 const AGD_SCOPE = new Function('document',
-    read_src('ange-gardien-layout.js') +
-    read_src('ange-gardien-transition.js') +
+    read_src('src/ui/layout.js') +
+    read_src('src/render/transition.js') +
     '\n;return { AGTransition: AGTransition, AGLayout: AGLayout };')(H.fake_document);
 const AGD = AGD_SCOPE.AGTransition;
 
-// The REAL frame-module methods (ange-gardien-frame.js), loaded against a
+// The REAL frame-module methods (src/ui/frame.js), loaded against a
 // dummy Renderer so plain-object fakes can reuse the production
 // draw_ui_framed/read_insets instead of mirroring them.
 const FRAME = new Function('document', 'Renderer',
-    read_src('ange-gardien-layout.js') +
-    read_src('ange-gardien-frame.js') +
+    read_src('src/ui/layout.js') +
+    read_src('src/ui/frame.js') +
     '\n;return { AGFrame: AGFrame, AGLayout: AGLayout,' +
     ' draw_ui_framed: Renderer.prototype.draw_ui_framed,' +
     ' read_insets: Renderer.prototype.read_insets,' +
@@ -72,9 +72,9 @@ FakeRenderer.prototype.resize = function() {
 };
 FakeRenderer.prototype.draw = function(dt) { this.frames_drawn++; };
 const G = new Function('document', 'Renderer',
-    read_src('ange-gardien-layout.js') +
-    read_src('ange-gardien-frame.js') +
-    read_src('ange-gardien-transition.js') +
+    read_src('src/ui/layout.js') +
+    read_src('src/ui/frame.js') +
+    read_src('src/render/transition.js') +
     '\n;return { AGTransition: AGTransition, AGLayout: AGLayout, AGFrame: AGFrame };')(H.fake_document, FakeRenderer);
 
 function fake_overlay_r() {

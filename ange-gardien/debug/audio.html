@@ -86,8 +86,8 @@
     <div id="result">pending</div>
   </main>
 
-  <script src="../ange-gardien-audio.js"></script>
-  <script src="../ange-gardien-audio-debug.js"></script>
+  <script src="../src/audio/engine.js"></script>
+  <script src="audio-debug.js"></script>
   <script>
     window.onerror = function(msg, src, line) {
       document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + (src || '').split('/').pop() + ':' + line;

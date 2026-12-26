@@ -30,8 +30,8 @@
 // committing a menu-push background offset (the sway stays where it was).
 //
 // Integration: the IIFE at the bottom wraps Renderer.prototype.draw (this file
-// loads after ange-gardien-render.js) to advance the timer and paint the
-// overlay after the regular frame. ange-gardien-ui.js asks AGTransition.for_pair
+// loads after src/render/renderer.js) to advance the timer and paint the
+// overlay after the regular frame. src/ui/app.js asks AGTransition.for_pair
 // for the style/direction of each screen switch and gates pointer/keyboard input
 // while one runs. When this file is not loaded (Node unit tests, focused debug
 // pages) Renderer.prototype.draw stays the original and nothing changes.
@@ -360,7 +360,7 @@ var AGTransition = (function() {
     // canvas and silently corrupt both the capture and the presented frame.
     // The try/finally guarantees the swap is undone even when ui_draw throws.
     // The safe-area frame translate is NOT applied here: it lives in
-    // Renderer.draw_ui_framed (ange-gardien-frame.js), the single choke point
+    // Renderer.draw_ui_framed (src/ui/frame.js), the single choke point
     // every ui_draw call path goes through, so captured and live content
     // always share the same transform.
     //
@@ -551,7 +551,7 @@ var AGTransition = (function() {
 
 
 // Renderer glue. Guarded so the file stays loadable in Node (pure-logic tests)
-// and on focused debug pages that load ange-gardien-render.js without the
+// and on focused debug pages that load src/render/renderer.js without the
 // transition: there, nothing is wrapped and begin_transition is absent.
 (function() {
     if (typeof Renderer === 'undefined') { return; }

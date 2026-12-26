@@ -1,6 +1,6 @@
 
 (function() {
-    const A = new Function(read_src('ange-gardien-anims.js') +
+    const A = new Function(read_src('src/render/animations.js') +
         '\n;return { ANIMS: ANIMS, anim_frames: anim_frames, anim_frame: anim_frame, anim_frame_phase: anim_frame_phase, anim_duration: anim_duration };')();
     const SPRITES = new Function(SPRITES_SRC + '\n;return SPRITES;')();
     const PX = new Function(read_src('tools/px_lib.js') + '\n;return PX_LIB;')();
@@ -225,7 +225,7 @@
             }
         }
         const BGSRC = new Function('var Renderer = function() {};'
-            + read_src('ange-gardien-render-bg.js')
+            + read_src('src/render/background.js')
             + '\n;return { CLOUD_SPRITES: CLOUD_SPRITES };')();
         const staticSprites = {};
         for (const s of BGSRC.CLOUD_SPRITES) { staticSprites[s] = true; }

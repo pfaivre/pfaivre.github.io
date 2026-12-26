@@ -36,7 +36,7 @@
       <div class="section-head"><h2 class="title">Transitions entre écrans neutres</h2></div>
       <p class="info-label">
         Trois écrans neutres (A, B, C) animés par le vrai moteur de transitions
-        (<code>ange-gardien-transition.js</code>) par-dessus le vrai fond de menu du jeu.
+        (<code>src/render/transition.js</code>) par-dessus le vrai fond de menu du jeu.
         Chaque bouton déclenche un style : le fondu tramé, l'iris noir (qui part du bouton
         cliqué, marque une pause sur noir, puis s'ouvre — dans le jeu il s'ouvre depuis
         Toudou), et le push parallaxe dans les deux directions. Le fond du push garde sa
@@ -66,23 +66,23 @@
   </main>
 
   <script src="../sprites-pixel-data.js"></script>
-  <script src="../ange-gardien-anims.js"></script>
-  <script src="../ange-gardien-engine.js"></script>
-  <script src="../ange-gardien-autotile.js"></script>
-  <script src="../ange-gardien-layout.js"></script>
-  <script src="../ange-gardien-gestures.js"></script>
-  <script src="../ange-gardien-render.js"></script>
-  <script src="../ange-gardien-frame.js"></script>
-  <script src="../ange-gardien-render-toudou.js"></script>
-  <script src="../ange-gardien-render-butterfly.js"></script>
-  <script src="../ange-gardien-render-particles.js"></script>
-  <script src="../ange-gardien-render-text.js"></script>
-  <script src="../ange-gardien-render-ui.js"></script>
-  <script src="../ange-gardien-render-grass.js"></script>
-  <script src="../ange-gardien-render-bg.js"></script>
-  <script src="../ange-gardien-render-board.js"></script>
-  <script src="../ange-gardien-render-fx.js"></script>
-  <script src="../ange-gardien-transition.js"></script>
+  <script src="../src/render/animations.js"></script>
+  <script src="../src/core/engine.js"></script>
+  <script src="../src/core/autotile.js"></script>
+  <script src="../src/ui/layout.js"></script>
+  <script src="../src/ui/gestures.js"></script>
+  <script src="../src/render/renderer.js"></script>
+  <script src="../src/ui/frame.js"></script>
+  <script src="../src/render/toudou.js"></script>
+  <script src="../src/render/butterfly.js"></script>
+  <script src="../src/render/particles.js"></script>
+  <script src="../src/render/text.js"></script>
+  <script src="../src/render/ui.js"></script>
+  <script src="../src/render/grass.js"></script>
+  <script src="../src/render/background.js"></script>
+  <script src="../src/render/board.js"></script>
+  <script src="../src/render/effects.js"></script>
+  <script src="../src/render/transition.js"></script>
   <script>
     window.onerror = function(msg, src, line) {
       document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + (src || '').split('/').pop() + ':' + line;

@@ -146,7 +146,7 @@ function fake_audio(context, options) {
             return Promise.resolve();
         }
     }
-    const source = read_src('ange-gardien-audio.js');
+    const source = read_src('src/audio/engine.js');
     const A = new Function('AudioContext', 'setInterval', 'clearInterval',
         source + '\n;return AGAUDIO;')(
             FakeAudioContext,

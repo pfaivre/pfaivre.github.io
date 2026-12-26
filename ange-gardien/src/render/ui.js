@@ -231,7 +231,7 @@ Renderer.prototype.draw_stars = function(cx, y, n, size) {
 };
 
 // Text on wood with the unified per-font shadow (see TEXT_SHADOW_SMALL /
-// TEXT_SHADOW_BIG in ange-gardien-render-text.js). scale is in UI units
+// TEXT_SHADOW_BIG in src/render/text.js). scale is in UI units
 // (see upx); big selects the dedicated large-text font. Both variants take
 // the same parameters so the pair stays symmetric.
 Renderer.prototype.draw_wood_text = function(cx, y, text, color, scale, big) {

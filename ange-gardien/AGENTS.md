@@ -67,24 +67,24 @@ the whole flow end to end.
 
 | File | Responsibility |
 | --- | --- |
-| `ange-gardien-engine.js` | Canonical game rules, run state, placement, scoring, and levels |
-| `ange-gardien-gen.js` | Seeded, solvable map generation |
-| `ange-gardien-guide.js` | Paged onboarding content, first-appearance triggers, and illustrative scenes |
-| `ange-gardien-save.js` | Save validation, migration, and persistence |
-| `ange-gardien-layout.js` | Responsive widget geometry, scroll metrics, modal fitting, and pure view geometry (`inset_frame`, `canvas_insets`, `reclaim_bottom` — the bottom-inset reclaim policy, `chrome_rects`, canvas↔frame converters, `pick_widget`) |
-| `ange-gardien-gestures.js` | Explicit scroll/pan state machines and motion physics |
-| `ange-gardien-render.js` | Renderer, camera, frame loop, and board composition |
-| `ange-gardien-frame.js` | Viewport frame wiring: the safe-area probe (`AGFrame.read_safe_insets`), canvas-relative insets, `compute_ui_layout`, and `draw_ui_framed` — the single UI-draw transform choke point every UI-draw path uses |
+| `src/core/engine.js` | Canonical game rules, run state, placement, scoring, and levels |
+| `src/core/map-generator.js` | Seeded, solvable map generation |
+| `src/ui/guide.js` | Paged onboarding content, first-appearance triggers, and illustrative scenes |
+| `src/core/save.js` | Save validation, migration, and persistence |
+| `src/ui/layout.js` | Responsive widget geometry, scroll metrics, modal fitting, and pure view geometry (`inset_frame`, `canvas_insets`, `reclaim_bottom` — the bottom-inset reclaim policy, `chrome_rects`, canvas↔frame converters, `pick_widget`) |
+| `src/ui/gestures.js` | Explicit scroll/pan state machines and motion physics |
+| `src/render/renderer.js` | Renderer, camera, frame loop, and board composition |
+| `src/ui/frame.js` | Viewport frame wiring: the safe-area probe (`AGFrame.read_safe_insets`), canvas-relative insets, `compute_ui_layout`, and `draw_ui_framed` — the single UI-draw transform choke point every UI-draw path uses |
 | `ange-gardien-render-*.js` | Focused drawing, animation, background, and effect modules |
-| `ange-gardien-transition.js` | Screen-transition state machine (dithered fade, iris wipe, parallax menu push), Bayer dither tiles, content-layer capture, and the `Renderer.prototype.draw` wrap that composites the frames |
+| `src/render/transition.js` | Screen-transition state machine (dithered fade, iris wipe, parallax menu push), Bayer dither tiles, content-layer capture, and the `Renderer.prototype.draw` wrap that composites the frames |
 | `ange-gardien-version.js` | Build version — single source for the sw cache name (via `importScripts`) and the title-screen version line |
-| `ange-gardien-ui.js` | Screens, widgets, DOM events, accessibility text, and app orchestration |
-| `ange-gardien-audio.js` | Synthesized effects and generative music |
+| `src/ui/app.js` | Screens, widgets, DOM events, accessibility text, and app orchestration |
+| `src/audio/engine.js` | Synthesized effects and generative music |
 | `sw.js` | Offline application-shell caching |
 
 Keep game-rule decisions in the engine rather than duplicating them in UI or rendering.
-Prefer focused modules over adding substantial new responsibilities to `ange-gardien-ui.js`
-or `ange-gardien-render.js`, which are already large.
+Prefer focused modules over adding substantial new responsibilities to `src/ui/app.js`
+or `src/render/renderer.js`, which are already large.
 
 ## Development conventions
 
@@ -103,14 +103,14 @@ or `ange-gardien-render.js`, which are already large.
   is reclaimed per SPEC §8 — `AGLayout.reclaim_bottom`, applied in `Renderer.resize`), and
   `prefers-reduced-motion` behavior.
 - Text uses two pixel fonts that share one charset (`FONT_CHARSET` in
-  `ange-gardien-render-text.js`): the small `font` for body text and the dedicated
+  `src/render/text.js`): the small `font` for body text and the dedicated
   `font-big` for titles and prominent text (pass `big` to the draw helpers; button
   widgets take `big: true`). Glyphs live in `sprites-pixel/font.px` and
   `sprites-pixel/font-big.px`. Keep every display string inside the charset — the font
   tests audit the string literals of every runtime script (both quote styles) against
   FONT_CHARSET and fail on any missing glyph; non-display literals (ids, colors,
   separators) sit in an explicit per-file allowlist in `tests/test-font.js`.
-- If the save shape changes, update validation and migration in `ange-gardien-save.js` and
+- If the save shape changes, update validation and migration in `src/core/save.js` and
   test compatible older saves. Do not discard valid progress.
 
 ## Scripts and generated assets

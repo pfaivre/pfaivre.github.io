@@ -26,7 +26,7 @@
     var layout_cache = null;
     var guide_queue = [];
 
-    // Screen-pair transition policy lives in AGTransition.for_pair (ange-gardien-transition.js)
+    // Screen-pair transition policy lives in AGTransition.for_pair (src/render/transition.js)
     // — the single source of truth for which switches animate and in which
     // direction. Nothing here duplicates it.
 
@@ -55,7 +55,7 @@
     // The canvas is full-bleed; all UI geometry (layouts, widgets, drawing)
     // lives in the safe frame the renderer derives from the safe-area insets.
     // fw()/fh() are the FRAME size, and the UI draw runs translated by the
-    // frame origin (Renderer.draw_ui_framed in ange-gardien-frame.js).
+    // frame origin (Renderer.draw_ui_framed in src/ui/frame.js).
     // Conversions between canvas and frame space go through AGLayout.to_frame
     // / AGLayout.to_canvas — never hand-rolled arithmetic. The renderer
     // constructor always sets ui_frame, so no fallback here.
@@ -1126,11 +1126,11 @@
 
 
     // Stars, wood text and scroll-viewport drawing live on Renderer
-    // (ange-gardien-render-ui.js); text-scale fitting on Renderer too
-    // (ange-gardien-render-text.js).
+    // (src/render/ui.js); text-scale fitting on Renderer too
+    // (src/render/text.js).
 
     // Screen dispatch only. The safe-area frame translate is NOT here: it
-    // lives in Renderer.draw_ui_framed (ange-gardien-frame.js), the single
+    // lives in Renderer.draw_ui_framed (src/ui/frame.js), the single
     // choke point every ui_draw call path goes through (Renderer.draw x3 and
     // the transition's capture_content / draw_scroll_frame), so no path can
     // miss it.
@@ -1250,7 +1250,7 @@
 
     function draw_game_chrome(r) {
         // Chrome painting (bar + outside-frame strips) lives on the renderer
-        // as draw_chrome (ange-gardien-render-ui.js), geometry pinned in
+        // as draw_chrome (src/render/ui.js), geometry pinned in
         // AGLayout.chrome_rects; this keeps the screen dispatch thin.
         r.draw_chrome(current_layout());
         draw_deck(r);

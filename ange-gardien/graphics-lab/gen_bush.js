@@ -138,13 +138,13 @@ const BUSHES = [
 
 const GAME_HEADERS = {
     'bush-a': 'bush-a.px — 24x36 bush variant A « touffes » (big round clumps), circular base.\n' +
-        '# Picked per bush cell by bush_sprite_index(map.seed, x, y) — ange-gardien-engine.js. Drawn with a renderer lift (cell_sprite, 1/4 cell) so the base sits a quarter cell above the bottom edge; M7 palette.',
+        '# Picked per bush cell by bush_sprite_index(map.seed, x, y) — src/core/engine.js. Drawn with a renderer lift (cell_sprite, 1/4 cell) so the base sits a quarter cell above the bottom edge; M7 palette.',
     'bush-b': 'bush-b.px — 24x36 bush variant B « feuilles » (distinct small leaves), circular base.\n' +
-        '# Picked per bush cell by bush_sprite_index(map.seed, x, y) — ange-gardien-engine.js. Drawn with a renderer lift (cell_sprite, 1/4 cell) so the base sits a quarter cell above the bottom edge; M7 palette.',
+        '# Picked per bush cell by bush_sprite_index(map.seed, x, y) — src/core/engine.js. Drawn with a renderer lift (cell_sprite, 1/4 cell) so the base sits a quarter cell above the bottom edge; M7 palette.',
     'bush-c': 'bush-c.px — 24x36 bush variant C « mixte » (A clumps + B leaves detail), circular base.\n' +
-        '# Picked per bush cell by bush_sprite_index(map.seed, x, y) — ange-gardien-engine.js. Drawn with a renderer lift (cell_sprite, 1/4 cell) so the base sits a quarter cell above the bottom edge; M7 palette.',
+        '# Picked per bush cell by bush_sprite_index(map.seed, x, y) — src/core/engine.js. Drawn with a renderer lift (cell_sprite, 1/4 cell) so the base sits a quarter cell above the bottom edge; M7 palette.',
     'bush-d': 'bush-d.px — 24x36 bush variant D « dôme » (tall single-peak clump dome + edge leaves), circular base.\n' +
-        '# Picked per bush cell by bush_sprite_index(map.seed, x, y) — ange-gardien-engine.js. Drawn with a renderer lift (cell_sprite, 1/4 cell) so the base sits a quarter cell above the bottom edge; M7 palette.',
+        '# Picked per bush cell by bush_sprite_index(map.seed, x, y) — src/core/engine.js. Drawn with a renderer lift (cell_sprite, 1/4 cell) so the base sits a quarter cell above the bottom edge; M7 palette.',
 };
 
 function main() {
