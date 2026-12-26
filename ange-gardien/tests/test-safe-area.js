@@ -1,10 +1,11 @@
 
 // Safe-area insets and the full-bleed UI frame (iOS Home-Screen app: the
-// canvas paints edge to edge, the interactive UI stays inside the safe
-// frame). Covers the pure geometry in AGLayout, the DOM probe and Renderer
-// wiring in ange-gardien-frame.js, and the per-screen containment claim —
-// with the REAL ui scale curve and the REAL text measurement (no mirrored
-// font metrics), across several device configurations.
+// canvas paints edge to edge, the interactive UI stays inside the safe frame
+// — top and side insets kept, BOTTOM inset reclaimed per SPEC §8). Covers the
+// pure geometry in AGLayout (including reclaim_bottom), the DOM probe and
+// Renderer wiring in ange-gardien-frame.js, and the per-screen containment
+// claim — with the REAL ui scale curve and the REAL text measurement (no
+// mirrored font metrics), across several device configurations.
 
 const renderSrc = ['ange-gardien-engine.js', 'ange-gardien-autotile.js', 'ange-gardien-anims.js', 'ange-gardien-layout.js', 'ange-gardien-gestures.js', 'ange-gardien-render.js', 'ange-gardien-frame.js', 'ange-gardien-render-toudou.js', 'ange-gardien-render-butterfly.js', 'ange-gardien-render-particles.js', 'ange-gardien-render-fx.js', 'ange-gardien-render-grass.js', 'ange-gardien-render-bg.js', 'ange-gardien-render-text.js', 'ange-gardien-render-ui.js']
     .map(read_src).join('\n');
@@ -143,12 +144,15 @@ test('safe-area: renderer applies canvas-relative insets (iPad header regression
         const r = new R.Renderer(sized_canvas(768, 992, 0, 32));   // iPad standalone geometry
         r.resize();
         assertEqual(r.insets.top, 0, 'top inset reduced by the 32px header offset');
-        assertEqual(r.insets.bottom, 20, 'bottom inset untouched (canvas reaches the viewport bottom)');
+        assertEqual(r.insets.bottom, 0, 'bottom inset reclaimed (SPEC §8)');
         assertEqual(r.ui_frame.y, 0, 'UI frame starts at the canvas top');
+        assertEqual(r.ui_frame.y + r.ui_frame.h, 992, 'frame reaches the canvas bottom');
         const r2 = new R.Renderer(sized_canvas(430, 932, 0, 0));    // iPhone: no header
         r2.resize();
         assertEqual(r2.insets.top, 24, 'control: no header offset -> inset passes through');
+        assertEqual(r2.insets.bottom, 0, 'control: bottom reclaimed too');
         assertEqual(r2.ui_frame.y, 24, 'control: frame starts below the status bar');
+        assertEqual(r2.ui_frame.y + r2.ui_frame.h, 932, 'control: frame reaches the canvas bottom');
     } finally {
         R.AGFrame.read_safe_insets = realRead;
     }
@@ -202,23 +206,59 @@ test('safe-area: space converters round-trip and hit-test in frame space', () =>
         'non-scrollable widgets ignore the viewport gate');
 });
 
-test('safe-area: the canvas stays full-bleed, only the UI frame is inset', () => {
+test('safe-area: the canvas stays full-bleed; the frame keeps top/side insets and reclaims the bottom', () => {
     const r = make_renderer(430, 932, { top: 59, right: 0, bottom: 34, left: 0 });
     assertEqual(r.viewW, 430, 'canvas width untouched');
     assertEqual(r.viewH, 932, 'canvas height untouched (no more CSS padding)');
-    assertDeepEqual(r.ui_frame, { x: 0, y: 59, w: 430, h: 839 }, 'UI frame inside the insets');
-    assertDeepEqual(r.insets, { top: 59, right: 0, bottom: 34, left: 0 }, 'insets recorded');
+    assertDeepEqual(r.ui_frame, { x: 0, y: 59, w: 430, h: 873 },
+        'UI frame below the status bar, down to the canvas bottom (bottom reclaimed)');
+    assertDeepEqual(r.insets, { top: 59, right: 0, bottom: 0, left: 0 },
+        'insets recorded (bottom reclaimed per SPEC §8)');
+});
+
+test('safe-area: the bottom inset is reclaimed (product policy, SPEC §8)', () => {
+    // Pure policy.
+    assertDeepEqual(L.reclaim_bottom({ top: 59, right: 47, bottom: 34, left: 47 }),
+        { top: 59, right: 47, bottom: 0, left: 47 }, 'bottom zeroed, other sides kept');
+    assertDeepEqual(L.reclaim_bottom(null), { top: 0, right: 0, bottom: 0, left: 0 },
+        'no insets -> zeros');
+    assertDeepEqual(L.reclaim_bottom({ top: NaN, bottom: undefined }),
+        { top: 0, right: 0, bottom: 0, left: 0 }, 'bad values count as zero');
+
+    // Reclaiming the bottom == ignoring it: same frame either way.
+    const withBottom = make_renderer(430, 932, { top: 59, right: 0, bottom: 34, left: 0 });
+    const withoutBottom = make_renderer(430, 932, { top: 59, right: 0, bottom: 0, left: 0 });
+    assertDeepEqual(withBottom.ui_frame, withoutBottom.ui_frame, 'bottom inset ignored');
+    assertDeepEqual(withBottom.ui_frame, { x: 0, y: 59, w: 430, h: 873 }, 'portrait frame');
+    assertEqual(withBottom.ui_frame.y + withBottom.ui_frame.h, 932,
+        'frame reaches the canvas bottom');
+
+    // The reclaimed space goes to the world and the HUD bar on the game screen.
+    withBottom.screen_name = 'game';
+    withBottom.compute_ui_layout();
+    const F = withBottom.ui_frame, hud = withBottom.hudLayout;
+    assertEqual(withBottom.uiLayout.worldH, F.h - hud.barH,
+        'world grows into the reclaimed space');
+    assertEqual(hud.botY + hud.barH, F.h, 'HUD bar bottom == frame bottom == canvas bottom');
+    const rects = L.chrome_rects(withBottom.viewW, withBottom.viewH, F, hud.botY, hud.barH);
+    assertDeepEqual(rects.map((x) => x.role).sort(), ['bar', 'top'], 'no bottom strip');
+    assertEqual(rects.find((x) => x.role === 'bar').h, hud.barH, 'bar exactly barH tall');
+
+    // Landscape: sides kept, bottom reclaimed -> full canvas height.
+    const land = make_renderer(932, 430, { top: 0, right: 47, bottom: 21, left: 47 });
+    assertDeepEqual(land.ui_frame, { x: 47, y: 0, w: 838, h: 430 }, 'landscape frame');
 });
 
 test('safe-area: zoom and UI scale come from the frame, not the canvas', () => {
     const full = make_renderer(1200, 900, { top: 0, right: 0, bottom: 0, left: 0 });
     const inset = make_renderer(1200, 900, { top: 50, right: 100, bottom: 50, left: 100 });
-    assertDeepEqual(inset.ui_frame, { x: 100, y: 50, w: 1000, h: 800 }, 'frame 1000x800');
+    assertDeepEqual(inset.ui_frame, { x: 100, y: 50, w: 1000, h: 850 },
+        'frame 1000x850 (bottom inset reclaimed)');
     assertEqual(full.zoom, 2, 'zero insets: zoom from the full canvas');
     assertEqual(inset.zoom, 1, 'insets: zoom from the frame');
     assertEqual(full.uiLayout.scale, 2, 'zero insets: UI scale from the full canvas');
     assertEqual(inset.uiLayout.scale, 1, 'insets: UI scale from the frame');
-    const same = make_renderer(1000, 800, { top: 0, right: 0, bottom: 0, left: 0 });
+    const same = make_renderer(1000, 850, { top: 0, right: 0, bottom: 0, left: 0 });
     assertEqual(same.zoom, inset.zoom, 'same frame -> same zoom');
     assertEqual(same.uiLayout.scale, inset.uiLayout.scale, 'same frame -> same UI scale');
 });
@@ -246,8 +286,10 @@ test('safe-area: the game world and the HUD live inside the safe frame', () => {
     assertEqual(L2.worldY, F.y, 'world starts below the status bar');
     assertEqual(L2.worldW, F.w, 'world spans the frame width');
     assertEqual(L2.worldH, F.h - hud.barH, 'world stops above the HUD bar');
-    assertEqual(hud.botY + hud.barH, F.h, 'HUD bar sits at the frame bottom (above the home indicator)');
-    assertTrue(L2.worldY + L2.worldH <= F.y + F.h, 'world never enters the bottom inset');
+    assertEqual(F.y + F.h, 932, 'frame reaches the canvas bottom (bottom reclaimed)');
+    assertEqual(hud.botY + hud.barH, F.h,
+        'HUD bar sits at the frame bottom == the canvas bottom (bottom reclaimed)');
+    assertTrue(L2.worldY + L2.worldH <= F.y + F.h, 'world stops above the HUD bar, inside the frame');
     for (let i = 0; i < hud.tools.length; i++) {
         const t = hud.tools[i];
         assertTrue(t.x >= 0 && t.x + t.w <= F.w && t.y >= 0 && t.y + t.h <= F.h,
@@ -266,6 +308,7 @@ test('safe-area: screen<->world mapping honours the frame origin', () => {
     r.compute_ui_layout();
     const L2 = r.uiLayout;
     assertEqual(L2.worldX, 47, 'landscape left inset');
+    assertEqual(r.ui_frame.h, 430, 'landscape: bottom inset reclaimed, frame keeps the full height');
     assertEqual(r.visible_world_w(), L2.worldW / r.zoom, 'visible width from the frame');
     assertEqual(r.visible_world_h(), L2.worldH / r.zoom, 'visible height from the frame');
     const wx = 123.5, wy = 45.25;
@@ -284,7 +327,8 @@ test('safe-area: resize recomputes when only the insets change', () => {
     r.read_insets = function() { return { top: 0, right: 47, bottom: 21, left: 47 }; };
     r.resize();
     assertTrue(JSON.stringify(r.ui_frame) !== before, 'frame updated: ' + JSON.stringify(r.ui_frame));
-    assertDeepEqual(r.ui_frame, { x: 47, y: 0, w: 336, h: 911 }, 'new frame from the new insets');
+    assertDeepEqual(r.ui_frame, { x: 47, y: 0, w: 336, h: 932 },
+        'new frame from the new insets (bottom reclaimed)');
     assertEqual(r.viewW, 430, 'canvas box unchanged');
     assertEqual(r.viewH, 932, 'canvas box unchanged');
 });
@@ -297,35 +341,43 @@ test('safe-area: chrome rects with zero insets are exactly the legacy bar', () =
 });
 
 test('safe-area: chrome rects cover the strips and stay inside the canvas', () => {
-    const cw = 430, chh = 932;
-    const F = L.inset_frame(cw, chh, { top: 59, right: 0, bottom: 34, left: 0 });
-    const hud = L.game(F.w, F.h, 1.5);
-    const rects = L.chrome_rects(cw, chh, F, hud.botY, hud.barH);
-    assertDeepEqual(rects.map((r) => r.role).sort(), ['bar', 'top'], 'portrait: bar + top strip only');
-    const bar = rects.find((r) => r.role === 'bar');
-    assertEqual(bar.h, hud.barH + 34, 'bar extends over the home-indicator strip');
-    assertEqual(bar.y + bar.h, F.h + 34, 'bar reaches the canvas bottom in frame coords');
-    const top = rects.find((r) => r.role === 'top');
+    // Through the PRODUCTION path (make_renderer -> resize -> reclaim_bottom),
+    // so the bottom inset is already reclaimed: no bottom strip, the bar is
+    // exactly barH tall and the frame reaches the canvas bottom.
+    const r = make_renderer(430, 932, { top: 59, right: 0, bottom: 34, left: 0 });
+    r.screen_name = 'game';
+    r.compute_ui_layout();
+    const F = r.ui_frame, hud = r.hudLayout;
+    const rects = L.chrome_rects(r.viewW, r.viewH, F, hud.botY, hud.barH);
+    assertDeepEqual(rects.map((x) => x.role).sort(), ['bar', 'top'], 'portrait: bar + top strip only');
+    const bar = rects.find((x) => x.role === 'bar');
+    assertEqual(bar.h, hud.barH, 'bar is exactly barH tall (no home-indicator strip anymore)');
+    assertEqual(F.y + F.h, r.viewH, 'frame reaches the canvas bottom');
+    assertEqual(bar.y + bar.h + F.y, r.viewH, 'bar reaches the canvas bottom');
+    const top = rects.find((x) => x.role === 'top');
     assertDeepEqual({ x: top.x, y: top.y, w: top.w, h: top.h },
-        { x: 0, y: -59, w: cw, h: 59 }, 'top strip above the frame');
-    rects.forEach((r) => {
-        assertTrue(r.x + F.x >= 0 && r.y + F.y >= 0 &&
-            r.x + F.x + r.w <= cw && r.y + F.y + r.h <= chh,
-            r.role + ' rect inside the canvas: ' + JSON.stringify(r));
+        { x: 0, y: -59, w: 430, h: 59 }, 'top strip above the frame');
+    rects.forEach((x) => {
+        assertTrue(x.x + F.x >= 0 && x.y + F.y >= 0 &&
+            x.x + F.x + x.w <= r.viewW && x.y + F.y + x.h <= r.viewH,
+            x.role + ' rect inside the canvas: ' + JSON.stringify(x));
     });
 
-    const lw = 932, lh = 430;
-    const LF = L.inset_frame(lw, lh, { top: 0, right: 47, bottom: 21, left: 47 });
-    const lhud = L.game(LF.w, LF.h, 1.5);
-    const lrects = L.chrome_rects(lw, lh, LF, lhud.botY, lhud.barH);
-    assertDeepEqual(lrects.map((r) => r.role).sort(), ['bar', 'left', 'right'], 'landscape strips');
-    assertEqual(lrects.find((r) => r.role === 'left').w, 47, 'left strip width');
-    assertEqual(lrects.find((r) => r.role === 'right').w, 47, 'right strip width');
-    assertEqual(lrects.find((r) => r.role === 'bar').h, lhud.barH + 21, 'bar over the bottom inset');
-    lrects.forEach((r) => {
-        assertTrue(r.x + LF.x >= 0 && r.y + LF.y >= 0 &&
-            r.x + LF.x + r.w <= lw && r.y + LF.y + r.h <= lh,
-            r.role + ' rect inside the canvas: ' + JSON.stringify(r));
+    const r2 = make_renderer(932, 430, { top: 0, right: 47, bottom: 21, left: 47 });
+    r2.screen_name = 'game';
+    r2.compute_ui_layout();
+    const LF = r2.ui_frame, lhud = r2.hudLayout;
+    const lrects = L.chrome_rects(r2.viewW, r2.viewH, LF, lhud.botY, lhud.barH);
+    assertDeepEqual(lrects.map((x) => x.role).sort(), ['bar', 'left', 'right'], 'landscape strips');
+    assertEqual(lrects.find((x) => x.role === 'left').w, 47, 'left strip width');
+    assertEqual(lrects.find((x) => x.role === 'right').w, 47, 'right strip width');
+    assertEqual(lrects.find((x) => x.role === 'bar').h, lhud.barH,
+        'bar exactly barH tall (bottom reclaimed)');
+    assertEqual(LF.y + LF.h, r2.viewH, 'landscape frame reaches the canvas bottom');
+    lrects.forEach((x) => {
+        assertTrue(x.x + LF.x >= 0 && x.y + LF.y >= 0 &&
+            x.x + LF.x + x.w <= r2.viewW && x.y + LF.y + x.h <= r2.viewH,
+            x.role + ' rect inside the canvas: ' + JSON.stringify(x));
     });
     assertEqual(lhud.botY, LF.h - lhud.barH, 'world region ends at the bar top');
 });
@@ -385,7 +437,7 @@ test('safe-area: every screen keeps its controls inside the safe frame (real sca
     ];
     const INTRO_TEXTS = { title: 'Ange gardien',
         footer: 'Hommage non officiel au jeu Ange gardien de Prizee',
-        version: 'beta build v38' };
+        version: 'beta build v42' };
     configs.forEach(function(cfg) {
         const r = make_renderer(cfg.w, cfg.h, cfg.insets, { touch: true });
         const F = r.ui_frame, fw = F.w, fh = F.h;
@@ -455,7 +507,7 @@ test('safe-area: every screen keeps its controls inside the safe frame (real sca
         const intro = L.intro_screen_frame(F, scale, metrics, INTRO_TEXTS, measure);
         inside(intro.button, 'intro: Jouer button');
         assertTrue(intro.footer.y + intro.footer.lines.length * intro.footer.lineH <= fh,
-            tag + ': intro disclaimer above the home indicator');
+            tag + ': intro disclaimer inside the frame (bottom reclaimed)');
 
         r.screen_name = 'game';
         r.compute_ui_layout();

@@ -52,6 +52,8 @@ var AGFrame = (function() {
 // header on large screens) before the insets shrink the UI frame. `rect` is
 // the canvas getBoundingClientRect. Stubbable in tests:
 // renderer.read_insets = function() { return {...}; } (raw = already relative).
+// Renderer.resize applies AGLayout.reclaim_bottom on top of this (the bottom
+// inset is reclaimed, SPEC §8), so stubs still go through that policy.
 Renderer.prototype.read_insets = function(rect) {
     var env = AGFrame.read_safe_insets(
         typeof document !== 'undefined' ? document : null);
@@ -62,8 +64,9 @@ Renderer.prototype.read_insets = function(rect) {
 
 // UI layout metrics in FRAME space. The world starts below the top inset and
 // ends above the HUD bar, both measured inside the frame; the HUD bar sits at
-// the frame bottom and Renderer.draw_chrome (ange-gardien-render-ui.js)
-// extends its paint to the canvas edges. uiLayout is always fully populated
+// the frame bottom — which is the canvas bottom (bottom inset reclaimed,
+// SPEC §8) — and Renderer.draw_chrome (ange-gardien-render-ui.js) extends its
+// paint to the canvas left/right edges. uiLayout is always fully populated
 // after this runs — test fakes must provide worldX/worldY/worldW/worldH too.
 Renderer.prototype.compute_ui_layout = function() {
     var F = this.ui_frame;

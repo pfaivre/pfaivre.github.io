@@ -461,7 +461,10 @@ interaction. Sound and music can be controlled independently and their settings 
 - A polite live region announces placements, pickups, toggles, time-out, wins, and losses.
 - Pointer and touch targets remain usable at the displayed scale.
 - Reduced-motion preferences are respected without removing game information.
-- The layout adapts to desktop and mobile screens, including safe-area insets.
+- The layout adapts to desktop and mobile screens: the top and side safe-area
+  insets are respected (status bar, notch, rounded corners), while the bottom
+  inset is reclaimed — the UI frame runs to the bottom edge of the screen, so
+  the HUD bar, menus and modals use the home-indicator space.
 - The installable PWA launches standalone and caches its application shell for offline
   play.
 

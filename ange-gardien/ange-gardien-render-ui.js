@@ -199,11 +199,13 @@ Renderer.prototype.dim = function(alpha) {
 };
 
 // Full-bleed game chrome (geometry pinned in AGLayout.chrome_rects): the HUD
-// bar paints from its frame position to the canvas edges and bottom, and the
-// safe-area strips outside the frame get the same translucent fill (over the
-// canvas background, exactly like the bar), so the screen reads as one
-// continuous frame while every control stays inside the safe frame. With zero
-// insets this is byte-identical to the old inset-canvas rendering.
+// bar paints from its frame position across the whole canvas width, and the
+// safe-area strips outside the frame (top and sides — the bottom inset is
+// reclaimed, so the frame reaches the canvas bottom and there is no bottom
+// strip) get the same translucent fill (over the canvas background, exactly
+// like the bar), so the screen reads as one continuous frame while every
+// control stays inside the safe frame. With zero insets this is byte-identical
+// to the old inset-canvas rendering.
 Renderer.prototype.draw_chrome = function(layout) {
     var ctx = this.ctx;
     var F = this.ui_frame;

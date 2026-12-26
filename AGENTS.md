@@ -70,7 +70,7 @@ the whole flow end to end.
 | `ange-gardien-gen.js` | Seeded, solvable map generation |
 | `ange-gardien-guide.js` | Paged onboarding content, first-appearance triggers, and illustrative scenes |
 | `ange-gardien-save.js` | Save validation, migration, and persistence |
-| `ange-gardien-layout.js` | Responsive widget geometry, scroll metrics, modal fitting, and pure view geometry (`inset_frame`, `canvas_insets`, `chrome_rects`, canvas↔frame converters, `pick_widget`) |
+| `ange-gardien-layout.js` | Responsive widget geometry, scroll metrics, modal fitting, and pure view geometry (`inset_frame`, `canvas_insets`, `reclaim_bottom` — the bottom-inset reclaim policy, `chrome_rects`, canvas↔frame converters, `pick_widget`) |
 | `ange-gardien-gestures.js` | Explicit scroll/pan state machines and motion physics |
 | `ange-gardien-render.js` | Renderer, camera, frame loop, and board composition |
 | `ange-gardien-frame.js` | Viewport frame wiring: the safe-area probe (`AGFrame.read_safe_insets`), canvas-relative insets, `compute_ui_layout`, and `draw_ui_framed` — the single UI-draw transform choke point every UI-draw path uses |
@@ -98,7 +98,9 @@ or `ange-gardien-render.js`, which are already large.
   `pointercancel`, screen/map changes, follow mode, and reduced-motion changes. Add
   regression tests for interrupted drags, flings, and snap-back.
 - Preserve keyboard operation, visible focus, the screen-reader board mirror, polite live
-  announcements, touch targets, safe-area handling, and `prefers-reduced-motion` behavior.
+  announcements, touch targets, safe-area handling (top/side insets kept; the bottom inset
+  is reclaimed per SPEC §8 — `AGLayout.reclaim_bottom`, applied in `Renderer.resize`), and
+  `prefers-reduced-motion` behavior.
 - Text uses two pixel fonts that share one charset (`FONT_CHARSET` in
   `ange-gardien-render-text.js`): the small `font` for body text and the dedicated
   `font-big` for titles and prominent text (pass `big` to the draw helpers; button
@@ -182,11 +184,38 @@ written atomically (tmp file + rename, cleaned up on failure) through the inject
 ## Backlog
 
 - [x] Increase the glow radius of the vegetables.
-- [ ] Fix the iOS vegetable glow on the game board: it overflows its box as a square,
-  while level select looks correct. Investigate `sprite_glow`'s cached `shadowBlur`
-  path: the board includes `zoom` in the baked blur and then draws the cached canvas
-  under the zoomed transform, so the blur may be scaled twice; check WebKit's
-  offscreen shadow padding/clipping too.
+- [x] Fix the iOS vegetable glow on the game board (it overflowed its box as a square,
+  while level select looked correct). Root cause: `sprite_glow`'s cached path baked at
+  CALLER resolution with the blur already multiplied by `effScale`, then drew the cached
+  canvas under the CTM — live canvas shadows ignore the CTM (backing px) but baked images
+  scale with it, so the blur was double-scaled and the nearest-neighbor upscale turned the
+  soft halo into square blocks (menus looked correct on iPhone only because their draw
+  scale is 1 there). Fix (v40): bake at BACKING resolution (sprite and blur × `effScale`)
+  and blit back 1:1 (dest size = baked size / `effScale`), reproducing the direct
+  live-shadow path exactly; padding sized in the same baked px (2×blur+2) so offscreen
+  shadow clipping (WebKit included) cannot square off the halo. Pinned in
+  tests/test-render.js; verify on a real iPhone (game board and level select).
+- [x] Fix the desktop « pixel line on one sprite edge » when a sprite is scaled by a
+  non-integer factor. Two changes (v41): (1) `resize()` now picks `renderScale = dpr`
+  for integer dpr, so both resampling steps — the in-canvas `baseScale = dpr/renderScale`
+  and the CSS `image-rendering: pixelated` upscale (factor `renderScale`) — are whole
+  numbers; fractional dpr (Windows display scaling) falls back to `renderScale = 1`
+  (device-px backing store, no CSS resampling). (2) `sprite()` snaps its dest rect to
+  the backing-pixel grid via `ctx.getTransform()` (`_snap_rect_to_backing`): nearest-
+  neighbor sampling then never sits on a half-texel offset (which duplicated one edge
+  column) nor exits the gutter-less atlas source rect (which bled the adjacent frame).
+  Rotated/skewed CTMs and missing `getTransform` keep the legacy caller-unit rounding.
+  Pinned in tests/test-render.js. Known remaining cases: `sprite_rot` (rotation),
+  `sprite_flat`, text blits.
+- [x] Fix the blue flash on resize: assigning `canvas.width/height` clears the bitmap,
+  and the old code resized in a standalone rAF that ran AFTER the frame's draw, so one
+  composited frame presented the cleared (transparent) canvas — the `#board-canvas` CSS
+  background (`#3f8fd2`) showed through. Fix (v42): the renderer owns a `resize_pending`
+  flag (`request_resize()`); `frame()` consumes it at its top, BEFORE `draw()`, so the
+  reset and the repaint happen in the same animation-frame task and the cleared state is
+  never composited. `schedule_resize` in `ange-gardien-ui.js` now just calls
+  `renderer.request_resize()`. Pinned in tests/test-render.js (reset and repaint ordered
+  within one `frame()` call; no reset without a pending request).
 - [x] Make the title screen a full-screen meadow.
 - [ ] Zoom out the game board so the whole grid fits on small screens while preserving
   readability and correct camera bounds.

@@ -1544,20 +1544,14 @@
         // Resize handling, coalesced: the ResizeObserver (canvas box) and the
         // window resize event (viewport + safe-area insets) often fire for the
         // SAME change, and renderer.resize() reads the insets through a DOM
-        // probe — a forced style recalc — before its early-out. Coalescing onto
-        // the next animation frame caps that at one probe per frame instead of
-        // two or three per change. No orientationchange listener: the trailing
-        // resize event covers rotation (and firing earlier would read stale
-        // mid-rotation metrics).
-        var resize_pending = false;
-        function schedule_resize() {
-            if (resize_pending) { return; }
-            resize_pending = true;
-            requestAnimationFrame(function() {
-                resize_pending = false;
-                renderer.resize();
-            });
-        }
+        // probe — a forced style recalc. Requests only set a flag that the
+        // renderer consumes at the top of its next frame(), BEFORE the draw:
+        // assigning canvas.width/height clears the bitmap, and presenting that
+        // cleared state for one composited frame was the blue flash on resize
+        // (the old code resized in a standalone rAF that ran AFTER the draw).
+        // No orientationchange listener: the trailing resize event covers
+        // rotation (and firing earlier would read stale mid-rotation metrics).
+        function schedule_resize() { renderer.request_resize(); }
         if (typeof ResizeObserver !== 'undefined') {
             var ro = new ResizeObserver(schedule_resize);
             ro.observe(els.canvas);
