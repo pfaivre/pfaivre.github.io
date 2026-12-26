@@ -1,5 +1,5 @@
 // Home icon generator (Node) — the card image of the game on the site home
-// page (images/ange-gardien.png). Top level is pure drawing code (no
+// page (icons/ange-gardien.png). Top level is pure drawing code (no
 // Node-only references); all file access lives in main() at the bottom.
 //
 // Same source grid as the PWA icons (tools/icon_grid.js): a centered 28x28
@@ -46,11 +46,10 @@ function main() {
     const fs = require('node:fs');
     const path = require('node:path');
     const ROOT = path.join(__dirname, '..');
-    const REPO = path.join(ROOT, '..');
     const PNG_NODE = require(path.join(ROOT, 'tools', 'png_node.js'));
     const built = build_home_icon(PNG_NODE.loadIconDeps(ROOT));
     console.log(ICON.ascii(built.grid));
-    const outPath = REPO + '/images/ange-gardien.png';
+    const outPath = ROOT + '/icons/ange-gardien.png';
     fs.writeFileSync(outPath, Buffer.from(built.bytes));
     console.log('wrote ' + outPath + ' (' + built.bytes.length + ' bytes, ' +
         HOME_SIZE + 'x' + HOME_SIZE + ' = ' + built.scale + 'x the ' +

@@ -194,7 +194,7 @@
         }
         const home = HOME.build(deps);
         assertDeepEqual(home.grid, built.grid, 'home image shares the PWA source grid');
-        const checkedHome = decode_png(readPng(path.join(base_dir, '..', 'images', 'ange-gardien.png')));
+        const checkedHome = decode_png(readPng(path.join(base_dir, 'icons', 'ange-gardien.png')));
         const generatedHome = decode_png(home.bytes);
         assertEqual(checkedHome.w, ICON.W * home.scale, 'home image width (16x the grid = 448)');
         assertEqual(checkedHome.h, ICON.H * home.scale, 'home image height (16x the grid = 448)');

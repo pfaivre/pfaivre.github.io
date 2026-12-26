@@ -37,7 +37,7 @@ var APP_SHELL = [
     '../index.css',
     '../components.css',
     '../storage.js',
-    '../images/favicon.png',
+    '../favicon.png',
     './icons/icon-180.png',
     './icons/icon-192.png',
     './icons/icon-512.png',

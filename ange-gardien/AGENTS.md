@@ -152,7 +152,7 @@ set the `*_EMIT` environment variable documented in each script to also write th
 ```bash
 node graphics-lab/gen_fx.js                 # preview only
 FX_EMIT=1 node graphics-lab/gen_fx.js       # also emit sprites-pixel/*.px
-node tools/gen_home_icon.js                 # writes ../images/ange-gardien.png
+node tools/gen_home_icon.js                 # writes icons/ange-gardien.png
 node tools/gen_pwa_icons.js                 # writes icons/icon-*.png
 ```
 
@@ -168,7 +168,7 @@ rescaled nearest-neighbor only; 28 divides neither 192 nor 512, so those
 output upscales are non-integer and pixel blocks vary by ±1px (still sharp —
 the 180px icon has always worked this way). All sizes are full-bleed grass;
 the maskable variant relies on the centered carrot staying inside the 0.8
-safe circle. The home-page card image (`../images/ange-gardien.png`) is the same
+safe circle. The home-page card image (`icons/ange-gardien.png`) is the same
 grid emitted at 448×448 (16×, and 448 = lcm(28, 64)) so the browser's
 pixelated downscale is an exact integer ratio at both card display sizes
 (32px desktop, 64px phones — see the `.icon` rules in `../index.css`).

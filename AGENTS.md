@@ -34,10 +34,12 @@ Several apps reference files outside their own directory:
 | `clocks.css` | Styles shared by the clock apps |
 | `storage.js` | Shared localStorage helpers for game apps |
 | `fx.js` | Shared decorative animation helpers |
-| `images/` | Shared icons and home-page images |
+| `favicon.png` | Shared favicon and home-page logo |
 
-Before changing or moving these files, search HTML, CSS, JavaScript, and service-worker
-cache lists for references. Keep affected cache lists and versions in sync.
+App-owned images live inside their app directories. Before changing or moving any shared
+or app-owned asset, search HTML, CSS, JavaScript, generators, tests, and service-worker
+cache lists for references. Keep affected cache lists and versions in sync, and regenerate
+procedurally generated images with their owning app's tools.
 
 ## Conventions
 
