@@ -28,6 +28,8 @@ Then open <http://127.0.0.1:8000/>. Each project is available under its own dire
 - `index.html` and `index.css` — the home page and shared base styles.
 - `favicon.png` — the shared favicon and home-page logo.
 - `<app>/` — an independent static app, including its own images and icons.
+- `ange-gardien/src/` — browser runtime scripts grouped into `core/`, `ui/`,
+  `render/`, `audio/`, and `generated/`.
 - `components.css`, `components.js`, `clocks.css`, `storage.js`, and `fx.js` —
   shared root assets used by multiple apps.
 

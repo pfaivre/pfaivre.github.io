@@ -71,7 +71,7 @@
     <div id="result">pending</div>
   </main>
 
-  <script src="../sprites-pixel-data.js"></script>
+  <script src="../src/generated/sprites-pixel-data.js"></script>
   <script src="../src/render/animations.js"></script>
   <script src="../src/core/engine.js"></script>
   <script src="../src/core/autotile.js"></script>
@@ -88,7 +88,7 @@
   <script src="../src/render/background.js"></script>
   <script src="../src/render/board.js"></script>
   <script src="../src/render/effects.js"></script>
-  <script src="../ange-gardien-version.js"></script>
+  <script src="../src/core/version.js"></script>
   <script>
     window.onerror = function(msg, src, line) {
       document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + (src || '').split('/').pop() + ':' + line;

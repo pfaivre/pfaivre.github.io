@@ -99,7 +99,7 @@
     var INTRO_TEXTS = { title: 'Ange gardien',
         footer: 'Hommage non officiel au jeu Ange gardien de Prizee',
         // Small build-version line under the title; the version itself lives
-        // in ange-gardien-version.js, the single source the service worker
+        // in src/core/version.js, the single source the service worker
         // cache name derives from.
         version: (typeof AG_VERSION !== 'undefined') ? 'beta build ' + AG_VERSION : null };
     function intro_layout() {

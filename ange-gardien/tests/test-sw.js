@@ -254,9 +254,9 @@ test('sw shell: APP_SHELL carries the extracted ground module (loader sync pin)'
 
 test('sw shell: the cache name derives from the shared build version', function() {
     var env = make_sw_env();
-    var v = new Function(read_src('ange-gardien-version.js') + '\n;return AG_VERSION;')();
+    var v = new Function(read_src('src/core/version.js') + '\n;return AG_VERSION;')();
     assertEqual(env.api.CACHE, 'ange-gardien-' + v, 'CACHE derives from AG_VERSION');
-    assertTrue(env.api.APP_SHELL.indexOf('./ange-gardien-version.js') !== -1,
+    assertTrue(env.api.APP_SHELL.indexOf('./src/core/version.js') !== -1,
         'version.js is in the app shell (importScripts works offline)');
 });
 

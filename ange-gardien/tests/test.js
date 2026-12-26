@@ -143,5 +143,5 @@ for (const name of CASE_FILES) {
         'SPRITES_SRC', 'read_src', 'require', 'base_dir',
         read_case(name));
     run_cases(E, test, assertEqual, assertTrue, assertDeepEqual, hand_map, solve_map,
-        read_src('sprites-pixel-data.js'), read_src, require, ROOT);
+        read_src('src/generated/sprites-pixel-data.js'), read_src, require, ROOT);
 }
