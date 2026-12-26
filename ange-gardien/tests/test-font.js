@@ -212,7 +212,7 @@ test('font: every display string literal is covered by the charset (audit)', () 
         'src/core/version.js',
         'src/core/autotile.js', 'src/core/map-generator.js', 'src/ui/guide.js', 'src/core/save.js',
         'src/ui/layout.js', 'src/ui/gestures.js', 'src/render/renderer.js',
-        'src/render/sprites.js', 'src/ui/frame.js',
+        'src/render/camera.js', 'src/render/sprites.js', 'src/ui/frame.js',
         'src/render/toudou.js', 'src/render/butterfly.js',
         'src/render/particles.js', 'src/render/text.js',
         'src/render/ui.js', 'src/render/grass.js',

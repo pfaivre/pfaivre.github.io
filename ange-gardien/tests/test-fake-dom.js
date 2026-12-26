@@ -86,7 +86,7 @@ const fake_document = { createElement: function(tag) {
 } };
 
 function load_render_scope(read_src) {
-    const renderSrc = ['src/core/engine.js', 'src/core/autotile.js', 'src/render/animations.js', 'src/ui/layout.js', 'src/ui/gestures.js', 'src/render/renderer.js', 'src/render/sprites.js', 'src/ui/frame.js', 'src/render/toudou.js', 'src/render/butterfly.js', 'src/render/particles.js', 'src/render/text.js', 'src/render/effects.js', 'src/render/grass.js', 'src/render/background.js', 'src/render/board.js']
+    const renderSrc = ['src/core/engine.js', 'src/core/autotile.js', 'src/render/animations.js', 'src/ui/layout.js', 'src/ui/gestures.js', 'src/render/renderer.js', 'src/render/camera.js', 'src/render/sprites.js', 'src/ui/frame.js', 'src/render/toudou.js', 'src/render/butterfly.js', 'src/render/particles.js', 'src/render/text.js', 'src/render/effects.js', 'src/render/grass.js', 'src/render/background.js', 'src/render/board.js']
         .map(read_src).join('\n');
     return new Function('document', renderSrc + '\n;return { Renderer: Renderer, AGLayout: AGLayout, anim_duration: anim_duration, ANIMS: ANIMS,'
         + ' anim_frame: anim_frame, anim_frame_phase: anim_frame_phase,'

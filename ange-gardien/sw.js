@@ -21,6 +21,7 @@ var APP_SHELL = [
     './src/ui/layout.js',
     './src/ui/gestures.js',
     './src/render/renderer.js',
+    './src/render/camera.js',
     './src/render/sprites.js',
     './src/ui/frame.js',
     './src/render/toudou.js',
