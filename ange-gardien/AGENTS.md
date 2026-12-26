@@ -46,9 +46,10 @@ For browser-level checks, use:
 
 - `tests/test-ui.html` for the UI flow;
 - `tests/test-render.html` for rendering;
-- `debug.html`, `debug-sprites.html`, `debug-autotile.html`,
-  `debug-particles.html`, and `debug-transitions.html` for focused visual
-  debugging (each reports a self-check on its RESULT line).
+- `debug/index.html` for the debug-page index and browser harness links;
+- `debug/sprites.html`, `debug/autotile.html`, `debug/audio.html`,
+  `debug/particles.html`, `debug/transitions.html`, and `debug/glow.html`
+  for focused visual debugging (each reports a self-check on its RESULT line).
 
 Append `#debug` to the app URL to expose `window.__AG`, which provides frame stepping,
 tapping, keyboard input, widget inspection, and state inspection helpers.

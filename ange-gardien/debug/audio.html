@@ -6,10 +6,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#acadae">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1f1f1f">
-  <link rel="icon" href="../favicon.png" type="image/png">
-  <link rel="stylesheet" href="../index.css">
-  <link rel="stylesheet" href="../components.css">
-  <link rel="stylesheet" href="ange-gardien.css">
+  <link rel="icon" href="../../favicon.png" type="image/png">
+  <link rel="stylesheet" href="../../index.css">
+  <link rel="stylesheet" href="../../components.css">
+  <link rel="stylesheet" href="../ange-gardien.css">
   <style>
     #sfx-board button { margin: 4px; }
     .player-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
@@ -53,7 +53,7 @@
 <body>
   <a class="skip-link" href="#main-content">Aller au contenu principal</a>
   <header>
-    <a class="header-back" href="debug.html" title="Retour à l'index debug" aria-label="Retour à l'index debug">&#8592;</a>
+    <a class="header-back" href="index.html" title="Retour à l'index debug" aria-label="Retour à l'index debug">&#8592;</a>
     <h1>Ange gardien — debug sons et musique (dev)</h1>
   </header>
 
@@ -86,8 +86,8 @@
     <div id="result">pending</div>
   </main>
 
-  <script src="ange-gardien-audio.js"></script>
-  <script src="ange-gardien-audio-debug.js"></script>
+  <script src="../ange-gardien-audio.js"></script>
+  <script src="../ange-gardien-audio-debug.js"></script>
   <script>
     window.onerror = function(msg, src, line) {
       document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + (src || '').split('/').pop() + ':' + line;

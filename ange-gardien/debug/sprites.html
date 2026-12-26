@@ -6,10 +6,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#acadae">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1f1f1f">
-  <link rel="icon" href="../favicon.png" type="image/png">
-  <link rel="stylesheet" href="../index.css">
-  <link rel="stylesheet" href="../components.css">
-  <link rel="stylesheet" href="ange-gardien.css">
+  <link rel="icon" href="../../favicon.png" type="image/png">
+  <link rel="stylesheet" href="../../index.css">
+  <link rel="stylesheet" href="../../components.css">
+  <link rel="stylesheet" href="../ange-gardien.css">
   <style>
     .px-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
     .px-cell { background: #31402c; border-radius: 8px; padding: 8px 6px; text-align: center; }
@@ -26,7 +26,7 @@
 <body>
   <a class="skip-link" href="#main-content">Aller au contenu principal</a>
   <header>
-    <a class="header-back" href="debug.html" title="Retour à l'index debug" aria-label="Retour à l'index debug">&#8592;</a>
+    <a class="header-back" href="index.html" title="Retour à l'index debug" aria-label="Retour à l'index debug">&#8592;</a>
     <h1>Ange gardien — debug sprites et tiles (dev)</h1>
   </header>
 
@@ -37,7 +37,7 @@
         <h2 class="title">Tiles d'autotiling (<span id="tile-count">?</span>)</h2>
       </div>
       <p class="info-label">Les 47 variantes blob par espèce (tile-&lt;kind&gt;-blobNN, NN = index du masque
-        canonique 8 voisins) — les situations réelles sont sur la page <a href="debug-autotile.html">autotiling</a>.</p>
+        canonique 8 voisins) — les situations réelles sont sur la page <a href="autotile.html">autotiling</a>.</p>
       <div class="group-label">herbe (tile-grass-*)</div>
       <div class="px-grid" id="grid-tile-grass"></div>
       <div class="group-label">herbe coupée (tile-cut-*)</div>
@@ -81,8 +81,8 @@
     <div id="result">pending</div>
   </main>
 
-  <script src="sprites-pixel-data.js"></script>
-  <script src="ange-gardien-anims.js"></script>
+  <script src="../sprites-pixel-data.js"></script>
+  <script src="../ange-gardien-anims.js"></script>
   <script>
     window.onerror = function(msg, src, line) {
       document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + (src || '').split('/').pop() + ':' + line;
