@@ -230,14 +230,17 @@ test('widgets: center conversion uses the widget midpoint and injected frame con
 
 test('widgets: app delegates construction, state, lookup, focus, and interaction policy', () => {
     const app = read_src('src/ui/app.mjs');
+    const flow = read_src('src/ui/widget-flow.mjs');
     assertTrue(app.includes("import { createWidgets } from './widgets.mjs';"));
-    assertTrue(app.includes('AGWidgets.cache_key(widget_state, offset)'));
-    assertTrue(app.includes('AGWidgets.build_structural(widget_state, layout, offset)'));
-    assertTrue(app.includes('AGWidgets.apply_dynamic(widgets, widget_state)'));
-    assertTrue(app.includes('AGWidgets.by_action(current_list(), action)'));
-    assertTrue(app.includes('AGWidgets.next_focus(current_list(), focus_action, dir)'));
-    assertTrue(app.includes('AGWidgets.is_scrollable(w, screen, modal)'));
-    assertTrue(app.includes('AGWidgets.center_in_canvas(widget_by_action(action), frame(), AGLayout.to_canvas)'));
+    assertTrue(app.includes("import { createWidgetFlow } from './widget-flow.mjs';"));
+    assertTrue(app.includes('var AGWidgetFlow = createWidgetFlow({'));
+    assertTrue(flow.includes('AGWidgets.cache_key(widget_state, offset)'));
+    assertTrue(flow.includes('AGWidgets.build_structural(widget_state, layout, offset)'));
+    assertTrue(flow.includes('AGWidgets.apply_dynamic(widgets, widget_state)'));
+    assertTrue(flow.includes('AGWidgets.by_action(current_list(), action)'));
+    assertTrue(flow.includes('AGWidgets.next_focus(current_list(), get_focus_action(), dir)'));
+    assertTrue(flow.includes('AGWidgets.is_scrollable(w, get_screen(), get_modal())'));
+    assertTrue(flow.includes('AGWidgets.center_in_canvas(widget_by_action(action), frame(), AGLayout.to_canvas)'));
     assertTrue(!app.includes('function build_widgets_structural'));
     assertTrue(!app.includes('function make_widget'));
     assertTrue(!app.includes('function widget_cache_key'));

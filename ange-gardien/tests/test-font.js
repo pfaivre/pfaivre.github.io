@@ -217,7 +217,7 @@ test('font: every display string literal is covered by the charset (audit)', () 
         'src/render/particles.js', 'src/render/text.js',
         'src/render/ui.js', 'src/render/grass.js',
         'src/render/background.js', 'src/render/board.js',
-        'src/render/effects.js', 'src/render/transition.js', 'src/audio/engine.mjs', 'src/ui/input.mjs', 'src/ui/keyboard.mjs', 'src/ui/pointer.mjs', 'src/ui/widgets.mjs',
+        'src/render/effects.js', 'src/render/transition.js', 'src/audio/engine.mjs', 'src/ui/input.mjs', 'src/ui/keyboard.mjs', 'src/ui/pointer.mjs', 'src/ui/widgets.mjs', 'src/ui/widget-flow.mjs',
         'src/ui/menu-screens.mjs', 'src/ui/overlay-screens.mjs', 'src/ui/game-screen.mjs',
         'src/ui/guide-flow.mjs', 'src/ui/modal-flow.mjs', 'src/ui/navigation.mjs',
         'src/ui/attempt-flow.mjs', 'src/ui/game-actions.mjs', 'src/ui/app.mjs',
@@ -239,12 +239,13 @@ test('font: every display string literal is covered by the charset (audit)', () 
         'src/audio/engine.mjs': ['C#', 'D#', 'F#', 'G#', 'A#', 'auto_launch', 'mine_boom', 'off_grid'],
         'src/ui/pointer.mjs': ['fx_arrow_shrink'],
         'src/ui/widgets.mjs': ['level_', 'tool_', 'launch_stop', 'buy_', '|'],
+        'src/ui/widget-flow.mjs': ['|'],
         'src/ui/menu-screens.mjs': ['level_', 'buy_', 'toggle_sound', 'toggle_music'],
         'src/ui/game-screen.mjs': ['tool_', 'launch_stop'],
         'src/ui/guide-flow.mjs': ['modal_', 'modal_1', '|'],
         'src/ui/modal-flow.mjs': ['modal_', 'modal_0'],
         'src/ui/game-actions.mjs': ['fx_arrow_shrink', 'fx_arrow_pop'],
-        'src/ui/app.mjs': ['../core/version.mjs', '../core/run-loop.mjs', './guide.mjs', './guide-flow.mjs', './modal-flow.mjs', './navigation.mjs', './attempt-flow.mjs', './input.mjs', './keyboard.mjs', './pointer.mjs', './widgets.mjs', './menu-screens.mjs', './overlay-screens.mjs', './game-screen.mjs', './game-actions.mjs', '../core/save.mjs', '../audio/engine.mjs', '|', 'level_', 'buy_', 'modal_', 'modal_0', 'tool_', 'launch_stop', 'modal_1', 'toggle_sound', 'toggle_music', 'auto_launch']
+        'src/ui/app.mjs': ['../core/version.mjs', '../core/run-loop.mjs', './guide.mjs', './guide-flow.mjs', './modal-flow.mjs', './navigation.mjs', './attempt-flow.mjs', './input.mjs', './keyboard.mjs', './pointer.mjs', './widgets.mjs', './widget-flow.mjs', './menu-screens.mjs', './overlay-screens.mjs', './game-screen.mjs', './game-actions.mjs', '../core/save.mjs', '../audio/engine.mjs', '|', 'level_', 'buy_', 'modal_', 'modal_0', 'tool_', 'launch_stop', 'modal_1', 'toggle_sound', 'toggle_music', 'auto_launch']
     };
     const inCS = new Set([...CS]);
     const problems = [];

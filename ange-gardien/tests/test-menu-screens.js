@@ -277,7 +277,7 @@ test('menu screens: app and loaders delegate to the native module', () => {
     assertTrue(app.includes("import { createMenuScreens } from './menu-screens.mjs';"));
     assertTrue(app.includes('var AGMenuScreens = createMenuScreens({'));
     assertTrue(app.includes('get_save: function() { return save; }'));
-    assertTrue(app.includes('get_widgets: function() { return widgets; }'));
+    assertTrue(app.includes('get_widgets: AGWidgetFlow.get_widgets'));
     assertTrue(app.includes("if (screen === 'intro') { AGMenuScreens.draw_intro(r); }"));
     assertTrue(app.includes("else if (screen === 'levels') { AGMenuScreens.draw_levels(r); }"));
     assertTrue(app.includes("else if (screen === 'shop') { AGMenuScreens.draw_shop(r); }"));

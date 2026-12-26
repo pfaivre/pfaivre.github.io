@@ -1,0 +1,261 @@
+function widgetFlowFixture(options) {
+    const opts = options || {};
+    const calls = [];
+    let screen = opts.screen || 'levels';
+    let modal = opts.modal === undefined ? null : opts.modal;
+    let focus = opts.focus === undefined ? 'first' : opts.focus;
+    let hover = 'hover';
+    let pressed = 'pressed';
+    let status = opts.status === undefined ? 'status' : opts.status;
+    const save = { id: 'save' };
+    const run = { id: 'run' };
+    const renderer = {
+        reduced: !!opts.reduced,
+        hudLayout: opts.hudLayout,
+        text_width: (text, scale) => {
+            calls.push(['width', text, scale]);
+            return text.length * scale;
+        },
+        text_line_height: scale => { calls.push(['line_height', scale]); return 12; },
+        intro_ui_metrics: () => { calls.push(['intro_metrics']); return { metric: 1 }; },
+        fit_text_scale: (text, maxW, desired, big) => {
+            calls.push(['fit', text, maxW, desired, big]);
+            return desired;
+        }
+    };
+    const els = {
+        status: {
+            get textContent() { return status; },
+            set textContent(value) { status = value; }
+        }
+    };
+    const AGLayout = {
+        levels: (w, h, scale, count) => {
+            calls.push(['levels', w, h, scale, count]);
+            return { kind: 'levels', maxScroll: 50 };
+        },
+        game: (w, h, scale) => {
+            calls.push(['game', w, h, scale]);
+            return { kind: 'game', maxScroll: 0 };
+        },
+        shop: (w, h, scale, buyables, shopStatus, wrap, lineHeight) => {
+            calls.push(['shop', w, h, scale, buyables, shopStatus, lineHeight]);
+            return { kind: 'shop', maxScroll: 75, wrapped: wrap(shopStatus, 20, 1) };
+        },
+        settings: (w, h, scale) => {
+            calls.push(['settings', w, h, scale]);
+            return { kind: 'settings', maxScroll: 25 };
+        },
+        intro_screen_frame: (frame, scale, metrics, texts, measure) => {
+            calls.push(['intro', frame, scale, metrics, texts,
+                measure.width('A', 1, false), measure.lineHeight(1, false),
+                measure.fit('A', 10, 2, false)]);
+            return { kind: 'intro', maxScroll: 0 };
+        },
+        to_canvas: (point, frame) => {
+            calls.push(['to_canvas', point, frame]);
+            return { x: point.x + frame.x, y: point.y + frame.y };
+        }
+    };
+    const AGWidgets = {
+        cache_key: (state, offset) => {
+            calls.push(['cache_key', state.screen, state.status, offset]);
+            return state.screen + '|' + state.status + '|' + offset;
+        },
+        build_structural: (state, layout, offset) => {
+            calls.push(['build_structural', state.screen, layout.kind, offset]);
+            return [
+                { action: 'first', x: 1, y: 2, w: 10, h: 10 },
+                { action: 'second', x: 20, y: 30, w: 10, h: 10 }
+            ];
+        },
+        apply_dynamic: (widgets, state) => {
+            calls.push(['apply_dynamic', state.focus_action, state.hover_action]);
+            widgets.forEach(widget => { widget.dynamic = state.focus_action; });
+        },
+        by_action: (list, action) => {
+            calls.push(['by_action', action]);
+            return list.find(widget => widget.action === action) || null;
+        },
+        center_in_canvas: (widget, frame, converter) => {
+            calls.push(['center', widget && widget.action, frame]);
+            return widget ? converter({ x: widget.x + widget.w / 2, y: widget.y + widget.h / 2 }, frame) : null;
+        },
+        next_focus: (list, current, dir) => {
+            calls.push(['next_focus', current, dir]);
+            return opts.noNext ? null : { action: 'second', x: 20, y: 30, w: 10, h: 10 };
+        },
+        is_scrollable: (widget, currentScreen, currentModal) => {
+            calls.push(['scrollable', widget.action, currentScreen, currentModal]);
+            return !!opts.scrollable;
+        }
+    };
+    const scroll = {
+        offset: currentScreen => { calls.push(['offset', currentScreen]); return 5; },
+        target: currentScreen => { calls.push(['target', currentScreen]); return 6; },
+        set_target: (name, layout, offset, immediate, reduced) => {
+            calls.push(['set_target', name, layout.kind, offset, immediate, reduced]);
+        },
+        clamp: (currentScreen, layout) => {
+            calls.push(['clamp', currentScreen, layout.kind]);
+            return opts.clamp === undefined ? 5 : opts.clamp;
+        },
+        reveal: (currentScreen, layout, widget, offset) => {
+            calls.push(['reveal', currentScreen, layout.kind, widget.action, offset]);
+            return 42;
+        }
+    };
+    const api = E.createWidgetFlow({
+        AG_VERSION: 'v55', LEVELS: new Array(18), BUYABLES: ['buy'], AGLayout, AGWidgets,
+        scroll_gesture: scroll,
+        activate: action => { calls.push(['activate', action]); },
+        get_screen: () => screen,
+        get_modal: () => modal,
+        get_save: () => save,
+        get_run: () => run,
+        get_renderer: () => renderer,
+        get_elements: () => els,
+        get_focus_action: () => focus,
+        set_focus_action: value => { focus = value; calls.push(['focus', value]); },
+        get_hover_action: () => hover,
+        get_pressed_action: () => pressed,
+        get_pressed_at: () => 123,
+        frame: () => ({ x: 5, y: 7 }),
+        fw: () => 320,
+        fh: () => 240,
+        ui_s: () => 2,
+        ts: value => value * 2
+    });
+    return {
+        api, calls, renderer,
+        getFocus: () => focus,
+        getWidgets: () => api.get_widgets(),
+        setScreen: value => { screen = value; },
+        setModal: value => { modal = value; },
+        setFocus: value => { focus = value; },
+        setStatus: value => { status = value; }
+    };
+}
+
+function widgetFlowCalls(calls, name) {
+    return calls.filter(call => call[0] === name);
+}
+
+test('widget flow: wrapping, intro metrics, screen layouts, and layout cache are preserved', () => {
+    const f = widgetFlowFixture({ screen: 'intro' });
+    assertDeepEqual(f.api.wrap_text('one two three', 7, 1), ['one two', 'three']);
+    const intro = f.api.current_layout();
+    assertEqual(intro.kind, 'intro');
+    const introCall = widgetFlowCalls(f.calls, 'intro')[0];
+    assertEqual(introCall[4].version, 'beta build v55');
+    assertEqual(introCall[4].title, 'Ange gardien');
+    assertDeepEqual(introCall.slice(5), [1, 12, 2]);
+    assertEqual(f.api.current_layout(), intro);
+    assertEqual(widgetFlowCalls(f.calls, 'intro').length, 1);
+    f.setScreen('levels');
+    assertEqual(f.api.current_layout().kind, 'levels');
+    f.setScreen('game');
+    assertEqual(f.api.current_layout().kind, 'game');
+    f.setScreen('settings');
+    assertEqual(f.api.current_layout().kind, 'settings');
+    f.setScreen('shop');
+    const shop = f.api.current_layout();
+    assertEqual(shop.kind, 'shop');
+    assertDeepEqual(widgetFlowCalls(f.calls, 'shop')[0].slice(1, 6), [320, 240, 2, ['buy'], 'status']);
+    f.setStatus('changed');
+    assertEqual(f.api.current_layout().kind, 'shop');
+    assertEqual(widgetFlowCalls(f.calls, 'shop').length, 2);
+    const hud = { kind: 'hud' };
+    const game = widgetFlowFixture({ screen: 'game', hudLayout: hud });
+    assertEqual(game.api.current_layout(), hud);
+});
+
+test('widget flow: structural cache, dynamic state, modal lists, lookup, and centers agree', () => {
+    const f = widgetFlowFixture({});
+    const first = f.api.build_widgets();
+    const second = f.api.build_widgets();
+    assertEqual(first, second);
+    assertEqual(widgetFlowCalls(f.calls, 'build_structural').length, 1);
+    assertEqual(widgetFlowCalls(f.calls, 'apply_dynamic').length, 2);
+    assertEqual(f.api.get_widgets(), first);
+    assertEqual(f.api.current_list(), first);
+    assertEqual(f.api.widget_by_action('second').action, 'second');
+    assertDeepEqual(f.api.widget_center('second'), { x: 30, y: 42 });
+    const modalWidgets = [{ action: 'modal_0' }];
+    f.setModal({ widgets: modalWidgets });
+    assertEqual(f.api.current_list(), modalWidgets);
+    assertEqual(f.api.widget_by_action('modal_0'), modalWidgets[0]);
+    assertEqual(widgetFlowCalls(f.calls, 'build_structural').length, 1);
+});
+
+test('widget flow: focus reveal scrolls and rebuilds while activation uses current focus', () => {
+    const f = widgetFlowFixture({ scrollable: true, reduced: true });
+    f.api.move_focus(1);
+    assertEqual(f.getFocus(), 'second');
+    assertDeepEqual(widgetFlowCalls(f.calls, 'reveal'), [['reveal', 'levels', 'levels', 'second', 5]]);
+    assertDeepEqual(widgetFlowCalls(f.calls, 'set_target'), [
+        ['set_target', 'levels', 'levels', 42, false, true]
+    ]);
+    assertEqual(widgetFlowCalls(f.calls, 'build_structural').length, 1);
+    assertEqual(widgetFlowCalls(f.calls, 'apply_dynamic').length, 2);
+    f.api.activate_focused();
+    assertDeepEqual(widgetFlowCalls(f.calls, 'activate'), [['activate', 'second']]);
+    const none = widgetFlowFixture({ noNext: true });
+    none.api.move_focus(-1);
+    assertDeepEqual(none.calls[none.calls.length - 1], ['next_focus', 'first', -1]);
+    assertEqual(none.getFocus(), 'first');
+    assertEqual(widgetFlowCalls(none.calls, 'scrollable').length, 0);
+    assertEqual(widgetFlowCalls(none.calls, 'reveal').length, 0);
+    const idle = widgetFlowFixture({ focus: null });
+    idle.api.activate_focused();
+    assertDeepEqual(idle.calls, []);
+});
+
+test('widget flow: invalidation recomputes both layout and structural widget caches', () => {
+    const f = widgetFlowFixture({});
+    f.api.current_layout();
+    f.api.build_widgets();
+    f.api.current_layout();
+    f.api.build_widgets();
+    assertEqual(widgetFlowCalls(f.calls, 'levels').length, 1);
+    assertEqual(widgetFlowCalls(f.calls, 'build_structural').length, 1);
+    f.api.invalidate_caches();
+    f.api.current_layout();
+    f.api.build_widgets();
+    assertEqual(widgetFlowCalls(f.calls, 'levels').length, 2);
+    assertEqual(widgetFlowCalls(f.calls, 'build_structural').length, 2);
+});
+
+test('widget flow: app consumers, loaders, offline shell, and documentation delegate', () => {
+    const app = read_src('src/ui/app.mjs');
+    assertTrue(app.includes("import { createWidgetFlow } from './widget-flow.mjs';"));
+    assertTrue(app.includes('var AGWidgetFlow = createWidgetFlow({'));
+    assertTrue(app.includes('wrap_text: AGWidgetFlow.wrap_text'));
+    assertTrue(app.includes('current_layout: AGWidgetFlow.current_layout'));
+    assertTrue(app.includes('build_widgets: AGWidgetFlow.build_widgets'));
+    assertTrue(app.includes('get_widgets: AGWidgetFlow.get_widgets'));
+    assertTrue(app.includes('widget_by_action: AGWidgetFlow.widget_by_action'));
+    assertTrue(app.includes('invalidate_caches: AGWidgetFlow.invalidate_caches'));
+    assertTrue(app.includes('move_focus: AGWidgetFlow.move_focus'));
+    assertTrue(app.includes('activate_focused: AGWidgetFlow.activate_focused'));
+    assertTrue(app.includes('AGWidgetFlow.widget_center(action)'));
+    assertTrue(app.includes('AGWidgetFlow.current_list()'));
+    ['current_layout', 'intro_layout', 'wrap_text', 'build_widgets', 'current_list',
+        'widget_by_action', 'widget_center', 'move_focus', 'activate_focused'].forEach(name => {
+        assertTrue(!app.includes('function ' + name + '('), name + ' moved out of app.mjs');
+    });
+    ['var widgets =', 'var widgets_cache_key', 'var layout_cache_key', 'var layout_cache'].forEach(fragment => {
+        assertTrue(!app.includes(fragment), fragment + ' moved out of app.mjs');
+    });
+    const index = read_src('index.html');
+    const widgets = index.indexOf('src="src/ui/widgets.mjs"');
+    const flow = index.indexOf('src="src/ui/widget-flow.mjs"');
+    const menu = index.indexOf('src="src/ui/menu-screens.mjs"');
+    assertTrue(widgets >= 0 && flow > widgets && menu > flow);
+    assertTrue(read_src('tests/test-ui.html').includes('src="../src/ui/widget-flow.mjs"'));
+    const sw = read_src('sw.js');
+    assertTrue(sw.indexOf("'./src/ui/widgets.mjs'") < sw.indexOf("'./src/ui/widget-flow.mjs'"));
+    assertTrue(sw.indexOf("'./src/ui/widget-flow.mjs'") < sw.indexOf("'./src/ui/menu-screens.mjs'"));
+    assertTrue(read_src('tests/test-font.js').includes("'src/ui/widget-flow.mjs'"));
+    assertTrue(read_src('AGENTS.md').includes('`src/ui/widget-flow.mjs`'));
+});

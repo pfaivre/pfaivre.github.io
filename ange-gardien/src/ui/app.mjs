@@ -9,6 +9,7 @@ import { createInput } from './input.mjs';
 import { createKeyboard } from './keyboard.mjs';
 import { createPointer } from './pointer.mjs';
 import { createWidgets } from './widgets.mjs';
+import { createWidgetFlow } from './widget-flow.mjs';
 import { createMenuScreens } from './menu-screens.mjs';
 import { createOverlayScreens } from './overlay-screens.mjs';
 import { createGameScreen } from './game-screen.mjs';
@@ -51,16 +52,37 @@ import { createAudio } from '../audio/engine.mjs';
     var selected = { type: 'arrow', dir: 1 };
     var last_ts = -1;
     var screen = 'intro';
-    var widgets = [];
-    var widgets_cache_key = null;
     var focus_action = null;
     var hover_action = null;
     var pressed_action = null;
     var pressed_at = 0;
     var modal = null;
     var scroll_gesture = AGGestures.create_scroll(['levels', 'shop', 'settings']);
-    var layout_cache_key = null;
-    var layout_cache = null;
+    var AGWidgetFlow = createWidgetFlow({
+        AG_VERSION: AG_VERSION,
+        LEVELS: LEVELS,
+        BUYABLES: BUYABLES,
+        AGLayout: AGLayout,
+        AGWidgets: AGWidgets,
+        scroll_gesture: scroll_gesture,
+        activate: activate,
+        get_screen: function() { return screen; },
+        get_modal: function() { return modal; },
+        get_save: function() { return save; },
+        get_run: function() { return run; },
+        get_renderer: function() { return renderer; },
+        get_elements: function() { return els; },
+        get_focus_action: function() { return focus_action; },
+        set_focus_action: function(value) { focus_action = value; },
+        get_hover_action: function() { return hover_action; },
+        get_pressed_action: function() { return pressed_action; },
+        get_pressed_at: function() { return pressed_at; },
+        frame: frame,
+        fw: fw,
+        fh: fh,
+        ui_s: ui_s,
+        ts: ts
+    });
     var AGGuideFlow = createGuideFlow({
         AGGuide: AGGuide,
         AGLayout: AGLayout,
@@ -78,7 +100,7 @@ import { createAudio } from '../audio/engine.mjs';
         fw: fw,
         fh: fh,
         guide_scale: guide_scale,
-        wrap_text: wrap_text,
+        wrap_text: AGWidgetFlow.wrap_text,
         announce: announce,
         announce_level: announce_level,
         persist: persist
@@ -95,7 +117,7 @@ import { createAudio } from '../audio/engine.mjs';
         ui_s: ui_s,
         ts: ts,
         frame: frame,
-        wrap_text: wrap_text
+        wrap_text: AGWidgetFlow.wrap_text
     });
     var AGNavigation = createNavigation({
         get_transition: function() { return typeof AGTransition !== 'undefined' ? AGTransition : null; },
@@ -106,7 +128,7 @@ import { createAudio } from '../audio/engine.mjs';
         set_modal: function(value) { modal = value; },
         scroll_gesture: scroll_gesture,
         clear_guides: AGGuideFlow.clear_guides,
-        invalidate_caches: function() { layout_cache_key = null; widgets_cache_key = null; },
+        invalidate_caches: AGWidgetFlow.invalidate_caches,
         set_focus_action: function(value) { focus_action = value; },
         audio: AGAUDIO
     });
@@ -192,8 +214,8 @@ import { createAudio } from '../audio/engine.mjs';
         remove_arrow: remove_arrow,
         audio: AGAUDIO,
         input_blocked: input_blocked,
-        current_layout: current_layout,
-        build_widgets: build_widgets,
+        current_layout: AGWidgetFlow.current_layout,
+        build_widgets: AGWidgetFlow.build_widgets,
         try_place: AGGameActions.try_place,
         activate: activate,
         announce: announce,
@@ -203,14 +225,14 @@ import { createAudio } from '../audio/engine.mjs';
         VEGETABLES: VEGETABLES,
         option_level: option_level,
         get_save: function() { return save; },
-        get_widgets: function() { return widgets; },
-        widget_by_action: widget_by_action,
-        current_layout: current_layout,
+        get_widgets: AGWidgetFlow.get_widgets,
+        widget_by_action: AGWidgetFlow.widget_by_action,
+        current_layout: AGWidgetFlow.current_layout,
         fw: fw,
         ux: ux,
         ts: ts,
-        scroll_offset: scroll_offset,
-        clamp_current_scroll: clamp_current_scroll
+        scroll_offset: AGWidgetFlow.scroll_offset,
+        clamp_current_scroll: AGWidgetFlow.clamp_current_scroll
     });
     var AGOverlayScreens = createOverlayScreens({
         guide_title: AGGuide.TITLE,
@@ -222,8 +244,8 @@ import { createAudio } from '../audio/engine.mjs';
         ts: ts
     });
     var AGGameScreen = createGameScreen({
-        current_layout: current_layout,
-        widget_by_action: widget_by_action,
+        current_layout: AGWidgetFlow.current_layout,
+        widget_by_action: AGWidgetFlow.widget_by_action,
         ux: ux,
         ts: ts,
         get_run: function() { return run; },
@@ -264,61 +286,6 @@ import { createAudio } from '../audio/engine.mjs';
         return renderer.transition_active();
     }
 
-    function current_layout() {
-        var status = screen === 'shop' && els.status ? els.status.textContent : '';
-        // Frame-space layouts are origin-independent (the origin is applied
-        // live at draw/hit-test time), so the cache key needs no frame origin.
-        var key = [screen, fw(), fh(), ui_s(), status].join('|');
-        if (key === layout_cache_key) { return layout_cache; }
-        var w = fw(), h = fh(), s = ui_s();
-        if (screen === 'levels') { layout_cache = AGLayout.levels(w, h, s, LEVELS.length); }
-        else if (screen === 'game') { layout_cache = renderer.hudLayout || AGLayout.game(w, h, s); }
-        else if (screen === 'shop') { layout_cache = AGLayout.shop(w, h, s, BUYABLES, status, wrap_text, renderer.text_line_height(ts(1))); }
-        else if (screen === 'settings') { layout_cache = AGLayout.settings(w, h, s); }
-        else if (screen === 'intro') { layout_cache = intro_layout(); }
-        else { layout_cache = null; }
-        layout_cache_key = key;
-        return layout_cache;
-    }
-
-    // Title screen geometry over the full-screen meadow (backlog): the whole
-    // layout lives in AGLayout.intro_screen (unit-tested in Node through the
-    // injected measure callbacks); ui.js only supplies the renderer's text
-    // measurement and the display strings. A pure function of the viewport +
-    // ui scale, so the standard layout cache key covers it.
-    var INTRO_TEXTS = { title: 'Ange gardien',
-        footer: 'Hommage non officiel au jeu Ange gardien de Prizee',
-        // Small build-version line under the title; the version itself lives
-        // in src/core/version.js, the single source the service worker
-        // cache name derives from.
-        version: (typeof AG_VERSION !== 'undefined') ? 'beta build ' + AG_VERSION : null };
-    function intro_layout() {
-        // The meadow art is full-bleed (canvas space) while the title block
-        // lives in the safe frame: AGLayout.intro_screen_frame shifts the
-        // metrics the layout avoids (Toudou, ground line, sky) into frame
-        // space — one pinned place, not a hand-rolled shift here.
-        return AGLayout.intro_screen_frame(frame(), ui_s(), renderer.intro_ui_metrics(),
-            INTRO_TEXTS, {
-                width: function(text, scale, big) { return renderer.text_width(text, scale, big); },
-                lineHeight: function(scale, big) { return renderer.text_line_height(scale, big); },
-                fit: function(text, maxW, desired, big) {
-                    return renderer.fit_text_scale(text, maxW, desired, big);
-                }
-            });
-    }
-    function scroll_offset() { return scroll_gesture.offset(screen); }
-    function scroll_target() { return scroll_gesture.target(screen); }
-    function set_scroll_target(name, offset, immediate) {
-        scroll_gesture.set_target(name, current_layout(), offset, immediate, renderer && renderer.reduced);
-    }
-    function clamp_current_scroll() {
-        var layout = current_layout();
-        if (!layout || layout.maxScroll === undefined) { return 0; }
-        return scroll_gesture.clamp(screen, layout);
-    }
-    function scrollable_widget(w) {
-        return AGWidgets.is_scrollable(w, screen, modal);
-    }
     function rand_seed() { return (Math.random() * 0x7fffffff) >>> 0; }
     function seed_from_hash() {
         var m = /[#&]s=(\d+)/.exec(location.hash || '');
@@ -376,80 +343,17 @@ import { createAudio } from '../audio/engine.mjs';
     }
 
 
-    function wrap_text(text, max_w, text_scale) {
-        var words = String(text).split(/\s+/);
-        var lines = [], cur = '';
-        var scale = text_scale || ts(1);
-        for (var i = 0; i < words.length; i++) {
-            var t = cur ? cur + ' ' + words[i] : words[i];
-            if (!cur || renderer.text_width(t, scale) <= max_w) { cur = t; }
-            else { lines.push(cur); cur = words[i]; }
-        }
-        if (cur) { lines.push(cur); }
-        return lines;
-    }
-
     function announce_level() {
         if (screen === 'game' && run) {
             announce('Niveau ' + (tier + 1) + ' — placez vos flèches, puis lancez Toudou (espace).');
         }
     }
 
-    function build_widgets() {
-        var layout = current_layout();
-        var offset = clamp_current_scroll();
-        var widget_state = {
-            screen: screen, width: fw(), height: fh(), scale: ui_s(),
-            status: els.status ? els.status.textContent : null,
-            save: save, run: run,
-            focus_action: focus_action, hover_action: hover_action,
-            pressed_action: pressed_action, pressed_at: pressed_at,
-            renderer: renderer
-        };
-        var key = AGWidgets.cache_key(widget_state, offset);
-        if (key !== widgets_cache_key) {
-            widgets = AGWidgets.build_structural(widget_state, layout, offset);
-            widgets_cache_key = key;
-        }
-        AGWidgets.apply_dynamic(widgets, widget_state);
-        return widgets;
-    }
-
-    function current_list() {
-        if (!modal) { build_widgets(); }
-        return modal ? modal.widgets : widgets;
-    }
-
-    function widget_by_action(action) {
-        return AGWidgets.by_action(current_list(), action);
-    }
-
-    function widget_center(action) {
-        return AGWidgets.center_in_canvas(widget_by_action(action), frame(), AGLayout.to_canvas);
-    }
-
-    function move_focus(dir) {
-        var next = AGWidgets.next_focus(current_list(), focus_action, dir);
-        if (!next) { return; }
-        focus_action = next.action;
-        if (scrollable_widget(next)) {
-            var layout = current_layout();
-            var offset = scroll_gesture.reveal(screen, layout, next, scroll_offset());
-            set_scroll_target(screen, offset, false);
-            build_widgets();
-        }
-    }
-
-    function activate_focused() {
-        if (focus_action) { activate(focus_action); }
-    }
-
-
     function pick(clientX, clientY) {
         return AGInput.pick(clientX, clientY, {
-            current_layout: current_layout,
-            current_list: current_list,
-            scrollable_widget: scrollable_widget,
+            current_layout: AGWidgetFlow.current_layout,
+            current_list: AGWidgetFlow.current_list,
+            scrollable_widget: AGWidgetFlow.scrollable_widget,
             modal: modal,
             screen: screen,
             run: run,
@@ -502,9 +406,9 @@ import { createAudio } from '../audio/engine.mjs';
             input_blocked: input_blocked,
             modal: modal,
             screen: screen,
-            current_layout: current_layout,
-            scroll_target: scroll_target,
-            set_scroll_target: set_scroll_target
+            current_layout: AGWidgetFlow.current_layout,
+            scroll_target: AGWidgetFlow.scroll_target,
+            set_scroll_target: AGWidgetFlow.set_scroll_target
         });
     }
 
@@ -525,8 +429,8 @@ import { createAudio } from '../audio/engine.mjs';
             set_modal: function(value) { modal = value; },
             close_guide: AGGuideFlow.close_guide,
             set_guide_page: AGGuideFlow.set_guide_page,
-            move_focus: move_focus,
-            activate_focused: activate_focused,
+            move_focus: AGWidgetFlow.move_focus,
+            activate_focused: AGWidgetFlow.activate_focused,
             screen: screen,
             run: run,
             renderer: renderer,
@@ -578,7 +482,7 @@ import { createAudio } from '../audio/engine.mjs';
         }
         if (action === 'levels') {
             AGAUDIO.click();
-            AGNavigation.show_screen('levels', widget_center(action));
+            AGNavigation.show_screen('levels', AGWidgetFlow.widget_center(action));
             return;
         }
         if (action === 'toggle_sound') { toggle_sound(); return; }
@@ -593,7 +497,7 @@ import { createAudio } from '../audio/engine.mjs';
             var n = parseInt(action.slice(6), 10);
             if (n >= 1 && n <= LEVELS.length && n <= save.unlocked_level) {
                 AGAUDIO.click();
-                AGAttemptFlow.start_level(n - 1, widget_center(action));
+                AGAttemptFlow.start_level(n - 1, AGWidgetFlow.widget_center(action));
             }
             return;
         }
@@ -646,7 +550,7 @@ import { createAudio } from '../audio/engine.mjs';
     // miss it.
     function draw_ui(r, dt) {
         if (modal && modal.guide) { AGGuideFlow.ensure_guide_layout(); }
-        build_widgets();
+        AGWidgetFlow.build_widgets();
         if (screen === 'intro') { AGMenuScreens.draw_intro(r); }
         else if (screen === 'levels') { AGMenuScreens.draw_levels(r); }
         else if (screen === 'game') { AGGameScreen.draw_game_chrome(r); }
@@ -658,7 +562,7 @@ import { createAudio } from '../audio/engine.mjs';
     function tick_once(ts) {
         var dt = last_ts < 0 ? 0 : Math.min(ts - last_ts, 100);
         last_ts = ts;
-        scroll_gesture.update(screen, current_layout(), dt, renderer.reduced);
+        scroll_gesture.update(screen, AGWidgetFlow.current_layout(), dt, renderer.reduced);
         var simulation_active = run && screen === 'game' && !renderer.simulation_paused();
         var tick_evs = AGRunLoop.advance_timer(run_loop, dt, simulation_active, function(evs) {
             renderer.apply_events(evs);
@@ -782,7 +686,7 @@ import { createAudio } from '../audio/engine.mjs';
                     on_pointer_up({ button: 0, clientX: r.left + p.x, clientY: r.top + p.y, pointerId: 1 });
                 },
                 tap_action: function(action) {
-                    var w = widget_by_action(action);
+                    var w = AGWidgetFlow.widget_by_action(action);
                     if (!w || w.disabled) { return false; }
                     var c = AGLayout.to_canvas({ x: w.x + w.w / 2, y: w.y + w.h / 2 }, frame());
                     window.__AG.tap(c.x, c.y);
@@ -802,7 +706,7 @@ import { createAudio } from '../audio/engine.mjs';
                 },
                 widgets: function() {
                     // Canvas CSS px (AGLayout.to_canvas) so debug taps line up.
-                    return current_list().map(function(w) {
+                    return AGWidgetFlow.current_list().map(function(w) {
                         var c = AGLayout.to_canvas({ x: w.x, y: w.y }, frame());
                         return { action: w.action, x: c.x, y: c.y, w: w.w, h: w.h, disabled: !!w.disabled, label: w.label || '' };
                     });

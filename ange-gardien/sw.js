@@ -41,6 +41,7 @@ var APP_SHELL = [
     './src/ui/keyboard.mjs',
     './src/ui/pointer.mjs',
     './src/ui/widgets.mjs',
+    './src/ui/widget-flow.mjs',
     './src/ui/menu-screens.mjs',
     './src/ui/overlay-screens.mjs',
     './src/ui/game-screen.mjs',

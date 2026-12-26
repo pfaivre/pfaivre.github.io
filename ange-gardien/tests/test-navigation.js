@@ -146,7 +146,7 @@ test('navigation: app, loaders, offline shell, and documentation delegate', () =
     assertTrue(app.includes('var AGNavigation = createNavigation({'));
     assertTrue(app.includes('get_screen: function() { return screen; }'));
     assertTrue(app.includes('set_screen: function(value) { screen = value; }'));
-    assertTrue(app.includes('invalidate_caches: function() { layout_cache_key = null; widgets_cache_key = null; }'));
+    assertTrue(app.includes('invalidate_caches: AGWidgetFlow.invalidate_caches'));
     assertTrue(app.includes('show_screen: AGNavigation.show_screen'));
     assertTrue(app.includes('esc_back: AGNavigation.esc_back'));
     assertTrue(app.includes('AGNavigation.show_screen('));
