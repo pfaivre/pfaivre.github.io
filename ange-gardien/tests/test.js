@@ -16,29 +16,30 @@ function read_case(name) {
 }
 
 const src = ['src/core/engine.js', 'src/core/autotile.js', 'src/core/map-generator.js',
-    'src/core/save.js', 'src/audio/engine.js']
+    'src/audio/engine.js']
     .map(read_src).join('\n');
 
 const E = new Function(src + '\n;return {' +
     'DIR_NAMES, DX, DY, OPP, CELL_EMPTY, CELL_WALL, CELL_BUSH, CELL_CARROT, CELL_START, CELL_MINE,' +
     'CELL_CUT_GRASS, CELL_WALL_DOWN, CELL_TOGGLE, CELL_VEGETABLE, CELL_CARROT_CUT, CELL_BUSH_CUT,' +
     'is_carrot_cell, is_bush_cell, is_cut_cell,' +
-    'COIN_VALUES, SAVE_VERSION, SAVE_KEY, LEVELS, VEGETABLES, VEGETABLE_BY_ID, roll_vegetable_levels,' +
+    'COIN_VALUES, LEVELS, VEGETABLES, VEGETABLE_BY_ID, roll_vegetable_levels,' +
     'BUYABLES, BUYABLE_BY_ID, OPTION_DEFAULTS, default_options, option_level, buy_option, apply_options, credit_coin_wallet,' +
     'make_rng, fresh_grid, skey, dir_index, katana_front_cell, generate_map, new_run, can_place,' +
     'BUSH_SPRITES, bush_sprite_index, cell_hash, carrot_flipped,' +
     'cell_blocks_item, occupied_at, placement_decision,' +
     'place_arrow, remove_arrow, can_place_katana, place_katana, remove_katana, launch_run, step_run, tick_timer,' +
     'poof_back, stop_run,' +
-    'advance_core, score_run, stars_for, total_coins, validate_save, apply_win_rewards, AGAUDIO,' +
+    'advance_core, score_run, stars_for, total_coins, AGAUDIO,' +
     'AUTOTILE_VARIANTS, autotile_mask, autotile_index, autotile_sprite_name,' +
     'autotile_flip_v, autotile_flip_h, autotile_kind, autotile_cell_mask' +
     '};')();
 
 node_before(async () => {
-    const [runLoopModule, guideModule] = await Promise.all([
+    const [runLoopModule, guideModule, saveModule] = await Promise.all([
         import(pathToFileURL(path.join(ROOT, 'src/core/run-loop.mjs')).href),
-        import(pathToFileURL(path.join(ROOT, 'src/ui/guide.mjs')).href)
+        import(pathToFileURL(path.join(ROOT, 'src/ui/guide.mjs')).href),
+        import(pathToFileURL(path.join(ROOT, 'src/core/save.mjs')).href)
     ]);
     E.AGRunLoop = runLoopModule.createRunLoop({
         step_run: E.step_run,
@@ -53,6 +54,17 @@ node_before(async () => {
         CELL_MINE: E.CELL_MINE,
         CELL_TOGGLE: E.CELL_TOGGLE
     });
+    const AGSave = saveModule.createSave({
+        LEVELS: E.LEVELS,
+        VEGETABLES: E.VEGETABLES,
+        BUYABLES: E.BUYABLES,
+        default_options: E.default_options,
+        credit_coin_wallet: E.credit_coin_wallet
+    });
+    E.SAVE_VERSION = saveModule.SAVE_VERSION;
+    E.SAVE_KEY = saveModule.SAVE_KEY;
+    E.validate_save = AGSave.validate_save;
+    E.apply_win_rewards = AGSave.apply_win_rewards;
 });
 
 

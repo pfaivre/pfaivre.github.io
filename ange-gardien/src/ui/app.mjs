@@ -1,10 +1,20 @@
 import { AG_VERSION } from '../core/version.mjs';
 import { createRunLoop } from '../core/run-loop.mjs';
 import { createGuide } from './guide.mjs';
+import { createSave, SAVE_VERSION, SAVE_KEY } from '../core/save.mjs';
 
 (function() {
     if (typeof document === 'undefined') { return; }
 
+    var AGSave = createSave({
+        LEVELS: LEVELS,
+        VEGETABLES: VEGETABLES,
+        BUYABLES: BUYABLES,
+        default_options: default_options,
+        credit_coin_wallet: credit_coin_wallet
+    });
+    var validate_save = AGSave.validate_save;
+    var apply_win_rewards = AGSave.apply_win_rewards;
     var AGGuide = createGuide({
         LEVELS: LEVELS,
         CELL_CUT_GRASS: CELL_CUT_GRASS,

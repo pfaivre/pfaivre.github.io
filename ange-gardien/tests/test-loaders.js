@@ -69,6 +69,14 @@ test('loaders: full browser UI loader preserves the app runtime order', function
         LOADER_RUNTIME, 'test-ui.html preserves the index runtime order');
 });
 
+test('loaders: UI harness installs hooks before the deferred app entry', function() {
+    const html = read_src('tests/test-ui.html');
+    const setup = html.indexOf('<script type="module">');
+    const app = html.indexOf('<script type="module" src="../src/ui/app.mjs">');
+    assertTrue(setup >= 0, 'inline module setup exists');
+    assertTrue(app > setup, 'app entry follows inline setup');
+});
+
 test('loaders: debug and browser-test scripts are valid ordered subsets', function() {
     const pages = ['debug', 'tests'].flatMap(function(dir) {
         return fs.readdirSync(path.join(base_dir, dir))

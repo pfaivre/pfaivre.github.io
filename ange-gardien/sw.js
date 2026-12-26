@@ -19,7 +19,7 @@ var APP_SHELL = [
     './src/core/autotile.js',
     './src/core/map-generator.js',
     './src/ui/guide.mjs',
-    './src/core/save.js',
+    './src/core/save.mjs',
     './src/ui/layout.js',
     './src/ui/gestures.js',
     './src/render/renderer.js',

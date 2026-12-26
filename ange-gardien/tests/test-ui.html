@@ -30,7 +30,7 @@
   <script src="../src/core/autotile.js"></script>
   <script src="../src/core/map-generator.js"></script>
   <script type="module" src="../src/ui/guide.mjs"></script>
-  <script src="../src/core/save.js"></script>
+  <script type="module" src="../src/core/save.mjs"></script>
   <script src="../src/ui/layout.js"></script>
   <script src="../src/ui/gestures.js"></script>
   <script src="../src/render/renderer.js"></script>
@@ -48,8 +48,8 @@
   <script src="../src/render/effects.js"></script>
   <script src="../src/render/transition.js"></script>
   <script src="../src/audio/engine.js"></script>
-  <script type="module" src="../src/ui/app.mjs"></script>
-  <script>
+  <script type="module">
+    import { SAVE_KEY } from '../src/core/save.mjs';
     window.onerror = function(msg, src, line) {
       document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + (src || '').split('/').pop() + ':' + line;
     };
@@ -348,5 +348,6 @@
       }
     }
   </script>
+  <script type="module" src="../src/ui/app.mjs"></script>
 </body>
 </html>
