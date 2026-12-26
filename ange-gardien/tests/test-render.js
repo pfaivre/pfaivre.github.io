@@ -1315,6 +1315,35 @@ test('render: frame clamps the simulation callback delta to 100 ms', () => {
     assertDeepEqual(deltas, [0, 100], 'first delta is zero and long frames clamp to 100 ms');
 });
 
+test('render: frame warns once per run when a live run is presented without a simulation callback', () => {
+    const r = new R.Renderer(fake_canvas());
+    r.screen_name = 'game';
+    r.run = { state: 'running' };
+    r.update_toudou_anim = function() {};
+    r.check_toudou_landing = function() {};
+    r.update_camera = function() {};
+    r.draw = function() {};
+    r.update_fx_anims = function() {};
+    const warnings = [];
+    const original_warn = console.warn;
+    console.warn = function(msg) { warnings.push(msg); };
+    try {
+        r.frame(0);
+        r.frame(16);
+        assertEqual(warnings.length, 1, 'one warning per run, not one per frame');
+        r.frame(33, function() {});
+        assertEqual(warnings.length, 1, 'no warning when the callback drives the simulation');
+        r.run = { state: 'running' };
+        r.frame(50);
+        assertEqual(warnings.length, 2, 'a new run re-arms the warning');
+        r.guide_open = true;
+        r.frame(66);
+        assertEqual(warnings.length, 2, 'no warning while a guide pauses the simulation');
+    } finally {
+        console.warn = original_warn;
+    }
+});
+
 test('render: draw_menu_screen uses the wider menuBg bleed — no edge-column stretching', () => {
     const calls = [];
     const ctx = {

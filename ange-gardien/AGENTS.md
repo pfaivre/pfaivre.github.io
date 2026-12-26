@@ -43,6 +43,15 @@ new test files there. Browser scripts are evaluated as classic scripts with `new
 return the symbols a test needs explicitly. The shared helpers are `read_src`, `test`,
 `assertEqual`, `assertTrue`, and `assertDeepEqual`.
 
+`tests/test-app.js` is the composition smoke test: it boots the real
+`src/ui/app.mjs` in Node against a fake browser (Proxy 2D context, fake DOM,
+Map-backed localStorage, classic scripts loaded with `vm.runInThisContext` in
+index.html order) and drives a full flow — title, level select, guide,
+solution placement, launch, win — through the hash-gated `window.__AG`
+harness. It catches wiring and load-order regressions the isolated unit
+cases cannot see; keep it registered last in `CASE_FILES` (it installs and
+then removes its fake globals).
+
 For browser-level checks, use:
 
 - `tests/test-ui.html` for the UI flow;
@@ -86,7 +95,7 @@ scope; Node tools, tests, and standalone debug pages stay outside `src/`.
 | `src/core/save.mjs` | Native save factory for creation, validation, migration, and rewards, with injected game-data dependencies |
 | `src/ui/layout.js` | Responsive widget geometry, scroll metrics, modal fitting, and pure view geometry (`inset_frame`, `canvas_insets`, `reclaim_bottom` — the bottom-inset reclaim policy, `chrome_rects`, canvas↔frame converters, `pick_widget`) |
 | `src/ui/gestures.js` | Explicit scroll/pan state machines and motion physics |
-| `src/render/renderer.js` | Renderer state, frame presentation, and board composition |
+| `src/render/renderer.js` | Renderer state, frame presentation, and board composition; a live run must be driven through the frame flow's simulation callback — `frame()` without it warns once per run |
 | `src/render/camera.js` | Visibility, camera bounds/follow/pan, and screen-to-world conversion |
 | `src/render/sprites.js` | Atlas loading, sprite drawing/tinting, and glow/ground-shadow caches |
 | `src/ui/frame.js` | Viewport frame wiring: the safe-area probe (`AGFrame.read_safe_insets`), canvas-relative insets, `compute_ui_layout`, and `draw_ui_framed` — the single UI-draw transform choke point every UI-draw path uses |

@@ -111,3 +111,42 @@ test('loaders: debug and browser-test scripts are valid ordered subsets', functi
         });
     });
 });
+
+function loader_import_specifiers(file) {
+    const src = read_src(file);
+    const specs = [];
+    const re = /\bimport\s+(?:[^'";]*?\s+from\s+)?['"]([^'"]+)['"]/g;
+    let m;
+    while ((m = re.exec(src)) !== null) { specs.push(m[1]); }
+    return specs;
+}
+
+function loader_import_closure(entries) {
+    const seen = new Set();
+    const queue = entries.slice();
+    while (queue.length) {
+        const file = queue.shift();
+        if (seen.has(file)) { continue; }
+        seen.add(file);
+        loader_import_specifiers(file).forEach(function(spec) {
+            if (spec.charAt(0) !== '.') { return; }
+            queue.push(path.posix.normalize(path.posix.join(path.posix.dirname(file), spec)));
+        });
+    }
+    return seen;
+}
+
+test('loaders: every module reachable from the index module entries is cached in APP_SHELL', function() {
+    // The script tags and APP_SHELL are pinned against each other above, but
+    // a module imported by app.mjs without its own tag would pass those
+    // checks while missing from the offline cache. Walk the import graph
+    // from the index module entries and pin the closure against APP_SHELL.
+    const entries = LOADER_INDEX_SCRIPTS.filter(function(s) { return s.endsWith('.mjs'); });
+    assertTrue(entries.length > 0, 'index has module entry scripts');
+    const shell = new Set(LOADER_SHELL_PATHS);
+    loader_import_closure(entries).forEach(function(file) {
+        assertTrue(shell.has(file), 'import-graph module is cached offline: ' + file);
+        assertTrue(fs.existsSync(path.resolve(base_dir, file)),
+            'import-graph module exists on disk: ' + file);
+    });
+});

@@ -224,7 +224,8 @@ const CASE_FILES = [
     'test-start.js',
     'test-png.js',
     'test-icons.js',
-    'test-sw.js'
+    'test-sw.js',
+    'test-app.js'
 ];
 for (const name of CASE_FILES) {
     const run_cases = new Function(

@@ -84,6 +84,7 @@ function Renderer(canvas) {
     this.pendingPoof = false;
     this.toudouHidden = false;
     this.move_progress = 0;
+    this.sim_warned_run = null;
     this.lastTs = -1;
     this.elapsed = 0;
     this.toudou = { fx: 0, fy: 0, tx: 0, ty: 0, angle: 0, targetAngle: 0,
@@ -390,6 +391,15 @@ Renderer.prototype.frame = function(ts, on_simulation) {
     if (this.screen_name === 'intro') { this.update_intro_stroll(dt); }
     if (this.screen_name === 'game' && this.map) { this.update_butterfly(dt); }
     if (on_simulation) { on_simulation(dt); }
+    else if (this.run && this.screen_name === 'game' && !this.simulation_paused()
+            && this.sim_warned_run !== this.run) {
+        // Run advancement is owned by the frame flow (src/ui/frame-flow.mjs):
+        // presenting a live run without the simulation callback would freeze
+        // it silently (the classic scripts stepped the run inside frame()).
+        // Warn once per run so a rAF loop cannot spam; a new run re-arms it.
+        this.sim_warned_run = this.run;
+        console.warn('Renderer.frame: live run without simulation callback - the run stays frozen; drive frames through the frame flow');
+    }
     this.check_toudou_landing();
     this.update_camera(dt);
     this.draw(dt);
