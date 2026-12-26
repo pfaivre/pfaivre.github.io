@@ -24,6 +24,25 @@ export function createWidgets({ LEVELS, option_level }) {
         return enabled[idx];
     }
 
+    function is_scrollable(widget, screen, modal) {
+        if (modal) { return false; }
+        if (screen === 'levels') { return widget.action.indexOf('level_') === 0; }
+        if (screen === 'shop') { return widget.action.indexOf('buy_') === 0; }
+        if (screen === 'settings') { return widget.action !== 'back'; }
+        return false;
+    }
+
+    // Center of a widget in canvas CSS px — the iris origin when a button
+    // triggers a screen transition (the black circle grows from the button
+    // that was pressed). Widgets live in frame space, the iris in canvas
+    // space, hence the frame origin add.
+    function center_in_canvas(widget, frame, to_canvas) {
+        if (!widget) { return null; }
+        // Widgets are frame-space, the iris is canvas-space: one canonical
+        // conversion (AGLayout.to_canvas), not hand-rolled origin arithmetic.
+        return to_canvas({ x: widget.x + widget.w / 2, y: widget.y + widget.h / 2 }, frame);
+    }
+
     function apply_dynamic(list, state) {
         var focus_action = state.focus_action, hover_action = state.hover_action;
         var pressed_action = state.pressed_action, pressed_at = state.pressed_at;
@@ -121,6 +140,7 @@ export function createWidgets({ LEVELS, option_level }) {
 
     return {
         build_structural: build_structural, cache_key: cache_key,
-        apply_dynamic: apply_dynamic, by_action: by_action, next_focus: next_focus
+        apply_dynamic: apply_dynamic, by_action: by_action, next_focus: next_focus,
+        is_scrollable: is_scrollable, center_in_canvas: center_in_canvas
     };
 }

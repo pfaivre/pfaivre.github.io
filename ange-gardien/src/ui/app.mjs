@@ -167,11 +167,7 @@ import { createAudio } from '../audio/engine.mjs';
         return scroll_gesture.clamp(screen, layout);
     }
     function scrollable_widget(w) {
-        if (modal) { return false; }
-        if (screen === 'levels') { return w.action.indexOf('level_') === 0; }
-        if (screen === 'shop') { return w.action.indexOf('buy_') === 0; }
-        if (screen === 'settings') { return w.action !== 'back'; }
-        return false;
+        return AGWidgets.is_scrollable(w, screen, modal);
     }
     function rand_seed() { return (Math.random() * 0x7fffffff) >>> 0; }
     function seed_from_hash() {
@@ -493,16 +489,8 @@ import { createAudio } from '../audio/engine.mjs';
         return AGWidgets.by_action(current_list(), action);
     }
 
-    // Center of a widget in canvas CSS px — the iris origin when a button
-    // triggers a screen transition (the black circle grows from the button
-    // that was pressed). Widgets live in frame space, the iris in canvas
-    // space, hence the frame origin add.
     function widget_center(action) {
-        var w = widget_by_action(action);
-        if (!w) { return null; }
-        // Widgets are frame-space, the iris is canvas-space: one canonical
-        // conversion (AGLayout.to_canvas), not hand-rolled origin arithmetic.
-        return AGLayout.to_canvas({ x: w.x + w.w / 2, y: w.y + w.h / 2 }, frame());
+        return AGWidgets.center_in_canvas(widget_by_action(action), frame(), AGLayout.to_canvas);
     }
 
     function move_focus(dir) {

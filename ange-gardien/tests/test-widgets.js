@@ -194,7 +194,41 @@ test('widgets: focus navigation skips disabled widgets and wraps in both directi
     assertEqual(E.AGWidgets.next_focus([{ action: 'x', disabled: true }], null, 1), null);
 });
 
-test('widgets: app delegates construction, state, lookup, and focus policy', () => {
+test('widgets: scrollability follows screen, action, and modal policy', () => {
+    const level = { action: 'level_1' };
+    const buy = { action: 'buy_fleche_plus' };
+    const back = { action: 'back' };
+    const toggle = { action: 'toggle_sound' };
+    assertEqual(E.AGWidgets.is_scrollable(level, 'levels', null), true);
+    assertEqual(E.AGWidgets.is_scrollable(back, 'levels', null), false);
+    assertEqual(E.AGWidgets.is_scrollable(buy, 'shop', null), true);
+    assertEqual(E.AGWidgets.is_scrollable(back, 'shop', null), false);
+    assertEqual(E.AGWidgets.is_scrollable(toggle, 'settings', null), true);
+    assertEqual(E.AGWidgets.is_scrollable(back, 'settings', null), false);
+    assertEqual(E.AGWidgets.is_scrollable(level, 'game', null), false);
+    assertEqual(E.AGWidgets.is_scrollable(level, 'levels', {}), false);
+    assertEqual(E.AGWidgets.is_scrollable(buy, 'shop', {}), false);
+    assertEqual(E.AGWidgets.is_scrollable(toggle, 'settings', {}), false);
+});
+
+test('widgets: center conversion uses the widget midpoint and injected frame converter', () => {
+    const frame = { x: 5, y: 7 };
+    let calls = 0;
+    function to_canvas(point, receivedFrame) {
+        calls++;
+        assertTrue(receivedFrame === frame);
+        return { x: point.x + receivedFrame.x, y: point.y + receivedFrame.y };
+    }
+    const widget = { x: 10, y: 20, w: 30, h: 40 };
+    assertDeepEqual(E.AGWidgets.center_in_canvas(widget, frame, to_canvas), { x: 30, y: 47 });
+    assertEqual(calls, 1);
+    assertEqual(E.AGWidgets.center_in_canvas(null, frame, function() {
+        throw new Error('converter must not run for a missing widget');
+    }), null);
+    assertEqual(calls, 1);
+});
+
+test('widgets: app delegates construction, state, lookup, focus, and interaction policy', () => {
     const app = read_src('src/ui/app.mjs');
     assertTrue(app.includes("import { createWidgets } from './widgets.mjs';"));
     assertTrue(app.includes('AGWidgets.cache_key(widget_state, offset)'));
@@ -202,6 +236,8 @@ test('widgets: app delegates construction, state, lookup, and focus policy', () 
     assertTrue(app.includes('AGWidgets.apply_dynamic(widgets, widget_state)'));
     assertTrue(app.includes('AGWidgets.by_action(current_list(), action)'));
     assertTrue(app.includes('AGWidgets.next_focus(current_list(), focus_action, dir)'));
+    assertTrue(app.includes('AGWidgets.is_scrollable(w, screen, modal)'));
+    assertTrue(app.includes('AGWidgets.center_in_canvas(widget_by_action(action), frame(), AGLayout.to_canvas)'));
     assertTrue(!app.includes('function build_widgets_structural'));
     assertTrue(!app.includes('function make_widget'));
     assertTrue(!app.includes('function widget_cache_key'));
