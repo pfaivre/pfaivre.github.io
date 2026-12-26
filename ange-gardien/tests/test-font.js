@@ -207,9 +207,9 @@ test('font: every display string literal is covered by the charset (audit)', () 
     // every other non-display literal (sprite/action/event ids, cache
     // separators, audio note names) is allowlisted explicitly per file below,
     // so a new display string can never escape the audit silently.
-    // src/generated/sprites-pixel-data.js is excluded: generated atlas data, not text.
+    // src/generated/sprites-pixel-data.mjs is excluded: generated atlas data, not text.
     const files = ['src/render/animations.mjs', 'src/core/engine.mjs', 'src/core/run-loop.mjs',
-        'src/core/version.js', 'src/core/version.mjs',
+        'src/core/version.mjs', 'src/core/storage.mjs',
         'src/core/levels.mjs',
         'src/core/autotile.mjs', 'src/core/map-generator.mjs', 'src/ui/guide.mjs', 'src/core/save.mjs',
         'src/ui/layout.mjs', 'src/ui/gestures.mjs', 'src/render/renderer.mjs',

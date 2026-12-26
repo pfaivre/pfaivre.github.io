@@ -1,6 +1,8 @@
 
-// The build version lives in one place (src/core/version.js): the cache
-// name derives from it, and the title screen displays the same string.
+// The build version lives in src/core/version.mjs (single source of truth
+// for modules). The service worker loads src/core/version.js via
+// importScripts, which cannot parse ES module syntax; tests/test-sw.js pins
+// both files to the same version string.
 importScripts('./src/core/version.js');
 
 var CACHE = 'ange-gardien-' + AG_VERSION;
@@ -14,7 +16,6 @@ var APP_SHELL = [
     './src/core/version.mjs',
     './src/core/levels.mjs',
     './src/core/storage.mjs',
-    './src/generated/sprites-pixel-data.js',
     './src/generated/sprites-pixel-data.mjs',
     './src/render/animations.mjs',
     './src/core/engine.mjs',
@@ -60,7 +61,6 @@ var APP_SHELL = [
     './src/ui/app.mjs',
     '../index.css',
     '../components.css',
-    '../storage.js',
     '../favicon.png',
     './icons/icon-180.png',
     './icons/icon-192.png',

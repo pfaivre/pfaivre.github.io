@@ -4,16 +4,12 @@
 // global-style access instead of rewriting every inline script to use imports.
 //
 // Load order in debug pages:
-//   1. ../../storage.js              (classic — provides load_json etc.)
-//   2. ../src/core/version.js        (classic — provides AG_VERSION)
-//   3. ../src/generated/sprites-pixel-data.js (classic — provides SPRITES_ATLAS, SPRITES)
-//   4. <script type="module" src="global-shim.mjs"></script>
-//   5. <script type="module"> ... inline debug code using globals ... </script>
+//   1. <script type="module" src="global-shim.mjs"></script>
+//   2. <script type="module"> ... inline debug code using globals ... </script>
 //
-// Module scripts execute in document order after classic scripts, so the
-// three classic globals above are already on globalThis when the adapters
-// (storage.mjs, version.mjs, sprites-pixel-data.mjs) read them, and the shim
-// has assigned every other export before the inline module script runs.
+// Module scripts execute in document order, so the shim has assigned every
+// export before the inline module script runs. All modules are self-contained
+// ES modules — no classic script dependencies remain.
 //
 // Render extension modules (camera, sprites, particles) are imported for
 // their Renderer.prototype side effects only — they export nothing.

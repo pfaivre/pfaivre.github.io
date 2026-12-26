@@ -42,11 +42,16 @@ const LOADER_INDEX_SCRIPTS = loader_page_scripts('index.html');
 const LOADER_RUNTIME = loader_app_scripts(LOADER_INDEX_SCRIPTS);
 const LOADER_SHELL = loader_shell();
 const LOADER_SHELL_PATHS = LOADER_SHELL.map(loader_shell_path);
+// Files in APP_SHELL that are not page scripts: version.js is loaded only by
+// the SW via importScripts (it cannot parse ESM), never by index.html.
+const LOADER_SW_ONLY = new Set(['src/core/version.js']);
 const LOADER_ORDER_INDEPENDENT = new Set(['src/core/version.js']);
 
 test('loaders: index runtime scripts and APP_SHELL match exactly in order', function() {
     assertTrue(LOADER_RUNTIME.length > 0, 'index has runtime scripts');
-    assertDeepEqual(loader_app_scripts(LOADER_SHELL_PATHS), LOADER_RUNTIME,
+    const shellRuntime = loader_app_scripts(LOADER_SHELL_PATHS)
+        .filter(function(source) { return !LOADER_SW_ONLY.has(source); });
+    assertDeepEqual(shellRuntime, LOADER_RUNTIME,
         'APP_SHELL preserves the index runtime order');
     const shell = new Set(LOADER_SHELL_PATHS);
     LOADER_INDEX_SCRIPTS.forEach(function(source) {

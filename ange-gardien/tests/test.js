@@ -28,6 +28,9 @@ function read_case(name) {
 
 // Topological order: each module's dependencies come before it.
 const RUNTIME_MODULES = [
+    'src/core/version.mjs',
+    'src/core/storage.mjs',
+    'src/generated/sprites-pixel-data.mjs',
     'src/core/levels.mjs',
     'src/core/engine.mjs',
     'src/ui/layout.mjs',
@@ -51,15 +54,11 @@ const RUNTIME_MODULES = [
     'src/ui/frame.mjs',
 ];
 
-// Classic files that remain (shared root file, SW-only, generated data).
-const CLASSIC_FILES = [
-    '../storage.js',
-    'src/core/version.js',
-    'src/generated/sprites-pixel-data.js',
-];
+// All runtime modules are now native ES modules. The generated
+// sprites-pixel-data.mjs is included in RUNTIME_MODULES below.
+// No classic files remain in the test environment.
 
-const src = CLASSIC_FILES.map(read_src).join('\n') + '\n' +
-    RUNTIME_MODULES.map(f => mjsToClassic(read_src(f))).join('\n');
+const src = RUNTIME_MODULES.map(f => mjsToClassic(read_src(f))).join('\n');
 
 const E = new Function(src + '\n;return {' +
     'DIR_NAMES, DX, DY, OPP, NEIGH8, CELL_EMPTY, CELL_WALL, CELL_BUSH, CELL_CARROT, CELL_START, CELL_MINE,' +
@@ -82,7 +81,8 @@ const E = new Function(src + '\n;return {' +
     'FONT_BIG_COLS, FONT_BIG_CELL_W, FONT_BIG_CELL_H, FONT_BIG_GW, FONT_BIG_GH,' +
     'font_metrics, text_shadow_style,' +
     'plunge_pos, arrow_angle_for, angle_for_dir,' +
-    'load_json, save_json, remove_raw, AG_VERSION, SPRITES_ATLAS, SPRITES' +
+    'load_json, save_json, remove_raw, storage_available, save_raw, load_raw,' +
+    'AG_VERSION, SPRITES_ATLAS, SPRITES' +
     '};')();
 
 node_before(async () => {
@@ -290,6 +290,7 @@ const CASE_FILES = [
     'test-png.js',
     'test-icons.js',
     'test-sw.js',
+    'test-storage.js',
     'test-app.js'
 ];
 for (const name of CASE_FILES) {
@@ -298,5 +299,5 @@ for (const name of CASE_FILES) {
         'SPRITES_SRC', 'read_src', 'mjsToClassic', 'require', 'base_dir',
         read_case(name));
     run_cases(E, test, assertEqual, assertTrue, assertDeepEqual, hand_map, solve_map,
-        read_src('src/generated/sprites-pixel-data.js'), read_src, mjsToClassic, require, ROOT);
+        mjsToClassic(read_src('src/generated/sprites-pixel-data.mjs')), read_src, mjsToClassic, require, ROOT);
 }

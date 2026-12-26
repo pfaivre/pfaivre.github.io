@@ -252,21 +252,25 @@ test('sw shell: APP_SHELL carries the extracted ground module (loader sync pin)'
 });
 
 
-test('sw shell: classic and native module versions share one source', async function() {
-    var previousVersion = globalThis.AG_VERSION;
+test('sw shell: version.js mirrors version.mjs (pinned)', async function() {
     var env = make_sw_env();
-    var v = new Function(read_src('src/core/version.js') + '\n;return AG_VERSION;')();
-    try {
-        globalThis.AG_VERSION = v;
-        var pathToFileURL = require('node:url').pathToFileURL;
-        var modulePath = require('node:path').join(base_dir, 'src/core/version.mjs');
-        var versionModule = await import(pathToFileURL(modulePath).href + '?sw-version-test');
-        assertEqual(versionModule.AG_VERSION, v, 'named module export reads the classic version');
-        assertEqual(versionModule.default, v, 'default module export reads the classic version');
-    } finally {
-        if (previousVersion === undefined) { delete globalThis.AG_VERSION; }
-        else { globalThis.AG_VERSION = previousVersion; }
-    }
+    // version.mjs is the single source of truth for modules.
+    // version.js mirrors it for the SW's importScripts (which cannot parse ESM).
+    var classicSrc = read_src('src/core/version.js');
+    var moduleSrc = read_src('src/core/version.mjs');
+    var classicMatch = classicSrc.match(/AG_VERSION = '([^']+)'/);
+    var moduleMatch = moduleSrc.match(/AG_VERSION = '([^']+)'/);
+    assertTrue(!!classicMatch, 'version.js declares AG_VERSION');
+    assertTrue(!!moduleMatch, 'version.mjs declares AG_VERSION');
+    assertEqual(classicMatch[1], moduleMatch[1],
+        'version.js and version.mjs declare the same version');
+    var v = moduleMatch[1];
+    // The module exports work as real ES module exports.
+    var pathToFileURL = require('node:url').pathToFileURL;
+    var modulePath = require('node:path').join(base_dir, 'src/core/version.mjs');
+    var versionModule = await import(pathToFileURL(modulePath).href + '?sw-version-test');
+    assertEqual(versionModule.AG_VERSION, v, 'named module export');
+    assertEqual(versionModule.default, v, 'default module export');
     assertEqual(env.api.CACHE, 'ange-gardien-' + v, 'CACHE derives from AG_VERSION');
     assertTrue(env.api.APP_SHELL.indexOf('./src/core/version.js') !== -1,
         'version.js is in the app shell (importScripts works offline)');

@@ -1,14 +1,79 @@
-// Adapter for the shared root storage.js classic script.
-// storage.js is shared by multiple apps (ataxx, mastermind, rummikub) and
-// must remain a classic script loaded before the module graph. This module
-// re-exports its globals for ES module consumers within ange-gardien.
-// In the browser, classic scripts execute before deferred module scripts.
-// In Node tests, vm.runInThisContext loads classic scripts before import().
-const _g = typeof globalThis !== 'undefined' ? globalThis : window;
+// localStorage helpers for ange-gardien — self-contained ES module.
+// Mirrors the shared root storage.js (used by ataxx, mastermind, rummikub
+// as a classic script). That file cannot be converted to ES module syntax
+// without affecting the other apps, so this module carries its own copy.
+// tests/test-storage.js pins behavioral equivalence between the two.
+//
+// The guards ensure storage being missing, blocked, full, or holding
+// corrupt data never throws — the app just plays on without persistence.
 
-export const storage_available = _g.storage_available;
-export const save_raw = _g.save_raw;
-export const remove_raw = _g.remove_raw;
-export const load_raw = _g.load_raw;
-export const save_json = _g.save_json;
-export const load_json = _g.load_json;
+// Probe storage without throwing: in some contexts (all cookies/site-data
+// blocked, sandboxed opaque-origin iframe) even reading `localStorage`
+// throws a SecurityError, so the probe itself must be guarded.
+export function storage_available() {
+    try {
+        return typeof localStorage !== 'undefined' && !!localStorage;
+    } catch (e) {
+        return false;
+    }
+}
+
+// Set a raw string under key. No-ops when storage is missing; swallows
+// quota/security errors so play continues without persistence.
+export function save_raw(key, text) {
+    if (!storage_available()) {
+        return;
+    }
+    try {
+        localStorage.setItem(key, text);
+    } catch (e) {
+        // storage full or blocked: play on without persistence
+    }
+}
+
+// Remove a key (e.g. to drop a save after a lost game). No-ops when
+// storage is missing; swallows errors.
+export function remove_raw(key) {
+    if (!storage_available()) {
+        return;
+    }
+    try {
+        localStorage.removeItem(key);
+    } catch (e) {
+        // ignore
+    }
+}
+
+// Read a raw string under key; returns the string, or null when absent,
+// unreadable, or storage is missing.
+export function load_raw(key) {
+    if (!storage_available()) {
+        return null;
+    }
+    var raw = null;
+    try {
+        raw = localStorage.getItem(key);
+    } catch (e) {
+        return null;
+    }
+    return raw; // null when absent
+}
+
+// Save a JSON-serializable value under key.
+export function save_json(key, value) {
+    save_raw(key, JSON.stringify(value));
+}
+
+// Load and JSON.parse the value under key; returns the parsed value, or
+// null when absent, unparseable, or storage is missing. The caller validates.
+export function load_json(key) {
+    var raw = load_raw(key);
+    if (!raw) {
+        return null;
+    }
+    try {
+        return JSON.parse(raw);
+    } catch (e) {
+        return null;
+    }
+}

@@ -159,7 +159,7 @@
         // Frame positions are deflate-INDEPENDENT since the deterministic
         // shelf choice (smallest uncompressed footprint, not deflate output
         // size), so the whole frames table must match the checked-in
-        // src/generated/sprites-pixel-data.js EXACTLY on any Node/zlib version.
+        // src/generated/sprites-pixel-data.mjs EXACTLY on any Node/zlib version.
         //
         // PNG BYTES may still differ across Node/zlib versions: the deflate
         // stream itself, and the indexed-vs-RGBA 'auto' color-type choice
@@ -169,7 +169,7 @@
         // sources instead.
         const PX_PACK = new Function('require', read_src('tools/px_pack.js') + '\n;return PX_PACK;')(require);
         const built = PX_PACK.build(PX_PACK.makeIo(base_dir));
-        const builtPack = new Function(built.js + '\n;return { atlas: SPRITES_ATLAS, frames: SPRITES };')();
+        const builtPack = new Function(mjsToClassic(built.js) + '\n;return { atlas: SPRITES_ATLAS, frames: SPRITES };')();
         const checkedIn = new Function(SPRITES_SRC + '\n;return { atlas: SPRITES_ATLAS, frames: SPRITES };')();
         assertDeepEqual(Object.keys(builtPack.frames).sort(), Object.keys(checkedIn.frames).sort(),
             'Node packer sees the same sprite set as the checked-in atlas');
