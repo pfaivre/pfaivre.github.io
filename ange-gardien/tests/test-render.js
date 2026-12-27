@@ -1,5 +1,6 @@
 
 const renderSrc = ['src/core/levels.mjs', 'src/core/engine.mjs', 'src/ui/layout.mjs', 'src/ui/gestures.mjs',
+    'src/ui/guide.mjs',
     'src/render/animations.mjs', 'src/render/grass.mjs', 'src/core/autotile.mjs',
     'src/render/renderer.mjs', 'src/render/camera.mjs', 'src/render/sprites.mjs',
     'src/render/text.mjs', 'src/render/particles.mjs', 'src/render/effects.mjs',
@@ -1375,6 +1376,30 @@ test('render: guide cut grass patch uses coherent board autotile edges', () => {
     assertDeepEqual(sprites.filter(function(name) { return name.indexOf('tile-cut-') === 0; }),
         ['tile-cut-blob10', 'tile-cut-blob26', 'tile-cut-blob04', 'tile-cut-blob34'],
         'each patch cell uses the mask derived from its neighbors');
+});
+
+test('render: guide preview falls back to the canonical scene dims', () => {
+    // A scene without explicit w/h still draws at the canonical
+    // GUIDE_SCENE_COLS x GUIDE_SCENE_ROWS cells of CELL px — the same dims
+    // guide.mjs stamps on every scene and guide-flow passes to AGLayout.guide
+    // — so the reserved box and the drawn scene never desync.
+    const worldW = E.GUIDE_SCENE_COLS * E.CELL, worldH = E.GUIDE_SCENE_ROWS * E.CELL;
+    const scales = [];
+    const ctx = {
+        fillStyle: '', imageSmoothingEnabled: true, lineWidth: 1,
+        fillRect: function() {}, strokeRect: function() {}, save: function() {}, restore: function() {},
+        beginPath: function() {}, rect: function() {}, clip: function() {},
+        translate: function() {},
+        scale: function(x, y) { scales.push([x, y]); },
+        drawImage: function() {}
+    };
+    const r = new R.Renderer({ width: 544, height: 384, getContext: function() { return ctx; } });
+    r.uiLayout = { scale: 1 };
+    r.grassField = { width: worldW, height: worldH };
+    r.sprite = function() {};
+    r.draw_guide_preview({ x: 0, y: 0, w: worldW, h: worldH }, { items: [] });
+    assertDeepEqual(scales, [[1, 1]],
+        'a dim-less scene maps its canonical world size 1:1 into a matching box');
 });
 
 test('render: guide grass fallback is baked once without a map', () => {

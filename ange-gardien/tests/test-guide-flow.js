@@ -156,7 +156,8 @@ test('guide flow: manual open preserves layout, geometry, announcements, and foc
     ]);
     const layout = guideFlowCalls(f.calls, 'layout')[0];
     assertDeepEqual(layout.slice(1), [320, 240, 1.5, 'Guide title', 'First page', 31, 21,
-        '1 / 2', true, 20, ['First text']]);
+        '1 / 2', { worldW: E.GUIDE_SCENE_COLS * E.CELL, worldH: E.GUIDE_SCENE_ROWS * E.CELL },
+        20, ['First text']]);
     const count = guideFlowCalls(f.calls, 'layout').length;
     f.api.ensure_guide_layout();
     assertEqual(guideFlowCalls(f.calls, 'layout').length, count);
@@ -166,6 +167,23 @@ test('guide flow: manual open preserves layout, geometry, announcements, and foc
     assertEqual(guideFlowCalls(f.calls, 'layout').length, count + 1);
     assertEqual(f.getFocus(), 'modal_0');
     assertEqual(f.getModal().layoutKey, '400|240|1.5|0');
+});
+
+test('guide flow: the layout spec derives the preview world size from the scene and CELL', () => {
+    const f = guideFlowFixture({ pages: [
+        { id: 'wide', group: 'general', title: 'Wide', text: 'Text',
+            scene: { w: 5, h: 2, items: [] } },
+        { id: 'plain', group: 'general', title: 'Plain', text: 'Text', scene: null }
+    ] });
+    f.api.open_guide('all', true);
+    // Captured layout call: ['layout', w, h, scale, title, subtitle, titleLineH,
+    // subtitleLineH, pageLabel, spec.preview, lineHeight, lines] — preview at 9.
+    const first = guideFlowCalls(f.calls, 'layout')[0];
+    assertDeepEqual(first[9], { worldW: 5 * E.CELL, worldH: 2 * E.CELL },
+        'the spec carries the actual scene dims x CELL, not a hardcoded 4x3');
+    f.api.set_guide_page(1);
+    const layouts = guideFlowCalls(f.calls, 'layout');
+    assertEqual(layouts[layouts.length - 1][9], null, 'a page without a scene passes no preview');
 });
 
 test('guide flow: page controls clamp, navigate, and close with viewed-group persistence', () => {

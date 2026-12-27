@@ -97,7 +97,9 @@ test('layout: guide pages keep text, scene, page counter, and buttons legible', 
                     const layout = L.guide(w, h, scale, {
                         title: E.AGGuide.TITLE, subtitle: page.title, text: page.text,
                         titleLineH: titleLineH, subtitleLineH: subtitleLineH,
-                        pageLabel: '1 / 8', preview: preview, buttons: [{}, {}]
+                        pageLabel: '1 / 8', buttons: [{}, {}],
+                        preview: preview ? { worldW: E.GUIDE_SCENE_COLS * E.CELL,
+                            worldH: E.GUIDE_SCENE_ROWS * E.CELL } : null
                     }, layout_wrap(textScale), text_line_h(textScale));
                     assertTrue(layout.x >= 0 && layout.x + layout.w <= w, 'guide panel fits horizontally');
                     assertTrue(layout.y >= 0 && layout.y + layout.h <= h, 'guide panel fits vertically');
@@ -124,7 +126,7 @@ test('layout: guide pages keep text, scene, page counter, and buttons legible', 
                         // does not fit; when present it is an exact multiple.
                         if (layout.preview) {
                             seenPreview = true;
-                            const m = layout.preview.h / (96 * guideScale);
+                            const m = layout.preview.h / (E.GUIDE_SCENE_ROWS * E.CELL * guideScale);
                             assertTrue(m >= 1 && Math.abs(m - Math.round(m)) < 1e-9,
                                 'scene snaps to whole multiples of the guide scale: ' + page.id);
                             if (layout.sideBySide) {
@@ -136,8 +138,9 @@ test('layout: guide pages keep text, scene, page counter, and buttons legible', 
                                 assertTrue(layout.preview.y + layout.preview.h <= first.y,
                                     'scene stays above the text: ' + page.id);
                             }
-                            assertTrue(Math.abs(3 * layout.preview.w - 4 * layout.preview.h) <= 1e-9,
-                                'scene keeps its exact 4:3 aspect ratio');
+                            assertTrue(Math.abs(E.GUIDE_SCENE_ROWS * layout.preview.w -
+                                E.GUIDE_SCENE_COLS * layout.preview.h) <= 1e-9,
+                                'scene keeps its exact cols:rows aspect ratio');
                         }
                     } else {
                         assertEqual(layout.preview, null, 'text-only pages have no scene');
@@ -160,12 +163,13 @@ test('layout: the 4x3 scene preview fits a touch phone at scale 2', function() {
     const layout = L.guide(w, h, scale, {
         title: E.AGGuide.TITLE, subtitle: page.title, text: page.text,
         titleLineH: 14 * titleScale + 2, subtitleLineH: 14 * textScale + 2,
-        pageLabel: '1 / 8', preview: true, buttons: [{}, {}] },
+        pageLabel: '1 / 8', buttons: [{}, {}],
+        preview: { worldW: E.GUIDE_SCENE_COLS * E.CELL, worldH: E.GUIDE_SCENE_ROWS * E.CELL } },
         layout_wrap(textScale), text_line_h(textScale));
     assertTrue(!!layout.preview, 'the preview is shown on a 390x844 touch phone');
     if (layout.preview) {
-        assertEqual(layout.preview.w, 128 * guideScale, 'one scene multiple wide');
-        assertEqual(layout.preview.h, 96 * guideScale, 'one scene multiple tall');
+        assertEqual(layout.preview.w, E.GUIDE_SCENE_COLS * E.CELL * guideScale, 'one scene multiple wide');
+        assertEqual(layout.preview.h, E.GUIDE_SCENE_ROWS * E.CELL * guideScale, 'one scene multiple tall');
     }
 });
 
@@ -181,12 +185,13 @@ test('layout: the 4x3 scene preview is kept whenever one whole multiple fits', f
     const spec = {
         title: E.AGGuide.TITLE, subtitle: page.title, text: page.text,
         titleLineH: 14 * titleScale + 2, subtitleLineH: 14 * textScale + 2,
-        pageLabel: '1 / 8', preview: true, buttons: [{}, {}] };
+        pageLabel: '1 / 8', buttons: [{}, {}],
+        preview: { worldW: E.GUIDE_SCENE_COLS * E.CELL, worldH: E.GUIDE_SCENE_ROWS * E.CELL } };
     const layout = L.guide(w, h, scale, spec, layout_wrap(textScale), text_line_h(textScale));
     assertTrue(!!layout.preview, 'the preview is shown at 932x280 when one scene multiple fits');
     if (layout.preview) {
-        assertEqual(layout.preview.w, 128 * guideScale, 'one scene multiple wide');
-        assertEqual(layout.preview.h, 96 * guideScale, 'one scene multiple tall');
+        assertEqual(layout.preview.w, E.GUIDE_SCENE_COLS * E.CELL * guideScale, 'one scene multiple wide');
+        assertEqual(layout.preview.h, E.GUIDE_SCENE_ROWS * E.CELL * guideScale, 'one scene multiple tall');
     }
     // Short-wide frames without room for a scene omit the preview AND its
     // column — the text keeps the full inner width (no blank column).

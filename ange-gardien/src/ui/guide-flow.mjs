@@ -1,3 +1,6 @@
+import { GUIDE_SCENE_COLS, GUIDE_SCENE_ROWS } from './guide.mjs';
+import { CELL } from '../render/renderer.mjs';
+
 export function createGuideFlow({
     AGGuide, AGLayout, scroll_gesture, input_blocked,
     get_save, get_map, get_modal, set_modal,
@@ -24,6 +27,14 @@ export function createGuideFlow({
         var textScale = Math.max(1, Math.round(scale));
         var titleScale = scale <= 1 ? 1 : Math.max(1, Math.floor(scale * 2));
         var scene = page.scene || null;
+        // The preview's world-pixel size flows to AGLayout.guide via the
+        // spec: derived here from the page's scene (canonical dims in
+        // guide.mjs) and the renderer's CELL, so layout.mjs reserves exactly
+        // what draw_guide_preview draws — no scene-size literals in layout.
+        var preview = scene ? {
+            worldW: (scene.w || GUIDE_SCENE_COLS) * CELL,
+            worldH: (scene.h || GUIDE_SCENE_ROWS) * CELL
+        } : null;
         modal.buttons = [
             { label: modal.pageIndex === 0 ? 'Fermer' : 'Précédent',
                 fn: guide_previous, keepOpen: true },
@@ -35,7 +46,7 @@ export function createGuideFlow({
             title: AGGuide.TITLE, subtitle: page.title, text: page.text,
             titleLineH: renderer.text_line_height(titleScale, true),
             subtitleLineH: renderer.text_line_height(textScale, true),
-            pageLabel: modal.pageLabel, preview: !!scene, buttons: modal.buttons
+            pageLabel: modal.pageLabel, preview: preview, buttons: modal.buttons
         }, function(text, maxW) { return wrap_text(text, maxW, textScale); },
             renderer.text_line_height(textScale));
         modal.x = geo.x; modal.y = geo.y; modal.w = geo.w; modal.h = geo.h;

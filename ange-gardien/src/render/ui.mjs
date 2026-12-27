@@ -1,6 +1,7 @@
-import { Renderer } from './renderer.mjs';
+import { Renderer, CELL } from './renderer.mjs';
 import { font_metrics, text_shadow_style } from './text.mjs';
 import { AGLayout } from '../ui/layout.mjs';
+import { GUIDE_SCENE_COLS, GUIDE_SCENE_ROWS } from '../ui/guide.mjs';
 import { autotile_cell_mask, autotile_sprite_name } from '../core/autotile.mjs';
 import { bake_grass_field, GRASS_BASE } from './grass.mjs';
 import {
@@ -322,8 +323,8 @@ Renderer.prototype._guide_grass_field = function(cols, rows) {
     var cache = this._guideGrassFields || (this._guideGrassFields = {});
     if (cache[key]) { return cache[key]; }
     var cv = document.createElement('canvas');
-    cv.width = cols * 32;
-    cv.height = rows * 32;
+    cv.width = cols * CELL;
+    cv.height = rows * CELL;
     var c = cv.getContext('2d');
     c.imageSmoothingEnabled = false;
     bake_grass_field(c, make_rng(0x6a55), 0, 0, cv.width, cv.height);
@@ -335,13 +336,14 @@ Renderer.prototype.draw_guide_preview = function(box, scene) {
     var ctx = this.ctx, self = this;
     var border = Math.max(1, this.upx(2));
     // INVARIANT (uniform pixel scaling, phase 3): AGLayout.guide guarantees
-    // box.w/box.h are whole multiples of the UI pixel scale (128*m*S x
-    // 96*m*S for the 4x3-cell scene), so the scale below is an integer
-    // multiple of S and every scene pixel lands on the UI pixel grid.
+    // box.w/box.h are whole multiples of the UI pixel scale (the scene's
+    // world size — scene dims x CELL, passed via guide-flow's spec — times an
+    // integer m times S), so the scale below is an integer multiple of S and
+    // every scene pixel lands on the UI pixel grid.
     ctx.fillStyle = '#5b4636';
     ctx.fillRect(box.x - border, box.y - border, box.w + 2 * border, box.h + 2 * border);
     if (!scene) { return; }
-    var cols = scene.w || 4, rows = scene.h || 3, cell = 32;
+    var cols = scene.w || GUIDE_SCENE_COLS, rows = scene.h || GUIDE_SCENE_ROWS, cell = CELL;
     var canClip = ctx.save && ctx.restore;
     if (canClip) { ctx.save(); }
     if (ctx.beginPath && ctx.rect && ctx.clip) {

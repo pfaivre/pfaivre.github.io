@@ -316,14 +316,21 @@ const AGLayout = (function() {
     function guide(W, H, scale, spec, wrap, minLineH) {
         scale = guide_scale(H, scale);
         var lineH = Math.max(ux(scale, 11), minLineH || 0);
-        // Uniform pixel scaling (phase 3): the preview scene (4x3 cells of
-        // 32px = 128x96 world px) snaps to whole multiples of the UI pixel
-        // scale — box = 128*m*scale x 96*m*scale for an integer m >= 1 — so
-        // scene pixels are whole UI pixels like everything else (m = 1 shows
-        // the scene exactly like in-game). When even m = 1 does not fit, the
-        // preview is omitted rather than drawn off-grid.
-        var sceneW = 128 * scale, sceneH = 96 * scale;
-        if (spec.preview && W >= 320 && H < 180) {
+        // Uniform pixel scaling (phase 3): the preview scene snaps to whole
+        // multiples of the UI pixel scale — box = worldW*m*scale x
+        // worldH*m*scale for an integer m >= 1 — so scene pixels are whole UI
+        // pixels like everything else (m = 1 shows the scene exactly like
+        // in-game). When even m = 1 does not fit, the preview is omitted
+        // rather than drawn off-grid. The scene's world-pixel size arrives
+        // via spec.preview: guide-flow derives it from the page's scene and
+        // the canonical CELL (guide.mjs owns the scene dims, renderer.mjs the
+        // cell size), so this module carries no scene-size literals. A
+        // malformed spec (no positive world size) degrades to no preview.
+        var previewSpec = spec.preview && spec.preview.worldW > 0 && spec.preview.worldH > 0
+            ? spec.preview : null;
+        var sceneW = previewSpec ? previewSpec.worldW * scale : 0;
+        var sceneH = previewSpec ? previewSpec.worldH * scale : 0;
+        if (previewSpec && W >= 320 && H < 180) {
             var shortMargin = ux(scale, 4);
             var shortW = Math.min(ux(scale, 460), Math.max(1, W - 2 * shortMargin));
             var shortX = Math.round((W - shortW) / 2);
@@ -422,33 +429,33 @@ const AGLayout = (function() {
             var pageH = lineH;
             var buttonH = ux(scale, minimal ? 20 : (compact ? 26 : 32));
             // Scene-coherent preview cap: whole multiples only, at most one
-            // scene (two would need 192*scale). The old compact/minimal caps
-            // (80/48) sat below one scene height (96), forcing m = 0 in those
-            // tiers even when a whole scene fit — previews vanished on
-            // screens that could show them.
+            // scene (two would need twice the scene height). The old
+            // compact/minimal caps (80/48) sat below one scene height,
+            // forcing m = 0 in those tiers even when a whole scene fit —
+            // previews vanished on screens that could show them.
             var maxPreview = ux(scale, 150);
             var textW = Math.max(1, w - 2 * pad);
             var wrapped = wrap(spec.text || '', textW);
             if (!wrapped.length) { wrapped = ['']; }
             var lines = wrapped.map(function(text) { return { text: text, h: lineH }; });
             var textH = lines.length * lineH;
-            var gapCount = spec.preview ? 5 : 4;
+            var gapCount = previewSpec ? 5 : 4;
             var fixed = 2 * pad + titleH + subtitleH + pageH + buttonH + gap * gapCount;
             var available = Math.max(0, maxH - fixed);
             var previewM = 0, previewH = 0;
-            if (spec.preview) {
+            if (previewSpec) {
                 var availH = Math.max(0, Math.min(maxPreview, available - textH));
                 previewM = Math.min(Math.floor(textW / sceneW), Math.floor(availH / sceneH));
                 if (previewM < 1) { previewM = 0; }
                 previewH = sceneH * previewM;
             }
             var total = fixed + textH + previewH;
-            var fits = total <= maxH && (!spec.preview || previewM >= 1);
+            var fits = total <= maxH && (!previewSpec || previewM >= 1);
             if (fits || si === 2) {
                 chosen = { pad: pad, gap: gap, titleH: titleH, subtitleH: subtitleH,
                     pageH: pageH, buttonH: buttonH, textW: textW, lines: lines,
                     textH: textH, fixed: fixed, previewM: previewM, previewH: previewH,
-                    total: total, previewRequested: !!spec.preview };
+                    total: total, previewRequested: !!previewSpec };
             }
         }
         // Glyph-safe degradation for the forced last tier: line boxes keep

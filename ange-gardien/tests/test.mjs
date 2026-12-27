@@ -166,6 +166,8 @@ E.AGGuide = guideModule.createGuide({
     CELL_MINE: E.CELL_MINE,
     CELL_TOGGLE: E.CELL_TOGGLE,
 });
+E.GUIDE_SCENE_COLS = guideModule.GUIDE_SCENE_COLS;
+E.GUIDE_SCENE_ROWS = guideModule.GUIDE_SCENE_ROWS;
 const AGSave = saveModule.createSave({
     LEVELS: E.LEVELS,
     VEGETABLES: E.VEGETABLES,

@@ -37,10 +37,13 @@ test('guide: page set and introduction levels match the requested onboarding', (
         E.AGGuide.pages('general').length + E.AGGuide.pages('cut_grass').length +
         E.AGGuide.pages('toggle').length + E.AGGuide.pages('mine').length +
         E.AGGuide.pages('katana').length, 'manual guide includes every topic');
+    assertEqual(E.GUIDE_SCENE_COLS, 4, 'canonical scene columns stay 4');
+    assertEqual(E.GUIDE_SCENE_ROWS, 3, 'canonical scene rows stay 3');
     E.AGGuide.pages('all').forEach(function(page) {
         assertTrue(page.title !== 'Règles' && page.title !== 'La herse', 'old formal titles are removed');
         assertTrue(['time', 'controls', 'vegetables'].indexOf(page.id) < 0, 'removed pages stay removed');
-        assertTrue(page.scene && page.scene.w === 4 && page.scene.h === 3, 'every page has a small scene');
+        assertTrue(page.scene && page.scene.w === E.GUIDE_SCENE_COLS && page.scene.h === E.GUIDE_SCENE_ROWS,
+            'every page scene uses the canonical dims');
         page.scene.items.forEach(function(item) {
             assertEqual(item.highlight, undefined, 'scenes do not request highlight squares');
             assertTrue(item.x >= 0 && item.x < page.scene.w && item.y >= 0 && item.y < page.scene.h,
