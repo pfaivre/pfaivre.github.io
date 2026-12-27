@@ -107,6 +107,8 @@ test('layout: guide pages keep text, scene, page counter, and buttons legible', 
                     layout.lines.forEach(function(line) {
                         assertTrue(layout.textX + layout_text_width(line.text, textScale) <= layout.textX + layout.textW,
                             'guide text wraps inside the panel: ' + page.id);
+                        assertTrue(line.h >= text_line_h(textScale),
+                            'guide line boxes never shrink below the glyphs: ' + page.id);
                     });
                     const first = layout.lines[0];
                     const last = layout.lines[layout.lines.length - 1];
@@ -164,6 +166,33 @@ test('layout: the 4x3 scene preview fits a touch phone at scale 2', function() {
     if (layout.preview) {
         assertEqual(layout.preview.w, 128 * guideScale, 'one scene multiple wide');
         assertEqual(layout.preview.h, 96 * guideScale, 'one scene multiple tall');
+    }
+});
+
+test('layout: the 4x3 scene preview is kept whenever one whole multiple fits', function() {
+    // Regression: the compact/minimal tiers capped the preview below one
+    // scene height (80/48 < 96), forcing m = 0 there — previews vanished on
+    // screens that could show a whole scene (932x280 touch landscape).
+    const w = 932, h = 280, scale = 2;
+    const guideScale = L.guide_scale(h, scale);
+    const textScale = Math.max(1, Math.round(guideScale));
+    const titleScale = guideScale <= 1 ? 1 : Math.max(1, Math.floor(guideScale * 2));
+    const page = E.AGGuide.pages('general')[0];
+    const spec = {
+        title: E.AGGuide.TITLE, subtitle: page.title, text: page.text,
+        titleLineH: 14 * titleScale + 2, subtitleLineH: 14 * textScale + 2,
+        pageLabel: '1 / 8', preview: true, buttons: [{}, {}] };
+    const layout = L.guide(w, h, scale, spec, layout_wrap(textScale), text_line_h(textScale));
+    assertTrue(!!layout.preview, 'the preview is shown at 932x280 when one scene multiple fits');
+    if (layout.preview) {
+        assertEqual(layout.preview.w, 128 * guideScale, 'one scene multiple wide');
+        assertEqual(layout.preview.h, 96 * guideScale, 'one scene multiple tall');
+    }
+    // Short-wide frames without room for a scene omit the preview AND its
+    // column — the text keeps the full inner width (no blank column).
+    const sw = L.guide(740, 160, scale, spec, layout_wrap(textScale), text_line_h(textScale));
+    if (sw.sideBySide && !sw.preview) {
+        assertEqual(sw.textW, sw.headerW, 'no blank preview column reserved when the scene is omitted');
     }
 });
 

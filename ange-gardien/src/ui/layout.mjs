@@ -336,8 +336,20 @@ const AGLayout = (function() {
             var shortPageH = shortTextH;
             var shortButtonH = ux(scale, 20);
             var shortInnerW = Math.max(1, shortW - 2 * shortPad);
-            var shortPreviewColW = Math.min(ux(scale, 140), Math.floor(shortInnerW * 0.42));
-            var shortColumnGap = ux(scale, 8);
+            var shortFixed = 2 * shortPad + shortTitleH + shortSubtitleH + shortPageH +
+                shortButtonH + shortGap * 4;
+            var shortAvailable = Math.max(0, shortMaxH - shortFixed);
+            // Whole-scene multiples only: m >= 1 whenever one scene fits the
+            // content band (the old 48*scale cap sat below one scene height,
+            // forcing m = 0 always). When even m = 1 does not fit, the preview
+            // is omitted AND its column is not reserved — the text takes the
+            // full width instead of squeezing beside a blank column.
+            var shortColW = Math.min(ux(scale, 140), Math.floor(shortInnerW * 0.42));
+            var shortM = Math.min(Math.floor(shortColW / sceneW),
+                Math.floor(shortAvailable / sceneH));
+            if (shortM < 1) { shortM = 0; }
+            var shortPreviewColW = shortM > 0 ? shortColW : 0;
+            var shortColumnGap = shortM > 0 ? ux(scale, 8) : 0;
             var shortTextW = Math.max(1, shortInnerW - shortPreviewColW - shortColumnGap);
             var shortWrapped = wrap(spec.text || '', shortTextW);
             if (!shortWrapped.length) { shortWrapped = ['']; }
@@ -345,13 +357,6 @@ const AGLayout = (function() {
                 return { text: text, h: shortTextH };
             });
             var shortTextHeight = shortLines.length * shortTextH;
-            var shortFixed = 2 * shortPad + shortTitleH + shortSubtitleH + shortPageH +
-                shortButtonH + shortGap * 4;
-            var shortAvailable = Math.max(0, shortMaxH - shortFixed);
-            var shortAvailH = Math.max(0, Math.min(ux(scale, 48), shortAvailable));
-            var shortM = Math.min(Math.floor(shortPreviewColW / sceneW),
-                Math.floor(shortAvailH / sceneH));
-            if (shortM < 1) { shortM = 0; }
             var shortPreviewH = sceneH * shortM;
             var shortContentH = Math.max(shortPreviewH, shortTextHeight);
             if (shortContentH <= shortAvailable) {
@@ -416,8 +421,12 @@ const AGLayout = (function() {
                 ux(scale, minimal ? 10 : (compact ? 14 : 18)));
             var pageH = lineH;
             var buttonH = ux(scale, minimal ? 20 : (compact ? 26 : 32));
-            var maxPreview = ux(scale, minimal ? 48 : (compact ? 80 : 150));
-            var minPreview = ux(scale, minimal ? 24 : (compact ? 36 : 64));
+            // Scene-coherent preview cap: whole multiples only, at most one
+            // scene (two would need 192*scale). The old compact/minimal caps
+            // (80/48) sat below one scene height (96), forcing m = 0 in those
+            // tiers even when a whole scene fit — previews vanished on
+            // screens that could show them.
+            var maxPreview = ux(scale, 150);
             var textW = Math.max(1, w - 2 * pad);
             var wrapped = wrap(spec.text || '', textW);
             if (!wrapped.length) { wrapped = ['']; }
@@ -434,41 +443,27 @@ const AGLayout = (function() {
                 previewH = sceneH * previewM;
             }
             var total = fixed + textH + previewH;
-            var fits = total <= maxH &&
-                (!spec.preview || (previewM >= 1 && previewH >= minPreview));
+            var fits = total <= maxH && (!spec.preview || previewM >= 1);
             if (fits || si === 2) {
                 chosen = { pad: pad, gap: gap, titleH: titleH, subtitleH: subtitleH,
                     pageH: pageH, buttonH: buttonH, textW: textW, lines: lines,
                     textH: textH, fixed: fixed, previewM: previewM, previewH: previewH,
-                    total: total, minPreview: minPreview, previewRequested: !!spec.preview };
+                    total: total, previewRequested: !!spec.preview };
             }
         }
+        // Glyph-safe degradation for the forced last tier: line boxes keep
+        // their natural heights (never squeezed below the glyph metrics —
+        // minLineH); when the text still overflows, lines are truncated from
+        // the end. No preview reduction loop is needed: previewM >= 1 implies
+        // total <= maxH by construction (the preview budget is carved out of
+        // the same available height), so a chosen preview never overflows.
         var excess = chosen.total - maxH;
-        if (excess > 0 && chosen.previewM > 0 && chosen.previewH > chosen.minPreview) {
-            // Step the preview down whole scene multiples until it fits or
-            // reaches the minimum size (never a fractional scene scale).
-            while (excess > 0 && chosen.previewM > 0 && chosen.previewH > chosen.minPreview) {
-                chosen.previewM--;
-                chosen.previewH -= sceneH;
-                excess -= sceneH;
-            }
-            chosen.total = chosen.fixed + chosen.textH + chosen.previewH;
+        while (excess > 0 && chosen.lines.length) {
+            var dropped = chosen.lines.pop();
+            chosen.textH -= dropped.h;
+            excess -= dropped.h;
         }
-        if (excess > 0 && chosen.textH > 0) {
-            var availableText = Math.max(0, maxH - chosen.fixed - chosen.previewH);
-            var factor = availableText / chosen.textH;
-            chosen.textH = 0;
-            chosen.lines.forEach(function(line) {
-                line.h = Math.max(1, Math.floor(line.h * factor));
-                chosen.textH += line.h;
-            });
-            excess = chosen.fixed + chosen.previewH + chosen.textH - maxH;
-        }
-        if (excess > 0 && chosen.previewM > 0) {
-            // Last resort: drop the preview rather than draw it off-grid.
-            chosen.previewM = 0;
-            chosen.previewH = 0;
-        }
+        chosen.total = chosen.fixed + chosen.textH + chosen.previewH;
         var hasPreview = chosen.previewRequested && chosen.previewM > 0;
         var fixed = chosen.fixed - (chosen.previewRequested && !hasPreview ? chosen.gap : 0);
         var h = Math.min(maxH, fixed + chosen.textH + chosen.previewH);
