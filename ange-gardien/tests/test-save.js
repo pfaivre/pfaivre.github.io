@@ -226,3 +226,38 @@ test('validate_save: mechanic guide flags are independent booleans with safe def
         'inherited flags are ignored');
 });
 
+test('fresh_save: native factory creates a complete valid save from an explicit seed', () => {
+    const seed = 123456789;
+    const save = E.fresh_save(seed);
+    assertEqual(save.version, E.SAVE_VERSION);
+    assertEqual(save.unlocked_level, 1);
+    assertEqual(save.total_score, 0);
+    assertEqual(save.coin_wallet, 0);
+    assertDeepEqual(save.stars, {});
+    assertDeepEqual(save.best, {});
+    assertDeepEqual(save.vegetable_levels, E.roll_vegetable_levels(seed));
+    assertEqual(Object.keys(save.vegetable_levels).length, E.VEGETABLES.length);
+    assertDeepEqual(save.vegetables, []);
+    assertEqual(save.jackpotager, false);
+    assertDeepEqual(save.options, E.default_options());
+    assertDeepEqual(save.settings, { sound: true, music: true });
+    assertEqual(save.help_seen, false);
+    assertDeepEqual(save.mechanics_seen,
+        { cut_grass: false, katana: false, mine: false, toggle: false });
+    assertDeepEqual(E.validate_save(save), save, 'fresh save round-trips through validation');
+    assertDeepEqual(E.fresh_save(seed), save, 'the same seed is deterministic');
+});
+
+test('fresh_save: app composition and menu actions supply a seed at both call sites', () => {
+    const app = read_src('src/ui/app.mjs');
+    const menu = read_src('src/ui/menu-actions.mjs');
+    assertTrue(app.includes('var fresh_save = AGSave.fresh_save;'),
+        'app uses the native factory method');
+    assertTrue(app.includes('fresh_save: fresh_save,'),
+        'app supplies the native factory to menu actions');
+    assertTrue(!app.includes('function fresh_save()'), 'app no longer owns the save shape');
+    assertTrue(!app.includes('default_mechanics_seen'),
+        'app has no reference to the factory-private default helper');
+    assertEqual(menu.split('fresh_save(rand_seed())').length - 1, 2,
+        'load and reset both supply an explicit random seed');
+});

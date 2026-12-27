@@ -1,0 +1,279 @@
+# Agent guide — Ange Gardien
+
+This guide applies to the Ange Gardien app in this directory. See the
+[repository guide](../AGENTS.md) for cross-project conventions and shared root files.
+
+Read [the product specification](SPEC.md) before changing game rules,
+progression, controls, accessibility, or presentation. Ange Gardien is a French-language,
+non-commercial homage with original art and audio; do not introduce Prizee assets or
+trademarks.
+
+## Run locally
+
+There is no application build step and there are no runtime package dependencies. From the
+repository root, serve the site with any static HTTP server, for example:
+
+```bash
+python3 -m http.server 8000 --bind 127.0.0.1
+```
+
+Then open <http://127.0.0.1:8000/ange-gardien/>.
+
+## Test
+
+Node 26 or newer is required for the unit tests and for every generator/packer script
+(GJS is not required anywhere), and `npm install` is not needed. The recommended LTS
+version is pinned in `.nvmrc`; run `nvm use` from this directory if you use nvm.
+
+```bash
+# From the repository root
+node --test ange-gardien/tests/test.mjs
+
+# Or from ange-gardien/
+cd ange-gardien
+npm test
+```
+
+The suite covers game rules and generation, saves, layout, gestures, rendering, audio,
+PNG encoding/decoding, generator correspondence, and the service worker. Keep it fully
+green. Do not skip PNG or generator tests; they are expected to run in Node too.
+
+`tests/test.mjs` loads every case file listed in its `CASE_FILES` array. Register
+new test files there. The harness builds the flat `E` environment from real ES module
+imports (no source transformation). Browser scripts are evaluated with `new Function`;
+return the symbols a test needs explicitly. The shared helpers are `read_src`, `test`,
+`assertEqual`, `assertTrue`, and `assertDeepEqual`.
+
+`tests/test-app.js` is the composition smoke test: it boots the real
+`src/ui/app.mjs` in Node against a fake browser (Proxy 2D context, fake DOM,
+Map-backed localStorage, classic scripts loaded with `vm.runInThisContext` in
+index.html order) and drives a full flow — title, level select, guide,
+solution placement, launch, win — through the hash-gated `window.__AG`
+harness. It catches wiring and load-order regressions the isolated unit
+cases cannot see; keep it registered last in `CASE_FILES` (it installs and
+then removes its fake globals).
+
+For browser-level checks, use:
+
+- `tests/test-ui.html` for the UI flow;
+- `tests/test-render.html` for rendering;
+- `debug/index.html` for the debug-page index and browser harness links;
+- `debug/sprites.html`, `debug/autotile.html`, `debug/audio.html`,
+  `debug/particles.html`, `debug/transitions.html`, and `debug/glow.html`
+  for focused visual debugging (each reports a self-check on its RESULT line).
+
+Append `#debug` to the app URL to expose `window.__AG`, which provides frame stepping,
+tapping, keyboard input, widget inspection, and state inspection helpers.
+
+Browser-flow caveat: `tests/test-ui.html` rolls a random map per load (pin it with `#s=<seed>`
+in the URL hash, e.g. `tests/test-ui.html#debug&s=5`) and drives the game with hardcoded
+544×384 framebuffer coordinates, so it is seed- and window-size sensitive. Open it at
+exactly 544×384 (the header auto-hides at that height, making the canvas exactly
+544×384 CSS px); at other sizes its blind taps miss. Some seeds also poof before the
+win check when the follow camera has panned (start cell near the bottom rows) — a
+harness limitation, not a game bug; retry with another seed. `#debug&s=5` completes
+the whole flow end to end.
+
+## Architecture
+
+Browser runtime scripts live in `src/`, grouped into `core/`, `ui/`, `render/`,
+`audio/`, and `generated/`. `sw.mjs` remains at the app root for service-worker
+scope; Node tools, tests, and standalone debug pages stay outside `src/`.
+
+| File | Responsibility |
+| --- | --- |
+| `src/core/levels.mjs` | Pure data tables: `LEVELS`, `VEGETABLES`, `VEGETABLE_BY_ID` — leaf module, zero imports |
+| `src/core/release-notes.mjs` | Pure data: published build versions with brief change notes for the settings release-notes modal (`RELEASE_NOTES` newest first, `RELEASE_NOTES_CAP`) — leaf module, zero imports |
+| `src/core/engine.mjs` | Canonical game rules, run state, placement, scoring, cell constants, RNG, grid helpers |
+| `src/core/run-loop.mjs` | Native run-loop factory with injected engine timer/step dependencies |
+| `src/core/map-generator.mjs` | Seeded, solvable map generation (`generate_map`, `roll_vegetable_levels`) |
+| `src/core/autotile.mjs` | Autotile mask/kind/sprite-name computation |
+| `src/core/storage.mjs` | Adapter re-exporting shared root `storage.js` globals for ES module consumers |
+| `src/ui/guide.mjs` | Native guide factory with injected level data, cell constants and `CELL`; owns the canonical preview scene geometry — `scene()` stamps `w`/`h` + `worldW`/`worldH` once, consumers read the stamped contract |
+| `src/ui/guide-flow.mjs` | Native guide queue, page layout/navigation, modal lifecycle, and seen-state persistence with explicit shared-state adapters |
+| `src/ui/modal-flow.mjs` | Native generic modal layout (re-derived when the frame or UI scale changes), content scrolling through the shared `AGGestures.create_scroll` physics (dedicated `modal` channel), focus, button activation, iris origins, and keep-open behavior with explicit shared-state adapters |
+| `src/ui/navigation.mjs` | Native screen transitions, Escape back-policy, guide/status cleanup, cache invalidation, and renderer/audio screen resets |
+| `src/ui/attempt-flow.mjs` | Native attempt creation, run-state progression, rewards, loss/win modals, and delayed win delivery with explicit shared-state adapters |
+| `src/ui/frame-flow.mjs` | Native UI dispatch and frame loop owning frame timestamps, scroll/run-loop advancement, auto-launch, guide retries, and delayed wins |
+| `src/ui/menu-actions.mjs` | Native save loading/persistence, seeded starts, sound/music toggles, reset, purchases, and central action dispatch |
+| `src/ui/debug-flow.mjs` | Native header-logo slicing and hash-gated `window.__AG` debug harness with explicit DOM, renderer, state, and event adapters |
+| `src/core/save.mjs` | Native save factory for creation, validation, migration, and rewards, with injected game-data dependencies |
+| `src/ui/layout.mjs` | Responsive widget geometry, scroll metrics, modal fitting, and pure view geometry (`inset_frame`, `canvas_insets`, `reclaim_bottom` — the bottom-inset reclaim policy, `chrome_rects`, canvas↔frame converters, `pick_widget`) |
+| `src/ui/gestures.mjs` | Explicit scroll/pan state machines and motion physics |
+| `src/render/renderer.mjs` | Renderer constructor, frame presentation, board composition, shared constants (`RENDER_W`, `RENDER_H`, `CELL`, etc.), `angle_for_dir`, `ease_in_out`; a live run must be driven through the frame flow's simulation callback — `frame()` without it warns once per run |
+| `src/render/camera.mjs` | Visibility, camera bounds/follow/pan, and screen-to-world conversion (extends `Renderer.prototype`) |
+| `src/render/sprites.mjs` | Atlas loading, sprite drawing/tinting, and glow/ground-shadow caches (extends `Renderer.prototype`) |
+| `src/ui/frame.mjs` | Viewport frame wiring: the safe-area probe (`AGFrame.read_safe_insets`), canvas-relative insets, `compute_ui_layout`, and `draw_ui_framed` — the single UI-draw transform choke point every UI-draw path uses (extends `Renderer.prototype`) |
+| `src/render/animations.mjs` | Sprite animation timing and frame selection (`ANIMS`, `anim_frame`, `anim_frames`, `anim_duration`) |
+| `src/render/grass.mjs` | Procedural grass and meadow field bakers (`bake_grass_field`, `bake_meadow_field`) and color ladders |
+| `src/render/` — `background.mjs`, `board.mjs`, `text.mjs`, `ui.mjs`, `particles.mjs`, `toudou.mjs`, `butterfly.mjs`, `effects.mjs` | Focused drawing and effect modules (extend `Renderer.prototype`) |
+| `src/render/transition.mjs` | Screen-transition state machine (dithered fade, iris wipe, parallax menu push), Bayer dither tiles, content-layer capture, `AGTransition`, and the `Renderer.prototype.draw` wrap that composites the frames |
+| `src/core/version.js` | Classic build-version single source for the service-worker cache and module adapter |
+| `src/core/version.mjs` | Native-module adapter exposing the classic version during the migration |
+| `src/generated/sprites-pixel-data.mjs` | Adapter re-exporting `SPRITES_ATLAS` and `SPRITES` from the generated classic script |
+| `src/ui/input.mjs` | Native input factory for event timestamps, coordinate conversion, UI/world hit-testing, and wheel-scroll orchestration |
+| `src/ui/keyboard.mjs` | Native keyboard mapping, modal/game navigation, and cursor movement with explicit event state and action callbacks |
+| `src/ui/pointer.mjs` | Native pointer, pan/scroll drag, hover, cancellation, and context-menu orchestration with owned transient tracking |
+| `src/ui/widgets.mjs` | Native widget factory for geometry, state, lookup, focus, scrollability, and iris anchors |
+| `src/ui/widget-flow.mjs` | Native layout/widget coordinator owning layout and widget caches, text wrapping, scrolling, lookup, and focus reveal |
+| `src/ui/accessibility.mjs` | Native live announcements, level instructions, vegetable labels, and screen-reader board mirror text |
+| `src/ui/menu-screens.mjs` | Native intro, level-select, shop, and settings rendering with explicit state, widget, layout, and scaling dependencies |
+| `src/ui/overlay-screens.mjs` | Native guide and modal rendering with explicit modal, page, focus, and scaling dependencies |
+| `src/ui/game-screen.mjs` | Native game chrome and deck rendering with explicit run, map, selection, widget, and scaling dependencies |
+| `src/ui/game-actions.mjs` | Native placement, launch, and stop orchestration with explicit run, selection, renderer, engine, audio, and state-change dependencies |
+| `src/ui/app.mjs` | Event wiring, boot, and app composition — imports all runtime modules |
+| `src/audio/engine.mjs` | Native audio factory with injectable audio-context and timer dependencies |
+| `sw.mjs` | Offline application-shell caching |
+
+Keep game-rule decisions in the engine rather than duplicating them in UI or rendering.
+Prefer focused modules over adding substantial new responsibilities to `src/ui/app.mjs`
+or `src/render/renderer.mjs`, which are already large.
+
+## Development conventions
+
+- Production runs on native ES modules without a bundler. All runtime code lives in
+  `.mjs` files with explicit imports; `src/ui/app.mjs` is the composition root that
+  imports every module. Classic `.js` files remain alongside their `.mjs` counterparts
+  during the transition period — debug pages (`debug/*.html`) and test infrastructure
+  still reference classic globals. Three adapters bridge the gap: `src/core/storage.mjs`
+  (shared root `storage.js`), `src/generated/sprites-pixel-data.mjs` (packer output),
+  and `src/core/version.mjs` (service-worker version source). Follow the local
+  `var`/function/prototype style in classic files. Tests use modern JavaScript.
+- Gameplay uses a fixed 544×384 framebuffer and a 15×10 grid of 32×32 tiles, scaled with
+  nearest-neighbor sampling. Use `AGLayout` for UI geometry and `Renderer.camera_bounds()`
+  for camera limits instead of hardcoding viewport-specific positions. Check small screens.
+- **Uniform pixel scaling** (SPEC §7.1): one global integer scale S per resize —
+  `Renderer.zoom` and `uiLayout.scale` are the same value (`compute_ui_scale`). One
+  virtual pixel is S CSS px everywhere. New rasterized elements must snap to this grid:
+  bake at virtual-pixel resolution and upscale by an integer factor (see `wood_texture`,
+  `sprite_glow`); backgrounds bake at the visible world size and draw at S with integer
+  offsets (`menu_view_geometry`, `compute_intro_transform`); layout sizes that draw
+  sampled content snap to whole multiples of S (guide preview scenes). Do not introduce
+  fractional cover scales or fixed-CSS-px raster detail. Named exceptions (SPEC §7.1):
+  guide/intro modals cap their local scale by viewport height (integer, never above S),
+  and the per-font text shadow stays flat/unscaled.
+- Background caches are per kind (`renderer.bgCache`, initialized in
+  `src/render/renderer.mjs`; builders, inputs/keys and dispatch in `src/render/background.mjs`):
+  menu, intro, game-water and island each keep their own key/canvas/clouds/glints, and
+  `active_bg_kind()` is the single dispatch owner, derived ONLY from `screen_name` + `map`
+  (intro → meadow, game → island or map-less water, every other screen → menu water) —
+  there is no secondary flag to desync it. Builders self-guard on their kind's key and
+  publish their cache entry atomically, so alternating screens never rebake a fresh kind
+  and no kind's clouds/glints can clobber another's. Every draw path calls the
+  self-guarded builders directly (lazy ensure): navigation builds nothing on screen
+  switches and `set_map` still builds eagerly for the new map, so a direct or map-less
+  game entry still gets its background on the first frame. The shared draw helpers
+  (`draw_sky`, `draw_water_glints`) take the owning kind's lists explicitly — there are
+  no shared mutable background slots. While a window drag is active (the viewport
+  geometry actually changing on consecutive frames, tracked as `renderer.resize_streak` —
+  `resize()` returns whether anything changed, so duplicate notifications at an unchanged
+  viewport never count), the intro meadow bakes at reduced density (`INTRO_DRAG_DENSITY`,
+  part of the intro key via `intro_bg_density()`); the first quiet frame rebakes at full
+  density. One-off resizes keep the full bake.
+- Gesture changes must preserve explicit ownership and cancellation on new pointers,
+  `pointercancel`, screen/map changes, follow mode, and reduced-motion changes. Add
+  regression tests for interrupted drags, flings, and snap-back.
+- Preserve keyboard operation, visible focus, the screen-reader board mirror, polite live
+  announcements, touch targets, safe-area handling (top/side insets kept; the bottom inset
+  is reclaimed per SPEC §8 — `AGLayout.reclaim_bottom`, applied in `Renderer.resize`), and
+  `prefers-reduced-motion` behavior.
+- Text uses two pixel fonts that share one charset (`FONT_CHARSET` in
+  `src/render/text.mjs`): the small `font` for body text and the dedicated
+  `font-big` for titles and prominent text (pass `big` to the draw helpers; button
+  widgets take `big: true`). Glyphs live in `sprites-pixel/font.px` and
+  `sprites-pixel/font-big.px`. Keep every display string inside the charset — the font
+  tests audit the string literals of every runtime script (both quote styles) against
+  FONT_CHARSET and fail on any missing glyph; non-display literals (ids, colors,
+  separators) sit in an explicit per-file allowlist in `tests/test-font.js`.
+- If the save shape changes, update validation and migration in `src/core/save.mjs` and
+  test compatible older saves. Do not discard valid progress.
+
+## Scripts and generated assets
+
+When adding or moving a runtime script, update all relevant HTML loaders, test source
+arrays, and `APP_SHELL` in `sw.mjs`. Locally tested incremental slices can keep the same
+`AG_VERSION`; bump `src/core/version.js` for a release or when offline clients must
+invalidate an existing cached shell. The service-worker `CACHE` name and title text follow
+that version automatically.
+
+`src/generated/sprites-pixel-data.js` is generated by `tools/px_pack.js`; do not edit it by
+hand. Edit the `.px` sources or their generators and regenerate instead. The raw
+`sprites-atlas.png` and graphics-lab preview outputs are development artifacts and are
+gitignored. See `sprites-pixel/README.md` for the ownership and regeneration command for
+each primitive and computed `.px` family.
+
+From `ange-gardien/`, the recurring workflows are:
+
+```bash
+npm run verify               # full tests + git diff --check
+npm run generate             # pixels + icons
+npm run generate:primitives  # grass/cut/wall primitive sources
+npm run generate:pixels      # primitives + computed variants + atlas
+npm run generate:icons       # home and PWA icons
+```
+
+From the repository root, use `npm --prefix ange-gardien run <script>`.
+
+The unit tests evaluate generator logic in Node through `new Function`, which provides
+neither `require` nor `module`: generator top levels must stay free of Node-only
+references, and `.js` entrypoint guards must remain safe there (guard on
+`typeof module !== 'undefined' && require.main === module`). Generators load
+`gen_shared.js`/`pxdraw.js` through a short-circuiting idiom that only touches `require`
+when the lib global is not already defined; all side effects (file writes, previews,
+`*_EMIT` reads) live inside `main()`. Node-only code paths load `tools/png_lib.js`
+through `tools/png_node.js` (`loadPng`), which injects the `PX_ZLIB_DEFLATE`
+implementation (zlib level 9). `gen_shared.js` stays platform-free: its `encodeSheet`
+takes the writer as an injected parameter. Deflate bytes can vary across Node/zlib
+versions, but the packer chooses shelf layouts from uncompressed sizes only, so frame
+positions are deterministic and pinned exactly by the tests.
+
+The sprite packer runs in Node, from `ange-gardien/` or the repository root:
+
+```bash
+node tools/px_pack.js                    # from ange-gardien/
+node ange-gardien/tools/px_pack.js       # from the repository root
+```
+
+From `ange-gardien/`, the graphics-lab sprite generators and the icon generators run in
+Node the same way.
+A plain run prints ASCII previews and writes the gitignored `graphics-lab/.sheet/` PNGs;
+set the `*_EMIT` environment variable documented in each script to also write the
+`sprites-pixel/*.px` sources, then re-run the packer:
+
+```bash
+node graphics-lab/gen_fx.js                 # preview only
+FX_EMIT=1 node graphics-lab/gen_fx.js       # also emit sprites-pixel/*.px
+node tools/gen_home_icon.js                 # writes icons/ange-gardien.png
+node tools/gen_pwa_icons.js                 # writes icons/icon-*.png
+```
+
+Both icon generators share `tools/icon_grid.js` (pure grid building via
+`AGIconGrid.build_source`) and get their injected deps from
+`PNG_NODE.loadIconDeps` in `tools/png_node.js`: the icon is a centered 28×28
+zoom into one board cell — the game's own `bake_grass_field` grass (fixed
+seed, baked at the native 32×32 cell) with the `carrot.px` sprite centered
+like `cell_sprite()` centers it, then cropped to the middle 28×28 window. The
+crop is a plain zoom (no source pixel is resampled), so the carrot fills more
+of the icon while every source pixel stays native. The final PNGs are
+rescaled nearest-neighbor only; 28 divides neither 192 nor 512, so those
+output upscales are non-integer and pixel blocks vary by ±1px (still sharp —
+the 180px icon has always worked this way). All sizes are full-bleed grass;
+the maskable variant relies on the centered carrot staying inside the 0.8
+safe circle. The home-page card image (`icons/ange-gardien.png`) is the same
+grid emitted at 448×448 (16×, and 448 = lcm(28, 64)) so the browser's
+pixelated downscale is an exact integer ratio at both card display sizes
+(32px desktop, 64px phones — see the `.icon` rules in `../index.css`).
+`tests/test-icons.js` pins the grid composition and verifies the checked-in
+PNGs against the generators pixel-exact.
+
+The packer regenerates the computed top-level `tile-*.px` variants and `wall-down.px`,
+then packs every top-level `sprites-pixel/*.px` into the atlas.
+`PX_PACK.build(PX_PACK.makeIo(root))` runs the whole build in memory without writing files;
+the unit tests use it to verify that the checked-in atlas and the generated autotile files
+stay in sync with their sources. Every output is
+written atomically (tmp file + rename, cleaned up on failure) through the injectable
+`io` object, so a crashed run never leaves a half-regenerated `sprites-pixel/` behind.
+
+## Backlog
+
+- [ ] Zoom out the game board so the whole grid fits on small screens while preserving readability and correct camera bounds.

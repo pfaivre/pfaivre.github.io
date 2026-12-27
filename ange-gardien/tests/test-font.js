@@ -1,13 +1,13 @@
 // Font tests: lowercase glyphs, mixed-case rendering, and the display-string
 // charset audit (backlog items 6 and 7). The font sheet is sprites-pixel/font.px,
 // packed into the atlas by tools/px_pack.js; metrics live in
-// ange-gardien-render-text.js (FONT_CHARSET, FONT_GH = 8 with the descender row).
+// src/render/text.mjs (FONT_CHARSET, FONT_GH = 8 with the descender row).
 
 const PX = new Function(read_src('tools/px_lib.js') + '\n;return PX_LIB;')();
 
 function FontRenderer() {}
 const T = new Function('Renderer',
-    read_src('ange-gardien-render-text.js') +
+    mjsToClassic(read_src('src/render/text.mjs')) +
     '\n;return { FONT_CHARSET: FONT_CHARSET, FONT_COLS: FONT_COLS, FONT_CELL_W: FONT_CELL_W,' +
     ' FONT_CELL_H: FONT_CELL_H, FONT_GW: FONT_GW, FONT_GH: FONT_GH,' +
     ' FONT_BIG_COLS: FONT_BIG_COLS, FONT_BIG_CELL_W: FONT_BIG_CELL_W, FONT_BIG_CELL_H: FONT_BIG_CELL_H,' +
@@ -207,39 +207,59 @@ test('font: every display string literal is covered by the charset (audit)', () 
     // every other non-display literal (sprite/action/event ids, cache
     // separators, audio note names) is allowlisted explicitly per file below,
     // so a new display string can never escape the audit silently.
-    // sprites-pixel-data.js is excluded: generated atlas data, not text.
-    const files = ['ange-gardien-anims.js', 'ange-gardien-engine.js',
-        'ange-gardien-version.js',
-        'ange-gardien-autotile.js', 'ange-gardien-gen.js', 'ange-gardien-guide.js', 'ange-gardien-save.js',
-        'ange-gardien-layout.js', 'ange-gardien-gestures.js', 'ange-gardien-render.js',
-        'ange-gardien-frame.js',
-        'ange-gardien-render-toudou.js', 'ange-gardien-render-butterfly.js',
-        'ange-gardien-render-particles.js', 'ange-gardien-render-text.js',
-        'ange-gardien-render-ui.js', 'ange-gardien-render-grass.js',
-        'ange-gardien-render-bg.js', 'ange-gardien-render-board.js',
-        'ange-gardien-render-fx.js', 'ange-gardien-transition.js', 'ange-gardien-audio.js', 'ange-gardien-ui.js',
-        'sw.js'];
+    // src/generated/sprites-pixel-data.mjs is excluded: generated atlas data, not text.
+    const files = ['src/render/animations.mjs', 'src/core/engine.mjs', 'src/core/run-loop.mjs',
+        'src/core/version.mjs', 'src/core/storage.mjs',
+        'src/core/levels.mjs', 'src/core/release-notes.mjs',
+        'src/core/autotile.mjs', 'src/core/map-generator.mjs', 'src/ui/guide.mjs', 'src/core/save.mjs',
+        'src/ui/layout.mjs', 'src/ui/gestures.mjs', 'src/render/renderer.mjs',
+        'src/render/camera.mjs', 'src/render/sprites.mjs', 'src/ui/frame.mjs',
+        'src/render/toudou.mjs', 'src/render/butterfly.mjs',
+        'src/render/particles.mjs', 'src/render/text.mjs',
+        'src/render/ui.mjs', 'src/render/grass.mjs',
+        'src/render/background.mjs', 'src/render/board.mjs',
+        'src/render/effects.mjs', 'src/render/transition.mjs', 'src/audio/engine.mjs', 'src/ui/input.mjs', 'src/ui/keyboard.mjs', 'src/ui/pointer.mjs', 'src/ui/widgets.mjs', 'src/ui/widget-flow.mjs', 'src/ui/accessibility.mjs',
+        'src/ui/menu-screens.mjs', 'src/ui/overlay-screens.mjs', 'src/ui/game-screen.mjs',
+        'src/ui/guide-flow.mjs', 'src/ui/modal-flow.mjs', 'src/ui/navigation.mjs',
+        'src/ui/attempt-flow.mjs', 'src/ui/game-actions.mjs',
+        'src/ui/frame-flow.mjs', 'src/ui/menu-actions.mjs', 'src/ui/debug-flow.mjs', 'src/ui/app.mjs',
+        'sw.mjs'];
     // Non-display literals, per file. Add a literal here only when it provably
     // never reaches the canvas; display strings must stay in FONT_CHARSET.
     const ALLOWED = {
-        'ange-gardien-engine.js': ['fleche_plus', 'katana_plus', 'katana_infini', 'off_grid', 'mine_boom', 'auto_launch'],
-        'ange-gardien-guide.js': ['cut_grass'],
-        'ange-gardien-save.js': ['cut_grass'],
-        'ange-gardien-layout.js': ['toggle_sound', 'toggle_music'],
-        'ange-gardien-render.js': ['toudou_idle', '|', 'ambient_tuft', 'ambient_flower_1', 'ambient_flower_2', 'ambient_sun', 'mine_blink', 'coin_spin_', 'fx_arrow_shrink'],
-        'ange-gardien-render-text.js': ['|', '|sh'],
-        'ange-gardien-render-toudou.js': ['toudou_hop', 'toudou_poof', 'toudou_idle', 'toudou_blink', 'toudou_win', 'toudou_land'],
-        'ange-gardien-render-butterfly.js': ['ambient_butterfly_fly', 'ambient_butterfly_rest'],
-        'ange-gardien-render-board.js': ['|mirror', 'fx_toggle_throw'],
-        'ange-gardien-render-fx.js': ['fx_arrow_pop', 'fx_sparkle', 'toudou_eat', 'toudou_turn', 'fx_carrot_pop', 'fx_veg_burst', 'fx_slash', 'fx_arrow_shrink', 'fx_toggle_throw', 'auto_launch', 'toudou_anticipate', 'toudou_win', 'fx_confetti', 'mine_boom', 'fx_boom', 'toudou_dizzy', 'off_grid', 'toudou_idle'],
-        'ange-gardien-audio.js': ['C#', 'D#', 'F#', 'G#', 'A#', 'auto_launch', 'mine_boom', 'off_grid'],
-        'ange-gardien-ui.js': ['|', 'level_', 'buy_', 'modal_', 'modal_0', 'tool_', 'launch_stop', 'fx_arrow_shrink', 'modal_1', 'toggle_sound', 'toggle_music', 'fx_arrow_pop', 'auto_launch']
+        'src/core/engine.mjs': ['fleche_plus', 'katana_plus', 'katana_infini', 'off_grid', 'mine_boom', 'auto_launch'],
+        'src/ui/guide.mjs': ['cut_grass'],
+        'src/core/save.mjs': ['cut_grass'],
+        'src/ui/layout.mjs': ['toggle_sound', 'toggle_music'],
+        'src/render/renderer.mjs': ['toudou_idle', 'ambient_tuft', 'ambient_flower_1', 'ambient_flower_2', 'ambient_sun', 'mine_blink', 'coin_spin_', 'fx_arrow_shrink'],
+        'src/render/sprites.mjs': ['|'],
+        'src/render/text.mjs': ['|', '|sh'],
+        'src/render/toudou.mjs': ['toudou_hop', 'toudou_poof', 'toudou_idle', 'toudou_blink', 'toudou_win', 'toudou_land'],
+        'src/render/butterfly.mjs': ['ambient_butterfly_fly', 'ambient_butterfly_rest'],
+        'src/render/board.mjs': ['|mirror', 'fx_toggle_throw'],
+        'src/render/effects.mjs': ['fx_arrow_pop', 'fx_sparkle', 'toudou_eat', 'toudou_turn', 'fx_carrot_pop', 'fx_veg_burst', 'fx_slash', 'fx_arrow_shrink', 'fx_toggle_throw', 'auto_launch', 'toudou_anticipate', 'toudou_win', 'fx_confetti', 'mine_boom', 'fx_boom', 'toudou_dizzy', 'off_grid', 'toudou_idle'],
+        'src/audio/engine.mjs': ['C#', 'D#', 'F#', 'G#', 'A#', 'auto_launch', 'mine_boom', 'off_grid'],
+        'src/ui/pointer.mjs': ['fx_arrow_shrink'],
+        'src/ui/widgets.mjs': ['level_', 'tool_', 'launch_stop', 'buy_', '|'],
+        'src/ui/widget-flow.mjs': ['|'],
+        'src/ui/menu-screens.mjs': ['level_', 'buy_', 'toggle_sound', 'toggle_music'],
+        'src/ui/game-screen.mjs': ['tool_', 'launch_stop'],
+        'src/ui/guide-flow.mjs': ['modal_', 'modal_1', '|'],
+        'src/ui/modal-flow.mjs': ['modal_', 'modal_0'],
+        'src/ui/game-actions.mjs': ['fx_arrow_shrink', 'fx_arrow_pop'],
+        'src/ui/frame-flow.mjs': ['auto_launch'],
+        'src/ui/menu-actions.mjs': ['modal_0', 'modal_1', 'launch_stop', 'toggle_sound', 'toggle_music', 'level_', 'tool_', 'buy_'],
+        'src/ui/app.mjs': ['auto_launch']
     };
     const inCS = new Set([...CS]);
     const problems = [];
     for (const file of files) {
         let src = read_src(file);
         src = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+        // Strip module syntax: import specifiers and export lists are not display strings.
+        src = src.replace(/^import\s+.*$/gm, '')
+            .replace(/^export\s*\{.*$/gm, '')
+            .replace(/^export\s+default\s+.*$/gm, '');
         const re = /'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"/g;
         let m;
         while ((m = re.exec(src))) {

@@ -97,7 +97,7 @@
     });
 
     test('autotile: every one of the 47x3 variants has a packed sprite + .px + frame size', function() {
-        const SPRITES = new Function(SPRITES_SRC + '\n;return SPRITES;')();
+        const SPRITES = E.SPRITES;
         for (const kind of KINDS) {
             for (let i = 0; i < 47; i++) {
                 const n = 'tile-' + kind + '-blob' + pad2(i);
@@ -123,7 +123,7 @@
     });
 
     test('autotile: M12 slice 5 grass blobs are rim-only — transparent fill, rims kept toward walls', function() {
-        // the field interior comes from bake_grass_field (render-grass.js), not
+        // the field interior comes from bake_grass_field (grass.mjs), not
         // from the tiles: the fill primitive and the full-mask variant must be
         // fully transparent, while a rim variant (blob00, isolated cell) keeps
         // its border pixels; cut/wall fills are untouched
@@ -156,10 +156,9 @@
     test('autotile: gen_grass.js correspondence — committed primitives are the generator fixed point', function() {
         const GEN = new Function(read_src('graphics-lab/gen_grass.js') +
             '\n;return { repaint: repaint, NAMES: NAMES, TONES: TONES };')();
-        const BG = new Function(read_src('ange-gardien-render-grass.js')
-            + '\n;return { GRASS_LADDER: GRASS_LADDER };')();
+        const BG = { GRASS_LADDER: E.GRASS_LADDER };
         assertDeepEqual(BG.GRASS_LADDER.slice(0, GEN.TONES.length), GEN.TONES,
-            'render-grass.js GRASS_LADDER dark end == gen_grass.js TONES, in order');
+            'grass.mjs GRASS_LADDER dark end == gen_grass.js TONES, in order');
         for (const name of GEN.NAMES) {
             const committed = px_of('sprites-pixel/autotile/grass-' + name + '.px').colors;
             const once = GEN.repaint(name, committed);
@@ -315,9 +314,9 @@
         assertTrue(!!toneMatch, 'WALL_DOWN_GRASS_TONE found in tools/px_pack.js');
         assertEqual(toneMatch[1], CANONICAL_GRASS_TONE,
             'packer blend tone is the canonical grass tone');
-        const bgSrc = read_src('ange-gardien-render-grass.js');
+        const bgSrc = read_src('src/render/grass.mjs');
         const baseMatch = /GRASS_BASE = '(#[0-9a-f]{6})'/.exec(bgSrc);
-        assertTrue(!!baseMatch, 'GRASS_BASE found in ange-gardien-render-grass.js');
+        assertTrue(!!baseMatch, 'GRASS_BASE found in src/render/grass.mjs');
         assertEqual(baseMatch[1], CANONICAL_GRASS_TONE,
             'renderer GRASS_BASE matches the packer blend tone');
         const gc = CANONICAL_GRASS_TONE;
@@ -398,7 +397,7 @@
     });
 
     test('autotile: real generated maps only use packed variants (and do use wall/cut)', function() {
-        const SPRITES = new Function(SPRITES_SRC + '\n;return SPRITES;')();
+        const SPRITES = E.SPRITES;
         let sawWall = 0, sawCut = 0, checked = 0;
         for (let tier = 0; tier <= 10; tier++) {
             for (let seed = 1; seed <= 4; seed++) {

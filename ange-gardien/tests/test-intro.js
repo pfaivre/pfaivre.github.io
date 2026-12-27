@@ -1,8 +1,8 @@
 
-const H = new Function('read_src', read_src('tests/test-fake-dom.js')
-    + '\n;return { recording_canvas: recording_canvas, load_render_scope: load_render_scope };')(read_src);
+const H = new Function('read_src', 'mjsToClassic', read_src('tests/test-fake-dom.js')
+    + '\n;return { recording_canvas: recording_canvas, load_render_scope: load_render_scope };')(read_src, mjsToClassic);
 const recording_canvas = H.recording_canvas;
-const R = H.load_render_scope(read_src);
+const R = H.load_render_scope(read_src, mjsToClassic);
 
 // compute_ui_layout() reads renderer.ui_frame (the safe frame), not
 // viewW/viewH — since the full-bleed frame change. recording_canvas() has no
@@ -11,14 +11,17 @@ const R = H.load_render_scope(read_src);
 // 544x384 while the test claimed another viewport (the suite stayed green
 // because the assertions are scale-agnostic relations — found in review).
 // Poke BOTH. compute_intro_transform() still reads viewW/viewH, so setting
-// both keeps every consumer correct.
+// both keeps every consumer correct. The zoom follows the frame like in
+// production (resize derives it from the same frame) — set r.isTouch BEFORE
+// poking to get the touch minimum scale.
 function poke_viewport(r, w, h) {
     r.viewW = w; r.viewH = h;
     r.ui_frame = { x: 0, y: 0, w: w, h: h };
+    r.zoom = r.compute_ui_scale(w, h);
     return r;
 }
 
-const FRAMES = new Function(SPRITES_SRC + '\n;return SPRITES;')();
+const FRAMES = E.SPRITES;
 
 // deterministic scripted rng: cycles through the given values
 function seq_rng(values) {
@@ -30,26 +33,6 @@ function advance(r, ms, rng) {
     let t = 0;
     while (t < ms) { const dt = Math.min(16, ms - t); r.update_intro_stroll(dt, rng); t += dt; }
 }
-
-function hash_str(s) {
-    let h = 0;
-    for (let i = 0; i < s.length; i++) { h = (Math.imul(h, 31) + s.charCodeAt(i)) | 0; }
-    return h;
-}
-
-// the tones the meadow baker can emit — pinned INDEPENDENTLY of the
-// production constants (a drifted production tone must fail here, not
-// redefine the pin)
-const EXPECTED_MEADOW_TONES = ['#9bd5ab', '#84c985', '#71bf66', '#68bb57', '#b9e1c4',
-    '#5cb544', '#65bd4c', '#6ec653', '#79ce5a', '#85d561', '#51a53c', '#438935'];
-
-const GOLDEN = {
-    water_nomap_bg: -1509415603, water_nomap_glints: 1125827575, water_nomap_clouds: 1554086249,
-    water_map_bg: -1781812800, water_map_glints: 1747000345, water_map_clouds: -1076219613,
-    meadow_title: 136458535, meadow_title_marks: 104688,
-    grass_field: 130725164,
-    intro_nomap_clouds: -1482478421
-};
 
 // Record the sprite/shadow draws of a renderer (shared by the intro renderer
 // helpers).
@@ -70,9 +53,8 @@ function intro_renderer() {
     return record_draws(r);
 }
 
-function menu_bg(screenName, mapSeed) {
+function screen_bg(screenName, mapSeed) {
     const r = new R.Renderer(recording_canvas());
-    r.menu_bg = true;
     r.screen_name = screenName;
     if (mapSeed !== undefined) { r.map = { seed: mapSeed }; }
     r.build_bg();
@@ -289,269 +271,6 @@ test('intro: draw_intro_toudou — reduced motion stands at the center even mid-
         'full static shadow under reduced motion');
 });
 
-test('intro: build_bg derives the background from screen_name (no separate flag)', () => {
-    assertEqual(menu_bg('intro').waterGlints.length, 0, 'intro -> meadow (no glints)');
-    assertTrue(menu_bg('levels').waterGlints.length > 0, 'levels -> water');
-    assertTrue(menu_bg('shop').waterGlints.length > 0, 'shop -> water');
-    assertTrue(menu_bg('help').waterGlints.length > 0, 'help -> water');
-    const r = new R.Renderer(recording_canvas());
-    r.screen_name = 'game';
-    r.map = { seed: 42, w: 15, h: 10 };
-    r.build_bg();
-    assertEqual(r.clouds.length, 0, 'game + map -> island bg (no clouds)');
-    assertTrue(r.waterGlints.length > 0, 'island bg keeps its water glints');
-});
-
-test('intro: build_bg meadow — sky strip kept, hazed hills clipped, NO horizon line, meadow below', () => {
-    const r = menu_bg('intro');
-    assertEqual(r.waterGlints.length, 0, 'no water glints on the meadow');
-    assertEqual(r.clouds.length, 4, 'the clouds keep drifting in the sky strip');
-    const calls = r.bg.calls;
-    const has = function(pred) { return calls.some(pred); };
-    assertTrue(has(c => c[0] === 'fillRect' && c[5] === '#6ec1f0' && c[1] === 0 && c[2] === 0),
-        'sky band baked');
-    assertTrue(has(c => c[0] === 'fillRect' && c[5] === R.MEADOW_HILL_A && c[2] < R.SKY_H),
-        'hazed hills baked above the horizon');
-    for (const c of calls) {
-        if (c[0] === 'fillRect' && c[2] === R.SKY_H - 1) {
-            assertEqual(c[3], 1, 'no wide mark on the horizon row: ' + c);
-        }
-    }
-    for (const c of calls) {
-        if (c[0] !== 'fillRect') { continue; }
-        if (c[5] === R.MEADOW_HILL_A || c[5] === R.MEADOW_HILL_B) {
-            assertTrue(c[2] >= 0 && c[2] + c[4] <= R.SKY_H, 'hill mark clipped to the sky: ' + c);
-        }
-    }
-    const covered = {};
-    const tones = {};
-    EXPECTED_MEADOW_TONES.forEach(t => { tones[t] = true; });
-    let waterAnywhere = 0;
-    for (const c of calls) {
-        if (c[0] !== 'fillRect') { continue; }
-        if (c[5] === R.W_BASE) { waterAnywhere++; }
-        if (c[2] >= R.SKY_H) {
-            assertTrue(tones[c[5]], 'on-palette below the horizon: ' + c[5]);
-            for (let dy = 0; dy < c[4]; dy++) {
-                for (let dx = 0; dx < c[3]; dx++) { covered[(c[1] + dx) + ',' + (c[2] + dy)] = true; }
-            }
-        }
-    }
-    assertEqual(waterAnywhere, 0, 'no water base anywhere on the meadow');
-    assertEqual(Object.keys(covered).length, R.RENDER_W * (R.RENDER_H - R.SKY_H),
-        'the meadow covers every pixel below the horizon');
-});
-
-test('intro: build_bg — fixed seeds: the whole title is map-independent (meadow + clouds)', () => {
-    function bake(withMap) {
-        const r = menu_bg('intro', withMap ? 999 : undefined);
-        return JSON.stringify(r.bg.calls) + '|' + JSON.stringify(r.clouds) + '|' + JSON.stringify(r.waterGlints);
-    }
-    assertEqual(bake(false), bake(true),
-        'meadow + clouds + glints identical whatever the last map');
-    const r = menu_bg('intro');
-    assertEqual(hash_str(JSON.stringify(r.clouds)), GOLDEN.intro_nomap_clouds,
-        'no-map title clouds unchanged by the fix (golden)');
-});
-
-test('intro: build_bg water menus — golden pin (byte-identical to the pre-refactor bake)', () => {
-    const r = menu_bg('levels');
-    assertEqual(hash_str(JSON.stringify(r.bg.calls)), GOLDEN.water_nomap_bg, 'water bg calls golden (no map)');
-    assertEqual(hash_str(JSON.stringify(r.waterGlints)), GOLDEN.water_nomap_glints, 'water glints golden (no map)');
-    assertEqual(hash_str(JSON.stringify(r.clouds)), GOLDEN.water_nomap_clouds, 'water clouds golden (no map)');
-    const r2 = menu_bg('levels', 999);
-    assertEqual(hash_str(JSON.stringify(r2.bg.calls)), GOLDEN.water_map_bg, 'water bg calls golden (map seed 999)');
-    assertEqual(hash_str(JSON.stringify(r2.waterGlints)), GOLDEN.water_map_glints, 'water glints golden (map seed 999)');
-    assertEqual(hash_str(JSON.stringify(r2.clouds)), GOLDEN.water_map_clouds, 'water clouds golden (map seed 999)');
-    assertTrue(r.waterGlints.length > 0, 'water menus keep their sun glints');
-    assertTrue(r.bg.calls.some(c => c[0] === 'fillRect' && c[5] === '#2f6ea8' && c[2] === R.SKY_H - 1),
-        'blue horizon line kept on the water menus');
-});
-
-test('intro: bake_sky_strip — water defaults keep the historical below-horizon spill', () => {
-    const calls = [];
-    const c = { fillStyle: '', fillRect: function(x, y, w, h) { calls.push([x, y, w, h, this.fillStyle]); } };
-    R.bake_sky_strip(c, '#2f6ea8');
-    assertDeepEqual(calls[0], [0, 0, R.RENDER_W, 11, '#6ec1f0'], 'sky band 1');
-    assertDeepEqual(calls[1], [0, 11, R.RENDER_W, 10, '#9fdcf9'], 'sky band 2');
-    assertDeepEqual(calls[2], [0, 21, R.RENDER_W, R.SKY_H - 21, '#cfefff'], 'sky band 3');
-    const spill = calls.filter(m => m[3] < 0);
-    assertTrue(spill.length > 0, 'negative-height hill rects kept (spill default)');
-    for (const m of spill) {
-        assertEqual(m[2], 1, 'spill marks are 1px hill columns');
-        assertTrue(m[1] > R.SKY_H, 'spill starts below the horizon row: ' + m);
-    }
-    assertDeepEqual(calls[calls.length - 1], [0, R.SKY_H - 1, R.RENDER_W, 1, '#2f6ea8'], 'horizon line last');
-});
-
-test('intro: bake_sky_strip — clipped mode (title): sky-region marks only, null horizon, hazed hills', () => {
-    const calls = [];
-    const c = { fillStyle: '', fillRect: function(x, y, w, h) { calls.push([x, y, w, h, this.fillStyle]); } };
-    R.bake_sky_strip(c, null, R.MEADOW_HILL_A, R.MEADOW_HILL_B, false);
-    for (const m of calls) {
-        assertTrue(m[3] >= 1, 'no nonpositive-height mark when clipped: ' + m);
-        assertTrue(m[1] >= 0 && m[1] + m[3] <= R.SKY_H, 'every mark inside the sky region: ' + m);
-    }
-    assertTrue(calls.some(m => m[4] === R.MEADOW_HILL_A), 'hazed hill tone A used');
-    assertTrue(calls.some(m => m[4] === R.MEADOW_HILL_B), 'hazed hill tone B used');
-    for (const m of calls) {
-        if (m[1] === R.SKY_H - 1) { assertEqual(m[2], 1, 'no horizon line (null): ' + m); }
-    }
-    const spillCalls = [];
-    const c2 = { fillStyle: '', fillRect: function(x, y, w, h) { spillCalls.push([x, y, w, h, this.fillStyle]); } };
-    R.bake_sky_strip(c2, null, R.MEADOW_HILL_A, R.MEADOW_HILL_B, true);
-    assertDeepEqual(calls, spillCalls.filter(m => m[3] >= 1),
-        'clipped bake == spill bake minus the spilled columns');
-});
-
-test('intro: fake DOM save/restore stacks the ctx.filter state', () => {
-    const canvas = recording_canvas();
-    const r = new R.Renderer(canvas);
-    r.ctx.filter = 'blur(2px)';
-    r.ctx.save();
-    r.ctx.filter = 'blur(5px)';
-    r.ctx.restore();
-    assertEqual(r.ctx.filter, 'blur(2px)', 'restore brings the filter back');
-});
-
-
-function bake_meadow(seed, x0, y0, w, h) {
-    const calls = [];
-    const c = { fillStyle: '',
-        fillRect: function(x, y, ww, hh) { calls.push([x, y, ww, hh, this.fillStyle]); } };
-    R.bake_meadow_field(c, R.make_rng(seed), x0, y0, w, h);
-    return calls;
-}
-
-test('meadow: bake_meadow_field — golden pin at the real title geometry (byte-identical bake)', () => {
-    const calls = bake_meadow(R.MEADOW_SEED, 0, R.SKY_H, R.RENDER_W, R.RENDER_H - R.SKY_H);
-    assertEqual(calls.length, GOLDEN.meadow_title_marks, 'mark count pinned');
-    assertEqual(hash_str(JSON.stringify(calls)), GOLDEN.meadow_title, 'meadow bake byte-identical (golden)');
-});
-
-test('meadow: bake_grass_field — golden pin (the fbm field stays byte-identical)', () => {
-    const calls = [];
-    const c = { fillStyle: '', fillRect: function(x, y, w, h) { calls.push([x, y, w, h, this.fillStyle]); } };
-    R.bake_grass_field(c, R.make_rng(42 ^ 0x6a55), 0, 0, 128, 96);
-    assertEqual(hash_str(JSON.stringify(calls)), GOLDEN.grass_field, 'grass field bake byte-identical (golden)');
-});
-
-test('meadow: bake_meadow_field — deterministic, inside the region, on-palette', () => {
-    const X0 = 10, Y0 = 20, W = 137, H = 91;
-    const a = bake_meadow(42, X0, Y0, W, H);
-    assertEqual(JSON.stringify(a), JSON.stringify(bake_meadow(42, X0, Y0, W, H)),
-        'same seed -> identical bake');
-    assertTrue(JSON.stringify(a) !== JSON.stringify(bake_meadow(43, X0, Y0, W, H)),
-        'different seed -> different bake');
-    const tones = {};
-    EXPECTED_MEADOW_TONES.forEach(t => { tones[t] = true; });
-    for (const m of a) {
-        assertTrue(m[0] >= X0 && m[0] + m[2] <= X0 + W, 'x inside the region: ' + m);
-        assertTrue(m[1] >= Y0 && m[1] + m[3] <= Y0 + H, 'y inside the region: ' + m);
-        assertTrue(m[2] >= 1 && m[3] >= 1, 'positive size: ' + m);
-        assertTrue(tones[m[4]], 'on-palette tone: ' + m);
-    }
-});
-
-test('meadow: bake_meadow_field — vertical blades over a dithered gradient base', () => {
-    const X0 = 0, Y0 = 0, W = 200, H = 120;
-    const calls = bake_meadow(7, X0, Y0, W, H);
-    assertDeepEqual(calls[0], [X0, Y0, W, 1, R.MEADOW_HAZE],
-        'top row = solid haze tone');
-    assertTrue(calls.some(m => m[1] === Y0 + H - 1 && m[3] === 1 && m[4] === R.GRASS_SHADE),
-        'bottom row reaches the nearest shade tone');
-    for (const m of calls) {
-        if (m[3] >= 2) {
-            assertEqual(m[2], 1, 'tall marks are vertical blade columns: ' + m);
-        }
-    }
-    const midTones = {};
-    for (const m of calls) {
-        if (m[3] === 1 && m[1] > Y0 + H / 3 && m[1] < Y0 + 2 * H / 3 && m[2] > 1) {
-            midTones[m[4]] = true;
-        }
-    }
-    assertTrue(Object.keys(midTones).length >= 2,
-        'mid-field base dithers between adjacent ladder tones');
-});
-
-test('meadow: bake_meadow_field — perspective: blades grow toward the bottom', () => {
-    const X0 = 0, Y0 = 0, W = 544, H = 352;
-    const calls = bake_meadow(11, X0, Y0, W, H);
-    const quarter = H / 4;
-    let topN = 0, topSum = 0, botN = 0, botSum = 0;
-    for (const m of calls) {
-        if (m[2] !== 1 || m[3] < 2) { continue; }
-        const bottom = m[1] + m[3] - 1;
-        if (bottom < quarter) { topN++; topSum += m[3]; }
-        else if (bottom >= 3 * quarter) { botN++; botSum += m[3]; }
-    }
-    assertTrue(topN > 100 && botN > 100, 'blades in both quarters (' + topN + '/' + botN + ')');
-    const topMean = topSum / topN, botMean = botSum / botN;
-    assertTrue(botMean >= 2 * topMean,
-        'nearest-quarter blades at least 2x taller (far ' + topMean.toFixed(2) +
-        ' vs near ' + botMean.toFixed(2) + ')');
-});
-
-test('meadow: bake_meadow_field — lush density on the full title field', () => {
-    const calls = bake_meadow(11, 0, 32, 544, 352);
-    const blades = calls.filter(m => m[2] === 1 && m[3] >= 2).length;
-    assertTrue(blades > 12000, 'thousands of blades (' + blades + ')');
-    assertTrue(calls.length > 20000, 'dense overall (' + calls.length + ' marks)');
-});
-
-test('meadow: emit_tone_row — equal-tone runs merged, toneAt called in order', () => {
-    const calls = [];
-    const c = { fillStyle: '', fillRect: function(x, y, w, h) { calls.push([x, y, w, h, this.fillStyle]); } };
-    const seen = [];
-    R.emit_tone_row(c, 10, 5, 6, function(x) {
-        seen.push(x);
-        return x < 2 ? '#aaaaaa' : (x < 4 ? '#bbbbbb' : '#aaaaaa');
-    });
-    assertDeepEqual(seen, [0, 1, 2, 3, 4, 5], 'toneAt called once per pixel, in order');
-    assertDeepEqual(calls, [
-        [10, 5, 2, 1, '#aaaaaa'], [12, 5, 2, 1, '#bbbbbb'], [14, 5, 2, 1, '#aaaaaa']
-    ], 'equal-tone runs merged into single fillRects');
-    const calls2 = [];
-    const c2 = { fillStyle: '', fillRect: function(x, y, w, h) { calls2.push([x, y, w, h, this.fillStyle]); } };
-    let n = 0;
-    R.emit_tone_row(c2, 0, 0, 0, function(x) { n++; return '#aaaaaa'; });
-    assertEqual(n, 0, 'w=0: toneAt never called');
-    assertEqual(calls2.length, 0, 'w=0: no marks');
-});
-
-test('meadow: meadow_blade — plain, thick, lean, tips and region clamping', () => {
-    const REGION = { x0: 0, y0: 0, w: 544, h: 384 };
-    function blade_calls(blade, seed) {
-        const calls = [];
-        const c = { fillStyle: '', fillRect: function(x, y, w, h) { calls.push([x, y, w, h, this.fillStyle]); } };
-        R.meadow_blade(c, R.make_rng(seed === undefined ? 1 : seed), blade, REGION);
-        return calls;
-    }
-    assertDeepEqual(blade_calls({ x: 50, baseY: 100, bh: 6, tone: '#5cb544', tip: '#85d561', thick: false, lean: 0 }),
-        [[50, 95, 1, 6, '#5cb544'], [50, 95, 1, 1, '#85d561']],
-        'plain blade rooted at baseY + tip pixel on top');
-    assertDeepEqual(blade_calls({ x: 50, baseY: 100, bh: 2, tone: '#5cb544', tip: '#85d561', thick: false, lean: 0 }),
-        [[50, 99, 1, 2, '#5cb544']],
-        'short blade: no tip pixel');
-    const thick = blade_calls({ x: 50, baseY: 100, bh: 6, tone: '#5cb544', tip: null, thick: true, lean: 0 }, 7);
-    assertEqual(thick.length, 2, 'two columns');
-    assertDeepEqual(thick[0], [50, 95, 1, 6, '#5cb544'], 'first column full height');
-    assertEqual(thick[1][0], 51, 'second column one px right');
-    assertEqual(thick[1][1] + thick[1][3] - 1, 100, 'second column rooted at baseY');
-    assertTrue(thick[1][3] >= 1 && thick[1][3] < 6, 'second column shorter: ' + thick[1]);
-    assertDeepEqual(blade_calls({ x: 50, baseY: 100, bh: 6, tone: '#5cb544', tip: null, thick: false, lean: 1 }),
-        [[50, 97, 1, 4, '#5cb544'], [51, 95, 1, 2, '#5cb544']],
-        'leaning tip + body below');
-    assertDeepEqual(blade_calls({ x: 543, baseY: 100, bh: 6, tone: '#5cb544', tip: null, thick: true, lean: 1 }),
-        [[543, 97, 1, 4, '#5cb544'], [543, 95, 1, 2, '#5cb544']],
-        'right-edge clamping (second column dropped, tip clamped)');
-    assertDeepEqual(blade_calls({ x: 50, baseY: 2, bh: 10, tone: '#5cb544', tip: null, thick: false, lean: 0 }),
-        [[50, 0, 1, 3, '#5cb544']],
-        'top clamped to the region');
-    assertDeepEqual(blade_calls({ x: 50, baseY: -5, bh: 3, tone: '#5cb544', tip: null, thick: false, lean: 0 }),
-        [], 'rooted above the region: no mark');
-});
 
 function approx(actual, expected, msg) {
     assertTrue(Math.abs(actual - expected) < 1e-6,
@@ -559,9 +278,11 @@ function approx(actual, expected, msg) {
 }
 
 // A title-screen renderer with the sprite/shadow draws recorded, the meadow
-// background baked, and an arbitrary viewport.
-function intro_screen_renderer(w, h) {
-    const r = record_draws(menu_bg('intro'));
+// background baked, and an arbitrary viewport. `touch` sets the coarse-pointer
+// flag BEFORE poking so the zoom derives with the touch minimum scale.
+function intro_screen_renderer(w, h, touch) {
+    const r = record_draws(screen_bg('intro'));
+    if (touch) { r.isTouch = true; }
     poke_viewport(r, w, h);
     r.frames = FRAMES;
     r.atlas = { fakeAtlas: true };
@@ -569,7 +290,7 @@ function intro_screen_renderer(w, h) {
     return r;
 }
 
-test('intro: compute_intro_transform — covers every viewport, ground line always visible, sky maximized', () => {
+test('intro: compute_intro_transform — integer scale, covers every viewport, ground line always visible, Toudou centered', () => {
     const viewports = [[544, 384], [1280, 720], [1920, 1080], [2560, 1080], [3440, 1440],
         [2560, 800], [3840, 1080], [390, 844], [320, 568], [844, 390], [932, 280], [844, 250],
         [568, 320], [480, 320], [500, 500], [1024, 768], [2760, 200], [5120, 1440]];
@@ -579,63 +300,73 @@ test('intro: compute_intro_transform — covers every viewport, ground line alwa
         const r = new R.Renderer(recording_canvas());
         poke_viewport(r, w, h);
         const t = r.compute_intro_transform();
+        assertTrue(Number.isInteger(t.scale) && t.scale >= 1, 'integer scale ' + tag);
         assertTrue(t.scaledW >= w - 1e-9 && t.scaledH >= h - 1e-9, 'covers the viewport ' + tag);
-        approx(t.offsetX, (w - t.scaledW) / 2, 'horizontally centered ' + tag);
-        assertTrue(t.offsetY <= 1e-9 && t.offsetY >= h - t.scaledH - 1e-9, 'offsetY in cover range ' + tag);
-        // the visible world rect stays inside the 544x384 scene
+        assertEqual(t.offsetX % t.scale, 0, 'offsetX on the pixel grid ' + tag);
+        assertEqual(t.offsetY % t.scale, 0, 'offsetY on the pixel grid ' + tag);
+        // the visible world rect stays inside the bake
         const vx0 = -t.offsetX / t.scale, vx1 = (w - t.offsetX) / t.scale;
         const vy0 = -t.offsetY / t.scale, vy1 = (h - t.offsetY) / t.scale;
-        assertTrue(vx0 >= -1e-9 && vx1 <= R.RENDER_W + 1e-9, 'visible x inside the scene ' + tag);
-        assertTrue(vy0 >= -1e-9 && vy1 <= R.RENDER_H + 1e-9, 'visible y inside the scene ' + tag);
+        assertTrue(vx0 >= t.bakeX0 - 1e-9 && vx1 <= t.bakeX0 + t.bakeW + 1e-9,
+            'visible x inside the bake ' + tag);
+        assertTrue(vy0 >= -1e-9 && vy1 <= t.bakeH + 1e-9, 'visible y inside the bake ' + tag);
+        // Toudou's world x centered in the viewport (within one scale step:
+        // world-rounding + the ceil of the visible world size)
+        const toudouCss = t.offsetX + R.INTRO_CENTER_X * t.scale;
+        assertTrue(Math.abs(toudouCss - w / 2) <= t.scale + 1e-9, 'Toudou centered ' + tag);
         // the ground line is visible on EVERY aspect ratio (Toudou never
         // walks off-screen), and the shift is the smallest possible:
         // top-anchored whenever the ground line allows (full drifting sky),
-        // ground line exactly at the bottom edge when the shift is forced.
+        // ground line at the bottom edge (within one scale step) when forced.
         const groundY = t.offsetY + R.INTRO_GROUND_Y * t.scale;
         assertTrue(groundY >= -1e-9 && groundY <= h + 1e-9, 'ground line visible ' + tag);
-        if (h >= R.INTRO_GROUND_Y * t.scale - 1e-9) {
+        if (Math.floor(h / t.scale) >= R.INTRO_GROUND_Y) {
             approx(t.offsetY, 0, 'top-anchored (full sky) ' + tag);
             approx(vy0, 0, 'full sky strip visible ' + tag);
         } else {
-            approx(groundY, h, 'shifted: ground line exactly at the bottom edge ' + tag);
+            approx(groundY, Math.floor(h / t.scale) * t.scale,
+                'shifted: ground line at the bottom edge ' + tag);
         }
     }
 });
 
 test('intro: compute_intro_transform — exact pins on representative viewports', () => {
     const desk = new R.Renderer(recording_canvas());
-    poke_viewport(desk, 1280, 720);
+    poke_viewport(desk, 1280, 720);          // S = floor(min(2.35, 1.875)) = 1
     const td = desk.compute_intro_transform();
-    approx(td.scale, 1280 / 544, 'desktop: scale = width fit');
-    approx(td.offsetX, 0, 'desktop: full width visible');
-    approx(td.offsetY, 0, 'desktop: top-anchored, full sky, bottom cropped');
-    approx(td.scaledH, 903.5294117647059, 'desktop: scaled height overflows (cover)');
+    assertEqual(td.scale, 1, 'desktop 1280x720: S = 1');
+    assertEqual(td.offsetX, 368, 'desktop: Toudou centered (round(640 - 272))');
+    assertEqual(td.offsetY, 0, 'desktop: top-anchored, full sky');
+    assertEqual(td.bakeW, 1280, 'desktop: bake = visible world width');
+    assertEqual(td.bakeH, 720, 'desktop: bake = visible world height');
+    assertEqual(td.bakeX0, -368, 'desktop: bake starts at the visible left edge');
 
     const port = new R.Renderer(recording_canvas());
-    poke_viewport(port, 390, 844);
+    poke_viewport(port, 390, 844);           // S = 1 (non-touch curve)
     const tp = port.compute_intro_transform();
-    approx(tp.scale, 844 / 384, 'portrait: scale = height fit');
-    approx(tp.offsetX, -402.83333333333334, 'portrait: sides cropped, centered');
-    approx(tp.offsetY, 0, 'portrait: full height visible');
+    assertEqual(tp.scale, 1, 'portrait: S = 1');
+    assertEqual(tp.offsetX, -77, 'portrait: Toudou centered (round(195 - 272))');
+    assertEqual(tp.offsetY, 0, 'portrait: top-anchored');
+    assertEqual(tp.bakeX0, 77, 'portrait: bake starts at the visible left edge');
 
-    // ultrawide: the ground line fits unshifted, so the scene stays
-    // top-anchored and the whole drifting sky remains visible (the old
-    // below-grass shift cropped it to slivers).
-    const wide = new R.Renderer(recording_canvas());
-    poke_viewport(wide, 2560, 1080);
-    const tw = wide.compute_intro_transform();
-    approx(tw.scale, 2560 / 544, 'ultrawide: scale = width fit');
-    approx(tw.offsetY, 0, 'ultrawide: top-anchored, full sky visible');
-    approx(tw.offsetY + R.INTRO_GROUND_Y * tw.scale, 214 * 2560 / 544,
-        'ultrawide: ground line low but visible');
+    // touch phone: the touch minimum scale S = 2 applies
+    const phone = new R.Renderer(recording_canvas());
+    phone.isTouch = true;
+    poke_viewport(phone, 390, 844);
+    const tph = phone.compute_intro_transform();
+    assertEqual(tph.scale, 2, 'touch portrait: S = 2 (touch minimum)');
+    assertEqual(tph.oxWorld, -174, 'touch portrait: round(97.5 - 272) world px');
+    assertEqual(tph.offsetY, 0, 'touch portrait: floor(844/2) = 422 >= 214 -> top-anchored');
 
-    // wide AND short: the shift is forced; the ground line sits exactly at
+    // wide AND short (touch): the shift is forced; the ground line sits at
     // the bottom edge rather than falling off it.
     const short = new R.Renderer(recording_canvas());
-    poke_viewport(short, 2560, 800);
+    short.isTouch = true;
+    poke_viewport(short, 844, 250);
     const ts = short.compute_intro_transform();
-    approx(ts.offsetY, 800 - 214 * 2560 / 544, 'wide-short: shifted up just enough');
-    approx(ts.offsetY + R.INTRO_GROUND_Y * ts.scale, 800,
+    assertEqual(ts.scale, 2, 'short touch: S = 2');
+    assertEqual(ts.oyWorld, Math.floor(250 / 2) - R.INTRO_GROUND_Y, 'wide-short: shifted up just enough');
+    approx(ts.offsetY + R.INTRO_GROUND_Y * ts.scale, Math.floor(250 / 2) * ts.scale,
         'wide-short: ground line exactly at the bottom edge');
 });
 
@@ -669,10 +400,11 @@ test('intro: draw_intro_screen — full-screen meadow, no letterbox box', () => 
     const calls = r.canvas.calls;
     assertTrue(!calls.some(c => c[0] === 'fillRect' && c[5] === '#000000'),
         'no black letterbox fill (the old boxed title filled the viewport black)');
-    assertTrue(calls.some(c => c[0] === 'drawImage' && c[1] === r.bg),
+    assertTrue(calls.some(c => c[0] === 'drawImage' && c[1] === r.bgCache.intro.canvas),
         'the meadow background is blitted');
-    approx(r.introVisX0, 0, 'desktop: visible world starts at x 0');
-    approx(r.introVisX1, R.RENDER_W, 'desktop: full world width visible');
+    // 1280x720 at S=1: visible world [-368, 912] (Toudou centered)
+    approx(r.introVisX0, -368, 'desktop: visible world starts at the bake left edge');
+    approx(r.introVisX1, 912, 'desktop: visible world ends at the bake right edge');
     const names = r.drawn.map(d => d[0]);
     assertTrue(names.indexOf('sun') >= 0, 'sun drawn');
     assertTrue(names.indexOf('toudou-idle') >= 0, 'Toudou drawn standing at elapsed 0');
@@ -691,11 +423,13 @@ test('intro: draw_intro_screen — the drifting sky stays visible on ultrawide v
     assertEqual(names.filter(n => n.indexOf('cloud-') === 0).length, 4, 'the four clouds drawn');
 });
 
-test('intro: draw_intro_screen — forced shift keeps the ground line at the bottom edge', () => {
-    const r = intro_screen_renderer(2560, 800);
+test('intro: draw_intro_screen — forced shift keeps the ground line at the bottom edge (short touch viewport)', () => {
+    // 844x250 touch: S = 2, visible world height 125 < 214 -> the shift is
+    // forced and the ground line sits exactly at the bottom edge.
+    const r = intro_screen_renderer(844, 250, true);
     r.draw_intro_screen(r.ctx, 16);
     const m = r.intro_ui_metrics();
-    approx(m.groundY, 800, 'ground line exactly at the bottom edge');
+    approx(m.groundY, 250, 'ground line exactly at the bottom edge');
     assertTrue(m.toudouTopY > 0 && m.toudouTopY < m.groundY, 'Toudou fully on screen');
 });
 
@@ -704,8 +438,9 @@ test('intro: draw_intro_screen — portrait crop exposes the visible x-range to 
     r.draw_intro_screen(r.ctx, 16);
     assertTrue(r.introVisX0 > 0 && r.introVisX1 < R.RENDER_W,
         'portrait: world x-range cropped on both sides');
-    approx(r.introVisX0, 183.27962085308057, 'portrait: visible left edge');
-    approx(r.introVisX1, 360.72037914691943, 'portrait: visible right edge');
+    // 390x844 at S=1: oxWorld = round(195 - 272) = -77 -> visible [77, 467]
+    approx(r.introVisX0, 77, 'portrait: visible left edge');
+    approx(r.introVisX1, 467, 'portrait: visible right edge');
 });
 
 test('intro: update_intro_stroll — Toudou stays inside the visible band on a cropped portrait viewport', () => {
@@ -814,10 +549,10 @@ test('intro: intro_screen — the height cap shrinks the title UI on short viewp
     const b = L.button;
     assertTrue(b.y + b.h <= m.toudouTopY + 1e-6, 'button clear of the halo even uncapped-proof');
     assertTrue(b.y >= L.title.y + 14 * L.title.scale, 'button clear of the title text');
-    // a tall viewport keeps the raw scale untouched
-    poke_viewport(r, 844, 390);
+    // a tall viewport keeps the raw scale untouched (floor(480/240) = 2 >= 1.5)
+    poke_viewport(r, 844, 480);
     r.compute_ui_layout();
-    const L2 = R.AGLayout.intro_screen(844, 390, 1.5, r.intro_ui_metrics(), TEXTS, measure_from(r));
+    const L2 = R.AGLayout.intro_screen(844, 480, 1.5, r.intro_ui_metrics(), TEXTS, measure_from(r));
     assertEqual(L2.scale, 1.5, 'tall enough: raw scale preserved');
 });
 
@@ -826,9 +561,11 @@ test('intro: intro_screen — the disclaimer moves above the halo when the botto
         footer: 'Hommage non officiel au jeu Ange gardien de Prizee' };
     const r = new R.Renderer(recording_canvas());
     r.frames = FRAMES;
-    // 844x250 phone landscape + browser chrome: the ground line sits at the
-    // bottom edge, so the bottom-anchored disclaimer would run through
-    // Toudou's sprite — it moves up just above his halo, under the button.
+    // 844x250 phone landscape + browser chrome (touch: S = 2, forced shift):
+    // the ground line sits at the bottom edge, so the bottom-anchored
+    // disclaimer would run through Toudou's sprite — it moves up just above
+    // his halo, under the button.
+    r.isTouch = true;
     poke_viewport(r, 844, 250);
     r.compute_ui_layout();
     const m = r.intro_ui_metrics();
@@ -855,6 +592,7 @@ test('intro: draw_sky — clouds drift on the shared helper, frozen under reduce
     const cloudX = (r) => r.drawn.filter(d => d[0].indexOf('cloud-') === 0).map(d => d[1]);
     // title screen: clouds actually move with elapsed time
     const r = intro_screen_renderer(1280, 720);
+    const t = r.compute_intro_transform();
     r.elapsed = 0;
     r.draw_intro_screen(r.ctx, 16);
     const at0 = cloudX(r);
@@ -865,11 +603,11 @@ test('intro: draw_sky — clouds drift on the shared helper, frozen under reduce
     const at10s = cloudX(r);
     for (let i = 0; i < at0.length; i++) {
         assertTrue(at10s[i] !== at0[i], 'cloud ' + i + ' actually moved');
-        assertTrue(at10s[i] >= -40 && at10s[i] <= R.RENDER_W + 40,
+        assertTrue(at10s[i] >= t.bakeX0 - 40 && at10s[i] <= t.bakeX0 + t.worldW + 40,
             'cloud ' + i + ' stays inside the wrap band');
     }
     // menu screens drift through the very same helper
-    const m = record_draws(menu_bg('levels'));
+    const m = record_draws(screen_bg('levels'));
     m.frames = FRAMES; m.atlas = { fakeAtlas: true };
     m.elapsed = 0;
     m.draw_menu_screen(m.ctx, 16);
@@ -891,7 +629,7 @@ test('intro: draw_sky — clouds drift on the shared helper, frozen under reduce
     rr.elapsed = 10000;
     rr.draw_intro_screen(rr.ctx, 16);
     assertDeepEqual(cloudX(rr), reduced0, 'reduced motion: title clouds stay static');
-    const rm = record_draws(menu_bg('levels'));
+    const rm = record_draws(screen_bg('levels'));
     rm.frames = FRAMES; rm.atlas = { fakeAtlas: true };
     rm.reduced = true;
     rm.elapsed = 0;

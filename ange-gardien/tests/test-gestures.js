@@ -1,8 +1,5 @@
 
-const G = new Function(
-    read_src('ange-gardien-layout.js') + '\n' +
-    read_src('ange-gardien-gestures.js') +
-    '\n;return { AGLayout: AGLayout, AGGestures: AGGestures };')();
+const G = { AGLayout: E.AGLayout, AGGestures: E.AGGestures };
 
 // Shared pan fixture: a fresh pan gesture, a manual-mode camera and bounds.
 function fresh_pan(camX, camY, maxX, maxY) {
@@ -21,20 +18,23 @@ function fresh_pan(camX, camY, maxX, maxY) {
 test('gestures: focus reveal uses rectangles in target scroll coordinates', function() {
     const layout = G.AGLayout.settings(320, 240, 1);
     const scroll = G.AGGestures.create_scroll(['settings']);
-    scroll.set_target('settings', layout, 92, true, false);
-    scroll.set_target('settings', layout, 40, false, false);
+    // The reset button sits below the viewport at this frame size.
+    assertTrue(layout.reset.y + layout.reset.h > layout.viewportTop + layout.viewportH,
+        'reset starts offscreen');
+    scroll.set_target('settings', layout, layout.maxScroll, true, false);
+    scroll.set_target('settings', layout, 0, false, false);
     const rect = {
-        x: layout.rules.x,
-        y: layout.rules.y - scroll.offset('settings'),
-        w: layout.rules.w,
-        h: layout.rules.h
+        x: layout.reset.x,
+        y: layout.reset.y - scroll.offset('settings'),
+        w: layout.reset.w,
+        h: layout.reset.h
     };
     const revealed = scroll.reveal('settings', layout, rect, scroll.offset('settings'));
-    const expected = layout.rules.y + layout.rules.h -
+    const expected = layout.reset.y + layout.reset.h -
         (layout.viewportTop + layout.viewportH);
     assertEqual(revealed, expected, 'reveal accounts for the current-to-target delta');
     scroll.set_target('settings', layout, revealed, true, false);
-    assertEqual(layout.rules.y - scroll.offset('settings') + layout.rules.h,
+    assertEqual(layout.reset.y - scroll.offset('settings') + layout.reset.h,
         layout.viewportTop + layout.viewportH, 'focused widget is visible at the target');
 });
 
@@ -43,7 +43,7 @@ test('gestures: setting an unchanged scroll target still cancels fling', functio
     const scroll = G.AGGestures.create_scroll(['settings']);
     scroll.set_target('settings', layout, 40, true, false);
     scroll.begin_drag('settings', 200, 180, 0);
-    scroll.move_drag('settings', layout, 160, 10);
+    scroll.move_drag('settings', layout, 170, 10);
     assertEqual(scroll.end_drag('settings', layout, 20, true, false), 'flinging');
     const destination = scroll.target('settings');
     scroll.set_target('settings', layout, destination, false, false);
@@ -55,7 +55,7 @@ test('gestures: scroll cancellation clamps an active overscroll', function() {
     const layout = G.AGLayout.settings(320, 240, 1);
     const scroll = G.AGGestures.create_scroll(['settings']);
     scroll.begin_drag('settings', 0, 0, 0);
-    scroll.move_drag('settings', layout, -100, 10);
+    scroll.move_drag('settings', layout, -160, 10); // well past maxScroll
     assertTrue(scroll.offset('settings') > layout.maxScroll, 'drag starts overscrolled');
     scroll.cancel('settings', layout);
     assertEqual(scroll.mode(), 'idle');
@@ -64,7 +64,7 @@ test('gestures: scroll cancellation clamps an active overscroll', function() {
 });
 
 test('gestures: scroll fling over-scrolls past the end and springs back', function() {
-    const layout = G.AGLayout.settings(320, 240, 1); // maxScroll = 92
+    const layout = G.AGLayout.settings(320, 240, 1);
     const scroll = G.AGGestures.create_scroll(['settings']);
     scroll.set_target('settings', layout, layout.maxScroll - 40, true, false);
     scroll.begin_drag('settings', 500, 500, 0);

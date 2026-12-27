@@ -1,5 +1,5 @@
 
-const L = new Function(read_src('ange-gardien-layout.js') + '\n;return AGLayout;')();
+const L = E.AGLayout;
 
 function layout_text_width(text, scale) {
     const s = String(text).toUpperCase();
@@ -8,19 +8,22 @@ function layout_text_width(text, scale) {
 
 // Height of one small-font text line including the unified shadow offset:
 // mirrors Renderer.text_line_height (FONT_GH = 8, TEXT_SHADOW_SMALL.offset = 1,
-// ange-gardien-render-text.js).
+// src/render/text.mjs).
 function text_line_h(textScale) {
     return 8 * textScale + 1;
 }
 
 function layout_wrap(scale) {
-    return function(text, maxW) {
+    return function(text, maxW, textScale) {
+        // textScale mirrors wrap_text's third argument: the absolute scale
+        // to measure at (defaults to the closure scale).
+        const s = textScale || scale;
         const words = String(text).toUpperCase().split(/\s+/);
         const lines = [];
         let cur = '';
         words.forEach(function(word) {
             const candidate = cur ? cur + ' ' + word : word;
-            if (!cur || layout_text_width(candidate, scale) <= maxW) { cur = candidate; }
+            if (!cur || layout_text_width(candidate, s) <= maxW) { cur = candidate; }
             else { lines.push(cur); cur = word; }
         });
         if (cur) { lines.push(cur); }
@@ -37,7 +40,11 @@ function layout_overlap(a, b) {
 test('layout: game HUD controls stay in bounds and never overlap', function() {
     const viewports = [
         [320, 568, 1.5], [390, 844, 1.5], [400, 300, 1], [480, 320, 1.5],
-        [667, 375, 1.5], [844, 390, 1.5], [1920, 1080, 2]
+        [667, 375, 1.5], [844, 390, 1.5], [1920, 1080, 2],
+        // Short touch-landscape frames at the forced touch scale 2 (regression:
+        // the stacked action row used to hang below the frame, and the single
+        // row overflowed when the bar clamp went under the tool size).
+        [844, 250, 2], [568, 320, 2], [932, 280, 2], [1000, 300, 2], [1200, 250, 2]
     ];
     viewports.forEach(function(vp) {
         const w = vp[0], h = vp[1], layout = L.game(w, h, vp[2]);
@@ -49,6 +56,12 @@ test('layout: game HUD controls stay in bounds and never overlap', function() {
                 assertEqual(layout_overlap(r, rects[j]), 0, 'overlap at ' + w + 'x' + h);
             }
         });
+        // The timer label (drawn at timerBar.y + ux(5), one small-font line)
+        // must stay inside its bar whatever the height fitting did.
+        const ts1 = Math.max(1, Math.round(vp[2]));
+        assertTrue(layout.timerBar.y + Math.round(5 * vp[2]) + text_line_h(ts1)
+            <= layout.timerBar.y + layout.timerBar.h,
+            'timer label fits its bar at ' + w + 'x' + h);
     });
 });
 
@@ -59,18 +72,21 @@ test('layout: HUD switches to two rows only when the single row does not fit', f
     assertEqual(L.game(400, 300, 1).mode, 'stacked');
 });
 
-test('layout: guide scale is capped by viewport height', function() {
+test('layout: guide scale is capped by viewport height (integer cap — uniform pixel scaling)', function() {
     assertEqual(L.guide_scale(240, 1.5), 1);
-    assertEqual(L.guide_scale(320, 1.5), 4 / 3);
-    assertEqual(L.guide_scale(480, 1.5), 1.5);
+    assertEqual(L.guide_scale(320, 1.5), 1, 'floored cap: floor(320/240) = 1');
+    assertEqual(L.guide_scale(480, 1.5), 1.5, 'floor(480/240) = 2 >= 1.5 -> raw scale kept');
     assertEqual(L.guide_scale(120, 2), 1);
+    assertEqual(L.guide_scale(844, 2), 2, 'touch scale 2 kept on tall phones');
+    assertEqual(L.guide_scale(390, 2), 1, 'landscape phone: floor(390/240) = 1 caps the touch scale');
 });
 
 test('layout: guide pages keep text, scene, page counter, and buttons legible', function() {
     const viewports = [[320, 120, 1.5], [320, 140, 1.5], [320, 160, 1.5],
         [320, 240, 1.5], [280, 320, 1.5], [320, 568, 1.5], [390, 844, 1.5],
-        [400, 300, 1], [844, 390, 1.5], [1920, 1080, 2]];
+        [390, 844, 2], [400, 300, 1], [844, 390, 1.5], [1920, 1080, 2]];
     const groups = ['general', 'cut_grass', 'katana', 'mine', 'toggle'];
+    let seenPreview = false;
     viewports.forEach(function(vp) {
         const w = vp[0], h = vp[1], scale = vp[2];
         const guideScale = L.guide_scale(h, scale);
@@ -84,7 +100,9 @@ test('layout: guide pages keep text, scene, page counter, and buttons legible', 
                     const layout = L.guide(w, h, scale, {
                         title: E.AGGuide.TITLE, subtitle: page.title, text: page.text,
                         titleLineH: titleLineH, subtitleLineH: subtitleLineH,
-                        pageLabel: '1 / 8', preview: preview, buttons: [{}, {}]
+                        pageLabel: '1 / 8', buttons: [{}, {}],
+                        preview: preview ? { worldW: E.GUIDE_SCENE_COLS * E.CELL,
+                            worldH: E.GUIDE_SCENE_ROWS * E.CELL } : null
                     }, layout_wrap(textScale), text_line_h(textScale));
                     assertTrue(layout.x >= 0 && layout.x + layout.w <= w, 'guide panel fits horizontally');
                     assertTrue(layout.y >= 0 && layout.y + layout.h <= h, 'guide panel fits vertically');
@@ -94,6 +112,8 @@ test('layout: guide pages keep text, scene, page counter, and buttons legible', 
                     layout.lines.forEach(function(line) {
                         assertTrue(layout.textX + layout_text_width(line.text, textScale) <= layout.textX + layout.textW,
                             'guide text wraps inside the panel: ' + page.id);
+                        assertTrue(line.h >= text_line_h(textScale),
+                            'guide line boxes never shrink below the glyphs: ' + page.id);
                     });
                     const first = layout.lines[0];
                     const last = layout.lines[layout.lines.length - 1];
@@ -104,18 +124,27 @@ test('layout: guide pages keep text, scene, page counter, and buttons legible', 
                         assertTrue(button.y + button.h <= layout.y + layout.h, 'buttons stay inside the panel');
                     });
                     if (preview) {
-                        assertTrue(layout.preview !== null, 'scene has a viewport: ' + page.id);
-                        if (layout.sideBySide) {
-                            assertTrue(layout.preview.x + layout.preview.w <= layout.textX,
-                                'scene stays beside the text: ' + page.id);
-                            assertTrue(layout.preview.y >= layout.subtitleY + subtitleLineH,
-                                'scene stays below the subtitle: ' + page.id);
-                        } else {
-                            assertTrue(layout.preview.y + layout.preview.h <= first.y,
-                                'scene stays above the text: ' + page.id);
+                        // Integer snapping (phase 3): the scene is omitted
+                        // when even one whole multiple of the guide scale
+                        // does not fit; when present it is an exact multiple.
+                        if (layout.preview) {
+                            seenPreview = true;
+                            const m = layout.preview.h / (E.GUIDE_SCENE_ROWS * E.CELL * guideScale);
+                            assertTrue(m >= 1 && Math.abs(m - Math.round(m)) < 1e-9,
+                                'scene snaps to whole multiples of the guide scale: ' + page.id);
+                            if (layout.sideBySide) {
+                                assertTrue(layout.preview.x + layout.preview.w <= layout.textX,
+                                    'scene stays beside the text: ' + page.id);
+                                assertTrue(layout.preview.y >= layout.subtitleY + subtitleLineH,
+                                    'scene stays below the subtitle: ' + page.id);
+                            } else {
+                                assertTrue(layout.preview.y + layout.preview.h <= first.y,
+                                    'scene stays above the text: ' + page.id);
+                            }
+                            assertTrue(Math.abs(E.GUIDE_SCENE_ROWS * layout.preview.w -
+                                E.GUIDE_SCENE_COLS * layout.preview.h) <= 1e-9,
+                                'scene keeps its exact cols:rows aspect ratio');
                         }
-                        assertTrue(Math.abs(layout.preview.w - 2 * layout.preview.h) <= 1,
-                            'scene keeps its 2:1 aspect ratio');
                     } else {
                         assertEqual(layout.preview, null, 'text-only pages have no scene');
                     }
@@ -123,6 +152,56 @@ test('layout: guide pages keep text, scene, page counter, and buttons legible', 
             });
         });
     });
+    assertTrue(seenPreview, 'at least one viewport keeps a scene preview');
+});
+
+test('layout: the 4x3 scene preview fits a touch phone at scale 2', function() {
+    // Regression pin: at touch scale 2 the old 6x3 scene (384px wide) exceeded
+    // the text column on a 390px phone, so the preview was dropped entirely.
+    const w = 390, h = 844, scale = 2;
+    const guideScale = L.guide_scale(h, scale);
+    const textScale = Math.max(1, Math.round(guideScale));
+    const titleScale = guideScale <= 1 ? 1 : Math.max(1, Math.floor(guideScale * 2));
+    const page = E.AGGuide.pages('general')[0];
+    const layout = L.guide(w, h, scale, {
+        title: E.AGGuide.TITLE, subtitle: page.title, text: page.text,
+        titleLineH: 14 * titleScale + 2, subtitleLineH: 14 * textScale + 2,
+        pageLabel: '1 / 8', buttons: [{}, {}],
+        preview: { worldW: E.GUIDE_SCENE_COLS * E.CELL, worldH: E.GUIDE_SCENE_ROWS * E.CELL } },
+        layout_wrap(textScale), text_line_h(textScale));
+    assertTrue(!!layout.preview, 'the preview is shown on a 390x844 touch phone');
+    if (layout.preview) {
+        assertEqual(layout.preview.w, E.GUIDE_SCENE_COLS * E.CELL * guideScale, 'one scene multiple wide');
+        assertEqual(layout.preview.h, E.GUIDE_SCENE_ROWS * E.CELL * guideScale, 'one scene multiple tall');
+    }
+});
+
+test('layout: the 4x3 scene preview is kept whenever one whole multiple fits', function() {
+    // Regression: the compact/minimal tiers capped the preview below one
+    // scene height (80/48 < 96), forcing m = 0 there — previews vanished on
+    // screens that could show a whole scene (932x280 touch landscape).
+    const w = 932, h = 280, scale = 2;
+    const guideScale = L.guide_scale(h, scale);
+    const textScale = Math.max(1, Math.round(guideScale));
+    const titleScale = guideScale <= 1 ? 1 : Math.max(1, Math.floor(guideScale * 2));
+    const page = E.AGGuide.pages('general')[0];
+    const spec = {
+        title: E.AGGuide.TITLE, subtitle: page.title, text: page.text,
+        titleLineH: 14 * titleScale + 2, subtitleLineH: 14 * textScale + 2,
+        pageLabel: '1 / 8', buttons: [{}, {}],
+        preview: { worldW: E.GUIDE_SCENE_COLS * E.CELL, worldH: E.GUIDE_SCENE_ROWS * E.CELL } };
+    const layout = L.guide(w, h, scale, spec, layout_wrap(textScale), text_line_h(textScale));
+    assertTrue(!!layout.preview, 'the preview is shown at 932x280 when one scene multiple fits');
+    if (layout.preview) {
+        assertEqual(layout.preview.w, E.GUIDE_SCENE_COLS * E.CELL * guideScale, 'one scene multiple wide');
+        assertEqual(layout.preview.h, E.GUIDE_SCENE_ROWS * E.CELL * guideScale, 'one scene multiple tall');
+    }
+    // Short-wide frames without room for a scene omit the preview AND its
+    // column — the text keeps the full inner width (no blank column).
+    const sw = L.guide(740, 160, scale, spec, layout_wrap(textScale), text_line_h(textScale));
+    if (sw.sideBySide && !sw.preview) {
+        assertEqual(sw.textW, sw.headerW, 'no blank preview column reserved when the scene is omitted');
+    }
 });
 
 test('layout: shop preserves every description line and wraps status messages', function() {
@@ -205,7 +284,11 @@ test('layout: modal content never overlaps the button row, even on short screens
           buttons: [{ label: 'Confirmer' }, { label: 'Annuler' }] }
     ];
     const viewports = [[480, 320, 1.5], [568, 320, 1.5], [480, 280, 1.5], [400, 300, 1],
-        [320, 568, 1.5], [390, 844, 1.5], [844, 390, 1.5], [1920, 1080, 2]];
+        [320, 568, 1.5], [390, 844, 1.5], [844, 390, 1.5], [1920, 1080, 2],
+        // Short touch-landscape frames at the forced touch scale 2 (regression:
+        // line boxes were squeezed below the real glyph height there, so the
+        // score text overlapped itself and the buttons).
+        [844, 250, 2], [568, 320, 2], [932, 280, 2]];
     viewports.forEach(function(vp) {
         const w = vp[0], h = vp[1], scale = vp[2];
         const textScale = Math.max(1, Math.round(scale));
@@ -221,16 +304,35 @@ test('layout: modal content never overlaps the button row, even on short screens
                 assertTrue(b.y >= geo.y && b.y + b.h <= geo.y + geo.h, 'button inside the modal: ' + at);
             });
             geo.lines.forEach(function(ln, li) {
-                assertTrue(ln.y + ln.h <= buttonsTop, 'content line stays above the buttons: ' + at);
+                // Only fitting content (maxScroll 0) must end above the
+                // button row; overflowing content intentionally keeps every
+                // line and scrolls inside the clipped region instead.
+                if (geo.maxScroll === 0) {
+                    assertTrue(ln.y + ln.h <= buttonsTop, 'content line stays above the buttons: ' + at);
+                }
                 if (li > 0) {
                     assertTrue(ln.y >= geo.lines[li - 1].y + geo.lines[li - 1].h,
                         'content lines never overlap each other: ' + at);
                 }
+                if (ln.text !== undefined) {
+                    // Line boxes must never shrink below the real glyph
+                    // height (glyphs + shadow), whatever the fitting did.
+                    const glyphH = text_line_h(Math.max(1, Math.round((ln.scale || 1) * scale)));
+                    assertTrue(ln.h >= glyphH, 'line box fits the glyphs: ' + at);
+                }
             });
+            if (geo.maxScroll > 0) {
+                assertEqual(geo.maxScroll, geo.contentH - geo.contentViewportH,
+                    'overflow exposes a consistent scroll range: ' + at);
+            }
             if (geo.lines.length) {
                 assertTrue(geo.titleY0 + spec.title.length * geo.titleLineH <= geo.lines[0].y,
                     'title stays above the content: ' + at);
             }
+            // No silent truncation where the content fits at glyph height:
+            // an unconstrained tall frame keeps every line.
+            const tall = L.modal(w, 4000, scale, spec, layout_wrap(textScale), text_line_h(textScale));
+            assertEqual(geo.lines.length, tall.lines.length, 'all content lines kept: ' + at);
         });
     });
 });
@@ -249,10 +351,236 @@ test('layout: focus reveal scrolls offscreen widgets in both directions', functi
     assertTrue(first.y - firstOffset >= layout.viewportTop, 'first level is visible again');
 });
 
-test('layout: settings scroll height includes the panel offset', function() {
+test('layout: level select keeps one full cell row visible on short touch frames', function() {
+    // Regression: at the forced touch scale 2 the fixed chrome left a 14px
+    // scroll viewport at 844x250 — no scroll position could reveal a
+    // complete level cell. Height tiers compact the chrome and the cells
+    // until one full row fits (draw_levels reads layout.tier to match).
+    const viewports = [[844, 250, 2], [568, 320, 2], [932, 280, 2], [480, 320, 2],
+        [844, 200, 2], [844, 150, 2], [390, 844, 2], [844, 390, 2], [1920, 1080, 2]];
+    viewports.forEach(function(vp) {
+        const w = vp[0], h = vp[1], scale = vp[2];
+        const layout = L.levels(w, h, scale, 18);
+        const at = w + 'x' + h + '@' + scale;
+        assertTrue(layout.viewportH >= layout.cells[0].h,
+            'one full cell row visible in the scroll viewport: ' + at);
+        layout.cells.forEach(function(c) {
+            assertTrue(c.x >= 0 && c.x + c.w <= w, 'cells inside the frame horizontally: ' + at);
+        });
+        assertTrue(layout.settings.y + layout.settings.h <= h &&
+            layout.shop.y + layout.shop.h <= h, 'nav buttons on-canvas: ' + at);
+    });
+    // Normal frames keep the historical (tier 0) layout.
+    assertEqual(L.levels(390, 844, 1.5, 18).tier, 0, 'portrait phone keeps the full layout');
+    assertEqual(L.levels(844, 390, 2, 18).tier, 0, 'phone landscape keeps the full layout');
+    assertEqual(L.levels(1920, 1080, 2, 18).tier, 0, 'desktop keeps the full layout');
+    assertTrue(L.levels(844, 250, 2, 18).tier >= 1, 'short touch frame compacts');
+});
+
+test('layout: settings scroll height reaches the reset button at the end', function() {
     const layout = L.settings(844, 390, 1.5);
-    assertEqual(layout.contentH, layout.panel.y + layout.panel.h - layout.viewportTop);
+    // Content runs from the viewport top to the panel bottom (the reset
+    // button is the LAST element, inside the panel) plus its bottom margin;
+    // maxScroll derives from it.
+    assertTrue(layout.contentH + layout.viewportTop >= layout.reset.y + layout.reset.h,
+        'the scroll content covers the reset button');
     assertEqual(layout.maxScroll, Math.max(0, layout.contentH - layout.viewportH));
+    // Arrangement: ONE panel holds everything, stacked vertically — the
+    // toggle rows, then the Guide and Notes de version links, then reset.
+    [layout.rules, layout.notes].forEach(function(w) {
+        assertTrue(w.y >= layout.panel.y && w.y + w.h <= layout.panel.y + layout.panel.h,
+            'content inside the panel vertically');
+        assertEqual(w.x, layout.panel.x, 'content aligned with the panel');
+        assertEqual(w.w, layout.panel.w, 'links span the full panel width');
+    });
+    // The reset button keeps side margins inside the panel.
+    assertTrue(layout.reset.x > layout.panel.x, 'reset inset from the left border');
+    assertTrue(layout.reset.x + layout.reset.w < layout.panel.x + layout.panel.w,
+        'reset inset from the right border');
+    assertEqual(layout.reset.x - layout.panel.x,
+        layout.panel.x + layout.panel.w - (layout.reset.x + layout.reset.w),
+        'equal side margins');
+    assertTrue(layout.reset.y >= layout.panel.y && layout.reset.y + layout.reset.h <= layout.panel.y + layout.panel.h,
+        'reset inside the panel vertically');
+    assertTrue(layout.rules.y >= layout.rows[1].rect.y + layout.rows[1].rect.h,
+        'links below the toggle rows');
+    assertTrue(layout.notes.y >= layout.rules.y + layout.rules.h, 'notes below the guide link');
+    assertTrue(layout.reset.y >= layout.notes.y + layout.notes.h, 'reset below the links');
+});
+
+test('layout: settings panel respects responsive margins', function() {
+    // Wide frame: the panel caps at 360 virtual px, centered.
+    const wide = L.settings(844, 390, 1.5);
+    assertEqual(wide.panel.w, Math.round(360 * 1.5), 'panel capped at 360 virtual px');
+    assertEqual(wide.panel.x, Math.round((844 - wide.panel.w) / 2), 'centered on wide frames');
+    // Narrow frame: the panel shrinks to the frame minus two 16px margins.
+    const narrow = L.settings(320, 240, 1);
+    assertEqual(narrow.panel.w, 320 - 32, 'narrow frame shrinks the panel');
+    assertEqual(narrow.panel.x, 16, '16px margin kept on narrow frames');
+    // Rows, links and reset follow the panel on every frame, and the panel
+    // hugs its stacked content (no dead space): pad 12 + row 24 + gap 2 +
+    // row 24 + gap 2 + link 24 + gap 2 + link 24 + gap 6 + reset 36 + pad 12.
+    [wide, narrow].forEach(function(layout) {
+        const s = layout === wide ? 1.5 : 1;
+        layout.rows.forEach(function(row) {
+            assertEqual(row.rect.w, layout.panel.w, 'rows span the panel');
+            assertEqual(row.rect.h, Math.round(24 * s), 'rows hug their content');
+            assertTrue(row.rect.x >= layout.panel.x && row.rect.x + row.rect.w <= layout.panel.x + layout.panel.w,
+                'rows inside the panel horizontally');
+        });
+        assertEqual(layout.panel.h, Math.round((12 + 24 + 2 + 24 + 2 + 24 + 2 + 24 + 6 + 36 + 12) * s),
+            'panel hugs its stacked content');
+        [layout.rules, layout.notes].forEach(function(w) {
+            assertEqual(w.w, layout.panel.w, 'links span the panel');
+            assertEqual(w.h, Math.round(24 * s), 'links match the row height');
+        });
+        assertEqual(layout.reset.w, layout.panel.w - 2 * Math.round(20 * s),
+            'reset keeps 20 virtual px side margins');
+        // The four list items sit tighter together than the reset button.
+        const itemGap = layout.rules.y - (layout.rows[1].rect.y + layout.rows[1].rect.h);
+        assertEqual(itemGap, Math.round(2 * s), 'list items keep a 2 virtual px gap');
+        assertEqual(layout.notes.y - (layout.rules.y + layout.rules.h), itemGap,
+            'the two links share the item gap');
+        assertEqual(layout.reset.y - (layout.notes.y + layout.notes.h), Math.round(6 * s),
+            'reset keeps a larger 6 virtual px gap');
+    });
+});
+
+test('layout: modal extra lines wrap like the body text, keeping color and scale', function() {
+    // The release-notes modal passes long note lines as extra entries; they
+    // must wrap at the body width instead of overflowing the panel.
+    const scale = 1;
+    const geo = L.modal(400, 600, scale, {
+        title: ['Notes de version'],
+        extra: [
+            { text: 'v45', color: '#8a5a1a', scale: 1 },
+            { text: 'UN MESSAGE BEAUCOUP TROP LONG POUR TENIR SUR UNE SEULE LIGNE DANS LE PANNEAU',
+                color: '#3a2f26', scale: 1 }
+        ],
+        buttons: [{ label: 'Fermer' }]
+    }, layout_wrap(1), text_line_h(1));
+    const texts = geo.lines.map(function(ln) { return ln.text; });
+    // The test wrap helper uppercases; compare case-insensitively.
+    assertEqual(texts[0].toLowerCase(), 'v45', 'the version header stays on one line');
+    assertTrue(texts.length > 2, 'the long note wraps onto several lines: ' + texts.length);
+    assertEqual(geo.lines[1].color, '#3a2f26', 'wrapped segments keep the note color');
+    assertEqual(geo.lines[0].color, '#8a5a1a', 'the header keeps its own color');
+    texts.slice(1).forEach(function(t) {
+        assertTrue(layout_text_width(t, 1) <= geo.w - 24,
+            'every wrapped segment fits the body width: ' + t);
+    });
+});
+
+test('layout: overflowing modal content scrolls instead of truncating', function() {
+    // A release-notes-sized modal on a small frame: no tier fits, so the
+    // content must be KEPT whole and exposed through scroll metrics.
+    const extra = [];
+    for (let v = 0; v < 12; v++) {
+        extra.push({ text: 'v' + (45 - v), color: '#8a5a1a', scale: 1, gapBefore: 10 });
+        extra.push({ text: 'Note de version numéro ' + v + ' avec assez de mots pour wrapped',
+            color: '#3a2f26', scale: 1 });
+    }
+    const spec = { title: ['Notes de version'], extra: extra, buttons: [{ label: 'Fermer' }] };
+    const geo = L.modal(320, 240, 1, spec, layout_wrap(1), text_line_h(1));
+    const tall = L.modal(320, 4000, 1, spec, layout_wrap(1), text_line_h(1));
+    assertEqual(geo.lines.length, tall.lines.length, 'no line is truncated away');
+    assertTrue(geo.maxScroll > 0, 'the content overflows: maxScroll ' + geo.maxScroll);
+    assertEqual(geo.contentTop, geo.y + geo.headerH, 'the content region starts below the header');
+    const buttonsTop = geo.buttons[0].y;
+    assertEqual(geo.contentViewportH, buttonsTop - geo.contentTop,
+        'the content region ends at the button row');
+    const last = geo.lines[geo.lines.length - 1];
+    assertEqual(geo.contentH, last.y + last.h - geo.contentTop, 'contentH spans every line');
+    assertEqual(geo.maxScroll, geo.contentH - geo.contentViewportH);
+    assertTrue(last.y + last.h > buttonsTop, 'the overflow really extends past the button row');
+    assertEqual(geo.textX, geo.x + 12, 'textX left-aligns content at the wrap inset');
+    // The modal itself still fits the frame and keeps its buttons inside.
+    assertTrue(geo.y >= 0 && geo.y + geo.h <= 240, 'the modal fits the viewport');
+    assertTrue(geo.buttons[0].y + geo.buttons[0].h <= geo.y + geo.h, 'button inside the modal');
+    // Fitting content keeps maxScroll 0 and draws exactly as before.
+    const fit = L.modal(400, 600, 1, {
+        title: ['Réinitialiser ?'], text: 'Tout sera effacé.',
+        buttons: [{ label: 'Confirmer' }, { label: 'Annuler' }]
+    }, layout_wrap(1), text_line_h(1));
+    assertEqual(fit.maxScroll, 0, 'fitting content does not scroll');
+    assertTrue(fit.contentH <= fit.contentViewportH);
+});
+
+test('layout: modal gapBefore adds a paragraph margin above a line', function() {
+    const geo = L.modal(400, 600, 1, {
+        title: ['Notes de version'],
+        extra: [
+            { text: 'v45', color: '#8a5a1a', scale: 1 },
+            { text: 'Premiere note.', color: '#3a2f26', scale: 1 },
+            { text: 'v44', color: '#8a5a1a', scale: 1, gapBefore: 10 }
+        ],
+        buttons: [{ label: 'Fermer' }]
+    }, layout_wrap(1), text_line_h(1));
+    assertEqual(geo.lines.length, 3);
+    const gap01 = geo.lines[1].y - (geo.lines[0].y + geo.lines[0].h);
+    const gap12 = geo.lines[2].y - (geo.lines[1].y + geo.lines[1].h);
+    assertEqual(gap12 - gap01, 10, 'gapBefore adds exactly 10 virtual px above the version tag');
+    // A wrapped source line carries gapBefore on its FIRST segment only.
+    const wrapped = L.modal(320, 600, 1, {
+        title: ['Notes'],
+        extra: [
+            { text: 'UN MESSAGE BEAUCOUP TROP LONG POUR TENIR SUR UNE SEULE LIGNE DANS LE PANNEAU',
+                color: '#3a2f26', scale: 1, gapBefore: 10 }
+        ],
+        buttons: [{ label: 'Fermer' }]
+    }, layout_wrap(1), text_line_h(1));
+    assertTrue(wrapped.lines.length > 1, 'the long line wraps');
+    assertEqual(wrapped.lines[0].gapBefore, 10, 'first segment keeps gapBefore');
+    assertTrue(wrapped.lines.slice(1).every(function(ln) { return !ln.gapBefore; }),
+        'later segments carry no gapBefore');
+});
+
+test('layout: modal content hit test shares one region policy', function() {
+    const m = { x: 10, y: 20, w: 300, h: 200, contentTop: 60, contentViewportH: 100, maxScroll: 50 };
+    assertTrue(L.modal_content_hit(m, 20, 70), 'inside the content region');
+    assertTrue(L.modal_content_hit(m, 309, 159), 'bottom-right corner is inside');
+    assertTrue(!L.modal_content_hit(m, 5, 70), 'left of the modal');
+    assertTrue(!L.modal_content_hit(m, 310, 70), 'right of the modal');
+    assertTrue(!L.modal_content_hit(m, 20, 50), 'above the region (header)');
+    assertTrue(!L.modal_content_hit(m, 20, 160), 'below the region (button row)');
+    assertTrue(!L.modal_content_hit(Object.assign({}, m, { maxScroll: 0 }), 20, 70),
+        'fitting content never hit-tests');
+    assertTrue(!L.modal_content_hit(null, 20, 70), 'no modal');
+    assertTrue(!L.modal_content_hit({}, 20, 70), 'modal without scroll metrics');
+});
+
+test('layout: an ultra-short frame gives the modal no scrollable region', function() {
+    // 320x100@2: the button row sits ABOVE the header, so the content
+    // region has zero height while content lines still exist. maxScroll
+    // must be 0 — wheel, drag and keys hit-test an empty region and would
+    // otherwise scroll an invisible offset.
+    const geo = L.modal(320, 100, 2, {
+        title: ['Notes de version'],
+        extra: [{ text: 'Note.', color: '#3a2f26', scale: 1 }],
+        buttons: [{ label: 'Fermer' }]
+    }, layout_wrap(2), text_line_h(2));
+    assertEqual(geo.contentViewportH, 0, 'no room between header and buttons');
+    assertTrue(geo.contentH > 0, 'content lines still exist');
+    assertEqual(geo.maxScroll, 0, 'no invisible scroll range');
+});
+
+test('layout: scaled extra lines wrap at their drawn scale', function() {
+    // A scale-2 extra line must be MEASURED at scale 2 (ts mirrors
+    // Math.max(1, Math.round(n * uiScale))): wrapped at scale 1, the
+    // segments would overflow the panel when drawn twice as wide.
+    const geo = L.modal(400, 600, 1, {
+        title: ['Notes'],
+        extra: [{ text: 'UN MESSAGE BEAUCOUP TROP LONG POUR TENIR SUR UNE SEULE LIGNE',
+            color: '#3a2f26', scale: 2 }],
+        buttons: [{ label: 'Fermer' }]
+    }, layout_wrap(1), text_line_h(1));
+    const segments = geo.lines.filter(function(ln) { return ln.text !== undefined; })
+        .map(function(ln) { return ln.text; });
+    assertTrue(segments.length > 1, 'the long line wraps: ' + segments.length);
+    segments.forEach(function(t) {
+        assertTrue(layout_text_width(t, 2) <= geo.w - 24,
+            'every segment fits at the drawn scale 2: ' + t);
+    });
 });
 
 test('layout: rubber band resists overscroll and stays exact in bounds', function() {
@@ -270,7 +598,7 @@ test('layout: rubber band resists overscroll and stays exact in bounds', functio
 
 // Text measurement stub for AGLayout.intro_screen, mirroring the renderer's
 // font metrics (small: cell 6x8, glyph 5x8, shadow +1; big: cell 10x16,
-// glyph 8x14, shadow +2 — ange-gardien-render-text.js). Widths are
+// glyph 8x14, shadow +2 — src/render/text.mjs). Widths are
 // length-based, so letter case does not matter.
 function intro_measure_stub() {
     const width = function(text, scale, big) {
@@ -371,9 +699,10 @@ test('layout: intro_button — on-screen, centered, clear of Toudou/footer acros
     }
 });
 
-test('layout: intro_scale — the height cap shrinks short viewports only', function() {
-    assertEqual(L.intro_scale(250, 1.5), Math.max(1, 250 / 240), 'short phone landscape: capped');
-    assertEqual(L.intro_scale(390, 1.5), 1.5, 'phone landscape: raw touch scale kept');
+test('layout: intro_scale — the height cap shrinks short viewports only (integer cap)', function() {
+    assertEqual(L.intro_scale(250, 1.5), 1, 'short phone landscape: floored cap floor(250/240) = 1');
+    assertEqual(L.intro_scale(390, 1.5), 1, 'phone landscape: floor(390/240) = 1 caps below the raw scale');
+    assertEqual(L.intro_scale(480, 1.5), 1.5, 'floor(480/240) = 2 >= 1.5 -> raw scale kept');
     assertEqual(L.intro_scale(844, 1.5), 1.5, 'portrait phone: untouched');
     assertEqual(L.intro_scale(200, 3), 1, 'never below 1');
     assertEqual(L.intro_scale(720, 1), 1, 'desktop scale 1 untouched');

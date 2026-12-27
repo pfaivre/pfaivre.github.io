@@ -1,10 +1,10 @@
 
-const H = new Function('read_src', read_src('tests/test-fake-dom.js')
-    + '\n;return { recording_canvas: recording_canvas, load_render_scope: load_render_scope };')(read_src);
+const H = new Function('read_src', 'mjsToClassic', read_src('tests/test-fake-dom.js')
+    + '\n;return { recording_canvas: recording_canvas, load_render_scope: load_render_scope };')(read_src, mjsToClassic);
 const recording_canvas = H.recording_canvas;
-const R = H.load_render_scope(read_src);
+const R = H.load_render_scope(read_src, mjsToClassic);
 
-const FRAMES = new Function(SPRITES_SRC + '\n;return SPRITES;')();
+const FRAMES = E.SPRITES;
 
 function assertClose(actual, expected, msg) {
     assertTrue(Math.abs(actual - expected) < 1e-9,
@@ -96,7 +96,7 @@ test('render: M12 slice 7 — rest: the blob sits at his drawn feet, painted UND
 test('render: M12 slice 7 — mid-hop: he lifts, the shadow STAYS on the ground and shrinks + fades', () => {
     const r = shadow_renderer(4, 3, 1, 1);
     r.run.state = 'running';
-    r.acc = R.SIM_STEP_MS / 2;
+    r.move_progress = 0.5;
     r.draw(16);
     const cp = r.cell_px(1, 1);
     const hopPeak = r.cell * 0.38;
@@ -125,7 +125,7 @@ test('render: M12 slice 7 — reduced motion: full-size static blob, no hop shri
     const r = shadow_renderer(4, 3, 1, 1);
     r.reduced = true;
     r.run.state = 'running';
-    r.acc = R.SIM_STEP_MS / 2;
+    r.move_progress = 0.5;
     r.draw(16);
     const sh = shadow_blit(r);
     assertTrue(!!sh, 'the shadow is painted under reduced motion too');
@@ -147,7 +147,7 @@ test('render: M12 slice 7 — reduced motion: full-size static blob, no hop shri
 test('render: M12 slice 7 — the win pulse lifts him and shrinks the shadow with him', () => {
     const r = shadow_renderer(4, 3, 1, 1);
     r.run.state = 'won';
-    r.acc = R.SIM_STEP_MS;
+    r.move_progress = 1;
     r.toudou_anim('toudou_win');
     r.elapsed = 80;
     r.draw(16);
@@ -175,7 +175,7 @@ test('render: M12 slice 7 — mid-glide: the shadow follows the interpolated gro
     const from = r.cell_px(1, 1), to = r.cell_px(2, 1);
     r.toudou.fx = from.x; r.toudou.fy = from.y;
     r.toudou.tx = to.x; r.toudou.ty = to.y;
-    r.acc = R.SIM_STEP_MS / 2;
+    r.move_progress = 0.5;
     r.draw(16);
     const sh = shadow_blit(r);
     assertTrue(!!sh, 'the shadow is painted mid-glide');

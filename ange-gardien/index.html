@@ -13,7 +13,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Ange gardien">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
-  <link rel="icon" href="../images/favicon.png" type="image/png">
+  <link rel="icon" href="../favicon.png" type="image/png">
   <link rel="stylesheet" href="../index.css">
   <link rel="stylesheet" href="../components.css">
   <link rel="stylesheet" href="ange-gardien.css">
@@ -28,7 +28,7 @@
       <img class="backdrop-glow" alt=""/>
     </div>
     <h1>Ange gardien</h1>
-    <a class="header-debug" href="debug.html" title="Pages de debug (dev)">debug</a>
+    <a class="header-debug" href="debug/" title="Pages de debug (dev)">debug</a>
   </header>
 
   <main id="main-content" tabindex="-1">
@@ -43,36 +43,57 @@
     <div id="kbd-help" class="sr-only">Raccourcis clavier : 1 à 4 pour choisir une flèche, 5 pour le katana, flèches du clavier pour déplacer le curseur ou le focus, Entrée pour activer, Espace pour lancer ou arrêter Toudou, N pour une nouvelle carte, M pour couper ou remettre le son, Échap pour revenir en arrière.</div>
 
   </main>
-
-  <script src="../storage.js"></script>
-  <script src="ange-gardien-version.js"></script>
-  <script src="sprites-pixel-data.js"></script>
-  <script src="ange-gardien-anims.js"></script>
-  <script src="ange-gardien-engine.js"></script>
-  <script src="ange-gardien-autotile.js"></script>
-  <script src="ange-gardien-gen.js"></script>
-  <script src="ange-gardien-guide.js"></script>
-  <script src="ange-gardien-save.js"></script>
-  <script src="ange-gardien-layout.js"></script>
-  <script src="ange-gardien-gestures.js"></script>
-  <script src="ange-gardien-render.js"></script>
-  <script src="ange-gardien-frame.js"></script>
-  <script src="ange-gardien-render-toudou.js"></script>
-  <script src="ange-gardien-render-butterfly.js"></script>
-  <script src="ange-gardien-render-particles.js"></script>
-  <script src="ange-gardien-render-text.js"></script>
-  <script src="ange-gardien-render-ui.js"></script>
-  <script src="ange-gardien-render-grass.js"></script>
-  <script src="ange-gardien-render-bg.js"></script>
-  <script src="ange-gardien-render-board.js"></script>
-  <script src="ange-gardien-render-fx.js"></script>
-  <script src="ange-gardien-transition.js"></script>
-  <script src="ange-gardien-audio.js"></script>
-  <script src="ange-gardien-ui.js"></script>
+  <script type="module" src="src/core/version.mjs"></script>
+  <script type="module" src="src/core/levels.mjs"></script>
+  <script type="module" src="src/core/release-notes.mjs"></script>
+  <script type="module" src="src/core/storage.mjs"></script>
+  <script type="module" src="src/generated/sprites-pixel-data.mjs"></script>
+  <script type="module" src="src/render/animations.mjs"></script>
+  <script type="module" src="src/core/engine.mjs"></script>
+  <script type="module" src="src/core/run-loop.mjs"></script>
+  <script type="module" src="src/core/autotile.mjs"></script>
+  <script type="module" src="src/core/map-generator.mjs"></script>
+  <script type="module" src="src/ui/guide.mjs"></script>
+  <script type="module" src="src/core/save.mjs"></script>
+  <script type="module" src="src/ui/layout.mjs"></script>
+  <script type="module" src="src/ui/gestures.mjs"></script>
+  <script type="module" src="src/render/renderer.mjs"></script>
+  <script type="module" src="src/render/camera.mjs"></script>
+  <script type="module" src="src/render/sprites.mjs"></script>
+  <script type="module" src="src/ui/frame.mjs"></script>
+  <script type="module" src="src/render/toudou.mjs"></script>
+  <script type="module" src="src/render/butterfly.mjs"></script>
+  <script type="module" src="src/render/particles.mjs"></script>
+  <script type="module" src="src/render/text.mjs"></script>
+  <script type="module" src="src/render/ui.mjs"></script>
+  <script type="module" src="src/render/grass.mjs"></script>
+  <script type="module" src="src/render/background.mjs"></script>
+  <script type="module" src="src/render/board.mjs"></script>
+  <script type="module" src="src/render/effects.mjs"></script>
+  <script type="module" src="src/render/transition.mjs"></script>
+  <script type="module" src="src/audio/engine.mjs"></script>
+  <script type="module" src="src/ui/input.mjs"></script>
+  <script type="module" src="src/ui/keyboard.mjs"></script>
+  <script type="module" src="src/ui/pointer.mjs"></script>
+  <script type="module" src="src/ui/widgets.mjs"></script>
+  <script type="module" src="src/ui/widget-flow.mjs"></script>
+  <script type="module" src="src/ui/accessibility.mjs"></script>
+  <script type="module" src="src/ui/menu-screens.mjs"></script>
+  <script type="module" src="src/ui/overlay-screens.mjs"></script>
+  <script type="module" src="src/ui/game-screen.mjs"></script>
+  <script type="module" src="src/ui/guide-flow.mjs"></script>
+  <script type="module" src="src/ui/modal-flow.mjs"></script>
+  <script type="module" src="src/ui/navigation.mjs"></script>
+  <script type="module" src="src/ui/attempt-flow.mjs"></script>
+  <script type="module" src="src/ui/game-actions.mjs"></script>
+  <script type="module" src="src/ui/frame-flow.mjs"></script>
+  <script type="module" src="src/ui/menu-actions.mjs"></script>
+  <script type="module" src="src/ui/debug-flow.mjs"></script>
+  <script type="module" src="src/ui/app.mjs"></script>
   <script>
     if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
       window.addEventListener('load', function() {
-        navigator.serviceWorker.register('sw.js').catch(function(err) {
+        navigator.serviceWorker.register('sw.mjs', { type: 'module' }).catch(function(err) {
           console.warn('SW registration failed:', err);
         });
       });

@@ -187,17 +187,15 @@ function make_sw_env(opts) {
 
     env.console = { warn: function() { env.warnings.push(Array.prototype.join.call(arguments, ' ')); } };
 
-    var src = read_src('sw.js');
-    // importScripts mirror: the real worker evaluates the script top-level,
-    // making its vars globals — the fake does the same through globalThis.
-    function fake_importScripts(url) {
-        var v = new Function(read_src(url.replace(/^\.\//, '')) + '\n;return AG_VERSION;')();
-        globalThis.AG_VERSION = v;
-    }
+    var src = mjsToClassic(read_src('sw.mjs'));
+    // Module SW: the import of version.mjs is stripped by mjsToClassic.
+    // Inject AG_VERSION from the real module source.
+    var versionSrc = mjsToClassic(read_src('src/core/version.mjs'));
+    var AG_VERSION = new Function(versionSrc + '\n;return AG_VERSION;')();
     env.api = new Function(
-        'self', 'caches', 'fetch', 'Response', 'URL', 'console', 'Promise', 'importScripts',
+        'self', 'caches', 'fetch', 'Response', 'URL', 'console', 'Promise', 'AG_VERSION',
         src + '\n;return { CACHE: CACHE, APP_SHELL: APP_SHELL };'
-    )(env.self, env.caches, fetch_fn, FakeResponse, FakeURL, env.console, SPromise, fake_importScripts);
+    )(env.self, env.caches, fetch_fn, FakeResponse, FakeURL, env.console, SPromise, AG_VERSION);
 
     env.fetch_event = function(request) {
         return {
@@ -215,7 +213,7 @@ function make_sw_env(opts) {
 
 
 test('sw install: one failed shell file rejects the install atomically (no skipWaiting, nothing cached)', function() {
-    var env = make_sw_env({ fail_urls: [resolve_url('./ange-gardien-ui.js')] });
+    var env = make_sw_env({ fail_urls: [resolve_url('./src/ui/app.mjs')] });
     var e = env.lifecycle_event();
     env.listeners.install(e);
     assertEqual(e._waitUntil._state, 'rejected', 'install rejects');
@@ -237,27 +235,36 @@ test('sw install: complete shell caches every APP_SHELL entry then skipWaiting',
 
 test('sw shell: APP_SHELL carries the extracted ground module (loader sync pin)', function() {
     var env = make_sw_env();
-    assertTrue(env.api.APP_SHELL.indexOf('./ange-gardien-render-grass.js') !== -1,
-        'render-grass.js is in the app shell');
-    assertTrue(env.api.APP_SHELL.indexOf('./ange-gardien-render-bg.js') !== -1,
-        'render-bg.js is still in the app shell');
-    assertTrue(env.api.APP_SHELL.indexOf('./ange-gardien-guide.js') !== -1,
-        'guide.js is in the app shell');
-    assertTrue(env.api.APP_SHELL.indexOf('./ange-gardien-layout.js') !== -1,
-        'layout.js is in the app shell');
-    assertTrue(env.api.APP_SHELL.indexOf('./ange-gardien-gestures.js') !== -1,
-        'gestures.js is in the app shell');
-    assertTrue(env.api.APP_SHELL.indexOf('./ange-gardien-transition.js') !== -1,
-        'transition.js is in the app shell');
+    assertTrue(env.api.APP_SHELL.indexOf('./src/render/grass.mjs') !== -1,
+        'render-grass.mjs is in the app shell');
+    assertTrue(env.api.APP_SHELL.indexOf('./src/render/background.mjs') !== -1,
+        'render-bg.mjs is still in the app shell');
+    assertTrue(env.api.APP_SHELL.indexOf('./src/ui/guide.mjs') !== -1,
+        'guide.mjs is in the app shell');
+    assertTrue(env.api.APP_SHELL.indexOf('./src/ui/layout.mjs') !== -1,
+        'layout.mjs is in the app shell');
+    assertTrue(env.api.APP_SHELL.indexOf('./src/ui/gestures.mjs') !== -1,
+        'gestures.mjs is in the app shell');
+    assertTrue(env.api.APP_SHELL.indexOf('./src/render/transition.mjs') !== -1,
+        'transition.mjs is in the app shell');
 });
 
 
-test('sw shell: the cache name derives from the shared build version', function() {
+test('sw shell: version.mjs is the single source of truth', async function() {
     var env = make_sw_env();
-    var v = new Function(read_src('ange-gardien-version.js') + '\n;return AG_VERSION;')();
+    var moduleSrc = read_src('src/core/version.mjs');
+    var moduleMatch = moduleSrc.match(/AG_VERSION = '([^']+)'/);
+    assertTrue(!!moduleMatch, 'version.mjs declares AG_VERSION');
+    var v = moduleMatch[1];
+    // The module exports work as real ES module exports.
+    var pathToFileURL = require('node:url').pathToFileURL;
+    var modulePath = require('node:path').join(base_dir, 'src/core/version.mjs');
+    var versionModule = await import(pathToFileURL(modulePath).href + '?sw-version-test');
+    assertEqual(versionModule.AG_VERSION, v, 'named module export');
+    assertEqual(versionModule.default, v, 'default module export');
     assertEqual(env.api.CACHE, 'ange-gardien-' + v, 'CACHE derives from AG_VERSION');
-    assertTrue(env.api.APP_SHELL.indexOf('./ange-gardien-version.js') !== -1,
-        'version.js is in the app shell (importScripts works offline)');
+    assertTrue(env.api.APP_SHELL.indexOf('./src/core/version.mjs') !== -1,
+        'version.mjs is in the app shell (module import works offline)');
 });
 
 test('sw fetch offline: shared file is matched in own cache only, never a sibling cache', function() {

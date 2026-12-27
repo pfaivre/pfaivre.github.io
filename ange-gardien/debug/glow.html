@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="fr-FR">
+<head>
+  <meta charset="utf-8">
+  <title>Ange gardien — debug lueur des légumes (dev)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#acadae">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1f1f1f">
+  <link rel="icon" href="../../favicon.png" type="image/png">
+  <link rel="stylesheet" href="../../index.css">
+  <link rel="stylesheet" href="../../components.css">
+  <link rel="stylesheet" href="../ange-gardien.css">
+  <style>
+    .glow-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+    .glow-cell { background: #31402c; border-radius: 8px; padding: 8px 6px; text-align: center; }
+    .glow-cell canvas { image-rendering: pixelated; display: block; margin: 0 auto; max-width: 100%;
+      height: auto; background: #1c2418; }
+    .glow-cell .name { font: 11px/1.3 monospace; color: #cfe3c0; margin-top: 6px; word-break: break-all; }
+    .glow-cell .size { font: 10px/1.3 monospace; color: #9db88f; }
+    .group-label { font: 13px/1.4 monospace; color: #31402c; margin: 14px 0 6px; }
+    @media (prefers-color-scheme: dark) {
+      .group-label { color: #cfe3c0; }
+    }
+    #result { flex-basis: 100%; font: 12px/1.5 monospace; color: #cfe3c0; background: #222;
+      padding: 8px 12px; border-radius: 8px; white-space: pre-wrap; }
+  </style>
+</head>
+
+<body>
+  <a class="skip-link" href="#main-content">Aller au contenu principal</a>
+  <header>
+    <a class="header-back" href="index.html" title="Retour à l'index debug" aria-label="Retour à l'index debug">&#8592;</a>
+    <h1>Ange gardien — debug lueur des légumes (dev)</h1>
+  </header>
+
+  <main id="main-content" tabindex="-1">
+    <div class="section" style="flex-basis: 100%;">
+      <div class="section-head">
+        <h2 class="title">Lueur : référence directe vs bake de production</h2>
+      </div>
+      <p class="info-label">
+        Pour chaque légume, à deux échelles (E=1 pixel natif, E=2 upscale ×2) : à gauche la
+        lueur dessinée en ombre live (référence lisse, jamais clippée), à droite le résultat de
+        <code>sprite_glow</code> tel que le jeu le compose (bake à résolution virtuelle +
+        upscale entier — halo en pixels chunky, volontaire depuis l'uniformisation des
+        pixels). Un halo qui se termine en bord net droit = clippé.
+      </p>
+      <p class="info-label">
+        La ligne RESULT mesure deux choses sur le bake de production : <code>border</code> =
+        alpha max sur le bord du canvas bake, par côté (0 = le halo ne touche pas le bord,
+        &gt;0 = il est coupé) ; <code>reach</code> = distance depuis le bord du sprite où le
+        halo devient invisible, mesurée sur un bake à grande marge (marge 8×blur) — c'est la
+        marge minimale qu'il faudrait. Les deux sont en pixels virtuels (le bake ne dépend
+        plus de l'échelle).</p>
+      <p class="info-label">
+        <code>shape</code> = ratio d'alpha entre des sondes en diagonale des coins du
+        frame et des sondes au milieu des bords, toutes <em>à l'extérieur</em> du frame
+        sur le grand bake : une ombre castée depuis le rectangle (bug WebKit
+        palette+tRNS) reste forte en diagonale (ratio ~0.8, verdict
+        <strong>CARRÉ</strong>) alors qu'une ombre silhouette de sprite rond
+        s'effondre en diagonale (verdict <strong>silhouette</strong>, seuil
+        heuristique 0.6 ; valeurs brutes edge/corner toujours affichées).
+        <code>atlasColorType</code> dans l'en-tête RESULT lit l'IHDR de l'atlas sans aucun
+        readback canvas (6 = RGBA, correctif v44 ; 3 = palette+tRNS, bug iOS / cache
+        périmé) — fiable donc aussi sur iOS. Toutes les lectures pixel passent par une
+        copie <code>willReadFrequently</code> pour contourner les getImageData à zéro
+        constatés sur iOS.
+      </p>
+      <div class="group-label">E=1 — pixel natif (×1)</div>
+      <div class="glow-grid" id="grid-e1"></div>
+      <div class="group-label">E=2 — upscale ×2 (zoom plateau / échelle UI)</div>
+      <div class="glow-grid" id="grid-e2"></div>
+    </div>
+
+    <div id="result">pending</div>
+  </main>
+  <script type="module">
+    import { SPRITES, SPRITES_ATLAS } from '../src/generated/sprites-pixel-data.mjs';
+    import { AG_VERSION } from '../src/core/version.mjs';
+    import { Renderer } from '../src/render/renderer.mjs';
+    import '../src/ui/frame.mjs';    // read_insets, compute_ui_layout (ctor calls resize)
+    import '../src/render/camera.mjs'; // clamp_camera (resize calls it)
+    import { GLOW_SHADOW_COLOR, GLOW_SHADOW_ALPHA, GLOW_SHADOW_BLUR_MIN, GLOW_SHADOW_BLUR_BASE }
+      from '../src/render/sprites.mjs';
+
+    window.onerror = function(msg, src, line) {
+      document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + (src || '').split('/').pop() + ':' + line;
+    };
+
+    var VEG_NAMES = ['veg-tomate', 'veg-radis', 'veg-poireau', 'veg-chou-fleur',
+      'veg-mais', 'veg-poivron-jaune', 'veg-poivron-rouge', 'veg-aubergine'];
+    var REACH_TH = 2;      // alpha (0-255) en dessous duquel le halo est invisible
+    var SIDES = ['L', 'R', 'T', 'B'];
+
+    var lines = [];
+    var atlasImg = null;
+    var r = null;
+
+    function alphaAt(data, W, x, y) { return data[(y * W + x) * 4 + 3]; }
+
+    // Lecture pixel fiable : sur iOS les getImageData renvoyaient tout à
+    // zéro (desktop OK), même avec willReadFrequently seul. On copie donc
+    // dans un canvas willReadFrequently ATTACHÉ au document (hors écran) :
+    // un canvas hors DOM semble ne jamais être rastérisé par WebKit, donc
+    // illisible. Sans effet sur desktop. Non revérifié sur iOS à ce jour.
+    function readback(canvas) {
+      var W = canvas.width, H = canvas.height;
+      var copy = document.createElement('canvas');
+      copy.width = W; copy.height = H;
+      copy.style.position = 'fixed';
+      copy.style.left = '-10000px';
+      copy.style.top = '0';
+      document.body.appendChild(copy);
+      var c = copy.getContext('2d', { willReadFrequently: true });
+      c.drawImage(canvas, 0, 0);
+      var data = c.getImageData(0, 0, W, H).data;
+      document.body.removeChild(copy);
+      return data;
+    }
+
+    // Color type PNG de l'atlas, lu dans l'IHDR (octet 25) : 6 = RGBA
+    // (correctif v44 du halo carré), 3 = palette+tRNS (bug iOS). Aucun
+    // readback canvas nécessaire : fonctionne aussi sur iOS, et signale
+    // un cache périmé si la valeur reste 3 après le correctif.
+    function atlasColorType() {
+      try {
+        var b64 = SPRITES_ATLAS.slice(SPRITES_ATLAS.indexOf(',') + 1);
+        return atob(b64.slice(0, 36)).charCodeAt(25);
+      } catch (e) { return -1; }
+    }
+
+    // Alpha max sur le ring extérieur du canvas bake, par côté : le halo
+    // touche-t-il le bord (donc est-il clippé) ?
+    function borderMax(data, W, H) {
+      var out = { L: 0, R: 0, T: 0, B: 0 };
+      for (var x = 0; x < W; x++) {
+        out.T = Math.max(out.T, alphaAt(data, W, x, 0));
+        out.B = Math.max(out.B, alphaAt(data, W, x, H - 1));
+      }
+      for (var y = 0; y < H; y++) {
+        out.L = Math.max(out.L, alphaAt(data, W, 0, y));
+        out.R = Math.max(out.R, alphaAt(data, W, W - 1, y));
+      }
+      return out;
+    }
+
+    // Bake de mesure : même recette que sprite_glow (mêmes constantes de
+    // production, y compris la source extraite _glowSource — sans quoi on
+    // mesurerait l'ombre rectangle du bug au lieu du halo corrigé) mais avec
+    // une marge généreuse, pour mesurer la portée réelle du halo sans clippage.
+    function bakeMeasure(name, f, bw, bh, blur, padBig) {
+      var cv = document.createElement('canvas');
+      cv.width = bw + padBig * 2;
+      cv.height = bh + padBig * 2;
+      var c = cv.getContext('2d');
+      c.imageSmoothingEnabled = false;
+      c.shadowColor = GLOW_SHADOW_COLOR;
+      c.shadowBlur = blur;
+      c.shadowOffsetX = 0;
+      c.shadowOffsetY = 0;
+      c.globalAlpha = GLOW_SHADOW_ALPHA;
+      var src = r._glowSource(name);
+      if (src) {
+        c.drawImage(src, 0, 0, f.w, f.h, padBig, padBig, bw, bh);
+      } else {
+        c.drawImage(atlasImg, f.x, f.y, f.w, f.h, padBig, padBig, bw, bh);
+      }
+      return cv;
+    }
+
+    // Portée du halo par côté : distance depuis le bord du frame du sprite
+    // jusqu'à ce que l'alpha passe sous REACH_TH, max sur 5 lignes/colonnes
+    // échantillonnées. Inclut la marge transparente du sprite.
+    function reachSide(data, W, H, padBig, bw, bh, side) {
+      var worst = 0, hitEdge = false;
+      for (var i = 0; i < 5; i++) {
+        var d = 1, x, y;
+        while (d <= padBig) {
+          if (side === 'L' || side === 'R') {
+            y = padBig + Math.floor((i + 0.5) * bh / 5);
+            x = side === 'L' ? padBig - d : padBig + bw - 1 + d;
+            if (x < 0 || x >= W) { hitEdge = true; break; }
+          } else {
+            x = padBig + Math.floor((i + 0.5) * bw / 5);
+            y = side === 'T' ? padBig - d : padBig + bh - 1 + d;
+            if (y < 0 || y >= H) { hitEdge = true; break; }
+          }
+          if (alphaAt(data, W, x, y) < REACH_TH) { break; }
+          d++;
+        }
+        // Sortie par épuisement de la marge (d > padBig) : le halo est encore
+        // visible sur la toute dernière colonne/ligne du canvas -> clippé.
+        if (d > padBig) { hitEdge = true; }
+        if (d - 1 > worst) { worst = d - 1; }
+      }
+      return { reach: worst, hitEdge: hitEdge };
+    }
+
+    // Forme de l'ombre : ratio alpha en diagonale des coins / alpha au milieu
+    // des bords, sondes À L'EXTÉRIEUR du frame (distance d), sur le grand bake
+    // (marge généreuse, donc jamais clippées). Ombre castée depuis le RECT
+    // (bug WebKit palette+tRNS) : le coin diagonal n'est qu'à d√2 du rectangle,
+    // le ratio reste élevé (~0.8). Ombre silhouette d'un sprite rond : le coin
+    // diagonal est bien plus loin de la forme, le ratio s'effondre. Seuil
+    // heuristique, valeurs brutes toujours affichées pour juger.
+    var RATIO_SQUARE_TH = 0.6;
+    function shadowShape(data, W, pad, bw, bh, blur) {
+      var d = Math.max(2, Math.round(blur / 3));
+      var mx = pad + (bw >> 1), my = pad + (bh >> 1);
+      var x1 = pad + bw - 1, y1 = pad + bh - 1;
+      var edge = Math.max(
+        alphaAt(data, W, pad - d, my), alphaAt(data, W, x1 + d, my),
+        alphaAt(data, W, mx, pad - d), alphaAt(data, W, mx, y1 + d));
+      var corner = Math.max(
+        alphaAt(data, W, pad - d, pad - d), alphaAt(data, W, x1 + d, pad - d),
+        alphaAt(data, W, pad - d, y1 + d), alphaAt(data, W, x1 + d, y1 + d));
+      return { edge: edge, corner: corner, ratio: edge > 0 ? corner / edge : -1 };
+    }
+
+    function fmtSides(obj, suffix) {
+      return SIDES.map(function(s) {
+        var v = obj[s];
+        return s + (v && v.reach !== undefined ? v.reach + (v.hitEdge ? '+' : '') : v) + (suffix || '');
+      }).join(' ');
+    }
+
+    function makeCell(parent, canvas, label, sub) {
+      var cell = document.createElement('div');
+      cell.className = 'glow-cell';
+      canvas.setAttribute('aria-label', label);
+      cell.appendChild(canvas);
+      var name = document.createElement('div');
+      name.className = 'name';
+      name.textContent = label;
+      cell.appendChild(name);
+      if (sub) {
+        var size = document.createElement('div');
+        size.className = 'size';
+        size.textContent = sub;
+        cell.appendChild(size);
+      }
+      parent.appendChild(cell);
+    }
+
+    function measureScale(E, grid) {
+      var lineStart = lines.length;
+      // Px virtuels : le bake de production est à résolution virtuelle et ne
+      // dépend plus de E (modèle « halo chunky » de l'uniformisation).
+      var blur = Math.max(GLOW_SHADOW_BLUR_MIN, GLOW_SHADOW_BLUR_BASE);
+      var scratch = document.createElement('canvas');
+      scratch.width = 64; scratch.height = 64;
+      var sctx = scratch.getContext('2d');
+      var worstBorder = { v: -1, label: '' };
+      var worstReach = { v: -1, label: '' };
+      var worstShape = { v: -1, label: '' };
+      var padSeen = 0;
+
+      VEG_NAMES.forEach(function(name) {
+        var f = SPRITES[name];
+        if (!f) { lines.push('  ' + name + ' ABSENT de SPRITES'); return; }
+
+        // 1) Bake de production via le vrai sprite_glow, sous un CTM scale(E)
+        //    comme dans le jeu. Le cache est réinitialisé pour isoler l'entrée.
+        r._glowCache = {};
+        r.ctx = sctx;
+        sctx.save();
+        sctx.scale(E, E);
+        r.sprite_glow(name, 0, 0, f.w, f.h);
+        sctx.restore();
+        var keys = Object.keys(r._glowCache);
+        if (keys.length !== 1) { lines.push('  ' + name + ' E=' + E + ' cache keys=' + keys.length); return; }
+        // Le cache stocke le canvas baké directement (la clé ne porte que
+        // sprite + taille virtuelle ; blur et pad sont des constantes).
+        var cv = r._glowCache[keys[0]];
+        var bw = f.w, bh = f.h;   // taille virtuelle du bake (indépendante de E)
+        var W = cv.width, H = cv.height;
+        var pad = (W - bw) / 2;   // = GLOW_PAD : le bake marge de GLOW_PAD de chaque côté
+        padSeen = pad;
+
+        // 2) Mesures : border sur le bake de production, reach + shape sur
+        //    le grand bake. Toutes les lectures passent par readback().
+        var bakeData = readback(cv);
+        var border = borderMax(bakeData, W, H);
+        var padBig = blur * 8 + 8;
+        var big = bakeMeasure(name, f, bw, bh, blur, padBig);
+        var bdata = readback(big);
+        var shape = shadowShape(bdata, big.width, padBig, bw, bh, blur);
+        var reach = {};
+        SIDES.forEach(function(s) {
+          reach[s] = reachSide(bdata, big.width, big.height, padBig, bw, bh, s);
+        });
+
+        SIDES.forEach(function(s) {
+          if (border[s] > worstBorder.v) { worstBorder = { v: border[s], label: name + ':' + s }; }
+          if (reach[s].reach > worstReach.v) { worstReach = { v: reach[s].reach, label: name + ':' + s }; }
+        });
+        if (shape.ratio > worstShape.v) { worstShape = { v: shape.ratio, label: name }; }
+        lines.push('  ' + name + ' border[' + fmtSides(border) + '] reach[' + fmtSides(reach) + ']' +
+          ' shape[edge=' + shape.edge + ' corner=' + shape.corner +
+          ' r=' + (shape.ratio < 0 ? 'n/a' : shape.ratio.toFixed(2)) + ']' +
+          (shape.ratio < 0 ? '' : shape.ratio >= RATIO_SQUARE_TH ? ' CARRÉ' : ' silhouette'));
+
+        // 3) Vignettes : compose réelle de sprite_glow vs référence en ombre
+        //    live, toutes deux à la résolution device (upscale entier E) :
+        //    u = E sous CTM identité donne k = E, comme le plateau (zoom E)
+        //    ou les menus (échelle UI E) sur un écran à dpr entier.
+        var gameCv = document.createElement('canvas');
+        gameCv.width = W * E; gameCv.height = H * E;
+        var gctx = gameCv.getContext('2d');
+        gctx.imageSmoothingEnabled = false;
+        r.ctx = gctx;
+        r.sprite_glow(name, pad * E, pad * E, f.w * E, f.h * E, E);
+        makeCell(grid, gameCv, name + ' — jeu', (W * E) + '×' + (H * E) + ' pad=' + pad +
+          (shape.ratio < 0 ? '' : ' r=' + shape.ratio.toFixed(2)));
+
+        var refCv = document.createElement('canvas');
+        refCv.width = W * E; refCv.height = H * E;
+        var dctx = refCv.getContext('2d');
+        dctx.imageSmoothingEnabled = false;
+        r.ctx = dctx;
+        r._sprite_glow_direct(name, pad * E, pad * E, f.w * E, f.h * E, E);
+        makeCell(grid, refCv, name + ' — direct', 'référence (ombre live, lisse)');
+      });
+
+      lines.splice(lineStart, 0, 'E=' + E + ' blur=' + blur + ' pad=' + padSeen +
+        ' | border max=' + worstBorder.v + ' (' + worstBorder.label + ')' +
+        ' | reach max=' + worstReach.v + ' (' + worstReach.label + ')' +
+        ' -> pad requis >= ' + (worstReach.v + 2) +
+        ' | shape r max=' + (worstShape.v < 0 ? 'n/a' : worstShape.v.toFixed(2)) +
+        ' (' + worstShape.label + ')' +
+        (worstShape.v < 0 ? '' : worstShape.v >= RATIO_SQUARE_TH ?
+          ' -> CARRÉ (ombre rectangle, bug WebKit)' : ' -> silhouette OK'));
+    }
+
+    function main() {
+      r = new Renderer(document.createElement('canvas'));
+      r.frames = SPRITES;
+      r.atlas = atlasImg;
+      var ct = atlasColorType();
+      lines.push('RESULT ' + AG_VERSION +
+        ' dpr=' + (window.devicePixelRatio || 1) +
+        ' atlasColorType=' + ct +
+        (ct === 6 ? ' (RGBA)' :
+          ct === 3 ? ' (palette+tRNS = BUG halo carré iOS, cache périmé ?)' : '') +
+        ' UA=' + navigator.userAgent);
+      measureScale(1, document.getElementById('grid-e1'));
+      measureScale(2, document.getElementById('grid-e2'));
+      document.getElementById('result').textContent = lines.join('\n');
+    }
+
+    atlasImg = new Image();
+    atlasImg.onload = main;
+    atlasImg.onerror = function() {
+      document.getElementById('result').textContent = 'ATLAS ERROR';
+    };
+    atlasImg.src = SPRITES_ATLAS;
+  </script>
+</body>
+</html>

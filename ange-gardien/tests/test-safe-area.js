@@ -3,12 +3,18 @@
 // canvas paints edge to edge, the interactive UI stays inside the safe frame
 // — top and side insets kept, BOTTOM inset reclaimed per SPEC §8). Covers the
 // pure geometry in AGLayout (including reclaim_bottom), the DOM probe and
-// Renderer wiring in ange-gardien-frame.js, and the per-screen containment
+// Renderer wiring in src/ui/frame.mjs, and the per-screen containment
 // claim — with the REAL ui scale curve and the REAL text measurement (no
 // mirrored font metrics), across several device configurations.
 
-const renderSrc = ['ange-gardien-engine.js', 'ange-gardien-autotile.js', 'ange-gardien-anims.js', 'ange-gardien-layout.js', 'ange-gardien-gestures.js', 'ange-gardien-render.js', 'ange-gardien-frame.js', 'ange-gardien-render-toudou.js', 'ange-gardien-render-butterfly.js', 'ange-gardien-render-particles.js', 'ange-gardien-render-fx.js', 'ange-gardien-render-grass.js', 'ange-gardien-render-bg.js', 'ange-gardien-render-text.js', 'ange-gardien-render-ui.js']
-    .map(read_src).join('\n');
+const renderSrc = ['src/core/levels.mjs', 'src/core/engine.mjs', 'src/ui/layout.mjs', 'src/ui/gestures.mjs',
+    'src/ui/guide.mjs',
+    'src/render/animations.mjs', 'src/render/grass.mjs', 'src/core/autotile.mjs',
+    'src/render/renderer.mjs', 'src/render/camera.mjs', 'src/render/sprites.mjs',
+    'src/render/text.mjs', 'src/render/particles.mjs', 'src/render/effects.mjs',
+    'src/render/toudou.mjs', 'src/render/butterfly.mjs', 'src/render/background.mjs',
+    'src/render/ui.mjs', 'src/ui/frame.mjs']
+    .map(f => mjsToClassic(read_src(f))).join('\n');
 const R = new Function(renderSrc + '\n;return { Renderer: Renderer, RENDER_W: RENDER_W, RENDER_H: RENDER_H,' +
     ' AGLayout: AGLayout, AGFrame: AGFrame,' +
     ' draw_ui_framed: Renderer.prototype.draw_ui_framed };')();
@@ -495,7 +501,8 @@ test('safe-area: every screen keeps its controls inside the safe frame (real sca
             title: E.AGGuide.TITLE, subtitle: page.title, text: page.text,
             titleLineH: r.text_line_height(Math.max(1, Math.floor(scale * 2)), true),
             subtitleLineH: r.text_line_height(textScale, true),
-            pageLabel: '1 / 8', preview: true, buttons: [{}, {}]
+            pageLabel: '1 / 8', buttons: [{}, {}],
+            preview: page.scene ? { worldW: page.scene.w * E.CELL, worldH: page.scene.h * E.CELL } : null
         }, wrap, lineH);
         assertTrue(g.x >= 0 && g.x + g.w <= fw && g.y >= 0 && g.y + g.h <= fh,
             tag + ': guide panel inside the frame');

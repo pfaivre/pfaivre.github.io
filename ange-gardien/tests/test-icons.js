@@ -1,5 +1,5 @@
 // App-icon tests: the icon is a centered 28x28 zoom into one board cell —
-// the game's own grass field (ange-gardien-render-grass.js, baked at the
+// the game's own grass field (src/render/grass.mjs, baked at the
 // native 32x32 cell) with the carrot sprite centered like cell_sprite()
 // centers it, cropped without resampling any source pixel — deterministic,
 // maskable-safe, and the checked-in PNGs match the generators pixel-exact.
@@ -10,7 +10,9 @@
 (function() {
     const zlib = require('node:zlib');
     const Buffer = require('node:buffer').Buffer;
+    const childProcess = require('node:child_process');
     const fs = require('node:fs');
+    const os = require('node:os');
     const path = require('node:path');
 
     // The shared deps contract (tools/png_node.js loadIconDeps): the px/png
@@ -38,7 +40,7 @@
     const ICON = PWA.ICON;
 
     // The game grass palette (the baker and rng themselves come in deps).
-    const GRASS_LADDER = new Function(read_src('ange-gardien-render-grass.js') +
+    const GRASS_LADDER = new Function(mjsToClassic(read_src('src/render/grass.mjs')) +
         '\n;return GRASS_LADDER;')();
     const carrotPx = PX.parse_px('carrot', deps.carrotSrc);
     const carrotColors = PX.px_colors(carrotPx);
@@ -194,7 +196,7 @@
         }
         const home = HOME.build(deps);
         assertDeepEqual(home.grid, built.grid, 'home image shares the PWA source grid');
-        const checkedHome = decode_png(readPng(path.join(base_dir, '..', 'images', 'ange-gardien.png')));
+        const checkedHome = decode_png(readPng(path.join(base_dir, 'icons', 'ange-gardien.png')));
         const generatedHome = decode_png(home.bytes);
         assertEqual(checkedHome.w, ICON.W * home.scale, 'home image width (16x the grid = 448)');
         assertEqual(checkedHome.h, ICON.H * home.scale, 'home image height (16x the grid = 448)');
@@ -216,5 +218,43 @@
         }
         assertEqual(bad, 0, 'every home-image pixel equals its ' + s + 'x' + s +
             ' grid block (' + bad + ' mismatches)');
+    });
+
+    test('home generator recreates icons/ange-gardien.png from scratch', function() {
+        const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ange-home-icon-'));
+        const sources = [
+            'tools/gen_home_icon.js',
+            'tools/icon_grid.js',
+            'tools/png_node.js',
+            'tools/px_lib.js',
+            'tools/png_lib.js',
+            'src/render/grass.mjs',
+            'src/core/engine.mjs',
+            'src/core/levels.mjs',
+            'sprites-pixel/carrot.px'
+        ];
+        try {
+            for (const name of sources) {
+                const destination = path.join(tempRoot, name);
+                fs.mkdirSync(path.dirname(destination), { recursive: true });
+                fs.copyFileSync(path.join(base_dir, name), destination);
+            }
+            const result = childProcess.spawnSync(process.execPath, ['tools/gen_home_icon.js'], {
+                cwd: tempRoot,
+                encoding: 'utf8'
+            });
+            assertEqual(result.status, 0, 'generator succeeds without pre-existing icons/: ' +
+                (result.error ? result.error.message : result.stderr));
+            const iconsDir = path.join(tempRoot, 'icons');
+            assertDeepEqual(fs.readdirSync(iconsDir), ['ange-gardien.png'],
+                'generator creates the home image at its new path');
+            const generated = decode_png(readPng(path.join(iconsDir, 'ange-gardien.png')));
+            const checked = decode_png(readPng(path.join(base_dir, 'icons', 'ange-gardien.png')));
+            assertEqual(generated.w, checked.w, 'recreated home image width');
+            assertEqual(generated.h, checked.h, 'recreated home image height');
+            assertDeepEqual(generated.rgba, checked.rgba, 'recreated home image pixels');
+        } finally {
+            fs.rmSync(tempRoot, { recursive: true, force: true });
+        }
     });
 })();

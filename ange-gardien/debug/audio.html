@@ -1,0 +1,540 @@
+<!doctype html>
+<html lang="fr-FR">
+<head>
+  <meta charset="utf-8">
+  <title>Ange gardien — debug sons et musique (dev)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#acadae">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1f1f1f">
+  <link rel="icon" href="../../favicon.png" type="image/png">
+  <link rel="stylesheet" href="../../index.css">
+  <link rel="stylesheet" href="../../components.css">
+  <link rel="stylesheet" href="../ange-gardien.css">
+  <style>
+    #sfx-board button { margin: 4px; }
+    .player-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+      padding: 8px 10px; border-radius: 8px; background: rgb(var(--button-background-color)); margin: 6px 0; }
+    .player-row .label { font: 13px/1.4 monospace; }
+    .player-row .meta { font: 11px/1.4 monospace; opacity: 0.65; }
+    .player-row.playing { outline: 3px solid #f2c14e; }
+    .play-toggle { display: inline-flex; align-items: center; gap: 6px; }
+    .play-toggle svg { width: 14px; height: 14px; flex: none; }
+    .play-toggle .icon-stop { display: none; }
+    .player-row.playing .play-toggle .icon-play { display: none; }
+    .player-row.playing .play-toggle .icon-stop { display: block; }
+    /* Buttons inside a player row share the row's own background variable:
+       lift them to the section color so they read as controls. :not(.active)
+       keeps the amber solo/mute state winning over this rule. */
+    .player-row .control-button.subtle:not(.active) {
+      background-color: rgb(var(--section-background-color)); }
+    .score-scroll { flex-basis: 100%; width: 100%; overflow-x: auto; overflow-y: hidden; margin-top: 6px; border-radius: 6px; }
+    .score { position: relative; height: auto; box-sizing: border-box; background-color: rgba(0, 0, 0, 0.25);
+      background-image: repeating-linear-gradient(to right, rgba(255, 255, 255, 0.07) 0 1px, transparent 1px 100%); }
+    .lane { position: relative; }
+    .lane::after { content: attr(data-label); position: absolute; left: 4px; top: 2px; z-index: 2;
+      padding: 0 3px; border-radius: 3px; background: rgba(0, 0, 0, 0.45); color: rgba(255, 255, 255, 0.75);
+      font: 8px/12px monospace; pointer-events: none; }
+    .lane-melody { height: 62px; }
+    .lane-arp { height: 34px; border-top: 1px solid rgba(255, 255, 255, 0.15); }
+    .lane-bass { height: 22px; border-top: 1px solid rgba(255, 255, 255, 0.15); }
+    .lane-perc { height: 34px; border-top: 1px solid rgba(255, 255, 255, 0.15); }
+    .score-note { position: absolute; height: 14px; border-radius: 3px; box-sizing: border-box;
+      background: #7fb3d5; border: 1px solid rgba(0, 0, 0, 0.35); color: #10222e;
+      font: 8px/12px monospace; text-align: center; overflow: hidden; white-space: nowrap; }
+    .lane-arp .score-note { height: 12px; font: 8px/10px monospace; background: #a5d6a7; }
+    .lane-bass .score-note { height: 12px; font: 8px/10px monospace; background: #b39ddb; }
+    .lane-perc .score-note { height: 12px; font: 8px/10px monospace; background: #f48fb1; }
+    .score-note.on, .lane-arp .score-note.on, .lane-bass .score-note.on, .lane-perc .score-note.on { background: #f2c14e; }
+    /* Keep the block visible when its label no longer fits; the title and
+       the live readout still expose the full note name. */
+    .score-note.label-hidden { color: transparent; }
+    .score-rest { position: absolute; top: 0; bottom: 0; box-sizing: border-box;
+      border-left: 1px dashed rgba(255, 255, 255, 0.18); background: rgba(255, 255, 255, 0.03); }
+    .playhead { position: absolute; top: 0; bottom: 0; width: 2px; display: none;
+      background: #ff5f56; box-shadow: 0 0 4px rgba(255, 95, 86, 0.9); pointer-events: none; }
+    .readout { flex-basis: 100%; min-height: 17px; font: 11px/1.5 monospace;
+      color: #7d5c0a; white-space: pre-wrap; }
+    @media (prefers-color-scheme: dark) {
+      .readout { color: #f2c14e; }
+    }
+    .voice-swatch { width: 14px; height: 14px; border-radius: 4px; flex: none;
+      border: 1px solid rgba(var(--ink-color), 0.35); }
+    .voice-btn { min-width: 34px; }
+    .voice-btn.active { background: #f2c14e; color: #222; outline: 2px solid #f2c14e; }
+    #result { flex-basis: 100%; font: 12px/1.5 monospace; color: #cfe3c0; background: #222;
+      padding: 8px 12px; border-radius: 8px; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Aller au contenu principal</a>
+  <header>
+    <a class="header-back" href="index.html" title="Retour à l'index debug" aria-label="Retour à l'index debug">&#8592;</a>
+    <h1>Ange gardien — debug sons et musique (dev)</h1>
+  </header>
+
+  <main id="main-content" tabindex="-1">
+    <div class="section" style="flex-basis: 100%;">
+      <div class="section-head"><h2 class="title">Effets sonores</h2></div>
+      <p class="info-label">Chaque bouton débloque l'audio puis joue le son synthétisé, sans changer le contexte musical.</p>
+      <div id="sfx-board"></div>
+    </div>
+
+    <div class="section" style="flex-basis: 100%;">
+      <div class="section-head"><h2 class="title">Musique — contextes du jeu</h2></div>
+      <p class="info-label">Les trois arrangements utilisent le moteur et les partitions du jeu.
+        Les portées montrent le lead (bleu), l'arpège (vert), la basse (violet) et les
+        percussions (rose), avec des blocs KICK et HAT distincts.
+        <button type="button" class="control-button subtle" id="stop-all">Tout arrêter</button></p>
+      <div id="context-players"></div>
+    </div>
+
+    <div class="section" style="flex-basis: 100%;">
+      <div class="section-head"><h2 class="title">Mixage des voix — solo / mute</h2></div>
+      <p class="info-label"><strong>S</strong> = solo, <strong>M</strong> = mute.
+        <button type="button" class="control-button subtle" id="voice-reset">Réinitialiser</button></p>
+      <div id="voice-board"></div>
+    </div>
+
+    <div id="result">pending</div>
+  </main>
+
+  <script type="module" src="../src/audio/engine.mjs"></script>
+  <script type="module" src="audio-debug.mjs"></script>
+  <script type="module">
+    import { createAudio } from '../src/audio/engine.mjs';
+    import { createAudioDebug } from './audio-debug.mjs';
+    var AGAUDIO = createAudio();
+    var AGDEBUG = createAudioDebug({ AGAUDIO: AGAUDIO });
+    window.onerror = function(msg, src, line) {
+      document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + (src || '').split('/').pop() + ':' + line;
+    };
+
+    var audio_ready = false;
+    function ensure_audio() {
+      if (!audio_ready) {
+        AGAUDIO.set_music(false);
+        audio_ready = true;
+      }
+      return AGAUDIO.unlock();
+    }
+
+    var SOUNDS = [
+      ['Clic UI', function() { AGAUDIO.click(); }],
+      ['Poser une flèche', function() { AGAUDIO.place(); }],
+      ['Retirer une flèche', function() { AGAUDIO.remove(); }],
+      ['Lancer Toudou (whoosh)', function() { AGAUDIO.launch_run(); }],
+      ['Katana (coupe)', function() { AGAUDIO.cut(); }],
+      ['Pas (hop)', function() { AGAUDIO.sfx('move', {}); }],
+      ['Virage sur flèche', function() { AGAUDIO.sfx('move', { turn: 1 }); }],
+      ['Carotte (miam)', function() { AGAUDIO.sfx('move', { carrot: true }); }],
+      ['Pièce verte (10)', function() { AGAUDIO.sfx('move', { coin: 1, coin_value: 10 }); }],
+      ['Pièce bleue (25)', function() { AGAUDIO.sfx('move', { coin: 2, coin_value: 25 }); }],
+      ['Pièce rouge (50)', function() { AGAUDIO.sfx('move', { coin: 3, coin_value: 50 }); }],
+      ['Légume Jackpotager (jingle)', function() { AGAUDIO.sfx('move', { vegetable: 'radis' }); }],
+      ['Pièces aimantées (aimant)', function() { AGAUDIO.sfx('move', { aimant_coins: [{ x: 1, y: 0, tier: 1, value: 10 }] }); }],
+      ['Achat boutique (cha-ching)', function() { AGAUDIO.buy(); }],
+      ['Rebond buisson (boing)', function() { AGAUDIO.sfx('bounce', {}); }],
+      ['Mine armée', function() { AGAUDIO.sfx('move', { mines_armed: [{ x: 1, y: 0 }] }); }],
+      ['Explosion mine', function() { AGAUDIO.sfx('mine', { mine: { x: 1, y: 0 } }); }],
+      ['Mur', function() { AGAUDIO.sfx('wall', {}); }],
+      ['Sortie du plateau', function() { AGAUDIO.sfx('off_grid', {}); }],
+      ['Boucle', function() { AGAUDIO.sfx('loop', {}); }],
+      ['Bascule des murs (clunk)', function() { AGAUDIO.sfx('toggle', { toggle: { flipped: 6 } }); }],
+      ['Auto-lancement à 0 s', function() { AGAUDIO.sfx('auto_launch', {}); }],
+      ['Poof (sortie du plateau)', function() { AGAUDIO.sfx('poof', { reason: 'sortie' }); }],
+      ['Défaite (glissade descendante)', function() { AGAUDIO.sfx('lost', { reason: 'mur' }); }],
+      ['Victoire (arpège)', function() { AGAUDIO.sfx('won', {}); }]
+    ];
+    var board = document.getElementById('sfx-board');
+    SOUNDS.forEach(function(pair) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'control-button subtle';
+      b.textContent = pair[0];
+      b.addEventListener('click', function() {
+        ensure_audio().then(function() { pair[1](); });
+      });
+      board.appendChild(b);
+    });
+
+    var MEL_H = 62, MEL_NOTE = 14, ARP_H = 34, ARP_NOTE = 12;
+    var BASS_H = 22, BASS_NOTE = 12, PERC_H = 34, PERC_NOTE = 12;
+    // Fit the score to its container instead of giving every beat a fixed
+    // 160px. The lower bound keeps half-beat melody blocks and labels readable;
+    // the upper bound prevents huge notes on wide screens. Labels that do not fit
+    // are hidden (never clipped), with their full name kept in the title.
+    var MIN_PX_PER_BEAT = 28;
+    var MAX_PX_PER_BEAT = 40;
+    function score_width_for(available, beats) {
+      return Math.min(Math.max(available, beats * MIN_PX_PER_BEAT),
+        beats * MAX_PX_PER_BEAT);
+    }
+    function hz(midi) { return (440 * Math.pow(2, (midi - 69) / 12)).toFixed(1); }
+    function find_at(list, beat) {
+      for (var i = 0; i < list.length; i++) {
+        if (beat >= list[i].at && beat < list[i].at + list[i].b) { return list[i]; }
+      }
+      return null;
+    }
+    function pad_right(value, width) {
+      var s = String(value);
+      while (s.length < width) { s += ' '; }
+      return s.slice(0, width);
+    }
+    function pad_left(value, width) {
+      var s = String(value);
+      while (s.length < width) { s = ' ' + s; }
+      return s.slice(-width);
+    }
+    function readout_text(row, beat, active) {
+      var on = active !== false;
+      var e = on ? find_at(row.score, beat) : null;
+      var as = on ? find_at(row.arp, beat) : null;
+      var bs = on ? find_at(row.bass, beat) : null;
+      var ps = on ? find_at(row.perc, beat) : null;
+      var lead = e ? (e.n || 'rest') : '---';
+      var freq = e && e.n ? hz(e.m) : '---';
+      var arp = as && as.n ? as.n : '---';
+      var bass = bs && bs.n ? bs.n : '---';
+      var perc = ps && ps.n ? ps.n : '---';
+      var position = on ? beat.toFixed(1) : '--.-';
+      return 'lead ' + pad_right(lead, 7) + ' ' + pad_left(freq, 6) + ' Hz' +
+        ' · arp ' + pad_right(arp, 7) +
+        ' · basse ' + pad_right(bass, 7) +
+        ' · perc ' + pad_right(perc, 7) +
+        ' · temps ' + pad_left(position, 5) + '/' + pad_left(row.total, 4);
+    }
+
+    function build_strip(row, data) {
+      var strip = document.createElement('div');
+      strip.className = 'score';
+      // CSS clamps the 100% width to the readable range. Percentages for
+      // blocks and the playhead then follow any container resize without a
+      // rebuild; only label visibility needs to be re-measured.
+      strip.style.width = '100%';
+      strip.style.minWidth = (data.beats * MIN_PX_PER_BEAT) + 'px';
+      strip.style.maxWidth = (data.beats * MAX_PX_PER_BEAT) + 'px';
+      strip.style.backgroundSize = (100 / data.beats) + '% 100%';
+      var entries = [];
+      function leftCss(at) { return (at / data.beats * 100) + '%'; }
+      function widthCss(b, full) {
+        var w = (b / data.beats * 100) + '%';
+        return full ? w : 'calc(' + w + ' - 2px)';
+      }
+      function bounds(notes) {
+        var lo = Infinity, hi = -Infinity;
+        notes.forEach(function(s) {
+          if (typeof s.m !== 'number') { return; }
+          if (s.m < lo) { lo = s.m; }
+          if (s.m > hi) { hi = s.m; }
+        });
+        return { lo: lo === Infinity ? 0 : lo, hi: hi === -Infinity ? 0 : hi };
+      }
+      function make_lane(className, label, notes, lo, hi, height, noteHeight) {
+        var lane = document.createElement('div');
+        lane.className = 'lane ' + className;
+        lane.setAttribute('data-label', label);
+        lane.title = label;
+        var span = hi - lo;
+        notes.forEach(function(s) {
+          var el = document.createElement('div');
+          el.style.left = leftCss(s.at);
+          if (s.n === null) {
+            el.className = 'score-rest';
+            el.style.width = widthCss(s.b, true);
+            el.title = 'silence ' + s.b + ' temps';
+          } else {
+            el.className = 'score-note';
+            el.style.width = widthCss(s.b, false);
+            el.style.marginLeft = '1px';
+            var y = span > 0 ? (s.m - lo) / span : 0.5;
+            el.style.bottom = Math.round(y * (height - noteHeight)) + 'px';
+            el.textContent = s.n;
+            el.title = label + ' ' + s.n + ' · ' + s.b + ' temps';
+            entries.push({ el: el, at: s.at, b: s.b });
+          }
+          lane.appendChild(el);
+        });
+        strip.appendChild(lane);
+      }
+      var arpBounds = bounds(data.arp), bassBounds = bounds(data.bass), percBounds = bounds(data.perc);
+      make_lane('lane-melody', 'LEAD', data.score, data.lo, data.hi, MEL_H, MEL_NOTE);
+      make_lane('lane-arp', 'ARP', data.arp, arpBounds.lo, arpBounds.hi, ARP_H, ARP_NOTE);
+      make_lane('lane-bass', 'BASSE', data.bass, bassBounds.lo, bassBounds.hi, BASS_H, BASS_NOTE);
+      make_lane('lane-perc', 'PERC', data.perc, percBounds.lo, percBounds.hi, PERC_H, PERC_NOTE);
+      var playhead = document.createElement('div');
+      playhead.className = 'playhead';
+      strip.appendChild(playhead);
+      var scroll = document.createElement('div');
+      scroll.className = 'score-scroll';
+      scroll.appendChild(strip);
+      row.appendChild(scroll);
+      return { scroll: scroll, strip: strip, entries: entries, playhead: playhead };
+    }
+
+    var contexts = AGDEBUG.context_info();
+    var context_rows = {};
+    var contextBox = document.getElementById('context-players');
+    function refresh() {
+      var current = AGDEBUG.context_playing();
+      Object.keys(context_rows).forEach(function(name) {
+        var row = context_rows[name];
+        var on = current === name;
+        row.el.classList.toggle('playing', on);
+        row.buttonLabel.textContent = on ? 'Arrêter' : 'Écouter';
+      });
+    }
+    contexts.forEach(function(info) {
+      var name = info.name;
+      var row = document.createElement('div');
+      row.className = 'player-row';
+      row.setAttribute('data-context', name);
+      var lab = document.createElement('span');
+      lab.className = 'label';
+      lab.textContent = info.label;
+      var meta = document.createElement('span');
+      meta.className = 'meta';
+      meta.textContent = '16 mesures · ' + info.leadNotes + ' lead · ' + info.arpNotes +
+        ' arp · ' + info.bassNotes + ' basse · ' + info.percNotes + ' perc · ≈' +
+        Math.round(info.durationSeconds) + ' s' + (name === 'running' ? ' · croche = 220 ms' : '');
+      var pattern = document.createElement('span');
+      pattern.className = 'meta';
+      pattern.textContent = info.pattern;
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'control-button subtle play-toggle';
+      b.innerHTML = '<svg class="icon-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>' +
+        '<svg class="icon-stop" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>' +
+        '<span class="btn-label">Écouter</span>';
+      b.addEventListener('click', function() {
+        ensure_audio().then(function() {
+          if (AGDEBUG.context_playing() === name) { AGDEBUG.stop_context(); }
+          else { AGDEBUG.play_context(name); }
+          refresh();
+        });
+      });
+      row.appendChild(b);
+      row.appendChild(lab);
+      row.appendChild(meta);
+      row.appendChild(pattern);
+      var built = build_strip(row, info);
+      var readout = document.createElement('div');
+      readout.className = 'readout';
+      row.appendChild(readout);
+      context_rows[name] = { el: row, button: b, buttonLabel: b.querySelector('.btn-label'), entries: built.entries,
+        scroll: built.scroll, strip: built.strip,
+        score: info.score, arp: info.arp, bass: info.bass, perc: info.perc, total: info.beats,
+        readout: readout, playhead: built.playhead };
+      readout.textContent = readout_text(context_rows[name], 0, false);
+      contextBox.appendChild(row);
+    });
+
+    function label_fits(el) {
+      return el.getBoundingClientRect().width >= 12 &&
+        el.scrollWidth <= el.clientWidth + 1;
+    }
+    function update_note_labels(row) {
+      // Reading the width forces the CSS clamp to settle before measuring
+      // the labels. Remove the old state first so a wider layout can restore
+      // labels that were hidden on a narrow screen.
+      if (!row.strip.getBoundingClientRect().width) { return; }
+      row.entries.forEach(function(e) {
+        var el = e.el;
+        el.classList.remove('label-hidden');
+        el.classList.toggle('label-hidden', !label_fits(el));
+      });
+    }
+    function update_all_note_labels() {
+      Object.keys(context_rows).forEach(function(name) {
+        update_note_labels(context_rows[name]);
+      });
+    }
+    update_all_note_labels();
+    window.addEventListener('resize', update_all_note_labels);
+
+    // Same order and note colors as the score lanes (LEAD, ARP, BASSE, PERC).
+    var VOICES = [
+      ['lead', 'mélodie (lead)', '#7fb3d5'],
+      ['harmony', 'arpège', '#a5d6a7'],
+      ['bass', 'basse', '#b39ddb'],
+      ['tick', 'percussion', '#f48fb1']
+    ];
+    var voice_state = {}, voice_btns = {};
+    function apply_voice_gains() {
+      var any_solo = VOICES.some(function(v) { return voice_state[v[0]].solo; });
+      VOICES.forEach(function(v) {
+        var st = voice_state[v[0]];
+        AGAUDIO._dev.set_voice_gain(v[0], any_solo ? (st.solo ? 1 : 0) : (st.mute ? 0 : 1));
+        voice_btns[v[0]].mute.classList.toggle('active', st.mute);
+        voice_btns[v[0]].solo.classList.toggle('active', st.solo);
+      });
+    }
+    var voiceBox = document.getElementById('voice-board');
+    VOICES.forEach(function(v) {
+      var name = v[0];
+      voice_state[name] = { mute: false, solo: false };
+      var row = document.createElement('div');
+      row.className = 'player-row';
+      var swatch = document.createElement('span');
+      swatch.className = 'voice-swatch';
+      swatch.style.background = v[2];
+      var lab = document.createElement('span');
+      lab.className = 'label';
+      lab.textContent = v[1];
+      var bm = document.createElement('button');
+      bm.type = 'button';
+      bm.className = 'control-button subtle voice-btn';
+      bm.textContent = 'M';
+      bm.title = 'Mute ' + v[1];
+      bm.addEventListener('click', function() {
+        var st = voice_state[name];
+        st.mute = !st.mute;
+        // mute and solo exclude each other on the same row
+        if (st.mute) { st.solo = false; }
+        apply_voice_gains();
+      });
+      var bs = document.createElement('button');
+      bs.type = 'button';
+      bs.className = 'control-button subtle voice-btn';
+      bs.textContent = 'S';
+      bs.title = 'Solo ' + v[1];
+      bs.addEventListener('click', function() {
+        var st = voice_state[name];
+        st.solo = !st.solo;
+        if (st.solo) {
+          // one solo at a time across rows, and never solo+mute on a row
+          st.mute = false;
+          VOICES.forEach(function(v) {
+            if (v[0] !== name) { voice_state[v[0]].solo = false; }
+          });
+        }
+        apply_voice_gains();
+      });
+      voice_btns[name] = { mute: bm, solo: bs };
+      row.appendChild(bm);
+      row.appendChild(bs);
+      row.appendChild(swatch);
+      row.appendChild(lab);
+      voiceBox.appendChild(row);
+    });
+    document.getElementById('voice-reset').addEventListener('click', function() {
+      VOICES.forEach(function(v) { voice_state[v[0]] = { mute: false, solo: false }; });
+      apply_voice_gains();
+    });
+
+    setInterval(function() {
+      var current = AGDEBUG.context_playing();
+      var beat = current ? AGDEBUG.context_beat() : -1;
+      Object.keys(context_rows).forEach(function(name) {
+        var row = context_rows[name];
+        var on = current === name ? beat : -1;
+        row.entries.forEach(function(e) {
+          e.el.classList.toggle('on', on >= e.at && on < e.at + e.b);
+        });
+        row.readout.textContent = readout_text(row, on >= 0 ? on : 0, on >= 0);
+        row.playhead.style.display = on >= 0 ? 'block' : 'none';
+        if (on >= 0) { row.playhead.style.left = (on / row.total * 100) + '%'; }
+      });
+    }, 60);
+
+    document.getElementById('stop-all').addEventListener('click', function() {
+      ensure_audio().then(function() { AGDEBUG.stop_context(); refresh(); });
+    });
+
+    window.addEventListener('load', function() {
+      refresh();
+      update_all_note_labels();
+      var fitScores = Array.prototype.every.call(
+        document.querySelectorAll('#context-players .score-scroll'),
+        function(sc) {
+          var row = context_rows[sc.parentNode.getAttribute('data-context')];
+          var available = sc.clientWidth;
+          var expected = score_width_for(available, row.total);
+          var actual = row.strip.getBoundingClientRect().width;
+          var shouldScroll = expected > available + 1;
+          var isScrolling = sc.scrollWidth > sc.clientWidth + 1;
+          return available > 0 && Math.abs(actual - expected) < 1 &&
+            isScrolling === shouldScroll;
+        });
+      var beats = contexts[0].beats;
+      var sizingOk =
+        score_width_for(beats * MAX_PX_PER_BEAT + 100, beats) === beats * MAX_PX_PER_BEAT &&
+        score_width_for(beats * MIN_PX_PER_BEAT, beats) === beats * MIN_PX_PER_BEAT &&
+        score_width_for(beats * MIN_PX_PER_BEAT - 100, beats) === beats * MIN_PX_PER_BEAT;
+      // Every visible label fits; labels that cannot fit are explicitly
+      // hidden rather than clipped. Hidden labels must really be too small.
+      var noteEls = document.querySelectorAll('#context-players .score-note');
+      var noteWidths = Array.prototype.map.call(noteEls,
+        function(el) { return el.getBoundingClientRect().width; });
+      var minNoteWidth = noteWidths.length ? Math.min.apply(null, noteWidths) : 0;
+      var noteLabelsOk = noteWidths.length > 0 && Array.prototype.every.call(
+        noteEls,
+        function(el) {
+          var fits = label_fits(el);
+          return el.classList.contains('label-hidden') ? !fits : fits;
+        });
+      var hiddenLabels = Array.prototype.filter.call(noteEls, function(el) {
+        return el.classList.contains('label-hidden');
+      }).length;
+      var readoutLength = null;
+      var fixedReadouts = Object.keys(context_rows).every(function(name) {
+        var row = context_rows[name];
+        for (var beat = 0; beat < row.total; beat += 0.5) {
+          var len = readout_text(row, beat, true).length;
+          if (readoutLength === null) { readoutLength = len; }
+          if (len !== readoutLength) { return false; }
+        }
+        return readout_text(row, 0, false).length === readoutLength;
+      });
+      var domReadoutsFixed = Array.prototype.every.call(
+        document.querySelectorAll('#context-players .readout'),
+        function(el) { return el.textContent.length === readoutLength; });
+      fixedReadouts = fixedReadouts && domReadoutsFixed;
+      function count_perc(label) {
+        return Array.prototype.filter.call(
+          document.querySelectorAll('#context-players .lane-perc .score-note'),
+          function(el) { return el.textContent === label; }).length;
+      }
+      var percLabelsOk = count_perc('KICK') === 32 && count_perc('HAT') === 64 &&
+        Array.prototype.every.call(
+          document.querySelectorAll('#context-players .lane-perc .score-note'),
+          function(el) {
+            var fits = label_fits(el);
+            return el.classList.contains('label-hidden') ? !fits : fits;
+          });
+      var voiceLabelsOk = Array.prototype.every.call(
+        document.querySelectorAll('.voice-btn'),
+        function(b) { return b.textContent === 'M' || b.textContent === 'S'; });
+      document.getElementById('result').textContent =
+        'RESULT sfx=' + SOUNDS.length + ' contexts=' + contexts.length +
+        ' context_names=' + contexts.map(function(c) { return c.name; }).join(',') +
+        ' context_beats=' + contexts.map(function(c) { return c.beats; }).join(',') +
+        ' context_seconds=' + contexts.map(function(c) { return c.durationSeconds.toFixed(2); }).join(',') +
+        ' context_notes=' + document.querySelectorAll('#context-players .lane-melody .score-note').length +
+        ' context_rests=' + document.querySelectorAll('#context-players .lane-melody .score-rest').length +
+        ' context_bass=' + document.querySelectorAll('#context-players .lane-bass .score-note').length +
+        ' context_arp=' + document.querySelectorAll('#context-players .lane-arp .score-note').length +
+        ' arp_lanes=' + document.querySelectorAll('#context-players .lane-arp').length +
+        ' context_perc=' + document.querySelectorAll('#context-players .lane-perc .score-note').length +
+        ' perc_lanes=' + document.querySelectorAll('#context-players .lane-perc').length +
+        ' perc_labels_ok=' + percLabelsOk + ' kick_blocks=' + count_perc('KICK') +
+        ' hat_blocks=' + count_perc('HAT') +
+        ' fit_scores=' + fitScores +
+        ' scroll_only_when_needed=' + (fitScores && sizingOk) +
+        ' min_px_per_beat=' + MIN_PX_PER_BEAT +
+        ' max_px_per_beat=' + MAX_PX_PER_BEAT +
+        ' px_per_beat=' + contexts.map(function(c) {
+          var row = context_rows[c.name];
+          return (row.strip.getBoundingClientRect().width / row.total).toFixed(1);
+        }).join(',') +
+        ' min_note_width=' + Math.round(minNoteWidth * 100) / 100 +
+        ' note_labels_ok=' + noteLabelsOk + ' hidden_labels=' + hiddenLabels +
+        ' fixed_readouts=' + fixedReadouts + ' readout_length=' + readoutLength +
+        ' voice_labels_ok=' + voiceLabelsOk +
+        ' mix_btns=' + document.querySelectorAll('.voice-btn').length +
+        ' readouts=' + document.querySelectorAll('.readout').length +
+        ' playheads=' + document.querySelectorAll('.playhead').length;
+    });
+  </script>
+</body>
+</html>

@@ -85,12 +85,19 @@ const fake_document = { createElement: function(tag) {
     return recording_canvas();
 } };
 
-function load_render_scope(read_src) {
-    const renderSrc = ['ange-gardien-engine.js', 'ange-gardien-autotile.js', 'ange-gardien-anims.js', 'ange-gardien-layout.js', 'ange-gardien-gestures.js', 'ange-gardien-render.js', 'ange-gardien-frame.js', 'ange-gardien-render-toudou.js', 'ange-gardien-render-butterfly.js', 'ange-gardien-render-particles.js', 'ange-gardien-render-text.js', 'ange-gardien-render-fx.js', 'ange-gardien-render-grass.js', 'ange-gardien-render-bg.js', 'ange-gardien-render-board.js']
-        .map(read_src).join('\n');
+function load_render_scope(read_src, mjsToClassic) {
+    const renderSrc = ['src/core/levels.mjs', 'src/core/engine.mjs', 'src/ui/layout.mjs', 'src/ui/gestures.mjs',
+        'src/ui/guide.mjs',
+        'src/render/animations.mjs', 'src/render/grass.mjs', 'src/core/autotile.mjs',
+        'src/render/renderer.mjs', 'src/render/camera.mjs', 'src/render/sprites.mjs',
+        'src/render/text.mjs', 'src/render/particles.mjs', 'src/render/effects.mjs',
+        'src/render/toudou.mjs', 'src/render/butterfly.mjs', 'src/render/board.mjs',
+        'src/render/background.mjs', 'src/render/ui.mjs', 'src/ui/frame.mjs']
+        .map(f => mjsToClassic(read_src(f))).join('\n');
     return new Function('document', renderSrc + '\n;return { Renderer: Renderer, AGLayout: AGLayout, anim_duration: anim_duration, ANIMS: ANIMS,'
         + ' anim_frame: anim_frame, anim_frame_phase: anim_frame_phase,'
         + ' make_rng: make_rng, bake_pond_water: bake_pond_water,'
+        + ' bake_canonical_water_bg: bake_canonical_water_bg,'
         + ' bake_grass_field: bake_grass_field, bake_meadow_field: bake_meadow_field,'
         + ' meadow_blade: meadow_blade, emit_tone_row: emit_tone_row,'
         + ' bake_sky_strip: bake_sky_strip,'
@@ -102,13 +109,14 @@ function load_render_scope(read_src) {
         + ' GRASS_BASE: GRASS_BASE, GRASS_SHADE: GRASS_SHADE, GRASS_DEEP: GRASS_DEEP,'
         + ' GRASS_SUN: GRASS_SUN, GRASS_HI: GRASS_HI,'
         + ' gen_glitter_column: gen_glitter_column, gen_ambient_glints: gen_ambient_glints,'
+        + ' menu_view_geometry: menu_view_geometry,'
         + ' water_glint_level: water_glint_level, W_GLINT_STEPS: W_GLINT_STEPS,'
         + ' bush_shake_dx: bush_shake_dx, BUSH_SHAKE_MS: BUSH_SHAKE_MS,'
         + ' plunge_pos: plunge_pos, PLUNGE_HOP_MS: PLUNGE_HOP_MS,'
         + ' PLUNGE_SINK_MS: PLUNGE_SINK_MS, PLUNGE_BEAT_MS: PLUNGE_BEAT_MS,'
         + ' W_BASE: W_BASE, RENDER_W: RENDER_W, RENDER_H: RENDER_H, SKY_H: SKY_H,'
         + ' CELL: CELL, BOARD_OX: BOARD_OX, BOARD_OY: BOARD_OY,'
-        + ' SIM_STEP_MS: SIM_STEP_MS, COIN_LIFT: COIN_LIFT,'
+        + ' COIN_LIFT: COIN_LIFT,'
         + ' TOUDOU_SHADOW_RX: TOUDOU_SHADOW_RX, TOUDOU_SHADOW_RY: TOUDOU_SHADOW_RY,'
         + ' TOUDOU_SHADOW_SHRINK: TOUDOU_SHADOW_SHRINK, TOUDOU_SHADOW_FADE: TOUDOU_SHADOW_FADE,'
         + ' TOUDOU_LIFT: TOUDOU_LIFT,'

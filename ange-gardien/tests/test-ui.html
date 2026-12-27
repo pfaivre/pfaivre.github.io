@@ -10,7 +10,7 @@
 <body>
   <main id="main-content">
     <div class="canvas-wrap">
-      <!-- width/height must match RENDER_W/RENDER_H in ange-gardien-render.js (544x384) -->
+      <!-- width/height must match RENDER_W/RENDER_H in src/render/renderer.js (544x384) -->
       <canvas id="board-canvas" width="544" height="384" tabindex="0" role="application"
               aria-label="Jeu Ange gardien"></canvas>
     </div>
@@ -20,32 +20,54 @@
   </main>
 
   <div id="result">pending</div>
-  <script src="../../storage.js"></script>
-  <script src="../ange-gardien-version.js"></script>
-  <script src="../sprites-pixel-data.js"></script>
-  <script src="../ange-gardien-anims.js"></script>
-  <script src="../ange-gardien-engine.js"></script>
-  <script src="../ange-gardien-autotile.js"></script>
-  <script src="../ange-gardien-gen.js"></script>
-  <script src="../ange-gardien-guide.js"></script>
-  <script src="../ange-gardien-save.js"></script>
-  <script src="../ange-gardien-layout.js"></script>
-  <script src="../ange-gardien-gestures.js"></script>
-  <script src="../ange-gardien-render.js"></script>
-  <script src="../ange-gardien-frame.js"></script>
-  <script src="../ange-gardien-render-toudou.js"></script>
-  <script src="../ange-gardien-render-butterfly.js"></script>
-  <script src="../ange-gardien-render-particles.js"></script>
-  <script src="../ange-gardien-render-text.js"></script>
-  <script src="../ange-gardien-render-ui.js"></script>
-  <script src="../ange-gardien-render-grass.js"></script>
-  <script src="../ange-gardien-render-bg.js"></script>
-  <script src="../ange-gardien-render-board.js"></script>
-  <script src="../ange-gardien-render-fx.js"></script>
-  <script src="../ange-gardien-transition.js"></script>
-  <script src="../ange-gardien-audio.js"></script>
-  <script src="../ange-gardien-ui.js"></script>
-  <script>
+  <script type="module" src="../src/core/version.mjs"></script>
+  <script type="module" src="../src/core/levels.mjs"></script>
+  <script type="module" src="../src/core/release-notes.mjs"></script>
+  <script type="module" src="../src/core/storage.mjs"></script>
+  <script type="module" src="../src/generated/sprites-pixel-data.mjs"></script>
+  <script type="module" src="../src/render/animations.mjs"></script>
+  <script type="module" src="../src/core/engine.mjs"></script>
+  <script type="module" src="../src/core/run-loop.mjs"></script>
+  <script type="module" src="../src/core/autotile.mjs"></script>
+  <script type="module" src="../src/core/map-generator.mjs"></script>
+  <script type="module" src="../src/ui/guide.mjs"></script>
+  <script type="module" src="../src/core/save.mjs"></script>
+  <script type="module" src="../src/ui/layout.mjs"></script>
+  <script type="module" src="../src/ui/gestures.mjs"></script>
+  <script type="module" src="../src/render/renderer.mjs"></script>
+  <script type="module" src="../src/render/camera.mjs"></script>
+  <script type="module" src="../src/render/sprites.mjs"></script>
+  <script type="module" src="../src/ui/frame.mjs"></script>
+  <script type="module" src="../src/render/toudou.mjs"></script>
+  <script type="module" src="../src/render/butterfly.mjs"></script>
+  <script type="module" src="../src/render/particles.mjs"></script>
+  <script type="module" src="../src/render/text.mjs"></script>
+  <script type="module" src="../src/render/ui.mjs"></script>
+  <script type="module" src="../src/render/grass.mjs"></script>
+  <script type="module" src="../src/render/background.mjs"></script>
+  <script type="module" src="../src/render/board.mjs"></script>
+  <script type="module" src="../src/render/effects.mjs"></script>
+  <script type="module" src="../src/render/transition.mjs"></script>
+  <script type="module" src="../src/audio/engine.mjs"></script>
+  <script type="module" src="../src/ui/input.mjs"></script>
+  <script type="module" src="../src/ui/keyboard.mjs"></script>
+  <script type="module" src="../src/ui/pointer.mjs"></script>
+  <script type="module" src="../src/ui/widgets.mjs"></script>
+  <script type="module" src="../src/ui/widget-flow.mjs"></script>
+  <script type="module" src="../src/ui/accessibility.mjs"></script>
+  <script type="module" src="../src/ui/menu-screens.mjs"></script>
+  <script type="module" src="../src/ui/overlay-screens.mjs"></script>
+  <script type="module" src="../src/ui/game-screen.mjs"></script>
+  <script type="module" src="../src/ui/guide-flow.mjs"></script>
+  <script type="module" src="../src/ui/modal-flow.mjs"></script>
+  <script type="module" src="../src/ui/navigation.mjs"></script>
+  <script type="module" src="../src/ui/attempt-flow.mjs"></script>
+  <script type="module" src="../src/ui/game-actions.mjs"></script>
+  <script type="module" src="../src/ui/frame-flow.mjs"></script>
+  <script type="module" src="../src/ui/menu-actions.mjs"></script>
+  <script type="module" src="../src/ui/debug-flow.mjs"></script>
+  <script type="module">
+    import { SAVE_KEY } from '../src/core/save.mjs';
     window.onerror = function(msg, src, line) {
       document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + (src || '').split('/').pop() + ':' + line;
     };
@@ -82,6 +104,7 @@
     function drive() {
       try {
         var A = window.__AG;
+        var audio = A.audio();
         // Pump frames until any running screen transition finishes: pointer
         // and keyboard input are gated while the overlay covers the canvas.
         // Two helpers because the flow uses two clock variables (tsIntro
@@ -93,11 +116,11 @@
             for (var k = 0; k < 90 && A.transitioning(); k++) { ts += 16.7; A.frame(ts); }
         }
         var musicPath = [];
-        function mark_music(tag) { musicPath.push(tag + ':' + AGAUDIO.current_context()); }
+        function mark_music(tag) { musicPath.push(tag + ':' + audio.current_context()); }
         var line = 'boot_screen=' + A.state().screen;
         mark_music('intro');
         line += ' screen0=' + A.state().screen + ' widgets0=' + A.widgets().map(function(w){return w.action;}).join(',') +
-          ' audio0=' + AGAUDIO._dev.state() + '/' + AGAUDIO._dev.running() + '/' + AGAUDIO._dev.music_beat();
+          ' audio0=' + audio._dev.state() + '/' + audio._dev.running() + '/' + audio._dev.music_beat();
         var animsOk = Object.keys(ANIMS).every(function(name) {
           var a = ANIMS[name];
           var lists = [a.frames];
@@ -344,5 +367,6 @@
       }
     }
   </script>
+  <script type="module" src="../src/ui/app.mjs"></script>
 </body>
 </html>

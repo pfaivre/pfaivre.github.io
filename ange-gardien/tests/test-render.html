@@ -5,29 +5,36 @@
   <title>test-render</title>
 </head>
 <body>
-  <!-- width/height must match RENDER_W/RENDER_H in ange-gardien-render.js (544x384) -->
+  <!-- width/height must match RENDER_W/RENDER_H in src/render/renderer.mjs (544x384) -->
   <canvas id="c" width="544" height="384"></canvas>
   <div id="result">pending</div>
-  <script src="../sprites-pixel-data.js"></script>
-  <script src="../ange-gardien-anims.js"></script>
-  <script src="../ange-gardien-engine.js"></script>
-  <script src="../ange-gardien-autotile.js"></script>
-  <script src="../ange-gardien-gen.js"></script>
-  <script src="../ange-gardien-save.js"></script>
-  <script src="../ange-gardien-layout.js"></script>
-  <script src="../ange-gardien-gestures.js"></script>
-  <script src="../ange-gardien-render.js"></script>
-  <script src="../ange-gardien-frame.js"></script>
-  <script src="../ange-gardien-render-toudou.js"></script>
-  <script src="../ange-gardien-render-butterfly.js"></script>
-  <script src="../ange-gardien-render-particles.js"></script>
-  <script src="../ange-gardien-render-text.js"></script>
-  <script src="../ange-gardien-render-ui.js"></script>
-  <script src="../ange-gardien-render-grass.js"></script>
-  <script src="../ange-gardien-render-bg.js"></script>
-  <script src="../ange-gardien-render-board.js"></script>
-  <script src="../ange-gardien-render-fx.js"></script>
-  <script>
+  <script type="module">
+    import { createRunLoop } from '../src/core/run-loop.mjs';
+    import {
+      step_run, tick_timer, new_run, place_arrow, place_katana, launch_run,
+    } from '../src/core/engine.mjs';
+    import { VEGETABLE_BY_ID } from '../src/core/levels.mjs';
+    import { generate_map } from '../src/core/map-generator.mjs';
+    import { SPRITES } from '../src/generated/sprites-pixel-data.mjs';
+    import {
+      FONT_CHARSET, FONT_COLS, FONT_CELL_W, FONT_CELL_H, FONT_GW, FONT_GH,
+    } from '../src/render/text.mjs';
+    import { Renderer } from '../src/render/renderer.mjs';
+    // Full Renderer prototype: frame() draws through every extension module.
+    import '../src/render/camera.mjs';
+    import '../src/render/sprites.mjs';
+    import '../src/render/text.mjs';
+    import '../src/render/particles.mjs';
+    import '../src/render/effects.mjs';
+    import '../src/render/toudou.mjs';
+    import '../src/render/butterfly.mjs';
+    import '../src/render/board.mjs';
+    import '../src/render/background.mjs';
+    import '../src/render/ui.mjs';
+    import '../src/render/transition.mjs';
+    import '../src/ui/frame.mjs';
+
+    const AGRunLoop = createRunLoop({ step_run: step_run, tick_timer: tick_timer });
     window.onerror = function(msg, src, line) {
       document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + line;
     };
@@ -64,7 +71,7 @@
     try {
     var canvas = document.getElementById('c');
     var R = new Renderer(canvas);
-    document.getElementById('result').textContent = 'boot sprites=' + (typeof SPRITES !== 'undefined' ? Object.keys(SPRITES).length : 'MISSING');
+    document.getElementById('result').textContent = 'boot sprites=' + Object.keys(SPRITES).length;
     R.load(function(frames) {
       var atlas = R.atlas;
       try {
@@ -75,13 +82,20 @@
       var vegId = (vm && VEGETABLE_BY_ID[vm[1]]) ? vm[1] : null;
       var map = generate_map(tier, 42, vegId);
       var run = new_run(map);
+      var loop = AGRunLoop.create(run);
       map.solution.arrows.forEach(function(a) { place_arrow(run, a.x, a.y, a.dir); });
       map.solution.katanas.forEach(function(k) { place_katana(run, k.x, k.y); });
       R.set_map(map, run);
       launch_run(run);
+      function frame(ts) {
+        R.frame(ts, function(dt) {
+          AGRunLoop.advance_steps(loop, dt, true, function(evs) { R.apply_events(evs); });
+          R.move_progress = AGRunLoop.progress(loop);
+        });
+      }
       var ts = 0, i;
-      for (i = 0; i < 1200 && run.state === 'running'; i++) { ts += 16.7; R.frame(ts); }
-      for (i = 0; i < 40; i++) { ts += 16.7; R.frame(ts); }
+      for (i = 0; i < 1200 && run.state === 'running'; i++) { ts += 16.7; frame(ts); }
+      for (i = 0; i < 40; i++) { ts += 16.7; frame(ts); }
       var ctx = canvas.getContext('2d');
       var d = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
       var sum = 0;

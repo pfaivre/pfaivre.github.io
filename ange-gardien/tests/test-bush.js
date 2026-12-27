@@ -45,7 +45,7 @@ test('bush variants: missing seed hashes as 0 (hand-made maps stay safe)', funct
 });
 
 test('bush variants: the four sprites are packed at 24x36, old single bush gone', function() {
-    const SPRITES = new Function(SPRITES_SRC + '\n;return SPRITES;')();
+    const SPRITES = E.SPRITES;
     assertEqual(E.BUSH_SPRITES.length, 4, 'four bush variants');
     for (const n of E.BUSH_SPRITES) {
         assertTrue(!!SPRITES[n], 'SPRITES has ' + n);
