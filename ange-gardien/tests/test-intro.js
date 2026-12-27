@@ -461,17 +461,19 @@ test('intro: update_intro_stroll — Toudou stays inside the visible band on a c
 
 // The renderer's own text measurement, injected into AGLayout.intro_screen
 // exactly like ui.js does — the test drives the REAL layout code, no mirror.
+// titleSprite mirrors the widget-flow wiring: the emblem's native size from
+// the packed atlas data (E.SPRITES).
 function measure_from(r) {
     return {
         width: (t, s, big) => r.text_width(t, s, big),
         lineHeight: (s, big) => r.text_line_height(s, big),
-        fit: (t, maxW, desired, big) => r.fit_text_scale(t, maxW, desired, big)
+        fit: (t, maxW, desired, big) => r.fit_text_scale(t, maxW, desired, big),
+        titleSprite: { w: FRAMES['title'].w, h: FRAMES['title'].h }
     };
 }
 
 test('intro: intro_screen — the real title layout keeps Jouer clear of Toudou, footer and title across viewports', () => {
-    const TEXTS = { title: 'Ange gardien',
-        footer: 'Hommage non officiel au jeu Ange gardien de Prizee' };
+    const TEXTS = { footer: 'Hommage non officiel au jeu Ange gardien de Prizee' };
     // [w, h, uiScale] — 0 = the renderer's own (non-touch) scale; 1.5
     // simulates a touch device. Includes short landscape phones with
     // browser chrome (h ≈ 250-280), ultrawide monitors and a tiny window.
@@ -525,6 +527,15 @@ test('intro: intro_screen — the real title layout keeps Jouer clear of Toudou,
                     'footer wraps onto several lines when one line would not fit ' + tag);
             }
         }
+        // The emblem never covers Toudou's worst-case halo top, and never
+        // bleeds past the text column (the band + width caps hold on every
+        // viewport of the matrix).
+        assertTrue(L.title.y + L.title.h <= m.toudouTopY + 1e-6,
+            'emblem clear of Toudou ' + tag + ' (emblem bottom ' + (L.title.y + L.title.h) +
+            ', halo top ' + m.toudouTopY.toFixed(1) + ')');
+        assertTrue(L.title.w <= L.maxTextW + 1e-6, 'emblem fits the text column ' + tag);
+        assertTrue(L.title.scale >= 1 && Number.isInteger(L.title.scale),
+            'emblem scale is a positive integer ' + tag);
         // bottom-aligned just above the footer whenever that slot clears Toudou
         const maxY = L.footer.y - gap - b.h;
         if (maxY >= Math.round(m.groundY) + gap) {
@@ -534,8 +545,7 @@ test('intro: intro_screen — the real title layout keeps Jouer clear of Toudou,
 });
 
 test('intro: intro_screen — the height cap shrinks the title UI on short viewports', () => {
-    const TEXTS = { title: 'Ange gardien',
-        footer: 'Hommage non officiel au jeu Ange gardien de Prizee' };
+    const TEXTS = { footer: 'Hommage non officiel au jeu Ange gardien de Prizee' };
     const r = new R.Renderer(recording_canvas());
     r.frames = FRAMES;
     // short landscape phone with browser chrome: the raw touch scale (1.5)
@@ -548,7 +558,10 @@ test('intro: intro_screen — the height cap shrinks the title UI on short viewp
     assertTrue(L.scale >= 1, 'never below 1');
     const b = L.button;
     assertTrue(b.y + b.h <= m.toudouTopY + 1e-6, 'button clear of the halo even uncapped-proof');
-    assertTrue(b.y >= L.title.y + 14 * L.title.scale, 'button clear of the title text');
+    // The emblem itself stays clear of the halo band on this viewport, and
+    // the button clears the emblem (the band cap reserved its slot).
+    assertTrue(L.title.y + L.title.h <= m.toudouTopY + 1e-6, 'emblem clear of the halo');
+    assertTrue(b.y >= L.title.y + L.title.h, 'button clear of the emblem');
     // a tall viewport keeps the raw scale untouched (floor(480/240) = 2 >= 1.5)
     poke_viewport(r, 844, 480);
     r.compute_ui_layout();
@@ -557,8 +570,7 @@ test('intro: intro_screen — the height cap shrinks the title UI on short viewp
 });
 
 test('intro: intro_screen — the disclaimer moves above the halo when the bottom slot would cover Toudou', () => {
-    const TEXTS = { title: 'Ange gardien',
-        footer: 'Hommage non officiel au jeu Ange gardien de Prizee' };
+    const TEXTS = { footer: 'Hommage non officiel au jeu Ange gardien de Prizee' };
     const r = new R.Renderer(recording_canvas());
     r.frames = FRAMES;
     // 844x250 phone landscape + browser chrome (touch: S = 2, forced shift):

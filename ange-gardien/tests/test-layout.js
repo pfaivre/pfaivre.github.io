@@ -599,7 +599,8 @@ test('layout: rubber band resists overscroll and stays exact in bounds', functio
 // Text measurement stub for AGLayout.intro_screen, mirroring the renderer's
 // font metrics (small: cell 6x8, glyph 5x8, shadow +1; big: cell 10x16,
 // glyph 8x14, shadow +2 — src/render/text.mjs). Widths are
-// length-based, so letter case does not matter.
+// length-based, so letter case does not matter. titleSprite mirrors the
+// widget-flow wiring: the emblem's native size from the packed atlas data.
 function intro_measure_stub() {
     const width = function(text, scale, big) {
         const s = String(text);
@@ -613,12 +614,12 @@ function intro_measure_stub() {
             const w = width(text, desired, big);
             if (w <= maxW) { return desired; }
             return Math.max(1, Math.floor(desired * maxW / w));
-        }
+        },
+        titleSprite: { w: E.SPRITES['title'].w, h: E.SPRITES['title'].h }
     };
 }
 
-const INTRO_TEXTS = { title: 'Ange gardien',
-    footer: 'Hommage non officiel au jeu Ange gardien de Prizee' };
+const INTRO_TEXTS = { footer: 'Hommage non officiel au jeu Ange gardien de Prizee' };
 
 test('layout: intro_button — bottom-aligned just above the footer when it clears Toudou', function() {
     // 1280x720 desktop, ui scale 1: ground line at 503px, footer block top at
@@ -750,14 +751,14 @@ test('layout: intro_screen — landscape wraps the footer instead of bleeding of
 test('layout: intro_screen — the build version sits under the title, small font', function() {
     const m = { groundY: 503.5, toudouTopY: 338.8, skyBottomY: 75.3 };
     const meas = intro_measure_stub();
-    const texts = { title: INTRO_TEXTS.title, footer: INTRO_TEXTS.footer,
+    const texts = { footer: INTRO_TEXTS.footer,
         version: 'beta build v27' };
     const L2 = L.intro_screen(1280, 720, 1, m, texts, meas);
     assertTrue(!!L2.version, 'version geometry present');
     assertEqual(L2.version.text, 'beta build v27', 'text carried through');
     assertEqual(L2.version.cx, 640, 'centered');
-    const titleBottom = L2.title.y + meas.lineHeight(L2.title.scale, true);
-    assertEqual(L2.version.y, titleBottom + 4, 'directly under the title (ux(1,4) gap)');
+    const titleBottom = L2.title.y + L2.title.h;
+    assertEqual(L2.version.y, titleBottom + 4, 'directly under the emblem (ux(1,4) gap)');
     assertEqual(L2.version.scale, 1, 'small font at ui scale 1');
     // without a version text: no geometry, and the desktop button (bottom-
     // aligned branch) is exactly where it was before
@@ -765,13 +766,44 @@ test('layout: intro_screen — the build version sits under the title, small fon
     assertEqual(L3.version, null, 'no version text -> no geometry');
     assertDeepEqual(L2.button, L3.button, 'bottom-aligned button unaffected');
     // short landscape (button moves into the title..halo band): the version
-    // line extends the block, so the button sits at least as low as before
+    // line is reserved in the band cap, so the emblem may drop a scale to
+    // keep the whole block clear of Toudou — the button then still gets a
+    // non-grazing slot under the extended block.
     const mShort = { groundY: 332, toudouTopY: 223.4, skyBottomY: 16.7 };
     const withV = L.intro_screen(844, 390, 1.5, mShort, texts, intro_measure_stub());
     const withoutV = L.intro_screen(844, 390, 1.5, mShort, INTRO_TEXTS, intro_measure_stub());
     assertTrue(!!withV.version, 'version present on short screens too');
-    assertTrue(withV.button.y >= withoutV.button.y,
-        'button yields to the extended title block');
+    const versionBottom = withV.version.y + 9; // small-font line height at scale 1
+    assertTrue(withV.button.y >= versionBottom + 8,
+        'button clear of the extended title block (8px gap)');
+    assertTrue(withV.button.y + withV.button.h <= mShort.toudouTopY + 1e-6,
+        'button still clear of the halo');
+    assertTrue(withoutV.button.y + withoutV.button.h <= mShort.toudouTopY + 1e-6,
+        'without the version line the button also clears the halo');
+});
+
+test('layout: fit_sprite_scale — the sprite equivalent of fit_text_scale', function() {
+    // Fits at the desired scale -> desired; otherwise the largest integer
+    // that fits, floored at 1 (never 0, never fractional).
+    assertEqual(L.fit_sprite_scale(120, 480, 4), 4, 'desired fits -> desired');
+    assertEqual(L.fit_sprite_scale(120, 479, 4), 3, 'one px short -> drops a scale');
+    assertEqual(L.fit_sprite_scale(120, 240, 4), 2, 'exact multiple');
+    assertEqual(L.fit_sprite_scale(120, 100, 4), 1, 'floor at 1 even when nothing fits');
+    assertEqual(L.fit_sprite_scale(120, 0, 4), 1, 'degenerate width still floors at 1');
+    assertEqual(L.fit_sprite_scale(120, 1000, 2), 2, 'never above desired');
+});
+
+test('layout: intro_bottom_slot — shared by the button branch and the emblem cap', function() {
+    // Slot available: footerTop - gap - buttonH clears the ground line.
+    assertEqual(L.intro_bottom_slot(697, 503.5, 1), 647, 'desktop: slot above the footer');
+    // Slot unavailable: it would cross Toudou's band -> null.
+    assertEqual(L.intro_bottom_slot(352, 332, 1.5), null, 'short landscape: no bottom slot');
+    // Boundary: maxY == round(groundY) + gap is available (scale 1: gap 10,
+    // buttonH 40, so footerTop = 504 + 10 + 50 = 564 gives maxY 514).
+    assertEqual(L.intro_bottom_slot(564, 503.5, 1), 514,
+        'boundary: maxY == groundY + gap is available');
+    assertEqual(L.intro_bottom_slot(563, 503.5, 1), null,
+        'one px lower: unavailable');
 });
 
 test('layout: intro_title_y — portrait drops the title below the sky strip', function() {

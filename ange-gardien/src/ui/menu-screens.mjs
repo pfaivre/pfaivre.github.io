@@ -4,8 +4,10 @@ export function createMenuScreens({
 }) {
     function draw_intro(r) {
         var layout = current_layout();
-        r.draw_text_sh(layout.title.cx, layout.title.y, layout.title.text,
-            '#ffffff', layout.title.scale, true);
+        // Title emblem sprite (sprites-pixel/title.px) — the layout carries
+        // its fitted draw rect; the sprite name is the packed atlas key.
+        var t = layout.title;
+        r.sprite('title', Math.round(t.cx - t.w / 2), t.y, t.w, t.h);
         if (layout.version) {
             r.draw_text_sh(layout.version.cx, layout.version.y, layout.version.text,
                 '#eaf6ff', layout.version.scale);

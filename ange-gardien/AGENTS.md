@@ -293,7 +293,7 @@ written atomically (tmp file + rename, cleaned up on failure) through the inject
 
 - [ ] New map environments styles (purely cosmetic). Every n levels would have a new style (like in the classic Sonic games).
 - [ ] the text and background are not scrolling exactly 1:1 together in some places, like the boutique, let's fix that.
-- [ ] New title artwork to replace the basic "Ange Gardien" white text.
+- [x] New title artwork to replace the basic "Ange Gardien" white text — done in v57: the title emblem (`sprites-pixel/title.px`, baked by `graphics-lab/gen_title.js`), drawn by `draw_intro` at the integer scale fitted by `AGLayout.intro_screen`.
 - [ ] Boutique screen layout: limit the width of the item cards list, list in the settings screen. And place the back button on the bottom, like the other pages.
 - [ ] Sounds: add a few variations to the click and arrow effects that are selected randomly when used.
 - [ ] Music: rework the music engine to have an atmosphere reminiscent to the Super NES.

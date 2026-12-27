@@ -3,5 +3,5 @@
 // screen version text derive from this string.
 // Bump for a release or when offline clients must invalidate their
 // cached shell; locally tested incremental slices can keep the same version.
-export const AG_VERSION = 'v56';
+export const AG_VERSION = 'v57';
 export default AG_VERSION;

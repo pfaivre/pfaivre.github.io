@@ -49,7 +49,7 @@ function widgetFlowFixture(options) {
         intro_screen_frame: (frame, scale, metrics, texts, measure) => {
             calls.push(['intro', frame, scale, metrics, texts,
                 measure.width('A', 1, false), measure.lineHeight(1, false),
-                measure.fit('A', 10, 2, false)]);
+                measure.fit('A', 10, 2, false), measure.titleSprite]);
             return { kind: 'intro', maxScroll: 0 };
         },
         to_canvas: (point, frame) => {
@@ -106,7 +106,8 @@ function widgetFlowFixture(options) {
         }
     };
     const api = E.createWidgetFlow({
-        AG_VERSION: 'v56', LEVELS: new Array(18), BUYABLES: ['buy'], AGLayout, AGWidgets,
+        AG_VERSION: 'v56', LEVELS: new Array(18), BUYABLES: ['buy'], SPRITES: E.SPRITES,
+        AGLayout, AGWidgets,
         scroll_gesture: scroll,
         activate: action => { calls.push(['activate', action]); },
         get_screen: () => screen,
@@ -162,8 +163,10 @@ test('widget flow: wrapping, intro metrics, screen layouts, and layout cache are
     assertEqual(intro.kind, 'intro');
     const introCall = widgetFlowCalls(f.calls, 'intro')[0];
     assertEqual(introCall[4].version, 'beta build v56');
-    assertEqual(introCall[4].title, 'Ange gardien');
-    assertDeepEqual(introCall.slice(5), [1, 12, 2]);
+    assertEqual(introCall[4].title, undefined, 'no title text: the emblem sprite carries it');
+    assertDeepEqual(introCall[8], { w: E.SPRITES['title'].w, h: E.SPRITES['title'].h },
+        'the emblem native size comes from the packed atlas data');
+    assertDeepEqual(introCall.slice(5, 8), [1, 12, 2]);
     assertEqual(f.api.current_layout(), intro);
     assertEqual(widgetFlowCalls(f.calls, 'intro').length, 1);
     f.setScreen('levels');

@@ -303,6 +303,7 @@ const CASE_FILES = [
     'test-background.js',
     'test-butterfly.js',
     'test-anims.js',
+    'test-title.js',
     'test-start.js',
     'test-png.js',
     'test-icons.js',

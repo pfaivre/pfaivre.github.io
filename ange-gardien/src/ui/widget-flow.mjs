@@ -1,5 +1,5 @@
 export function createWidgetFlow({
-    AG_VERSION, LEVELS, BUYABLES, AGLayout, AGWidgets, scroll_gesture, activate,
+    AG_VERSION, LEVELS, BUYABLES, SPRITES, AGLayout, AGWidgets, scroll_gesture, activate,
     get_screen, get_modal, get_save, get_run, get_renderer, get_elements,
     get_focus_action, set_focus_action, get_hover_action, get_pressed_action,
     get_pressed_at, frame, fw, fh, ui_s, ts
@@ -8,8 +8,10 @@ export function createWidgetFlow({
     var widgets_cache_key = null;
     var layout_cache_key = null;
     var layout_cache = null;
-    var INTRO_TEXTS = { title: 'Ange gardien',
-        footer: 'Hommage non officiel au jeu Ange gardien de Prizee',
+    // The title itself is the emblem sprite (sprites-pixel/title.px, baked by
+    // graphics-lab/gen_title.js) — no display string for it here; its native
+    // size comes from the packed atlas data below.
+    var INTRO_TEXTS = { footer: 'Hommage non officiel au jeu Ange gardien de Prizee',
         version: (typeof AG_VERSION !== 'undefined') ? 'beta build ' + AG_VERSION : null };
 
     function wrap_text(text, max_w, text_scale) {
@@ -46,13 +48,15 @@ export function createWidgetFlow({
 
     function intro_layout() {
         var renderer = get_renderer();
+        var titleFrame = SPRITES && SPRITES['title'];
         return AGLayout.intro_screen_frame(frame(), ui_s(), renderer.intro_ui_metrics(),
             INTRO_TEXTS, {
                 width: function(text, scale, big) { return renderer.text_width(text, scale, big); },
                 lineHeight: function(scale, big) { return renderer.text_line_height(scale, big); },
                 fit: function(text, maxW, desired, big) {
                     return renderer.fit_text_scale(text, maxW, desired, big);
-                }
+                },
+                titleSprite: titleFrame ? { w: titleFrame.w, h: titleFrame.h } : null
             });
     }
 

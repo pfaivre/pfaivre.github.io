@@ -46,11 +46,14 @@ function make_renderer(w, h, insets, opts) {
 }
 
 // Real text measurement from a real renderer (no mirrored font metrics).
+// titleSprite mirrors the widget-flow wiring: the emblem's native size from
+// the packed atlas data (E.SPRITES).
 function measure_from(r) {
     return {
         width: function(t, s, big) { return r.text_width(t, s, big); },
         lineHeight: function(s, big) { return r.text_line_height(s, big); },
-        fit: function(t, maxW, desired, big) { return r.fit_text_scale(t, maxW, desired, big); }
+        fit: function(t, maxW, desired, big) { return r.fit_text_scale(t, maxW, desired, big); },
+        titleSprite: { w: E.SPRITES['title'].w, h: E.SPRITES['title'].h }
     };
 }
 
@@ -441,8 +444,7 @@ test('safe-area: every screen keeps its controls inside the safe frame (real sca
         { w: 932, h: 430, insets: { top: 0, right: 47, bottom: 21, left: 47 }, tag: 'iPhone landscape' },
         { w: 768, h: 1024, insets: { top: 24, right: 0, bottom: 20, left: 0 }, tag: 'iPad portrait' }
     ];
-    const INTRO_TEXTS = { title: 'Ange gardien',
-        footer: 'Hommage non officiel au jeu Ange gardien de Prizee',
+    const INTRO_TEXTS = { footer: 'Hommage non officiel au jeu Ange gardien de Prizee',
         version: 'beta build v42' };
     configs.forEach(function(cfg) {
         const r = make_renderer(cfg.w, cfg.h, cfg.insets, { touch: true });
@@ -513,6 +515,10 @@ test('safe-area: every screen keeps its controls inside the safe frame (real sca
         const metrics = r.intro_ui_metrics();          // canvas space, real transform
         const intro = L.intro_screen_frame(F, scale, metrics, INTRO_TEXTS, measure);
         inside(intro.button, 'intro: Jouer button');
+        // The emblem stays inside the frame horizontally (centered on cx).
+        assertTrue(intro.title.cx - intro.title.w / 2 >= -1e-6 &&
+            intro.title.cx + intro.title.w / 2 <= fw + 1e-6,
+            tag + ': intro title emblem inside the frame');
         assertTrue(intro.footer.y + intro.footer.lines.length * intro.footer.lineH <= fh,
             tag + ': intro disclaimer inside the frame (bottom reclaimed)');
 
