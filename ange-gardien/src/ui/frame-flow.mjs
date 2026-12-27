@@ -1,7 +1,7 @@
 export function createFrameFlow({
     AGRunLoop, run_loop, scroll_gesture,
     AGWidgetFlow, AGMenuScreens, AGOverlayScreens, AGGameScreen,
-    AGGuideFlow, AGAttemptFlow,
+    AGGuideFlow, AGModalFlow, AGAttemptFlow,
     get_screen, get_run, get_modal, get_renderer,
     announce, request_animation_frame
 }) {
@@ -14,6 +14,7 @@ export function createFrameFlow({
     function draw_ui(r, dt) {
         var modal = get_modal();
         if (modal && modal.guide) { AGGuideFlow.ensure_guide_layout(); }
+        else if (modal) { AGModalFlow.ensure_modal_layout(); }
         AGWidgetFlow.build_widgets();
         var screen = get_screen();
         if (screen === 'intro') { AGMenuScreens.draw_intro(r); }
@@ -31,6 +32,8 @@ export function createFrameFlow({
         var screen = get_screen();
         var run = get_run();
         scroll_gesture.update(screen, AGWidgetFlow.current_layout(), dt, renderer.reduced);
+        // Modal content scrolls on the same per-frame update as the screens.
+        if (get_modal()) { AGModalFlow.update_scroll(dt, renderer.reduced); }
         var simulation_active = run && screen === 'game' && !renderer.simulation_paused();
         var tick_evs = AGRunLoop.advance_timer(run_loop, dt, simulation_active, function(evs) {
             renderer.apply_events(evs);

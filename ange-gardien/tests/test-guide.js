@@ -37,12 +37,25 @@ test('guide: page set and introduction levels match the requested onboarding', (
         E.AGGuide.pages('general').length + E.AGGuide.pages('cut_grass').length +
         E.AGGuide.pages('toggle').length + E.AGGuide.pages('mine').length +
         E.AGGuide.pages('katana').length, 'manual guide includes every topic');
+    assertEqual(E.GUIDE_SCENE_COLS, 4, 'canonical scene columns stay 4');
+    assertEqual(E.GUIDE_SCENE_ROWS, 3, 'canonical scene rows stay 3');
     E.AGGuide.pages('all').forEach(function(page) {
         assertTrue(page.title !== 'Règles' && page.title !== 'La herse', 'old formal titles are removed');
         assertTrue(['time', 'controls', 'vegetables'].indexOf(page.id) < 0, 'removed pages stay removed');
-        assertTrue(page.scene && page.scene.w === 6 && page.scene.h === 3, 'every page has a small scene');
+        assertTrue(page.scene && page.scene.w === E.GUIDE_SCENE_COLS && page.scene.h === E.GUIDE_SCENE_ROWS,
+            'every page scene uses the canonical dims');
+        assertEqual(page.scene.worldW, E.GUIDE_SCENE_COLS * E.CELL,
+            'every scene stamps its world width (cols x CELL): ' + page.id);
+        assertEqual(page.scene.worldH, E.GUIDE_SCENE_ROWS * E.CELL,
+            'every scene stamps its world height (rows x CELL): ' + page.id);
         page.scene.items.forEach(function(item) {
             assertEqual(item.highlight, undefined, 'scenes do not request highlight squares');
+            assertTrue(item.x >= 0 && item.x < page.scene.w && item.y >= 0 && item.y < page.scene.h,
+                'scene items stay inside the 4x3 scene: ' + page.id + ' ' + item.sprite);
+        });
+        page.scene.ground.forEach(function(item) {
+            assertTrue(item.x >= 0 && item.x < page.scene.w && item.y >= 0 && item.y < page.scene.h,
+                'scene ground stays inside the 4x3 scene: ' + page.id + ' ' + item.sprite);
         });
     });
 });
@@ -51,7 +64,7 @@ test('guide: scenes contain only the requested aligned items', () => {
     const goal = guide_page('general', 'goal');
     assertDeepEqual(guide_sprites(goal), ['toudou-air-right', 'carrot']);
     assertEqual(goal.scene.items[0].x, 1);
-    assertEqual(goal.scene.items[1].x, 4);
+    assertEqual(goal.scene.items[1].x, 3);
     assertEqual(goal.scene.items[0].y, goal.scene.items[1].y, 'Toudou faces the carrot on the same row');
 
     const arrows = guide_page('general', 'arrows');
@@ -95,7 +108,7 @@ test('guide: scenes contain only the requested aligned items', () => {
     assertDeepEqual(grass.scene.ground.map(function(item) { return item.sprite; }),
         ['tile-cut-blob10', 'tile-cut-blob26', 'tile-cut-blob04', 'tile-cut-blob34']);
     assertDeepEqual(grass.scene.ground.map(function(item) { return [item.x, item.y]; }),
-        [[2, 1], [3, 1], [2, 2], [3, 2]], 'the cut grass forms a 2x2 patch');
+        [[1, 1], [2, 1], [1, 2], [2, 2]], 'the cut grass forms a centered 2x2 patch');
 });
 
 test('guide: general and mechanic guides are independent and only due once', () => {

@@ -44,6 +44,8 @@ function menuActionsFixture(options) {
     };
     const api = E.createMenuActions({
         LEVELS: new Array(18), VEGETABLES: new Array(8), SAVE_KEY: 'save-key',
+        RELEASE_NOTES: opts.releaseNotes || [{ version: 'v99', notes: ['Note un.', 'Note deux.'] }],
+        RELEASE_NOTES_CAP: opts.releaseNotesCap === undefined ? 8 : opts.releaseNotesCap,
         validate_save: value => {
             calls.push(['validate', value]);
             return opts.validated === undefined ? save : opts.validated;
@@ -170,6 +172,31 @@ test('menu actions: modal, navigation, reset, and launch dispatch preserve callb
     f.calls.length = 0;
     f.api.activate('launch_stop');
     assertDeepEqual(f.calls, [['do_launch']]);
+});
+
+test('menu actions: notes opens the release notes modal, capped and newest first', () => {
+    const f = menuActionsFixture({
+        releaseNotes: [
+            { version: 'v3', notes: ['Troisième note.'] },
+            { version: 'v2', notes: ['Deuxième note un.', 'Deuxième note deux.'] },
+            { version: 'v1', notes: ['Première note.'] }
+        ],
+        releaseNotesCap: 2
+    });
+    f.api.activate('notes');
+    assertDeepEqual(f.calls.slice(0, 2), [['click'], ['open_modal', 'Notes de version']]);
+    const config = f.getModalConfig();
+    assertDeepEqual(config.buttons.map(b => b.label), ['Fermer'], 'a single close button');
+    // Cap 2: v3 + v2 only, newest first; headers in the subtitle brown,
+    // note lines in the body color.
+    assertDeepEqual(config.extra.map(ln => ln.text),
+        ['v3', 'Troisième note.', 'v2', 'Deuxième note un.', 'Deuxième note deux.']);
+    assertEqual(config.extra[0].color, '#8a5a1a', 'version header color');
+    assertEqual(config.extra[1].color, '#3a2f26', 'note body color');
+    // The default fixture notes open too (cap 5 default).
+    const g = menuActionsFixture({});
+    g.api.activate('notes');
+    assertDeepEqual(g.getModalConfig().extra.map(ln => ln.text), ['v99', 'Note un.', 'Note deux.']);
 });
 
 test('menu actions: level locks, widget origins, and tool selection preserve activation policy', () => {

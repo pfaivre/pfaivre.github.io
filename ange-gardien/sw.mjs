@@ -13,6 +13,7 @@ const APP_SHELL = [
     './manifest.webmanifest',
     './src/core/version.mjs',
     './src/core/levels.mjs',
+    './src/core/release-notes.mjs',
     './src/core/storage.mjs',
     './src/generated/sprites-pixel-data.mjs',
     './src/render/animations.mjs',

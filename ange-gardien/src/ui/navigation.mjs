@@ -26,10 +26,13 @@ export function createNavigation({
         invalidate_caches();
         renderer.screen_name = name;
         renderer.guide_open = false;
-        renderer.menu_bg = (name !== 'game');
         renderer.compute_ui_layout();
         renderer.cancel_pan();
-        renderer.build_bg();
+        // No background build here: every draw path ensures its own kind
+        // lazily through the self-guarded builders (background.mjs), so a
+        // game entry never bakes the previous map's island for nothing and
+        // a direct or map-less entry still gets its background on the first
+        // frame. set_map still builds eagerly for the new map.
         set_focus_action(null);
         audio.set_level(name === 'game');
     }

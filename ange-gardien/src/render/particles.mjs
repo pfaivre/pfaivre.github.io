@@ -221,75 +221,86 @@ Renderer.prototype.update_particles = function(dt) {
 };
 
 
-// Pre-rendered filled circle, cached per color. Circle and smoke particles
-// are simple filled arcs whose radius changes continuously over their
-// lifetime; instead of beginPath+arc+fill per particle per frame, we bake
-// one 32x32 circle per color and scale it at draw time. Returns null when
-// the DOM is unavailable (callers fall back to direct arc rendering).
-const PARTICLE_CIRCLE_SIZE = 32;
+// Pixel-grid particle drawing (uniform pixel scaling): every particle is
+// plotted with integer-world-coord fillRect rows/points — no vector arcs,
+// no anti-aliased bakes, no fractional blits, no continuous rotation — so
+// each mote sits on the same pixel grid as the board (1 world px = 1 virtual
+// px = S CSS px). Positions and radii are rounded at draw time; the
+// simulation stays fractional for smooth motion.
 
-Renderer.prototype._particle_circle = function(color) {
-    if (!this.ctx || !this.ctx.drawImage) { return null; }
-    if (!this._particleCircles) { this._particleCircles = {}; }
-    var cv = this._particleCircles[color];
-    if (cv) { return cv; }
-    if (typeof document === 'undefined' || !document.createElement) { return null; }
-    cv = document.createElement('canvas');
-    cv.width = PARTICLE_CIRCLE_SIZE;
-    cv.height = PARTICLE_CIRCLE_SIZE;
-    var c = cv.getContext('2d');
-    c.fillStyle = color;
-    c.beginPath();
-    c.arc(PARTICLE_CIRCLE_SIZE / 2, PARTICLE_CIRCLE_SIZE / 2,
-        PARTICLE_CIRCLE_SIZE / 2, 0, Math.PI * 2);
-    c.fill();
-    this._particleCircles[color] = cv;
-    return cv;
+// Filled hard-edged ellipse: one fillRect row per dy, integer span.
+Renderer.prototype._fill_pixel_ellipse = function(ctx, color, cx, cy, rx, ry) {
+    if (rx < 1) { rx = 1; }
+    if (ry < 1) { ry = 1; }
+    ctx.fillStyle = color;
+    for (var dy = -ry; dy <= ry; dy++) {
+        var dx = Math.floor(rx * Math.sqrt(Math.max(0, 1 - (dy * dy) / (ry * ry))));
+        ctx.fillRect(cx - dx, cy + dy, 2 * dx + 1, 1);
+    }
+};
+
+// Ellipse outline plotted as the exact boundary of the filled ellipse (same
+// row spans as _fill_pixel_ellipse): the extreme point of every row and every
+// column, each plotted ONCE. The row and column passes overlap, and the
+// cx±dx / cy±dy pairs coincide when a delta is zero — ring ripples draw under
+// a fading globalAlpha, where a doubly-plotted pixel composites twice and
+// fades later than its neighbors. 8-connected by construction — angular
+// sampling left gaps on the shallow top/bottom arcs (ring ripples use
+// ry ≈ 0.45 * rx).
+Renderer.prototype._stroke_pixel_ellipse = function(ctx, color, cx, cy, rx, ry) {
+    if (rx < 1) { rx = 1; }
+    if (ry < 1) { ry = 1; }
+    ctx.fillStyle = color;
+    var seen = this._ellipseSeen || (this._ellipseSeen = new Set());
+    seen.clear();
+    var dy, dx;
+    for (dy = -ry; dy <= ry; dy++) {
+        dx = Math.floor(rx * Math.sqrt(Math.max(0, 1 - (dy * dy) / (ry * ry))));
+        seen.add((cx - dx) + ',' + (cy + dy));
+        seen.add((cx + dx) + ',' + (cy + dy));
+    }
+    for (dx = -rx; dx <= rx; dx++) {
+        dy = Math.floor(ry * Math.sqrt(Math.max(0, 1 - (dx * dx) / (rx * rx))));
+        seen.add((cx + dx) + ',' + (cy - dy));
+        seen.add((cx + dx) + ',' + (cy + dy));
+    }
+    seen.forEach(function(k) {
+        var p = k.split(',');
+        ctx.fillRect(+p[0], +p[1], 1, 1);
+    });
 };
 
 Renderer.prototype.draw_particles = function() {
     var ctx = this.ctx;
     for (var i = 0; i < this.particles.length; i++) {
         var p = this.particles[i];
+        // Snap to the world pixel grid (the simulation stays fractional).
+        var px = Math.round(p.x), py = Math.round(p.y);
         if (p.shape === 'leaf') {
             ctx.globalAlpha = p.landed ? Math.max(0, Math.min(1, 1 - p.fade)) : 1;
-            ctx.save();
-            ctx.translate(p.x, p.y);
-            if (!p.landed && p.rot) { ctx.rotate(Math.sin(p.life / 200 + p.ph) * p.rot); }
-            ctx.fillStyle = LEAF_RIM;
-            ctx.beginPath();
-            ctx.ellipse(0, 0, p.size + 0.7, p.size * 0.45 + 0.7, 0, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.fillStyle = p.color;
-            ctx.beginPath();
-            ctx.ellipse(0, 0, p.size, p.size * 0.45, 0, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.restore();
+            var lrx = Math.max(1, Math.round(p.size));
+            // On-grid flutter: the body height steps by whole pixels with the
+            // sway phase (rot = 0 under reduced motion -> perfectly still);
+            // landed leaves rest flat. Continuous rotation would be off-grid.
+            var flap = (!p.landed && p.rot)
+                ? Math.round(Math.sin(p.life / 200 + p.ph) * p.rot * 2) : 0;
+            var lry = Math.max(1, Math.round(p.size * 0.45) + flap);
+            this._fill_pixel_ellipse(ctx, LEAF_RIM, px, py, lrx + 1, lry + 1);
+            this._fill_pixel_ellipse(ctx, p.color, px, py, lrx, lry);
             continue;
         }
         if (p.shape === 'ring') {
             if (p.life < 0) { continue; } // delayed ripple: not started yet
             ctx.globalAlpha = Math.max(0, 1 - p.life / p.max);
-            ctx.strokeStyle = p.color;
-            ctx.lineWidth = 1.5;
-            ctx.beginPath();
-            ctx.ellipse(p.x, p.y, p.r, p.r * 0.45, 0, 0, Math.PI * 2);
-            ctx.stroke();
+            this._stroke_pixel_ellipse(ctx, p.color, px, py,
+                Math.max(1, Math.round(p.r)), Math.max(1, Math.round(p.r * 0.45)));
             continue;
         }
         if (p.shape === 'smoke') {
             var sm = p.life / p.max;
             ctx.globalAlpha = 1 - sm;
-            var sr = p.size * (0.7 + 0.5 * sm);
-            var scv = this._particle_circle(p.color);
-            if (scv) {
-                ctx.drawImage(scv, p.x - sr, p.y - sr, sr * 2, sr * 2);
-            } else {
-                ctx.fillStyle = p.color;
-                ctx.beginPath();
-                ctx.arc(p.x, p.y, sr, 0, Math.PI * 2);
-                ctx.fill();
-            }
+            var sr = Math.max(1, Math.round(p.size * (0.7 + 0.5 * sm)));
+            this._fill_pixel_ellipse(ctx, p.color, px, py, sr, sr);
             continue;
         }
         // Staged motes (confetti) stay fully opaque until their end fade;
@@ -299,27 +310,22 @@ Renderer.prototype.draw_particles = function() {
             : 1 - p.life / p.max;
         ctx.globalAlpha = a;
         if (p.shape === 'star') {
+            var ss = Math.max(1, Math.round(p.size));
             ctx.save();
-            ctx.translate(p.x, p.y);
-            ctx.rotate(p.life / 300);
-            this.sprite('star', -p.size / 2, -p.size / 2, p.size, p.size);
+            ctx.translate(px, py);
+            // 90-degree steps keep the rotated blit on the pixel grid.
+            ctx.rotate(Math.round(p.life / 300 / (Math.PI / 2)) * (Math.PI / 2));
+            this.sprite('star', -Math.floor(ss / 2), -Math.floor(ss / 2), ss, ss);
             ctx.restore();
         } else {
-            var cr = p.size * a * 0.8 + (p.radd === undefined ? 1 : p.radd);
-            var ccv = this._particle_circle(p.color);
-            if (ccv) {
-                ctx.drawImage(ccv, p.x - cr, p.y - cr, cr * 2, cr * 2);
-            } else {
-                ctx.fillStyle = p.color;
-                ctx.beginPath();
-                ctx.arc(p.x, p.y, cr, 0, Math.PI * 2);
-                ctx.fill();
-            }
+            var cr = Math.max(1, Math.round(p.size * a * 0.8 +
+                (p.radd === undefined ? 1 : p.radd)));
+            this._fill_pixel_ellipse(ctx, p.color, px, py, cr, cr);
         }
     }
     ctx.globalAlpha = 1;
 };
 
 export {
-    LEAF_COLORS, LEAF_RIM, SPLASH_COLORS, SMOKE_COLORS, CONFETTI_COLORS, PARTICLE_CIRCLE_SIZE
+    LEAF_COLORS, LEAF_RIM, SPLASH_COLORS, SMOKE_COLORS, CONFETTI_COLORS
 };

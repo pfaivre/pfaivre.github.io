@@ -1,3 +1,5 @@
+import { AGLayout } from './layout.mjs';
+
 var PAN_THRESHOLD_PX = 8;
 
 export function createPointer({
@@ -8,6 +10,20 @@ export function createPointer({
     var pointer_start_x = 0;
     var pointer_start_y = 0;
     var last_pointer = null;
+    // Modal content drag-scroll state: null unless the pointer went down
+    // inside a scrollable modal's content region.
+    var modal_drag = null;
+
+    // Scrollable modal content hit test: the cheap guards stay here (no
+    // coordinate read unless a scrollable modal is open), while the region
+    // policy itself lives in AGLayout.modal_content_hit — shared with the
+    // wheel path in input.mjs so the two cannot drift apart.
+    function modal_content_hit(state, clientX, clientY) {
+        var m = state.modal;
+        if (!m || !m.maxScroll || m.maxScroll <= 0) { return false; }
+        var fp = input.fcoords(clientX, clientY);
+        return AGLayout.modal_content_hit(m, fp.x, fp.y);
+    }
 
     function on_pointer_down(e, state) {
         if (e.button === 2) { return; }
@@ -15,9 +31,16 @@ export function createPointer({
         if (input_blocked()) { return; }
         state.renderer.cancel_pan();
         scroll_gesture.cancel(state.screen, current_layout());
+        // A new pointer owns the gesture: stop any modal fling, snap-back
+        // or drag like the screen scroll above (new-pointer cancellation),
+        // so a tap or a second finger cannot strand the modal scroll.
+        if (state.modal && state.modal_drag_cancel) { state.modal_drag_cancel(); }
         pointer_down = true;
         pointer_start_x = e.clientX;
         pointer_start_y = e.clientY;
+        modal_drag = modal_content_hit(state, e.clientX, e.clientY)
+            ? { startY: e.clientY, scrolling: false }
+            : null;
         get_canvas().setPointerCapture(e.pointerId);
     }
 
@@ -29,6 +52,23 @@ export function createPointer({
         // Keep the event time on synthetic re-fires (refresh_hover) so they
         // stay on the same clock and carry no new motion sample.
         last_pointer = { clientX: e.clientX, clientY: e.clientY, timeStamp: input.event_time(e) };
+
+        // Scrollable modal content drags through the same gesture machinery
+        // as the menu screens: past the pan threshold the drag begins, then
+        // the gesture owns the physics (1:1, rubber band, fling on release).
+        if (pointer_down && modal_drag && state.modal) {
+            if (!modal_drag.scrolling &&
+                    Math.abs(e.clientY - modal_drag.startY) > PAN_THRESHOLD_PX) {
+                modal_drag.scrolling = true;
+                state.set_hover_action(null);
+                state.modal_drag_begin(modal_drag.startY, e.clientY, input.event_time(e));
+            }
+            if (modal_drag.scrolling) {
+                state.modal_drag_move(e.clientY, input.event_time(e));
+                get_canvas().style.cursor = 'grabbing';
+                return;
+            }
+        }
 
         if (pointer_down && state.screen === 'game' && !state.modal) {
             var totalDx = e.clientX - pointer_start_x;
@@ -81,6 +121,8 @@ export function createPointer({
     function on_pointer_up(e, state) {
         if (!pointer_down) { return; }
         pointer_down = false;
+        var was_modal_scrolling = !!(modal_drag && modal_drag.scrolling);
+        modal_drag = null;
         try { get_canvas().releasePointerCapture(e.pointerId); } catch (err) {}
         // A transition may have started AFTER this pointer went down (e.g.
         // mousedown then Escape): the release must not hit-test the incoming
@@ -88,6 +130,7 @@ export function createPointer({
         if (input_blocked()) {
             state.renderer.cancel_pan();
             scroll_gesture.cancel(state.screen, current_layout());
+            state.modal_drag_cancel();
             get_canvas().style.cursor = '';
             return;
         }
@@ -101,6 +144,13 @@ export function createPointer({
             get_canvas().style.cursor = '';
             return;
         }
+        if (was_modal_scrolling) {
+            // The gesture scrolled the modal content: it is not a click.
+            // Releasing hands the drag to the gesture (fling or snap-back).
+            state.modal_drag_end(input.event_time(e), true);
+            get_canvas().style.cursor = '';
+            return;
+        }
         var p = pick(e.clientX, e.clientY);
         if (!p) { return; }
         if (p.type === 'cell') { try_place(p.x, p.y); return; }
@@ -110,6 +160,7 @@ export function createPointer({
 
     function clear_pointer(state) {
         pointer_down = false;
+        modal_drag = null;
         state.set_hover_action(null);
         state.renderer.hover_cell = null;
         last_pointer = null;
@@ -121,6 +172,9 @@ export function createPointer({
         if (scroll_gesture.is_dragging(state.screen)) {
             scroll_gesture.end_drag(state.screen, current_layout(), input.event_time(null), false, state.renderer.reduced);
         }
+        if (modal_drag && modal_drag.scrolling) {
+            state.modal_drag_end(input.event_time(null), false);
+        }
         clear_pointer(state);
     }
 
@@ -128,6 +182,7 @@ export function createPointer({
         try { get_canvas().releasePointerCapture(e.pointerId); } catch (err) {}
         state.renderer.cancel_pan();
         scroll_gesture.cancel(state.screen, current_layout());
+        state.modal_drag_cancel();
         clear_pointer(state);
     }
 

@@ -32,50 +32,66 @@ export function createMenuScreens({
         var save = get_save();
         var widgets = get_widgets();
 
+        var tier = layout.tier || 0;
         if (narrow) {
-            r.draw_text_sh(cx, ux(8), 'Niveaux', '#ffffff', ts(1), true);
-            var jtxt2 = 'Jackpotager : ' + save.vegetables.length + '/' + VEGETABLES.length;
-            r.draw_text_sh(cx, ux(30), jtxt2, '#ffffff', ts(1));
-            var vegSize2 = ux(20);
-            var vegGap2 = ux(3);
-            var vegTotal2 = VEGETABLES.length * vegSize2 + (VEGETABLES.length - 1) * vegGap2;
-            var vx02 = Math.round((W - vegTotal2) / 2);
-            for (var vi2 = 0; vi2 < VEGETABLES.length; vi2++) {
-                var v2 = VEGETABLES[vi2];
-                var ix2 = vx02 + vi2 * (vegSize2 + vegGap2), iy2 = ux(40);
-                var collected2 = save.vegetables.indexOf(v2.id) >= 0;
-                if (collected2) {
-                    r.sprite_glow(v2.sprite, ix2, iy2, vegSize2, vegSize2, r.dpr / r.renderScale);
-                    r.sprite(v2.sprite, ix2, iy2, vegSize2, vegSize2);
-                } else {
-                    r.sprite_flat(v2.sprite, 'rgba(0,0,0,0.35)', ix2, iy2, vegSize2, vegSize2);
+            if (tier === 0) {
+                r.draw_text_sh(cx, ux(8), 'Niveaux', '#ffffff', ts(1), true);
+                var jtxt2 = 'Jackpotager : ' + save.vegetables.length + '/' + VEGETABLES.length;
+                r.draw_text_sh(cx, ux(30), jtxt2, '#ffffff', ts(1));
+                var vegSize2 = ux(20);
+                var vegGap2 = ux(3);
+                var vegTotal2 = VEGETABLES.length * vegSize2 + (VEGETABLES.length - 1) * vegGap2;
+                var vx02 = Math.round((W - vegTotal2) / 2);
+                for (var vi2 = 0; vi2 < VEGETABLES.length; vi2++) {
+                    var v2 = VEGETABLES[vi2];
+                    var ix2 = vx02 + vi2 * (vegSize2 + vegGap2), iy2 = ux(40);
+                    var collected2 = save.vegetables.indexOf(v2.id) >= 0;
+                    if (collected2) {
+                        r.sprite_glow(v2.sprite, ix2, iy2, vegSize2, vegSize2, r.uiLayout.scale);
+                        r.sprite(v2.sprite, ix2, iy2, vegSize2, vegSize2);
+                    } else {
+                        r.sprite_flat(v2.sprite, 'rgba(0,0,0,0.35)', ix2, iy2, vegSize2, vegSize2);
+                    }
                 }
+            } else if (tier === 1) {
+                // Compact header (short frames): title + jackpot line only.
+                r.draw_text_sh(cx, ux(4), 'Niveaux', '#ffffff', ts(1), true);
+                var jtxt1 = 'Jackpotager : ' + save.vegetables.length + '/' + VEGETABLES.length;
+                r.draw_text_sh(cx, ux(20), jtxt1, '#ffffff', ts(1));
+            } else {
+                r.draw_text_sh(cx, ux(2), 'Niveaux', '#ffffff', ts(1), true);
             }
         } else {
-            var titleY = ux(12);
-            r.draw_text_left_sh(ux(24), titleY, 'Niveaux', '#ffffff', ts(2), true);
-            var jtxt = 'Jackpotager : ' + save.vegetables.length + '/' + VEGETABLES.length + ' légumes';
-            var jw = r.text_width(jtxt, ts(1));
-            var vegSize = ux(24);
-            var vegGap = ux(4);
-            var vegTotal = VEGETABLES.length * vegSize + (VEGETABLES.length - 1) * vegGap;
-            var blockW = Math.max(jw, vegTotal);
-            var blockX = W - ux(24) - blockW;
-            r.draw_text_left_sh(blockX, titleY + ux(4), jtxt, '#ffffff', ts(1));
-            if (save.jackpotager) {
-                r.sprite('ui-star', blockX + jw + ux(4), titleY + ux(2), ux(16), ux(16));
-            }
-            var vx0 = blockX + Math.round((blockW - vegTotal) / 2);
-            for (var vi = 0; vi < VEGETABLES.length; vi++) {
-                var v = VEGETABLES[vi];
-                var ix = vx0 + vi * (vegSize + vegGap), iy = titleY + ux(16);
-                var collected = save.vegetables.indexOf(v.id) >= 0;
-                if (collected) {
-                    r.sprite_glow(v.sprite, ix, iy, vegSize, vegSize, r.dpr / r.renderScale);
-                    r.sprite(v.sprite, ix, iy, vegSize, vegSize);
-                } else {
-                    r.sprite_flat(v.sprite, 'rgba(0,0,0,0.35)', ix, iy, vegSize, vegSize);
+            if (tier === 0) {
+                var titleY = ux(12);
+                r.draw_text_left_sh(ux(24), titleY, 'Niveaux', '#ffffff', ts(2), true);
+                var jtxt = 'Jackpotager : ' + save.vegetables.length + '/' + VEGETABLES.length + ' légumes';
+                var jw = r.text_width(jtxt, ts(1));
+                var vegSize = ux(24);
+                var vegGap = ux(4);
+                var vegTotal = VEGETABLES.length * vegSize + (VEGETABLES.length - 1) * vegGap;
+                var blockW = Math.max(jw, vegTotal);
+                var blockX = W - ux(24) - blockW;
+                r.draw_text_left_sh(blockX, titleY + ux(4), jtxt, '#ffffff', ts(1));
+                if (save.jackpotager) {
+                    r.sprite('ui-star', blockX + jw + ux(4), titleY + ux(2), ux(16), ux(16));
                 }
+                var vx0 = blockX + Math.round((blockW - vegTotal) / 2);
+                for (var vi = 0; vi < VEGETABLES.length; vi++) {
+                    var v = VEGETABLES[vi];
+                    var ix = vx0 + vi * (vegSize + vegGap), iy = titleY + ux(16);
+                    var collected = save.vegetables.indexOf(v.id) >= 0;
+                    if (collected) {
+                        r.sprite_glow(v.sprite, ix, iy, vegSize, vegSize, r.uiLayout.scale);
+                        r.sprite(v.sprite, ix, iy, vegSize, vegSize);
+                    } else {
+                        r.sprite_flat(v.sprite, 'rgba(0,0,0,0.35)', ix, iy, vegSize, vegSize);
+                    }
+                }
+            } else if (tier === 1) {
+                r.draw_text_left_sh(ux(12), ux(6), 'Niveaux', '#ffffff', ts(1), true);
+            } else {
+                r.draw_text_left_sh(ux(8), ux(4), 'Niveaux', '#ffffff', ts(1), true);
             }
         }
 
@@ -89,13 +105,21 @@ export function createMenuScreens({
             var stars = save.stars[n] || 0;
             var best = save.best[n];
             r.draw_button({ x: w.x, y: w.y, w: w.w, h: w.h, disabled: locked, focused: w.focused, pressed: w.pressed, hover: w.hover, wood: true, wood_seed: n });
+            // Compact tiers (short frames) drop the best-score line and use
+            // cell-height-proportional offsets so the number and stars stay
+            // inside the smaller cell; tier 0 keeps the historical layout.
+            var numY = w.y + (tier === 0 ? ux(6) : Math.max(ux(2), Math.round(w.h * 0.08)));
+            var starsY = w.y + (tier === 0 ? ux(23) : Math.round(w.h * 0.6));
+            var starsSize = tier === 0 ? ux(16) : Math.max(ux(8), Math.round(w.h * 0.25));
             if (locked) {
-                r.draw_wood_text(w.x + w.w / 2, w.y + ux(6), String(n), '#9a94a0', 1, true);
-                r.draw_stars(w.x + w.w / 2, w.y + ux(23), 0, ux(16));
+                r.draw_wood_text(w.x + w.w / 2, numY, String(n), '#9a94a0', 1, true);
+                if (tier < 2) { r.draw_stars(w.x + w.w / 2, starsY, 0, starsSize); }
             } else {
-                r.draw_wood_text(w.x + w.w / 2, w.y + ux(6), String(n), '#fff6e2', 1, true);
-                r.draw_stars(w.x + w.w / 2, w.y + ux(23), stars, ux(16));
-                if (best) { r.draw_wood_text(w.x + w.w / 2, w.y + ux(43), String(best), '#f2ead8', 1); }
+                r.draw_wood_text(w.x + w.w / 2, numY, String(n), '#fff6e2', 1, true);
+                if (tier < 2) { r.draw_stars(w.x + w.w / 2, starsY, stars, starsSize); }
+                if (best && tier === 0) {
+                    r.draw_wood_text(w.x + w.w / 2, w.y + ux(43), String(best), '#f2ead8', 1);
+                }
             }
         }
         r.restore_scroll_clip(clipped);
@@ -167,27 +191,62 @@ export function createMenuScreens({
         var ctx = r.ctx;
         r.draw_text_sh(cx, ux(32), 'Réglages', '#ffffff', ts(2), true);
 
+        // Double focus ring shared by the toggle rows and the links.
+        function focus_ring(x, y, w, h) {
+            ctx.strokeStyle = '#ffd166';
+            ctx.lineWidth = Math.max(1, ux(2));
+            ctx.strokeRect(x + ux(4), y + ux(4), w - ux(8), h - ux(8));
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(x + ux(2), y + ux(2), w - ux(4), h - ux(4));
+        }
+
         var clipped = r.clip_scroll(layout);
         var panel = layout.panel;
         r.draw_panel(panel.x, panel.y - offset, panel.w, panel.h);
+        // Labels fit inside the panel on narrow screens: the scale drops to
+        // the largest integer that fits (min 1, so glyphs stay on the pixel
+        // grid) instead of spilling past the panel edge. Buttons fit their
+        // label inside the face the same way — cream on cream past a danger
+        // face would erase the edge glyphs.
+        function draw_fitted_button(w) {
+            var scale = r.fit_text_scale(w.label, w.w - ux(16), ts(1), w.big);
+            if (scale === ts(1)) { r.draw_button(w); return; }
+            var copy = {};
+            for (var k in w) { copy[k] = w[k]; }
+            copy.scale = scale;
+            r.draw_button(copy);
+        }
         layout.rows.forEach(function(row) {
             var w = widget_by_action(row.action);
             var ry = row.rect.y - offset;
             var on = row.action === 'toggle_sound' ? save.settings.sound : save.settings.music;
-            r.draw_checkbox(panel.x + ux(44), ry, on, ux(14));
-            r.draw_text_left(panel.x + ux(68), ry - ux(1), row.label, '#3a2f26', ts(1), true);
-            if (w && w.focused) {
-                ctx.strokeStyle = '#ffd166';
-                ctx.lineWidth = Math.max(1, ux(2));
-                ctx.strokeRect(panel.x + ux(36), ry - ux(8), panel.w - ux(72), ux(30));
-                ctx.strokeStyle = '#ffffff';
-                ctx.lineWidth = 1;
-                ctx.strokeRect(panel.x + ux(34), ry - ux(10), panel.w - ux(68), ux(34));
-            }
+            // Checkbox and label centered in the row, even margins.
+            var boxSize = ux(14);
+            var boxY = ry + Math.round((row.rect.h - boxSize) / 2);
+            r.draw_checkbox(panel.x + ux(20), boxY, on, boxSize);
+            var rowScale = r.fit_text_scale(row.label, panel.w - ux(44) - ux(12), ts(1), false);
+            var rowLabelH = r.text_line_height(rowScale, false);
+            r.draw_text_left(panel.x + ux(44), boxY + Math.round((boxSize - rowLabelH) / 2),
+                row.label, '#3a2f26', rowScale, false);
+            if (w && w.focused) { focus_ring(row.rect.x, ry, row.rect.w, row.rect.h); }
         });
-        ['rules', 'reset'].forEach(function(a) {
+        // Links read as plain small-font labels left-aligned with the
+        // checkboxes — always underlined so they read as links, with the
+        // rows' focus ring. Buttons draw as buttons.
+        ['rules', 'notes', 'reset'].forEach(function(a) {
             var w = widget_by_action(a);
-            if (w) { r.draw_button(w); }
+            if (!w) { return; }
+            if (!w.link) { draw_fitted_button(w); return; }
+            var linkScale = r.fit_text_scale(w.label, panel.w - ux(20) - ux(12), ts(1), false);
+            var linkLabelH = r.text_line_height(linkScale, false);
+            var ly = w.y + Math.round((w.h - linkLabelH) / 2);
+            var lx = panel.x + ux(20);
+            r.draw_text_left(lx, ly, w.label, '#3a2f26', linkScale, false);
+            ctx.fillStyle = '#3a2f26';
+            ctx.fillRect(lx, ly + linkLabelH + ux(1),
+                r.text_width(w.label, linkScale, false), Math.max(1, ux(1)));
+            if (w.focused) { focus_ring(w.x, w.y, w.w, w.h); }
         });
         r.restore_scroll_clip(clipped);
         draw_current_scroll_fade(r, layout);

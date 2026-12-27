@@ -87,6 +87,7 @@ const fake_document = { createElement: function(tag) {
 
 function load_render_scope(read_src, mjsToClassic) {
     const renderSrc = ['src/core/levels.mjs', 'src/core/engine.mjs', 'src/ui/layout.mjs', 'src/ui/gestures.mjs',
+        'src/ui/guide.mjs',
         'src/render/animations.mjs', 'src/render/grass.mjs', 'src/core/autotile.mjs',
         'src/render/renderer.mjs', 'src/render/camera.mjs', 'src/render/sprites.mjs',
         'src/render/text.mjs', 'src/render/particles.mjs', 'src/render/effects.mjs',
@@ -96,6 +97,7 @@ function load_render_scope(read_src, mjsToClassic) {
     return new Function('document', renderSrc + '\n;return { Renderer: Renderer, AGLayout: AGLayout, anim_duration: anim_duration, ANIMS: ANIMS,'
         + ' anim_frame: anim_frame, anim_frame_phase: anim_frame_phase,'
         + ' make_rng: make_rng, bake_pond_water: bake_pond_water,'
+        + ' bake_canonical_water_bg: bake_canonical_water_bg,'
         + ' bake_grass_field: bake_grass_field, bake_meadow_field: bake_meadow_field,'
         + ' meadow_blade: meadow_blade, emit_tone_row: emit_tone_row,'
         + ' bake_sky_strip: bake_sky_strip,'
@@ -107,6 +109,7 @@ function load_render_scope(read_src, mjsToClassic) {
         + ' GRASS_BASE: GRASS_BASE, GRASS_SHADE: GRASS_SHADE, GRASS_DEEP: GRASS_DEEP,'
         + ' GRASS_SUN: GRASS_SUN, GRASS_HI: GRASS_HI,'
         + ' gen_glitter_column: gen_glitter_column, gen_ambient_glints: gen_ambient_glints,'
+        + ' menu_view_geometry: menu_view_geometry,'
         + ' water_glint_level: water_glint_level, W_GLINT_STEPS: W_GLINT_STEPS,'
         + ' bush_shake_dx: bush_shake_dx, BUSH_SHAKE_MS: BUSH_SHAKE_MS,'
         + ' plunge_pos: plunge_pos, PLUNGE_HOP_MS: PLUNGE_HOP_MS,'

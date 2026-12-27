@@ -51,6 +51,10 @@ function frameFlowFixture(options) {
         ensure_guide_layout: () => { calls.push(['ensure_guide']); },
         open_next_guide: () => { calls.push(['open_guide']); }
     };
+    const AGModalFlow = {
+        ensure_modal_layout: () => { calls.push(['ensure_modal']); },
+        update_scroll: (dt, reduced) => { calls.push(['modal_scroll', dt, reduced]); }
+    };
     const AGAttemptFlow = {
         on_state_change: () => { calls.push(['state_change']); },
         open_pending_win: ts => { calls.push(['pending_win', ts]); }
@@ -58,7 +62,7 @@ function frameFlowFixture(options) {
     const api = E.createFrameFlow({
         AGRunLoop, run_loop: {}, scroll_gesture: scroll,
         AGWidgetFlow, AGMenuScreens, AGOverlayScreens, AGGameScreen,
-        AGGuideFlow, AGAttemptFlow,
+        AGGuideFlow, AGModalFlow, AGAttemptFlow,
         get_screen: () => screen,
         get_run: () => run,
         get_modal: () => modal,
@@ -98,7 +102,9 @@ test('frame flow: draw dispatch preserves screen order, guide layout, widgets, a
     ]);
     const generic = frameFlowFixture({ modal: { guide: false } });
     generic.api.draw_ui(r, 0);
-    assertDeepEqual(generic.calls, [['build'], ['draw_game', r], ['draw_modal', r]]);
+    assertDeepEqual(generic.calls, [
+        ['ensure_modal'], ['build'], ['draw_game', r], ['draw_modal', r]
+    ]);
 });
 
 test('frame flow: ticks preserve timestamp clamping, event order, progress, and auto-launch', () => {
@@ -145,6 +151,18 @@ test('frame flow: simulation gates and loop scheduling preserve active-state and
     assertEqual(loop.getScheduled(), loop.api.loop);
     assertEqual(loop.api.get_last_ts(), 50);
     assertDeepEqual(loop.calls[loop.calls.length - 1], ['pending_win', 50]);
+});
+
+test('frame flow: ticks update the modal scroll only while a modal is open', () => {
+    const closed = frameFlowFixture({});
+    closed.api.tick_once(1000);
+    assertEqual(frameFlowCalls(closed.calls, 'modal_scroll').length, 0);
+    const open = frameFlowFixture({ modal: { guide: false } });
+    open.api.tick_once(1000);
+    assertDeepEqual(frameFlowCalls(open.calls, 'modal_scroll'), [['modal_scroll', 0, false]]);
+    open.api.tick_once(1016);
+    assertDeepEqual(frameFlowCalls(open.calls, 'modal_scroll'),
+        [['modal_scroll', 0, false], ['modal_scroll', 16, false]]);
 });
 
 test('frame flow: app, attempt timestamp adapter, loaders, and documentation delegate', () => {

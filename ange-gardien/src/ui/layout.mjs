@@ -3,7 +3,10 @@ const AGLayout = (function() {
     function ux(scale, n) { return Math.round(n * scale); }
     function rect(x, y, w, h) { return { x: x, y: y, w: w, h: h }; }
     function narrow(w, h, scale) { return w < 560 * scale && h > w; }
-    function guide_scale(h, scale) { return Math.min(scale, Math.max(1, h / 240)); }
+    // Uniform pixel scaling (phase 3): the height cap floors to a whole
+    // number of UI pixels — guide/intro scales stay integer like the global
+    // scale S itself (a fractional cap would reintroduce a second pixel grid).
+    function guide_scale(h, scale) { return Math.min(scale, Math.max(1, Math.floor(h / 240))); }
     function clamp_offset(layout, offset) {
         return Math.max(0, Math.min(layout.maxScroll || 0, offset));
     }
@@ -63,6 +66,18 @@ const AGLayout = (function() {
 
         if (!stacked) {
             var singleBarH = Math.min(ux(scale, 48), Math.round(h * 0.22));
+            // Height fit (short frames): the tool row overflows the frame
+            // exactly when the tool is taller than the bar. Grow the bar to
+            // the timer-label floor (ux(scale, 26) keeps the label inside
+            // its bar at any scale), then shrink the tool size in whole
+            // virtual pixels.
+            if (singleBarH < singleTool) {
+                singleBarH = Math.min(h, Math.max(singleBarH, ux(scale, 26) + ux(scale, 4)));
+                singleTool = Math.max(scale, Math.floor((singleBarH - ux(scale, 4)) / scale) * scale);
+                singleToolsW = 5 * singleTool + 4 * singleGap;
+                required = 2 * margin + singleToolsW + 2 * gap + singleTimerW +
+                    singleLaunchW + actionGap + singleLevelsW;
+            }
             var singleBotY = h - singleBarH;
             var singleY = singleBotY + Math.round((singleBarH - singleTool) / 2);
             var extra = Math.max(0, w - required);
@@ -89,10 +104,42 @@ const AGLayout = (function() {
         }
 
         var toolSize = ux(scale, 32), toolGap = ux(scale, 4);
+        // Fit the five-tool row inside the frame at any width (the unified
+        // integer scale can overflow small phones): shrink the tool size to
+        // a whole number of virtual pixels.
+        var toolsMaxW = Math.max(scale, w - 2 * margin);
+        var fitTool = Math.floor((toolsMaxW - 4 * toolGap) / 5 / scale) * scale;
+        if (fitTool >= scale && fitTool < toolSize) { toolSize = fitTool; }
         var topPad = ux(scale, 4), rowGap = ux(scale, 8), bottomPad = ux(scale, 8);
         var desiredBarH = topPad + 2 * toolSize + rowGap + bottomPad;
         var maxBarH = Math.round(h * (narrow(w, h, scale) ? 0.28 : 0.42));
         var barH = Math.max(2 * toolSize + ux(scale, 4), Math.min(desiredBarH, maxBarH));
+        // Height fit (short frames): the clamped bar lets the action row
+        // hang below the frame exactly when topPad + 2*toolSize + rowGap
+        // exceeds barH. Only then shrink the tool size in whole virtual
+        // pixels (compacting the pads first) until both rows fit on-canvas.
+        // The tool size floors at ux(scale, 26) — the timer label still fits
+        // its bar — and never exceeds the width fit; past the floor the bar
+        // takes the height it needs, capped by the frame itself.
+        if (topPad + 2 * toolSize + rowGap > barH) {
+            var minTool = Math.min(Math.max(scale, ux(scale, 26)), toolSize);
+            var fitH = Math.floor((maxBarH - topPad - rowGap - bottomPad) / 2 / scale) * scale;
+            if (fitH < toolSize) { toolSize = Math.max(minTool, fitH); }
+            if (topPad + 2 * toolSize + rowGap + bottomPad > maxBarH) {
+                topPad = ux(scale, 2); rowGap = ux(scale, 4); bottomPad = ux(scale, 4);
+                fitH = Math.floor((maxBarH - topPad - rowGap - bottomPad) / 2 / scale) * scale;
+                if (fitH < toolSize) { toolSize = Math.max(minTool, fitH); }
+            }
+            desiredBarH = topPad + 2 * toolSize + rowGap + bottomPad;
+            barH = Math.min(h, desiredBarH);
+            if (topPad + 2 * toolSize + rowGap > barH) {
+                // Absolute last resort: never exceed the frame itself.
+                fitH = Math.floor((h - topPad - rowGap - bottomPad) / 2 / scale) * scale;
+                toolSize = Math.max(scale, Math.min(toolSize, fitH));
+                desiredBarH = topPad + 2 * toolSize + rowGap + bottomPad;
+                barH = Math.min(h, desiredBarH);
+            }
+        }
         var botY = h - barH;
         var toolsW = 5 * toolSize + 4 * toolGap;
         var toolsX = Math.round((w - toolsW) / 2);
@@ -127,12 +174,54 @@ const AGLayout = (function() {
     function levels(w, h, scale, count) {
         var isNarrow = narrow(w, h, scale);
         var cols = isNarrow ? 2 : (w < ux(scale, 500) ? 3 : 6);
-        var cellW = ux(scale, 76), cellH = ux(scale, 56);
-        var gapX = ux(scale, 12), gapY = ux(scale, 12);
+        var cellW = ux(scale, 76);
+        var gapX = ux(scale, 12);
+        // The unified integer scale can make the fixed cell size overflow
+        // narrow frames (small phones at scale 2): shrink the cell width to
+        // a whole number of virtual pixels, dropping a column when even the
+        // minimum cell cannot fit — the grid always stays inside the frame.
+        var marginX = ux(scale, 8);
+        var maxGridW = Math.max(scale, w - 2 * marginX);
+        while (cols > 1 && cols * cellW + (cols - 1) * gapX > maxGridW) {
+            var fitW = Math.floor((maxGridW - (cols - 1) * gapX) / cols / scale) * scale;
+            if (fitW >= scale && fitW < cellW) { cellW = fitW; }
+            else { cols -= 1; cellW = ux(scale, 76); }
+        }
+        if (cols === 1 && cellW > maxGridW) {
+            cellW = Math.max(scale, Math.floor(maxGridW / scale) * scale);
+        }
         var gridW = cols * cellW + (cols - 1) * gapX;
         var gx0 = Math.round((w - gridW) / 2);
-        var headerH = isNarrow ? ux(scale, 68) : ux(scale, 60);
-        var navH = isNarrow ? ux(scale, 44) : ux(scale, 50);
+        // Height tiers (short frames): the forced touch scale can leave less
+        // than one full cell row in the scroll viewport, which no scroll
+        // position can reveal. Pick the first tier whose chrome still leaves
+        // one full row visible; the drawing side (draw_levels) reads `tier`
+        // to compact the header and cell content to match. Tier 0 is the
+        // historical layout, byte-identical wherever it already fit.
+        var bottomGap = ux(scale, 8);
+        var tiers = [
+            { tier: 0, headerH: isNarrow ? ux(scale, 68) : ux(scale, 60),
+                navH: isNarrow ? ux(scale, 44) : ux(scale, 50),
+                cellH: ux(scale, 56), gapY: ux(scale, 12), navBtnH: ux(scale, 32) },
+            { tier: 1, headerH: isNarrow ? ux(scale, 32) : ux(scale, 26),
+                navH: ux(scale, 36),
+                cellH: ux(scale, 40), gapY: ux(scale, 8), navBtnH: ux(scale, 24) },
+            { tier: 2, headerH: ux(scale, 24), navH: ux(scale, 28),
+                cellH: ux(scale, 28), gapY: ux(scale, 4), navBtnH: ux(scale, 20) }
+        ];
+        var ti = 0;
+        while (ti < tiers.length - 1 &&
+            h - tiers[ti].headerH - tiers[ti].navH - bottomGap < tiers[ti].cellH) { ti++; }
+        var T = tiers[ti];
+        var headerH = T.headerH, navH = T.navH, cellH = T.cellH, gapY = T.gapY;
+        var viewportH = h - headerH - navH - bottomGap;
+        if (viewportH < cellH) {
+            // Even the minimal tier cannot show one full row: shrink the
+            // cell to the remaining height (whole virtual pixels) so a
+            // scroll can still reveal a complete cell when the frame allows.
+            var fitCell = Math.floor(Math.max(0, viewportH) / scale) * scale;
+            cellH = Math.max(ux(scale, 12), Math.min(cellH, fitCell));
+        }
         var rows = Math.ceil(count / cols);
         var contentH = rows * cellH + Math.max(0, rows - 1) * gapY;
         var cells = [], n;
@@ -144,18 +233,19 @@ const AGLayout = (function() {
         if (isNarrow) {
             var nbW = Math.round((w - ux(scale, 24)) / 2);
             var navY = h - navH + ux(scale, 4);
-            settings = rect(ux(scale, 8), navY, nbW, ux(scale, 32));
-            shop = rect(ux(scale, 8) + nbW + ux(scale, 8), navY, nbW, ux(scale, 32));
+            settings = rect(ux(scale, 8), navY, nbW, T.navBtnH);
+            shop = rect(ux(scale, 8) + nbW + ux(scale, 8), navY, nbW, T.navBtnH);
         } else {
             var settingsW = ux(scale, 100), shopW = ux(scale, 104), navGap = ux(scale, 8);
             var nx = Math.round((w - settingsW - shopW - navGap) / 2);
-            var wideY = h - ux(scale, 50);
-            settings = rect(nx, wideY, settingsW, ux(scale, 32));
-            shop = rect(nx + settingsW + navGap, wideY, shopW, ux(scale, 32));
+            var wideY = h - navH;
+            settings = rect(nx, wideY, settingsW, T.navBtnH);
+            shop = rect(nx + settingsW + navGap, wideY, shopW, T.navBtnH);
         }
         return scroll_metrics({
-            narrow: isNarrow, cols: cols, cells: cells, settings: settings, shop: shop
-        }, headerH, h - headerH - navH - ux(scale, 8), contentH);
+            narrow: isNarrow, cols: cols, cells: cells, settings: settings, shop: shop,
+            tier: T.tier
+        }, headerH, h - headerH - navH - bottomGap, contentH);
     }
 
     function shop(w, h, scale, items, status, wrap, minLineH) {
@@ -202,31 +292,69 @@ const AGLayout = (function() {
     }
 
     function settings(w, h, scale) {
-        var pw = Math.min(ux(scale, 360), w - ux(scale, 32));
+        // Responsive margins: the panel is capped at 360 virtual px and never
+        // closer than 16 virtual px to the frame edges, so narrow screens get
+        // a narrower panel instead of clipped content. ONE panel holds all
+        // the content, stacked vertically: the two toggle rows, the Guide and
+        // Notes de version links (full panel width), then the red-tinted
+        // reset button as the LAST content element. Retour stays fixed at the
+        // bottom, outside the scroll region.
+        var margin = ux(scale, 16);
+        var pw = Math.min(ux(scale, 360), w - 2 * margin);
         var px = Math.round((w - pw) / 2);
         var titleH = ux(scale, 56);
-        var panel = rect(px, titleH + ux(scale, 8), pw, ux(scale, 200));
-        var soundY = panel.y + ux(scale, 29);
-        var musicY = soundY + ux(scale, 48);
-        var extraY = soundY + ux(scale, 96);
-        var halfW = Math.round((pw - ux(scale, 8)) / 2);
+        var padY = ux(scale, 12), rowH = ux(scale, 24), gap = ux(scale, 6);
+        // The four list items (toggles and links) sit tighter together than
+        // the reset button, which keeps a larger gap as a separate action.
+        // Rows hug their content (14px checkbox / label) so the checkboxes
+        // read as one compact list instead of floating in tall rows.
+        var itemGap = ux(scale, 2);
+        var linkH = ux(scale, 24), resetH = ux(scale, 36);
+        var panelY = titleH + ux(scale, 8);
+        var y = panelY + padY;
+        var soundY = y; y += rowH + itemGap;
+        var musicY = y; y += rowH + itemGap;
+        var rulesY = y; y += linkH + itemGap;
+        var notesY = y; y += linkH + gap;
+        var resetY = y;
+        // The panel hugs its stacked content: the height derives from the
+        // final cursor position, so it cannot drift from the row placement.
+        var panel = rect(px, panelY, pw, resetY + resetH + padY - panelY);
         var rows = [
-            { action: 'toggle_sound', label: 'Son', rect: rect(px, soundY, pw, ux(scale, 40)) },
-            { action: 'toggle_music', label: 'Musique', rect: rect(px, musicY, pw, ux(scale, 40)) }
+            { action: 'toggle_sound', label: 'Son', rect: rect(px, soundY, pw, rowH) },
+            { action: 'toggle_music', label: 'Musique', rect: rect(px, musicY, pw, rowH) }
         ];
         var back = rect(Math.round((w - ux(scale, 120)) / 2), h - ux(scale, 60), ux(scale, 120), ux(scale, 36));
         return scroll_metrics({
             panel: panel, rows: rows,
-            rules: rect(px, extraY, halfW, ux(scale, 36)),
-            reset: rect(px + halfW + ux(scale, 8), extraY, halfW, ux(scale, 36)),
+            rules: rect(px, rulesY, pw, linkH),
+            notes: rect(px, notesY, pw, linkH),
+            // The reset button keeps side margins inside the panel instead
+            // of touching its borders.
+            reset: rect(px + ux(scale, 20), resetY, pw - 2 * ux(scale, 20), resetH),
             back: back
-        }, titleH, back.y - ux(scale, 8) - titleH, ux(scale, 208));
+        }, titleH, back.y - ux(scale, 8) - titleH,
+            panel.y + panel.h + ux(scale, 12) - titleH);
     }
 
     function guide(W, H, scale, spec, wrap, minLineH) {
         scale = guide_scale(H, scale);
         var lineH = Math.max(ux(scale, 11), minLineH || 0);
-        if (spec.preview && W >= 320 && H < 180) {
+        // Uniform pixel scaling (phase 3): the preview scene snaps to whole
+        // multiples of the UI pixel scale — box = worldW*m*scale x
+        // worldH*m*scale for an integer m >= 1 — so scene pixels are whole UI
+        // pixels like everything else (m = 1 shows the scene exactly like
+        // in-game). When even m = 1 does not fit, the preview is omitted
+        // rather than drawn off-grid. The scene's world-pixel size arrives
+        // via spec.preview: guide-flow derives it from the page's scene and
+        // the canonical CELL (guide.mjs owns the scene dims, renderer.mjs the
+        // cell size), so this module carries no scene-size literals. A
+        // malformed spec (no positive world size) degrades to no preview.
+        var previewSpec = spec.preview && spec.preview.worldW > 0 && spec.preview.worldH > 0
+            ? spec.preview : null;
+        var sceneW = previewSpec ? previewSpec.worldW * scale : 0;
+        var sceneH = previewSpec ? previewSpec.worldH * scale : 0;
+        if (previewSpec && W >= 320 && H < 180) {
             var shortMargin = ux(scale, 4);
             var shortW = Math.min(ux(scale, 460), Math.max(1, W - 2 * shortMargin));
             var shortX = Math.round((W - shortW) / 2);
@@ -239,8 +367,20 @@ const AGLayout = (function() {
             var shortPageH = shortTextH;
             var shortButtonH = ux(scale, 20);
             var shortInnerW = Math.max(1, shortW - 2 * shortPad);
-            var shortPreviewColW = Math.min(ux(scale, 140), Math.floor(shortInnerW * 0.42));
-            var shortColumnGap = ux(scale, 8);
+            var shortFixed = 2 * shortPad + shortTitleH + shortSubtitleH + shortPageH +
+                shortButtonH + shortGap * 4;
+            var shortAvailable = Math.max(0, shortMaxH - shortFixed);
+            // Whole-scene multiples only: m >= 1 whenever one scene fits the
+            // content band (the old 48*scale cap sat below one scene height,
+            // forcing m = 0 always). When even m = 1 does not fit, the preview
+            // is omitted AND its column is not reserved — the text takes the
+            // full width instead of squeezing beside a blank column.
+            var shortColW = Math.min(ux(scale, 140), Math.floor(shortInnerW * 0.42));
+            var shortM = Math.min(Math.floor(shortColW / sceneW),
+                Math.floor(shortAvailable / sceneH));
+            if (shortM < 1) { shortM = 0; }
+            var shortPreviewColW = shortM > 0 ? shortColW : 0;
+            var shortColumnGap = shortM > 0 ? ux(scale, 8) : 0;
             var shortTextW = Math.max(1, shortInnerW - shortPreviewColW - shortColumnGap);
             var shortWrapped = wrap(spec.text || '', shortTextW);
             if (!shortWrapped.length) { shortWrapped = ['']; }
@@ -248,11 +388,7 @@ const AGLayout = (function() {
                 return { text: text, h: shortTextH };
             });
             var shortTextHeight = shortLines.length * shortTextH;
-            var shortFixed = 2 * shortPad + shortTitleH + shortSubtitleH + shortPageH +
-                shortButtonH + shortGap * 4;
-            var shortAvailable = Math.max(0, shortMaxH - shortFixed);
-            var shortPreviewH = Math.max(0, Math.min(ux(scale, 48),
-                shortAvailable, Math.floor(shortPreviewColW / 2)));
+            var shortPreviewH = sceneH * shortM;
             var shortContentH = Math.max(shortPreviewH, shortTextHeight);
             if (shortContentH <= shortAvailable) {
                 var shortTotal = shortFixed + shortContentH;
@@ -264,8 +400,8 @@ const AGLayout = (function() {
                 var shortSubtitleY = shortCursor;
                 shortCursor += shortSubtitleH + shortGap;
                 var shortContentY = shortCursor;
-                var shortPreviewW = shortPreviewH * 2;
-                var shortPreview = shortPreviewH > 0 ? rect(
+                var shortPreviewW = sceneW * shortM;
+                var shortPreview = shortM > 0 ? rect(
                     shortX + shortPad + Math.floor((shortPreviewColW - shortPreviewW) / 2),
                     shortContentY + Math.floor((shortContentH - shortPreviewH) / 2),
                     shortPreviewW, shortPreviewH) : null;
@@ -316,49 +452,50 @@ const AGLayout = (function() {
                 ux(scale, minimal ? 10 : (compact ? 14 : 18)));
             var pageH = lineH;
             var buttonH = ux(scale, minimal ? 20 : (compact ? 26 : 32));
-            var maxPreview = ux(scale, minimal ? 48 : (compact ? 80 : 150));
-            var minPreview = ux(scale, minimal ? 24 : (compact ? 36 : 64));
+            // Scene-coherent preview cap: whole multiples only, at most one
+            // scene (two would need twice the scene height). The old
+            // compact/minimal caps (80/48) sat below one scene height,
+            // forcing m = 0 in those tiers even when a whole scene fit —
+            // previews vanished on screens that could show them.
+            var maxPreview = ux(scale, 150);
             var textW = Math.max(1, w - 2 * pad);
             var wrapped = wrap(spec.text || '', textW);
             if (!wrapped.length) { wrapped = ['']; }
             var lines = wrapped.map(function(text) { return { text: text, h: lineH }; });
             var textH = lines.length * lineH;
-            var gapCount = spec.preview ? 5 : 4;
+            var gapCount = previewSpec ? 5 : 4;
             var fixed = 2 * pad + titleH + subtitleH + pageH + buttonH + gap * gapCount;
             var available = Math.max(0, maxH - fixed);
-            var previewH = 0;
-            if (spec.preview) {
-                previewH = Math.max(0, Math.min(maxPreview, available - textH, Math.floor(textW / 2)));
+            var previewM = 0, previewH = 0;
+            if (previewSpec) {
+                var availH = Math.max(0, Math.min(maxPreview, available - textH));
+                previewM = Math.min(Math.floor(textW / sceneW), Math.floor(availH / sceneH));
+                if (previewM < 1) { previewM = 0; }
+                previewH = sceneH * previewM;
             }
             var total = fixed + textH + previewH;
-            var fits = total <= maxH && (!spec.preview || previewH >= minPreview);
+            var fits = total <= maxH && (!previewSpec || previewM >= 1);
             if (fits || si === 2) {
                 chosen = { pad: pad, gap: gap, titleH: titleH, subtitleH: subtitleH,
                     pageH: pageH, buttonH: buttonH, textW: textW, lines: lines,
-                    textH: textH, fixed: fixed, previewH: previewH, total: total,
-                    minPreview: minPreview, previewRequested: !!spec.preview };
+                    textH: textH, fixed: fixed, previewM: previewM, previewH: previewH,
+                    total: total, previewRequested: !!previewSpec };
             }
         }
+        // Glyph-safe degradation for the forced last tier: line boxes keep
+        // their natural heights (never squeezed below the glyph metrics —
+        // minLineH); when the text still overflows, lines are truncated from
+        // the end. No preview reduction loop is needed: previewM >= 1 implies
+        // total <= maxH by construction (the preview budget is carved out of
+        // the same available height), so a chosen preview never overflows.
         var excess = chosen.total - maxH;
-        if (excess > 0 && chosen.previewH > chosen.minPreview) {
-            var reduction = Math.min(chosen.previewH - chosen.minPreview, excess);
-            chosen.previewH -= reduction;
-            excess -= reduction;
+        while (excess > 0 && chosen.lines.length) {
+            var dropped = chosen.lines.pop();
+            chosen.textH -= dropped.h;
+            excess -= dropped.h;
         }
-        if (excess > 0 && chosen.textH > 0) {
-            var availableText = Math.max(0, maxH - chosen.fixed - chosen.previewH);
-            var factor = availableText / chosen.textH;
-            chosen.textH = 0;
-            chosen.lines.forEach(function(line) {
-                line.h = Math.max(1, Math.floor(line.h * factor));
-                chosen.textH += line.h;
-            });
-            excess = chosen.fixed + chosen.previewH + chosen.textH - maxH;
-        }
-        if (excess > 0 && chosen.previewH > 1) {
-            chosen.previewH = Math.max(1, chosen.previewH - excess);
-        }
-        var hasPreview = chosen.previewRequested && chosen.previewH > 0;
+        chosen.total = chosen.fixed + chosen.textH + chosen.previewH;
+        var hasPreview = chosen.previewRequested && chosen.previewM > 0;
         var fixed = chosen.fixed - (chosen.previewRequested && !hasPreview ? chosen.gap : 0);
         var h = Math.min(maxH, fixed + chosen.textH + chosen.previewH);
         var y = Math.max(Math.round(margin / 2), Math.round((H - h) / 2));
@@ -369,8 +506,7 @@ const AGLayout = (function() {
         cursor += chosen.subtitleH + chosen.gap;
         var preview = null;
         if (hasPreview) {
-            var pw = Math.min(chosen.textW, chosen.previewH * 2);
-            var ph = Math.round(pw / 2);
+            var pw = sceneW * chosen.previewM, ph = sceneH * chosen.previewM;
             preview = rect(x + Math.round((w - pw) / 2), cursor, pw, ph);
             cursor += ph + chosen.gap;
         }
@@ -400,17 +536,30 @@ const AGLayout = (function() {
     }
 
     // Modal geometry: title lines, content lines and buttons fitted into the
-    // viewport. Two metric sets are tried in order — standard, then compact
-    // for short screens — and content lines are guaranteed to stay above the
-    // button row (in pathological cases gaps drop to zero and line heights
-    // are squeezed proportionally rather than overlap the buttons).
+    // viewport. Three metric sets are tried in order — standard, compact,
+    // then tight for short screens. Content line boxes keep their natural
+    // heights, which never go below the real glyph metrics: when even the
+    // tight tier overflows, gaps drop to zero and EVERY line is kept — the
+    // content scrolls inside the region between the header and the button
+    // row (scroll metrics below) instead of being truncated. Text is never
+    // squeezed into unreadable overlap, and the buttons always stay inside
+    // the modal and reachable.
     // minLineH is the real height of one text line (glyphs + shadow offset).
     function modal(W, H, scale, spec, wrap, minLineH) {
         var minTextH = minLineH || 0;
         var titleLines = spec.title || [];
         var buttonCount = (spec.buttons || []).length;
-        function metrics(compact) {
-            return compact ? {
+        function metrics(tier) {
+            if (tier === 2) {
+                return {
+                    titleLineH: ux(scale, 14), padTop: ux(scale, 4), padBot: ux(scale, 2),
+                    gap: ux(scale, 1), textH: Math.max(ux(scale, 9), minTextH),
+                    starsH: ux(scale, 20), starsSize: ux(scale, 16),
+                    footerH: ux(scale, 36), buttonH: ux(scale, 20), buttonOff: ux(scale, 28),
+                    margin: ux(scale, 8)
+                };
+            }
+            return tier === 1 ? {
                 titleLineH: ux(scale, 20), padTop: ux(scale, 6), padBot: ux(scale, 4),
                 gap: ux(scale, 1), textH: Math.max(ux(scale, 11), minTextH),
                 starsH: ux(scale, 30), starsSize: ux(scale, 26),
@@ -424,9 +573,18 @@ const AGLayout = (function() {
                 margin: ux(scale, 40)
             };
         }
-        var chosen = null, si, M, mw, headerH, lines, h, maxH;
-        for (si = 0; si < 2 && !chosen; si++) {
-            M = metrics(si === 1);
+        var chosen = null, si, M, mw, headerH, lines, total, modalH, maxH;
+        // A line may carry gapBefore (virtual px): extra breathing room above
+        // it — the release-notes modal uses it to separate version headers
+        // from the previous version's notes.
+        function lineGapBefore(ln) { return ux(scale, ln.gapBefore || 0); }
+        function recompute(gap) {
+            total = headerH + ux(scale, 2) + M.footerH;
+            lines.forEach(function(ln) { total += lineGapBefore(ln) + ln.h + gap; });
+            modalH = Math.min(total, maxH);
+        }
+        function build(tier) {
+            M = metrics(tier);
             mw = Math.min(ux(scale, 380), W - ux(scale, 24));
             headerH = M.padTop + titleLines.length * M.titleLineH + M.padBot;
             lines = [];
@@ -434,65 +592,116 @@ const AGLayout = (function() {
                 lines.push({ stars: spec.stars, h: M.starsH, size: M.starsSize });
             }
             if (spec.text) {
-                wrap(spec.text, Math.max(1, mw - ux(scale, 40))).forEach(function(ln) {
+                wrap(spec.text, Math.max(1, mw - ux(scale, 24))).forEach(function(ln) {
                     lines.push({ text: ln, color: '#3a2f26', scale: 1, h: M.textH });
                 });
             }
             if (spec.extra) {
+                // Extra lines wrap like the body text (same width), keeping
+                // their own color and scale on every wrapped segment — the
+                // release-notes modal relies on this for long note lines.
+                // gapBefore applies to the first wrapped segment only.
                 spec.extra.forEach(function(ln) {
-                    lines.push({ text: ln.text, color: ln.color, scale: ln.scale || 1,
-                        h: Math.round(M.textH * (ln.scale || 1)) });
+                    var lnScale = ln.scale || 1;
+                    // Measure at the scale the segment will be DRAWN at
+                    // (mirrors ts: Math.max(1, Math.round(n * uiScale))) —
+                    // a scaled line wrapped at scale 1 would overflow.
+                    var absScale = Math.max(1, Math.round(lnScale * scale));
+                    wrap(ln.text, Math.max(1, mw - ux(scale, 24)), absScale).forEach(function(segment, segIndex) {
+                        lines.push({ text: segment, color: ln.color, scale: lnScale,
+                            h: Math.round(M.textH * lnScale),
+                            gapBefore: segIndex === 0 ? ln.gapBefore : 0 });
+                    });
                 });
             }
-            h = headerH + ux(scale, 2);
-            lines.forEach(function(ln) { h += ln.h + M.gap; });
-            h += M.footerH;
             maxH = H - M.margin;
-            if (h <= maxH || si === 1) {
+            recompute(M.gap);
+        }
+        // Content fits when every line ends above the button row.
+        function contentFits(gap) {
+            var bottom = headerH, n = lines.length;
+            lines.forEach(function(ln, i) {
+                bottom += lineGapBefore(ln) + ln.h + (i < n - 1 ? gap : 0);
+            });
+            return bottom <= modalH - M.buttonOff;
+        }
+        for (si = 0; si < 3 && !chosen; si++) {
+            build(si);
+            if (contentFits(M.gap) && modalH >= headerH) {
                 chosen = { M: M, mw: mw, headerH: headerH, lines: lines,
-                    h: Math.min(h, maxH) };
+                    modalH: modalH, gap: M.gap };
             }
         }
+        if (!chosen) {
+            // No tier fits: degrade to the tight tier with zero gaps and keep
+            // EVERY line — overflowing content scrolls inside the modal
+            // (scroll metrics below) instead of being truncated away.
+            build(2);
+            recompute(0);
+            chosen = { M: M, mw: mw, headerH: headerH, lines: lines,
+                modalH: modalH, gap: 0 };
+        }
         M = chosen.M;
-        var modalH = chosen.h;
+        modalH = chosen.modalH;
         var x = Math.round((W - chosen.mw) / 2);
         var y = Math.max(Math.round(M.margin / 2), Math.round((H - modalH) / 2));
         var buttons = [], i;
         if (buttonCount) {
+            // Buttons always stay inside the modal, even when the frame is
+            // too short for the tier's nominal button metrics.
+            var buttonH = Math.min(M.buttonH, modalH);
+            var buttonOff = Math.max(buttonH, Math.min(M.buttonOff, modalH));
             var bw = Math.min(ux(scale, 150),
                 Math.round((chosen.mw - ux(scale, 24)) / buttonCount) - ux(scale, 8));
             var gapB = ux(scale, 12);
-            var total = buttonCount * bw + (buttonCount - 1) * gapB;
-            var x0 = Math.round((W - total) / 2);
+            var totalB = buttonCount * bw + gapB * (buttonCount - 1);
+            var x0 = Math.round((W - totalB) / 2);
             for (i = 0; i < buttonCount; i++) {
-                buttons.push({ x: x0 + i * (bw + gapB), y: y + modalH - M.buttonOff,
-                    w: bw, h: M.buttonH });
-            }
-        }
-        // Hard guarantee: content lines never run into the button row.
-        var gap = M.gap;
-        if (buttonCount && lines.length) {
-            var avail = (y + modalH - M.buttonOff) - (y + chosen.headerH);
-            var need = 0, sumH = 0;
-            lines.forEach(function(ln) { need += ln.h + gap; sumH += ln.h; });
-            if (need > avail) {
-                gap = 0;
-                if (sumH > avail && sumH > 0) {
-                    var factor = Math.max(0, avail) / sumH;
-                    lines.forEach(function(ln) {
-                        ln.h = Math.max(1, Math.floor(ln.h * factor));
-                        if (ln.size !== undefined) { ln.size = Math.min(ln.size, ln.h); }
-                    });
-                }
+                buttons.push({ x: x0 + i * (bw + gapB), y: y + modalH - buttonOff,
+                    w: bw, h: buttonH });
             }
         }
         var ly = y + chosen.headerH;
-        lines.forEach(function(ln) { ln.y = ly; ly += ln.h + gap; });
+        var contentTop = ly;
+        var contentBottom = ly;
+        lines.forEach(function(ln) {
+            ly += lineGapBefore(ln);
+            ln.y = ly;
+            ly += ln.h + chosen.gap;
+            contentBottom = ln.y + ln.h;
+        });
+        // Scroll metrics: the content region runs from below the header down
+        // to the button row (or the modal bottom when there are no buttons).
+        // Content taller than the region scrolls; content that fits yields
+        // maxScroll 0 and draws exactly as before. textX left-aligns the
+        // content lines, matching the wrap width (12 virtual px insets).
+        var buttonsTop = buttons.length ? buttons[0].y : y + modalH - ux(scale, 6);
+        var contentViewportH = Math.max(0, buttonsTop - contentTop);
+        var contentH = Math.max(0, contentBottom - contentTop);
         return {
             x: x, y: y, w: chosen.mw, h: modalH, headerH: chosen.headerH,
             titleY0: y + M.padTop, titleLineH: M.titleLineH,
-            lines: lines, buttons: buttons
+            lines: lines, buttons: buttons,
+            textX: x + ux(scale, 12),
+            contentTop: contentTop,
+            contentViewportH: contentViewportH,
+            contentH: contentH,
+            // A zero-height region (ultra-short frame: the button row sits
+            // above the header) can neither scroll nor hit-test — report
+            // maxScroll 0 so wheel, drag and keys stay inert instead of
+            // scrolling an invisible offset.
+            maxScroll: contentViewportH > 0 ? Math.max(0, contentH - contentViewportH) : 0
         };
+    }
+
+    // Hit test for a scrollable modal's content region, in frame coords:
+    // the rectangle between the header and the button row, only while the
+    // content actually overflows. Shared by the wheel and pointer paths so
+    // the region policy lives in exactly one place.
+    function modal_content_hit(m, fx, fy) {
+        return !!(m && m.maxScroll > 0 &&
+            fx >= m.x && fx < m.x + m.w &&
+            fy >= m.contentTop && fy < m.contentTop + m.contentViewportH);
     }
 
     // Canonical orientation predicate: portrait means taller than wide.
@@ -503,8 +712,9 @@ const AGLayout = (function() {
     // Title-screen ui scale: like guide_scale, never let a touch scale make
     // the title UI taller than a short viewport can host (phone landscape
     // with browser chrome) — the Jouer button and the texts shrink together
-    // instead of colliding with Toudou or the title.
-    function intro_scale(h, scale) { return Math.min(scale, Math.max(1, h / 240)); }
+    // instead of colliding with Toudou or the title. Floored to a whole
+    // number of UI pixels (uniform pixel scaling, phase 3).
+    function intro_scale(h, scale) { return Math.min(scale, Math.max(1, Math.floor(h / 240))); }
 
     // Title text top on the title screen: near the top edge, except in
     // portrait where it drops below the sky strip (skyBottomY, viewport px)
@@ -763,6 +973,7 @@ const AGLayout = (function() {
         narrow: narrow, portrait: portrait, guide_scale: guide_scale,
         game: game, levels: levels, shop: shop,
         settings: settings, guide: guide, modal: modal,
+        modal_content_hit: modal_content_hit,
         intro_screen: intro_screen, intro_button: intro_button,
         intro_title_y: intro_title_y, intro_scale: intro_scale,
         intro_screen_frame: intro_screen_frame,

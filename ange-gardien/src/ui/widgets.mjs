@@ -131,8 +131,9 @@ export function createWidgets({ LEVELS, option_level }) {
             layout.rows.forEach(function(row) {
                 list.push(make_widget(row.action, row.rect, offset));
             });
-            list.push(make_widget('rules', layout.rules, offset, { label: 'Guide' }));
-            list.push(make_widget('reset', layout.reset, offset, { label: 'Réinit.' }));
+            list.push(make_widget('rules', layout.rules, offset, { label: 'Guide', link: true }));
+            list.push(make_widget('notes', layout.notes, offset, { label: 'Notes de version', link: true }));
+            list.push(make_widget('reset', layout.reset, offset, { label: 'Réinitialiser', danger: true }));
             list.push(make_widget('back', layout.back, 0, { label: 'Retour' }));
         }
         return list;

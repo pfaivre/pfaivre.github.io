@@ -206,8 +206,9 @@ Entering a screen resets its scroll state.
 
 - **Wheel:** scrolling over an overflowing viewport updates its target. Line-based deltas
   are multiplied by 16 px and page-based deltas by the viewport height. Wheel input outside
-  the viewport, in a modal, on the introduction or game screen, or when content does not
-  overflow is not captured.
+  the viewport, on the introduction or game screen, or when content does not overflow is not
+  captured; while a modal is open the wheel only scrolls its overflowing content region
+  (below).
 - **Focus reveal:** Tab navigation brings an offscreen focused widget into view. Reveal is
   calculated in target-offset coordinates, including while an earlier scroll animation is
   still running. Focus movement on scrollable widgets cancels a fling even when no target
@@ -228,6 +229,24 @@ A new pointer gesture or `pointercancel` stops active dragging, fling, or snap-b
 clamps overscroll. Wheel input and focus movement on scrollable widgets cancel fling;
 changing screens resets scroll state. Reduced motion makes target
 changes and snap-back immediate and suppresses fling.
+
+Generic modals (win, fail, reset, release notes) draw their content left-aligned below the
+title, 12 virtual px from the panel's side edges. When the content is taller than the region
+between the header and the button row, it scrolls inside that region instead of being
+truncated: the region is clipped, edge fades hint at the hidden ends, and the title and
+buttons stay fixed. Scrolling reuses the menu-screen gesture physics of §4.3 through
+`AGGestures.create_scroll` — the wheel over the content region and PageUp/PageDown (one
+viewport) / Home/End (the ends) set animated targets, vertical drags past the 8 px threshold
+run 1:1 with 0.35 rubber-band resistance past the edges, and the release flings or springs
+back (it does not click through) — while the arrow keys keep moving button focus. A new
+pointer down or `pointercancel` stops modal scroll motion and clamps overscroll like the
+screens (§4.3), and closing the modal mid-drag drops the gesture instead of stranding it.
+The modal re-derives its geometry when the frame or UI scale changes (window resize): any
+in-flight scroll gesture is dropped and the scroll position clamps to the new range. Content
+that fits keeps a zero scroll range and draws exactly as before; a frame too short to host
+any content region (button row above the header) reports a zero scroll range so no input
+scrolls an invisible offset. Words wider than the region are split across lines rather than
+clipped. Version tags in the release notes carry a paragraph margin above them.
 
 ### 4.4 Game camera pan
 
@@ -259,7 +278,8 @@ level receives a missed mechanic guide on the first later level where it is pres
 Guides due on the same level are queued rather than overlapping.
 
 Each page presents one concept under the **Ange gardien** title and a concept subtitle.
-Every page has a fixed 6×3 illustrative scene on a 2:1 preview, containing only the
+Every page has a fixed 4×3 illustrative scene on a 4:3 preview (128×96 world px),
+containing only the
 relevant sprites and no board crop or highlight squares. Scenes use the board's procedural
 grass texture, autotile edges, cell shading, sprite anchors, and ground/cast shadows. The
 general pages cover the goal, arrows, and bushes; the arrow example places Toudou directly
@@ -276,9 +296,12 @@ costs time.
 
 Dismissing an automatic guide persists its own seen flag, so it never reopens automatically.
 The general flag and the cut-grass, katana, mine, and interrupteur flags are independent.
-The settings **Guide** button opens the complete guide manually; dismissing it records only
-the topic groups actually viewed. Guide scaling is capped by viewport height; short wide
-screens place the scene beside the text so the preview remains visible.
+The settings **Guide** link opens the complete guide manually; dismissing it records only
+the topic groups actually viewed. Guide scaling is capped by viewport height with an
+integer cap (whole UI pixels only); short wide screens place the scene beside the text.
+The preview scene snaps to whole multiples of the UI pixel scale (128·m·S × 96·m·S for
+the 4×3-cell scene, integer m ≥ 1 — m = 1 shows it exactly like in-game) and is omitted
+when even one multiple does not fit, rather than drawn off-grid.
 
 ## 5. Score, rewards, and persistence
 
@@ -357,8 +380,20 @@ outside it.
    result and navigation actions. Onboarding guides open as paged pop-ups on level entry.
 4. **Boutique:** wallet balance and one row per upgrade with its icon, level, price, and
    purchase state.
-5. **Settings and guide:** sound and music toggles, keyboard help, navigation, save-reset
-   confirmation, and a **Guide** button that opens the complete paged guide manually.
+5. **Settings:** one panel that respects frame margins and shrinks on narrow screens holds
+   all the content stacked vertically — the sound and music toggles and the **Guide** /
+   **Notes de version** links are 24 virtual px tall with small-font labels and sit 2
+   virtual px apart (rows hug their 14 px checkbox/label content), the links aligned with
+   the checkboxes (same color as the row labels, always underlined so they read as links,
+   full-width click targets, the rows' focus ring), then a red-tinted **Réinitialiser**
+   button 6 virtual px below with side margins inside the panel as the last element (with
+   save-reset confirmation); **Retour** stays fixed at the bottom, outside the scroll
+   region, and returns to the level select. Labels never spill past the panel or a button
+   face: on narrow screens each label drops to the largest integer text scale that fits
+   (minimum 1, so glyphs stay on the pixel grid), text and underline shrinking together.
+   The Guide link opens the complete paged guide
+   manually; the Notes de version link opens a modal listing the last published build
+   versions with brief change notes (newest first, capped at 8).
 
 The win modal shows the score breakdown and stars. The fail modal announces time-out and
 offers level 1 or level select.
@@ -372,6 +407,22 @@ by water, soft outlines, and a shared limited palette. Gameplay takes place in a
 544×384 framebuffer with a 15×10 board of 32×32 tiles. The display scales with nearest
 neighbor sampling so pixels remain sharp.
 
+**Uniform pixel scaling.** The whole game renders on ONE global integer pixel scale S,
+derived from the safe frame on every resize (S = max(min, floor(min(frameW/544,
+frameH/384))), min = 1 on desktop, 2 on touch; board zoom and UI scale are the same
+value). One virtual pixel is S CSS px on every screen and in every space. Every
+rasterized element snaps to this grid: sprites, text and particles draw in world/UI
+units under the integer scale; the wood texture and the vegetable glow bake at
+virtual-pixel resolution and upscale by an integer factor; menu and title backgrounds
+bake at the visible world size and draw at S with integer offsets; guide preview scenes
+snap to whole multiples of S; dither cells snap to S. Deliberate exceptions: transition
+motion (iris edge, content slides) stays smooth; fractional device-pixel-ratio
+displays cannot factor into whole numbers (the renderer falls back to device-pixel
+rendering there); guide and intro modals cap their local scale by viewport height
+(integer cap, never above S) so short frames stay readable; and the per-font text
+shadow keeps a flat unscaled offset/blur (1px small font, 2px big font) — finer than
+the glyph grid at S > 1, a deliberate look.
+
 The board has a subtle alternating-tile shading aid. Tall objects overflow into the tile
 above and occlude objects behind them in row-major order. Placed items, pickups, Toudou,
 and scenery use consistent contact or cast shadows.
@@ -381,7 +432,10 @@ full-screen perspective grass meadow with a strolling Toudou under the same
 drifting clouds as the menu screens: the scene covers the whole viewport edge
 to edge (no letterbox), top-anchored whenever the ground line allows so the
 drifting sky stays visible even on ultrawide screens; the ground line itself
-is visible on every aspect ratio. The **Jouer** button is bottom-aligned, just
+is visible on every aspect ratio. While a window drag is actively resizing the
+viewport, the meadow bakes at reduced density (sparser blades, coarser dither)
+to keep the drag responsive, and returns to full density on the first quiet
+frame. The **Jouer** button is bottom-aligned, just
 above the homage disclaimer; on short screens where that would cover Toudou it
 moves up between the title and his halo, and never covers him — when the free
 band cannot fit the button it grazes the title instead, and the title UI scale
@@ -412,8 +466,8 @@ Animation communicates game state:
 - Floating text, particles, confetti, and screen shake reinforce pickups and outcomes.
 - The title ↔ level select switch plays a dithered fade through the panel cream:
   the old screen's last frame is snapshotted, an ordered 8×8 Bayer dither of
-  cream pixels (4 CSS px cells) grows to full coverage over ~320 ms, then
-  shrinks away over ~320 ms to reveal the new screen.
+  cream pixels (cells snapped to the pixel grid, ≈4 CSS px) grows to full
+  coverage over ~320 ms, then shrinks away over ~320 ms to reveal the new screen.
 - Entering or leaving a level plays a black iris wipe. Entering (from the
   level select or the win/fail modals): a black circle grows from the pressed
   button over ~640 ms until it covers the old screen, a ~200 ms hold pauses
@@ -431,8 +485,9 @@ Animation communicates game state:
   captured as a transparent layer, background excluded — slides out one side
   while the new screen's live content slides in from the other, over the
   live menu background, which glides at a fraction of the content speed to a
-  new resting offset and STAYS there after the push (constant cover scale;
-  the menu bg carries baked bleed on each side that absorbs the sway, so no
+  new resting offset and STAYS there after the push (constant integer scale,
+  sway quantized to whole world pixels; the menu bg bakes at the visible world
+  size and carries baked bleed on each side that absorbs the sway, so no
   edge is ever exposed and nothing is stretched or zoomed). Moving right along the
   shelf (toward the boutique) pushes the content left; moving left (toward
   the settings) pushes it right.

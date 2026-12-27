@@ -23,6 +23,11 @@ const DECK_TOP_Y = RENDER_H - 16;
 
 const MIN_ZOOM = 1;
 const TOUCH_MIN_ZOOM = 2;
+// Maximum menu push-transition background sway, as a fraction of the viewport
+// width. Canonical value for the menu background bleed (background.mjs
+// menu_view_geometry); transition.mjs carries the same value as a literal
+// (it loads standalone in tests, like W_BASE) cross-pinned by test-render.js.
+const MENU_SWAY_FRAC = 0.05;
 const W_BASE = '#3f8fd2', W_DEEP = '#3584c8', W_CREST = '#4f9cda', W_CREST_HI = '#5aa8e0';
 // W_BASE is also the #board-canvas CSS background (ange-gardien.css) and is
 // hardcoded in src/render/transition.js capture() (which loads standalone
@@ -86,11 +91,20 @@ export function Renderer(canvas) {
     this.cell = CELL;
     this.ox = BOARD_OX;
     this.oy = BOARD_OY;
-    this.bg = null;
-    this.menuBg = null; // wider menu bg (RENDER_W + 2*MENU_BG_BLEED), built by build_bg
+    // Per-kind background caches — background.mjs owns the builders, the
+    // keys and the kind dispatch (active_bg_kind). Each kind keeps its own
+    // key/canvas/geometry/clouds/glints, so alternating screens (title <->
+    // levels, menu <-> game) never rebake a still-fresh kind; the old single
+    // last-build-wins bgKey forced a rebake on every kind switch and let one
+    // kind's clouds/glints clobber another's (thermos review).
+    this.bgCache = {
+        menu: { key: null, canvas: null, worldW: 0, bleed: 0, clouds: [], glints: [] },
+        intro: { key: null, canvas: null, clouds: [], glints: [] },
+        gamewater: { key: null, canvas: null, clouds: [], glints: [] },
+        island: { key: null, canvas: null, clouds: [], glints: [] }
+    };
     this.board = null;
     this.boardDirty = false;
-    this.clouds = [];
     this.coins = [];
     this.overflowTops = []; // top overflow strips of tall sprites (re-blit in draw)
     this.carrots = {};
@@ -118,7 +132,6 @@ export function Renderer(canvas) {
     this.shakeMag = 0;
     this.on_event = null;
     this.screen_name = 'game';
-    this.menu_bg = false;
     this.introToudou = null;
     this.butterfly = null;
     this.ui_draw = null;
@@ -129,7 +142,6 @@ export function Renderer(canvas) {
                             // regular frames keep drawing it there (the menu bg's
                             // baked side bleed absorbs the offset)
     this.deck_flash = 0;
-    this.waterGlints = [];
     this.decor = [];
     this.grassField = null;
     // Reduced-motion: read once, then track changes live via a single
@@ -155,6 +167,7 @@ export function Renderer(canvas) {
     // A composited frame in between would present the cleared — transparent —
     // bitmap, i.e. the canvas CSS background: the blue flash on resize.
     this.resize_pending = false;
+    this.resize_streak = 0; // consecutive frames with a consumed resize request (drag detection, background.mjs)
     // Safe-area insets (CSS px, canvas-relative, bottom reclaimed per
     // SPEC §8) and the UI frame derived from them — derivation lives in
     // src/ui/frame.js + AGLayout.reclaim_bottom. The canvas is
@@ -193,16 +206,19 @@ Renderer.prototype.simulation_paused = function() {
     return this.guide_open || this.transition_active();
 };
 
+// ONE global integer pixel scale for the whole game (backlog "inconsistent
+// pixel definition"): the board zoom and the UI scale are the SAME value S,
+// derived from the frame exactly like the zoom always was. A virtual pixel is
+// therefore S frame px on every screen and in every space, and every bake
+// (wood, glow, backgrounds) rasterizes at virtual resolution and upscales by
+// an integer factor — uniform pixel scaling everywhere. S is uncapped (the
+// old UI-scale cap of 4 diverged from the uncapped zoom on very large
+// screens); the touch minimum stays 2 so the board remains readable.
+// Consequence: the touch UI scale is now integer (phones go from 1.5 to 2).
 Renderer.prototype.compute_ui_scale = function(w, h) {
-    var scale;
-    if (this.isTouch) {
-        scale = Math.max(1.5, Math.min(w / 360, h / 640));
-        scale = Math.min(scale, 3);
-    } else {
-        scale = Math.max(1, Math.min(Math.floor(w / 544), Math.floor(h / 384)));
-        scale = Math.min(scale, 4);
-    }
-    return scale;
+    var fit = Math.min(w / RENDER_W, h / RENDER_H);
+    var minScale = this.isTouch ? TOUCH_MIN_ZOOM : MIN_ZOOM;
+    return Math.max(minScale, Math.floor(fit));
 };
 
 Renderer.prototype.resize = function() {
@@ -230,14 +246,14 @@ Renderer.prototype.resize = function() {
     // through the same policy. Zoom and UI scale come from the frame. The
     // inset probe is a forced style recalc: callers coalesce resize events
     // (schedule_resize in src/ui/app.mjs) so it runs once per frame
-    // at most, before this early-out.
+    // at most, before this early-out. Returns whether the geometry actually
+    // changed — frame() bases the window-drag streak on it (a duplicate
+    // notification at an unchanged viewport is not a drag).
     var insets = AGLayout.reclaim_bottom(this.read_insets(rect));
     var F = AGLayout.inset_frame(w, h, insets);
 
-    var fitZoom = Math.min(F.w / RENDER_W, F.h / RENDER_H);
-    var z = Math.floor(fitZoom);
-    var minZoom = this.isTouch ? TOUCH_MIN_ZOOM : MIN_ZOOM;
-    var zoom = Math.max(minZoom, z);
+    // One global integer scale S (see compute_ui_scale): zoom IS the UI scale.
+    var zoom = this.compute_ui_scale(F.w, F.h);
 
     var renderScale = 1;
     if (typeof window !== 'undefined') {
@@ -259,7 +275,7 @@ Renderer.prototype.resize = function() {
     if (w === this.viewW && h === this.viewH && dpr === this.dpr &&
         renderScale === this.renderScale && zoom === this.zoom &&
         F.x === this.ui_frame.x && F.y === this.ui_frame.y &&
-        F.w === this.ui_frame.w && F.h === this.ui_frame.h) { return; }
+        F.w === this.ui_frame.w && F.h === this.ui_frame.h) { return false; }
     this.viewW = w;
     this.viewH = h;
     this.insets = insets;
@@ -272,6 +288,7 @@ Renderer.prototype.resize = function() {
     this.ctx.imageSmoothingEnabled = false;
     this.compute_ui_layout();
     this.clamp_camera();
+    return true;
 };
 
 // set_map additionally calls: resync_pickups, build_decor, build_bg (background.mjs),
@@ -407,7 +424,16 @@ Renderer.prototype.request_resize = function() { this.resize_pending = true; };
 Renderer.prototype.frame = function(ts, on_simulation) {
     if (this.resize_pending) {
         this.resize_pending = false;
-        this.resize();
+        // Consecutive frames with a REAL geometry change = an active window
+        // drag (ResizeObserver + window resize fire per frame while dragging);
+        // background.mjs bakes the intro meadow at reduced density while the
+        // streak lasts and returns to full density on the first quiet frame.
+        // resize() reports whether anything actually changed: a duplicate
+        // notification at an unchanged viewport neither extends nor resets
+        // the streak — it must not flip the meadow density and rebake.
+        if (this.resize()) { this.resize_streak++; }
+    } else {
+        this.resize_streak = 0;
     }
     if (this.lastTs < 0) { this.lastTs = ts; }
     var dt = Math.min(ts - this.lastTs, 100);
@@ -433,29 +459,37 @@ Renderer.prototype.frame = function(ts, on_simulation) {
 };
 
 // Full-screen title: the meadow scene covers the whole viewport edge to edge
-// (backlog) — no black letterbox, no border box. The cover transform comes
-// from compute_intro_transform (src/render/toudou.js); the visible
-// world x-range feeds the stroll clamp in update_intro_stroll so Toudou never
-// walks off the visible meadow on cropped (portrait) viewports.
+// (backlog) — no black letterbox, no border box. Uniform pixel scaling
+// (phase 2): the scene bakes at the visible world size (compute_intro_transform
+// in src/render/toudou.mjs) and draws at the global integer scale S — one
+// world px = S CSS px, integer offsets, so the whole title stays on the same
+// pixel grid as everything else. The visible world x-range feeds the stroll
+// clamp in update_intro_stroll so Toudou never walks off the visible meadow
+// on cropped (portrait) viewports.
 Renderer.prototype.draw_intro_screen = function(ctx, dt) {
     var baseScale = this.dpr / this.renderScale;
     var W = this.viewW, H = this.viewH;
+    this.build_intro_bg(); // self-guarded: no-op while the intro key is fresh
+    var t = this.compute_intro_transform();
+    var st = this.bgCache.intro;
+    var bg = st.canvas;
 
     ctx.save();
     if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }
 
-    var t = this.compute_intro_transform();
     this.introVisX0 = -t.offsetX / t.scale;
     this.introVisX1 = (W - t.offsetX) / t.scale;
 
     if (ctx.translate) { ctx.translate(t.offsetX, t.offsetY); }
     if (ctx.scale) { ctx.scale(t.scale, t.scale); }
 
-    if (this.bg && ctx.drawImage) { ctx.drawImage(this.bg, 0, 0); }
+    // bg pixel i represents world (t.bakeX0 + i); drawn at t.bakeX0, world
+    // wx lands at scaled-unit wx, i.e. CSS t.offsetX + wx * t.scale.
+    if (bg && ctx.drawImage) { ctx.drawImage(bg, t.bakeX0, 0); }
 
     // Sun + drifting clouds, shared with the menu screens (draw_sky) so the
     // title clouds move exactly like the level select instead of freezing.
-    this.draw_sky(ctx);
+    this.draw_sky(ctx, t.worldW, t.bakeX0, st.clouds);
 
     this.draw_intro_toudou(ctx);
 
@@ -468,8 +502,13 @@ Renderer.prototype.draw_intro_screen = function(ctx, dt) {
 // fillStyle is set at most 4 times (levels 1-4; level 0 is hidden). Draw
 // order within a level is irrelevant: glints are 1px rows at distinct y and
 // never overlap. The per-level Int8Array is reused across frames.
-Renderer.prototype.draw_water_glints = function(ctx) {
-    var glints = this.waterGlints;
+// `worldW` is the width of the world space the glints live in (the visible
+// menu world on menu screens, the canonical RENDER_W on the board) — the
+// horizontal drift wraps inside it. `glints` is the owning background kind's
+// list (renderer.bgCache) — no shared mutable slot.
+Renderer.prototype.draw_water_glints = function(ctx, worldW, glints) {
+    worldW = worldW || RENDER_W;
+    glints = glints || [];
     var n = glints.length;
     if (!n || !ctx.fillRect) { return; }
     if (!this._glintLevels || this._glintLevels.length < n) {
@@ -490,7 +529,7 @@ Renderer.prototype.draw_water_glints = function(ctx) {
             wg = glints[i];
             if (!styleSet) { ctx.fillStyle = style; styleSet = true; }
             var wgx = this.reduced ? 0 : Math.round(Math.sin(xoffT + wg.ph));
-            wgx = Math.max(-wg.x, Math.min(RENDER_W - wg.x - wg.len, wgx));
+            wgx = Math.max(-wg.x, Math.min(worldW - wg.x - wg.len, wgx));
             ctx.fillRect(wg.x + wgx, wg.y, wg.len, 1);
         }
     }
@@ -502,15 +541,24 @@ Renderer.prototype.draw_water_glints = function(ctx) {
 // the level select screen always has — except under prefers-reduced-motion,
 // where the drift clock freezes (same pattern as the water glints) so every
 // screen keeps a static sky in that mode.
-Renderer.prototype.draw_sky = function(ctx) {
+// `worldW`/`worldX0` describe the world space the sky lives in: the visible
+// menu world on menu screens (worldX0 = 0), the visible title world on the
+// intro (worldX0 = the bake's left edge), the canonical RENDER_W board world
+// on the game backdrop (defaults). The formulas reduce exactly to the
+// historical ones at the defaults. `clouds` is the owning background kind's
+// list (renderer.bgCache).
+Renderer.prototype.draw_sky = function(ctx, worldW, worldX0, clouds) {
+    worldW = worldW || RENDER_W;
+    worldX0 = worldX0 || 0;
+    clouds = clouds || [];
     var sunName = anim_frame('ambient_sun', null, this.elapsed, this.reduced) || 'sun';
     var sf = this.frames && this.frames[sunName];
     var sw = sf ? sf.w : 16;
-    this.sprite(sunName, RENDER_W - 8 - sw, Math.max(2, SKY_H - 6 - sw), sw, sw);
+    this.sprite(sunName, worldX0 + worldW - 8 - sw, Math.max(2, SKY_H - 6 - sw), sw, sw);
     var t = this.reduced ? 0 : this.elapsed;
-    for (var i = 0; i < this.clouds.length; i++) {
-        var cl = this.clouds[i];
-        var cx = ((cl.x + cl.speed * t / 1000) % (RENDER_W + 80)) - 40;
+    for (var i = 0; i < clouds.length; i++) {
+        var cl = clouds[i];
+        var cx = worldX0 + ((cl.x - worldX0 + cl.speed * t / 1000) % (worldW + 80)) - 40;
         var cf = this.frames && this.frames[cl.sprite];
         this.sprite(cl.sprite, cx, cl.y, cf ? cf.w : 44, cf ? cf.h : 18);
     }
@@ -576,11 +624,17 @@ Renderer.prototype.draw = function(dt) {
         var m = this.shakeMag * (this.shakeT > 0 ? 1 : 0);
         ctx.translate(Math.round((Math.random() - 0.5) * 2 * m), Math.round((Math.random() - 0.5) * 2 * m));
     }
-    if (this.bg) { ctx.drawImage(this.bg, 0, 0); }
-    this.draw_water_glints(ctx);
-    // Sky only on map-less backdrops: island maps bake no clouds, so guarding
-    // the whole helper loses nothing (it draws sun + clouds together).
-    if (this.menu_bg || !this.map) { this.draw_sky(ctx); }
+    // The game backdrop ensures itself lazily (self-guarded builders): no
+    // caller — navigation, set_map — must have built it ahead of the draw,
+    // so a direct or map-less game entry still gets its background.
+    var kind = this.active_bg_kind();
+    this.build_bg();
+    var gst = this.bgCache[kind];
+    if (gst.canvas) { ctx.drawImage(gst.canvas, 0, 0); }
+    this.draw_water_glints(ctx, RENDER_W, gst.glints);
+    // Sky only on the map-less water backdrop: island maps bake no clouds,
+    // so guarding the whole helper loses nothing (sun + clouds together).
+    if (kind === 'gamewater') { this.draw_sky(ctx, RENDER_W, 0, gst.clouds); }
     var in_game = this.screen_name === 'game';
     if (in_game) { this.flush_board(); }
     if (in_game && this.board) { ctx.drawImage(this.board, 0, 0); }
@@ -730,7 +784,7 @@ Renderer.prototype.draw = function(dt) {
 
 export {
     RENDER_W, RENDER_H, CELL, SKY_H, BOARD_OX, BOARD_OY, DECK_TOP_Y,
-    MIN_ZOOM, TOUCH_MIN_ZOOM,
+    MIN_ZOOM, TOUCH_MIN_ZOOM, MENU_SWAY_FRAC,
     W_BASE, W_DEEP, W_CREST, W_CREST_HI, W_GLINT_STEPS,
     COIN_LIFT
 };

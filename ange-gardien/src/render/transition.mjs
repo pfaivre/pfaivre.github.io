@@ -26,8 +26,10 @@ import { FONT_CHARSET } from './text.mjs';
 //   exposed), the captured old content slides out one side and the new
 //   screen's live content slides in from the other.
 //
-// The dither uses an 8x8 Bayer matrix at CELL_PX CSS pixels per cell, so the
-// fade reads as deliberate pixel-art texture instead of a smooth alpha blend.
+// The dither uses an 8x8 Bayer matrix at ~4 CSS pixels per cell, snapped to
+// the game's integer pixel scale (cell_px_for), so the fade reads as
+// deliberate pixel-art texture on the same grid as everything else instead
+// of a smooth alpha blend.
 // prefers-reduced-motion skips the effect entirely (instant switch); the
 // renderer tracks the OS setting live (matchMedia listener in renderer.mjs), so
 // flipping it mid-transition cancels the overlay on the next frame — without
@@ -46,7 +48,9 @@ const AGTransition = (function() {
     var IRIS_HOLD_MS = 200;    // iris: pause on full black between the circles
     var IRIS_IN_MS = 480;      // iris: the level opens from Toudou
     var SCROLL_MS = 360;       // menu push: one continuous phase (in_ms = 0)
-    var PARALLAX_FRAC = 0.05;  // background sway amplitude, fraction of width
+    var PARALLAX_FRAC = 0.05;  // = MENU_SWAY_FRAC (renderer.mjs); literal because
+    // this module loads standalone in tests (like W_BASE) — cross-pinned by
+    // test-render.js so the menu background bleed always covers the max sway
     // Snapshot resolution scale for iris/dither "out" phases. The full-canvas
     // snapshot blit is the most expensive per-frame operation during transitions
     // (3.7M pixels on a 2560x1440 canvas). Capturing at a lower resolution and
@@ -105,7 +109,15 @@ const AGTransition = (function() {
     }
     var BAYER_N = 8;           // 8x8 ordered dither matrix (64 fade steps)
     var STEPS = BAYER_N * BAYER_N;
-    var CELL_PX = 4;           // CSS pixels per dither cell (chunkier = more pixel-art)
+    var CELL_PX = 4;           // CSS px per dither cell at scale 1 (exported, pinned)
+    // Uniform pixel scaling: dither cells snap to the global integer scale S
+    // — cell_vpx = max(1, round(CELL_PX / S)) virtual px — so a cell stays
+    // ~4 CSS px (exactly 4 at S=1, 2 and 4) and always lands on the game's
+    // pixel grid instead of an independent fixed-CSS-px grid.
+    function cell_px_for(scale) {
+        var s = Math.max(1, Math.round(scale || 1));
+        return Math.max(1, Math.round(CELL_PX / s)) * s;
+    }
     var CREAM = '#f2ead8';     // panel cream, shared with draw_panel/buttons
     var IRIS_COLOR = '#000000'; // the iris wipe is black
 
@@ -246,26 +258,31 @@ const AGTransition = (function() {
 
     // --- canvas side (browser only; the pure logic above runs in Node tests) ---
 
-    var tiles = [];
-
-    // One repeatable dither tile per step: a BAYER_N x BAYER_N cell grid at
-    // CELL_PX per cell, cream where the Bayer threshold is below the step.
-    // Cached — the tiles are static for the lifetime of the page.
-    function tile(step) {
-        if (tiles[step]) { return tiles[step]; }
+    // One repeatable dither tile per step at the CURRENT cell size: a
+    // BAYER_N x BAYER_N cell grid at cell_px_for(scale) CSS px per cell,
+    // cream where the Bayer threshold is below the step. Cached per step ON
+    // THE RENDERER (r._ditherTiles) — two renderers at different scales
+    // never clear each other's tiles. The cache holds ONE cell size at a
+    // time per renderer: a resize to a different integer scale clears it
+    // (bound: STEPS entries, never one set per historical scale).
+    function tile(r, step) {
+        var cp = cell_px_for(r.zoom);
+        var cache = r._ditherTiles || (r._ditherTiles = { cp: 0, tiles: {} });
+        if (cp !== cache.cp) { cache.tiles = {}; cache.cp = cp; }
+        if (cache.tiles[step]) { return cache.tiles[step]; }
         var c = document.createElement('canvas');
-        c.width = BAYER_N * CELL_PX;
-        c.height = BAYER_N * CELL_PX;
+        c.width = BAYER_N * cp;
+        c.height = BAYER_N * cp;
         var cx = c.getContext('2d');
         cx.fillStyle = CREAM;
         for (var i = 0; i < BAYER_N; i++) {
             for (var j = 0; j < BAYER_N; j++) {
                 if (cell_cream(step, i, j)) {
-                    cx.fillRect(j * CELL_PX, i * CELL_PX, CELL_PX, CELL_PX);
+                    cx.fillRect(j * cp, i * cp, cp, cp);
                 }
             }
         }
-        tiles[step] = c;
+        cache.tiles[step] = c;
         return c;
     }
 
@@ -434,9 +451,10 @@ const AGTransition = (function() {
         ctx.save();
         if (ctx.setTransform) { ctx.setTransform(1, 0, 0, 1, 0, 0); }
         ctx.clearRect(0, 0, cv.width, cv.height);
-        // 1. background: live, at its constant cover scale — the sway is a
-        // pure translation and the menu bg's baked side bleed absorbs it, so
-        // the background never zooms and never shows an edge.
+        // 1. background: live, at its constant integer scale — the sway is a
+        // pure translation (quantized to whole world px) and the menu bg's
+        // baked side bleed absorbs it, so the background never zooms and
+        // never shows an edge.
         r.draw_menu_screen(ctx, dt, bgX);
         // 2. old content layer sliding out (device-px blit, rounded = crisp)
         if (tr.content && ctx.drawImage) {
@@ -477,9 +495,9 @@ const AGTransition = (function() {
 
     // Dithered fade: an ordered Bayer pattern of cream pixels grows (out) or
     // shrinks (in) to full coverage. The pattern is drawn under the baseScale
-    // transform so one cell is always CELL_PX CSS pixels whatever the device
-    // pixel ratio, and stays crisp (imageSmoothingEnabled is false on the
-    // main context).
+    // transform so cell sizes are in CSS px whatever the device pixel ratio,
+    // snapped to the game's integer scale (cell_px_for), and stays crisp
+    // (imageSmoothingEnabled is false on the main context).
     function draw_dither(r, tr, ctx, cv) {
         var baseScale = r.dpr / r.renderScale;
         var step = step_for(coverage(tr));
@@ -488,7 +506,7 @@ const AGTransition = (function() {
             ctx.fillRect(0, 0, cv.width, cv.height);
         } else if (step > 0) {
             if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }
-            var pat = ctx.createPattern ? ctx.createPattern(tile(step), 'repeat') : null;
+            var pat = ctx.createPattern ? ctx.createPattern(tile(r, step), 'repeat') : null;
             if (pat) {
                 ctx.fillStyle = pat;
                 // small margin: rounding between CSS and device pixels must
@@ -541,7 +559,7 @@ const AGTransition = (function() {
     return { PHASE_MS: PHASE_MS, IRIS_OUT_MS: IRIS_OUT_MS, IRIS_HOLD_MS: IRIS_HOLD_MS,
         IRIS_IN_MS: IRIS_IN_MS,
         SCROLL_MS: SCROLL_MS, PARALLAX_FRAC: PARALLAX_FRAC, SNAPSHOT_SCALE: SNAPSHOT_SCALE,
-        BAYER_N: BAYER_N, STEPS: STEPS, CELL_PX: CELL_PX,
+        BAYER_N: BAYER_N, STEPS: STEPS, CELL_PX: CELL_PX, cell_px_for: cell_px_for,
         CREAM: CREAM, IRIS_COLOR: IRIS_COLOR, BAYER: BAYER, bayer_matrix: bayer_matrix,
         for_pair: for_pair,
         create: create, begin: begin, update: update, coverage: coverage,
@@ -648,27 +666,19 @@ const AGTransition = (function() {
     // (device-sized bitmaps) and recorded offsets (viewW-dependent deltas).
     // Cancel cleanly and re-clamp the persistent sway against the new width.
     // Lives here (not in renderer.mjs's resize) so the dependency runs one way:
-    // transition.mjs depends on renderer.mjs, never the reverse.
-    // The no-op test compares everything that invalidates a capture: canvas
-    // size, device pixel ratio / render scale (captures are device-sized
-    // bitmaps) and the safe-area frame (it can move while the canvas box
-    // stays put). Test fakes without ui_frame compare as '' on both sides.
+    // transition.mjs depends on renderer.mjs, never the reverse. Propagates
+    // the base resize()'s changed flag — frame() bases the window-drag streak
+    // on it, so the wrap must not swallow it.
     var base_resize = Renderer.prototype.resize;
-    function frame_key(r) {
-        var F = r.ui_frame;
-        return F ? (F.x + ',' + F.y + ',' + F.w + ',' + F.h) : '';
-    }
     if (base_resize) {
         Renderer.prototype.resize = function() {
-            var oldW = this.viewW, oldH = this.viewH;
-            var oldDpr = this.dpr, oldRS = this.renderScale, oldF = frame_key(this);
-            base_resize.call(this);
-            if (this.viewW === oldW && this.viewH === oldH && this.dpr === oldDpr &&
-                    this.renderScale === oldRS && frame_key(this) === oldF) { return; }
+            var changed = base_resize.call(this);
+            if (!changed) { return false; }
             if (this.transition && this.transition.active) { this.transition = null; }
             if (this.menuBgSway) {
                 this.menuBgSway = AGTransition.clamp_sway(this.menuBgSway, this.viewW);
             }
+            return true;
         };
     }
 })();

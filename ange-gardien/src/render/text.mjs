@@ -60,6 +60,9 @@ Renderer.prototype.text_canvas = function(text, color, scale, big, shadowed) {
     var pad = 0, off = 0, sh = null;
     if (shadowed) {
         sh = text_shadow_style(big);
+        // Flat per-font shadow style (deliberate look): the offset and blur
+        // do NOT scale with the glyphs, so at scale > 1 the shadow sits
+        // finer than the glyph pixel grid — a fraction of a glyph pixel.
         off = sh.offset;
         pad = Math.ceil(sh.blur) + off;
     }

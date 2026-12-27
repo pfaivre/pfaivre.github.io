@@ -1,4 +1,4 @@
-import { Renderer } from './renderer.mjs';
+import { Renderer, CELL } from './renderer.mjs';
 import { font_metrics, text_shadow_style } from './text.mjs';
 import { AGLayout } from '../ui/layout.mjs';
 import { autotile_cell_mask, autotile_sprite_name } from '../core/autotile.mjs';
@@ -77,26 +77,40 @@ export function bake_wood_texture(c, rng, w, h) {
     fill(w - 2, 2, 1, h - 4, P.frame);
 }
 
+// Virtual-pixel wood (uniform pixel scaling backlog): the texture bakes at
+// VIRTUAL resolution — one texel per UI pixel (uiLayout.scale frame px) — and
+// draw_wood_face upscales it by that integer scale with nearest-neighbor
+// sampling, so grain, speckles and knots are the same chunk size as the text
+// and button borders drawn on top. The bake is a pure function of
+// (baked w, baked h, seed), so the cache key needs no scale: two callers that
+// want the same virtual-size texture share the entry. The dest rect snaps to
+// the virtual grid; inputs already multiple of the scale (buttons, level
+// cells) land exactly, others deviate by at most half a virtual pixel.
 Renderer.prototype.wood_texture = function(w, h, seed) {
     if (!this._woodTextures) { this._woodTextures = {}; }
     seed = (seed === undefined ? 0 : seed) >>> 0;
-    var key = w + 'x' + h + ':' + seed;
+    var s = this.uiLayout ? this.uiLayout.scale : 1;
+    var bw = Math.max(1, Math.round(w / s)), bh = Math.max(1, Math.round(h / s));
+    var key = bw + 'x' + bh + ':' + seed;
     if (this._woodTextures[key]) { return this._woodTextures[key]; }
     if (Object.keys(this._woodTextures).length >= WOOD_TEXTURE_CACHE_MAX) { this._woodTextures = {}; }
     var cv = document.createElement('canvas');
-    cv.width = w; cv.height = h;
+    cv.width = bw; cv.height = bh;
     var c = cv.getContext('2d');
     c.imageSmoothingEnabled = false;
-    bake_wood_texture(c, make_rng(seed ^ 0x1eafb00b), w, h);
+    bake_wood_texture(c, make_rng(seed ^ 0x1eafb00b), bw, bh);
     this._woodTextures[key] = cv;
     return cv;
 };
 
 Renderer.prototype.draw_wood_face = function(x, y, w, h, hover, seed) {
-    this.ctx.drawImage(this.wood_texture(w, h, seed), x, y);
+    var s = this.uiLayout ? this.uiLayout.scale : 1;
+    var dx = Math.round(x / s) * s, dy = Math.round(y / s) * s;
+    var dw = Math.max(1, Math.round(w / s)) * s, dh = Math.max(1, Math.round(h / s)) * s;
+    this.ctx.drawImage(this.wood_texture(dw, dh, seed), dx, dy, dw, dh);
     if (hover) {
         this.ctx.fillStyle = 'rgba(255,255,255,0.10)';
-        this.ctx.fillRect(x, y, w, h);
+        this.ctx.fillRect(dx, dy, dw, dh);
     }
 };
 
@@ -115,7 +129,10 @@ Renderer.prototype.draw_button = function(b) {
     if (wood) {
         this.draw_wood_face(x, y + dy, w, h, hover, b.wood_seed);
     } else {
-        var face = b.accent ? (hover ? '#f7bd63' : '#e8a33d') : (hover ? '#fff6e2' : '#f2ead8');
+        // Danger face keeps WCAG AA contrast with the cream label in both
+        // states: #fff6e2 on #b03e3e is 5.4:1, on hover #bf4646 4.7:1.
+        var face = b.danger ? (hover ? '#bf4646' : '#b03e3e')
+            : b.accent ? (hover ? '#f7bd63' : '#e8a33d') : (hover ? '#fff6e2' : '#f2ead8');
         ctx.fillStyle = '#5b4636';
         ctx.fillRect(x, y + dy, w, h);
         ctx.fillStyle = face;
@@ -157,7 +174,8 @@ Renderer.prototype.draw_button = function(b) {
         cx0 += iw + iconGap;
     }
     if (label) {
-        this.draw_text_left(cx0, ty, label, b.disabled ? '#9a94a0' : (b.label_color || '#3a2f26'), scale, b.big);
+        this.draw_text_left(cx0, ty, label, b.disabled ? '#9a94a0'
+            : (b.label_color || (b.danger ? '#fff6e2' : '#3a2f26')), scale, b.big);
     }
     if (b.focused) { // in-canvas focus ring (drawn on top, never clipped)
         ctx.strokeStyle = '#ffd166';
@@ -297,6 +315,17 @@ Renderer.prototype.clip_scroll = function(layout) {
     ctx.clip();
     return true;
 };
+// Generic rectangular clip (modal content regions clip to the modal, not
+// the full frame width). Restore with restore_scroll_clip.
+Renderer.prototype.clip_rect = function(x, y, w, h) {
+    var ctx = this.ctx;
+    if (!ctx.save || !ctx.beginPath || !ctx.rect || !ctx.clip) { return false; }
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+    return true;
+};
 Renderer.prototype.restore_scroll_clip = function(clipped) {
     if (clipped) { this.ctx.restore(); }
 };
@@ -308,8 +337,8 @@ Renderer.prototype._guide_grass_field = function(cols, rows) {
     var cache = this._guideGrassFields || (this._guideGrassFields = {});
     if (cache[key]) { return cache[key]; }
     var cv = document.createElement('canvas');
-    cv.width = cols * 32;
-    cv.height = rows * 32;
+    cv.width = cols * CELL;
+    cv.height = rows * CELL;
     var c = cv.getContext('2d');
     c.imageSmoothingEnabled = false;
     bake_grass_field(c, make_rng(0x6a55), 0, 0, cv.width, cv.height);
@@ -320,10 +349,17 @@ Renderer.prototype._guide_grass_field = function(cols, rows) {
 Renderer.prototype.draw_guide_preview = function(box, scene) {
     var ctx = this.ctx, self = this;
     var border = Math.max(1, this.upx(2));
+    // INVARIANT (uniform pixel scaling, phase 3): AGLayout.guide guarantees
+    // box.w/box.h are whole multiples of the UI pixel scale (the scene's
+    // stamped world size — scene.worldW/worldH, passed via guide-flow's
+    // spec — times an integer m times S), so the scale below is an integer
+    // multiple of S and every scene pixel lands on the UI pixel grid.
     ctx.fillStyle = '#5b4636';
     ctx.fillRect(box.x - border, box.y - border, box.w + 2 * border, box.h + 2 * border);
     if (!scene) { return; }
-    var cols = scene.w || 6, rows = scene.h || 3, cell = 32;
+    // The scene carries its stamped contract (guide.mjs scene()): w/h cells
+    // and worldW/worldH px — no fallback dims here.
+    var cols = scene.w, rows = scene.h, cell = CELL;
     var canClip = ctx.save && ctx.restore;
     if (canClip) { ctx.save(); }
     if (ctx.beginPath && ctx.rect && ctx.clip) {

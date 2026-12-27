@@ -178,7 +178,7 @@ test('render: M12 slice 5 wiring — set_map bakes the field, redraw_board blits
         [0, 0, W * R.CELL, H * R.CELL,
         R.BOARD_OX, R.BOARD_OY, W * R.CELL, H * R.CELL], 'exact source/dest rects');
     const rMenu = new R.Renderer(recording_canvas());
-    rMenu.menu_bg = true;
+    rMenu.screen_name = 'levels';
     rMenu.map = map;
     rMenu.build_grass_field();
     assertEqual(rMenu.grassField, null, 'menu screen: no grass field');
@@ -266,7 +266,8 @@ test('render: M12 slice 2 sun glints draw — smooth fade through the palette st
     r.screen_name = 'game';
     r.map = {};
     r.draw_butterfly = function() {};
-    r.waterGlints = [
+    r.build_bg = function() {};       // the test seeds the island cache state itself
+    r.bgCache.island.glints = [
         { x: 10, y: 40, len: 2, ph: 0 },
         { x: 20, y: 40, len: 2, ph: Math.PI / 2 },
         { x: 30, y: 40, len: 2, ph: Math.PI }
@@ -374,6 +375,7 @@ test('render: M12 slice 3 leaf physics — eject up, slow capped fall, land, res
         const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return ctx; } });
         r.screen_name = 'game';
         r.map = {};
+        r.build_bg = function() {};   // this test owns leaf physics, not backgrounds
         r.leaf_burst(80, 80, 96);
         assertEqual(r.particles.length, 10, 'ten leaves');
         const leaf = r.particles[0];
@@ -536,6 +538,7 @@ test('render: M12 slice 4 splash — small droplets in the pond palette, ring ex
     const r2 = new R.Renderer({ width: 0, height: 0, getContext: function() { return ctx; } });
     r2.screen_name = 'game';
     r2.map = {};
+    r2.build_bg = function() {};      // this test owns the ring ripple, not backgrounds
     r2.splash(100, 50);
     const ring = r2.particles.find((p) => p.shape === 'ring');
     const r0 = ring.r;
@@ -607,6 +610,7 @@ test('render: M12 slice 4 draw — the plunge clock drives Toudou position and t
     const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return ctx; } });
     r.screen_name = 'game';
     r.map = {};
+    r.build_bg = function() {};       // this test owns the plunge clock, not backgrounds
     r.run = { dir: 0, state: 'placing', x: 7, y: 0, mine_state: {}, arrows: [], katanas: [] };
     r.cell_px = function(x, y) { return { x: x * 32 + 16, y: y * 32 + 16 }; };
     r.sprite = function() { spriteCalls++; };
@@ -630,12 +634,20 @@ test('render: M12 slice 4 poof smoke — low initial velocity, a FEW px of rise 
     const origRandom = Math.random;
     Math.random = () => 0.5;
     try {
-        const radii = [];
+        const radii = []; // widest particle row per frame (puffs grow)
+        let frameWidths = null; // non-null only while drawing particles
+        let arcCalls = 0;
         const ctx = { clearRect: function() {}, save: function() {}, restore: function() {},
             translate: function() {}, rotate: function() {}, beginPath: function() {},
-            ellipse: function() {}, fill: function() {}, fillRect: function() {},
-            stroke: function() {},
-            arc: function(x, y, r) { radii.push(r); },
+            ellipse: function() {}, fill: function() {}, stroke: function() {},
+            fillRect: function(x, y, w, h) {
+                if (!frameWidths) { return; }
+                assertTrue(Number.isInteger(x) && Number.isInteger(y) &&
+                    Number.isInteger(w) && Number.isInteger(h),
+                    'particle fillRect on integer world px (' + [x, y, w, h].join(',') + ')');
+                frameWidths.push(w);
+            },
+            arc: function(x, y, r) { arcCalls++; },
             set globalAlpha(v) {
                 assertTrue(v >= 0 && v <= 1, 'globalAlpha stays in [0,1] (got ' + v + ')');
                 this._ga = v;
@@ -645,6 +657,15 @@ test('render: M12 slice 4 poof smoke — low initial velocity, a FEW px of rise 
         const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return ctx; } });
         r.screen_name = 'game';
         r.map = {};
+        r.build_bg = function() {};   // this test owns smoke physics, not backgrounds
+        // Capture particle rows only (other draw paths may use fillRect freely).
+        const origDrawParticles = r.draw_particles;
+        r.draw_particles = function() {
+            frameWidths = [];
+            origDrawParticles.call(r);
+            if (frameWidths.length) { radii.push(Math.max.apply(null, frameWidths)); }
+            frameWidths = null;
+        };
         r.smoke_burst(80, 80);
         assertEqual(r.particles.length, 12, 'twelve puffs');
         const p0 = r.particles[0];
@@ -667,7 +688,8 @@ test('render: M12 slice 4 poof smoke — low initial velocity, a FEW px of rise 
             'only a FEW pixels of rise (' + (y0 - minY).toFixed(1) + 'px)');
         assertTrue(radii.length > 12, 'puffs drawn every frame');
         assertTrue(radii[radii.length - 1] > radii[0],
-            'puffs GROW as they drift (' + radii[0].toFixed(2) + ' -> ' + radii[radii.length - 1].toFixed(2) + ')');
+            'puffs GROW as they drift (' + radii[0] + ' -> ' + radii[radii.length - 1] + 'px wide)');
+        assertEqual(arcCalls, 0, 'no vector arcs — puffs are plotted on the pixel grid');
         assertEqual(r.particles.length, 0, 'all puffs fade out and expire');
         const r2 = new R.Renderer(fake_canvas());
         r2.reduced = true;
@@ -859,23 +881,97 @@ test('render: ambient glints stay inside their region and the framebuffer', () =
 
 test('render: landed leaves rest flat, in-flight leaves flutter (draw side)', () => {
     const rotates = [];
+    let rows = [];
     const ctx = { save: function() {}, restore: function() {},
         translate: function() {}, rotate: function(a) { rotates.push(a); },
-        beginPath: function() {}, ellipse: function() {}, fill: function() {},
+        fillRect: function(x, y, w, h) { rows.push([x, y, w, h]); },
         set globalAlpha(v) {}, set fillStyle(v) {} };
     const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return ctx; } });
-    r.particles = [{ shape: 'leaf', x: 10, y: 10, size: 3, color: '#58b368',
-        life: 100, ph: 0, rot: 0.5, landed: false, fade: 0 }];
+    const leaf = (over) => Object.assign({ shape: 'leaf', x: 10, y: 10, size: 3,
+        color: '#58b368', life: 100, ph: 0, rot: 0.5, landed: false, fade: 0 }, over);
+    const drawLeaf = (over) => {
+        rows = []; rotates.length = 0;
+        r.particles = [leaf(over)];
+        r.draw_particles();
+        return rows.length;
+    };
+    // size 3 -> flat: body ry = round(1.35) = 1 (3 rows) + rim ry = 2 (5 rows).
+    assertEqual(drawLeaf({}), 8, 'flat leaf: body + rim fillRect rows');
+    assertEqual(rotates.length, 0, 'leaves never rotate (on-grid flutter instead)');
+    // flutter: sin(400/200) = 0.909 -> flap +1 -> body ry 2 (5 rows) + rim ry 3 (7 rows).
+    assertEqual(drawLeaf({ life: 400 }), 12, 'in-flight leaf flutters in whole-pixel steps');
+    assertEqual(rotates.length, 0, 'flutter uses no rotation');
+    assertEqual(drawLeaf({ life: 900, landed: true, fade: 0.2 }), 8,
+        'landed leaf rests flat (no flutter)');
+    assertEqual(drawLeaf({ rot: 0 }), 8, 'reduced-motion leaf (rot = 0) never flutters');
+    // Fractional simulation positions snap to the world pixel grid.
+    rows = [];
+    r.particles = [leaf({ x: 10.4, y: 10.6 })];
     r.draw_particles();
-    assertEqual(rotates.length, 1, 'in-flight leaf rotates');
-    rotates.length = 0;
-    r.particles = [{ shape: 'leaf', x: 10, y: 10, size: 3, color: '#58b368',
-        life: 900, ph: 0, rot: 0.5, landed: true, fade: 0.2 }];
-    r.draw_particles();
-    assertEqual(rotates.length, 0, 'landed leaf does not rotate (rests flat)');
-    // a reduced-motion leaf (rot = 0) never rotates, even in flight
-    r.particles = [{ shape: 'leaf', x: 10, y: 10, size: 3, color: '#58b368',
-        life: 100, ph: 0, rot: 0, landed: false, fade: 0 }];
-    r.draw_particles();
-    assertEqual(rotates.length, 0, 'reduced-motion leaf never rotates');
+    assertTrue(rows.length > 0, 'leaf drawn');
+    for (const [x, y, w, h] of rows) {
+        assertTrue(Number.isInteger(x) && Number.isInteger(y) &&
+            Number.isInteger(w) && Number.isInteger(h),
+            'fillRect on integer world px: ' + [x, y, w, h].join(','));
+    }
+});
+
+test('render: pixel ellipse outline is one 8-connected ring (no gaps on shallow arcs)', () => {
+    // Regression: angular sampling (4*(rx+ry) steps) left the shallow
+    // top/bottom arcs of ring ripples (ry ≈ 0.45*rx) in disconnected arcs —
+    // 4 components at (21,9), (23,10), (25,11), (27,12), (29,13). The outline
+    // now plots the exact boundary of the filled ellipse (row + column
+    // extremes, same spans as _fill_pixel_ellipse).
+    function plot(rx, ry) {
+        const pts = new Set();
+        let calls = 0;
+        const ctx = { fillStyle: '',
+            fillRect: function(x, y, w, h) {
+                calls++;
+                assertEqual(w, 1, 'outline plots 1px points');
+                assertEqual(h, 1, 'outline plots 1px points');
+                assertTrue(Number.isInteger(x) && Number.isInteger(y), 'on the pixel grid');
+                pts.add(x + ',' + y);
+            } };
+        R.Renderer.prototype._stroke_pixel_ellipse.call({}, ctx, '#ffffff', 100, 100, rx, ry);
+        // Thermos review: the row and column passes overlap (and the cx±dx /
+        // cy±dy pairs coincide at zero deltas) — under a fading globalAlpha a
+        // doubly-plotted pixel composites twice and fades late. Each point
+        // must be plotted exactly once.
+        assertEqual(calls, pts.size, 'no pixel plotted twice at (' + rx + ',' + ry + ')');
+        return pts;
+    }
+    function components(pts) {
+        const seen = new Set();
+        let comps = 0;
+        for (const p of pts) {
+            if (seen.has(p)) { continue; }
+            comps++;
+            const stack = [p];
+            seen.add(p);
+            while (stack.length) {
+                const xy = stack.pop().split(',').map(Number);
+                for (let dx = -1; dx <= 1; dx++) {
+                    for (let dy = -1; dy <= 1; dy++) {
+                        const k = (xy[0] + dx) + ',' + (xy[1] + dy);
+                        if (pts.has(k) && !seen.has(k)) { seen.add(k); stack.push(k); }
+                    }
+                }
+            }
+        }
+        return comps;
+    }
+    // Production ring ripples (r grows 3 -> 22/30, ry = round(r * 0.45)), the
+    // audit's gap radii, and a broad sweep including circles.
+    const radii = [];
+    for (let r = 1; r <= 40; r++) { radii.push([r, Math.max(1, Math.round(r * 0.45))]); }
+    radii.push([21, 9], [23, 10], [25, 11], [27, 12], [29, 13], [5, 1], [10, 1], [30, 30]);
+    for (const [rx, ry] of radii) {
+        const pts = plot(rx, ry);
+        assertEqual(components(pts), 1, 'outline is one connected ring at (' + rx + ',' + ry + ')');
+        for (const p of [[100 - rx, 100], [100 + rx, 100], [100, 100 - ry], [100, 100 + ry]]) {
+            assertTrue(pts.has(p[0] + ',' + p[1]),
+                'extreme point plotted at (' + rx + ',' + ry + ')');
+        }
+    }
 });

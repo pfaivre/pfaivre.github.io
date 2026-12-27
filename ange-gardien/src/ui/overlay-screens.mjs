@@ -39,10 +39,30 @@ export function createOverlayScreens({
             r.draw_text_sh(cx, modal.titleY0 + i * modal.titleLineH, t,
                 '#3a2f26', ts(1), true);
         });
+        // Content lines are left-aligned at textX and scroll vertically
+        // inside the content region (below the header, above the buttons).
+        // When the content overflows, it is clipped to that region and the
+        // scroll fade hints at the hidden ends; the title and buttons stay
+        // fixed. Content that fits (maxScroll 0) draws exactly as before,
+        // unclipped at offset 0.
+        var offset = modal.scrollOffset || 0;
+        var maxScroll = modal.maxScroll || 0;
+        // Clip whenever the content overflows OR a nonzero offset is being
+        // rendered: a stale offset with maxScroll 0 (e.g. mid-resize) must
+        // not draw over the title or buttons.
+        var clipped = (maxScroll > 0 || offset !== 0)
+            ? r.clip_rect(modal.x, modal.contentTop, modal.w, modal.contentViewportH)
+            : false;
         modal.lines.forEach(function(ln) {
-            if (ln.stars !== undefined) { r.draw_stars(cx, ln.y, ln.stars, ln.size); }
-            else { r.draw_text(cx, ln.y, ln.text, ln.color, ts(ln.scale)); }
+            var ly = ln.y - offset;
+            if (ln.stars !== undefined) { r.draw_stars(cx, ly, ln.stars, ln.size); }
+            else { r.draw_text_left(modal.textX, ly, ln.text, ln.color, ts(ln.scale)); }
         });
+        r.restore_scroll_clip(clipped);
+        if (maxScroll > 0) {
+            r.draw_scroll_fade(modal.x, modal.contentTop, modal.w,
+                modal.contentViewportH, offset, maxScroll);
+        }
         var focus_action = get_focus_action();
         var hover_action = get_hover_action();
         modal.widgets.forEach(function(w) {

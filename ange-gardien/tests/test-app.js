@@ -246,6 +246,64 @@ test('app: frames advance the title screen and draw without exceptions', async f
     assertEqual(warnings.length, 0, 'no console warnings: ' + warnings.join(' | '));
 });
 
+test('app: settings flow — links, release notes modal, reset cancel, and back', async function() {
+    // Runs before the full-flow test and leaves the app back on the title
+    // screen, so that test still starts from a clean intro state.
+    const A = await boot_app();
+    A.key('Tab');
+    A.key('Enter');
+    pump_until_idle(A, 90);
+    assertEqual(A.state().screen, 'levels', 'Enter on the title opens level select');
+
+    assertTrue(A.tap_action('settings'), 'settings nav widget activated');
+    pump_until_idle(A, 90);
+    assertEqual(A.state().screen, 'settings', 'settings screen open');
+    const actions = A.widgets().map(function(w) { return w.action; });
+    ['toggle_sound', 'toggle_music', 'rules', 'notes', 'reset', 'back'].forEach(function(a) {
+        assertTrue(actions.indexOf(a) >= 0, 'settings widget present: ' + a + ' in ' + actions.join(','));
+    });
+
+    // The Notes de version link opens the release notes modal (single Fermer).
+    assertTrue(A.tap_action('notes'), 'notes link activated');
+    pump(A, 1);
+    assertEqual(A.state().modal_title, 'Notes de version', 'release notes modal open');
+    assertTrue(A.tap_action('modal_0'), 'Fermer activated');
+    pump(A, 1);
+    assertTrue(A.state().modal_hidden, 'release notes modal dismissed');
+
+    // The Guide link opens the manual guide; page through to the end.
+    assertTrue(A.tap_action('rules'), 'Guide link activated');
+    pump(A, 1);
+    assertTrue(!A.state().modal_hidden, 'guide modal open');
+    let pages = 0;
+    while (!A.state().modal_hidden && pages < 20) {
+        pump(A, 1);
+        A.tap_action('modal_1');
+        pages++;
+    }
+    assertTrue(A.state().modal_hidden, 'guide dismissed after ' + pages + ' page taps');
+    assertEqual(A.state().screen, 'settings', 'still on settings after the guide');
+
+    // Reset asks for confirmation; Annuler keeps the save and the screen.
+    assertTrue(A.tap_action('reset'), 'reset button activated');
+    pump(A, 1);
+    assertEqual(A.state().modal_title, 'Réinitialiser ?', 'reset confirmation open');
+    A.tap_action('modal_1'); // Annuler
+    pump(A, 1);
+    assertTrue(A.state().modal_hidden, 'reset cancelled');
+    assertEqual(A.state().screen, 'settings', 'still on settings after cancel');
+
+    // Back to level select, then Escape to the title (clean state for the
+    // full-flow test that follows).
+    assertTrue(A.tap_action('back'), 'back activated');
+    pump_until_idle(A, 90);
+    assertEqual(A.state().screen, 'levels', 'back returns to level select');
+    A.key('Escape');
+    pump_until_idle(A, 90);
+    assertEqual(A.state().screen, 'intro', 'Escape returns to the title');
+    assertEqual(warnings.length, 0, 'no console warnings: ' + warnings.join(' | '));
+});
+
 test('app: full flow — level select, guide, solution placement, launch, win', async function() {
     const A = await boot_app();
     // Title -> level select via keyboard, like tests/test-ui.html does.

@@ -83,14 +83,15 @@ scope; Node tools, tests, and standalone debug pages stay outside `src/`.
 | File | Responsibility |
 | --- | --- |
 | `src/core/levels.mjs` | Pure data tables: `LEVELS`, `VEGETABLES`, `VEGETABLE_BY_ID` — leaf module, zero imports |
+| `src/core/release-notes.mjs` | Pure data: published build versions with brief change notes for the settings release-notes modal (`RELEASE_NOTES` newest first, `RELEASE_NOTES_CAP`) — leaf module, zero imports |
 | `src/core/engine.mjs` | Canonical game rules, run state, placement, scoring, cell constants, RNG, grid helpers |
 | `src/core/run-loop.mjs` | Native run-loop factory with injected engine timer/step dependencies |
 | `src/core/map-generator.mjs` | Seeded, solvable map generation (`generate_map`, `roll_vegetable_levels`) |
 | `src/core/autotile.mjs` | Autotile mask/kind/sprite-name computation |
 | `src/core/storage.mjs` | Adapter re-exporting shared root `storage.js` globals for ES module consumers |
-| `src/ui/guide.mjs` | Native guide factory with injected level data and cell constants |
+| `src/ui/guide.mjs` | Native guide factory with injected level data, cell constants and `CELL`; owns the canonical preview scene geometry — `scene()` stamps `w`/`h` + `worldW`/`worldH` once, consumers read the stamped contract |
 | `src/ui/guide-flow.mjs` | Native guide queue, page layout/navigation, modal lifecycle, and seen-state persistence with explicit shared-state adapters |
-| `src/ui/modal-flow.mjs` | Native generic modal layout, focus, button activation, iris origins, and keep-open behavior with explicit shared-state adapters |
+| `src/ui/modal-flow.mjs` | Native generic modal layout (re-derived when the frame or UI scale changes), content scrolling through the shared `AGGestures.create_scroll` physics (dedicated `modal` channel), focus, button activation, iris origins, and keep-open behavior with explicit shared-state adapters |
 | `src/ui/navigation.mjs` | Native screen transitions, Escape back-policy, guide/status cleanup, cache invalidation, and renderer/audio screen resets |
 | `src/ui/attempt-flow.mjs` | Native attempt creation, run-state progression, rewards, loss/win modals, and delayed win delivery with explicit shared-state adapters |
 | `src/ui/frame-flow.mjs` | Native UI dispatch and frame loop owning frame timestamps, scroll/run-loop advancement, auto-launch, guide retries, and delayed wins |
@@ -141,6 +142,34 @@ or `src/render/renderer.mjs`, which are already large.
 - Gameplay uses a fixed 544×384 framebuffer and a 15×10 grid of 32×32 tiles, scaled with
   nearest-neighbor sampling. Use `AGLayout` for UI geometry and `Renderer.camera_bounds()`
   for camera limits instead of hardcoding viewport-specific positions. Check small screens.
+- **Uniform pixel scaling** (SPEC §7.1): one global integer scale S per resize —
+  `Renderer.zoom` and `uiLayout.scale` are the same value (`compute_ui_scale`). One
+  virtual pixel is S CSS px everywhere. New rasterized elements must snap to this grid:
+  bake at virtual-pixel resolution and upscale by an integer factor (see `wood_texture`,
+  `sprite_glow`); backgrounds bake at the visible world size and draw at S with integer
+  offsets (`menu_view_geometry`, `compute_intro_transform`); layout sizes that draw
+  sampled content snap to whole multiples of S (guide preview scenes). Do not introduce
+  fractional cover scales or fixed-CSS-px raster detail. Named exceptions (SPEC §7.1):
+  guide/intro modals cap their local scale by viewport height (integer, never above S),
+  and the per-font text shadow stays flat/unscaled.
+- Background caches are per kind (`renderer.bgCache`, initialized in
+  `src/render/renderer.mjs`; builders, inputs/keys and dispatch in `src/render/background.mjs`):
+  menu, intro, game-water and island each keep their own key/canvas/clouds/glints, and
+  `active_bg_kind()` is the single dispatch owner, derived ONLY from `screen_name` + `map`
+  (intro → meadow, game → island or map-less water, every other screen → menu water) —
+  there is no secondary flag to desync it. Builders self-guard on their kind's key and
+  publish their cache entry atomically, so alternating screens never rebake a fresh kind
+  and no kind's clouds/glints can clobber another's. Every draw path calls the
+  self-guarded builders directly (lazy ensure): navigation builds nothing on screen
+  switches and `set_map` still builds eagerly for the new map, so a direct or map-less
+  game entry still gets its background on the first frame. The shared draw helpers
+  (`draw_sky`, `draw_water_glints`) take the owning kind's lists explicitly — there are
+  no shared mutable background slots. While a window drag is active (the viewport
+  geometry actually changing on consecutive frames, tracked as `renderer.resize_streak` —
+  `resize()` returns whether anything changed, so duplicate notifications at an unchanged
+  viewport never count), the intro meadow bakes at reduced density (`INTRO_DRAG_DENSITY`,
+  part of the intro key via `intro_bg_density()`); the first quiet frame rebakes at full
+  density. One-off resizes keep the full bake.
 - Gesture changes must preserve explicit ownership and cancellation on new pointers,
   `pointercancel`, screen/map changes, follow mode, and reduced-motion changes. Add
   regression tests for interrupted drags, flings, and snap-back.
@@ -247,8 +276,4 @@ written atomically (tmp file + rename, cleaned up on failure) through the inject
 
 ## Backlog
 
-- [ ] Zoom out the game board so the whole grid fits on small screens while preserving
-  readability and correct camera bounds.
-- [ ] Improve the settings page layout, including margins, colors, and spacing.
-- [ ] Inconsistent pixel definition: on desktop, the wooden boutique texture has a higher resolution than the screen (same
-  for the glow). They don't scale.
+- [ ] Zoom out the game board so the whole grid fits on small screens while preserving readability and correct camera bounds.

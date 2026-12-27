@@ -24,6 +24,11 @@ export function createGuideFlow({
         var textScale = Math.max(1, Math.round(scale));
         var titleScale = scale <= 1 ? 1 : Math.max(1, Math.floor(scale * 2));
         var scene = page.scene || null;
+        // The preview's world-pixel size flows to AGLayout.guide via the
+        // spec, straight from the scene's stamped contract (guide.mjs owns
+        // the dims and stamps worldW/worldH once) — no re-derivation here,
+        // so layout reserves exactly what draw_guide_preview draws.
+        var preview = scene ? { worldW: scene.worldW, worldH: scene.worldH } : null;
         modal.buttons = [
             { label: modal.pageIndex === 0 ? 'Fermer' : 'Précédent',
                 fn: guide_previous, keepOpen: true },
@@ -35,7 +40,7 @@ export function createGuideFlow({
             title: AGGuide.TITLE, subtitle: page.title, text: page.text,
             titleLineH: renderer.text_line_height(titleScale, true),
             subtitleLineH: renderer.text_line_height(textScale, true),
-            pageLabel: modal.pageLabel, preview: !!scene, buttons: modal.buttons
+            pageLabel: modal.pageLabel, preview: preview, buttons: modal.buttons
         }, function(text, maxW) { return wrap_text(text, maxW, textScale); },
             renderer.text_line_height(textScale));
         modal.x = geo.x; modal.y = geo.y; modal.w = geo.w; modal.h = geo.h;

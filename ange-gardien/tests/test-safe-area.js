@@ -8,6 +8,7 @@
 // mirrored font metrics), across several device configurations.
 
 const renderSrc = ['src/core/levels.mjs', 'src/core/engine.mjs', 'src/ui/layout.mjs', 'src/ui/gestures.mjs',
+    'src/ui/guide.mjs',
     'src/render/animations.mjs', 'src/render/grass.mjs', 'src/core/autotile.mjs',
     'src/render/renderer.mjs', 'src/render/camera.mjs', 'src/render/sprites.mjs',
     'src/render/text.mjs', 'src/render/particles.mjs', 'src/render/effects.mjs',
@@ -500,7 +501,8 @@ test('safe-area: every screen keeps its controls inside the safe frame (real sca
             title: E.AGGuide.TITLE, subtitle: page.title, text: page.text,
             titleLineH: r.text_line_height(Math.max(1, Math.floor(scale * 2)), true),
             subtitleLineH: r.text_line_height(textScale, true),
-            pageLabel: '1 / 8', preview: true, buttons: [{}, {}]
+            pageLabel: '1 / 8', buttons: [{}, {}],
+            preview: page.scene ? { worldW: page.scene.w * E.CELL, worldH: page.scene.h * E.CELL } : null
         }, wrap, lineH);
         assertTrue(g.x >= 0 && g.x + g.w <= fw && g.y >= 0 && g.y + g.h <= fh,
             tag + ': guide panel inside the frame');

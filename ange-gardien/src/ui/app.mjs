@@ -1,6 +1,7 @@
 import { AG_VERSION } from '../core/version.mjs';
 import { load_json, save_json, remove_raw } from '../core/storage.mjs';
 import { LEVELS, VEGETABLES, VEGETABLE_BY_ID } from '../core/levels.mjs';
+import { RELEASE_NOTES, RELEASE_NOTES_CAP } from '../core/release-notes.mjs';
 import {
     CELL_WALL, CELL_WALL_DOWN, CELL_CUT_GRASS, CELL_CARROT_CUT, CELL_BUSH_CUT,
     CELL_MINE, CELL_TOGGLE,
@@ -17,7 +18,7 @@ import { AGGestures } from './gestures.mjs';
 // The extension modules import Renderer from renderer.mjs and add methods
 // to its prototype as a side effect. Import order ensures all extensions
 // are applied before boot() constructs the first Renderer.
-import { Renderer, arrow_angle_for } from '../render/renderer.mjs';
+import { Renderer, arrow_angle_for, CELL } from '../render/renderer.mjs';
 import '../render/camera.mjs';
 import '../render/sprites.mjs';
 import '../render/text.mjs';
@@ -69,6 +70,7 @@ import { createAudio } from '../audio/engine.mjs';
     var fresh_save = AGSave.fresh_save;
     var AGGuide = createGuide({
         LEVELS: LEVELS,
+        CELL: CELL,
         CELL_CUT_GRASS: CELL_CUT_GRASS,
         CELL_CARROT_CUT: CELL_CARROT_CUT,
         CELL_BUSH_CUT: CELL_BUSH_CUT,
@@ -154,6 +156,7 @@ import { createAudio } from '../audio/engine.mjs';
     });
     var AGModalFlow = createModalFlow({
         AGLayout: AGLayout,
+        AGGestures: AGGestures,
         audio: AGAUDIO,
         get_modal: function() { return modal; },
         set_modal: function(value) { modal = value; },
@@ -308,6 +311,7 @@ import { createAudio } from '../audio/engine.mjs';
         AGOverlayScreens: AGOverlayScreens,
         AGGameScreen: AGGameScreen,
         AGGuideFlow: AGGuideFlow,
+        AGModalFlow: AGModalFlow,
         AGAttemptFlow: AGAttemptFlow,
         get_screen: function() { return screen; },
         get_run: function() { return run; },
@@ -320,6 +324,8 @@ import { createAudio } from '../audio/engine.mjs';
         LEVELS: LEVELS,
         VEGETABLES: VEGETABLES,
         SAVE_KEY: SAVE_KEY,
+        RELEASE_NOTES: RELEASE_NOTES,
+        RELEASE_NOTES_CAP: RELEASE_NOTES_CAP,
         validate_save: validate_save,
         fresh_save: fresh_save,
         load_json: load_json,
@@ -424,6 +430,10 @@ import { createAudio } from '../audio/engine.mjs';
             modal: modal,
             run: run,
             selected: selected,
+            modal_drag_begin: AGModalFlow.modal_drag_begin,
+            modal_drag_move: AGModalFlow.modal_drag_move,
+            modal_drag_end: AGModalFlow.modal_drag_end,
+            modal_drag_cancel: AGModalFlow.modal_drag_cancel,
             set_hover_action: function(value) { hover_action = value; },
             set_pressed: function(action, at) { pressed_action = action; pressed_at = at; }
         };
@@ -464,7 +474,8 @@ import { createAudio } from '../audio/engine.mjs';
             screen: screen,
             current_layout: AGWidgetFlow.current_layout,
             scroll_target: AGWidgetFlow.scroll_target,
-            set_scroll_target: AGWidgetFlow.set_scroll_target
+            set_scroll_target: AGWidgetFlow.set_scroll_target,
+            scroll_modal_by: AGModalFlow.scroll_modal_by
         });
     }
 
@@ -477,6 +488,8 @@ import { createAudio } from '../audio/engine.mjs';
             set_modal: function(value) { modal = value; },
             close_guide: AGGuideFlow.close_guide,
             set_guide_page: AGGuideFlow.set_guide_page,
+            scroll_modal_by: AGModalFlow.scroll_modal_by,
+            scroll_modal_to: AGModalFlow.scroll_modal_to,
             move_focus: AGWidgetFlow.move_focus,
             activate_focused: AGWidgetFlow.activate_focused,
             screen: screen,

@@ -363,8 +363,8 @@
       checks.ring = ringDelayed && ringMid && ringGone;
 
       // Draw path: one particle of each shape through the real
-      // draw_particles (star needs the loaded atlas, circles/smoke use
-      // the baked per-color circle cache).
+      // draw_particles (star needs the loaded atlas; every shape is
+      // plotted as integer-coord fillRect rows/points on the pixel grid).
       R.particles.length = 0;
       R.burst(32, 32, ['#ffd166'], 2, 0.1);
       R.burst(64, 32, ['#ffd166'], 2, 0.1, 'star');
@@ -378,7 +378,7 @@
       } catch (e) {
         drawOk = false;
       }
-      checks.draw = drawOk && !!R._particle_circle('#ffd166') && !!frames['star'];
+      checks.draw = drawOk && !!frames['star'];
 
       R.particles.length = 0;
       var failed = Object.keys(checks).filter(function(k) { return !checks[k]; });

@@ -15,6 +15,7 @@ import assert from 'node:assert/strict';
 import * as versionModule from '../src/core/version.mjs';
 import * as storageModule from '../src/core/storage.mjs';
 import * as levelsModule from '../src/core/levels.mjs';
+import * as releaseNotesModule from '../src/core/release-notes.mjs';
 import * as engineModule from '../src/core/engine.mjs';
 import * as autotileModule from '../src/core/autotile.mjs';
 import * as mapGeneratorModule from '../src/core/map-generator.mjs';
@@ -99,6 +100,7 @@ const E = {
     ...storageModule,
     ...spritesDataModule,
     ...levelsModule,
+    ...releaseNotesModule,
     ...engineModule,
     ...autotileModule,
     ...mapGeneratorModule,
@@ -160,12 +162,15 @@ E.AGRunLoop = runLoopModule.createRunLoop({
 E.SIM_STEP_MS = runLoopModule.SIM_STEP_MS;
 E.AGGuide = guideModule.createGuide({
     LEVELS: E.LEVELS,
+    CELL: E.CELL,
     CELL_CUT_GRASS: E.CELL_CUT_GRASS,
     CELL_CARROT_CUT: E.CELL_CARROT_CUT,
     CELL_BUSH_CUT: E.CELL_BUSH_CUT,
     CELL_MINE: E.CELL_MINE,
     CELL_TOGGLE: E.CELL_TOGGLE,
 });
+E.GUIDE_SCENE_COLS = guideModule.GUIDE_SCENE_COLS;
+E.GUIDE_SCENE_ROWS = guideModule.GUIDE_SCENE_ROWS;
 const AGSave = saveModule.createSave({
     LEVELS: E.LEVELS,
     VEGETABLES: E.VEGETABLES,
@@ -259,6 +264,7 @@ const CASE_FILES = [
     'test-shop.js',
     'test-save.js',
     'test-guide.js',
+    'test-release-notes.js',
     'test-guide-flow.js',
     'test-modal-flow.js',
     'test-navigation.js',
@@ -293,6 +299,7 @@ const CASE_FILES = [
     'test-render-shadows.js',
     'test-render-toudou-shadow.js',
     'test-intro.js',
+    'test-background.js',
     'test-butterfly.js',
     'test-anims.js',
     'test-start.js',

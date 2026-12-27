@@ -100,19 +100,25 @@ test('widgets: shop construction preserves prices, ownership, and wallet limits'
 test('widgets: settings construction preserves row and fixed-button offsets', () => {
     const layout = {
         rows: [{ action: 'toggle_sound', rect: widget_rect(10, 30, 100, 12) }],
-        rules: widget_rect(10, 50, 40, 12),
-        reset: widget_rect(60, 50, 40, 12),
-        back: widget_rect(110, 50, 40, 12)
+        rules: widget_rect(10, 50, 100, 12),
+        notes: widget_rect(10, 70, 100, 12),
+        reset: widget_rect(10, 90, 100, 12),
+        back: widget_rect(110, 110, 40, 12)
     };
     const list = E.AGWidgets.build_structural({ screen: 'settings', save: {}, run: null }, layout, 6);
     assertDeepEqual(list.map(widget => widget.action),
-        ['toggle_sound', 'rules', 'reset', 'back']);
+        ['toggle_sound', 'rules', 'notes', 'reset', 'back']);
     assertEqual(widget_action(list, 'toggle_sound').y, 24);
     assertEqual(widget_action(list, 'rules').y, 44);
     assertEqual(widget_action(list, 'rules').label, 'Guide');
-    assertEqual(widget_action(list, 'reset').y, 44);
-    assertEqual(widget_action(list, 'reset').label, 'Réinit.');
-    assertEqual(widget_action(list, 'back').y, 50);
+    assertEqual(widget_action(list, 'rules').link, true, 'Guide is a text link');
+    assertEqual(widget_action(list, 'notes').y, 64);
+    assertEqual(widget_action(list, 'notes').label, 'Notes de version');
+    assertEqual(widget_action(list, 'notes').link, true, 'Notes de version is a text link');
+    assertEqual(widget_action(list, 'reset').y, 84);
+    assertEqual(widget_action(list, 'reset').label, 'Réinitialiser');
+    assertEqual(widget_action(list, 'reset').danger, true, 'reset carries the danger style');
+    assertEqual(widget_action(list, 'back').y, 110, 'back ignores the scroll offset');
     assertEqual(widget_action(list, 'back').label, 'Retour');
 });
 

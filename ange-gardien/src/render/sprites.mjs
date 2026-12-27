@@ -103,45 +103,47 @@ Renderer.prototype.sprite_flat = function(name, color, dx, dy, dw, dh) {
 };
 
 // Glow effect behind collectible vegetables: a blurred halo in a shared
-// warm yellow, baked once per (sprite, baked size, blur) into a cached
+// warm yellow, baked once per (sprite, virtual size, blur) into a cached
 // offscreen canvas; per-call cost is a single drawImage. Uses shadowBlur
 // only (supported in every modern browser) — the old ctx.filter path was
 // removed along with filters_supported(). The direct path is kept as a
 // fallback for DOM-less environments.
 //
-// UNITS INVARIANT (the iOS board bug): live canvas shadows ignore the CTM —
-// shadowBlur is in backing-store px — but a baked glow canvas is an IMAGE
-// and scales with the CTM like any drawImage. `effScale` is the
-// caller-units -> backing-px scale of the current ctx transform (board:
-// zoom * dpr/renderScale; menus: dpr/renderScale). The bake must therefore
-// happen at BACKING resolution (sprite and blur multiplied by effScale) and
-// be blitted back 1:1 (dest size = baked size / effScale), which reproduces
-// the direct path exactly: backing blur = GLOW_SHADOW_BLUR_BASE * effScale.
-// Baking at caller resolution instead double-scales the blur (once at bake
-// via effScale, once at draw via the CTM) and the nearest-neighbor upscale
-// turns the soft halo into square blocks — very visible on iOS where the
-// board runs at zoom 2 while menus run at scale 1 (which is why level
-// select always looked correct). The padding is sized in the same baked px
-// as the blur (2*blur + 2) so offscreen shadow clipping — WebKit included —
-// cannot cut the halo into a hard square.
-//
-// ROOT CAUSE of the iOS square halo (found after v40/v43 failed): WebKit
-// casts the shadow of the whole source RECT when drawImage draws an atlas
-// SUB-RECT with imageSmoothingEnabled=false — not a clipping or scaling
-// problem. The v44 RGBA atlas re-encode alone did NOT fix it (the sub-rect
-// draw remained). The fix is _glowSource below: every shadow draw uses a
-// standalone extracted canvas instead of the atlas sub-rect. Debug evidence:
-// debug-shadow.html (removed after use) and the v44 on-device report.
+// UNITS MODEL (uniform pixel scaling backlog — deliberate chunky halo): the
+// bake happens at VIRTUAL-pixel resolution and the blit upscales by an
+// INTEGER factor with nearest-neighbor sampling, so the halo is made of the
+// same chunky pixels as the sprite and the rest of the game. Callers pass
+// `u`, the caller-units-per-virtual-pixel of their space: 1 on the board
+// (world px, the default) and uiLayout.scale in UI space (frame px per UI
+// pixel). `k` is the backing-px-per-virtual-pixel of the current ctx
+// transform (board: baseScale*zoom with u=1; menus: baseScale with u=S —
+// both equal baseScale*S under the unified scale, see compute_ui_scale).
+// The blur constants are in VIRTUAL px: the halo extent scales with the
+// local pixel grid exactly like every other element (7 world px on the
+// board, 7 UI px on menus — previously the menu halo stayed 7 frame px
+// whatever the UI scale).
+// This deliberately reverses the v44 "smooth halo" look: baking at backing
+// resolution rasterized the halo one backing px at a time — finer than the
+// game's pixel grid, which is the inconsistency this model removes. The
+// WebKit silhouette fix below (_glowSource) is orthogonal and preserved.
+// The padding is sized in the same virtual px as the blur (2*blur + 2) so
+// offscreen shadow clipping — WebKit included — cannot cut the halo into a
+// hard square.
 const GLOW_CACHE_MAX = 64;
 const GLOW_SHADOW_COLOR = 'rgba(255, 230, 130, 1.0)';
-const GLOW_SHADOW_BLUR_BASE = 7;   // px per effScale unit
-const GLOW_SHADOW_BLUR_MIN = 3;
+const GLOW_SHADOW_BLUR_BASE = 7;   // virtual px
+const GLOW_SHADOW_BLUR_MIN = 3;    // virtual px
 const GLOW_SHADOW_ALPHA = 1.0;
+// Cached-path bake constants: the halo bakes at virtual resolution with a
+// fixed blur, so blur and padding are constants — the cache key carries only
+// (sprite, virtual size) and entries store just the canvas. (The DOM-less
+// fallback below keeps its live, k-scaled shadowBlur.)
+const GLOW_BLUR = Math.max(GLOW_SHADOW_BLUR_MIN, GLOW_SHADOW_BLUR_BASE);
+const GLOW_PAD = GLOW_BLUR * 2 + 2;
 
-// Reference semantics for the glow: a LIVE shadow on the main ctx. Live
-// shadows ignore the CTM, so shadowBlur here is already in backing px — the
-// cached path in sprite_glow must reproduce exactly this blur (units
-// invariant in the comment block above).
+// Reference semantics for the direct (DOM-less) fallback: a LIVE shadow on
+// the main ctx. Live shadows ignore the CTM, so shadowBlur there is in
+// backing px — the fallback multiplies the virtual-px blur by k.
 // Source autonome pour les ombres : extrait le frame de l'atlas dans un
 // canvas à part (résolution native, SANS ombre), mis en cache par sprite.
 // Nécessaire sur WebKit : drawImage d'un SOUS-RECT de l'atlas avec
@@ -170,14 +172,17 @@ Renderer.prototype._glowSource = function(name) {
     return src;
 };
 
-Renderer.prototype._sprite_glow_direct = function(name, dx, dy, dw, dh, effScale) {
+// Direct fallback (no DOM): a live shadow on the main ctx. `k` is backing px
+// per virtual px — live shadowBlur ignores the CTM, so the virtual-px blur
+// is multiplied by k here.
+Renderer.prototype._sprite_glow_direct = function(name, dx, dy, dw, dh, k) {
     var f = this.frames && this.frames[name];
     if (!f || !this.atlas) { return; }
     var ctx = this.ctx;
     if (!ctx.drawImage || !('shadowBlur' in ctx)) { return; }
     ctx.save();
     ctx.shadowColor = GLOW_SHADOW_COLOR;
-    ctx.shadowBlur = Math.max(GLOW_SHADOW_BLUR_MIN, Math.round(GLOW_SHADOW_BLUR_BASE * effScale));
+    ctx.shadowBlur = Math.max(GLOW_SHADOW_BLUR_MIN, Math.round(GLOW_SHADOW_BLUR_BASE * k));
     ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = 0;
     ctx.globalAlpha = GLOW_SHADOW_ALPHA;
@@ -192,84 +197,82 @@ Renderer.prototype._sprite_glow_direct = function(name, dx, dy, dw, dh, effScale
     ctx.restore();
 };
 
-Renderer.prototype.sprite_glow = function(name, dx, dy, dw, dh, effScale) {
+// Cached path. `u` = caller units per virtual px (1 on the board — the
+// default —, uiLayout.scale in UI space). The bake rasterizes at virtual
+// resolution; the blit upscales by k (backing px per virtual px), an integer
+// on integer-dpr displays, so the halo lands on the same pixel grid as the
+// sprite. The cache key carries no scale and no blur (a constant): the bake
+// is a pure function of (sprite, virtual size), so board and menu calls with
+// the same virtual size share one entry and resizes never invalidate it.
+Renderer.prototype.sprite_glow = function(name, dx, dy, dw, dh, u) {
     var f = this.frames && this.frames[name];
     if (!f || !this.atlas) { return; }
     var ctx = this.ctx;
     if (!ctx.drawImage || !('shadowBlur' in ctx)) { return; }
-    if (effScale === undefined) { effScale = this.zoom * (this.dpr / this.renderScale); }
-    if (typeof document === 'undefined' || !document.createElement || !(effScale > 0)) {
-        this._sprite_glow_direct(name, dx, dy, dw, dh, effScale);
-        return;
-    }
-    // Read the full CTM so the blit can be snapped to the backing-pixel grid.
-    // The scale-only path below ignores the CTM translation components
-    // (camera, safe-area frame, world offset, shake); when any of those is
-    // fractional the blit lands on a half-pixel boundary and nearest-neighbor
-    // sampling blockifies the halo into a square — the iOS board and level
-    // select bug. Same snap strategy as _snap_rect_to_backing (sprite()).
+    if (u === undefined) { u = 1; }
+    if (!(u > 0)) { u = 1; }
+    var bw = Math.round(dw / u), bh = Math.round(dh / u);
+    if (bw <= 0 || bh <= 0) { return; }
+    // k: backing px per virtual px. Read from the full CTM when available
+    // (m.a * u); otherwise derive it from the unified scale — board CTM is
+    // baseScale*zoom with u=1, menu CTM is baseScale with u=S, both give
+    // baseScale*S (zoom == uiLayout.scale, see compute_ui_scale).
     var m = null;
     if (typeof ctx.getTransform === 'function') {
         try { m = ctx.getTransform(); } catch (e) { m = null; }
         if (m && (m.b !== 0 || m.c !== 0 || !(m.a > 0) || !(m.d > 0))) { m = null; }
     }
-    var E = m ? m.a : effScale;
-    var rdw = Math.round(dw), rdh = Math.round(dh);
-    if (rdw <= 0 || rdh <= 0) { return; }
-    // Bake at backing resolution: the blit below lands 1:1, so the halo is
-    // rasterized once at its final size — no double-scaled blur, no
-    // nearest-neighbor blocks. When the CTM is known, the baked sprite size
-    // matches what sprite() snaps to (round(m.a * dw)), so glow and sprite
-    // stay pixel-aligned.
-    var bw = m ? Math.max(1, Math.round(m.a * dw)) : Math.max(1, Math.round(rdw * E));
-    var bh = m ? Math.max(1, Math.round(m.d * dh)) : Math.max(1, Math.round(rdh * E));
-    var blur = Math.max(GLOW_SHADOW_BLUR_MIN, Math.round(GLOW_SHADOW_BLUR_BASE * E));
-    var pad = blur * 2 + 2;
-    var key = name + '|' + bw + 'x' + bh + '|' + blur + '|' + E;
+    var k = m ? m.a * u : (this.dpr / this.renderScale) * (this.zoom || 1);
+    if (!(k > 0)) { k = 1; }
+    if (typeof document === 'undefined' || !document.createElement) {
+        this._sprite_glow_direct(name, dx, dy, dw, dh, k);
+        return;
+    }
+    var key = name + '|' + bw + 'x' + bh;
     if (!this._glowCache) { this._glowCache = {}; }
-    var entry = this._glowCache[key];
-    if (!entry) {
+    var cv = this._glowCache[key];
+    if (!cv) {
         var src = this._glowSource(name);
-        var cv = document.createElement('canvas');
-        cv.width = bw + pad * 2;
-        cv.height = bh + pad * 2;
+        cv = document.createElement('canvas');
+        cv.width = bw + GLOW_PAD * 2;
+        cv.height = bh + GLOW_PAD * 2;
         var c = cv.getContext('2d');
         c.imageSmoothingEnabled = false;
         c.shadowColor = GLOW_SHADOW_COLOR;
-        c.shadowBlur = blur;
+        c.shadowBlur = GLOW_BLUR;
         c.shadowOffsetX = 0;
         c.shadowOffsetY = 0;
         c.globalAlpha = GLOW_SHADOW_ALPHA;
         if (src) {
             // Ombre castée depuis le canvas autonome complet (silhouette),
             // jamais depuis le sous-rect de l'atlas (rectangle sur WebKit).
-            c.drawImage(src, 0, 0, f.w, f.h, pad, pad, bw, bh);
+            c.drawImage(src, 0, 0, f.w, f.h, GLOW_PAD, GLOW_PAD, bw, bh);
         } else {
-            c.drawImage(this.atlas, f.x, f.y, f.w, f.h, pad, pad, bw, bh);
+            c.drawImage(this.atlas, f.x, f.y, f.w, f.h, GLOW_PAD, GLOW_PAD, bw, bh);
         }
-        entry = { canvas: cv, pad: pad };
         if (Object.keys(this._glowCache).length >= GLOW_CACHE_MAX) { this._glowCache = {}; }
-        this._glowCache[key] = entry;
+        this._glowCache[key] = cv;
     }
     if (m) {
         // Snap the sprite's device position to whole backing px (same target
         // sprite() hits via _snap_rect_to_backing), then place the baked
         // canvas so its inner sprite lands exactly there. Device-space dest
-        // = (snapped sprite pos - pad, baked size), all integers, so the
-        // blit is 1:1 regardless of fractional CTM translations.
+        // = (snapped sprite pos - pad*k, baked size * k), all integers when
+        // k is an integer, so the nearest-neighbor upscale lands on the
+        // virtual-pixel grid regardless of fractional CTM translations.
         var sdx = Math.round(m.a * dx + m.e);
         var sdy = Math.round(m.d * dy + m.f);
-        ctx.drawImage(entry.canvas,
-            (sdx - entry.pad - m.e) / m.a,
-            (sdy - entry.pad - m.f) / m.d,
-            entry.canvas.width / m.a,
-            entry.canvas.height / m.d);
+        ctx.drawImage(cv,
+            (sdx - GLOW_PAD * k - m.e) / m.a,
+            (sdy - GLOW_PAD * k - m.f) / m.d,
+            cv.width * k / m.a,
+            cv.height * k / m.d);
     } else {
-        // Fallback (no getTransform): scale-only approximation, legacy behavior.
-        var bx = Math.round(dx * E) - entry.pad;
-        var by = Math.round(dy * E) - entry.pad;
-        ctx.drawImage(entry.canvas, bx / E, by / E,
-            entry.canvas.width / E, entry.canvas.height / E);
+        // Fallback (no getTransform): e = backing px per caller unit.
+        var e = k / u;
+        var bx = Math.round(dx * e) - GLOW_PAD * k;
+        var by = Math.round(dy * e) - GLOW_PAD * k;
+        ctx.drawImage(cv, bx / e, by / e, cv.width * u, cv.height * u);
     }
 };
 

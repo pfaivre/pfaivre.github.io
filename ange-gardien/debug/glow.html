@@ -39,18 +39,19 @@
         <h2 class="title">Lueur : référence directe vs bake de production</h2>
       </div>
       <p class="info-label">
-        Pour chaque légume, à deux échelles (E=1 menu, E=2 plateau iPhone) : à gauche la lueur
-        dessinée en ombre live (référence, jamais clippée), à droite le résultat de
-        <code>sprite_glow</code> tel que le jeu le compose (bake + blit sous le CTM).
-        Un halo qui se termine en bord net droit = clippé.
+        Pour chaque légume, à deux échelles (E=1 pixel natif, E=2 upscale ×2) : à gauche la
+        lueur dessinée en ombre live (référence lisse, jamais clippée), à droite le résultat de
+        <code>sprite_glow</code> tel que le jeu le compose (bake à résolution virtuelle +
+        upscale entier — halo en pixels chunky, volontaire depuis l'uniformisation des
+        pixels). Un halo qui se termine en bord net droit = clippé.
       </p>
       <p class="info-label">
         La ligne RESULT mesure deux choses sur le bake de production : <code>border</code> =
         alpha max sur le bord du canvas bake, par côté (0 = le halo ne touche pas le bord,
         &gt;0 = il est coupé) ; <code>reach</code> = distance depuis le bord du sprite où le
         halo devient invisible, mesurée sur un bake à grande marge (marge 8×blur) — c'est la
-        marge minimale qu'il faudrait. Les deux sont en pixels du backing store.
-      </p>
+        marge minimale qu'il faudrait. Les deux sont en pixels virtuels (le bake ne dépend
+        plus de l'échelle).</p>
       <p class="info-label">
         <code>shape</code> = ratio d'alpha entre des sondes en diagonale des coins du
         frame et des sondes au milieu des bords, toutes <em>à l'extérieur</em> du frame
@@ -65,9 +66,9 @@
         copie <code>willReadFrequently</code> pour contourner les getImageData à zéro
         constatés sur iOS.
       </p>
-      <div class="group-label">E=1 — échelle menu (level select)</div>
+      <div class="group-label">E=1 — pixel natif (×1)</div>
       <div class="glow-grid" id="grid-e1"></div>
-      <div class="group-label">E=2 — échelle plateau (zoom 2, iPhone)</div>
+      <div class="group-label">E=2 — upscale ×2 (zoom plateau / échelle UI)</div>
       <div class="glow-grid" id="grid-e2"></div>
     </div>
 
@@ -243,7 +244,9 @@
 
     function measureScale(E, grid) {
       var lineStart = lines.length;
-      var blur = Math.max(GLOW_SHADOW_BLUR_MIN, Math.round(GLOW_SHADOW_BLUR_BASE * E));
+      // Px virtuels : le bake de production est à résolution virtuelle et ne
+      // dépend plus de E (modèle « halo chunky » de l'uniformisation).
+      var blur = Math.max(GLOW_SHADOW_BLUR_MIN, GLOW_SHADOW_BLUR_BASE);
       var scratch = document.createElement('canvas');
       scratch.width = 64; scratch.height = 64;
       var sctx = scratch.getContext('2d');
@@ -266,14 +269,17 @@
         sctx.restore();
         var keys = Object.keys(r._glowCache);
         if (keys.length !== 1) { lines.push('  ' + name + ' E=' + E + ' cache keys=' + keys.length); return; }
-        var entry = r._glowCache[keys[0]];
-        var pad = entry.pad, W = entry.canvas.width, H = entry.canvas.height;
+        // Le cache stocke le canvas baké directement (la clé ne porte que
+        // sprite + taille virtuelle ; blur et pad sont des constantes).
+        var cv = r._glowCache[keys[0]];
+        var bw = f.w, bh = f.h;   // taille virtuelle du bake (indépendante de E)
+        var W = cv.width, H = cv.height;
+        var pad = (W - bw) / 2;   // = GLOW_PAD : le bake marge de GLOW_PAD de chaque côté
         padSeen = pad;
-        var bw = Math.round(f.w * E), bh = Math.round(f.h * E);
 
         // 2) Mesures : border sur le bake de production, reach + shape sur
         //    le grand bake. Toutes les lectures passent par readback().
-        var bakeData = readback(entry.canvas);
+        var bakeData = readback(cv);
         var border = borderMax(bakeData, W, H);
         var padBig = blur * 8 + 8;
         var big = bakeMeasure(name, f, bw, bh, blur, padBig);
@@ -294,29 +300,26 @@
           ' r=' + (shape.ratio < 0 ? 'n/a' : shape.ratio.toFixed(2)) + ']' +
           (shape.ratio < 0 ? '' : shape.ratio >= RATIO_SQUARE_TH ? ' CARRÉ' : ' silhouette'));
 
-        // 3) Vignettes : compose réelle de sprite_glow vs référence en ombre live.
+        // 3) Vignettes : compose réelle de sprite_glow vs référence en ombre
+        //    live, toutes deux à la résolution device (upscale entier E) :
+        //    u = E sous CTM identité donne k = E, comme le plateau (zoom E)
+        //    ou les menus (échelle UI E) sur un écran à dpr entier.
         var gameCv = document.createElement('canvas');
-        gameCv.width = W; gameCv.height = H;
+        gameCv.width = W * E; gameCv.height = H * E;
         var gctx = gameCv.getContext('2d');
         gctx.imageSmoothingEnabled = false;
         r.ctx = gctx;
-        gctx.save();
-        gctx.scale(E, E);
-        r.sprite_glow(name, pad / E, pad / E, f.w, f.h);
-        gctx.restore();
-        makeCell(grid, gameCv, name + ' — jeu', W + '×' + H + ' pad=' + pad +
+        r.sprite_glow(name, pad * E, pad * E, f.w * E, f.h * E, E);
+        makeCell(grid, gameCv, name + ' — jeu', (W * E) + '×' + (H * E) + ' pad=' + pad +
           (shape.ratio < 0 ? '' : ' r=' + shape.ratio.toFixed(2)));
 
         var refCv = document.createElement('canvas');
-        refCv.width = W; refCv.height = H;
+        refCv.width = W * E; refCv.height = H * E;
         var dctx = refCv.getContext('2d');
         dctx.imageSmoothingEnabled = false;
         r.ctx = dctx;
-        dctx.save();
-        dctx.scale(E, E);
-        r._sprite_glow_direct(name, pad / E, pad / E, f.w, f.h, E);
-        dctx.restore();
-        makeCell(grid, refCv, name + ' — direct', 'référence');
+        r._sprite_glow_direct(name, pad * E, pad * E, f.w * E, f.h * E, E);
+        makeCell(grid, refCv, name + ' — direct', 'référence (ombre live, lisse)');
       });
 
       lines.splice(lineStart, 0, 'E=' + E + ' blur=' + blur + ' pad=' + padSeen +

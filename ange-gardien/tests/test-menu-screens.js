@@ -1,4 +1,4 @@
-function menuRecorder() {
+function menuRecorder(realText) {
     const calls = [];
     const ctx = {
         fillStyle: '',
@@ -7,14 +7,29 @@ function menuRecorder() {
         fillRect: (...args) => { calls.push(['fillRect', ctx.fillStyle, ...args]); },
         strokeRect: (...args) => { calls.push(['strokeRect', ctx.strokeStyle, ctx.lineWidth, ...args]); }
     };
+    // Real small-font metrics (cw 6, gw 5, gh 8, shadow offset 1 —
+    // src/render/text.mjs) when realText is set, the recorder fake otherwise.
+    const smallWidth = (text, scale) => (String(text).length - 1) * 6 * scale + 5 * scale;
     const target = {
         calls,
         ctx,
         dpr: 3,
         renderScale: 1.5,
+        uiLayout: { scale: 2 },
         text_width: (text, scale) => {
             calls.push(['text_width', text, scale]);
-            return text.length * 5 + scale;
+            return realText ? smallWidth(text, scale) : text.length * 5 + scale;
+        },
+        text_line_height: (scale, big) => {
+            calls.push(['text_line_height', scale, big]);
+            return realText ? 8 * scale + 1 : (big ? 14 : 8) * scale + (big ? 2 : 1);
+        },
+        // Mirrors Renderer.fit_text_scale on the active text_width:
+        // largest integer scale <= desired that fits maxW (min 1).
+        fit_text_scale: (text, maxW, desired, big) => {
+            calls.push(['fit_text_scale', text, maxW, desired, big]);
+            const w = realText ? smallWidth(text, desired) : text.length * 5 + desired;
+            return w <= maxW ? desired : Math.max(1, Math.floor(desired * maxW / w));
         },
         clip_scroll: layout => {
             calls.push(['clip_scroll', layout]);
@@ -35,7 +50,7 @@ function menuFixture(options) {
     const scale = options.scale === undefined ? 1 : options.scale;
     const scrollOffset = options.scrollOffset === undefined ? 0 : options.scrollOffset;
     const clampedOffset = options.clampedOffset === undefined ? scrollOffset : options.clampedOffset;
-    const renderer = menuRecorder();
+    const renderer = menuRecorder(!!options.realText);
     const screens = E.createMenuScreens({
         VEGETABLES: options.vegetables || E.VEGETABLES,
         option_level: E.option_level,
@@ -231,13 +246,14 @@ test('menu screens: shop preserves wallet, visible rows, pips, and buy actions',
     assertDeepEqual(menuCalls(f.calls, 'draw_scroll_fade')[0].slice(1), [0, 100, 320, 120, 9, 300]);
 });
 
-test('menu screens: settings preserves toggles, focus rings, and panel scrolling', () => {
+test('menu screens: settings preserves toggles, focus rings, links, and panel scrolling', () => {
     const widgets = [
         { action: 'toggle_sound', focused: true },
         { action: 'toggle_music', focused: false },
-        { action: 'rules' },
-        { action: 'reset' },
-        { action: 'back' }
+        { action: 'rules', link: true, label: 'Guide', x: 20, y: 220, w: 200, h: 24 },
+        { action: 'notes', link: true, label: 'Notes de version', x: 20, y: 252, w: 200, h: 24 },
+        { action: 'reset', danger: true, label: 'Réinitialiser', x: 20, y: 284, w: 200, h: 36 },
+        { action: 'back', label: 'Retour', x: 100, y: 300, w: 120, h: 36 }
     ];
     const f = menuFixture({
         save: menuSave({ settings: { sound: true, music: false } }),
@@ -246,10 +262,10 @@ test('menu screens: settings preserves toggles, focus rings, and panel scrolling
             viewportTop: 100,
             viewportH: 100,
             maxScroll: 50,
-            panel: { x: 20, y: 100, w: 200, h: 150 },
+            panel: { x: 20, y: 100, w: 200, h: 112 },
             rows: [
-                { action: 'toggle_sound', rect: { y: 120 }, label: 'Sound label' },
-                { action: 'toggle_music', rect: { y: 160 }, label: 'Music label' }
+                { action: 'toggle_sound', rect: { x: 20, y: 120, w: 200, h: 40 }, label: 'Sound label' },
+                { action: 'toggle_music', rect: { x: 20, y: 160, w: 200, h: 40 }, label: 'Music label' }
             ]
         },
         scrollOffset: 8,
@@ -260,16 +276,92 @@ test('menu screens: settings preserves toggles, focus rings, and panel scrolling
     assertEqual(menuCalls(f.calls, 'draw_panel')[0][2], 97);
     const checkboxes = menuCalls(f.calls, 'draw_checkbox');
     assertDeepEqual(checkboxes.map(call => call[3]), [true, false]);
-    assertDeepEqual(checkboxes.map(call => call[2]), [117, 157]);
+    // Centered in the 40-tall rows: boxY = (row.y - 3) + round((40 - 14) / 2).
+    assertDeepEqual(checkboxes.map(call => call[2]), [120 - 3 + 13, 160 - 3 + 13]);
+    assertDeepEqual(checkboxes.map(call => call[1]), [40, 40], 'checkbox at panel.x + ux(20)');
     const labels = menuCalls(f.calls, 'draw_text_left').map(call => call[3]);
     assertTrue(labels.includes('Sound label') && labels.includes('Music label'));
+    // Row labels use the small font, centered on their checkbox.
+    const rowLabels = menuCalls(f.calls, 'draw_text_left')
+        .filter(call => call[3] === 'Sound label' || call[3] === 'Music label');
+    assertEqual(rowLabels.length, 2);
+    rowLabels.forEach(call => {
+        assertEqual(call[6], false, 'row labels use the small font');
+        assertEqual(call[4], '#3a2f26', 'row label color');
+    });
+    assertDeepEqual(rowLabels.map(call => call[2]), [133, 173],
+        'row labels centered on their checkboxes');
     const rings = menuCalls(f.calls, 'strokeRect');
     assertEqual(rings.length, 2);
     assertEqual(rings[0][1], '#ffd166');
     assertEqual(rings[1][1], '#ffffff');
-    const actions = menuCalls(f.calls, 'draw_button').map(call => call[1].action);
-    assertDeepEqual(actions, ['rules', 'reset', 'back']);
+    // Links draw as plain small-font labels aligned with the checkboxes —
+    // same color and scale as the row labels — always underlined so they
+    // read as links, not through the removed draw_link.
+    assertEqual(menuCalls(f.calls, 'draw_link').length, 0, 'draw_link is gone');
+    const linkLabels = menuCalls(f.calls, 'draw_text_left')
+        .filter(call => call[3] === 'Guide' || call[3] === 'Notes de version');
+    assertEqual(linkLabels.length, 2);
+    linkLabels.forEach(call => {
+        assertEqual(call[1], 20 + 20, 'link label aligned with the checkboxes');
+        assertEqual(call[4], '#3a2f26', 'link label keeps the row label color');
+        assertEqual(call[5], 1, 'link label scale matches the rows');
+        assertEqual(call[6], false, 'link label uses the small font');
+    });
+    assertDeepEqual(linkLabels.map(call => call[2]), [228, 260],
+        'link labels centered in their rects');
+    // Every link carries its underline (label color, label width, 1px).
+    const underlines = menuCalls(f.calls, 'fillRect')
+        .filter(call => call[1] === '#3a2f26');
+    assertEqual(underlines.length, 2, 'both links are underlined');
+    assertDeepEqual(underlines.map(call => call[2]), [40, 40], 'underlines start at the label x');
+    assertDeepEqual(underlines.map(call => call[3]), [238, 270],
+        'underlines sit below the labels');
+    assertDeepEqual(underlines.map(call => call[4]), [26, 81], 'underlines span the label width');
+    const buttons = menuCalls(f.calls, 'draw_button');
+    assertDeepEqual(buttons.map(call => call[1].action), ['reset', 'back']);
+    assertEqual(buttons[0][1].danger, true, 'the reset button carries the danger style');
     assertDeepEqual(menuCalls(f.calls, 'draw_scroll_fade')[0].slice(1), [0, 100, 320, 100, 8, 50]);
+});
+
+test('menu screens: settings labels fit inside the panel on narrow touch screens', () => {
+    // 280x320@2 — a narrow foldable-class frame — with the REAL small-font
+    // metrics (cw 6, gw 5): the panel shrinks, and the labels must shrink
+    // with it (largest integer scale that fits, min 1) instead of spilling
+    // past the panel edge or the reset button's face.
+    const scale = 2;
+    const layout = E.AGLayout.settings(280, 320, scale);
+    const save = { settings: { sound: true, music: false } };
+    const widgets = E.AGWidgets.build_structural(
+        { screen: 'settings', save: save, run: null }, layout, 0);
+    const f = menuFixture({
+        realText: true, scale: scale, width: 280,
+        save: save, layout: layout, widgets: widgets, lookupWidgets: widgets
+    });
+    f.screens.draw_settings(f.renderer);
+    const panel = layout.panel;
+    const smallWidth = (text, s) => (String(text).length - 1) * 6 * s + 5 * s;
+    // Sanity: without fitting, the link label WOULD overflow this panel.
+    assertTrue(smallWidth('Notes de version', scale) > panel.w - 40 - 24,
+        'the raw link label overflows without fitting');
+    // Every drawn row/link label ends inside the panel.
+    const labels = menuCalls(f.calls, 'draw_text_left');
+    assertTrue(labels.length >= 4, 'row and link labels drawn: ' + labels.length);
+    labels.forEach(call => {
+        const x = call[1], text = call[3], s = call[5];
+        assertTrue(x + smallWidth(text, s) <= panel.x + panel.w,
+            'label fits the panel: ' + text + ' at scale ' + s);
+    });
+    // The reset button label fits inside its face (the widget carries the
+    // fitted scale when the raw label overflows).
+    const reset = menuCalls(f.calls, 'draw_button')
+        .map(call => call[1]).find(w => w.action === 'reset');
+    assertTrue(reset, 'reset button drawn');
+    const resetScale = reset.scale || scale;
+    assertTrue(smallWidth(reset.label, resetScale) <= reset.w - 16,
+        'reset label fits its face at scale ' + resetScale);
+    assertTrue(smallWidth(reset.label, scale) > reset.w - 16,
+        'the raw reset label overflows without fitting');
 });
 
 test('menu screens: app and loaders delegate to the native module', () => {

@@ -1,5 +1,6 @@
 
 const renderSrc = ['src/core/levels.mjs', 'src/core/engine.mjs', 'src/ui/layout.mjs', 'src/ui/gestures.mjs',
+    'src/ui/guide.mjs',
     'src/render/animations.mjs', 'src/render/grass.mjs', 'src/core/autotile.mjs',
     'src/render/renderer.mjs', 'src/render/camera.mjs', 'src/render/sprites.mjs',
     'src/render/text.mjs', 'src/render/particles.mjs', 'src/render/effects.mjs',
@@ -9,11 +10,13 @@ const renderSrc = ['src/core/levels.mjs', 'src/core/engine.mjs', 'src/ui/layout.
 const R = new Function(renderSrc + '\n;return { Renderer: Renderer, anim_duration: anim_duration, ANIMS: ANIMS,'
     + ' make_rng: make_rng, bake_wood_texture: bake_wood_texture, WOOD_TEXTURE_PALETTE: WOOD_TEXTURE_PALETTE, bake_pond_water: bake_pond_water,'
     + ' gen_glitter_column: gen_glitter_column, gen_ambient_glints: gen_ambient_glints,'
+    + ' menu_view_geometry: menu_view_geometry,'
     + ' water_glint_level: water_glint_level, W_GLINT_STEPS: W_GLINT_STEPS,'
     + ' bush_shake_dx: bush_shake_dx, BUSH_SHAKE_MS: BUSH_SHAKE_MS,'
     + ' plunge_pos: plunge_pos, PLUNGE_HOP_MS: PLUNGE_HOP_MS,'
     + ' PLUNGE_SINK_MS: PLUNGE_SINK_MS, PLUNGE_BEAT_MS: PLUNGE_BEAT_MS,'
     + ' W_BASE: W_BASE, RENDER_W: RENDER_W, RENDER_H: RENDER_H, MENU_BG_BLEED: MENU_BG_BLEED,'
+    + ' MENU_SWAY_FRAC: MENU_SWAY_FRAC,'
     + ' BUSH_SPRITES: BUSH_SPRITES, bush_sprite_index: bush_sprite_index,'
     + ' DIR_NAMES: DIR_NAMES, CELL_WALL: CELL_WALL, CELL_WALL_DOWN: CELL_WALL_DOWN,'
     + ' FONT_GH: FONT_GH, FONT_GW: FONT_GW, FONT_INDEX: FONT_INDEX,'
@@ -40,15 +43,59 @@ test('render: FONT_INDEX gives O(1) charset lookup with ? fallback', () => {
     assertEqual(R.FONT_INDEX['\u0001'], undefined, 'unknown char -> undefined (caller falls back)');
 });
 
-test('render: text_line_height uses the unified shadow offset per font', () => {
+test('render: text_line_height uses the unified shadow offset per font (flat, unscaled)', () => {
     const r = new R.Renderer(fake_canvas());
-    // small font: gh=8, shadow offset=1
+    // small font: gh=8, shadow offset=1 (flat: the shadow style does not
+    // scale with the glyphs — deliberate look)
     assertEqual(r.text_line_height(1, false), 8 * 1 + 1, 'small scale 1');
     assertEqual(r.text_line_height(2, false), 8 * 2 + 1, 'small scale 2');
     assertEqual(r.text_line_height(3, false), 8 * 3 + 1, 'small scale 3');
     // big font: gh=14, shadow offset=2
     assertEqual(r.text_line_height(1, true), 14 * 1 + 2, 'big scale 1');
     assertEqual(r.text_line_height(2, true), 14 * 2 + 2, 'big scale 2');
+});
+
+test('render: text shadow offset and blur stay flat per font at scale 2', () => {
+    // Regression pin: the shadow style is flat (small 1px offset + 1px blur,
+    // big 2px + 2px) and does NOT scale with the glyphs — at scale 2 the
+    // shadow sits one caller px from the text, finer than the glyph grid.
+    const offscreen = [];
+    const origCreateElement = document.createElement;
+    document.createElement = function(tag) {
+        const calls = [];
+        const offCtx = {
+            filter: 'none', globalAlpha: 1, imageSmoothingEnabled: true,
+            drawImage: function() {
+                calls.push({ args: Array.prototype.slice.call(arguments), filter: this.filter });
+            }
+        };
+        offscreen.push({ calls: calls, ctx: offCtx });
+        return { width: 0, height: 0, getContext: function() { return offCtx; } };
+    };
+    try {
+        const r = new R.Renderer({ width: 0, height: 0, getContext: function() {
+            return { filter: 'none', globalAlpha: 1, imageSmoothingEnabled: true,
+                drawImage: function() {} };
+        } });
+        r.font_tint = function() { return { width: 96, height: 48 }; };
+        // Small font at scale 2: shadow pass then main pass, one glyph each.
+        r.draw_text_left_sh(0, 0, 'A', '#fff', 2, false);
+        const small = offscreen[0].calls;
+        assertEqual(small.length, 2, 'small: shadow glyph + main glyph');
+        assertEqual(small[0].filter, 'blur(1px)', 'small: flat 1px blur at scale 2');
+        assertEqual(small[1].filter, 'none', 'small: main pass unfiltered');
+        // Shadow glyph dx (arg 5) sits pad+off, main glyph dx sits pad:
+        // the difference is the flat offset, not offset * scale.
+        assertEqual(small[0].args[5] - small[1].args[5], 1, 'small: flat 1px offset at scale 2');
+        // Big font at scale 2: flat 2px offset + 2px blur.
+        r.draw_text_left_sh(0, 0, 'A', '#fff', 2, true);
+        const big = offscreen[1].calls;
+        assertEqual(big.length, 2, 'big: shadow glyph + main glyph');
+        assertEqual(big[0].filter, 'blur(2px)', 'big: flat 2px blur at scale 2');
+        assertEqual(big[0].args[5] - big[1].args[5], 2, 'big: flat 2px offset at scale 2');
+    } finally {
+        document.createElement = origCreateElement;
+    }
 });
 
 test('render: draw_text_sh blits a single pre-rendered canvas (no per-glyph drawImage, no ctx.filter)', () => {
@@ -189,8 +236,90 @@ test('render: wood buttons blit their seeded procedural canvas without a sprite 
     r.draw_button({ x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 7 });
     assertDeepEqual(seeds, [[76, 56, 7]], 'level seed reaches the texture cache');
     assertEqual(draws.length, 1, 'one cached-canvas blit');
-    assertDeepEqual(draws[0], [texture, 24, 140], 'native-size texture at the button origin');
+    // Scale 1 (544x384 fallback frame): the virtual grid is the frame grid,
+    // so the dest rect is the button rect with an explicit dest size.
+    assertDeepEqual(draws[0], [texture, 24, 140, 76, 56], 'texture blitted at the button origin');
     assertEqual(fills.length, 0, 'no sprite fallback or cream face');
+});
+
+test('render: draw_button danger tints the face red with a cream label', () => {
+    const fills = [], texts = [];
+    const ctx = { fillStyle: '',
+        fillRect: function() { fills.push([ctx.fillStyle].concat(Array.prototype.slice.call(arguments))); },
+        strokeRect: function() {} };
+    const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return ctx; } });
+    r.atlas = null; r.frames = {};
+    r.draw_text_left = function(x, y, text, color) { texts.push([text, color]); };
+    r.draw_button({ x: 10, y: 20, w: 120, h: 36, label: 'Réinitialiser', danger: true });
+    assertEqual(fills[0][0], '#5b4636', 'brown border first');
+    assertEqual(fills[1][0], '#b03e3e', 'danger face is red-tinted');
+    assertDeepEqual(texts[0], ['Réinitialiser', '#fff6e2'], 'cream label on the red face');
+    // Hover brightens the red.
+    fills.length = 0;
+    r.draw_button({ x: 10, y: 20, w: 120, h: 36, label: 'Réinitialiser', danger: true, hover: true });
+    assertEqual(fills[1][0], '#bf4646', 'hover brightens the danger face');
+    // A plain button keeps the cream face and dark label.
+    fills.length = 0; texts.length = 0;
+    r.draw_button({ x: 10, y: 20, w: 120, h: 36, label: 'Retour' });
+    assertEqual(fills[1][0], '#f2ead8', 'plain face unchanged');
+    assertDeepEqual(texts[0], ['Retour', '#3a2f26'], 'plain label unchanged');
+});
+
+test('render: danger face keeps WCAG AA contrast with its label in both states', () => {
+    // WCAG relative luminance and contrast ratio, computed from the same
+    // hex values draw_button uses (pinned above).
+    function luminance(hex) {
+        const c = [1, 3, 5].map(i => parseInt(hex.substr(i, 2), 16) / 255)
+            .map(v => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    }
+    function contrast(a, b) {
+        const hi = Math.max(luminance(a), luminance(b));
+        const lo = Math.min(luminance(a), luminance(b));
+        return (hi + 0.05) / (lo + 0.05);
+    }
+    const label = '#fff6e2';
+    assertTrue(contrast(label, '#b03e3e') >= 4.5,
+        'normal danger face contrast: ' + contrast(label, '#b03e3e').toFixed(2));
+    assertTrue(contrast(label, '#bf4646') >= 4.5,
+        'hover danger face contrast: ' + contrast(label, '#bf4646').toFixed(2));
+    assertTrue(luminance('#bf4646') > luminance('#b03e3e'), 'hover still brightens the face');
+});
+
+test('render: wood bakes at virtual resolution and upscales by the integer UI scale', () => {
+    // Uniform pixel scaling: at UI scale 2 a 76x56 frame-px button bakes a
+    // 38x28-texel texture and blits it back at 76x56 — grain and speckles
+    // are 2x2 frame px, the same chunk size as the text on the plank.
+    const bakes = [], draws = [];
+    const origDocument = globalThis.document;
+    globalThis.document = { createElement: function() {
+        const cv = { width: 0, height: 0, getContext: function() {
+            return { imageSmoothingEnabled: true, fillStyle: '',
+                fillRect: function() { bakes.push(Array.prototype.slice.call(arguments)); } };
+        } };
+        return cv;
+    } };
+    try {
+        const ctx = { drawImage: function() { draws.push(Array.prototype.slice.call(arguments)); },
+            fillRect: function() {}, strokeRect: function() {} };
+        const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return ctx; } });
+        r.uiLayout = { scale: 2 };
+        r.draw_wood_face(24, 140, 76, 56, false, 7);
+        const cv = draws[0][0];
+        assertEqual(cv.width, 38, 'baked at virtual width (76 / 2)');
+        assertEqual(cv.height, 28, 'baked at virtual height (56 / 2)');
+        assertDeepEqual(draws[0].slice(1), [24, 140, 76, 56], 'blit upscales to the frame-px rect');
+        assertTrue(bakes.length > 20, 'the virtual-res bake still draws grain');
+        // Every bake mark stays inside the 38x28 virtual canvas.
+        assertTrue(bakes.every(function(call) {
+            return call[0] >= 0 && call[1] >= 0 && call[0] + call[2] <= 38 && call[1] + call[3] <= 28;
+        }), 'every mark stays inside the virtual canvas');
+        // Off-grid input snaps to the virtual grid (deviation <= half a pixel).
+        r.draw_wood_face(25, 141, 77, 57, false, 7);
+        assertDeepEqual(draws[1].slice(1), [26, 142, 78, 58], 'dest snapped to the scale-2 grid');
+    } finally {
+        globalThis.document = origDocument;
+    }
 });
 
 test('render: button icon + label center as a group on both axes (boutique buy buttons)', () => {
@@ -293,17 +422,20 @@ test('render: sprite_glow is a no-op without shadowBlur (never draws the ghost d
     assertEqual(drew, false, 'no glow drawn when shadowBlur is unsupported');
 });
 
-test('render: sprite_glow bakes at backing resolution and blits 1:1 (iOS square-glow bug)', () => {
-    // Regression: the cached path used to bake at CALLER resolution with the
-    // blur already multiplied by effScale, then draw under the CTM — the blur
-    // was scaled twice and the nearest-neighbor upscale turned the halo into
-    // square blocks (board zoom 2 on iOS; menus looked fine only because
-    // their scale is 1 there). Live shadows ignore the CTM, so the bake must
-    // happen at backing resolution and blit back 1:1.
+test('render: sprite_glow bakes at virtual resolution and upscales by an integer factor (uniform pixel scaling)', () => {
+    // The chunky-halo model: the bake rasterizes at VIRTUAL-pixel resolution
+    // (blur in virtual px, NOT scaled by the CTM) and the blit upscales by k
+    // (backing px per virtual px), an integer on integer-dpr displays — the
+    // halo is made of the same chunky pixels as the sprite. The cache key
+    // carries no scale: board (u=1) and menu (u=uiLayout.scale) calls with
+    // the same virtual size share one entry.
     const mainCalls = [];
+    // Board at zoom 2, baseScale 1: m.a = 2, u = 1 -> k = 2.
+    const m = { a: 2, b: 0, c: 0, d: 2, e: 0, f: 0 };
     const mainCtx = { shadowBlur: 0, shadowColor: '', shadowOffsetX: 0, shadowOffsetY: 0,
         imageSmoothingEnabled: true, globalAlpha: 1,
         save: function() {}, restore: function() {},
+        getTransform: function() { return m; },
         drawImage: function() { mainCalls.push(Array.prototype.slice.call(arguments)); } };
     const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return mainCtx; } });
     r.frames = { carrot: { x: 0, y: 0, w: 16, h: 16 } };
@@ -322,12 +454,11 @@ test('render: sprite_glow bakes at backing resolution and blits 1:1 (iOS square-
         return cv;
     } };
     try {
-        const E = 2;                                   // iPhone board: zoom 2, baseScale 1
-        r.sprite_glow('carrot', 10, 20, 24, 24, E);
+        r.sprite_glow('carrot', 10, 20, 24, 24);
         assertEqual(bakes.length, 2, 'one extraction + one bake');
-        const blur = Math.round(7 * E);                // GLOW_SHADOW_BLUR_BASE * E
+        const blur = 7;                       // GLOW_SHADOW_BLUR_BASE, VIRTUAL px
         const pad = blur * 2 + 2;
-        const bw = Math.round(24 * E);
+        const k = 2;                          // m.a * u
         const x = bakes[0], b = bakes[1];
         // _glowSource: the frame is extracted standalone, WITHOUT shadow, so
         // WebKit casts the silhouette shadow instead of the atlas sub-rect.
@@ -338,41 +469,88 @@ test('render: sprite_glow bakes at backing resolution and blits 1:1 (iOS square-
             'extraction copies the frame 1:1 out of the atlas');
         assertEqual(b.calls[0][0], x.canvas,
             'bake draws from the extracted canvas, not the atlas sub-rect');
-        assertEqual(b.canvas.width, bw + pad * 2, 'baked canvas width at backing resolution');
-        assertEqual(b.canvas.height, bw + pad * 2, 'baked canvas height at backing resolution');
-        assertEqual(b.ctx.shadowBlur, blur, 'bake blur in backing px (live-shadow semantics)');
+        assertEqual(b.canvas.width, 24 + pad * 2, 'baked canvas at VIRTUAL size (dw / u)');
+        assertEqual(b.canvas.height, 24 + pad * 2, 'baked canvas at VIRTUAL size (dh / u)');
+        assertEqual(b.ctx.shadowBlur, blur, 'bake blur in virtual px (not scaled by k)');
         assertEqual(b.ctx.imageSmoothingEnabled, false, 'bake keeps the pixel-art sampling');
-        assertDeepEqual(b.calls[0].slice(1), [0, 0, 16, 16, pad, pad, bw, bw],
-            'bake draws the sprite at backing size inside the padding');
+        assertDeepEqual(b.calls[0].slice(1), [0, 0, 16, 16, pad, pad, 24, 24],
+            'bake draws the sprite at virtual size inside the padding');
 
         assertEqual(mainCalls.length, 1, 'one blit on the main ctx');
         const blit = mainCalls[0];
         assertEqual(blit.length, 5, 'blit with an explicit dest size');
-        assertEqual(blit[3] * E, b.canvas.width, 'dest width * E == baked width (1:1 blit)');
-        assertEqual(blit[4] * E, b.canvas.height, 'dest height * E == baked height (1:1 blit)');
-        assertEqual(blit[1] * E, Math.round(10 * E) - pad, 'blit x aligned in backing px');
-        assertEqual(blit[2] * E, Math.round(20 * E) - pad, 'blit y aligned in backing px');
-        assertEqual(blit[1] * E + pad, Math.round(10 * E),
+        const devX = m.a * blit[1] + m.e, devW = m.a * blit[3];
+        assertEqual(devX, Math.round(m.a * 10 + m.e) - pad * k,
+            'device dest x = snapped sprite pos - pad*k (whole backing px)');
+        assertEqual(devW, b.canvas.width * k,
+            'device dest width = baked width * k (integer upscale, not 1:1)');
+        assertEqual(devX + pad * k, Math.round(m.a * 10 + m.e),
             'baked sprite lands exactly on the caller x (padding cancels)');
 
-        r.sprite_glow('carrot', 10, 20, 24, 24, E);
-        assertEqual(bakes.length, 2, 'same effScale reuses extraction and bake caches');
-        r.sprite_glow('carrot', 10, 20, 24, 24, 3);
-        assertEqual(bakes.length, 3, 'a different effScale bakes a new entry (extraction cached)');
-        assertEqual(bakes[2].ctx.shadowBlur, Math.round(7 * 3), 'new blur for the new scale');
+        r.sprite_glow('carrot', 10, 20, 24, 24);
+        assertEqual(bakes.length, 2, 'same virtual size reuses extraction and bake caches');
+        // Menu-style call: u = 2 (UI scale), dw = 48 frame px -> same 24
+        // virtual px -> THE SAME cache entry (scale-independent key).
+        r.sprite_glow('carrot', 10, 20, 48, 48, 2);
+        assertEqual(bakes.length, 2, 'menu call with the same virtual size shares the bake');
         assertEqual(mainCalls.length, 3, 'every call blits exactly once');
+        const menuBlit = mainCalls[2];
+        assertEqual(m.a * menuBlit[3], b.canvas.width * (m.a * 2),
+            'menu blit upscales by k = m.a * u');
+    } finally {
+        globalThis.document = origDocument;
+    }
+});
+
+test('render: sprite_glow cache stores the baked canvas directly, keyed by sprite + virtual size', () => {
+    // Thermos review: the cache value shape changed (entries used to wrap
+    // { canvas, pad }) and debug/glow.html broke silently — no test pinned
+    // the shape. Pin the contract the debug page consumes: the entry IS the
+    // canvas, the key carries only (sprite, virtual size), and the padding
+    // is derivable from the canvas dims — pad = (W - bw) / 2 = GLOW_PAD.
+    const mainCtx = { shadowBlur: 0, shadowColor: '', shadowOffsetX: 0, shadowOffsetY: 0,
+        imageSmoothingEnabled: true, globalAlpha: 1,
+        save: function() {}, restore: function() {},
+        getTransform: function() { return { a: 2, b: 0, c: 0, d: 2, e: 0, f: 0 }; },
+        drawImage: function() {} };
+    const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return mainCtx; } });
+    r.frames = { carrot: { x: 0, y: 0, w: 16, h: 16 } };
+    r.atlas = { fakeAtlas: true };
+    let bakes = 0;
+    const origDocument = globalThis.document;
+    globalThis.document = { createElement: function() {
+        bakes++;
+        const ctx = { imageSmoothingEnabled: true, globalAlpha: 1, shadowBlur: 0,
+            shadowColor: '', shadowOffsetX: 0, shadowOffsetY: 0,
+            drawImage: function() {} };
+        return { width: 0, height: 0, getContext: function() { return ctx; } };
+    } };
+    try {
+        r.sprite_glow('carrot', 10, 20, 24, 24);
+        const keys = Object.keys(r._glowCache);
+        assertDeepEqual(keys, ['carrot|24x24'], 'the key carries only sprite + virtual size');
+        const entry = r._glowCache[keys[0]];
+        assertTrue(!!entry && typeof entry.getContext === 'function',
+            'the cache entry is the baked canvas itself (no wrapper object)');
+        const GLOW_PAD = 7 * 2 + 2;   // GLOW_BLUR * 2 + 2 (sprites.mjs constants)
+        assertEqual(entry.width, 24 + GLOW_PAD * 2, 'canvas = virtual width + GLOW_PAD per side');
+        assertEqual(entry.height, 24 + GLOW_PAD * 2, 'canvas = virtual height + GLOW_PAD per side');
+        assertEqual((entry.width - 24) / 2, GLOW_PAD,
+            'pad derivable from the canvas dims — the way debug/glow.html reads it');
+        const bakesBefore = bakes;
+        r.sprite_glow('carrot', 0, 0, 24, 24);
+        assertEqual(bakes, bakesBefore, 'same virtual size -> cache hit, no rebake');
     } finally {
         globalThis.document = origDocument;
     }
 });
 
 test('render: sprite_glow snaps the blit to the backing-pixel grid under a translated CTM (iOS fractional-translation bug)', () => {
-    // Regression: sprite_glow computed the blit position from the scale alone
-    // (round(dx * E) / E), ignoring the CTM translation components (camera,
-    // safe-area frame, world offset). With a fractional translation the blit
-    // landed on a half-pixel boundary and nearest-neighbor sampling turned
-    // the halo into a square — on the iOS board (fractional camera) and on
-    // level select (fractional safe-area frame offset). The fix reads the
+    // Regression (kept under the virtual-pixel model): sprite_glow computed
+    // the blit position from the scale alone, ignoring the CTM translation
+    // components (camera, safe-area frame, world offset). With a fractional
+    // translation the blit landed on a half-pixel boundary and nearest-
+    // neighbor sampling turned the halo into a square. The fix reads the
     // full CTM via getTransform() and snaps the device-space dest rect to
     // whole backing px, same strategy as _snap_rect_to_backing (sprite()).
     const mainCalls = [];
@@ -403,28 +581,27 @@ test('render: sprite_glow snaps the blit to the backing-pixel grid under a trans
         r.sprite_glow('carrot', 10.3, 20.7, 24, 24);
         assertEqual(bakes.length, 2, 'one extraction + one bake');
         const b = bakes[1];
-        const blur = Math.round(7 * m.a);
+        const blur = 7;                       // virtual px
         const pad = blur * 2 + 2;
-        // Baked sprite size matches what sprite() snaps to: round(m.a * dw).
-        const bw = Math.round(m.a * 24);
-        assertEqual(b.canvas.width, bw + pad * 2, 'baked width uses the CTM scale');
-        assertEqual(b.ctx.shadowBlur, blur, 'bake blur from the CTM scale');
+        const k = m.a;                        // u = 1 (board)
+        assertEqual(b.canvas.width, 24 + pad * 2, 'baked width at virtual size (dw / u)');
+        assertEqual(b.ctx.shadowBlur, blur, 'bake blur in virtual px');
 
         assertEqual(mainCalls.length, 1, 'one blit on the main ctx');
         const blit = mainCalls[0];
-        // Device-space dest rect must be integer-aligned for a 1:1 blit.
+        // Device-space dest rect must be integer-aligned for a crisp upscale.
         const devX = m.a * blit[1] + m.e;
         const devY = m.d * blit[2] + m.f;
         const devW = m.a * blit[3];
         const devH = m.d * blit[4];
         assertEqual(devX, Math.round(devX), 'device dest x is a whole backing px');
         assertEqual(devY, Math.round(devY), 'device dest y is a whole backing px');
-        assertEqual(devW, b.canvas.width, 'device dest width == baked width (1:1)');
-        assertEqual(devH, b.canvas.height, 'device dest height == baked height (1:1)');
-        // The sprite inside the glow canvas (at pad,pad) must land on the same
-        // device px that sprite() snaps to via _snap_rect_to_backing.
-        const spriteDevX = devX + pad;
-        const spriteDevY = devY + pad;
+        assertEqual(devW, b.canvas.width * k, 'device dest width = baked width * k');
+        assertEqual(devH, b.canvas.height * k, 'device dest height = baked height * k');
+        // The sprite inside the glow canvas (at pad,pad, upscaled by k) must
+        // land on the same device px that sprite() snaps to.
+        const spriteDevX = devX + pad * k;
+        const spriteDevY = devY + pad * k;
         assertEqual(spriteDevX, Math.round(m.a * 10.3 + m.e),
             'glow sprite lands on the same device x as sprite()');
         assertEqual(spriteDevY, Math.round(m.d * 20.7 + m.f),
@@ -435,9 +612,9 @@ test('render: sprite_glow snaps the blit to the backing-pixel grid under a trans
 });
 
 test('render: sprite_glow falls back to scale-only blit without getTransform', () => {
-    // Without getTransform (older browsers, DOM-less test envs) the legacy
-    // scale-only path is kept: dest size = baked size / effScale, position
-    // from round(dx * effScale) - pad.
+    // Without getTransform (older browsers, DOM-less test envs) the fallback
+    // derives k from the unified scale: k = baseScale * zoom (board, u=1).
+    // e = k / u is the backing px per caller unit; dest size = baked * u.
     const mainCalls = [];
     const mainCtx = { shadowBlur: 0, shadowColor: '', shadowOffsetX: 0, shadowOffsetY: 0,
         imageSmoothingEnabled: false, globalAlpha: 1,
@@ -446,6 +623,7 @@ test('render: sprite_glow falls back to scale-only blit without getTransform', (
     const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return mainCtx; } });
     r.frames = { carrot: { x: 0, y: 0, w: 16, h: 16 } };
     r.atlas = { fakeAtlas: true };
+    r.zoom = 2;                       // board at zoom 2, baseScale 1 -> k = 2
 
     const origDocument = globalThis.document;
     globalThis.document = { createElement: function() {
@@ -455,23 +633,28 @@ test('render: sprite_glow falls back to scale-only blit without getTransform', (
         return { width: 0, height: 0, getContext: function() { return ctx; } };
     } };
     try {
-        const E = 2;
-        r.sprite_glow('carrot', 10, 20, 24, 24, E);
+        r.sprite_glow('carrot', 10, 20, 24, 24);
         assertEqual(mainCalls.length, 1, 'one blit');
         const blit = mainCalls[0];
-        const blur = Math.round(7 * E);
-        const pad = blur * 2 + 2;
-        assertEqual(blit[1] * E, Math.round(10 * E) - pad, 'legacy blit x');
-        assertEqual(blit[2] * E, Math.round(20 * E) - pad, 'legacy blit y');
+        const blur = 7, pad = blur * 2 + 2, k = 2, e = k;   // u = 1
+        assertEqual(blit[1], (Math.round(10 * e) - pad * k) / e, 'fallback blit x');
+        assertEqual(blit[2], (Math.round(20 * e) - pad * k) / e, 'fallback blit y');
+        assertEqual(blit[3], (24 + pad * 2) * 1, 'fallback dest width = baked * u');
+        // Menu-style call (u = 2): same 24-virtual-px bake, e = k / u = 1.
+        r.sprite_glow('carrot', 10, 20, 48, 48, 2);
+        const menuBlit = mainCalls[1];
+        assertEqual(menuBlit[3], (24 + pad * 2) * 2, 'menu fallback dest width = baked * u');
+        assertEqual(menuBlit[1], Math.round(10 * 1) - pad * k, 'menu fallback blit x (e = 1)');
     } finally {
         globalThis.document = origDocument;
     }
 });
 
 test('render: sprite_glow direct path sets the live shadowBlur in backing px (reference)', () => {
-    // Live shadows ignore the CTM: shadowBlur is already in backing-store px.
-    // The cached path must reproduce this exact blur (pinned in the test above:
-    // bake shadowBlur == round(GLOW_SHADOW_BLUR_BASE * effScale), blitted 1:1).
+    // Live shadows ignore the CTM: shadowBlur is already in backing-store px,
+    // so the direct path multiplies the virtual-px blur by k (backing px per
+    // virtual px) — the cached path reproduces the same extent by upscaling
+    // its virtual-res bake by k.
     const ctx = { shadowBlur: 0, shadowColor: '', shadowOffsetX: 0, shadowOffsetY: 0,
         globalAlpha: 1, save: function() {}, restore: function() {},
         drawImage: function() {} };
@@ -562,6 +745,56 @@ test('render: sprite keeps legacy rounding without getTransform, under rotation,
     assertDeepEqual(c.slice(5), [10, 21, 24, 24], 'identity CTM -> snap equals legacy rounding');
 });
 
+test('render: frame() tracks the resize streak — only real geometry changes count as a drag', () => {
+    const ctx = { imageSmoothingEnabled: true, globalAlpha: 1,
+        save: function() {}, restore: function() {}, scale: function() {}, translate: function() {},
+        clearRect: function() {}, drawImage: function() {}, fillRect: function() {} };
+    const rect = { left: 0, top: 0, width: 800, height: 600, right: 800, bottom: 600 };
+    const cv = { getContext: function() { return ctx; },
+        getBoundingClientRect: function() { return rect; } };
+    const r = new R.Renderer(cv);
+    r.screen_name = 'levels';
+    r.draw = function() {};             // this test owns the streak, not drawing
+    assertEqual(r.resize_streak, 0, 'no requests yet');
+    // One-off resize: a real change -> streak 1 (full density kept).
+    rect.width = 900; rect.right = 900;
+    r.request_resize();
+    r.frame(16);
+    assertEqual(r.resize_streak, 1, 'one real change -> streak 1 (one-off resize keeps full density)');
+    // Duplicate notification at the unchanged viewport: a no-op request that
+    // neither extends nor resets the streak (thermos review: no-op requests
+    // used to reach streak 2 and flip the meadow density -> rebake storm).
+    r.request_resize();
+    r.frame(32);
+    assertEqual(r.resize_streak, 1, 'no-op request leaves the streak untouched');
+    // Real drag: geometry changes on consecutive frames.
+    rect.width = 950; rect.right = 950;
+    r.request_resize();
+    r.frame(48);
+    assertEqual(r.resize_streak, 2, 'consecutive real changes -> streak 2 (active drag)');
+    rect.width = 1000; rect.right = 1000;
+    r.request_resize();
+    r.frame(64);
+    assertEqual(r.resize_streak, 3, 'the drag continues');
+    // Mid-drag duplicate: the streak holds (no density flip, no rebake).
+    r.request_resize();
+    r.frame(80);
+    assertEqual(r.resize_streak, 3, 'mid-drag duplicate keeps the streak');
+    // Quiet frame: settle.
+    r.frame(96);
+    assertEqual(r.resize_streak, 0, 'the first quiet frame resets the streak (settle)');
+    // The original bug scenario: duplicate notifications at a viewport that
+    // never changes must never look like a drag.
+    const r2 = new R.Renderer(cv);
+    r2.screen_name = 'levels';
+    r2.draw = function() {};
+    r2.request_resize();
+    r2.frame(16);
+    r2.request_resize();
+    r2.frame(32);
+    assertEqual(r2.resize_streak, 0, 'no-op requests at an unchanged viewport never reach the drag threshold');
+});
+
 test('render: a pending resize is applied at the top of frame(), before the draw (no blue flash)', () => {
     // Assigning canvas.width/height clears the bitmap; if a composited frame
     // landed between that reset and the next draw, the canvas CSS background
@@ -583,7 +816,10 @@ test('render: a pending resize is applied at the top of frame(), before the draw
         set: function(v) { h = v; log.push('height=' + v); } });
     const r = new R.Renderer(cv);
     r.screen_name = 'levels';            // menu path: clearRect + draw_menu_screen
-    r.bg = { width: 544, height: 384 };  // give the menu draw something to blit
+    // give the menu draw something to blit (complete per-kind cache entry)
+    r.bgCache.menu = { key: null, canvas: { width: 544, height: 384 }, worldW: 544, bleed: 0,
+        clouds: [], glints: [] };
+    r.build_menu_bg = function() {};     // this test owns resize ordering, not bg baking
     log.length = 0;
 
     // No pending resize: frame() must not touch the backing store.
@@ -841,6 +1077,7 @@ test('render: M11b FX created between frames are drawn at t=0, not pre-aged (the
     } });
     r.screen_name = 'game';
     r.map = {};
+    r.build_bg = function() {};       // this test owns FX timing, not backgrounds
     R.ANIMS.fx_test = { frames: ['toudou-idle', 'toudou-idle-f2'], fps: 10, loop: false };
     try {
         r.frames = { 'toudou-idle': { x: 0, y: 0, w: 24, h: 24 },
@@ -1281,6 +1518,30 @@ test('render: guide cut grass patch uses coherent board autotile edges', () => {
         'each patch cell uses the mask derived from its neighbors');
 });
 
+test('render: guide preview draws the stamped scene dims 1:1 into a matching box', () => {
+    // Every scene carries its stamped contract (guide.mjs scene(): w/h cells
+    // + worldW/worldH px) — draw_guide_preview consumes w/h directly (no
+    // fallback dims), so the reserved box and the drawn scene never desync.
+    const worldW = E.GUIDE_SCENE_COLS * E.CELL, worldH = E.GUIDE_SCENE_ROWS * E.CELL;
+    const scales = [];
+    const ctx = {
+        fillStyle: '', imageSmoothingEnabled: true, lineWidth: 1,
+        fillRect: function() {}, strokeRect: function() {}, save: function() {}, restore: function() {},
+        beginPath: function() {}, rect: function() {}, clip: function() {},
+        translate: function() {},
+        scale: function(x, y) { scales.push([x, y]); },
+        drawImage: function() {}
+    };
+    const r = new R.Renderer({ width: 544, height: 384, getContext: function() { return ctx; } });
+    r.uiLayout = { scale: 1 };
+    r.grassField = { width: worldW, height: worldH };
+    r.sprite = function() {};
+    r.draw_guide_preview({ x: 0, y: 0, w: worldW, h: worldH },
+        { w: E.GUIDE_SCENE_COLS, h: E.GUIDE_SCENE_ROWS, worldW: worldW, worldH: worldH, items: [] });
+    assertDeepEqual(scales, [[1, 1]],
+        'a stamped scene maps its canonical world size 1:1 into a matching box');
+});
+
 test('render: guide grass fallback is baked once without a map', () => {
     const originalDocument = globalThis.document;
     let created = 0;
@@ -1371,7 +1632,7 @@ test('render: frame warns once per run when a live run is presented without a si
     }
 });
 
-test('render: draw_menu_screen uses the wider menuBg bleed — no edge-column stretching', () => {
+test('render: draw_menu_screen blits the viewport-sized menuBg at the integer scale — bleed absorbs the sway', () => {
     const calls = [];
     const ctx = {
         save() {}, restore() {},
@@ -1379,68 +1640,66 @@ test('render: draw_menu_screen uses the wider menuBg bleed — no edge-column st
         translate(x, y) { calls.push(['translate', x, y]); },
         drawImage() { calls.push(['drawImage'].concat(Array.prototype.slice.call(arguments))); }
     };
-    // Wider menu bg: RENDER_W + 2*MENU_BG_BLEED. Import the constant so the
-    // test catches regressions if MENU_BG_BLEED changes.
-    const BLEED = R.MENU_BG_BLEED;
-    const menuBg = { width: 544 + 2 * BLEED, height: 384 };
-    const fake = { dpr: 1, renderScale: 1, viewW: 1280, viewH: 720,
-        menuBg: menuBg, bg: null,
+    // Viewport-sized menuBg (phase 2 model): 1280x720 at zoom 2 -> visible
+    // world 640x360, bleed max(32, ceil(0.05*640)) = 32 world px.
+    const BLEED = 32;
+    const menuBg = { width: 640 + 2 * BLEED, height: 360 };
+    const fake = { dpr: 1, renderScale: 1, viewW: 1280, viewH: 720, zoom: 2,
+        bgCache: { menu: { key: null, canvas: menuBg, worldW: 640, bleed: BLEED,
+            clouds: [], glints: [] } },
+        build_menu_bg() {},
         draw_water_glints() {}, draw_sky() {} };
     const draw = R.Renderer.prototype.draw_menu_screen;
-    const coverScale = Math.max(1280 / 544, 720 / 384);
 
-    // no sway: exactly one blit (the full wider bg), no edge-fill
+    // no sway: one blit at -bleed under translate(0) + scale(S)
     draw.call(fake, ctx, 16);
     let blits = calls.filter(c => c[0] === 'drawImage');
-    assertEqual(blits.length, 1, 'no sway -> single blit of the wider bg');
+    assertEqual(blits.length, 1, 'no sway -> single blit of the viewport-sized bg');
     assertEqual(blits[0][1], menuBg, 'the menuBg is the source');
-    // offsetX = W - (bleed + RENDER_W) * scale = 1280 - (32+544)*coverScale
-    const expectedOffset = 1280 - (BLEED + 544) * coverScale;
-    const translates = calls.filter(c => c[0] === 'translate');
-    assertTrue(Math.abs(translates[0][1] - expectedOffset) < 1e-9,
-        'offset positions the visible center RENDER_W right-aligned');
-    // sky/glints translated by the bleed to align with the center crop
-    assertTrue(Math.abs(translates[1][1] - BLEED) < 1e-9,
-        'sky/glints translated by the bleed');
+    assertDeepEqual(blits[0].slice(2), [-BLEED, 0], 'blit at -bleed (bg pixel 0 = world -bleed)');
+    let translates = calls.filter(c => c[0] === 'translate');
+    assertDeepEqual(translates[0].slice(1), [0, 0], 'no sway -> zero translate');
+    const scales = calls.filter(c => c[0] === 'scale');
+    assertDeepEqual(scales[scales.length - 1].slice(1), [2, 2], 'integer scale S blit');
 
-    // sway +30 CSS px: still exactly ONE blit — the bleed absorbs the sway,
-    // no edge-column stretching
+    // sway +30 CSS px at S=2 -> swayWorld 15 -> translate 30 CSS px (on-grid)
     calls.length = 0;
     draw.call(fake, ctx, 16, 30);
     blits = calls.filter(c => c[0] === 'drawImage');
     assertEqual(blits.length, 1, 'sway -> still a single blit (bleed absorbs, no edge-fill)');
-    const translates2 = calls.filter(c => c[0] === 'translate');
-    assertTrue(Math.abs(translates2[0][1] - (expectedOffset + 30)) < 1e-9,
-        'sway added to the offset');
+    translates = calls.filter(c => c[0] === 'translate');
+    assertDeepEqual(translates[0].slice(1), [30, 0], 'sway in whole world px (15 * S)');
 
-    // sway -30 CSS px: same — one blit
+    // sway +31 CSS px -> round(15.5) = 16 world px -> 32 CSS px (grid snap)
     calls.length = 0;
-    draw.call(fake, ctx, 16, -30);
-    blits = calls.filter(c => c[0] === 'drawImage');
-    assertEqual(blits.length, 1, 'negative sway -> still a single blit');
+    draw.call(fake, ctx, 16, 31);
+    translates = calls.filter(c => c[0] === 'translate');
+    assertDeepEqual(translates[0].slice(1), [32, 0], 'fractional sway snaps to the world grid');
 
-    // The bleed covers the maximum clamped sway: bleed*scale >= PARALLAX_FRAC*W
-    // (32/544 ≈ 5.9% > 5%). Verify at several viewport sizes.
-    for (const [w, h] of [[544, 384], [1280, 720], [800, 600], [400, 300], [1920, 1080]]) {
-        const s = Math.max(w / 544, h / 384);
-        assertTrue(BLEED * s >= 0.05 * w,
-            'bleed covers max sway at ' + w + 'x' + h + ' (bleed*scale=' +
-            (BLEED * s).toFixed(1) + ' >= 0.05*W=' + (0.05 * w).toFixed(1) + ')');
+    // The bleed covers the maximum clamped sway at any viewport:
+    // bleed >= MENU_SWAY_FRAC * vw world px (the canonical shared value —
+    // transition.mjs PARALLAX_FRAC is cross-pinned to it below).
+    for (const [w, h, S] of [[544, 384, 1], [1280, 720, 2], [800, 600, 1], [400, 300, 2], [1920, 1080, 3]]) {
+        const g = R.menu_view_geometry(w, h, S);
+        assertTrue(g.bleed >= R.MENU_SWAY_FRAC * g.vw,
+            'bleed covers max sway at ' + w + 'x' + h + ' S=' + S +
+            ' (bleed=' + g.bleed + ' >= frac*vw=' + (R.MENU_SWAY_FRAC * g.vw).toFixed(1) + ')');
+        assertTrue(g.bakeW === g.vw + 2 * g.bleed && g.bakeH === g.vh && g.bakeX0 === -g.bleed,
+            'bake dims at ' + w + 'x' + h + ' S=' + S);
     }
 
-    // Fallback: when menuBg is absent, the regular bg is used with bleed 0.
+    // No menu canvas -> early return (the self-guarded builder guarantees a
+    // canvas in production; the old fallback to the shared canonical bg went
+    // away with the per-kind caches).
     calls.length = 0;
-    const fakeNarrow = { dpr: 1, renderScale: 1, viewW: 1280, viewH: 720,
-        menuBg: null, bg: { width: 544, height: 384 },
+    const fakeNoCanvas = { dpr: 1, renderScale: 1, viewW: 1280, viewH: 720, zoom: 2,
+        bgCache: { menu: { key: null, canvas: null, worldW: 0, bleed: 0,
+            clouds: [], glints: [] } },
+        build_menu_bg() {},
         draw_water_glints() {}, draw_sky() {} };
-    draw.call(fakeNarrow, ctx, 16, 30);
+    draw.call(fakeNoCanvas, ctx, 16, 30);
     blits = calls.filter(c => c[0] === 'drawImage');
-    assertEqual(blits.length, 1, 'narrow bg fallback -> single blit (bleed 0)');
-    const translates3 = calls.filter(c => c[0] === 'translate');
-    // offsetX = W - RENDER_W*scale (bleed 0), no sky translate
-    assertTrue(Math.abs(translates3[0][1] - (1280 - 544 * coverScale + 30)) < 1e-9,
-        'narrow bg: offset without bleed');
-    assertEqual(translates3.length, 1, 'narrow bg: no sky translate (bleed 0)');
+    assertEqual(blits.length, 0, 'no menu canvas -> no blit (early return)');
 });
 
 // ---- Regression tests for thermos review findings ----
@@ -1477,4 +1736,16 @@ test('render: capture() fill color in transition.mjs matches W_BASE (cross-file 
     const m = src.match(/cx\.fillStyle = '(#[0-9a-f]{6})'; \/\/ = W_BASE/);
     assertTrue(!!m, 'capture() fill literal found with W_BASE cross-reference');
     assertEqual(m[1], R.W_BASE, 'capture fill == W_BASE (canvas CSS background)');
+});
+
+test('render: transition.mjs PARALLAX_FRAC literal matches MENU_SWAY_FRAC (cross-file pin)', () => {
+    // Same standalone-loading constraint as W_BASE above: transition.mjs keeps
+    // the sway fraction as a literal, and this pin catches drift between it and
+    // the canonical MENU_SWAY_FRAC that sizes the menu background bleed — so the
+    // bleed always covers the maximum sway (no exposed edge) at any viewport.
+    const src = read_src('src/render/transition.mjs');
+    const m = src.match(/PARALLAX_FRAC = ([0-9.]+);/);
+    assertTrue(!!m, 'PARALLAX_FRAC literal found in transition.mjs');
+    assertEqual(parseFloat(m[1]), R.MENU_SWAY_FRAC,
+        'PARALLAX_FRAC == MENU_SWAY_FRAC (menu bleed covers the max sway)');
 });
