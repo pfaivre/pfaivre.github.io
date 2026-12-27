@@ -910,3 +910,56 @@ test('render: landed leaves rest flat, in-flight leaves flutter (draw side)', ()
             'fillRect on integer world px: ' + [x, y, w, h].join(','));
     }
 });
+
+test('render: pixel ellipse outline is one 8-connected ring (no gaps on shallow arcs)', () => {
+    // Regression: angular sampling (4*(rx+ry) steps) left the shallow
+    // top/bottom arcs of ring ripples (ry ≈ 0.45*rx) in disconnected arcs —
+    // 4 components at (21,9), (23,10), (25,11), (27,12), (29,13). The outline
+    // now plots the exact boundary of the filled ellipse (row + column
+    // extremes, same spans as _fill_pixel_ellipse).
+    function plot(rx, ry) {
+        const pts = new Set();
+        const ctx = { fillStyle: '',
+            fillRect: function(x, y, w, h) {
+                assertEqual(w, 1, 'outline plots 1px points');
+                assertEqual(h, 1, 'outline plots 1px points');
+                assertTrue(Number.isInteger(x) && Number.isInteger(y), 'on the pixel grid');
+                pts.add(x + ',' + y);
+            } };
+        R.Renderer.prototype._stroke_pixel_ellipse.call({}, ctx, '#ffffff', 100, 100, rx, ry);
+        return pts;
+    }
+    function components(pts) {
+        const seen = new Set();
+        let comps = 0;
+        for (const p of pts) {
+            if (seen.has(p)) { continue; }
+            comps++;
+            const stack = [p];
+            seen.add(p);
+            while (stack.length) {
+                const xy = stack.pop().split(',').map(Number);
+                for (let dx = -1; dx <= 1; dx++) {
+                    for (let dy = -1; dy <= 1; dy++) {
+                        const k = (xy[0] + dx) + ',' + (xy[1] + dy);
+                        if (pts.has(k) && !seen.has(k)) { seen.add(k); stack.push(k); }
+                    }
+                }
+            }
+        }
+        return comps;
+    }
+    // Production ring ripples (r grows 3 -> 22/30, ry = round(r * 0.45)), the
+    // audit's gap radii, and a broad sweep including circles.
+    const radii = [];
+    for (let r = 1; r <= 40; r++) { radii.push([r, Math.max(1, Math.round(r * 0.45))]); }
+    radii.push([21, 9], [23, 10], [25, 11], [27, 12], [29, 13], [5, 1], [10, 1], [30, 30]);
+    for (const [rx, ry] of radii) {
+        const pts = plot(rx, ry);
+        assertEqual(components(pts), 1, 'outline is one connected ring at (' + rx + ',' + ry + ')');
+        for (const p of [[100 - rx, 100], [100 + rx, 100], [100, 100 - ry], [100, 100 + ry]]) {
+            assertTrue(pts.has(p[0] + ',' + p[1]),
+                'extreme point plotted at (' + rx + ',' + ry + ')');
+        }
+    }
+});

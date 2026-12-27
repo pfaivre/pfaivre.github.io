@@ -239,17 +239,24 @@ Renderer.prototype._fill_pixel_ellipse = function(ctx, color, cx, cy, rx, ry) {
     }
 };
 
-// Ellipse outline plotted as dense 1px points (dense enough that rounding
-// leaves no gaps, even on the shallow top/bottom arcs).
+// Ellipse outline plotted as the exact boundary of the filled ellipse (same
+// row spans as _fill_pixel_ellipse): the extreme point of every row and every
+// column. 8-connected by construction — angular sampling left gaps on the
+// shallow top/bottom arcs (ring ripples use ry ≈ 0.45 * rx).
 Renderer.prototype._stroke_pixel_ellipse = function(ctx, color, cx, cy, rx, ry) {
     if (rx < 1) { rx = 1; }
     if (ry < 1) { ry = 1; }
     ctx.fillStyle = color;
-    var steps = Math.max(16, Math.ceil((rx + ry) * 4));
-    for (var i = 0; i < steps; i++) {
-        var a = (i / steps) * Math.PI * 2;
-        ctx.fillRect(Math.round(cx + rx * Math.cos(a)),
-            Math.round(cy + ry * Math.sin(a)), 1, 1);
+    var dy, dx;
+    for (dy = -ry; dy <= ry; dy++) {
+        dx = Math.floor(rx * Math.sqrt(Math.max(0, 1 - (dy * dy) / (ry * ry))));
+        ctx.fillRect(cx - dx, cy + dy, 1, 1);
+        ctx.fillRect(cx + dx, cy + dy, 1, 1);
+    }
+    for (dx = -rx; dx <= rx; dx++) {
+        dy = Math.floor(ry * Math.sqrt(Math.max(0, 1 - (dx * dx) / (rx * rx))));
+        ctx.fillRect(cx + dx, cy - dy, 1, 1);
+        ctx.fillRect(cx + dx, cy + dy, 1, 1);
     }
 };
 
