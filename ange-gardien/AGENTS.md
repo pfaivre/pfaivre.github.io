@@ -141,6 +141,14 @@ or `src/render/renderer.mjs`, which are already large.
 - Gameplay uses a fixed 544×384 framebuffer and a 15×10 grid of 32×32 tiles, scaled with
   nearest-neighbor sampling. Use `AGLayout` for UI geometry and `Renderer.camera_bounds()`
   for camera limits instead of hardcoding viewport-specific positions. Check small screens.
+- **Uniform pixel scaling** (SPEC §7.1): one global integer scale S per resize —
+  `Renderer.zoom` and `uiLayout.scale` are the same value (`compute_ui_scale`). One
+  virtual pixel is S CSS px everywhere. New rasterized elements must snap to this grid:
+  bake at virtual-pixel resolution and upscale by an integer factor (see `wood_texture`,
+  `sprite_glow`); backgrounds bake at the visible world size and draw at S with integer
+  offsets (`menu_view_geometry`, `compute_intro_transform`); layout sizes that draw
+  sampled content snap to whole multiples of S (guide preview scenes). Do not introduce
+  fractional cover scales or fixed-CSS-px raster detail.
 - Gesture changes must preserve explicit ownership and cancellation on new pointers,
   `pointercancel`, screen/map changes, follow mode, and reduced-motion changes. Add
   regression tests for interrupted drags, flings, and snap-back.
@@ -250,5 +258,3 @@ written atomically (tmp file + rename, cleaned up on failure) through the inject
 - [ ] Zoom out the game board so the whole grid fits on small screens while preserving
   readability and correct camera bounds.
 - [ ] Improve the settings page layout, including margins, colors, and spacing.
-- [ ] Inconsistent pixel definition: on desktop, the wooden boutique texture has a higher resolution than the screen (same
-  for the glow). They don't scale.

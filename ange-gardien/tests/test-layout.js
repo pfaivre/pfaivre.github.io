@@ -59,11 +59,13 @@ test('layout: HUD switches to two rows only when the single row does not fit', f
     assertEqual(L.game(400, 300, 1).mode, 'stacked');
 });
 
-test('layout: guide scale is capped by viewport height', function() {
+test('layout: guide scale is capped by viewport height (integer cap — uniform pixel scaling)', function() {
     assertEqual(L.guide_scale(240, 1.5), 1);
-    assertEqual(L.guide_scale(320, 1.5), 4 / 3);
-    assertEqual(L.guide_scale(480, 1.5), 1.5);
+    assertEqual(L.guide_scale(320, 1.5), 1, 'floored cap: floor(320/240) = 1');
+    assertEqual(L.guide_scale(480, 1.5), 1.5, 'floor(480/240) = 2 >= 1.5 -> raw scale kept');
     assertEqual(L.guide_scale(120, 2), 1);
+    assertEqual(L.guide_scale(844, 2), 2, 'touch scale 2 kept on tall phones');
+    assertEqual(L.guide_scale(390, 2), 1, 'landscape phone: floor(390/240) = 1 caps the touch scale');
 });
 
 test('layout: guide pages keep text, scene, page counter, and buttons legible', function() {
@@ -71,6 +73,7 @@ test('layout: guide pages keep text, scene, page counter, and buttons legible', 
         [320, 240, 1.5], [280, 320, 1.5], [320, 568, 1.5], [390, 844, 1.5],
         [400, 300, 1], [844, 390, 1.5], [1920, 1080, 2]];
     const groups = ['general', 'cut_grass', 'katana', 'mine', 'toggle'];
+    let seenPreview = false;
     viewports.forEach(function(vp) {
         const w = vp[0], h = vp[1], scale = vp[2];
         const guideScale = L.guide_scale(h, scale);
@@ -104,18 +107,26 @@ test('layout: guide pages keep text, scene, page counter, and buttons legible', 
                         assertTrue(button.y + button.h <= layout.y + layout.h, 'buttons stay inside the panel');
                     });
                     if (preview) {
-                        assertTrue(layout.preview !== null, 'scene has a viewport: ' + page.id);
-                        if (layout.sideBySide) {
-                            assertTrue(layout.preview.x + layout.preview.w <= layout.textX,
-                                'scene stays beside the text: ' + page.id);
-                            assertTrue(layout.preview.y >= layout.subtitleY + subtitleLineH,
-                                'scene stays below the subtitle: ' + page.id);
-                        } else {
-                            assertTrue(layout.preview.y + layout.preview.h <= first.y,
-                                'scene stays above the text: ' + page.id);
+                        // Integer snapping (phase 3): the scene is omitted
+                        // when even one whole multiple of the guide scale
+                        // does not fit; when present it is an exact multiple.
+                        if (layout.preview) {
+                            seenPreview = true;
+                            const m = layout.preview.h / (96 * guideScale);
+                            assertTrue(m >= 1 && Math.abs(m - Math.round(m)) < 1e-9,
+                                'scene snaps to whole multiples of the guide scale: ' + page.id);
+                            if (layout.sideBySide) {
+                                assertTrue(layout.preview.x + layout.preview.w <= layout.textX,
+                                    'scene stays beside the text: ' + page.id);
+                                assertTrue(layout.preview.y >= layout.subtitleY + subtitleLineH,
+                                    'scene stays below the subtitle: ' + page.id);
+                            } else {
+                                assertTrue(layout.preview.y + layout.preview.h <= first.y,
+                                    'scene stays above the text: ' + page.id);
+                            }
+                            assertTrue(Math.abs(layout.preview.w - 2 * layout.preview.h) <= 1e-9,
+                                'scene keeps its exact 2:1 aspect ratio');
                         }
-                        assertTrue(Math.abs(layout.preview.w - 2 * layout.preview.h) <= 1,
-                            'scene keeps its 2:1 aspect ratio');
                     } else {
                         assertEqual(layout.preview, null, 'text-only pages have no scene');
                     }
@@ -123,6 +134,7 @@ test('layout: guide pages keep text, scene, page counter, and buttons legible', 
             });
         });
     });
+    assertTrue(seenPreview, 'at least one viewport keeps a scene preview');
 });
 
 test('layout: shop preserves every description line and wraps status messages', function() {
@@ -371,9 +383,10 @@ test('layout: intro_button — on-screen, centered, clear of Toudou/footer acros
     }
 });
 
-test('layout: intro_scale — the height cap shrinks short viewports only', function() {
-    assertEqual(L.intro_scale(250, 1.5), Math.max(1, 250 / 240), 'short phone landscape: capped');
-    assertEqual(L.intro_scale(390, 1.5), 1.5, 'phone landscape: raw touch scale kept');
+test('layout: intro_scale — the height cap shrinks short viewports only (integer cap)', function() {
+    assertEqual(L.intro_scale(250, 1.5), 1, 'short phone landscape: floored cap floor(250/240) = 1');
+    assertEqual(L.intro_scale(390, 1.5), 1, 'phone landscape: floor(390/240) = 1 caps below the raw scale');
+    assertEqual(L.intro_scale(480, 1.5), 1.5, 'floor(480/240) = 2 >= 1.5 -> raw scale kept');
     assertEqual(L.intro_scale(844, 1.5), 1.5, 'portrait phone: untouched');
     assertEqual(L.intro_scale(200, 3), 1, 'never below 1');
     assertEqual(L.intro_scale(720, 1), 1, 'desktop scale 1 untouched');

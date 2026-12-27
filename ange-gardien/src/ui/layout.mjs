@@ -3,7 +3,10 @@ const AGLayout = (function() {
     function ux(scale, n) { return Math.round(n * scale); }
     function rect(x, y, w, h) { return { x: x, y: y, w: w, h: h }; }
     function narrow(w, h, scale) { return w < 560 * scale && h > w; }
-    function guide_scale(h, scale) { return Math.min(scale, Math.max(1, h / 240)); }
+    // Uniform pixel scaling (phase 3): the height cap floors to a whole
+    // number of UI pixels — guide/intro scales stay integer like the global
+    // scale S itself (a fractional cap would reintroduce a second pixel grid).
+    function guide_scale(h, scale) { return Math.min(scale, Math.max(1, Math.floor(h / 240))); }
     function clamp_offset(layout, offset) {
         return Math.max(0, Math.min(layout.maxScroll || 0, offset));
     }
@@ -246,6 +249,13 @@ const AGLayout = (function() {
     function guide(W, H, scale, spec, wrap, minLineH) {
         scale = guide_scale(H, scale);
         var lineH = Math.max(ux(scale, 11), minLineH || 0);
+        // Uniform pixel scaling (phase 3): the preview scene (6x3 cells of
+        // 32px = 192x96 world px) snaps to whole multiples of the UI pixel
+        // scale — box = 192*m*scale x 96*m*scale for an integer m >= 1 — so
+        // scene pixels are whole UI pixels like everything else (m = 1 shows
+        // the scene exactly like in-game). When even m = 1 does not fit, the
+        // preview is omitted rather than drawn off-grid.
+        var sceneW = 192 * scale, sceneH = 96 * scale;
         if (spec.preview && W >= 320 && H < 180) {
             var shortMargin = ux(scale, 4);
             var shortW = Math.min(ux(scale, 460), Math.max(1, W - 2 * shortMargin));
@@ -271,8 +281,11 @@ const AGLayout = (function() {
             var shortFixed = 2 * shortPad + shortTitleH + shortSubtitleH + shortPageH +
                 shortButtonH + shortGap * 4;
             var shortAvailable = Math.max(0, shortMaxH - shortFixed);
-            var shortPreviewH = Math.max(0, Math.min(ux(scale, 48),
-                shortAvailable, Math.floor(shortPreviewColW / 2)));
+            var shortAvailH = Math.max(0, Math.min(ux(scale, 48), shortAvailable));
+            var shortM = Math.min(Math.floor(shortPreviewColW / sceneW),
+                Math.floor(shortAvailH / sceneH));
+            if (shortM < 1) { shortM = 0; }
+            var shortPreviewH = sceneH * shortM;
             var shortContentH = Math.max(shortPreviewH, shortTextHeight);
             if (shortContentH <= shortAvailable) {
                 var shortTotal = shortFixed + shortContentH;
@@ -284,8 +297,8 @@ const AGLayout = (function() {
                 var shortSubtitleY = shortCursor;
                 shortCursor += shortSubtitleH + shortGap;
                 var shortContentY = shortCursor;
-                var shortPreviewW = shortPreviewH * 2;
-                var shortPreview = shortPreviewH > 0 ? rect(
+                var shortPreviewW = sceneW * shortM;
+                var shortPreview = shortM > 0 ? rect(
                     shortX + shortPad + Math.floor((shortPreviewColW - shortPreviewW) / 2),
                     shortContentY + Math.floor((shortContentH - shortPreviewH) / 2),
                     shortPreviewW, shortPreviewH) : null;
@@ -346,24 +359,33 @@ const AGLayout = (function() {
             var gapCount = spec.preview ? 5 : 4;
             var fixed = 2 * pad + titleH + subtitleH + pageH + buttonH + gap * gapCount;
             var available = Math.max(0, maxH - fixed);
-            var previewH = 0;
+            var previewM = 0, previewH = 0;
             if (spec.preview) {
-                previewH = Math.max(0, Math.min(maxPreview, available - textH, Math.floor(textW / 2)));
+                var availH = Math.max(0, Math.min(maxPreview, available - textH));
+                previewM = Math.min(Math.floor(textW / sceneW), Math.floor(availH / sceneH));
+                if (previewM < 1) { previewM = 0; }
+                previewH = sceneH * previewM;
             }
             var total = fixed + textH + previewH;
-            var fits = total <= maxH && (!spec.preview || previewH >= minPreview);
+            var fits = total <= maxH &&
+                (!spec.preview || (previewM >= 1 && previewH >= minPreview));
             if (fits || si === 2) {
                 chosen = { pad: pad, gap: gap, titleH: titleH, subtitleH: subtitleH,
                     pageH: pageH, buttonH: buttonH, textW: textW, lines: lines,
-                    textH: textH, fixed: fixed, previewH: previewH, total: total,
-                    minPreview: minPreview, previewRequested: !!spec.preview };
+                    textH: textH, fixed: fixed, previewM: previewM, previewH: previewH,
+                    total: total, minPreview: minPreview, previewRequested: !!spec.preview };
             }
         }
         var excess = chosen.total - maxH;
-        if (excess > 0 && chosen.previewH > chosen.minPreview) {
-            var reduction = Math.min(chosen.previewH - chosen.minPreview, excess);
-            chosen.previewH -= reduction;
-            excess -= reduction;
+        if (excess > 0 && chosen.previewM > 0 && chosen.previewH > chosen.minPreview) {
+            // Step the preview down whole scene multiples until it fits or
+            // reaches the minimum size (never a fractional scene scale).
+            while (excess > 0 && chosen.previewM > 0 && chosen.previewH > chosen.minPreview) {
+                chosen.previewM--;
+                chosen.previewH -= sceneH;
+                excess -= sceneH;
+            }
+            chosen.total = chosen.fixed + chosen.textH + chosen.previewH;
         }
         if (excess > 0 && chosen.textH > 0) {
             var availableText = Math.max(0, maxH - chosen.fixed - chosen.previewH);
@@ -375,10 +397,12 @@ const AGLayout = (function() {
             });
             excess = chosen.fixed + chosen.previewH + chosen.textH - maxH;
         }
-        if (excess > 0 && chosen.previewH > 1) {
-            chosen.previewH = Math.max(1, chosen.previewH - excess);
+        if (excess > 0 && chosen.previewM > 0) {
+            // Last resort: drop the preview rather than draw it off-grid.
+            chosen.previewM = 0;
+            chosen.previewH = 0;
         }
-        var hasPreview = chosen.previewRequested && chosen.previewH > 0;
+        var hasPreview = chosen.previewRequested && chosen.previewM > 0;
         var fixed = chosen.fixed - (chosen.previewRequested && !hasPreview ? chosen.gap : 0);
         var h = Math.min(maxH, fixed + chosen.textH + chosen.previewH);
         var y = Math.max(Math.round(margin / 2), Math.round((H - h) / 2));
@@ -389,8 +413,7 @@ const AGLayout = (function() {
         cursor += chosen.subtitleH + chosen.gap;
         var preview = null;
         if (hasPreview) {
-            var pw = Math.min(chosen.textW, chosen.previewH * 2);
-            var ph = Math.round(pw / 2);
+            var pw = sceneW * chosen.previewM, ph = sceneH * chosen.previewM;
             preview = rect(x + Math.round((w - pw) / 2), cursor, pw, ph);
             cursor += ph + chosen.gap;
         }
@@ -523,8 +546,9 @@ const AGLayout = (function() {
     // Title-screen ui scale: like guide_scale, never let a touch scale make
     // the title UI taller than a short viewport can host (phone landscape
     // with browser chrome) — the Jouer button and the texts shrink together
-    // instead of colliding with Toudou or the title.
-    function intro_scale(h, scale) { return Math.min(scale, Math.max(1, h / 240)); }
+    // instead of colliding with Toudou or the title. Floored to a whole
+    // number of UI pixels (uniform pixel scaling, phase 3).
+    function intro_scale(h, scale) { return Math.min(scale, Math.max(1, Math.floor(h / 240))); }
 
     // Title text top on the title screen: near the top edge, except in
     // portrait where it drops below the sky strip (skyBottomY, viewport px)

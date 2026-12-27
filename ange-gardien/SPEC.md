@@ -277,8 +277,11 @@ costs time.
 Dismissing an automatic guide persists its own seen flag, so it never reopens automatically.
 The general flag and the cut-grass, katana, mine, and interrupteur flags are independent.
 The settings **Guide** button opens the complete guide manually; dismissing it records only
-the topic groups actually viewed. Guide scaling is capped by viewport height; short wide
-screens place the scene beside the text so the preview remains visible.
+the topic groups actually viewed. Guide scaling is capped by viewport height with an
+integer cap (whole UI pixels only); short wide screens place the scene beside the text.
+The preview scene snaps to whole multiples of the UI pixel scale (192·m·S × 96·m·S for
+the 6×3-cell scene, integer m ≥ 1 — m = 1 shows it exactly like in-game) and is omitted
+when even one multiple does not fit, rather than drawn off-grid.
 
 ## 5. Score, rewards, and persistence
 
@@ -372,6 +375,19 @@ by water, soft outlines, and a shared limited palette. Gameplay takes place in a
 544×384 framebuffer with a 15×10 board of 32×32 tiles. The display scales with nearest
 neighbor sampling so pixels remain sharp.
 
+**Uniform pixel scaling.** The whole game renders on ONE global integer pixel scale S,
+derived from the safe frame on every resize (S = max(min, floor(min(frameW/544,
+frameH/384))), min = 1 on desktop, 2 on touch; board zoom and UI scale are the same
+value). One virtual pixel is S CSS px on every screen and in every space. Every
+rasterized element snaps to this grid: sprites, text and particles draw in world/UI
+units under the integer scale; the wood texture and the vegetable glow bake at
+virtual-pixel resolution and upscale by an integer factor; menu and title backgrounds
+bake at the visible world size and draw at S with integer offsets; guide preview scenes
+snap to whole multiples of S; dither cells snap to S. Deliberate exceptions: transition
+motion (iris edge, content slides) stays smooth, and fractional device-pixel-ratio
+displays cannot factor into whole numbers (the renderer falls back to device-pixel
+rendering there).
+
 The board has a subtle alternating-tile shading aid. Tall objects overflow into the tile
 above and occlude objects behind them in row-major order. Placed items, pickups, Toudou,
 and scenery use consistent contact or cast shadows.
@@ -412,8 +428,8 @@ Animation communicates game state:
 - Floating text, particles, confetti, and screen shake reinforce pickups and outcomes.
 - The title ↔ level select switch plays a dithered fade through the panel cream:
   the old screen's last frame is snapshotted, an ordered 8×8 Bayer dither of
-  cream pixels (4 CSS px cells) grows to full coverage over ~320 ms, then
-  shrinks away over ~320 ms to reveal the new screen.
+  cream pixels (cells snapped to the pixel grid, ≈4 CSS px) grows to full
+  coverage over ~320 ms, then shrinks away over ~320 ms to reveal the new screen.
 - Entering or leaving a level plays a black iris wipe. Entering (from the
   level select or the win/fail modals): a black circle grows from the pressed
   button over ~640 ms until it covers the old screen, a ~200 ms hold pauses
@@ -431,8 +447,9 @@ Animation communicates game state:
   captured as a transparent layer, background excluded — slides out one side
   while the new screen's live content slides in from the other, over the
   live menu background, which glides at a fraction of the content speed to a
-  new resting offset and STAYS there after the push (constant cover scale;
-  the menu bg carries baked bleed on each side that absorbs the sway, so no
+  new resting offset and STAYS there after the push (constant integer scale,
+  sway quantized to whole world pixels; the menu bg bakes at the visible world
+  size and carries baked bleed on each side that absorbs the sway, so no
   edge is ever exposed and nothing is stretched or zoomed). Moving right along the
   shelf (toward the boutique) pushes the content left; moving left (toward
   the settings) pushes it right.

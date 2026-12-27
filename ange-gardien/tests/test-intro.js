@@ -833,10 +833,10 @@ test('intro: intro_screen — the height cap shrinks the title UI on short viewp
     const b = L.button;
     assertTrue(b.y + b.h <= m.toudouTopY + 1e-6, 'button clear of the halo even uncapped-proof');
     assertTrue(b.y >= L.title.y + 14 * L.title.scale, 'button clear of the title text');
-    // a tall viewport keeps the raw scale untouched
-    poke_viewport(r, 844, 390);
+    // a tall viewport keeps the raw scale untouched (floor(480/240) = 2 >= 1.5)
+    poke_viewport(r, 844, 480);
     r.compute_ui_layout();
-    const L2 = R.AGLayout.intro_screen(844, 390, 1.5, r.intro_ui_metrics(), TEXTS, measure_from(r));
+    const L2 = R.AGLayout.intro_screen(844, 480, 1.5, r.intro_ui_metrics(), TEXTS, measure_from(r));
     assertEqual(L2.scale, 1.5, 'tall enough: raw scale preserved');
 });
 
