@@ -19,17 +19,49 @@ Renderer.prototype.burst = function(px, py, colors, n, speed, shape) {
     }
 };
 
+const CONFETTI_COLORS = ['#ffd166', '#ff9fb8', '#9cc3f5', '#7ed491', '#c3a6ff'];
+Renderer.prototype.confetti_burst = function(px, py, groundY) {
+    var n = this.reduced ? 4 : 46;
+    for (var i = 0; i < n; i++) {
+        // Paper thrown in the air: initial velocity within 45° of straight
+        // up, drag (p.drag) bleeds the speed off, gravity takes over and the
+        // terminal velocity (p.vmax) keeps the final fall slow. Disappearance
+        // is staged like the bush leaves: full opacity while flying, rest on
+        // groundY once landed, then a 200 ms fade past max life.
+        var a = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI / 2;
+        var v = (0.4 + Math.random() * 0.6) * 0.34;
+        this.particles.push({
+            x: px, y: py,
+            vx: Math.cos(a) * v, vy: Math.sin(a) * v,
+            life: 0, max: 500 + Math.random() * 450,
+            size: 1.5 + Math.random() * 2,
+            color: CONFETTI_COLORS[(Math.random() * CONFETTI_COLORS.length) | 0],
+            shape: Math.random() < 0.3 ? 'star' : 'circle',
+            grav: 0.00045,
+            drag: 0.004,
+            vmax: 0.05,
+            groundY: groundY, landed: false, fade: 0
+        });
+    }
+};
+
 Renderer.prototype.dust_puff = function(px, py) {
-    var n = this.reduced ? 3 : 10;
+    var n = this.reduced ? 3 : 16;
     var half = this.cell / 2;
     for (var i = 0; i < n; i++) {
-        var t = Math.random() * 4;
+        // Top-down view: the tile ground is the screen plane, so the swoosh
+        // lifts from the left, right and front (down) sides of the square —
+        // the top side stays clear, hidden behind the wall body — and first
+        // drifts outwards across the ground (radial velocity, in the screen
+        // plane). The negative gravity then curls every mote screen-upwards
+        // late in its life — altitude in this projection, like TOUDOU_LIFT —
+        // just before it fades out.
+        var t = Math.random() * 3;
         var edge = t | 0;
         var u = (t - edge) * 2 - 1;
         var sx, sy;
-        if (edge === 0) { sx = px + u * half; sy = py - half; }
-        else if (edge === 1) { sx = px + half; sy = py + u * half; }
-        else if (edge === 2) { sx = px + u * half; sy = py + half; }
+        if (edge === 0) { sx = px + half; sy = py + u * half; }
+        else if (edge === 1) { sx = px + u * half; sy = py + half; }
         else { sx = px - half; sy = py + u * half; }
         var dx = sx - px, dy = sy - py;
         var d = Math.sqrt(dx * dx + dy * dy) || 1;
@@ -37,12 +69,12 @@ Renderer.prototype.dust_puff = function(px, py) {
         this.particles.push({
             x: sx, y: sy,
             vx: dx / d * speed,
-            vy: dy / d * speed - 0.008,
-            life: 0, max: 350 + Math.random() * 350,
-            size: 1.5 + Math.random() * 1.5,
+            vy: dy / d * speed,
+            life: 0, max: 400 + Math.random() * 400,
+            size: 3 + Math.random() * 2,
             color: ['#e2dccb', '#d8c9a8', '#b8a888'][(Math.random() * 3) | 0],
             shape: 'circle',
-            grav: 0.00008
+            grav: -(0.00002 + Math.random() * 0.00003)
         });
     }
 };
@@ -76,9 +108,12 @@ Renderer.prototype.leaf_burst = function(px, py, groundY) {
 const SPLASH_COLORS = [W_BASE, W_GLINT_STEPS[1], W_GLINT_STEPS[2],
     W_GLINT_STEPS[3], W_GLINT_STEPS[4]];
 Renderer.prototype.splash = function(px, py) {
-    var n = this.reduced ? 5 : 14;
+    var n = this.reduced ? 5 : 26;
     for (var i = 0; i < n; i++) {
-        var a = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 0.9;
+        // Fan of ±30° around straight up: a near-vertical jet — droplets rise
+        // high (screen-up is altitude in this top-down projection) before
+        // gravity pulls them back into the water.
+        var a = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI / 3;
         var v = 0.10 + Math.random() * 0.14;
         this.particles.push({
             x: px + (Math.random() - 0.5) * 10, y: py,
@@ -93,6 +128,10 @@ Renderer.prototype.splash = function(px, py) {
     if (!this.reduced) {
         this.particles.push({ shape: 'ring', x: px, y: py, r: 3, r0: 3, r1: 22,
             life: 0, max: 420, color: W_GLINT_STEPS[3] });
+        // Second ripple, following the first: negative life = 180 ms delay
+        // (clamped in update/draw), then expands wider than the first.
+        this.particles.push({ shape: 'ring', x: px, y: py, r: 3, r0: 3, r1: 30,
+            life: -180, max: 420, color: W_GLINT_STEPS[4] });
     }
 };
 
@@ -100,9 +139,10 @@ const SMOKE_COLORS = ['#ffffff', '#eceef5', '#cfd0dd', '#f8f8fc'];
 Renderer.prototype.smoke_burst = function(px, py) {
     var n = this.reduced ? 3 : 12;
     for (var i = 0; i < n; i++) {
+        // Wider initial cloud: puffs spawn spread around the poof point.
         this.particles.push({
-            x: px + (Math.random() - 0.5) * 10,
-            y: py + (Math.random() - 0.5) * 6,
+            x: px + (Math.random() - 0.5) * 16,
+            y: py + (Math.random() - 0.5) * 10,
             vx: (Math.random() - 0.5) * 0.02,
             vy: -(0.008 + Math.random() * 0.010),
             grav: 0.00002,
@@ -137,10 +177,21 @@ Renderer.prototype.update_particles = function(dt) {
         }
         if (p.shape === 'ring') {
             if (p.life >= p.max) { this.particles.splice(i, 1); continue; }
-            p.r = p.r0 + (p.r1 - p.r0) * (p.life / p.max);
+            // negative life = delayed ripple: hold at r0 until it starts
+            p.r = p.r0 + (p.r1 - p.r0) * (Math.max(0, p.life) / p.max);
             continue;
         }
-        if (p.life >= p.max) { this.particles.splice(i, 1); continue; }
+        if (p.groundY !== undefined) {
+            // Staged disappearance (confetti), like the bush leaves: full
+            // opacity while flying, rest on the ground once landed, then a
+            // 200 ms fade past max life. Airborne motes keep falling while
+            // they fade.
+            if (p.life >= p.max) {
+                p.fade = (p.life - p.max) / 200;
+                if (p.fade >= 1) { this.particles.splice(i, 1); continue; }
+            }
+            if (p.landed) { continue; }
+        } else if (p.life >= p.max) { this.particles.splice(i, 1); continue; }
         if (p.shape === 'smoke') {
             p.vy = Math.min(p.vy + p.grav * dt, 0);
             p.x += (p.vx + Math.sin(p.life / 220 + p.ph) * p.sway) * dt;
@@ -150,6 +201,22 @@ Renderer.prototype.update_particles = function(dt) {
         p.x += p.vx * dt;
         p.y += p.vy * dt;
         p.vy += p.grav * dt;
+        // Optional terminal velocity: confetti flutters down instead of
+        // accelerating (leaves use their own capped branch above).
+        if (p.vmax !== undefined && p.vy > p.vmax) { p.vy = p.vmax; }
+        // Optional drag: paper-like speed decay (confetti only).
+        if (p.drag) {
+            var damp = Math.max(0, 1 - p.drag * dt);
+            p.vx *= damp;
+            p.vy *= damp;
+        }
+        // Staged motes land on the ground and rest there until their fade.
+        if (p.groundY !== undefined && p.y >= p.groundY) {
+            p.y = p.groundY;
+            p.landed = true;
+            p.vx = 0;
+            p.vy = 0;
+        }
     }
 };
 
@@ -201,6 +268,7 @@ Renderer.prototype.draw_particles = function() {
             continue;
         }
         if (p.shape === 'ring') {
+            if (p.life < 0) { continue; } // delayed ripple: not started yet
             ctx.globalAlpha = Math.max(0, 1 - p.life / p.max);
             ctx.strokeStyle = p.color;
             ctx.lineWidth = 1.5;
@@ -224,7 +292,11 @@ Renderer.prototype.draw_particles = function() {
             }
             continue;
         }
-        var a = 1 - p.life / p.max;
+        // Staged motes (confetti) stay fully opaque until their end fade;
+        // other particles keep the continuous life-based fade.
+        var a = p.groundY !== undefined
+            ? (p.life >= p.max ? Math.max(0, Math.min(1, 1 - p.fade)) : 1)
+            : 1 - p.life / p.max;
         ctx.globalAlpha = a;
         if (p.shape === 'star') {
             ctx.save();
@@ -249,5 +321,5 @@ Renderer.prototype.draw_particles = function() {
 };
 
 export {
-    LEAF_COLORS, LEAF_RIM, SPLASH_COLORS, SMOKE_COLORS, PARTICLE_CIRCLE_SIZE
+    LEAF_COLORS, LEAF_RIM, SPLASH_COLORS, SMOKE_COLORS, CONFETTI_COLORS, PARTICLE_CIRCLE_SIZE
 };

@@ -17,6 +17,16 @@
     .player-row .label { font: 13px/1.4 monospace; }
     .player-row .meta { font: 11px/1.4 monospace; opacity: 0.65; }
     .player-row.playing { outline: 3px solid #f2c14e; }
+    .play-toggle { display: inline-flex; align-items: center; gap: 6px; }
+    .play-toggle svg { width: 14px; height: 14px; flex: none; }
+    .play-toggle .icon-stop { display: none; }
+    .player-row.playing .play-toggle .icon-play { display: none; }
+    .player-row.playing .play-toggle .icon-stop { display: block; }
+    /* Buttons inside a player row share the row's own background variable:
+       lift them to the section color so they read as controls. :not(.active)
+       keeps the amber solo/mute state winning over this rule. */
+    .player-row .control-button.subtle:not(.active) {
+      background-color: rgb(var(--section-background-color)); }
     .score-scroll { flex-basis: 100%; width: 100%; overflow-x: auto; overflow-y: hidden; margin-top: 6px; border-radius: 6px; }
     .score { position: relative; height: auto; box-sizing: border-box; background-color: rgba(0, 0, 0, 0.25);
       background-image: repeating-linear-gradient(to right, rgba(255, 255, 255, 0.07) 0 1px, transparent 1px 100%); }
@@ -43,7 +53,12 @@
     .playhead { position: absolute; top: 0; bottom: 0; width: 2px; display: none;
       background: #ff5f56; box-shadow: 0 0 4px rgba(255, 95, 86, 0.9); pointer-events: none; }
     .readout { flex-basis: 100%; min-height: 17px; font: 11px/1.5 monospace;
-      color: #f2c14e; white-space: pre-wrap; }
+      color: #7d5c0a; white-space: pre-wrap; }
+    @media (prefers-color-scheme: dark) {
+      .readout { color: #f2c14e; }
+    }
+    .voice-swatch { width: 14px; height: 14px; border-radius: 4px; flex: none;
+      border: 1px solid rgba(var(--ink-color), 0.35); }
     .voice-btn { min-width: 34px; }
     .voice-btn.active { background: #f2c14e; color: #222; outline: 2px solid #f2c14e; }
     #result { flex-basis: 100%; font: 12px/1.5 monospace; color: #cfe3c0; background: #222;
@@ -67,10 +82,7 @@
     <div class="section" style="flex-basis: 100%;">
       <div class="section-head"><h2 class="title">Musique — contextes du jeu</h2></div>
       <p class="info-label">Les trois arrangements utilisent le moteur et les partitions du jeu.
-        La portée s'adapte à la largeur disponible (28 à 40 px par temps) et ne défile
-        horizontalement que si les blocs deviendraient trop étroits. Les étiquettes qui ne
-        tiennent pas sont masquées, sans être coupées ; leur nom reste dans l'infobulle et le
-        readout. Elle montre le lead (bleu), l'arpège (vert), la basse (violet) et les
+        Les portées montrent le lead (bleu), l'arpège (vert), la basse (violet) et les
         percussions (rose), avec des blocs KICK et HAT distincts.
         <button type="button" class="control-button subtle" id="stop-all">Tout arrêter</button></p>
       <div id="context-players"></div>
@@ -269,7 +281,7 @@
         var row = context_rows[name];
         var on = current === name;
         row.el.classList.toggle('playing', on);
-        row.button.textContent = on ? 'Arrêter' : 'Écouter';
+        row.buttonLabel.textContent = on ? 'Arrêter' : 'Écouter';
       });
     }
     contexts.forEach(function(info) {
@@ -291,7 +303,9 @@
       var b = document.createElement('button');
       b.type = 'button';
       b.className = 'control-button subtle play-toggle';
-      b.textContent = 'Écouter';
+      b.innerHTML = '<svg class="icon-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>' +
+        '<svg class="icon-stop" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>' +
+        '<span class="btn-label">Écouter</span>';
       b.addEventListener('click', function() {
         ensure_audio().then(function() {
           if (AGDEBUG.context_playing() === name) { AGDEBUG.stop_context(); }
@@ -299,15 +313,15 @@
           refresh();
         });
       });
+      row.appendChild(b);
       row.appendChild(lab);
       row.appendChild(meta);
       row.appendChild(pattern);
-      row.appendChild(b);
       var built = build_strip(row, info);
       var readout = document.createElement('div');
       readout.className = 'readout';
       row.appendChild(readout);
-      context_rows[name] = { el: row, button: b, entries: built.entries,
+      context_rows[name] = { el: row, button: b, buttonLabel: b.querySelector('.btn-label'), entries: built.entries,
         scroll: built.scroll, strip: built.strip,
         score: info.score, arp: info.arp, bass: info.bass, perc: info.perc, total: info.beats,
         readout: readout, playhead: built.playhead };
@@ -338,11 +352,12 @@
     update_all_note_labels();
     window.addEventListener('resize', update_all_note_labels);
 
+    // Same order and note colors as the score lanes (LEAD, ARP, BASSE, PERC).
     var VOICES = [
-      ['lead', 'mélodie (lead)'],
-      ['harmony', 'arpège'],
-      ['tick', 'percussion'],
-      ['bass', 'basse']
+      ['lead', 'mélodie (lead)', '#7fb3d5'],
+      ['harmony', 'arpège', '#a5d6a7'],
+      ['bass', 'basse', '#b39ddb'],
+      ['tick', 'percussion', '#f48fb1']
     ];
     var voice_state = {}, voice_btns = {};
     function apply_voice_gains() {
@@ -360,6 +375,9 @@
       voice_state[name] = { mute: false, solo: false };
       var row = document.createElement('div');
       row.className = 'player-row';
+      var swatch = document.createElement('span');
+      swatch.className = 'voice-swatch';
+      swatch.style.background = v[2];
       var lab = document.createElement('span');
       lab.className = 'label';
       lab.textContent = v[1];
@@ -369,7 +387,10 @@
       bm.textContent = 'M';
       bm.title = 'Mute ' + v[1];
       bm.addEventListener('click', function() {
-        voice_state[name].mute = !voice_state[name].mute;
+        var st = voice_state[name];
+        st.mute = !st.mute;
+        // mute and solo exclude each other on the same row
+        if (st.mute) { st.solo = false; }
         apply_voice_gains();
       });
       var bs = document.createElement('button');
@@ -378,13 +399,22 @@
       bs.textContent = 'S';
       bs.title = 'Solo ' + v[1];
       bs.addEventListener('click', function() {
-        voice_state[name].solo = !voice_state[name].solo;
+        var st = voice_state[name];
+        st.solo = !st.solo;
+        if (st.solo) {
+          // one solo at a time across rows, and never solo+mute on a row
+          st.mute = false;
+          VOICES.forEach(function(v) {
+            if (v[0] !== name) { voice_state[v[0]].solo = false; }
+          });
+        }
         apply_voice_gains();
       });
       voice_btns[name] = { mute: bm, solo: bs };
-      row.appendChild(lab);
       row.appendChild(bm);
       row.appendChild(bs);
+      row.appendChild(swatch);
+      row.appendChild(lab);
       voiceBox.appendChild(row);
     });
     document.getElementById('voice-reset').addEventListener('click', function() {

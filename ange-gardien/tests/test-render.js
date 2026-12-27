@@ -890,8 +890,8 @@ test('render: M12 wall dust puffs at the flipping wall cells only (owner decisio
             toggle: { x: 1, y: 0, flipped: 2 } }]);
         return r;
     }
-    assertEqual(dust_renderer([1, 0, 7]).particles.length, 20,
-        'one 10-mote puff per flipping wall cell (2 walls)');
+    assertEqual(dust_renderer([1, 0, 7]).particles.length, 32,
+        'one 16-mote puff per flipping wall cell (2 walls)');
     assertEqual(dust_renderer([0, 0, 0]).particles.length, 0,
         'no wall cells -> no dust');
     assertEqual(dust_renderer([1, 0, 7], true).particles.length, 6,
@@ -901,12 +901,34 @@ test('render: M12 wall dust puffs at the flipping wall cells only (owner decisio
     r.apply_events([{ kind: 'move', x: 1, y: 0, dir: 1, toggle: { x: 1, y: 0, flipped: 2 } }]);
     assertEqual(r.particles.length, 0, 'no map -> guarded, no dust');
     const g = dust_renderer([1, 0, 0]);
-    assertEqual(g.particles.length, 10, 'one wall -> one 10-mote puff');
+    assertEqual(g.particles.length, 16, 'one wall -> one 16-mote puff');
     for (const p of g.particles) {
-        assertTrue(Math.max(Math.abs(p.x), Math.abs(p.y)) === 16,
-            'mote spawns on the tile perimeter (got ' + p.x + ',' + p.y + ')');
-        assertTrue(p.vx * p.x + p.vy * p.y > 0, 'mote velocity points away from the tile center');
+        assertTrue(Math.max(Math.abs(p.x), Math.abs(p.y)) === 16 &&
+            (p.y > -16 || Math.abs(p.x) === 16),
+            'mote spawns on the left, right or down side, never the top (got ' +
+            p.x + ',' + p.y + ')');
+        assertTrue(p.vx * p.x + p.vy * p.y > 0,
+            'mote initial velocity points outwards across the ground plane');
+        const sp = Math.hypot(p.vx, p.vy);
+        assertTrue(sp >= 0.015 && sp <= 0.035,
+            'mote initial speed stays in the ground plane (got ' + sp.toFixed(4) + ')');
+        assertTrue(p.grav < 0, 'negative gravity curls the mote screen-upwards late');
     }
+    // Trajectory (top-down): outwards across the ground first, then every mote
+    // curls screen-upwards (altitude in this projection) late in its life.
+    // Equal time windows: the initial-velocity terms cancel, so the late
+    // window always shows more screen-up displacement for any negative grav.
+    const traj = g.particles.map(p => ({ p: p, y0: p.y, vy0: p.vy }));
+    for (let f = 0; f < 6; f++) { g.update_particles(16); }
+    const earlyDy = traj.map(t => t.p.y - t.y0);
+    const midY = traj.map(t => t.p.y);
+    for (let f = 0; f < 6; f++) { g.update_particles(16); }
+    traj.forEach((t, i) => {
+        const lateDy = t.p.y - midY[i];
+        assertTrue(t.p.vy < t.vy0 && lateDy < earlyDy[i],
+            'mote curls screen-upwards late (early dy ' + earlyDy[i].toFixed(3) +
+            ' px vs late ' + lateDy.toFixed(3) + ' px)');
+    });
 });
 
 test('render: M11b poof/launch drop pre-batch world FX but keep same-batch FX (thermos review 2026-12-21)', () => {

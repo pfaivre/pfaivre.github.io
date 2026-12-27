@@ -18,7 +18,10 @@
     .sit-cell canvas { image-rendering: pixelated; width: 192px; max-width: 100%; height: auto;
       display: block; margin: 0 auto; border-radius: 4px; background: #3f8fd2; }
     .sit-cell .name { font: 11px/1.4 monospace; color: #cfe3c0; margin-top: 6px; }
-    .kind-label { font: 13px/1.4 monospace; color: #cfe3c0; margin: 14px 0 6px; }
+    .kind-label { font: 13px/1.4 monospace; color: #31402c; margin: 14px 0 6px; }
+    @media (prefers-color-scheme: dark) {
+      .kind-label { color: #cfe3c0; }
+    }
     #result { flex-basis: 100%; font: 12px/1.5 monospace; color: #cfe3c0; background: #222;
       padding: 8px 12px; border-radius: 8px; white-space: pre-wrap; }
   </style>

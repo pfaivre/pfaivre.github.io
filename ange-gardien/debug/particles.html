@@ -23,6 +23,12 @@
     .options-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
       padding: 8px 10px; border-radius: 8px; background: rgb(var(--button-background-color)); margin: 6px 0; }
     .options-row .label { font: 13px/1.4 monospace; }
+    /* Buttons inside a card or options row share the container's own
+       background variable: lift them to the section color so they read as
+       controls (same fix as the player rows in audio.html). */
+    .particle-card .control-button.subtle,
+    .options-row .control-button.subtle {
+      background-color: rgb(var(--section-background-color)); }
     #count-readout { flex-basis: 100%; min-height: 17px; font: 11px/1.5 monospace;
       color: #f2c14e; white-space: pre-wrap; }
     #result { flex-basis: 100%; font: 12px/1.5 monospace; color: #cfe3c0; background: #222;
@@ -99,7 +105,7 @@
       { id: 'launch', label: 'Gerbe (lancement auto)', x: 96, y: 72,
         fire: function(r, x, y) { r.burst(x, y, ['#ffd166', '#9cc3f5', '#fff'], 10, 0.18); } },
       { id: 'win', label: 'Confettis (victoire)', x: 96, y: 80,
-        fire: function(r, x, y) { r.burst(x, y - r.cell, ['#ffd166', '#ff9fb8', '#9cc3f5', '#7ed491', '#c3a6ff'], 46, 0.34); } },
+        fire: function(r, x, y) { r.confetti_burst(x, y - r.cell / 2, y + r.cell / 2); } },
       { id: 'land', label: 'Atterrissage (victoire)', x: 96, y: 80,
         fire: function(r, x, y) { r.burst(x, y, ['#e8e0c8', '#d9dfe8', '#ffffff'], 5, 0.1); } }
     ];
@@ -271,13 +277,27 @@
       checks.burst_star = R.particles.length === 6 && all_shape('star');
       R.particles.length = 0;
       R.dust_puff(40, 40);
-      checks.dust = R.particles.length === 10 && all_shape('circle');
+      checks.dust = R.particles.length === 16 && all_shape('circle');
+      // Swoosh trajectory (top-down): outwards across the ground first, then
+      // curling screen-upwards (altitude) late in life. Equal time windows.
+      var dp = R.particles[0];
+      var dy0 = dp.y;
+      var dvy0 = dp.vy;
+      for (var df = 0; df < 6; df++) { R.update_particles(16); }
+      var earlyDy = dp.y - dy0;
+      var dyMid = dp.y;
+      for (var df2 = 0; df2 < 6; df2++) { R.update_particles(16); }
+      checks.dust_swoosh = dp.grav < 0 && dp.vy < dvy0 && (dp.y - dyMid) < earlyDy;
       R.particles.length = 0;
       R.leaf_burst(96, 48, 64);
       checks.leaf = R.particles.length === 10 && all_shape('leaf');
       R.particles.length = 0;
       R.splash(96, 64);
-      checks.splash = count_shape('circle') === 14 && count_shape('ring') === 1;
+      checks.splash = count_shape('circle') === 26 && count_shape('ring') === 2 &&
+        R.particles.every(function(p) {
+          return p.shape !== 'circle' ||
+            Math.atan2(Math.abs(p.vx), Math.abs(p.vy)) <= Math.PI / 6 + 1e-9;
+        });
       R.particles.length = 0;
       R.smoke_burst(96, 48);
       checks.smoke = R.particles.length === 12 && all_shape('smoke');
@@ -328,18 +348,19 @@
 
       R.particles.length = 0;
       R.splash(96, 64);
-      var ring = null;
-      for (var ri = 0; ri < R.particles.length; ri++) {
-        if (R.particles[ri].shape === 'ring') { ring = R.particles[ri]; }
-      }
-      var ringMid = false, ringGone = false;
-      if (ring && ring.r0 === 3 && ring.r1 === 22) {
+      var rings = R.particles.filter(function(p) { return p.shape === 'ring'; });
+      var ringMid = false, ringGone = false, ringDelayed = false;
+      if (rings.length === 2 && rings[0].r1 === 22 && rings[1].r1 === 30) {
+        ringDelayed = rings[1].life < 0;
         R.update_particles(210);
-        ringMid = ring.r > 3 && ring.r < 22;
+        ringMid = rings[0].r > 3 && rings[0].r < 22 &&
+          rings[1].r > 3 && rings[1].r < 30;
         R.update_particles(210);
-        ringGone = R.particles.indexOf(ring) === -1;
+        ringGone = R.particles.indexOf(rings[0]) === -1;
+        R.update_particles(200);
+        ringGone = ringGone && R.particles.indexOf(rings[1]) === -1;
       }
-      checks.ring = ringMid && ringGone;
+      checks.ring = ringDelayed && ringMid && ringGone;
 
       // Draw path: one particle of each shape through the real
       // draw_particles (star needs the loaded atlas, circles/smoke use
@@ -370,6 +391,7 @@
         ' star_sprite=' + (!!frames['star']) +
         ' burst_star=' + checks.burst_star +
         ' dust=' + checks.dust +
+        ' dust_swoosh=' + checks.dust_swoosh +
         ' leaf=' + checks.leaf +
         ' splash=' + checks.splash +
         ' smoke=' + checks.smoke +

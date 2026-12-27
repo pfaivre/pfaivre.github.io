@@ -17,7 +17,10 @@
       background: repeating-conic-gradient(#3a4a36 0 25%, #2c3829 0 50%) 0 0 / 16px 16px; }
     .px-cell .name { font: 11px/1.3 monospace; color: #cfe3c0; margin-top: 6px; word-break: break-all; }
     .px-cell .size { font: 10px/1.3 monospace; color: #9db88f; }
-    .group-label { font: 13px/1.4 monospace; color: #cfe3c0; margin: 14px 0 6px; }
+    .group-label { font: 13px/1.4 monospace; color: #31402c; margin: 14px 0 6px; }
+    @media (prefers-color-scheme: dark) {
+      .group-label { color: #cfe3c0; }
+    }
     #result { flex-basis: 100%; font: 12px/1.5 monospace; color: #cfe3c0; background: #222;
       padding: 8px 12px; border-radius: 8px; white-space: pre-wrap; }
   </style>
@@ -31,20 +34,6 @@
   </header>
 
   <main id="main-content" tabindex="-1">
-
-    <div class="section" style="flex-basis: 100%;">
-      <div class="section-head">
-        <h2 class="title">Tiles d'autotiling (<span id="tile-count">?</span>)</h2>
-      </div>
-      <p class="info-label">Les 47 variantes blob par espèce (tile-&lt;kind&gt;-blobNN, NN = index du masque
-        canonique 8 voisins) — les situations réelles sont sur la page <a href="autotile.html">autotiling</a>.</p>
-      <div class="group-label">herbe (tile-grass-*)</div>
-      <div class="px-grid" id="grid-tile-grass"></div>
-      <div class="group-label">herbe coupée (tile-cut-*)</div>
-      <div class="px-grid" id="grid-tile-cut"></div>
-      <div class="group-label">murs (tile-wall-*, 32×40, ancrés en bas)</div>
-      <div class="px-grid" id="grid-tile-wall"></div>
-    </div>
 
     <div class="section" style="flex-basis: 100%;">
       <div class="section-head">
@@ -76,6 +65,20 @@
       <div class="px-grid" id="grid-shop"></div>
       <div class="group-label">UI (ui-*, font)</div>
       <div class="px-grid" id="grid-ui"></div>
+    </div>
+
+    <div class="section" style="flex-basis: 100%;">
+      <div class="section-head">
+        <h2 class="title">Tiles d'autotiling (<span id="tile-count">?</span>)</h2>
+      </div>
+      <p class="info-label">Les 47 variantes blob par espèce (tile-&lt;kind&gt;-blobNN, NN = index du masque
+        canonique 8 voisins) — les situations réelles sont sur la page <a href="autotile.html">autotiling</a>.</p>
+      <div class="group-label">herbe (tile-grass-*)</div>
+      <div class="px-grid" id="grid-tile-grass"></div>
+      <div class="group-label">herbe coupée (tile-cut-*)</div>
+      <div class="px-grid" id="grid-tile-cut"></div>
+      <div class="group-label">murs (tile-wall-*, 32×40, ancrés en bas)</div>
+      <div class="px-grid" id="grid-tile-wall"></div>
     </div>
 
     <div id="result">pending</div>

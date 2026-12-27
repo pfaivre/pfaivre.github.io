@@ -250,19 +250,5 @@ written atomically (tmp file + rename, cleaned up on failure) through the inject
 - [ ] Zoom out the game board so the whole grid fits on small screens while preserving
   readability and correct camera bounds.
 - [ ] Improve the settings page layout, including margins, colors, and spacing.
-
-### Architecture and tooling
-
-- [x] Native ES-module migration (`.mjs`, no bundler): core, UI, and render layers
-  converted; `app.mjs` imports all modules. Classic `.js` files retained for debug
-  pages and test tooling during the transition.
-- [x] Remove classic `.js` files: all runtime code is native `.mjs`. Zero classic
-  `.js` files remain in `src/`. The service worker is a module SW (`{ type: 'module' }`).
-- [x] Retire compatibility adapters: `version.mjs`, `storage.mjs`, and
-  `sprites-pixel-data.mjs` are all self-contained ES modules. No `globalThis` reads
-  at module-eval time remain.
-- [x] Test harness uses real ESM imports: `tests/test.mjs` builds the flat `E`
-  environment from static module imports (no `mjsToClassic` source transformation
-  for the main harness; retained only as a utility for custom-scope test files).
-- [ ] Add real-browser smoke and screenshot coverage, including WebKit, safe areas,
-  level select, and glow rendering.
+- [ ] Inconsistent pixel definition: on desktop, the wooden boutique texture has a higher resolution than the screen (same
+  for the glow). They don't scale.

@@ -477,12 +477,12 @@ test('render: M12 slice 4 off_grid wiring — plunge starts, poof defers, splash
     r.update_fx_anims(R.PLUNGE_HOP_MS + 10);
     const droplets = r.particles.filter((p) => p.shape === 'circle');
     const rings = r.particles.filter((p) => p.shape === 'ring');
-    assertEqual(droplets.length, 14, 'fourteen droplets at impact');
-    assertEqual(rings.length, 1, 'one surface ring');
+    assertEqual(droplets.length, 26, 'twenty-six droplets at impact');
+    assertEqual(rings.length, 2, 'two surface ripples');
     assertTrue(droplets.every((p) => p.vy < 0), 'droplets fan upward');
     assertEqual(r.plunge.splashed, true);
     r.update_fx_anims(50);
-    assertEqual(r.particles.filter((p) => p.shape === 'ring').length, 1, 'splash fires once');
+    assertEqual(r.particles.filter((p) => p.shape === 'ring').length, 2, 'splash fires once (two ripples)');
     r.update_fx_anims(R.PLUNGE_SINK_MS + R.PLUNGE_BEAT_MS + 100);
     assertTrue(!r.plunge, 'plunge cleared at the end');
     assertTrue(r.pendingPoof === false, 'pending poof consumed');
@@ -512,14 +512,19 @@ test('render: M12 slice 4 splash — small droplets in the pond palette, ring ex
     r.splash(100, 50);
     const droplets = r.particles.filter((p) => p.shape === 'circle');
     const rings = r.particles.filter((p) => p.shape === 'ring');
-    assertEqual(droplets.length, 14, 'fourteen droplets');
-    assertEqual(rings.length, 1, 'one ring');
+    assertEqual(droplets.length, 26, 'twenty-six droplets');
+    assertEqual(rings.length, 2, 'two ripples');
     assertTrue(droplets.every((p) => p.vy < 0 && p.grav > 0), 'droplets up, gravity down');
-    assertTrue(rings[0].r1 > rings[0].r0, 'ring expands');
+    assertTrue(droplets.every((p) =>
+        Math.atan2(Math.abs(p.vx), Math.abs(p.vy)) <= Math.PI / 6 + 1e-9),
+        'droplets jet within 30° of vertical (more vertical splash)');
+    assertTrue(rings.every((p) => p.r1 > p.r0), 'ripples expand');
+    assertTrue(rings[1].life < 0, 'second ripple starts delayed');
     const palette = new Set([R.W_BASE].concat(R.W_GLINT_STEPS.filter(Boolean)));
     assertTrue(droplets.every((p) => palette.has(p.color)),
         'every droplet color is in the W_BASE / W_GLINT_STEPS palette');
-    assertEqual(rings[0].color, R.W_GLINT_STEPS[3], 'ring color from the glint steps');
+    assertEqual(rings[0].color, R.W_GLINT_STEPS[3], 'first ripple color from the glint steps');
+    assertEqual(rings[1].color, R.W_GLINT_STEPS[4], 'second ripple color from the glint steps');
     assertTrue(droplets.every((p) => p.size <= 1.8 && p.radd === 0.35),
         'droplets are small with a low radius floor');
     const ctx = { clearRect: function() {}, save: function() {}, restore: function() {},
@@ -541,6 +546,54 @@ test('render: M12 slice 4 splash — small droplets in the pond palette, ring ex
     r3.splash(100, 50);
     assertEqual(r3.particles.filter((p) => p.shape === 'circle').length, 5, 'reduced: five droplets');
     assertEqual(r3.particles.filter((p) => p.shape === 'ring').length, 0, 'reduced: no ring');
+});
+
+test('render: confetti — paper flight, staged disappearance like the bush leaves', () => {
+    const r = new R.Renderer(fake_canvas());
+    r.confetti_burst(100, 50, 90);
+    assertEqual(r.particles.length, 46, '46 confetti motes');
+    assertTrue(r.particles.every((p) => p.size >= 1.5 && p.size <= 3.5),
+        'confetti motes are even smaller');
+    const palette = new Set(['#ffd166', '#ff9fb8', '#9cc3f5', '#7ed491', '#c3a6ff']);
+    assertTrue(r.particles.every((p) => palette.has(p.color)), 'confetti palette kept');
+    // Initial velocity: within 45° of straight up, pointing upwards.
+    assertTrue(r.particles.every((p) => p.vy < 0 &&
+        Math.atan2(Math.abs(p.vx), Math.abs(p.vy)) <= Math.PI / 4 + 1e-9),
+        'initial velocity within 45° upwards');
+    assertTrue(r.particles.every((p) => p.drag === 0.004 && p.vmax === 0.05),
+        'drag and terminal fall speed set');
+    const vx0 = r.particles.map((p) => Math.abs(p.vx));
+    // Half a second in (the fade only starts at max life, 500 ms at the
+    // earliest): drag has bled speed off, the fall is capped, motes fall back.
+    for (let f = 0; f < 30; f++) { r.update_particles(16); }
+    assertEqual(r.particles.length, 46, 'no mote expired before 500 ms');
+    assertTrue(r.particles.every((p) => p.fade === 0), 'no fade before end of life');
+    assertTrue(r.particles.every((p, i) => Math.abs(p.vx) <= vx0[i] + 1e-12),
+        'drag never increases the horizontal speed');
+    assertTrue(r.particles.every((p) => p.vy <= 0.05 + 1e-9),
+        'no mote falls faster than the terminal speed');
+    assertTrue(r.particles.some((p) => p.vy > 0), 'motes are falling back down');
+    // Staged disappearance, deterministic: land a mote on the ground, check
+    // the rest, then the fade past max life and the expiry.
+    const m = r.particles[0];
+    m.y = 89; m.vx = 0; m.vy = 0.05;
+    r.update_particles(32);
+    assertTrue(m.landed && m.y === 90 && m.vx === 0 && m.vy === 0,
+        'mote lands on the ground and stops');
+    m.life = m.max - 8;
+    r.update_particles(16);
+    assertTrue(m.fade > 0 && m.fade < 1, 'fade stage starts past max life');
+    assertTrue(m.y === 90, 'landed mote stays on the ground while fading');
+    r.update_particles(200);
+    assertTrue(r.particles.indexOf(m) === -1, 'mote expires after the fade');
+    // Every mote is gone within max life + the 200 ms fade.
+    let guard = 0;
+    while (r.particles.length && guard++ < 200) { r.update_particles(16); }
+    assertEqual(r.particles.length, 0, 'all motes expire after the staged fade');
+    const r2 = new R.Renderer(fake_canvas());
+    r2.reduced = true;
+    r2.confetti_burst(100, 50, 90);
+    assertEqual(r2.particles.length, 4, 'reduced: four motes');
 });
 
 test('render: M12 slice 4 draw — the plunge clock drives Toudou position and the sunk state hides him', () => {
@@ -624,6 +677,11 @@ test('render: M12 slice 4 poof smoke — low initial velocity, a FEW px of rise 
     } finally {
         Math.random = origRandom;
     }
+    // Spawn spread with real randomness: puffs start across the wider cloud.
+    const r3 = new R.Renderer(fake_canvas());
+    r3.smoke_burst(80, 80);
+    assertTrue(r3.particles.every((p) => Math.abs(p.x - 80) <= 8 && Math.abs(p.y - 80) <= 5),
+        'puffs spawn spread around the poof point');
 });
 
 
