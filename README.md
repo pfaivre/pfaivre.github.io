@@ -30,7 +30,7 @@ Then open <http://127.0.0.1:8000/>. Each project is available under its own dire
 - `<app>/` — an independent static app, including its own images and icons.
 - `ange-gardien/src/` — browser runtime scripts grouped into `core/`, `ui/`,
   `render/`, `audio/`, and `generated/`.
-- `components.css`, `components.js`, `clocks.css`, `storage.js`, and `fx.js` —
+- `components.css`, `components.mjs`, `clocks.css`, `storage.mjs`, and `fx.mjs` —
   shared root assets used by multiple apps.
 
 App-owned icons live with their app: in `icons/` for Ataxx, Mastermind, Rummikub, and

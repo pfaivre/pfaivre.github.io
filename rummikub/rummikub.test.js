@@ -1,11 +1,69 @@
 // Unit tests for the Rummikub engine, run with Node's built-in test runner:
 //   node --test rummikub/rummikub.test.js
-// The engine file is headless-safe (its UI code only runs when `document`
-// exists) and exports its internals via module.exports when loaded in Node.
+// The runtime files are headless-safe ES modules (their UI code only runs
+// when `document` exists). The browser loads them as separate modules; under
+// Node there is no shared scope across files, so this file reads the module
+// list from index.html — the single source of truth for which files load,
+// and in which order — strips the ES module syntax with mjsToClassic,
+// evaluates them in one shared function scope, and exports every top-level
+// declaration, so a new function is testable without touching any list.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const R = require('./rummikub.js');
+const fs = require('node:fs');
+const path = require('node:path');
+
+// Stub globalThis.localStorage before loading modules: Node 26 has an
+// experimental localStorage global whose getter emits a warning when accessed
+// without --localstorage-file. Setting a plain object here replaces the getter.
+// Persistence tests override this with their own stub.
+globalThis.localStorage = {
+    getItem: () => null,
+    setItem: () => {},
+    removeItem: () => {},
+};
+
+// Strip ES module syntax to make a source loadable via new Function().
+function mjsToClassic(src) {
+    src = src.replace(/^import\s+[\s\S]*?from\s+['"][^'"]+['"];?\s*$/gm, '');
+    src = src.replace(/^import\s+['"][^'"]+['"];?\s*$/gm, '');
+    src = src.replace(/^export\s*\{[\s\S]*?\};?\s*$/gm, '');
+    src = src.replace(/^export\s+default\s+.*?;?\s*$/gm, '');
+    src = src.replace(/^export\s+(const|let|var|function|class)\s/gm, '$1 ');
+    return src;
+}
+
+const R = (function() {
+    const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    const files = [];
+    const script_re = /<script\s+type="module"\s+src="([^"]+)"/g;
+    let m;
+    while ((m = script_re.exec(html))) {
+        if (!/^(https?:)?\/\//.test(m[1])) {
+            files.push(m[1]);
+        }
+    }
+
+    const src = files.map(function(f) {
+        return mjsToClassic(fs.readFileSync(path.join(__dirname, f), 'utf8'));
+    }).join('\n');
+
+    // every top-level var/let/const/function becomes part of the export;
+    // the typeof guard keeps names that only appear in comments harmless
+    const names = [];
+    const decl_re = /^(?:var|let|const|(?:async\s+)?function)\s+([A-Za-z_$][\w$]*)/gm;
+    while ((m = decl_re.exec(src))) {
+        if (names.indexOf(m[1]) === -1) {
+            names.push(m[1]);
+        }
+    }
+    const export_stmt = 'return {' + names.map(function(n) {
+        return JSON.stringify(n) + ': (typeof ' + n + ' !== "undefined" ? ' + n + ' : undefined)';
+    }).join(',') + '};';
+
+    const factory = new Function('module', 'exports', 'require', src + '\n' + export_stmt);
+    return factory(module, module.exports, require);
+})();
 
 // Tile factory: colors are indices into R.COLORS (0=noir, 1=rouge, ...)
 const T = (id, color, number) => ({ id, color, number });
@@ -1387,7 +1445,7 @@ test('persistence: tile ids continue after the highest restored id', () => {
     });
 });
 
-/* ---------- state dumps (rummikub-dump.js) ---------- */
+/* ---------- state dumps (rummikub-dump.mjs) ---------- */
 
 // Same encoding as the dump format, for comparing tiles across a round-trip
 const tok = (t) => t.color === 'joker' ? 'J' :
@@ -2179,11 +2237,11 @@ test('browser scripts: solver modules load in dependency order and belong to the
     const path = require('path');
     const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
     const sw = fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8');
-    const files = ['rummikub-engine.js', 'rummikub-remeld.js', 'rummikub-hint.js', 'rummikub-ai.js', 'rummikub-auto.js'];
+    const files = ['rummikub-engine.mjs', 'rummikub-remeld.mjs', 'rummikub-hint.mjs', 'rummikub-ai.mjs', 'rummikub-auto.mjs'];
     let htmlPrevious = -1;
     let swPrevious = -1;
     files.forEach(file => {
-        const htmlIndex = html.indexOf('<script src="' + file + '">');
+        const htmlIndex = html.indexOf('<script type="module" src="' + file + '">');
         const swIndex = sw.indexOf("'./" + file + "'");
         assert.ok(htmlIndex > htmlPrevious, file + ' follows its browser dependencies');
         assert.ok(swIndex > swPrevious, file + ' follows its offline-shell dependencies');

@@ -1,4 +1,4 @@
-/* ataxx-engine.js — Ataxx game logic (the GNOME 2 Ataxx rules): a 7x7 board,
+/* ataxx-engine.mjs — Ataxx game logic (the GNOME 2 Ataxx rules): a 7x7 board,
    each player starting with two pieces in opposite corners (Rouge in a1
    and g7, Bleu in a7 and g1). A move picks one of the current player's
    pieces and lands on an empty cell at Chebyshev distance 1 ("clone": the
@@ -7,60 +7,69 @@
    legal move passes; the game ends when the board is full, a player has no
    pieces, or neither player can move — the player with the most pieces wins.
 
-   Pure engine: no DOM, no timers. The UI file drives it; the unit tests load
-   this file headless through ataxx.js. */
+   Pure engine: no DOM, no timers. The UI module drives it; the unit tests
+   load this file headless with the module syntax stripped (mjsToClassic in
+   ataxx.test.js), concatenated in dependency order. */
 
-var BOARD_SIZE = 7;
-var CELL_COUNT = BOARD_SIZE * BOARD_SIZE;
-// one name per var statement: the test loader (ataxx.js) exports every
-// top-level declaration and rejects multi-name ones, so keep them single
-var EMPTY = 0;
-var RED = 1;
-var BLUE = 2;
-var BLOCKED = 3; // blocked tile (pattern obstacle): stored in the board array, so every "is this cell free?" check rejects it
-var PLAYER_NAMES = ['', 'Rouge', 'Bleu'];
-var PLAYER_LETTERS = ['', 'R', 'B']; // always drawn on the discs (color-blind cue)
+import { save_json, load_json } from '../storage.mjs';
+
+export var BOARD_SIZE = 7;
+export var CELL_COUNT = BOARD_SIZE * BOARD_SIZE;
+// one name per var statement: the test helper collects every top-level
+// declaration by name, so keep them single
+export var EMPTY = 0;
+export var RED = 1;
+export var BLUE = 2;
+export var BLOCKED = 3; // blocked tile (pattern obstacle): stored in the board array, so every "is this cell free?" check rejects it
+export var PLAYER_NAMES = ['', 'Rouge', 'Bleu'];
+export var PLAYER_LETTERS = ['', 'R', 'B']; // always drawn on the discs (color-blind cue)
 
 // mode: 'ai' (human Rouge vs computer Bleu) or 'local' (two humans)
 // pattern: key of BOARD_PATTERNS — blocked tiles for the new game
 // log_moves: echo every move to the console in chess-like notation (see log_move)
 // animations are not a setting anymore: always full, unless the OS asks for
-// reduced motion (see animations_enabled in ataxx-ui.js)
-var settings = { mode: 'ai', difficulty: 'normal', pattern: 'none', log_moves: true };
+// reduced motion (see animations_enabled in ataxx-ui.mjs)
+export var settings = { mode: 'ai', difficulty: 'normal', pattern: 'none', log_moves: true };
 
-var state = null;
-var game_counter = 0; // bumped on every new_game, to abort stale async AI turns
+export var state = null;
+export var game_counter = 0; // bumped on every new_game, to abort stale async AI turns
+
+// Cross-module writers (the guided tour) cannot assign to an imported
+// binding — ES module imports are read-only live bindings — so reassignments
+// of this module's mutable vars go through these setters. Reads use the
+// imported live bindings directly, which always see the current value.
+export function set_state(v) { state = v; }
 
 /* ---------- board geometry ---------- */
 
-function other(player) {
+export function other(player) {
     return player === RED ? BLUE : RED;
 }
 
-function in_board(r, c) {
+export function in_board(r, c) {
     return r >= 0 && r < BOARD_SIZE && c >= 0 && c < BOARD_SIZE;
 }
 
-function idx(r, c) {
+export function idx(r, c) {
     return r * BOARD_SIZE + c;
 }
 
-function row_of(i) {
+export function row_of(i) {
     return Math.floor(i / BOARD_SIZE);
 }
 
-function col_of(i) {
+export function col_of(i) {
     return i % BOARD_SIZE;
 }
 
 // chess-like name: a1 is the bottom-left cell (row BOARD_SIZE-1)
-function cell_name(i) {
+export function cell_name(i) {
     return 'abcdefg'.charAt(col_of(i)) + (BOARD_SIZE - row_of(i));
 }
 
 // Chess-like notation for one move: "e4-e5" (the distance tells clone from
 // jump), with "xN" appended when N opponent pieces are captured.
-function move_notation(move, captured) {
+export function move_notation(move, captured) {
     if (!move) {
         return 'pass';
     }
@@ -68,7 +77,7 @@ function move_notation(move, captured) {
         (captured > 0 ? 'x' + captured : '');
 }
 
-function chebyshev(i, j) {
+export function chebyshev(i, j) {
     var dr = Math.abs(row_of(i) - row_of(j));
     var dc = Math.abs(col_of(i) - col_of(j));
     return Math.max(dr, dc);
@@ -79,7 +88,7 @@ function chebyshev(i, j) {
 // can reach). The single implementation of the board's neighbor geometry: the
 // NEIGHBORS tables below are built from it, and the search's hot loops
 // iterate those tables (no per-call bounds math, no closures).
-function for_neighbors(i, max_dist, fn) {
+export function for_neighbors(i, max_dist, fn) {
     var r = row_of(i);
     var c = col_of(i);
     for (var dr = -max_dist; dr <= max_dist; dr++) {
@@ -105,8 +114,8 @@ function for_neighbors(i, max_dist, fn) {
 // NEIGHBOR_JUMP[i] is parallel to NEIGHBORS[2][i]: true when the cell is at
 // distance exactly 2 (a jump destination), so move generation never recomputes
 // chebyshev per cell in the hot loop.
-var NEIGHBORS = { 1: [], 2: [] };
-var NEIGHBOR_JUMP = [];
+export var NEIGHBORS = { 1: [], 2: [] };
+export var NEIGHBOR_JUMP = [];
 (function init_neighbors() {
     for (var i = 0; i < CELL_COUNT; i++) {
         for (var d = 1; d <= 2; d++) {
@@ -125,8 +134,8 @@ var NEIGHBOR_JUMP = [];
 
 // Per-cell edge/corner flags, precomputed at load (used by the AI's scan and
 // move ordering instead of recomputing row/col bounds per cell).
-var IS_EDGE = new Int8Array(CELL_COUNT);
-var IS_CORNER = new Int8Array(CELL_COUNT);
+export var IS_EDGE = new Int8Array(CELL_COUNT);
+export var IS_CORNER = new Int8Array(CELL_COUNT);
 (function init_cell_flags() {
     for (var i = 0; i < CELL_COUNT; i++) {
         var r = row_of(i);
@@ -143,7 +152,7 @@ var IS_CORNER = new Int8Array(CELL_COUNT);
    as BLOCKED, so every "is this cell free?" check (move generation, apply,
    AI search) rejects them automatically. The built-in patterns never
    include the four starting corners, so the initial placement always works. */
-function pattern_cells(kind) {
+export function pattern_cells(kind) {
     var cells = [];
     var mid = (BOARD_SIZE - 1) / 2; // 3 on a 7x7 board
     if (kind === 'zigzag') {
@@ -194,7 +203,7 @@ function pattern_cells(kind) {
     return cells;
 }
 
-var BOARD_PATTERNS = {
+export var BOARD_PATTERNS = {
     none: { label: 'Aucun', cells: [] },
     column: { label: 'Colonne', cells: pattern_cells('column') },
     quincunx: { label: 'Quinconce', cells: pattern_cells('quincunx') },
@@ -204,7 +213,7 @@ var BOARD_PATTERNS = {
 /* ---------- pure board operations (work on any board array) ---------- */
 
 // all moves of the piece at i: [{ from, to, jump }]
-function moves_from_on(board, i) {
+export function moves_from_on(board, i) {
     var out = [];
     if (board[i] === EMPTY) {
         return out;
@@ -220,7 +229,7 @@ function moves_from_on(board, i) {
     return out;
 }
 
-function legal_moves_on(board, player) {
+export function legal_moves_on(board, player) {
     // one output array filled in place (cell order, then neighbor order — the
     // same order the old concat of moves_from_on produced), no per-piece
     // intermediate arrays: this runs at every search node
@@ -246,7 +255,7 @@ function legal_moves_on(board, player) {
 // for the hot spots that only need the count (eval mobility, pass and
 // game-over checks). Note this counts move instances, i.e. a destination
 // reachable from two pieces counts twice, like legal_moves_on.
-function move_count_on(board, player) {
+export function move_count_on(board, player) {
     var n = 0;
     for (var i = 0; i < CELL_COUNT; i++) {
         if (board[i] === player) {
@@ -268,7 +277,7 @@ function move_count_on(board, player) {
    reproducible. A 32-bit hash only risks rare collisions (they cost search
    time, never move legality, which the UI re-validates). */
 
-function mulberry32(seed) {
+export function mulberry32(seed) {
     return function() {
         seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
         var t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
@@ -277,8 +286,8 @@ function mulberry32(seed) {
     };
 }
 
-var ZOBRIST = [];
-var ZOB_TURN = 0;
+export var ZOBRIST = [];
+export var ZOB_TURN = 0;
 (function init_zobrist() {
     var rnd = mulberry32(0xA7A7A7); // fixed seed: deterministic hashes
     for (var i = 0; i < CELL_COUNT * 4 + 1; i++) {
@@ -289,7 +298,7 @@ var ZOB_TURN = 0;
 
 // Cell-only Zobrist hash (no side-to-move key): EMPTY cells contribute 0
 // (board_hash XORs the side key on top of this).
-function cells_hash(board) {
+export function cells_hash(board) {
     var h = 0;
     for (var i = 0; i < CELL_COUNT; i++) {
         var v = board[i];
@@ -300,7 +309,7 @@ function cells_hash(board) {
     return h >>> 0;
 }
 
-function board_hash(board, player) {
+export function board_hash(board, player) {
     return (cells_hash(board) ^ (player === BLUE ? ZOB_TURN : 0)) >>> 0;
 }
 
@@ -311,7 +320,7 @@ function board_hash(board, player) {
 // so st.hash stays equal to cells_hash(board) and st.counts to counts_on(board)
 // with no extra 49-cell pass per node; without `st` (UI, tests, PV previews)
 // no bookkeeping is done.
-function apply_on(board, move, out, st) {
+export function apply_on(board, move, out, st) {
     var p = board[move.from];
     var opp = other(p);
     var h = st ? st.hash : 0;
@@ -360,7 +369,7 @@ function apply_on(board, move, out, st) {
 // given it is the node state apply_on updated, restored in the same pass. The
 // search uses this pair to play/unplay moves on a shared board instead of
 // copying the board per node.
-function unapply_on(board, move, captured_cells, st) {
+export function unapply_on(board, move, captured_cells, st) {
     var p = board[move.to]; // the mover's piece, still on the destination
     var opp = other(p);
     var h = st ? st.hash : 0;
@@ -394,7 +403,7 @@ function unapply_on(board, move, captured_cells, st) {
     }
 }
 
-function counts_on(board) {
+export function counts_on(board) {
     var red = 0, blue = 0, empty = 0, blocked = 0;
     for (var i = 0; i < CELL_COUNT; i++) {
         if (board[i] === RED) {
@@ -410,7 +419,7 @@ function counts_on(board) {
     return { red: red, blue: blue, empty: empty, blocked: blocked };
 }
 
-function over_on(board) {
+export function over_on(board) {
     var c = counts_on(board);
     if (c.empty === 0 || c.red === 0 || c.blue === 0) {
         return true;
@@ -428,14 +437,16 @@ function over_on(board) {
    Storage is optional: headless tests and browsers with storage blocked
    simply play without persistence. */
 
-var ATAXX_STORAGE_KEY = 'ataxx-game';
-var save_suspended = false;
+export var ATAXX_STORAGE_KEY = 'ataxx-game';
+export var save_suspended = false;
+// the tour suspends persistence while its fake game runs (see set_state)
+export function set_save_suspended(v) { save_suspended = v; }
 
-function valid_cell(i) {
+export function valid_cell(i) {
     return Number.isInteger(i) && i >= 0 && i < CELL_COUNT;
 }
 
-function valid_board(b) {
+export function valid_board(b) {
     if (!Array.isArray(b) || b.length !== CELL_COUNT) {
         return false;
     }
@@ -448,13 +459,13 @@ function valid_board(b) {
     return true;
 }
 
-function valid_move(m) {
+export function valid_move(m) {
     return !!m && valid_cell(m.from) && valid_cell(m.to) && typeof m.jump === 'boolean';
 }
 
 // A history snapshot must carry every field undo_move() reads back, so a
 // corrupt save is rejected here instead of crashing the UI on Undo.
-function valid_history_entry(e, log_len_max) {
+export function valid_history_entry(e, log_len_max) {
     return !!e && valid_board(e.board) &&
         (e.turn === RED || e.turn === BLUE) &&
         Number.isInteger(e.move_count) && e.move_count >= 0 &&
@@ -465,7 +476,7 @@ function valid_history_entry(e, log_len_max) {
         Number.isInteger(e.log_len) && e.log_len >= 0 && e.log_len <= log_len_max;
 }
 
-function save_game() {
+export function save_game() {
     if (!state || save_suspended) {
         return;
     }
@@ -482,8 +493,8 @@ function save_game() {
 
 // Load and strictly validate a saved game; returns true when a valid game
 // was restored (settings included), false otherwise — the caller then
-// starts a fresh game. The raw read + JSON.parse live in ../storage.js.
-function load_saved_game() {
+// starts a fresh game. The raw read + JSON.parse live in ../storage.mjs.
+export function load_saved_game() {
     var data = load_json(ATAXX_STORAGE_KEY);
     if (!data || !data.game || !valid_board(data.game.board)) {
         return false;
@@ -531,11 +542,11 @@ function load_saved_game() {
 
 /* ---------- game state ---------- */
 
-function getState() {
+export function getState() {
     return state;
 }
 
-function new_game() {
+export function new_game() {
     game_counter++;
     var board = [];
     for (var i = 0; i < CELL_COUNT; i++) {
@@ -574,7 +585,7 @@ function new_game() {
 }
 
 // The move log of the current game (notation strings), as a copy.
-function game_log() {
+export function game_log() {
     return state ? state.moves_log.slice() : [];
 }
 
@@ -582,7 +593,7 @@ function game_log() {
 // "3. Rouge: c3-e5x2" (xN = N captures; a forced pass is noted in the same
 // line), and a summary line when the game ends. Echoed to the console unless
 // settings.log_moves is false.
-function log_move(mover, move) {
+export function log_move(mover, move) {
     var n = state.move_count;
     var entries = [n + '. ' + PLAYER_NAMES[mover] + ': ' +
         move_notation(move, state.last_captured) +
@@ -604,7 +615,7 @@ function log_move(mover, move) {
 
 // Applies a move for the current player. Returns true when the move was
 // legal and played; state.last_captured then holds the capture count.
-function apply_move(from, to) {
+export function apply_move(from, to) {
     if (!state || state.over) {
         return false;
     }
@@ -659,7 +670,7 @@ function apply_move(from, to) {
 }
 
 // Reverts the last move. Returns false when there is nothing to undo.
-function undo_move() {
+export function undo_move() {
     if (!state || state.history.length === 0) {
         return false;
     }

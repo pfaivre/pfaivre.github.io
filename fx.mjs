@@ -1,39 +1,38 @@
-/* fx.js — decorative animation helpers shared by the game apps (ataxx,
-   mastermind): the cursor-proximity hover lean and the jelly landing wobble
-   with its tunables. Loaded before each app's anim/game script, so both run
-   in one shared global scope like every other script on the page.
-
-   Purely visual: no game state is read or written here, and every DOM touch
-   happens only when the returned functions are called, so this file stays
-   loadable headless by the tests. JELLY_FLIGHT_MS is the one tunable that
-   differs per app, so it is NOT declared here — each app keeps its own
-   `var JELLY_FLIGHT_MS = ...`. */
+// fx.mjs — decorative animation helpers shared by the game apps (ataxx,
+// mastermind): the cursor-proximity hover lean and the jelly landing wobble
+// with its tunables.
+//
+// Purely visual: no game state is read or written here, and every DOM touch
+// happens only when the returned functions are called, so this file stays
+// loadable headless by the tests. JELLY_FLIGHT_MS is the one tunable that
+// differs per app, so it is NOT declared here — each app keeps its own
+// `JELLY_FLIGHT_MS` constant.
 
 /* ---------- shared tunables ---------- */
 
 // Hover lean (cursor proximity): radius in element widths, max lean and
 // max stretch as a fraction of the element width.
-var HOVER_RADIUS_CELLS = 0.8;
-var HOVER_MAX_SHIFT = 0.05;
-var HOVER_MAX_STRETCH = 0.07;
+export var HOVER_RADIUS_CELLS = 0.8;
+export var HOVER_MAX_SHIFT = 0.05;
+export var HOVER_MAX_STRETCH = 0.07;
 
 // Jelly recipe: mid-flight whoosh stretch along/across the travel direction,
 // an impact squash as the flyer's final frame, then an elastic rebound on
 // landing. The impact pose (JELLY_IMPACT_*) is shared by the flyer's last
 // keyframe and the wobble's first, so the landing swap is seamless. In the
 // rotated travel frame, "along" is the travel axis, "across" is perpendicular.
-var JELLY_FLIGHT_EASE = 'cubic-bezier(.3,.6,.35,1)';
-var JELLY_WHOOSH_ALONG = 1.07;
-var JELLY_WHOOSH_ACROSS = 0.93;
-var JELLY_WHOOSH_AT = 0.55;    // whoosh keyframe offset (also the translate fraction)
-var JELLY_IMPACT_ALONG = 1.18;
-var JELLY_IMPACT_ACROSS = 0.82;
-var JELLY_WOBBLE = [           // rebound keyframes: [scaleAlong, scaleAcross, offset]
+export var JELLY_FLIGHT_EASE = 'cubic-bezier(.3,.6,.35,1)';
+export var JELLY_WHOOSH_ALONG = 1.07;
+export var JELLY_WHOOSH_ACROSS = 0.93;
+export var JELLY_WHOOSH_AT = 0.55;    // whoosh keyframe offset (also the translate fraction)
+export var JELLY_IMPACT_ALONG = 1.18;
+export var JELLY_IMPACT_ACROSS = 0.82;
+export var JELLY_WOBBLE = [           // rebound keyframes: [scaleAlong, scaleAcross, offset]
     [0.93, 1.07, 0.35],
     [1.04, 0.96, 0.65],
     [0.99, 1.01, 0.85]
 ];
-var JELLY_LAND_MS = 400;       // wobble duration once the flyer has landed
+export var JELLY_LAND_MS = 400;       // wobble duration once the flyer has landed
 
 
 /* ---------- hover proximity lean ----------
@@ -45,13 +44,13 @@ var JELLY_LAND_MS = 400;       // wobble duration once the flyer has landed
    set on the element, so a per-move re-render (which rebuilds the children)
    never wipes it. */
 
-function fx_hover_capable() {
+export function fx_hover_capable() {
     return typeof window !== 'undefined' && window.matchMedia &&
         window.matchMedia('(hover: hover) and (pointer: fine)').matches &&
         !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-function fx_hover_clear(els) {
+export function fx_hover_clear(els) {
     for (var i = 0; i < els.length; i++) {
         var st = els[i].style;
         st.removeProperty('--hx');
@@ -68,7 +67,7 @@ function fx_hover_clear(els) {
 // Returns { apply, clear, on_pointermove, on_pointerleave }; wire the last two
 // to the container's pointermove / pointerleave, and call apply() at the end
 // of each render to re-sync after the turn or board changes.
-function make_hover_lean(opts) {
+export function make_hover_lean(opts) {
     var last_pointer = null;   // last pointermove, client coords {x, y}
     var raf = 0;               // pending requestAnimationFrame id
 
@@ -158,7 +157,7 @@ function make_hover_lean(opts) {
    axis is the travel direction: rotate so the local Y axis points along it,
    scale, rotate back. */
 
-function fx_jelly_land(el, from_rect, to_rect) {
+export function fx_jelly_land(el, from_rect, to_rect) {
     if (!el || typeof el.animate !== 'function') {
         return;
     }

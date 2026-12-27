@@ -1,22 +1,29 @@
 // Unit tests for the shiftwork clocks storage handling, clock-card semantics
-// and modal focus flow, run with gjs:
-//   gjs shiftwork-clocks/shiftwork_clocks.test.js   (from the repo root)
-//   gjs shiftwork_clocks.test.js                    (from the shiftwork-clocks/ directory)
+// and modal focus flow, run with Node:
+//   node --test shiftwork-clocks/shiftwork_clocks.test.js   (from the repo root)
+//   node --test shiftwork_clocks.test.js                    (from the shiftwork-clocks/ directory)
 //
-// shiftwork_clocks.js touches document/localStorage at load time, so each test
+// shiftwork_clocks.mjs touches document/localStorage at load time, so each test
 // loads the source into a fresh Function scope with stubbed globals — no real
-// globals are touched.
+// globals are touched. The mjsToClassic helper strips ES module syntax so the
+// source can be evaluated with new Function.
 
-const GLib = imports.gi.GLib;
-const byteArray = imports.byteArray;
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 
-const scriptPath = imports.system.programInvocationName;
-const dir = GLib.path_get_dirname(scriptPath);
-const [ok, bytes] = GLib.file_get_contents(GLib.build_filenamev([dir, 'shiftwork_clocks.js']));
-if (!ok) {
-    throw new Error('cannot read shiftwork_clocks.js next to ' + scriptPath);
+// Strip ES module syntax to make a source loadable via new Function().
+function mjsToClassic(src) {
+    src = src.replace(/^import\s+[\s\S]*?from\s+['"][^'"]+['"];?\s*$/gm, '');
+    src = src.replace(/^import\s+['"][^'"]+['"];?\s*$/gm, '');
+    src = src.replace(/^export\s*\{[\s\S]*?\};?\s*$/gm, '');
+    src = src.replace(/^export\s+default\s+.*?;?\s*$/gm, '');
+    src = src.replace(/^export\s+(const|let|var|function|class)\s/gm, '$1 ');
+    return src;
 }
-const src = byteArray.toString(bytes);
+
+const src = mjsToClassic(fs.readFileSync(path.join(__dirname, 'shiftwork_clocks.mjs'), 'utf8'));
 
 /* ---------- stubs ---------- */
 
@@ -181,60 +188,25 @@ function load_app(storage_initial) {
     return { app, localStorage, document };
 }
 
-/* ---------- tiny test harness ---------- */
-
-let passed = 0;
-let failed = 0;
-
-function test(name, fn) {
-    try {
-        fn();
-        passed++;
-        print('ok   - ' + name);
-    } catch (e) {
-        failed++;
-        print('FAIL - ' + name + ': ' + e.message);
-    }
-}
-
-function assertEqual(actual, expected, msg) {
-    if (actual !== expected) {
-        throw new Error((msg ? msg + ': ' : '') + 'expected ' + JSON.stringify(expected) +
-            ', got ' + JSON.stringify(actual));
-    }
-}
-
-function assertTrue(cond, msg) {
-    if (!cond) { throw new Error(msg || 'assertion failed'); }
-}
-
-function assertDeepEqual(actual, expected, msg) {
-    const a = JSON.stringify(actual);
-    const b = JSON.stringify(expected);
-    if (a !== b) {
-        throw new Error((msg ? msg + ': ' : '') + 'expected ' + b + ', got ' + a);
-    }
-}
-
 /* ---------- tests ---------- */
 
 test('first run: defaults are saved under the "shiftwork-clocks" key', () => {
     const { app, localStorage } = load_app({});
-    assertEqual(app.clocks.length, 7);
-    assertTrue(localStorage.getItem('shiftwork-clocks') !== null, 'key written');
+    assert.strictEqual(app.clocks.length, 7);
+    assert.ok(localStorage.getItem('shiftwork-clocks') !== null, 'key written');
     const stored = JSON.parse(localStorage.getItem('shiftwork-clocks'));
-    assertDeepEqual(stored.map(c => c.label), app.default_clocks().map(c => c.label));
+    assert.deepStrictEqual(stored.map(c => c.label), app.default_clocks().map(c => c.label));
 });
 
 test('corrupt JSON in storage falls back to defaults instead of throwing', () => {
     const { app } = load_app({ 'shiftwork-clocks': 'not json{' });
-    assertDeepEqual(app.clocks.map(c => c.label),
+    assert.deepStrictEqual(app.clocks.map(c => c.label),
         app.default_clocks().map(c => c.label), 'fell back to defaults');
 });
 
 test('non-array JSON in storage falls back to defaults', () => {
     const { app } = load_app({ 'shiftwork-clocks': '{"a":1}' });
-    assertEqual(app.clocks.length, 7);
+    assert.strictEqual(app.clocks.length, 7);
 });
 
 test('malformed entries are dropped, valid ones kept', () => {
@@ -246,14 +218,14 @@ test('malformed entries are dropped, valid ones kept', () => {
         { id: 'c', label: 'C', timezone: 'Europe/Paris', dayStart: 8, dayEnd: 16 },
     ];
     const { app } = load_app({ 'shiftwork-clocks': JSON.stringify(stored) });
-    assertDeepEqual(app.clocks.map(c => c.id), ['a', 'c']);
+    assert.deepStrictEqual(app.clocks.map(c => c.id), ['a', 'c']);
 });
 
 test('clock_id sanitizes labels into element ids', () => {
     const { app } = load_app({});
-    assertEqual(app.clock_id('New-York'), 'New_York');
+    assert.strictEqual(app.clock_id('New-York'), 'New_York');
     // ids are ASCII-only by design: each non-ASCII/non-alnum run becomes one _
-    assertEqual(app.clock_id('São Paulo!'), 'S_o_Paulo_');
+    assert.strictEqual(app.clock_id('São Paulo!'), 'S_o_Paulo_');
 });
 
 test('label is rendered via textContent, never innerHTML (stored-XSS fix)', () => {
@@ -262,31 +234,31 @@ test('label is rendered via textContent, never innerHTML (stored-XSS fix)', () =
     app.add_clock(payload, 'UTC', 9, 17);
     const section = document.getElementById(app.clock_id(payload)).parentElement;
     const titleEl = section.querySelector('.title');
-    assertEqual(titleEl.textContent, payload);
-    assertEqual(titleEl.innerHTML, undefined, 'innerHTML must not be set from user input');
+    assert.strictEqual(titleEl.textContent, payload);
+    assert.strictEqual(titleEl.innerHTML, undefined, 'innerHTML must not be set from user input');
 });
 
 test('clock card semantics: listitem section, button clock face, labelled close button', () => {
     const { app, document } = load_app({});
     const section = document.getElementById(app.clock_id('Toronto')).parentElement;
-    assertEqual(section.getAttribute('role'), 'listitem');
+    assert.strictEqual(section.getAttribute('role'), 'listitem');
     const clockEl = section.querySelector('.shiftwork_clock');
-    assertEqual(clockEl.getAttribute('role'), 'button');
-    assertEqual(clockEl.tabIndex, 0);
-    assertEqual(clockEl.getAttribute('aria-label'), 'Toronto clock');
-    assertEqual(clockEl.dataset.label, 'Toronto');
+    assert.strictEqual(clockEl.getAttribute('role'), 'button');
+    assert.strictEqual(clockEl.tabIndex, 0);
+    assert.strictEqual(clockEl.getAttribute('aria-label'), 'Toronto clock');
+    assert.strictEqual(clockEl.dataset.label, 'Toronto');
     const closeBtn = section.querySelector('.close_button');
-    assertEqual(closeBtn.getAttribute('aria-label'), 'Remove the Toronto clock');
-    assertEqual(closeBtn.textContent, '×');
+    assert.strictEqual(closeBtn.getAttribute('aria-label'), 'Remove the Toronto clock');
+    assert.strictEqual(closeBtn.textContent, '×');
 });
 
 test('add_clock persists; a duplicate label is rejected', () => {
     const { app, localStorage } = load_app({});
     app.add_clock('Test', 'UTC', 9, 17);
-    assertEqual(JSON.parse(localStorage.getItem('shiftwork-clocks')).length, 8);
+    assert.strictEqual(JSON.parse(localStorage.getItem('shiftwork-clocks')).length, 8);
     app.add_clock('Test', 'Europe/Paris', 8, 16);  // same id -> rejected
-    assertEqual(app.clocks.length, 8);
-    assertEqual(JSON.parse(localStorage.getItem('shiftwork-clocks')).length, 8);
+    assert.strictEqual(app.clocks.length, 8);
+    assert.strictEqual(JSON.parse(localStorage.getItem('shiftwork-clocks')).length, 8);
 });
 
 test('remove_clock persists and announces in the live region', () => {
@@ -294,16 +266,16 @@ test('remove_clock persists and announces in the live region', () => {
     const id = app.clock_id('Test');
     app.add_clock('Test', 'UTC', 9, 17);
     app.remove_clock(id);
-    assertEqual(JSON.parse(localStorage.getItem('shiftwork-clocks')).length, 7);
-    assertEqual(document.getElementById('clock-echo').textContent, 'Clock removed: Test');
+    assert.strictEqual(JSON.parse(localStorage.getItem('shiftwork-clocks')).length, 7);
+    assert.strictEqual(document.getElementById('clock-echo').textContent, 'Clock removed: Test');
 });
 
 test('reset_clocks clears the key and restores defaults', () => {
     const { app, localStorage } = load_app({});
     app.add_clock('Test', 'UTC', 9, 17);
     app.reset_clocks();
-    assertEqual(app.clocks.length, 7);
-    assertEqual(JSON.parse(localStorage.getItem('shiftwork-clocks')).length, 7);
+    assert.strictEqual(app.clocks.length, 7);
+    assert.strictEqual(JSON.parse(localStorage.getItem('shiftwork-clocks')).length, 7);
 });
 
 test('move_clock_section reorders, persists, announces and keeps focus', () => {
@@ -316,12 +288,12 @@ test('move_clock_section reorders, persists, announces and keeps focus', () => {
     focusEl.focus();
     app.move_clock_section(sec, 1);  // ArrowRight
     const after = sections().map(s => s.querySelector('.shiftwork_clock').dataset.label).join(',');
-    assertEqual(before, 'Toronto,New-York,London,Paris,Nicosia,Singapore,Manila');
-    assertEqual(after, 'Toronto,London,New-York,Paris,Nicosia,Singapore,Manila');
+    assert.strictEqual(before, 'Toronto,New-York,London,Paris,Nicosia,Singapore,Manila');
+    assert.strictEqual(after, 'Toronto,London,New-York,Paris,Nicosia,Singapore,Manila');
     const stored = JSON.parse(localStorage.getItem('shiftwork-clocks'));
-    assertEqual(stored[2].label, 'New-York', 'order persisted');
-    assertEqual(document.activeElement, focusEl, 'focus kept on the moved clock');
-    assertEqual(document.getElementById('clock-echo').textContent,
+    assert.strictEqual(stored[2].label, 'New-York', 'order persisted');
+    assert.strictEqual(document.activeElement, focusEl, 'focus kept on the moved clock');
+    assert.strictEqual(document.getElementById('clock-echo').textContent,
         'New-York moved to position 3 of 7');
 });
 
@@ -334,13 +306,13 @@ test('action panel: shows the tapped clock, focuses the button, hides and restor
     app.show_clock_actions(sections[0]);
     const panel = document.getElementById('clock-actions');
     const btn = document.getElementById('btn-remove-clock');
-    assertTrue(!panel.classList.contains('hidden'), 'panel visible');
-    assertEqual(btn.textContent, 'Remove the Toronto clock');
-    assertEqual(btn.getAttribute('aria-label'), 'Remove the Toronto clock');
-    assertEqual(document.activeElement, btn, 'focus moved into the panel');
+    assert.ok(!panel.classList.contains('hidden'), 'panel visible');
+    assert.strictEqual(btn.textContent, 'Remove the Toronto clock');
+    assert.strictEqual(btn.getAttribute('aria-label'), 'Remove the Toronto clock');
+    assert.strictEqual(document.activeElement, btn, 'focus moved into the panel');
     app.hide_clock_actions();
-    assertTrue(panel.classList.contains('hidden'), 'panel hidden again');
-    assertEqual(document.activeElement, addBtn, 'focus restored');
+    assert.ok(panel.classList.contains('hidden'), 'panel hidden again');
+    assert.strictEqual(document.activeElement, addBtn, 'focus restored');
 });
 
 test('modal: open moves focus into the dialog, close restores it', () => {
@@ -349,15 +321,10 @@ test('modal: open moves focus into the dialog, close restores it', () => {
     addBtn.focus();
     app.open_new_clock_modal();
     const overlay = document.getElementById('new-clock-modal');
-    assertTrue(!overlay.classList.contains('hidden'), 'modal visible');
-    assertEqual(document.activeElement, overlay.querySelector('.modal'), 'focus on the dialog card');
+    assert.ok(!overlay.classList.contains('hidden'), 'modal visible');
+    assert.strictEqual(document.activeElement, overlay.querySelector('.modal'), 'focus on the dialog card');
     app.close_new_clock_modal();
-    assertTrue(overlay.classList.contains('hidden'), 'modal hidden again');
-    assertEqual(document.activeElement, addBtn, 'focus restored to the opener');
+    assert.ok(overlay.classList.contains('hidden'), 'modal hidden again');
+    assert.strictEqual(document.activeElement, addBtn, 'focus restored to the opener');
 });
 
-print('');
-print(passed + ' passed, ' + failed + ' failed');
-if (failed > 0) {
-    imports.system.exit(1);
-}

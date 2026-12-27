@@ -1,7 +1,10 @@
-/* rummikub-anim.js — FLIP tile movements, shake, turn feedback and the win
-   celebration. Uses UI state declared in rummikub-ui.js at call time. */
+/* rummikub-anim.mjs — FLIP tile movements, shake, turn feedback and the win
+   celebration. Uses UI state declared in rummikub-ui.mjs at call time. */
 
-function animations_enabled() {
+import { state } from './rummikub-engine.mjs';
+import { meld_elements } from './rummikub-ui.mjs';
+
+export function animations_enabled() {
     return typeof document !== 'undefined' && typeof document.querySelectorAll === 'function' &&
         typeof window !== 'undefined' && window.matchMedia &&
         !window.matchMedia('(prefers-reduced-motion: reduce)').matches &&
@@ -12,14 +15,14 @@ function animations_enabled() {
 // desktop browsers and on iOS Safari (it only fires for home-screen web apps
 // there), so guard before calling. A click counts as the required user
 // gesture.
-function tap_feedback() {
+export function tap_feedback() {
     if (typeof navigator !== 'undefined' && navigator.vibrate) {
         navigator.vibrate(15);
     }
 }
 
 // Records the current on-screen position of every tile element
-function capture_tile_positions() {
+export function capture_tile_positions() {
     var rects = {};
     var tiles = document.querySelectorAll('.tile');
     for (var i = 0; i < tiles.length; i++) {
@@ -30,7 +33,7 @@ function capture_tile_positions() {
 
 // After a re-render, animates each tile from its previous position to its
 // new one; tiles that just appeared (e.g. drawn) fade in.
-function animate_tile_movements(old_rects) {
+export function animate_tile_movements(old_rects) {
     var tiles = document.querySelectorAll('.tile');
     for (var i = 0; i < tiles.length; i++) {
         var el = tiles[i];
@@ -52,7 +55,7 @@ function animate_tile_movements(old_rects) {
 }
 
 // Horizontal shake, used to flag an invalid meld or message
-function shake_element(el) {
+export function shake_element(el) {
     el.animate([
         { transform: 'translateX(0)' },
         { transform: 'translateX(-6px)' },
@@ -67,7 +70,7 @@ function shake_element(el) {
 // a small wave bounce; on a win the celebration is majestic instead — the
 // table pulses twice and every tile does a full golden spin (see
 // animate_win_spin). On failure the invalid meld and the status shake.
-function animate_turn_feedback(result) {
+export function animate_turn_feedback(result) {
     if (!animations_enabled()) {
         return;
     }
@@ -110,7 +113,7 @@ function animate_turn_feedback(result) {
 // fill:'backwards' keeps each tile invisible at the button until its turn
 // comes, so the deal reads as a real one-by-one draw. A restored game is
 // not animated: its tiles are already in play.
-function animate_initial_deal() {
+export function animate_initial_deal() {
     if (!animations_enabled() || !state || state.over || state.rack.length === 0) {
         return;
     }
@@ -142,7 +145,7 @@ function animate_initial_deal() {
 // peaking at half a turn with a golden glow and a small lift. At 90°/270°
 // the tile is edge-on: a thin golden edge line stands in for its thickness.
 // The wave runs across the melds (left to right, top to bottom).
-function animate_win_spin() {
+export function animate_win_spin() {
     var tiles = document.querySelectorAll('.tile');
     for (var i = 0; i < tiles.length; i++) {
         tiles[i].animate([

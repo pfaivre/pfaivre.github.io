@@ -14,14 +14,29 @@ python3 -m http.server 8000 --bind 127.0.0.1
 Each site is then available under its top-level directory, for example
 <http://127.0.0.1:8000/ange-gardien/>.
 
+## Run all tests
+
+From the repository root, one command runs every app's test suite:
+
+```bash
+node --test '**/*.test.js' ange-gardien/tests/test.mjs
+```
+
+(874 tests across 8 suites. Do not use bare `node --test` — its default discovery
+picks up ange-gardien's `test-*.js` case files, which are loaded by `test.mjs`
+and not meant to run standalone.)
+
 ## Project guidance
 
 Read the guidance inside a project before changing it:
 
 - Ange Gardien: [app guide](ange-gardien/AGENTS.md) and
   [product specification](ange-gardien/SPEC.md).
-- Other top-level directories are independent projects; inspect their own files and
-  tests for conventions.
+- Ataxx: [app guide](ataxx/AGENTS.md).
+- Digital Clocks: [app guide](digital-clocks/AGENTS.md).
+- Mastermind: [app guide](mastermind/AGENTS.md).
+- Rummikub: [app guide](rummikub/AGENTS.md).
+- Shiftwork Clocks: [app guide](shiftwork-clocks/AGENTS.md).
 
 ## Shared root files
 
@@ -30,10 +45,10 @@ Several apps reference files outside their own directory:
 | Path | Purpose |
 | --- | --- |
 | `index.css` | Shared base/layout styles and the home page |
-| `components.css`, `components.js` | Shared page styling and behaviors |
+| `components.css`, `components.mjs` | Shared page styling and behaviors |
 | `clocks.css` | Styles shared by the clock apps |
-| `storage.js` | Shared localStorage helpers for game apps |
-| `fx.js` | Shared decorative animation helpers |
+| `storage.mjs` | Shared localStorage helpers for game apps |
+| `fx.mjs` | Shared decorative animation helpers |
 | `favicon.png` | Shared favicon and home-page logo |
 
 App-owned images live inside their app directories. Before changing or moving any shared
@@ -48,3 +63,7 @@ procedurally generated images with their owning app's tools.
 - Preserve existing relative asset paths so every site works when the repository root is
   served.
 - Follow each project's own instructions for tests, generators, and generated files.
+- Browser runtime code uses native ES modules (`.mjs` files with `import`/`export`).
+  No bundler. Tests use the `mjsToClassic` helper to strip module syntax for
+  `new Function` evaluation with injected stubs. The site requires HTTP(S) —
+  `file://` is not supported (ES modules are CORS-blocked on `file://`).

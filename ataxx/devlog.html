@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="../index.css">
   <link rel="stylesheet" href="../components.css">
   <link rel="stylesheet" href="ataxx.css">
-  <script src="../components.js" defer></script>
+  <script type="module" src="../components.mjs"></script>
 </head>
 
 <body>
@@ -42,9 +42,9 @@
         Journal de conception de l'adversaire computer du jeu.
         Fichiers de référence&nbsp;:
         <a href="./AI-NOTES.md">AI-NOTES.md</a> (notes de recherche brutes),
-        <a href="./ataxx-ai.js">ataxx-ai.js</a> (l'IA),
-        <a href="./ataxx-ai-worker.js">ataxx-ai-worker.js</a> (le worker),
-        <a href="./ataxx-engine.js">ataxx-engine.js</a> (moteur pur).
+        <a href="./ataxx-ai.mjs">ataxx-ai.mjs</a> (l'IA),
+        <a href="./ataxx-ai-worker.mjs">ataxx-ai-worker.mjs</a> (le worker),
+        <a href="./ataxx-engine.mjs">ataxx-engine.mjs</a> (moteur pur).
       </p>
       <!-- Pour marquer un paragraphe rédigé par l'IA (style partagé, voir
            components.css) : <p class="ai-generated">…</p> -->
@@ -460,7 +460,7 @@ You can use gjs and chromium for local testing.</code></pre>
            Tests et mesures
            ============================================================ -->
       <h2>6. Tests et mesures</h2>
-      <p class="placeholder">À rédiger&nbsp;: tests unitaires headless (gjs), positions tactiques
+      <p class="placeholder">À rédiger&nbsp;: tests unitaires headless (Node), positions tactiques
         (capture gagnante, double capture, appât à ne pas prendre), matchs IA vs IA
         et ce que les benchmarks ont montré.</p>
 

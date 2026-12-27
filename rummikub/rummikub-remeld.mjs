@@ -1,3 +1,11 @@
+/* rummikub-remeld.mjs — stage 4: budgeted multi-meld reorganization.
+   Depends on rummikub-rules.mjs and rummikub-engine.mjs. */
+
+import {
+    COLORS, MIN_MELD, tile_points, is_valid_run, is_valid_set, is_valid_meld
+} from './rummikub-rules.mjs';
+import { state } from './rummikub-engine.mjs';
+
 /* ---------- stage 4: budgeted multi-meld reorganization ---------- */
 
 // A legal turn may rearrange several table melds at once: a set of donor
@@ -8,15 +16,15 @@
 // stage enumerates donor combinations (bounded) and, for each, runs a
 // backtracking partition of the pool. The node budget bounds the worst case;
 // on exhaustion it returns null, which the caller treats as "no move found".
-var REMELD_RUN_CAP = 8;       // longest run the partition will form
-var REMELD_MAX_DONORS = 4;     // whole melds opened per combo
-var REMELD_FREE_CAP = 16;      // max freed table tiles per combo
-var REMELD_SEVER_MAX = 3;     // max tiles severed from one run
-var REMELD_PART_BUDGET = 2500; // partition nodes per donor combo
+export var REMELD_RUN_CAP = 8;       // longest run the partition will form
+export var REMELD_MAX_DONORS = 4;     // whole melds opened per combo
+export var REMELD_FREE_CAP = 16;      // max freed table tiles per combo
+export var REMELD_SEVER_MAX = 3;     // max tiles severed from one run
+export var REMELD_PART_BUDGET = 2500; // partition nodes per donor combo
 
 // Ways to free tiles from meld mi such that the rest stays valid or empty:
 // the whole meld, a severed run suffix/prefix, or one popped tile.
-function remeld_free_options(mi) {
+export function remeld_free_options(mi) {
     var meld = state.table[mi];
     var opts = [{ positions: meld.map(function(t, i) { return i; }), whole: true }];
     var cands = [];
@@ -50,7 +58,7 @@ function remeld_free_options(mi) {
 // (the driver forces rack tiles one at a time). Returns the parts (arrays of
 // entries) or null when the budget runs out. budget = { count } is
 // decremented per node.
-function partition_pool(entries, budget) {
+export function partition_pool(entries, budget) {
     var n = entries.length;
     var used = [];
     for (var i = 0; i < n; i++) {
@@ -304,7 +312,7 @@ function partition_pool(entries, budget) {
 // REMELD_MAX_DONORS whole melds) and partitions freed tiles + rack into
 // valid melds. Returns the parts of the first combination that works, or
 // null when the budget runs out.
-function search_remeld(max_nodes) {
+export function search_remeld(max_nodes) {
     var budget = { count: max_nodes };
     var table_entries = [];
     state.table.forEach(function(meld, mi) {
@@ -408,7 +416,7 @@ function search_remeld(max_nodes) {
 // into a hint candidate: one 'create' step per part that is not already a
 // current table meld (unchanged melds need no step). The plan is verified by
 // plan_is_safe like every other candidate.
-function rebuild_candidate(parts) {
+export function rebuild_candidate(parts) {
     var current_keys = {};
     state.table.forEach(function(meld) {
         var k = meld.map(function(t) { return t.id; }).sort().join(',');

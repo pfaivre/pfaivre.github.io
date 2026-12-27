@@ -1,5 +1,15 @@
-/* rummikub-hint.js — move search (find_hint) and hint-plan execution.
-   Depends on rummikub-rules.js, rummikub-engine.js and rummikub-remeld.js. */
+/* rummikub-hint.mjs — move search (find_hint) and hint-plan execution.
+   Depends on rummikub-rules.mjs, rummikub-engine.mjs and rummikub-remeld.mjs. */
+
+import {
+    COLORS, MIN_MELD, INITIAL_MIN_POINTS, RACK_SIZE, hint_mode, tile_points,
+    is_valid_meld, validate_table
+} from './rummikub-rules.mjs';
+import {
+    state, backup_position, restore_position, detach, move_tiles_to_meld,
+    create_meld, split_meld, tiles_played_this_turn, table_tiles_removed
+} from './rummikub-engine.mjs';
+import { search_remeld, rebuild_candidate } from './rummikub-remeld.mjs';
 
 // Verifies a hint plan by applying it for real, then reverting in place
 // (same rack/table/meld objects, so plans built earlier still reference
@@ -10,7 +20,7 @@
 // later split replaces. So every plan is accepted only if the simulated
 // result is a valid table holding exactly the same tiles, with no turn-start
 // table tile removed.
-function plan_is_safe(plan) {
+export function plan_is_safe(plan) {
     if (!Array.isArray(plan) || plan.length === 0) {
         return false;
     }
@@ -44,8 +54,8 @@ function plan_is_safe(plan) {
 // Caps keeping the reorganize search polynomial: a meld created with the
 // help of table tiles holds at most REORG_CREATE_MAX tiles, and at most
 // REORG_ADD_MAX tiles are added to an existing meld in a single move.
-var REORG_CREATE_MAX = MIN_MELD + 2;
-var REORG_ADD_MAX = MIN_MELD + 1;
+export var REORG_CREATE_MAX = MIN_MELD + 2;
+export var REORG_ADD_MAX = MIN_MELD + 1;
 
 // Cap for the bitmask DP in max_meld_points. JavaScript bitwise operators
 // are 32-bit and the DP is exponential in the tile count, so the input is
@@ -54,14 +64,14 @@ var REORG_ADD_MAX = MIN_MELD + 1;
 // (occasionally denying a hint on very large racks) but never over-estimates
 // (never suggesting a move when the threshold is unreachable). Racks can
 // grow beyond RACK_SIZE through draws before the initial meld.
-var MAX_DP_TILES = 20;
+export var MAX_DP_TILES = 20;
 
 // Maximum points achievable from disjoint valid melds formed from `tiles`
 // (each tile used at most once). Bitmask DP over subsets, capped at
 // MAX_DP_TILES tiles (see the constant above). Used before the initial meld
 // to check whether the INITIAL_MIN_POINTS threshold is reachable at all from
 // the remaining rack.
-function max_meld_points(tiles) {
+export function max_meld_points(tiles) {
     var n = tiles.length;
     if (n < MIN_MELD) {
         return 0;
@@ -153,7 +163,7 @@ function max_meld_points(tiles) {
 // possible additional melds from the remaining rack must total at least
 // INITIAL_MIN_POINTS, otherwise every suggestion would lead to a dead end
 // (the turn could never be validated).
-function find_hint(mode, profile) {
+export function find_hint(mode, profile) {
     mode = mode || hint_mode;
     var create_max = profile && profile.create_max ? profile.create_max : REORG_CREATE_MAX;
     var add_max = profile && profile.add_max ? profile.add_max : REORG_ADD_MAX;
@@ -579,7 +589,7 @@ function find_hint(mode, profile) {
 //  - { op: 'move', tiles, meld }        move tiles into an existing meld
 //  - { op: 'split', meld, parts, extra } split a meld in two, optionally
 //    detaching `extra` (a rack tile) first so it joins one of the parts
-function apply_plan_step(step) {
+export function apply_plan_step(step) {
     if (!step) {
         return false;
     }

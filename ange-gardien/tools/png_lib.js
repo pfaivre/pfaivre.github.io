@@ -29,16 +29,10 @@ var PX_PNG_LIB = (function() {
     }
 
     function zlib_deflate(bytes) {
-        if (typeof PX_ZLIB_DEFLATE === 'function') {
-            return PX_ZLIB_DEFLATE(bytes);
+        if (typeof PX_ZLIB_DEFLATE !== 'function') {
+            throw new Error('PX_ZLIB_DEFLATE must be injected (see tools/png_node.js loadPng)');
         }
-        const Gio = imports.gi.Gio;
-        const comp = new Gio.ZlibCompressor({ format: Gio.ZlibCompressorFormat.ZLIB, level: 9 });
-        const mem = Gio.MemoryOutputStream.new_resizable();
-        const conv = new Gio.ConverterOutputStream({ base_stream: mem, converter: comp });
-        conv.write_all(new Uint8Array(bytes), null);
-        conv.close(null);
-        return Array.from(mem.steal_as_bytes().toArray());
+        return PX_ZLIB_DEFLATE(bytes);
     }
 
 

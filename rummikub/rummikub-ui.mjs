@@ -1,5 +1,31 @@
-/* rummikub-ui.js — shared UI state, rendering and boot wiring. Depends on
+/* rummikub-ui.mjs — shared UI state, rendering and boot wiring. Depends on
    all engine files and on rummikub-anim/input/modal/auto. Loaded last. */
+
+import {
+    COLORS, INITIAL_MIN_POINTS, hint_mode, settings, tile_label, is_valid_set,
+    meld_set_value, meld_run_min, meld_single_color
+} from './rummikub-rules.mjs';
+import {
+    state, selected, new_game, tile_full_label, container_of, can_validate_now,
+    validate_turn, has_pending_changes, load_saved_game
+} from './rummikub-engine.mjs';
+import { find_hint } from './rummikub-hint.mjs';
+import { AI_LEVELS } from './rummikub-ai.mjs';
+import {
+    animations_enabled, tap_feedback, capture_tile_positions,
+    animate_tile_movements, animate_turn_feedback, animate_initial_deal
+} from './rummikub-anim.mjs';
+import {
+    on_tile_click, on_rack_background_click, on_meld_background_click, on_draw,
+    on_undo, on_new_meld, on_tile_pointer_down, on_pointer_move, on_pointer_up,
+    on_pointer_cancel
+} from './rummikub-input.mjs';
+import {
+    update_ai_options_visibility, open_new_game_modal, close_new_game_modal,
+    on_start_new_game
+} from './rummikub-modal.mjs';
+import { maybe_open_board_tour } from './rummikub-board-tour.mjs';
+import { maybe_run_ai_turns, on_auto } from './rummikub-auto.mjs';
 
 /* ---------- UI ---------- */
 
@@ -7,40 +33,49 @@
 // .color-* / .joker classes — light values as base rules, dark-mode variants
 // in the media block there — so no inline style is needed here.
 
-function is_selected(tile) {
-    return selected.indexOf(tile) !== -1;
-}
+// Shared mutable UI state. ES module imports are read-only live bindings, so
+// other modules READ these directly (always current) but WRITE through the
+// exported setters below. `selected` lives in rummikub-engine.mjs (the
+// engine's backup/restore transactions manage it).
 
-// selected tiles (UI only)
-var selected = [];
 // One DOM element per tile, kept across renders so tile movements can be
 // animated (FLIP: measure before, animate the delta after).
-var tile_elements = {};
-var tile_by_id = {};
+export var tile_elements = {};
+export function set_tile_elements(v) { tile_elements = v; }
+export var tile_by_id = {};
+export function set_tile_by_id(v) { tile_by_id = v; }
 // history length seen at the last render, to detect newly added entries
-var last_history_length = 0;
+export var last_history_length = 0;
+export function set_last_history_length(v) { last_history_length = v; }
 // current hint (result of find_hint), highlighted until the next action
-var hint = null;
+export var hint = null;
+export function set_hint(v) { hint = v; }
 // true while the auto-play button is animating a move
-var auto_playing = false;
+export var auto_playing = false;
+export function set_auto_playing(v) { auto_playing = v; }
 // while AI opponents are playing, the rack display keeps showing the
 // human's tiles (dimmed): { human_rack: [...] }, null otherwise
-var ai_view = null;
+export var ai_view = null;
+export function set_ai_view(v) { ai_view = v; }
+
+export function is_selected(tile) {
+    return selected.indexOf(tile) !== -1;
+}
 
 // First letter of the tile's color (N/R/B/O), shown only in high-contrast /
 // forced-colors mode (see rummikub.css) — the color-blind cue, like the peg
 // letters in Mastermind. Jokers already read "J".
-function tile_color_letter(tile) {
+export function tile_color_letter(tile) {
     return tile.color === 'joker' ? '' : COLORS[tile.color].charAt(0).toUpperCase();
 }
 
-function tile_aria_label(tile) {
+export function tile_aria_label(tile) {
     var c = container_of(tile);
     return tile_full_label(tile) + ', ' +
         (c.zone === 'rack' ? 'dans votre rack' : 'groupe ' + (c.meld + 1) + ' de la table');
 }
 
-function make_tile_element(tile) {
+export function make_tile_element(tile) {
     var el = tile_elements[tile.id];
     if (!el) {
         el = document.createElement('div');
@@ -84,9 +119,10 @@ function make_tile_element(tile) {
 
 // Meld wrapper elements by table index, rebuilt on each render; used to
 // highlight the offending meld when a turn is rejected.
-var meld_elements = {};
+export var meld_elements = {};
+export function set_meld_elements(v) { meld_elements = v; }
 
-function make_meld_element(meld, meld_index) {
+export function make_meld_element(meld, meld_index) {
     var el = document.createElement('div');
     el.className = 'meld' + (hint && hint.meld === meld ? ' hint-target' : '');
     el.meldIndex = meld_index;
@@ -111,7 +147,7 @@ function make_meld_element(meld, meld_index) {
 // Several melds share a row; a meld never breaks across rows (see .meld {
 // flex-wrap: nowrap }). This only affects the display order; the game state
 // is untouched.
-function render_table() {
+export function render_table() {
     var table_el = document.getElementById('table');
     table_el.innerHTML = '';
 
@@ -174,7 +210,7 @@ function render_table() {
 
 // Opponents panel (AI mode only): one chip per AI player with its tile
 // backs and a "thinking" highlight while it is its turn.
-function render_opponents() {
+export function render_opponents() {
     var el = document.getElementById('opponents');
     if (settings.mode !== 'ai' || !state.opponents) {
         el.classList.add('hidden');
@@ -215,7 +251,7 @@ function render_opponents() {
     });
 }
 
-function render() {
+export function render() {
     var old_rects = animations_enabled() ? capture_tile_positions() : null;
     // Rebuilding the table/rack re-appends the cached tile elements, which
     // drops keyboard focus (removing a focused node resets it to <body>):
@@ -411,16 +447,19 @@ function render() {
 
 // Transient status message that survives re-renders (render() would
 // otherwise clear it); cleared by the next action or successful turn.
-var status_override = null;
+export var status_override = null;
+export function set_status_override(v) { status_override = v; }
 
 // Visually-hidden live region echoing the current selection, plus one-shot
 // announcements of tile moves set by the input handlers (pending_announcement
 // is consumed by the next render). Only writes when the message changes, so
 // screen readers don't re-announce on every render.
-var pending_announcement = null;
-var last_echo = '';
+export var pending_announcement = null;
+export function set_pending_announcement(v) { pending_announcement = v; }
+export var last_echo = '';
+export function set_last_echo(v) { last_echo = v; }
 
-function render_selection_echo() {
+export function render_selection_echo() {
     var el = document.getElementById('selection-echo');
     if (!el) {
         return;
@@ -441,11 +480,11 @@ function render_selection_echo() {
     }
 }
 
-function set_status(message, cls) {
+export function set_status(message, cls) {
     status_override = message ? { message: message, cls: cls || '' } : null;
 }
 
-function on_validate() {
+export function on_validate() {
     hint = null;
     var result = validate_turn();
     set_status(result.ok ? null : result.reason, result.ok ? '' : 'error');
@@ -456,14 +495,14 @@ function on_validate() {
     }
 }
 
-function hint_message(h) {
+export function hint_message(h) {
     var labels = h.tiles.map(tile_full_label).join(', ');
     var where = h.kind === 'extend' ? ' sur un groupe de la table' :
         h.kind === 'reorg' ? ' en réorganisant la table' : ' dans un nouveau groupe';
     return 'Indice : ' + labels + where + '.';
 }
 
-function hint_status_message(h) {
+export function hint_status_message(h) {
     var pending = has_pending_changes();
     var check = pending ? can_validate_now() : null;
     if (pending && check.ok) {
@@ -479,7 +518,7 @@ function hint_status_message(h) {
     return 'Aucune tuile jouable pour le moment : piochez.';
 }
 
-function on_hint() {
+export function on_hint() {
     if (state.over || !settings.allow_hint) {
         return;
     }
@@ -489,7 +528,7 @@ function on_hint() {
     render();
 }
 
-if (typeof document !== 'undefined') {
+if (typeof document !== 'undefined' && !globalThis.__RUMMIKUB_NO_BOOT__) {
     document.getElementById('rack').addEventListener('click', function(event) {
         if (event.target === this) {
             on_rack_background_click();

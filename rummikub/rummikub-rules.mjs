@@ -1,4 +1,4 @@
-/* rummikub-rules.js — constants, settings, tile/pool helpers and meld
+/* rummikub-rules.mjs — constants, settings, tile/pool helpers and meld
    validation. Pure functions: no game state, no DOM. Loaded first. */
 
 /**
@@ -21,24 +21,26 @@
 
 /* ---------- Rules engine ---------- */
 
-var COLORS = ['noir', 'rouge', 'bleu', 'orange'];
-var MIN_MELD = 3;
-var INITIAL_MIN_POINTS = 30;
-var RACK_SIZE = 14;
-var JOKER_POINTS = 30;
+export var COLORS = ['noir', 'rouge', 'bleu', 'orange'];
+export var MIN_MELD = 3;
+export var INITIAL_MIN_POINTS = 30;
+export var RACK_SIZE = 14;
+export var JOKER_POINTS = 30;
 // Hint search mode: 'any' returns the first valid move found, 'best' the
 // move playing the most rack tiles (tie-break: most points). The hint
 // button uses 'best' (training mode); the toggle can later back an AI
 // difficulty level.
-var hint_mode = 'best';
+export var hint_mode = 'best';
 
 // Game settings, chosen in the new-game pop-up. mode: 'training' (solo
 // against the draw pile) or 'ai' (against 1-3 AI opponents, ai_difficulty:
 // 'easy' plays a single shallow move per turn, 'normal' loops its best
-// moves, 'hard' searches reorgs deeper — see AI_LEVELS in rummikub-ai.js).
+// moves, 'hard' searches reorgs deeper — see AI_LEVELS in rummikub-ai.mjs).
 // include_jokers shrinks the pool to 104 tiles; allow_hint / allow_auto
 // disable the two helper buttons.
-var settings = {
+// Cross-file code mutates this object's properties (never reassigns it), which
+// is allowed through an imported binding.
+export var settings = {
     mode: 'training',
     allow_hint: true,
     allow_auto: true,
@@ -47,19 +49,26 @@ var settings = {
     ai_difficulty: 'normal'
 };
 
-function ai_opponent_count() {
+export function ai_opponent_count() {
     var n = parseInt(settings.ai_opponents, 10);
     return isNaN(n) ? 1 : Math.min(3, Math.max(1, n));
 }
 
-var next_tile_id = 1;
+export var next_tile_id = 1;
 
-function make_tile(color, number) {
+// ES module imports are read-only live bindings, so a module that needs to
+// reset the id counter (rummikub-engine.mjs after restoring a save) goes
+// through this setter instead of assigning to the imported binding.
+export function set_next_tile_id(v) {
+    next_tile_id = v;
+}
+
+export function make_tile(color, number) {
     // color: index into COLORS, or 'joker'; joker tiles have number 0
     return { id: next_tile_id++, color: color, number: number };
 }
 
-function build_pool() {
+export function build_pool() {
     var pool = [];
     for (var copy = 0; copy < 2; copy++) {
         for (var c = 0; c < COLORS.length; c++) {
@@ -75,7 +84,7 @@ function build_pool() {
     return pool; // 106 tiles, or 104 without jokers
 }
 
-function shuffle(array) {
+export function shuffle(array) {
     for (var i = array.length - 1; i > 0; i--) {
         var j = Math.floor(Math.random() * (i + 1));
         var tmp = array[i];
@@ -85,11 +94,11 @@ function shuffle(array) {
     return array;
 }
 
-function tile_points(tile) {
+export function tile_points(tile) {
     return tile.color === 'joker' ? JOKER_POINTS : tile.number;
 }
 
-function tile_label(tile) {
+export function tile_label(tile) {
     return tile.color === 'joker' ? 'J' : String(tile.number);
 }
 
@@ -99,7 +108,7 @@ function tile_label(tile) {
 // L = tiles.length, that is possible iff span <= L and the jokers left
 // after filling the internal gaps can extend the sequence at both ends
 // without leaving 1..13.
-function is_valid_run(tiles) {
+export function is_valid_run(tiles) {
     var color = null;
     var min = 14;
     var max = 0;
@@ -131,7 +140,7 @@ function is_valid_run(tiles) {
 
 // A set: every non-joker tile has the same number, all colors are
 // distinct (jokers take the missing colors), 3 or 4 tiles (only 4 colors).
-function is_valid_set(tiles) {
+export function is_valid_set(tiles) {
     if (tiles.length < MIN_MELD || tiles.length > COLORS.length) {
         return false;
     }
@@ -155,14 +164,14 @@ function is_valid_set(tiles) {
     return number !== null; // only jokers: not a set
 }
 
-function is_valid_meld(tiles) {
+export function is_valid_meld(tiles) {
     return tiles.length >= MIN_MELD && (is_valid_run(tiles) || is_valid_set(tiles));
 }
 
 // Display helpers: classify a meld and extract its sort key. A meld that
 // is both a valid set and a valid run (only possible with jokers) is
 // treated as a set.
-function meld_set_value(tiles) {
+export function meld_set_value(tiles) {
     for (var i = 0; i < tiles.length; i++) {
         if (tiles[i].color !== 'joker') {
             return tiles[i].number;
@@ -171,7 +180,7 @@ function meld_set_value(tiles) {
     return 0;
 }
 
-function meld_run_min(tiles) {
+export function meld_run_min(tiles) {
     var min = 14;
     for (var i = 0; i < tiles.length; i++) {
         if (tiles[i].color !== 'joker' && tiles[i].number < min) {
@@ -184,7 +193,7 @@ function meld_run_min(tiles) {
 // The color shared by every non-joker tile of a meld, or null when the meld
 // mixes colors or has no numbered tile. Used for display: a single-color
 // group goes in that color's row even when it is not a contiguous run yet.
-function meld_single_color(tiles) {
+export function meld_single_color(tiles) {
     var color = null;
     for (var i = 0; i < tiles.length; i++) {
         if (tiles[i].color === 'joker') {
@@ -201,7 +210,7 @@ function meld_single_color(tiles) {
 
 // Checks every meld on the table. Returns { ok: true } or
 // { ok: false, meld: index, reason: '...' } in French for the UI.
-function validate_table(table) {
+export function validate_table(table) {
     for (var i = 0; i < table.length; i++) {
         if (!is_valid_meld(table[i])) {
             return { ok: false, meld: i, reason: 'Groupe ' + (i + 1) + ' invalide : il faut une suite de 3+ tuiles de même couleur ou un brelan/quadruple de même numéro et de couleurs différentes.' };
@@ -209,4 +218,3 @@ function validate_table(table) {
     }
     return { ok: true };
 }
-

@@ -465,7 +465,7 @@
 
         // gen_veg2.js — the eight vegetables. KNOWN PRE-EXISTING DRIFT
         // (documented in the Node-port commit e86208f; reproduces with the
-        // original GJS generator too): the committed veg-aubergine.px and
+        // original generator too): the committed veg-aubergine.px and
         // veg-poireau.px pixels differ from the current generator output.
         // They are excluded here until the owner re-emits them or fixes the
         // generator — everything else is pinned pixel-exact.

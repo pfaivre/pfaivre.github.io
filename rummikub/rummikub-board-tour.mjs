@@ -1,6 +1,26 @@
-var BOARD_TOUR_STORAGE_KEY = 'rummikub-guided-tour-seen';
+/* rummikub-board-tour.mjs — nine-step interactive guided tour.
+   Depends on rummikub-rules.mjs, rummikub-engine.mjs, rummikub-anim.mjs,
+   rummikub-ui.mjs and ../storage.mjs. */
 
-var BOARD_TOUR_STEPS = [
+import { COLORS, settings, validate_table } from './rummikub-rules.mjs';
+import { save_raw, load_raw } from '../storage.mjs';
+import {
+    state, set_state, selected, set_selected, snapshot, create_meld,
+    move_tiles_to_meld, validate_turn, draw_tile,
+    save_suspended, set_save_suspended, defer_normalize, set_defer_normalize
+} from './rummikub-engine.mjs';
+import { animations_enabled, tap_feedback } from './rummikub-anim.mjs';
+import {
+    render, hint, set_hint, status_override, set_status_override,
+    auto_playing, set_auto_playing, ai_view, set_ai_view,
+    tile_elements, set_tile_elements, tile_by_id, set_tile_by_id,
+    meld_elements, set_meld_elements, last_history_length, set_last_history_length,
+    pending_announcement, set_pending_announcement, last_echo, set_last_echo
+} from './rummikub-ui.mjs';
+
+export var BOARD_TOUR_STORAGE_KEY = 'rummikub-guided-tour-seen';
+
+export var BOARD_TOUR_STEPS = [
     {
         id: 'objectif',
         title: 'Bienvenue dans Rummikub',
@@ -196,24 +216,24 @@ var BOARD_TOUR_STEPS = [
     }
 ];
 
-var board_tour_active = false;
-var board_tour_busy = false;
-var board_tour_action_complete = false;
-var board_tour_completed = false;
-var board_tour_step_index = 0;
-var board_tour_saved = null;
-var board_tour_seen = false;
-var board_tour_last_focus = null;
+export var board_tour_active = false;
+export var board_tour_busy = false;
+export var board_tour_action_complete = false;
+export var board_tour_completed = false;
+export var board_tour_step_index = 0;
+export var board_tour_saved = null;
+export var board_tour_seen = false;
+export var board_tour_last_focus = null;
 
-function board_tour_clamp_index(index) {
+export function board_tour_clamp_index(index) {
     return Math.max(0, Math.min(index, BOARD_TOUR_STEPS.length - 1));
 }
 
-function board_tour_tile(descriptor) {
+export function board_tour_tile(descriptor) {
     return { id: descriptor[0], color: descriptor[1], number: descriptor[2] };
 }
 
-function board_tour_pool(count) {
+export function board_tour_pool(count) {
     var tiles = [];
     for (var i = 0; i < count; i++) {
         tiles.push({ id: 'pool-' + i, color: i % COLORS.length, number: (i % 13) + 1 });
@@ -221,7 +241,7 @@ function board_tour_pool(count) {
     return tiles;
 }
 
-function board_tour_find(id) {
+export function board_tour_find(id) {
     var i;
     for (i = 0; i < state.rack.length; i++) {
         if (state.rack[i].id === id) {
@@ -238,21 +258,21 @@ function board_tour_find(id) {
     throw new Error('Tuile de démonstration introuvable : ' + id);
 }
 
-function board_tour_has_meld(ids) {
+export function board_tour_has_meld(ids) {
     var expected = ids.slice().sort().join(',');
     return state.table.some(function(meld) {
         return meld.map(function(tile) { return tile.id; }).sort().join(',') === expected;
     });
 }
 
-function board_tour_pause(ms) {
+export function board_tour_pause(ms) {
     if (typeof document === 'undefined' || !animations_enabled()) {
         return Promise.resolve();
     }
     return new Promise(function(resolve) { setTimeout(resolve, ms); });
 }
 
-function board_tour_apply_highlight() {
+export function board_tour_apply_highlight() {
     if (typeof document === 'undefined') {
         return;
     }
@@ -279,14 +299,14 @@ function board_tour_apply_highlight() {
     });
 }
 
-function board_tour_refresh() {
+export function board_tour_refresh() {
     if (typeof document !== 'undefined') {
         render();
         board_tour_apply_highlight();
     }
 }
 
-function board_tour_render_panel() {
+export function board_tour_render_panel() {
     if (typeof document === 'undefined') {
         return;
     }
@@ -314,7 +334,7 @@ function board_tour_render_panel() {
         step.action ? 'Jouer et continuer' : 'Suivant';
 }
 
-function board_tour_begin() {
+export function board_tour_begin() {
     if (board_tour_active || !state || auto_playing) {
         return false;
     }
@@ -341,21 +361,21 @@ function board_tour_begin() {
     board_tour_completed = false;
     board_tour_action_complete = false;
     board_tour_busy = false;
-    auto_playing = true;
-    save_suspended = true;
+    set_auto_playing(true);
+    set_save_suspended(true);
     settings.mode = 'training';
     settings.allow_hint = true;
     settings.allow_auto = true;
     return true;
 }
 
-function board_tour_install_step(index) {
+export function board_tour_install_step(index) {
     board_tour_step_index = board_tour_clamp_index(index);
     board_tour_completed = false;
     board_tour_action_complete = false;
     board_tour_busy = false;
     var spec = BOARD_TOUR_STEPS[board_tour_step_index].setup();
-    state = {
+    set_state({
         pool: board_tour_pool(spec.poolCount === undefined ? 24 : spec.poolCount),
         rack: (spec.rack || []).map(board_tour_tile),
         table: (spec.table || []).map(function(meld) { return meld.map(board_tour_tile); }),
@@ -368,45 +388,45 @@ function board_tour_install_step(index) {
         opponents: [],
         game_id: -1,
         history: []
-    };
+    });
     state.turn_start = snapshot();
-    selected = [];
-    hint = null;
-    status_override = null;
-    ai_view = null;
-    defer_normalize = false;
-    tile_elements = {};
-    tile_by_id = {};
-    meld_elements = {};
-    last_history_length = 0;
-    pending_announcement = null;
-    last_echo = '';
+    set_selected([]);
+    set_hint(null);
+    set_status_override(null);
+    set_ai_view(null);
+    set_defer_normalize(false);
+    set_tile_elements({});
+    set_tile_by_id({});
+    set_meld_elements({});
+    set_last_history_length(0);
+    set_pending_announcement(null);
+    set_last_echo('');
     board_tour_refresh();
     board_tour_render_panel();
 }
 
-function board_tour_restore() {
+export function board_tour_restore() {
     if (!board_tour_active || !board_tour_saved) {
         return;
     }
     var saved = board_tour_saved;
-    state = saved.state;
-    selected = saved.selected;
-    hint = saved.hint;
-    status_override = saved.status_override;
-    auto_playing = saved.auto_playing;
-    ai_view = saved.ai_view;
-    defer_normalize = saved.defer_normalize;
-    tile_elements = saved.tile_elements;
-    tile_by_id = saved.tile_by_id;
-    meld_elements = saved.meld_elements;
-    last_history_length = saved.last_history_length;
-    pending_announcement = saved.pending_announcement;
-    last_echo = saved.last_echo;
+    set_state(saved.state);
+    set_selected(saved.selected);
+    set_hint(saved.hint);
+    set_status_override(saved.status_override);
+    set_auto_playing(saved.auto_playing);
+    set_ai_view(saved.ai_view);
+    set_defer_normalize(saved.defer_normalize);
+    set_tile_elements(saved.tile_elements);
+    set_tile_by_id(saved.tile_by_id);
+    set_meld_elements(saved.meld_elements);
+    set_last_history_length(saved.last_history_length);
+    set_pending_announcement(saved.pending_announcement);
+    set_last_echo(saved.last_echo);
     settings.mode = saved.mode;
     settings.allow_hint = saved.allow_hint;
     settings.allow_auto = saved.allow_auto;
-    save_suspended = saved.save_suspended;
+    set_save_suspended(saved.save_suspended);
     board_tour_active = false;
     board_tour_busy = false;
     board_tour_action_complete = false;
@@ -452,12 +472,12 @@ async function board_tour_draw() {
     await board_tour_pause(550);
 }
 
-function board_tour_mark_seen() {
+export function board_tour_mark_seen() {
     board_tour_seen = true;
     save_raw(BOARD_TOUR_STORAGE_KEY, '1');
 }
 
-function open_board_tour() {
+export function open_board_tour() {
     if (board_tour_active || !board_tour_begin()) {
         return;
     }
@@ -469,7 +489,7 @@ function open_board_tour() {
     document.getElementById('board-tour-panel').focus();
 }
 
-function close_board_tour() {
+export function close_board_tour() {
     if (!board_tour_active || board_tour_busy) {
         return;
     }
@@ -485,7 +505,7 @@ function close_board_tour() {
     board_tour_last_focus = null;
 }
 
-function maybe_open_board_tour() {
+export function maybe_open_board_tour() {
     if (board_tour_seen || load_raw(BOARD_TOUR_STORAGE_KEY) === '1') {
         return false;
     }
@@ -543,13 +563,13 @@ async function on_board_tour_next() {
     } catch (error) {
         board_tour_busy = false;
         board_tour_action_complete = false;
-        status_override = { message: 'La démonstration n’a pas pu jouer cette action.', cls: 'error' };
+        set_status_override({ message: 'La démonstration n’a pas pu jouer cette action.', cls: 'error' });
         board_tour_refresh();
         board_tour_render_panel();
     }
 }
 
-function on_board_tour_previous() {
+export function on_board_tour_previous() {
     if (!board_tour_active || board_tour_busy || board_tour_completed ||
         (!board_tour_action_complete && board_tour_step_index === 0)) {
         return;
@@ -557,7 +577,7 @@ function on_board_tour_previous() {
     board_tour_install_step(board_tour_action_complete ? board_tour_step_index : board_tour_step_index - 1);
 }
 
-if (typeof document !== 'undefined') {
+if (typeof document !== 'undefined' && !globalThis.__RUMMIKUB_NO_BOOT__) {
     document.getElementById('btn-guided-tour').addEventListener('click', function() {
         tap_feedback();
         open_board_tour();
@@ -573,3 +593,14 @@ if (typeof document !== 'undefined') {
         }
     });
 }
+
+// Async functions are exported here (not inline) so the test loader's
+// mjsToClassic helper — which strips `export` before `var`/`function` but not
+// `export async function` — can evaluate this file in a classic scope.
+export {
+    board_tour_create,
+    board_tour_extend,
+    board_tour_validate,
+    board_tour_draw,
+    on_board_tour_next
+};

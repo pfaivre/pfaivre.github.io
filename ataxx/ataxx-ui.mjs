@@ -1,17 +1,46 @@
-/* ataxx-ui.js — DOM rendering, input (click + keyboard), the new-game modal
-   and boot. Loaded last: ataxx-engine.js, ataxx-ai.js, ataxx-anim.js (hover
-   + move/win animations), ataxx-trace.js (live search panel) and
-   ataxx-ai-turn.js (worker + fallback orchestration) come before it, and all
-   top-level declarations share one global scope. Everything DOM is guarded
-   so the file stays loadable headless by the tests. */
+/* ataxx-ui.mjs — DOM rendering, input (click + keyboard), the new-game modal
+   and boot. Loaded last: ataxx-engine.mjs, ataxx-ai.mjs, ataxx-anim.mjs
+   (hover + move/win animations), ataxx-trace.mjs (live search panel),
+   ataxx-ai-turn.mjs (worker orchestration) and ataxx-tour.mjs (guided tour)
+   come before it. The modules form a circular import graph (the UI both uses
+   and is used by them); every cross-module access happens at call time, never
+   at module-evaluation time. Everything DOM is guarded so the file stays
+   loadable headless by the tests. */
 
-var selected = null; // index of the selected piece of the current player
-var ai_thinking = false;
-var cell_buttons = [];
-var pending_announcement = null;
+import {
+    BOARD_SIZE, CELL_COUNT, EMPTY, RED, BLUE, BLOCKED,
+    PLAYER_NAMES, PLAYER_LETTERS, state, settings, BOARD_PATTERNS,
+    idx, row_of, col_of, cell_name, counts_on, moves_from_on,
+    apply_move, undo_move, new_game, load_saved_game, game_log
+} from './ataxx-engine.mjs';
+import { AI_LEVELS, evaluate_on } from './ataxx-ai.mjs';
+import {
+    animate_move, animate_game_over, apply_hover_shifts,
+    on_board_pointermove, on_board_pointerleave
+} from './ataxx-anim.mjs';
+import {
+    ai_trace_on, game_score_hist,
+    on_toggle_trace, render_ai_trace, reset_ai_trace
+} from './ataxx-trace.mjs';
+import { ai_pending, set_ai_pending, maybe_ai_turn } from './ataxx-ai-turn.mjs';
+import { ataxx_tour_active, ataxx_tour_maybe_open } from './ataxx-tour.mjs';
+
+export var selected = null; // index of the selected piece of the current player
+export var ai_thinking = false;
+export var cell_buttons = [];
+export var pending_announcement = null;
+
+// Cross-module writers (ataxx-ai-turn.mjs, ataxx-tour.mjs) cannot assign to
+// an imported binding — ES module imports are read-only live bindings — so
+// reassignments of this module's mutable vars go through these setters.
+// Reads use the imported live bindings directly, which always see the
+// current value. cell_buttons is only ever reassigned here (build_board).
+export function set_selected(v) { selected = v; }
+export function set_ai_thinking(v) { ai_thinking = v; }
+export function set_pending_announcement(v) { pending_announcement = v; }
 
 // Short haptic pulse on taps. navigator.vibrate is missing on desktop.
-function tap_feedback() {
+export function tap_feedback() {
     if (typeof navigator !== 'undefined' && navigator.vibrate) {
         navigator.vibrate(15);
     }
@@ -21,23 +50,23 @@ function tap_feedback() {
 // modal); the OS-level prefers-reduced-motion is the only switch left.
 // WAAPI is used for the move animation; skip it entirely under reduced
 // motion or when the browser lacks Element.animate.
-function animations_enabled() {
+export function animations_enabled() {
     return typeof document !== 'undefined' && typeof document.querySelectorAll === 'function' &&
         typeof window !== 'undefined' && window.matchMedia &&
         !window.matchMedia('(prefers-reduced-motion: reduce)').matches &&
         typeof Element !== 'undefined' && typeof Element.prototype.animate === 'function';
 }
 
-function player_label(p) {
+export function player_label(p) {
     return PLAYER_NAMES[p];
 }
 
-function is_human_turn() {
+export function is_human_turn() {
     return !ataxx_tour_active && !!state && !state.over &&
         (settings.mode !== 'ai' || state.turn === RED);
 }
 
-function set_status(msg) {
+export function set_status(msg) {
     var el = document.getElementById('status');
     if (el) {
         el.textContent = msg || '';
@@ -46,7 +75,7 @@ function set_status(msg) {
 
 // Quiet live echo: #status is the visible turn banner, the echo carries the
 // per-action details so each move is announced without re-reading the board
-function announce(msg) {
+export function announce(msg) {
     pending_announcement = msg;
     var el = document.getElementById('move-echo');
     if (el) {
@@ -56,7 +85,7 @@ function announce(msg) {
 
 /* ---------- board ---------- */
 
-function build_board() {
+export function build_board() {
     var board = document.getElementById('board');
     board.innerHTML = '';
     cell_buttons = [];
@@ -76,7 +105,7 @@ function build_board() {
     board.addEventListener('pointerleave', on_board_pointerleave);
 }
 
-function on_board_keydown(e) {
+export function on_board_keydown(e) {
     var i = cell_buttons.indexOf(document.activeElement);
     if (i === -1) {
         return;
@@ -101,7 +130,7 @@ function on_board_keydown(e) {
     cell_buttons[j].focus();
 }
 
-function render() {
+export function render() {
     if (typeof document === 'undefined' || !state) {
         return;
     }
@@ -180,7 +209,7 @@ function render() {
 
 /* ---------- input ---------- */
 
-function on_cell_click(e) {
+export function on_cell_click(e) {
     if (!is_human_turn() || ai_thinking) {
         return;
     }
@@ -207,12 +236,12 @@ function on_cell_click(e) {
     render();
 }
 
-function move_description(move) {
+export function move_description(move) {
     return cell_name(move.from) + ' vers ' + cell_name(move.to) +
         (move.jump ? ' (saut)' : ' (clone)');
 }
 
-function do_move(from, to) {
+export function do_move(from, to) {
     var mover = state.turn;
     if (!apply_move(from, to)) {
         return;
@@ -227,7 +256,7 @@ function do_move(from, to) {
     after_move(state.last_move);
 }
 
-function after_move(move) {
+export function after_move(move) {
     if (move) {
         // one sparkline point per applied move: the relative score of the
         // resulting position, from Rouge's perspective (zero-sum)
@@ -268,7 +297,7 @@ function after_move(move) {
 
 /* ---------- controls ---------- */
 
-function on_undo() {
+export function on_undo() {
     if (ataxx_tour_active || !state || ai_thinking || state.history.length === 0) {
         return;
     }
@@ -291,14 +320,14 @@ function on_undo() {
 
 /* ---------- new-game modal ---------- */
 
-var modal_last_focus = null;
+export var modal_last_focus = null;
 
-function update_ai_options_visibility() {
+export function update_ai_options_visibility() {
     var mode = document.querySelector('input[name="game-mode"]:checked');
     document.getElementById('ai-options').classList.toggle('hidden', !mode || mode.value !== 'ai');
 }
 
-function modal_focusables() {
+export function modal_focusables() {
     var overlay = document.getElementById('new-game-modal');
     var els = overlay.querySelectorAll('button, input, select, a[href]');
     var items = [];
@@ -310,7 +339,7 @@ function modal_focusables() {
     return items;
 }
 
-function open_new_game_modal() {
+export function open_new_game_modal() {
     if (ataxx_tour_active || ai_thinking) {
         return;
     }
@@ -333,7 +362,7 @@ function open_new_game_modal() {
     overlay.querySelector('.modal').focus();
 }
 
-function close_new_game_modal() {
+export function close_new_game_modal() {
     document.getElementById('new-game-modal').classList.add('hidden');
     if (modal_last_focus && modal_last_focus !== document.body &&
         document.contains(modal_last_focus)) {
@@ -342,7 +371,7 @@ function close_new_game_modal() {
     modal_last_focus = null;
 }
 
-function on_start_new_game() {
+export function on_start_new_game() {
     if (ataxx_tour_active) {
         return;
     }
@@ -359,7 +388,7 @@ function on_start_new_game() {
     ai_thinking = false;
     if (ai_pending) {
         clearTimeout(ai_pending.safety); // a late worker reply finds no pending request
-        ai_pending = null;
+        set_ai_pending(null);
     }
     new_game();
     reset_ai_trace();
@@ -371,7 +400,14 @@ function on_start_new_game() {
 
 /* ---------- boot ---------- */
 
-if (typeof document !== 'undefined') {
+// Boot runs on DOMContentLoaded, not at module-evaluation time. The modules
+// form a circular import graph (this module both imports and is imported by
+// ataxx-anim/trace/ai-turn/tour.mjs), so a script tag earlier in index.html
+// can trigger this module's evaluation while those modules' top-level
+// initializers (e.g. ataxx-anim.mjs's hover_lean) have not run yet. Every
+// module script has executed by DOMContentLoaded, so the whole graph is
+// fully initialized when boot runs.
+export function boot() {
     build_board();
     document.getElementById('btn-new-game').addEventListener('click', function() {
         tap_feedback();
@@ -434,5 +470,13 @@ if (typeof document !== 'undefined') {
     // restores the game and resumes that turn through after_move().
     if (!ataxx_tour_maybe_open()) {
         after_move(null);
+    }
+}
+
+if (typeof document !== 'undefined' && !globalThis.__ATAXX_NO_BOOT__) {
+    if (document.readyState === 'complete') {
+        boot();
+    } else {
+        document.addEventListener('DOMContentLoaded', boot);
     }
 }

@@ -82,7 +82,7 @@ pattern weights (gataxx) are the state of the art but need a training pipeline
 Constraints: runs in the browser as plain JS (no build step), must also work
 on `file://` (where Web Workers are blocked → synchronous fallback), must
 never freeze the UI for more than ~1–3 s, and must be unit-testable headless
-(gjs). The engine (`ataxx-engine.js`) stays pure rules; the AI lives in its
+(Node). The engine (`ataxx-engine.js`) stays pure rules; the AI lives in its
 own file `ataxx-ai.js` (pure functions over board arrays, no DOM), loaded by
 `index.html` and by an optional worker.
 

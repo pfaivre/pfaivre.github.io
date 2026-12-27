@@ -27,13 +27,13 @@
   </header>
   <main id="main-content" tabindex="-1" role="list" aria-label="Clocks">
     <div id="add_clock_button">
-      <button class="add_button standard_button" onclick="open_new_clock_modal()" title="Add a clock" aria-label="Add a clock">+</button>
+      <button id="add_clock_btn" class="add_button standard_button" title="Add a clock" aria-label="Add a clock">+</button>
     </div>
   </main>
   <!-- quiet live echo of clock actions (added / removed / reordered) -->
   <div id="clock-echo" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
-  <button id="reset_button" class="standard_button" onclick="reset_clocks()" title="Reset to the default clocks" aria-label="Reset to the default clocks">&#8635;</button>
+  <button id="reset_button" class="standard_button" title="Reset to the default clocks" aria-label="Reset to the default clocks">&#8635;</button>
 
   <!-- On touch, tapping a clock opens this fixed bottom panel with the remove
        action (on hover-capable devices the corner × button appears when the
@@ -78,7 +78,7 @@
     </div>
   </div>
 
-  <script src="shiftwork_clocks.js"></script>
+  <script type="module" src="shiftwork_clocks.mjs"></script>
 </body>
 
 </html>

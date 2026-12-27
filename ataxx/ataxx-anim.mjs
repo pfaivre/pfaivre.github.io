@@ -1,43 +1,57 @@
-/* ataxx-anim.js — all board animation and hover effects: tunables, the
+/* ataxx-anim.mjs — all board animation and hover effects: tunables, the
    cursor-proximity lean of the movable discs, the WAAPI flyer / capture-flip /
    jelly-landing move animation, and the golden win celebration with sparkles.
-   Depends on ataxx-engine.js (board model) and on UI state; every DOM touch is
-   runtime-only, so the file stays loadable headless by the tests. Loaded
-   before ataxx-ui.js, whose boot runs last. */
+   Depends on ataxx-engine.mjs (board model) and on UI state (ataxx-ui.mjs);
+   every DOM touch is runtime-only, so the file stays loadable headless by the
+   tests. Loaded before ataxx-ui.mjs, whose boot runs last. */
+
+import {
+    fx_hover_capable, make_hover_lean, fx_jelly_land,
+    JELLY_FLIGHT_EASE, JELLY_WHOOSH_ALONG, JELLY_WHOOSH_ACROSS, JELLY_WHOOSH_AT,
+    JELLY_IMPACT_ALONG, JELLY_IMPACT_ACROSS
+} from '../fx.mjs';
+import {
+    CELL_COUNT, EMPTY, RED, PLAYER_LETTERS, state,
+    other, row_of, col_of
+} from './ataxx-engine.mjs';
+import {
+    cell_buttons, ai_thinking, is_human_turn, animations_enabled
+} from './ataxx-ui.mjs';
+
 /* ---------- animation tunables ----------
-   The shared hover/jelly tunables (HOVER_*, JELLY_*) live in ../fx.js, loaded
+   The shared hover/jelly tunables (HOVER_*, JELLY_*) live in ../fx.mjs, loaded
    before this file; only the ataxx-specific durations stay here. JELLY_FLIGHT_MS
    is per-app (mastermind uses a different flight duration). The impact pose
    (JELLY_IMPACT_ALONG / JELLY_IMPACT_ACROSS) is shared by spawn_flyer's final
    frame and jelly_land's first keyframe, so the landing swap stays seamless. */
-var JELLY_FLIGHT_MS = 260;           // fluid flyer duration ('full' level)
-var FLIP_MS = 340;                   // capture flip (coin spin) duration
-var WIN_SPIN_MS = 1400;              // win celebration: winning discs' 360° spin
+export var JELLY_FLIGHT_MS = 260;           // fluid flyer duration ('full' level)
+export var FLIP_MS = 340;                   // capture flip (coin spin) duration
+export var WIN_SPIN_MS = 1400;              // win celebration: winning discs' 360° spin
 
 
 /* ---------- hover proximity lean ----------
-   The shared hover-lean engine lives in ../fx.js (make_hover_lean); here we
+   The shared hover-lean engine lives in ../fx.mjs (make_hover_lean); here we
    just bind it to the board cells. On a fine pointer, the discs of the side
    to move lean a few pixels toward the cursor and elongate along that axis.
    Purely decorative: touch pointers and prefers-reduced-motion get nothing,
    and game state is never touched. The effect rides on --hx/--hy/--ha/--hs
    custom properties, so the per-move re-render (which rebuilds the disc
    spans) never wipes it. */
-var hover_lean = make_hover_lean({
+export var hover_lean = make_hover_lean({
     elements: function() { return cell_buttons.length === CELL_COUNT ? cell_buttons : []; },
     movable: function(el, i) {
         return is_human_turn() && !ai_thinking && !state.over && state.board[i] === state.turn;
     }
 });
 
-function hover_capable() { return fx_hover_capable(); }
-function clear_hover_shifts() { hover_lean.clear(); }
+export function hover_capable() { return fx_hover_capable(); }
+export function clear_hover_shifts() { hover_lean.clear(); }
 // Recompute the lean of every movable disc. Runs on a rAF after each
 // pointermove, and synchronously at the end of render() so the lean
 // survives re-renders and disappears as soon as the turn changes.
-function apply_hover_shifts() { hover_lean.apply(); }
-function on_board_pointermove(e) { hover_lean.on_pointermove(e); }
-function on_board_pointerleave() { hover_lean.on_pointerleave(); }
+export function apply_hover_shifts() { hover_lean.apply(); }
+export function on_board_pointermove(e) { hover_lean.on_pointermove(e); }
+export function on_board_pointerleave() { hover_lean.on_pointerleave(); }
 
 
 /* ---------- win celebration ----------
@@ -49,7 +63,7 @@ function on_board_pointerleave() { hover_lean.on_pointerleave(); }
 // + edge plane, so the piece keeps its thickness while edge-on), spun a
 // full 360deg. The gold glow is added on top of each face's real jelly shadow
 // (read via getComputedStyle) so the shading is never flattened mid-spin.
-function spin_cell_coin(cell, player, delay) {
+export function spin_cell_coin(cell, player, delay) {
     var old = cell.querySelector(':scope > .disc');
     if (!old || !old.animate) {
         return;
@@ -94,7 +108,7 @@ function spin_cell_coin(cell, player, delay) {
     };
 }
 
-function animate_game_over() {
+export function animate_game_over() {
     if (!animations_enabled()) {
         return;
     }
@@ -151,7 +165,7 @@ function animate_game_over() {
     }
 }
 
-function spawn_sparkle(board, k) {
+export function spawn_sparkle(board, k) {
     var s = document.createElement('span');
     s.className = 'sparkle';
     s.setAttribute('aria-hidden', 'true');
@@ -171,7 +185,7 @@ function spawn_sparkle(board, k) {
     anim.onfinish = function() { s.remove(); };
 }
 
-function spawn_sparkles(board) {
+export function spawn_sparkles(board) {
     for (var k = 0; k < 16; k++) {
         spawn_sparkle(board, k);
     }
@@ -187,7 +201,7 @@ function spawn_sparkles(board) {
    landing; at 'moves' it is the plain translation only. All WAAPI, skipped
    under prefers-reduced-motion. */
 
-function spawn_flyer(move, player, on_landed) {
+export function spawn_flyer(move, player, on_landed) {
     var board = document.getElementById('board');
     // the flyer is absolutely positioned inside #board, so its left/top must
     // be board-relative: viewport rects minus the board's own rect
@@ -243,12 +257,12 @@ function spawn_flyer(move, player, on_landed) {
     };
 }
 
-function color_class(player) {
+export function color_class(player) {
     return player === RED ? 'red' : 'blue';
 }
 
-var FLIP_EDGE_STRIPS = 20;      // strips around the coin's rim
-var FLIP_EDGE_THICKNESS = 8;    // px, the coin's thickness along its axis
+export var FLIP_EDGE_STRIPS = 20;      // strips around the coin's rim
+export var FLIP_EDGE_THICKNESS = 8;    // px, the coin's thickness along its axis
 
 // The coin's edge: a hollow cylinder around the disc's axis, without its two
 // cap faces — N strips placed on a circle of radius R in the disc plane, each
@@ -257,7 +271,7 @@ var FLIP_EDGE_THICKNESS = 8;    // px, the coin's thickness along its axis
 // the curved wall and the open ends show the background through. R is read
 // from the cell (the rig box is inset 11%), the strip height from the
 // circumference. Shared by flip_cell and spin_cell_coin.
-function make_flip_edge(cell, player) {
+export function make_flip_edge(cell, player) {
     var edge = document.createElement('span');
     edge.className = 'flip-edge ' + color_class(player);
     // 6% under the disc radius (the rig box is inset 11% of the cell): the
@@ -288,7 +302,7 @@ function make_flip_edge(cell, player) {
 // shows the old face up to 90deg (edge-on), then the new face — the color
 // swap happens while the disc is edge-on, like a real two-sided coin.
 // At the end the rig is replaced by the plain disc the render produced.
-function flip_cell(cell, from_player, to_player, delay) {
+export function flip_cell(cell, from_player, to_player, delay) {
     var rig = document.createElement('span');
     rig.className = 'flip-rig';
     rig.setAttribute('aria-hidden', 'true');
@@ -329,13 +343,13 @@ function flip_cell(cell, from_player, to_player, delay) {
    the destination disc rebounds with a quick elastic wobble along the
    direction of travel. Its first keyframe is the flyer's final impact pose,
    so the wobble continues the flight seamlessly. The wobble itself lives in
-   ../fx.js (fx_jelly_land); here we just resolve the move's rects. */
-function jelly_land(cell, move) {
+   ../fx.mjs (fx_jelly_land); here we just resolve the move's rects. */
+export function jelly_land(cell, move) {
     fx_jelly_land(cell.querySelector('.disc'),
         cell_buttons[move.from].getBoundingClientRect(), cell.getBoundingClientRect());
 }
 
-function animate_move(move) {
+export function animate_move(move) {
     if (!animations_enabled()) {
         return;
     }

@@ -11,35 +11,41 @@
  * This file is headless-safe: the logic below is pure model state and only
  * the render/build functions touch the DOM; the boot block runs only on
  * game.html. Shared helpers (CODE_LENGTH, LETTERS, COLOR_HEX, score_fast,
- * code_to_string, animations_enabled, tap_feedback) come from
- * mastermind.js, loaded before this file on game.html.
+ * code_to_string, animations_enabled, tap_feedback) are imported from
+ * mastermind.mjs. game.html loads this module as its single entry point:
+ * importing game-tour.mjs here guarantees the guided tour is fully
+ * evaluated before the boot block below calls mastermind_tour_maybe_open().
  */
 
-// Number of guess rows on the board, as on a physical Mastermind board
-var MAX_ROWS = 12;
+import { save_json, load_json, remove_raw } from '../storage.mjs';
+import { fx_jelly_land, make_hover_lean, fx_hover_capable, JELLY_FLIGHT_EASE, JELLY_WHOOSH_ALONG, JELLY_WHOOSH_ACROSS, JELLY_WHOOSH_AT, JELLY_IMPACT_ALONG, JELLY_IMPACT_ACROSS } from '../fx.mjs';
+import { CODE_LENGTH, LETTERS, COLOR_HEX, COLOR_NAMES_FR, score_fast, code_to_string, key_text_color, animations_enabled, tap_feedback, on_press } from './mastermind.mjs';
+import { mastermind_tour_active, mastermind_tour_maybe_open } from './game-tour.mjs';
 
-var PHASE_PLAYING = 'playing';
-var PHASE_WON = 'won';
-var PHASE_LOST = 'lost';
+// Number of guess rows on the board, as on a physical Mastermind board
+export var MAX_ROWS = 12;
+
+export var PHASE_PLAYING = 'playing';
+export var PHASE_WON = 'won';
+export var PHASE_LOST = 'lost';
 
 // Secret code (array of COLOR_HEX indices), the submitted rows
 // ({code, black, white}), the pegs placed in the active row, and the phase.
-var secret_code = null;
-var guess_rows = [];
-var current_guess = [];
-var game_phase = PHASE_PLAYING;
+export var secret_code = null;
+export var guess_rows = [];
+export var current_guess = [];
+export var game_phase = PHASE_PLAYING;
 
 // Palette buttons (disabled once the game is over)
-var palette_buttons = [];
+export var palette_buttons = [];
 
 // The peg clone currently flying from the palette to its hole, if any.
 // Every re-render shows the placed pegs right away, so a stale flyer would
 // look like an extra peg entered: cancel it whenever the board re-renders
 // (fast clicks, backspace, submit, new game). Named game_flyer_anim (not
-// active_flyer_anim) because mastermind.js declares a same-named var and both
-// scripts share one global scope on game.html — a shared name would let the
-// two UIs clobber each other's flyer tracking.
-var game_flyer_anim = null;
+// active_flyer_anim) because mastermind.mjs declares a same-named var: a
+// shared name would let the two UIs clobber each other's flyer tracking.
+export var game_flyer_anim = null;
 
 /* ---------- persistence ----------
 
@@ -52,10 +58,20 @@ var game_flyer_anim = null;
    survives a reload. Storage is optional: headless tests and browsers with
    storage blocked simply play without persistence. */
 
-var GAME_STORAGE_KEY = 'mastermind-game';
-var game_save_suspended = false;
+export var GAME_STORAGE_KEY = 'mastermind-game';
+export var game_save_suspended = false;
 
-function save_game() {
+// Setters for the guided tour (game-tour.mjs): ES module imports are
+// read-only live bindings, so the tour reads the game state through the
+// imported bindings and replaces it through these setters while a demo
+// step runs (mastermind_tour_install_step / mastermind_tour_restore).
+export function set_secret_code(v) { secret_code = v; }
+export function set_guess_rows(v) { guess_rows = v; }
+export function set_current_guess(v) { current_guess = v; }
+export function set_game_phase(v) { game_phase = v; }
+export function set_game_save_suspended(v) { game_save_suspended = v; }
+
+export function save_game() {
     if (!secret_code) {
         return;
     }
@@ -67,14 +83,14 @@ function save_game() {
     });
 }
 
-function clear_saved_game() {
+export function clear_saved_game() {
     remove_raw(GAME_STORAGE_KEY);
 }
 
 // Persist on validation (submit) and new game only — not on every placed
 // peg. Playing and won games are saved (a won board is worth resuming);
 // a lost game is dropped, so the next visit starts fresh.
-function persist_game() {
+export function persist_game() {
     if (game_save_suspended) {
         return;
     }
@@ -85,15 +101,15 @@ function persist_game() {
     }
 }
 
-function valid_color(v) {
+export function valid_color(v) {
     return Number.isInteger(v) && v >= 0 && v < LETTERS.length;
 }
 
 // Load and strictly validate a saved game; returns true when a saved game
 // (in progress, or won) was restored, false when there is nothing valid to
 // resume. Anything malformed is ignored, and the caller starts fresh.
-// The raw read + JSON.parse live in ../storage.js.
-function load_saved_game() {
+// The raw read + JSON.parse live in ../storage.mjs.
+export function load_saved_game() {
     var data = load_json(GAME_STORAGE_KEY);
     if (!data || (data.phase !== PHASE_PLAYING && data.phase !== PHASE_WON) ||
         !Array.isArray(data.secret) ||
@@ -121,7 +137,7 @@ function load_saved_game() {
     return true;
 }
 
-function random_code() {
+export function random_code() {
     var code = [];
     for (var i = 0; i < CODE_LENGTH; i++) {
         code.push(Math.floor(Math.random() * LETTERS.length));
@@ -130,7 +146,7 @@ function random_code() {
 }
 
 // Start a new game. `secret` is injectable for tests; random otherwise.
-function new_game(secret) {
+export function new_game(secret) {
     secret_code = secret ? secret.slice() : random_code();
     guess_rows = [];
     current_guess = [];
@@ -139,12 +155,12 @@ function new_game(secret) {
     render_game();
 }
 
-function can_place() {
+export function can_place() {
     return game_phase === PHASE_PLAYING && current_guess.length < CODE_LENGTH;
 }
 
 // Put a peg of the given color in the next hole of the active row
-function place_color(index) {
+export function place_color(index) {
     if (index < 0 || index >= LETTERS.length || !can_place()) {
         return false;
     }
@@ -154,7 +170,7 @@ function place_color(index) {
 }
 
 // Lift the last placed peg out of the active row
-function remove_last_peg() {
+export function remove_last_peg() {
     if (game_phase !== PHASE_PLAYING || current_guess.length === 0) {
         return false;
     }
@@ -164,7 +180,7 @@ function remove_last_peg() {
 }
 
 // Lift the peg at position `at` out, along with every peg to its right
-function remove_peg_at(at) {
+export function remove_peg_at(at) {
     if (game_phase !== PHASE_PLAYING || at < 0 || at >= current_guess.length) {
         return false;
     }
@@ -173,13 +189,13 @@ function remove_peg_at(at) {
     return true;
 }
 
-function can_submit() {
+export function can_submit() {
     return game_phase === PHASE_PLAYING && current_guess.length === CODE_LENGTH;
 }
 
 // Validate the active row: score it against the secret, lock it in, and
 // move to the next row (or end the game). Returns the locked row, or null.
-function submit_guess() {
+export function submit_guess() {
     if (!can_submit()) {
         return null;
     }
@@ -201,13 +217,13 @@ function submit_guess() {
     return row;
 }
 
-function remaining_rows() {
+export function remaining_rows() {
     return MAX_ROWS - guess_rows.length;
 }
 
 // Contents of the 2x2 feedback grid: black pegs first, then white, then
 // empty slots (black + white never exceeds CODE_LENGTH)
-function feedback_pegs(black, white) {
+export function feedback_pegs(black, white) {
     var pegs = [];
     var i;
     for (i = 0; i < black; i++) {
@@ -226,7 +242,7 @@ function feedback_pegs(black, white) {
 
 // A colored peg with its letter always shown: color alone is not enough for
 // color-blind users. The color name also stays available via title/aria-label.
-function make_board_peg(index) {
+export function make_board_peg(index) {
     var peg = document.createElement('span');
     peg.className = 'peg';
     peg.style.backgroundColor = COLOR_HEX[index];
@@ -241,7 +257,7 @@ function make_board_peg(index) {
     return peg;
 }
 
-function build_row_shell(row_index) {
+export function build_row_shell(row_index) {
     var row = document.createElement('div');
     row.className = 'board-row';
     row.setAttribute('role', 'listitem');
@@ -266,7 +282,7 @@ function build_row_shell(row_index) {
 
 // Which pegs board row `i` displays: locked rows show their submitted code,
 // the active row shows the pegs being placed, and rows below it stay empty
-function row_pegs(i) {
+export function row_pegs(i) {
     if (i < guess_rows.length) {
         return guess_rows[i].code;
     }
@@ -276,7 +292,7 @@ function row_pegs(i) {
     return [];
 }
 
-function render_rows() {
+export function render_rows() {
     var box = document.getElementById('rows');
     box.innerHTML = '';
     for (var i = 0; i < MAX_ROWS; i++) {
@@ -368,7 +384,7 @@ function render_rows() {
 
 // The secret row is always rendered (pegs under the lid); the lid lifts
 // when the game ends
-function render_secret() {
+export function render_secret() {
     var row = document.getElementById('secret-row');
     var holes = row.querySelector('.peg-holes');
     holes.innerHTML = '';
@@ -384,7 +400,7 @@ function render_secret() {
         'Code secret : ' + code_to_string(secret_code) : 'Code secret caché');
 }
 
-function render_status() {
+export function render_status() {
     var el = document.getElementById('game-status');
     if (game_phase === PHASE_WON) {
         el.textContent = 'Gagné en ' + guess_rows.length + ' essai' +
@@ -415,7 +431,7 @@ function render_status() {
     el.classList.toggle('lost', game_phase === PHASE_LOST);
 }
 
-function update_controls() {
+export function update_controls() {
     var playing = game_phase === PHASE_PLAYING && !mastermind_tour_active;
     var active = document.activeElement;
     for (var i = 0; i < palette_buttons.length; i++) {
@@ -433,7 +449,7 @@ function update_controls() {
     }
 }
 
-function render_game() {
+export function render_game() {
     if (game_flyer_anim) {
         game_flyer_anim.cancel();
     }
@@ -446,7 +462,7 @@ function render_game() {
 
 /* ---------- Palette and buttons ---------- */
 
-function build_palette() {
+export function build_palette() {
     var palette = document.getElementById('palette');
     for (var i = 0; i < LETTERS.length; i++) {
         (function(index) {
@@ -487,40 +503,40 @@ function build_palette() {
 
 /* Jelly flight duration — per-app (ataxx uses 260). The shared jelly tunables
    (JELLY_FLIGHT_EASE, JELLY_WHOOSH_*, JELLY_IMPACT_*, JELLY_WOBBLE,
-   JELLY_LAND_MS) and the landing wobble (fx_jelly_land) live in ../fx.js,
-   loaded before this file. The impact pose is shared by the flight's last
+   JELLY_LAND_MS) and the landing wobble (fx_jelly_land) are imported from
+   ../fx.mjs. The impact pose is shared by the flight's last
    keyframe and the wobble's first, so the landing swap is seamless. */
-var JELLY_FLIGHT_MS = 320;
+export var JELLY_FLIGHT_MS = 320;
 
 // Jelly landing: when the flown peg lands in its hole, the real peg rebounds
 // with a quick elastic wobble along the flight direction (shared engine in
-// ../fx.js). Starts from the flyer's final impact pose.
-function jelly_peg(peg, from_rect, to_rect) {
+// ../fx.mjs). Starts from the flyer's final impact pose.
+export function jelly_peg(peg, from_rect, to_rect) {
     fx_jelly_land(peg, from_rect, to_rect);
 }
 
-/* ---------- hover proximity lean (shared engine in ../fx.js) ----------
+/* ---------- hover proximity lean (shared engine in ../fx.mjs) ----------
    Bind make_hover_lean to the palette buttons: on a fine pointer, the
    playable pegs lean a few pixels toward the cursor and elongate along that
    axis. Purely decorative: touch pointers and prefers-reduced-motion get
    nothing, and game state is never touched. The effect rides on
    --hx/--hy/--ha/--hs custom properties, so the per-move re-render never
    wipes it. */
-var hover_lean = make_hover_lean({
+export var hover_lean = make_hover_lean({
     elements: function() { return palette_buttons; },
     movable: function(el) { return game_phase === PHASE_PLAYING && !el.disabled; }
 });
 
-function hover_capable() { return fx_hover_capable(); }
-function clear_hover_shifts() { hover_lean.clear(); }
+export function hover_capable() { return fx_hover_capable(); }
+export function clear_hover_shifts() { hover_lean.clear(); }
 // Recompute the lean of every palette peg. Runs on a rAF after each
 // pointermove, and synchronously at the end of render_game() so the lean
 // survives re-renders and disappears once the game is over.
-function apply_hover_shifts() { hover_lean.apply(); }
-function on_palette_pointermove(e) { hover_lean.on_pointermove(e); }
-function on_palette_pointerleave() { hover_lean.on_pointerleave(); }
+export function apply_hover_shifts() { hover_lean.apply(); }
+export function on_palette_pointermove(e) { hover_lean.on_pointermove(e); }
+export function on_palette_pointerleave() { hover_lean.on_pointerleave(); }
 
-function shake_button(button) {
+export function shake_button(button) {
     if (button && animations_enabled()) {
         button.animate(
             [{ transform: 'translateX(0)' }, { transform: 'translateX(-5px)' },
@@ -534,7 +550,7 @@ function shake_button(button) {
 // Palette click: place right away, then fly the new peg from the palette
 // button to its hole. A rejected tap (row full or game over) just shakes
 // the button.
-function place_color_animated(index, button) {
+export function place_color_animated(index, button) {
     if (mastermind_tour_active) {
         return;
     }
@@ -620,7 +636,7 @@ function place_color_animated(index, button) {
 }
 
 // Validate the active row, then pop the feedback pegs in one by one
-function submit_current_animated() {
+export function submit_current_animated() {
     if (mastermind_tour_active) {
         return;
     }
@@ -648,8 +664,11 @@ function submit_current_animated() {
 }
 
 // The game UI boots only on its own page (game.html has #board); on other
-// pages this file only provides the model functions.
-if (typeof document !== 'undefined' && document.getElementById('board')) {
+// pages this module only provides the model functions. Tests strip the
+// module syntax with mjsToClassic and inject stubs, so the boot is also
+// skipped when globalThis.__MASTERMIND_NO_BOOT__ is set.
+if (typeof document !== 'undefined' && !globalThis.__MASTERMIND_NO_BOOT__ &&
+    document.getElementById('board')) {
     // Physical keyboard: A-F place a color, Backspace lifts the last peg,
     // Enter validates the row
     document.addEventListener('keydown', function(e) {

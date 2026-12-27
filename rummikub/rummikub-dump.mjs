@@ -1,4 +1,4 @@
-/* rummikub-dump.js — on-demand game-state dumps, to capture positions where
+/* rummikub-dump.mjs — on-demand game-state dumps, to capture positions where
    the move search (find_hint / ai_play_turn) may have missed a move. Pure
    and headless-safe: no DOM at load. In the browser it exposes two console
    entry points:
@@ -12,8 +12,7 @@
                                and re-render; returns false on a bad dump
 
    In tests the functions are exported like every other top-level
-   declaration (rummikub.js reads the <script src> list from index.html):
-   dump_state() -> string|null, parse_dump(str) -> object|null,
+   declaration: dump_state() -> string|null, parse_dump(str) -> object|null,
    load_dump(str) -> bool. load_dump never calls save_game, so loading a
    dump for inspection does not clobber the persisted real game — a reload
    restores it.
@@ -41,25 +40,33 @@
    appended to a localStorage ring buffer (last 50, key 'rummikub-dumps')
    and echoed to the console. rummikub_dumps() returns the buffered texts.
 
-   Depends on rummikub-rules.js and rummikub-engine.js (run_as for the
-   opponent view). */
+   Depends on rummikub-rules.mjs, rummikub-engine.mjs (run_as for the
+   opponent view), rummikub-ui.mjs (render) and ../storage.mjs. */
 
-var DUMP_HEADER = 'rummikub/1';
+import { COLORS, settings, make_tile } from './rummikub-rules.mjs';
+import { load_json, save_json } from '../storage.mjs';
+import {
+    state, set_state, snapshot, run_as, has_pending_changes, save_payload,
+    restore_saved_payload, set_selected, next_game_id, set_state_dump_logger
+} from './rummikub-engine.mjs';
+import { render } from './rummikub-ui.mjs';
+
+export var DUMP_HEADER = 'rummikub/1';
 
 // color letter -> index into COLORS, built from COLORS (N/R/B/O)
-var DUMP_COLOR_LETTERS = {};
+export var DUMP_COLOR_LETTERS = {};
 for (var dump_color_i = 0; dump_color_i < COLORS.length; dump_color_i++) {
     DUMP_COLOR_LETTERS[COLORS[dump_color_i].charAt(0).toUpperCase()] = dump_color_i;
 }
 
-function dump_tile_token(tile) {
+export function dump_tile_token(tile) {
     return tile.color === 'joker' ? 'J' :
         tile.number + COLORS[tile.color].charAt(0).toUpperCase();
 }
 
 // 'J' -> { color: 'joker', number: 0 }, '7R' -> { color: 1, number: 7 },
 // anything else -> null
-function parse_tile_token(tok) {
+export function parse_tile_token(tok) {
     if (tok === 'J') {
         return { color: 'joker', number: 0 };
     }
@@ -70,13 +77,13 @@ function parse_tile_token(tok) {
     return { color: DUMP_COLOR_LETTERS[m[2]], number: parseInt(m[1], 10) };
 }
 
-function dump_tile_list(tiles) {
+export function dump_tile_list(tiles) {
     return tiles.map(dump_tile_token).join(' ');
 }
 
 // Parses a space-separated tile list into specs; null on any bad token.
 // An empty string is a valid empty list.
-function parse_tile_list(text) {
+export function parse_tile_list(text) {
     text = text.trim();
     if (text === '') {
         return [];
@@ -93,13 +100,13 @@ function parse_tile_list(text) {
     return specs;
 }
 
-function dump_meld_list(table) {
+export function dump_meld_list(table) {
     return table.map(function(meld) { return '[' + dump_tile_list(meld) + ']'; }).join(' ');
 }
 
 // Parses '[1N 1R 1B] [5B 6B 7B]' into arrays of specs; null on malformed input
 // (including empty melds — the table never holds one).
-function parse_meld_list(text) {
+export function parse_meld_list(text) {
     text = text.trim();
     if (text === '') {
         return [];
@@ -125,7 +132,7 @@ function parse_meld_list(text) {
 // run_as(opp, ...). opts.format === 'json' (or opts === 'json') emits the
 // exact save payload instead of the compact text. Returns null when there is
 // no game.
-function dump_state(opts) {
+export function dump_state(opts) {
     if (!state) {
         return null;
     }
@@ -170,7 +177,7 @@ function dump_state(opts) {
 // jokers — start-* lines reference the same tiles as rack/table and are
 // not counted). Meld legality is NOT checked: a dump may capture a pending
 // (not yet validated) position.
-function parse_dump(str) {
+export function parse_dump(str) {
     if (typeof str !== 'string') {
         return null;
     }
@@ -320,11 +327,11 @@ function parse_dump(str) {
     return d;
 }
 
-function spec_to_tile(spec) {
+export function spec_to_tile(spec) {
     return spec.color === 'joker' ? make_tile('joker', 0) : make_tile(spec.color, spec.number);
 }
 
-function spec_token(spec) {
+export function spec_token(spec) {
     return spec.color === 'joker' ? 'J' :
         spec.number + COLORS[spec.color].charAt(0).toUpperCase();
 }
@@ -339,7 +346,7 @@ function spec_token(spec) {
 // false — leaving the current state untouched — on a malformed dump.
 // Never saves: the persisted game must survive loading a dump for
 // inspection.
-function load_dump(str) {
+export function load_dump(str) {
     if (typeof str === 'string' && str.trim().charAt(0) === '{') {
         var data = null;
         try {
@@ -356,7 +363,7 @@ function load_dump(str) {
     settings.mode = d.mode;
     settings.ai_difficulty = d.diff;
     settings.include_jokers = d.jokers;
-    state = {
+    set_state({
         pool: d.pool.map(spec_to_tile),
         rack: d.rack.map(spec_to_tile),
         table: d.table.map(function(m) { return m.map(spec_to_tile); }),
@@ -374,9 +381,9 @@ function load_dump(str) {
                 thinking: false
             };
         }),
-        game_id: ++game_counter,
+        game_id: next_game_id(),
         history: []
-    };
+    });
     if (d.start) {
         // turn_start tiles are the same physical tiles as the live ones:
         // match by token so ids (and object identity) line up
@@ -403,29 +410,30 @@ function load_dump(str) {
     } else {
         state.turn_start = snapshot();
     }
-    selected = [];
+    set_selected([]);
     return true;
 }
 
 /* ---------- automatic per-turn dump log ---------- */
 
-var RUMMIKUB_DUMPLOG_KEY = 'rummikub-dumps';
-var DUMPLOG_MAX = 50;
-var dump_log_enabled = false;
+export var RUMMIKUB_DUMPLOG_KEY = 'rummikub-dumps';
+export var DUMPLOG_MAX = 50;
+export var dump_log_enabled = false;
 
-function set_dump_log(on) {
+export function set_dump_log(on) {
     dump_log_enabled = !!on;
 }
 
-function dump_log_on() {
+export function dump_log_on() {
     return dump_log_enabled;
 }
 
 // Appends the current position to the dump log (localStorage ring buffer +
 // console echo). No-op unless the log is enabled (?dumplog URL parameter
 // or set_dump_log(true)). Called from save_game — the single turn-commit
-// point — and, with {as: opp}, at each AI opponent's decision point.
-function log_state_dump(opts) {
+// point — via the logger hook this module registers below, and, with
+// {as: opp}, at each AI opponent's decision point.
+export function log_state_dump(opts) {
     if (!dump_log_enabled || !state) {
         return;
     }
@@ -448,14 +456,18 @@ function log_state_dump(opts) {
 }
 
 // The buffered dump texts, oldest first.
-function read_dump_log() {
+export function read_dump_log() {
     var log = load_json(RUMMIKUB_DUMPLOG_KEY);
     return Array.isArray(log) ? log : [];
 }
 
+// Connect save_game's commit-point logging to this module's log_state_dump
+// (rummikub-engine.mjs cannot import this module back: it would cycle).
+set_state_dump_logger(log_state_dump);
+
 /* ---------- browser console entry points ---------- */
 
-if (typeof window !== 'undefined') {
+if (typeof window !== 'undefined' && !globalThis.__RUMMIKUB_NO_BOOT__) {
     // rummikub_dump() returns the current position (compact text, or the
     // save JSON with rummikub_dump('json')) and copies it to the clipboard
     // when allowed — the console displays the returned text once, so there

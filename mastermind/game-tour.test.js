@@ -1,15 +1,32 @@
-const GLib = imports.gi.GLib;
-const byteArray = imports.byteArray;
+// Unit tests for the Mastermind guided tour (game-tour.mjs), run with Node:
+//   node --test mastermind/game-tour.test.js   (from the repo root)
+//   node --test game-tour.test.js              (from the mastermind/ directory)
+//
+// The mjsToClassic helper strips ES module syntax so the sources can be
+// concatenated and evaluated with new Function, mirroring the browser
+// module graph (game.mjs imports game-tour.mjs before its boot block).
 
-const scriptPath = imports.system.programInvocationName;
-const dir = GLib.path_get_dirname(scriptPath);
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+// Strip ES module syntax to make a source loadable via new Function().
+function mjsToClassic(src) {
+    src = src.replace(/^import\s+[\s\S]*?from\s+['"][^'"]+['"];?\s*$/gm, '');
+    src = src.replace(/^import\s+['"][^'"]+['"];?\s*$/gm, '');
+    src = src.replace(/^export\s*\{[\s\S]*?\};?\s*$/gm, '');
+    src = src.replace(/^export\s+default\s+.*?;?\s*$/gm, '');
+    src = src.replace(/^export\s+(const|let|var|function|class)\s/gm, '$1 ');
+    return src;
+}
 
 function readSource(name) {
-    const [ok, bytes] = GLib.file_get_contents(GLib.build_filenamev([dir, name]));
-    if (!ok) {
-        throw new Error('cannot read ' + name + ' next to ' + scriptPath);
-    }
-    return byteArray.toString(bytes);
+    return fs.readFileSync(path.join(__dirname, name), 'utf8');
+}
+
+function readModule(name) {
+    return mjsToClassic(readSource(name));
 }
 
 function make_storage() {
@@ -23,9 +40,9 @@ function make_storage() {
 
 function load_tour(storage) {
     return new Function('localStorage',
-        readSource('../storage.js') + '\n' + readSource('../fx.js') + '\n' +
-        readSource('mastermind.js') + '\n' + readSource('game-tour.js') + '\n' +
-        readSource('game.js') + '\n;return {' +
+        readModule('../storage.mjs') + '\n' + readModule('../fx.mjs') + '\n' +
+        readModule('mastermind.mjs') + '\n' + readModule('game-tour.mjs') + '\n' +
+        readModule('game.mjs') + '\n;return {' +
         'CODE_LENGTH, LETTERS, MAX_ROWS, MASTERMIND_TOUR_STEPS, MASTERMIND_TOUR_STORAGE_KEY,' +
         'mastermind_tour_begin, mastermind_tour_install_step, mastermind_tour_restore,' +
         'mastermind_tour_render_panel, on_mastermind_tour_next, on_mastermind_tour_previous,' +
@@ -41,41 +58,6 @@ function load_tour(storage) {
         'get mastermind_tour_step_index() { return mastermind_tour_step_index; },' +
         'set render_game(fn) { render_game = fn; }' +
         '};')(storage);
-}
-
-let passed = 0;
-let failed = 0;
-
-function test(name, fn) {
-    try {
-        fn();
-        passed++;
-        print('ok   - ' + name);
-    } catch (e) {
-        failed++;
-        print('FAIL - ' + name + ': ' + e.message);
-    }
-}
-
-function assertEqual(actual, expected, msg) {
-    if (actual !== expected) {
-        throw new Error((msg ? msg + ': ' : '') + 'expected ' + JSON.stringify(expected) +
-            ', got ' + JSON.stringify(actual));
-    }
-}
-
-function assertTrue(cond, msg) {
-    if (!cond) {
-        throw new Error(msg || 'assertion failed');
-    }
-}
-
-function assertDeepEqual(actual, expected, msg) {
-    const a = JSON.stringify(actual);
-    const b = JSON.stringify(expected);
-    if (a !== b) {
-        throw new Error((msg ? msg + ': ' : '') + 'expected ' + b + ', got ' + a);
-    }
 }
 
 const storage = make_storage();
@@ -102,7 +84,7 @@ function reset_real() {
 }
 
 test('tour: every step uses an isolated real model and restores the existing game', () => {
-    assertDeepEqual(M.MASTERMIND_TOUR_STEPS.map(step => step.id), [
+    assert.deepStrictEqual(M.MASTERMIND_TOUR_STEPS.map(step => step.id), [
         'objectif', 'placement', 'correction', 'validation', 'indices', 'doublons', 'gagne'
     ]);
     for (let i = 0; i < M.MASTERMIND_TOUR_STEPS.length; i++) {
@@ -114,33 +96,33 @@ test('tour: every step uses an isolated real model and restores the existing gam
         const realCurrent = M.current_guess;
         const saved = storage.getItem('mastermind-game');
         try {
-            assertTrue(M.mastermind_tour_begin(), step.id + ' starts');
-            assertTrue(M.mastermind_tour_active, step.id + ' is active');
-            assertTrue(M.game_save_suspended, step.id + ' suspends persistence');
+            assert.ok(M.mastermind_tour_begin(), step.id + ' starts');
+            assert.ok(M.mastermind_tour_active, step.id + ' is active');
+            assert.ok(M.game_save_suspended, step.id + ' suspends persistence');
             M.mastermind_tour_install_step(i);
-            assertTrue(M.secret_code !== realSecret, step.id + ' replaces the secret');
-            assertTrue(M.guess_rows !== realRows, step.id + ' replaces the rows');
-            assertTrue(M.current_guess !== realCurrent, step.id + ' replaces the current guess');
-            assertEqual(storage.getItem('mastermind-game'), saved, step.id + ' install preserves the save');
+            assert.ok(M.secret_code !== realSecret, step.id + ' replaces the secret');
+            assert.ok(M.guess_rows !== realRows, step.id + ' replaces the rows');
+            assert.ok(M.current_guess !== realCurrent, step.id + ' replaces the current guess');
+            assert.strictEqual(storage.getItem('mastermind-game'), saved, step.id + ' install preserves the save');
             const beforeLockedInput = JSON.stringify(snapshot());
             M.place_color_animated(0, null);
             M.submit_current_animated();
-            assertEqual(JSON.stringify(snapshot()), beforeLockedInput, step.id + ' locks animated inputs');
+            assert.strictEqual(JSON.stringify(snapshot()), beforeLockedInput, step.id + ' locks animated inputs');
             if (step.action) {
                 step.action();
             }
-            assertTrue(step.verify(), step.id + ' produces its expected position');
-            assertEqual(storage.getItem('mastermind-game'), saved, step.id + ' action preserves the save');
+            assert.ok(step.verify(), step.id + ' produces its expected position');
+            assert.strictEqual(storage.getItem('mastermind-game'), saved, step.id + ' action preserves the save');
         } finally {
             M.mastermind_tour_restore();
         }
-        assertTrue(!M.mastermind_tour_active, step.id + ' restores input');
-        assertTrue(!M.game_save_suspended, step.id + ' restores persistence');
-        assertTrue(M.secret_code === realSecret, step.id + ' restores the secret object');
-        assertTrue(M.guess_rows === realRows, step.id + ' restores the rows object');
-        assertTrue(M.current_guess === realCurrent, step.id + ' restores the current object');
-        assertDeepEqual(snapshot(), real, step.id + ' restores the real position');
-        assertEqual(storage.getItem('mastermind-game'), saved, step.id + ' restore preserves the save');
+        assert.ok(!M.mastermind_tour_active, step.id + ' restores input');
+        assert.ok(!M.game_save_suspended, step.id + ' restores persistence');
+        assert.ok(M.secret_code === realSecret, step.id + ' restores the secret object');
+        assert.ok(M.guess_rows === realRows, step.id + ' restores the rows object');
+        assert.ok(M.current_guess === realCurrent, step.id + ' restores the current object');
+        assert.deepStrictEqual(snapshot(), real, step.id + ' restores the real position');
+        assert.strictEqual(storage.getItem('mastermind-game'), saved, step.id + ' restore preserves the save');
     }
 });
 
@@ -148,30 +130,30 @@ test('tour: next traverses every step and the final action completes the demo', 
     reset_real();
     const real = snapshot();
     try {
-        assertTrue(M.mastermind_tour_begin());
+        assert.ok(M.mastermind_tour_begin());
         M.mastermind_tour_install_step(0);
         M.on_mastermind_tour_next();
         for (let i = 1; i < M.MASTERMIND_TOUR_STEPS.length; i++) {
             const step = M.MASTERMIND_TOUR_STEPS[i];
-            assertEqual(M.mastermind_tour_step_index, i, step.id + ' is installed');
+            assert.strictEqual(M.mastermind_tour_step_index, i, step.id + ' is installed');
             if (!step.action) {
-                assertTrue(step.verify(), step.id + ' verifies its explanation position');
+                assert.ok(step.verify(), step.id + ' verifies its explanation position');
                 M.on_mastermind_tour_next();
                 continue;
             }
             M.on_mastermind_tour_next();
-            assertTrue(step.verify(), step.id + ' verifies through next');
+            assert.ok(step.verify(), step.id + ' verifies through next');
             if (i < M.MASTERMIND_TOUR_STEPS.length - 1) {
-                assertTrue(M.mastermind_tour_action_complete, step.id + ' waits for continuation');
+                assert.ok(M.mastermind_tour_action_complete, step.id + ' waits for continuation');
                 M.on_mastermind_tour_next();
             } else {
-                assertTrue(M.mastermind_tour_completed, 'final action completes the tour');
+                assert.ok(M.mastermind_tour_completed, 'final action completes the tour');
             }
         }
     } finally {
         M.mastermind_tour_restore();
     }
-    assertDeepEqual(snapshot(), real);
+    assert.deepStrictEqual(snapshot(), real);
 });
 
 test('tour: text stays stable and previous replays the current step', () => {
@@ -179,10 +161,10 @@ test('tour: text stays stable and previous replays the current step', () => {
     const real = snapshot();
     const previousDocument = globalThis.document;
     try {
-        assertTrue(M.mastermind_tour_begin());
+        assert.ok(M.mastermind_tour_begin());
         M.mastermind_tour_install_step(1);
         M.on_mastermind_tour_next();
-        assertTrue(M.mastermind_tour_action_complete);
+        assert.ok(M.mastermind_tour_action_complete);
         const elements = {};
         [
             'mastermind-tour-panel', 'mastermind-tour-progress', 'mastermind-tour-title',
@@ -196,21 +178,21 @@ test('tour: text stays stable and previous replays the current step', () => {
         });
         globalThis.document = { getElementById: id => elements[id] || null };
         M.mastermind_tour_render_panel();
-        assertEqual(elements['mastermind-tour-text'].textContent, M.MASTERMIND_TOUR_STEPS[1].text);
-        assertTrue(elements['mastermind-tour-progress'].textContent.indexOf('Action terminée') >= 0);
-        assertEqual(elements['btn-mastermind-tour-next'].textContent, 'Continuer');
-        assertEqual(elements['btn-mastermind-tour-previous'].disabled, false);
+        assert.strictEqual(elements['mastermind-tour-text'].textContent, M.MASTERMIND_TOUR_STEPS[1].text);
+        assert.ok(elements['mastermind-tour-progress'].textContent.indexOf('Action terminée') >= 0);
+        assert.strictEqual(elements['btn-mastermind-tour-next'].textContent, 'Continuer');
+        assert.strictEqual(elements['btn-mastermind-tour-previous'].disabled, false);
         if (previousDocument === undefined) {
             delete globalThis.document;
         } else {
             globalThis.document = previousDocument;
         }
         M.on_mastermind_tour_previous();
-        assertEqual(M.mastermind_tour_step_index, 1);
-        assertDeepEqual(M.current_guess, []);
-        assertTrue(!M.mastermind_tour_action_complete);
+        assert.strictEqual(M.mastermind_tour_step_index, 1);
+        assert.deepStrictEqual(M.current_guess, []);
+        assert.ok(!M.mastermind_tour_action_complete);
         M.on_mastermind_tour_previous();
-        assertEqual(M.mastermind_tour_step_index, 0);
+        assert.strictEqual(M.mastermind_tour_step_index, 0);
     } finally {
         if (previousDocument === undefined) {
             delete globalThis.document;
@@ -219,21 +201,24 @@ test('tour: text stays stable and previous replays the current step', () => {
         }
         M.mastermind_tour_restore();
     }
-    assertDeepEqual(snapshot(), real);
+    assert.deepStrictEqual(snapshot(), real);
 });
 
 test('tour: game HTML and offline shell are wired', () => {
     const html = readSource('game.html');
     const sw = readSource('sw.js');
-    assertTrue(html.indexOf('<button id="btn-mastermind-tour-exit" class="control-button subtle" type="button">Fermer</button>') >= 0);
-    assertTrue(html.indexOf('<button id="btn-mastermind-tour"') >= 0);
-    const tourScript = html.indexOf('<script src="game-tour.js"></script>');
-    const gameScript = html.indexOf('<script src="game.js"></script>');
-    assertTrue(tourScript >= 0 && tourScript < gameScript, 'tour loads before the game boot');
-    assertTrue(sw.indexOf("'./game-tour.js'") >= 0, 'tour belongs to the offline shell');
-    assertTrue(sw.indexOf("var CACHE = 'mastermind-v9';") >= 0, 'offline cache is bumped');
+    assert.ok(html.indexOf('<button id="btn-mastermind-tour-exit" class="control-button subtle" type="button">Fermer</button>') >= 0);
+    assert.ok(html.indexOf('<button id="btn-mastermind-tour"') >= 0);
+    // game.html loads game.mjs as its single module entry; game.mjs imports
+    // game-tour.mjs at the top, so the tour module is fully evaluated before
+    // the game boot block at the bottom of game.mjs calls maybe_open()
+    const gameScript = html.indexOf('<script type="module" src="game.mjs"></script>');
+    assert.ok(gameScript >= 0, 'game boots as an ES module');
+    const gameSrc = readSource('game.mjs');
+    const tourImport = gameSrc.indexOf("from './game-tour.mjs'");
+    const bootCall = gameSrc.indexOf('mastermind_tour_maybe_open();');
+    assert.ok(tourImport >= 0 && bootCall >= 0 && tourImport < bootCall, 'tour loads before the game boot');
+    assert.ok(sw.indexOf("'./game-tour.mjs'") >= 0, 'tour belongs to the offline shell');
+    assert.ok(/var CACHE = 'mastermind-v\d+';/.test(sw), 'offline cache is versioned');
 });
 
-print('');
-print(passed + ' passed, ' + failed + ' failed');
-imports.system.exit(failed > 0 ? 1 : 0);

@@ -1,6 +1,16 @@
-var MASTERMIND_TOUR_STORAGE_KEY = 'mastermind-game-guided-tour-seen';
+// Guided tour for the Mastermind regular game (game.html). Imported by
+// game.mjs, which guarantees this module is fully evaluated before its own
+// boot block runs. The tour temporarily replaces the game state, so it
+// imports that state from game.mjs (circular import, resolved through live
+// bindings: nothing here calls into game.mjs at evaluation time). ES module
+// imports are read-only, so state replacement goes through the setters.
+import { save_raw, load_raw } from '../storage.mjs';
+import { CODE_LENGTH, LETTERS, code_to_string, tap_feedback } from './mastermind.mjs';
+import { PHASE_PLAYING, PHASE_WON, secret_code, guess_rows, current_guess, game_phase, game_save_suspended, set_secret_code, set_guess_rows, set_current_guess, set_game_phase, set_game_save_suspended, can_submit, place_color, remove_last_peg, submit_guess, render_game } from './game.mjs';
 
-var MASTERMIND_TOUR_STEPS = [
+export var MASTERMIND_TOUR_STORAGE_KEY = 'mastermind-game-guided-tour-seen';
+
+export var MASTERMIND_TOUR_STEPS = [
     {
         id: 'objectif',
         title: 'Bienvenue dans Mastermind',
@@ -115,19 +125,19 @@ var MASTERMIND_TOUR_STEPS = [
     }
 ];
 
-var mastermind_tour_active = false;
-var mastermind_tour_action_complete = false;
-var mastermind_tour_completed = false;
-var mastermind_tour_step_index = 0;
-var mastermind_tour_saved = null;
-var mastermind_tour_seen = false;
-var mastermind_tour_last_focus = null;
+export var mastermind_tour_active = false;
+export var mastermind_tour_action_complete = false;
+export var mastermind_tour_completed = false;
+export var mastermind_tour_step_index = 0;
+export var mastermind_tour_saved = null;
+export var mastermind_tour_seen = false;
+export var mastermind_tour_last_focus = null;
 
-function mastermind_tour_clamp_index(index) {
+export function mastermind_tour_clamp_index(index) {
     return Math.max(0, Math.min(MASTERMIND_TOUR_STEPS.length - 1, index));
 }
 
-function mastermind_tour_code(text) {
+export function mastermind_tour_code(text) {
     if (text.length > CODE_LENGTH) {
         throw new Error('Code de démonstration trop long : ' + text);
     }
@@ -142,7 +152,7 @@ function mastermind_tour_code(text) {
     return code;
 }
 
-function mastermind_tour_row(text, black, white) {
+export function mastermind_tour_row(text, black, white) {
     var code = mastermind_tour_code(text);
     if (code.length !== CODE_LENGTH) {
         throw new Error('Ligne de démonstration incomplète : ' + text);
@@ -150,7 +160,7 @@ function mastermind_tour_row(text, black, white) {
     return { code: code, black: black, white: white };
 }
 
-function mastermind_tour_current_is(text) {
+export function mastermind_tour_current_is(text) {
     var expected = mastermind_tour_code(text);
     if (current_guess.length !== expected.length) {
         return false;
@@ -163,7 +173,7 @@ function mastermind_tour_current_is(text) {
     return true;
 }
 
-function mastermind_tour_place(text) {
+export function mastermind_tour_place(text) {
     var code = mastermind_tour_code(text);
     for (var i = 0; i < code.length; i++) {
         if (!place_color(code[i])) {
@@ -172,13 +182,13 @@ function mastermind_tour_place(text) {
     }
 }
 
-function mastermind_tour_submit() {
+export function mastermind_tour_submit() {
     if (!submit_guess()) {
         throw new Error('Validation de démonstration impossible.');
     }
 }
 
-function mastermind_tour_apply_highlight() {
+export function mastermind_tour_apply_highlight() {
     if (typeof document === 'undefined') {
         return;
     }
@@ -210,7 +220,7 @@ function mastermind_tour_apply_highlight() {
     });
 }
 
-function mastermind_tour_render_panel() {
+export function mastermind_tour_render_panel() {
     if (typeof document === 'undefined') {
         return;
     }
@@ -234,7 +244,7 @@ function mastermind_tour_render_panel() {
         step.action ? 'Jouer et continuer' : 'Suivant';
 }
 
-function mastermind_tour_begin() {
+export function mastermind_tour_begin() {
     if (mastermind_tour_active || !secret_code) {
         return false;
     }
@@ -248,39 +258,39 @@ function mastermind_tour_begin() {
     mastermind_tour_active = true;
     mastermind_tour_action_complete = false;
     mastermind_tour_completed = false;
-    game_save_suspended = true;
+    set_game_save_suspended(true);
     return true;
 }
 
-function mastermind_tour_install_step(index) {
+export function mastermind_tour_install_step(index) {
     mastermind_tour_step_index = mastermind_tour_clamp_index(index);
     mastermind_tour_action_complete = false;
     mastermind_tour_completed = false;
     var spec = MASTERMIND_TOUR_STEPS[mastermind_tour_step_index].setup();
-    secret_code = mastermind_tour_code(spec.secret);
+    set_secret_code(mastermind_tour_code(spec.secret));
     if (secret_code.length !== CODE_LENGTH) {
         throw new Error('Code secret de démonstration incomplet.');
     }
-    guess_rows = (spec.rows || []).map(function(row) {
+    set_guess_rows((spec.rows || []).map(function(row) {
         return { code: row.code.slice(), black: row.black, white: row.white };
-    });
-    current_guess = mastermind_tour_code(spec.current || '');
-    game_phase = PHASE_PLAYING;
+    }));
+    set_current_guess(mastermind_tour_code(spec.current || ''));
+    set_game_phase(PHASE_PLAYING);
     render_game();
     mastermind_tour_apply_highlight();
     mastermind_tour_render_panel();
 }
 
-function mastermind_tour_restore() {
+export function mastermind_tour_restore() {
     if (!mastermind_tour_active || !mastermind_tour_saved) {
         return;
     }
     var saved = mastermind_tour_saved;
-    secret_code = saved.secret_code;
-    guess_rows = saved.guess_rows;
-    current_guess = saved.current_guess;
-    game_phase = saved.game_phase;
-    game_save_suspended = saved.save_suspended;
+    set_secret_code(saved.secret_code);
+    set_guess_rows(saved.guess_rows);
+    set_current_guess(saved.current_guess);
+    set_game_phase(saved.game_phase);
+    set_game_save_suspended(saved.save_suspended);
     mastermind_tour_active = false;
     mastermind_tour_action_complete = false;
     mastermind_tour_completed = false;
@@ -288,12 +298,12 @@ function mastermind_tour_restore() {
     mastermind_tour_saved = null;
 }
 
-function mastermind_tour_mark_seen() {
+export function mastermind_tour_mark_seen() {
     mastermind_tour_seen = true;
     save_raw(MASTERMIND_TOUR_STORAGE_KEY, '1');
 }
 
-function mastermind_tour_open() {
+export function mastermind_tour_open() {
     if (mastermind_tour_active || !mastermind_tour_begin()) {
         return;
     }
@@ -305,7 +315,7 @@ function mastermind_tour_open() {
     document.getElementById('mastermind-tour-panel').focus();
 }
 
-function mastermind_tour_close() {
+export function mastermind_tour_close() {
     if (!mastermind_tour_active) {
         return;
     }
@@ -321,7 +331,7 @@ function mastermind_tour_close() {
     mastermind_tour_last_focus = null;
 }
 
-function mastermind_tour_maybe_open() {
+export function mastermind_tour_maybe_open() {
     if (mastermind_tour_seen || load_raw(MASTERMIND_TOUR_STORAGE_KEY) === '1') {
         return false;
     }
@@ -329,7 +339,7 @@ function mastermind_tour_maybe_open() {
     return mastermind_tour_active;
 }
 
-function on_mastermind_tour_next() {
+export function on_mastermind_tour_next() {
     if (!mastermind_tour_active) {
         return;
     }
@@ -373,7 +383,7 @@ function on_mastermind_tour_next() {
     }
 }
 
-function on_mastermind_tour_previous() {
+export function on_mastermind_tour_previous() {
     if (!mastermind_tour_active || mastermind_tour_completed ||
         (!mastermind_tour_action_complete && mastermind_tour_step_index === 0)) {
         return;
@@ -382,7 +392,10 @@ function on_mastermind_tour_previous() {
         mastermind_tour_step_index : mastermind_tour_step_index - 1);
 }
 
-if (typeof document !== 'undefined') {
+// Wire the tour buttons only in the browser (this module is imported by
+// game.mjs, loaded solely on game.html). Tests strip the module syntax and
+// run headless; globalThis.__MASTERMIND_NO_BOOT__ skips the wiring too.
+if (typeof document !== 'undefined' && !globalThis.__MASTERMIND_NO_BOOT__) {
     document.getElementById('btn-mastermind-tour').addEventListener('click', function() {
         tap_feedback();
         mastermind_tour_open();

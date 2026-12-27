@@ -10,34 +10,36 @@
  * solutions, best next guesses first (minimax ranking).
  */
 
-var CODE_LENGTH = 4;
-var LETTERS = 'ABCDEF';
+import { save_raw, load_raw, remove_raw } from '../storage.mjs';
+
+export var CODE_LENGTH = 4;
+export var LETTERS = 'ABCDEF';
 // Slightly desaturated: A green, B orange, C blue, D yellow, E purple, F brown
-var COLOR_HEX = ['#3FA64A', '#EE6A1C', '#3F7FE8', '#E0B000', '#9B45B0', '#B5612A'];
+export var COLOR_HEX = ['#3FA64A', '#EE6A1C', '#3F7FE8', '#E0B000', '#9B45B0', '#B5612A'];
 // French color names for accessible labels (A vert, B orange, ...)
-var COLOR_NAMES_FR = ['vert', 'orange', 'bleu', 'jaune', 'violet', 'marron'];
-var SHOW_SOLUTIONS = 24;
+export var COLOR_NAMES_FR = ['vert', 'orange', 'bleu', 'jaune', 'violet', 'marron'];
+export var SHOW_SOLUTIONS = 24;
 
 // A valid try line: CODE_LENGTH letters followed by two digits ("ABCD12")
-var TRY_REGEX = new RegExp('^([' + LETTERS + ']{' + CODE_LENGTH + '})(\\d)(\\d)$');
+export var TRY_REGEX = new RegExp('^([' + LETTERS + ']{' + CODE_LENGTH + '})(\\d)(\\d)$');
 
-var ALL_CODES = null;
+export var ALL_CODES = null;
 
 // The entered tries, one per line ("ABCD12\nEEFF01\n..."). The trailing
 // newline after each completed try only marks where the next one starts.
-var input_text = '';
+export var input_text = '';
 
 // True when at most one candidate solution remains: further tries cannot
 // help, so input is blocked (backspace still works to correct a mistake)
-var solutions_blocked = false;
+export var solutions_blocked = false;
 
 // Keypad buttons that insert a character (disabled while solutions_blocked)
-var input_buttons = [];
+export var input_buttons = [];
 
 // The slot clone currently flying from a keypad button to its slot, if any.
 // Every re-render shows the entered characters right away, so a stale flyer
 // would look like an extra one: cancel it whenever the display re-renders.
-var active_flyer_anim = null;
+export var active_flyer_anim = null;
 
 /* ---------- persistence ----------
 
@@ -48,26 +50,26 @@ var active_flyer_anim = null;
    mid-analysis keeps the entered history. Storage is optional: headless
    tests and browsers with storage blocked simply start empty. */
 
-var SOLVER_STORAGE_KEY = 'mastermind-solver';
+export var SOLVER_STORAGE_KEY = 'mastermind-solver';
 
 // A saved line must be a complete, reachable try: CODE_LENGTH letters then
 // two digits, each at most CODE_LENGTH.
-var SAVED_LINE_REGEX = new RegExp('^([' + LETTERS + ']{' + CODE_LENGTH + '})([0-' + CODE_LENGTH + '])([0-' + CODE_LENGTH + '])$');
+export var SAVED_LINE_REGEX = new RegExp('^([' + LETTERS + ']{' + CODE_LENGTH + '})([0-' + CODE_LENGTH + '])([0-' + CODE_LENGTH + '])$');
 
 // The completed tries: input_text up to and including the last newline
-function completed_tries_text() {
+export function completed_tries_text() {
     var i = input_text.lastIndexOf('\n');
     return i === -1 ? '' : input_text.slice(0, i + 1);
 }
 
-function save_solver() {
+export function save_solver() {
     save_raw(SOLVER_STORAGE_KEY, completed_tries_text());
 }
 
 // Restore the saved tries into input_text; returns true when valid saved
 // data was found, false otherwise (the caller keeps the empty input).
-// The raw read lives in ../storage.js.
-function load_saved_solver() {
+// The raw read lives in ../storage.mjs.
+export function load_saved_solver() {
     var raw = load_raw(SOLVER_STORAGE_KEY);
     if (!raw) {
         return false;
@@ -86,7 +88,7 @@ function load_saved_solver() {
 }
 
 // Returns black * 10 + white (white is always < 10)
-function score_fast(a, b) {
+export function score_fast(a, b) {
     var black = 0;
     var i;
     var count_a = [];
@@ -110,7 +112,7 @@ function score_fast(a, b) {
     return black * 10 + white;
 }
 
-function build_all_codes() {
+export function build_all_codes() {
     if (ALL_CODES) {
         return ALL_CODES;
     }
@@ -127,7 +129,7 @@ function build_all_codes() {
     return ALL_CODES;
 }
 
-function code_to_string(code) {
+export function code_to_string(code) {
     var s = '';
     for (var i = 0; i < CODE_LENGTH; i++) {
         s += LETTERS[code[i]];
@@ -136,7 +138,7 @@ function code_to_string(code) {
 }
 
 // Each valid line looks like "ABCD12": 4 letters then two digits.
-function parse_input(text) {
+export function parse_input(text) {
     var tries = [];
     var invalid = [];
     var lines = text.split('\n');
@@ -160,7 +162,7 @@ function parse_input(text) {
 }
 
 // All codes consistent with every entered try
-function compute_possible(tries) {
+export function compute_possible(tries) {
     build_all_codes();
     var possible = ALL_CODES.slice();
     for (var r = 0; r < tries.length; r++) {
@@ -171,7 +173,7 @@ function compute_possible(tries) {
 }
 
 // Worst-case number of remaining candidates if this code is guessed next
-function minimax_worst(guess, set) {
+export function minimax_worst(guess, set) {
     var counts = [];
     var max = 0;
     for (var i = 0; i < set.length; i++) {
@@ -190,9 +192,9 @@ function minimax_worst(guess, set) {
 // is computed once and reused: ALL_CODES is fixed and minimax is
 // deterministic, so it never changes. The best opening (AABB-type) leaves
 // at most 256 candidates in the worst case.
-var RANKED_ALL_CODES = null;
+export var RANKED_ALL_CODES = null;
 
-function rank_solutions(possible) {
+export function rank_solutions(possible) {
     var all = build_all_codes();
     if (possible.length === all.length) {
         if (!RANKED_ALL_CODES) {
@@ -205,7 +207,7 @@ function rank_solutions(possible) {
 
 // Possible solutions sorted by preference: lowest worst-case first (minimax,
 // Knuth's strategy)
-function rank_codes(possible) {
+export function rank_codes(possible) {
     var ranked = possible.map(function(c) { return { code: c, worst: null }; });
     for (var i = 0; i < ranked.length; i++) {
         ranked[i].worst = minimax_worst(ranked[i].code, possible);
@@ -229,7 +231,7 @@ function rank_codes(possible) {
 // The line currently being edited, plus whether the last line is a complete
 // try missing its trailing newline (reachable by backspacing over the
 // automatic newline): accepted input then starts a fresh try after it.
-function active_line() {
+export function active_line() {
     var lines = input_text.split('\n');
     var line = lines[lines.length - 1];
     var fresh = line.length >= CODE_LENGTH + 2;
@@ -240,7 +242,7 @@ function active_line() {
 // one candidate solution remains, and each try only takes letters in its
 // first CODE_LENGTH positions and peg counts (digits 0..CODE_LENGTH) in its
 // last two.
-function can_insert(text) {
+export function can_insert(text) {
     if (solutions_blocked) {
         return false;
     }
@@ -254,7 +256,7 @@ function can_insert(text) {
 
 // Append a character to the current try. Once a try is complete (4 letters +
 // 2 digits), the next one starts automatically — no manual newline needed.
-function insert_text(text) {
+export function insert_text(text) {
     if (!can_insert(text)) {
         return;
     }
@@ -273,13 +275,13 @@ function insert_text(text) {
 
 // Clear all entered tries (the "Effacer" button): also drops the saved
 // history so a reload does not bring the tries back.
-function clear_input() {
+export function clear_input() {
     input_text = '';
     remove_raw(SOLVER_STORAGE_KEY);
     render();
 }
 
-function keypad_backspace() {
+export function keypad_backspace() {
     // Remove exactly one character per press. A trailing newline only marks
     // "the next guess starts here": it gets its own press, and the complete
     // line left without it is handled as fresh by active_line().
@@ -292,7 +294,7 @@ function keypad_backspace() {
 }
 
 // Same gate as the Rummikub animations
-function animations_enabled() {
+export function animations_enabled() {
     return typeof window !== 'undefined' && window.matchMedia &&
         !window.matchMedia('(prefers-reduced-motion: reduce)').matches &&
         typeof Element !== 'undefined' && typeof Element.prototype.animate === 'function';
@@ -301,7 +303,7 @@ function animations_enabled() {
 // Short haptic pulse on keypad taps. navigator.vibrate is missing on desktop
 // browsers and on iOS Safari (it only fires for home-screen web apps there),
 // so guard before calling. A click counts as the required user gesture.
-function tap_feedback() {
+export function tap_feedback() {
     if (typeof navigator !== 'undefined' && navigator.vibrate) {
         navigator.vibrate(15);
     }
@@ -316,9 +318,9 @@ function tap_feedback() {
 // re-delivered click within PRESS_DEDUP_MS of the previous accepted press on
 // the same button is ignored — a human double-tap is slower than that, so
 // genuinely rapid presses, including on different buttons, all go through.
-var PRESS_DEDUP_MS = 50;
+export var PRESS_DEDUP_MS = 50;
 
-function on_press(button, action) {
+export function on_press(button, action) {
     var last = 0;
     var last_touch = 0;
     function run() {
@@ -356,7 +358,7 @@ function on_press(button, action) {
 // draw in Rummikub). A rejected character (wrong position, blocked input)
 // just shakes the button — no flight. Inserting first means fast clicks
 // each animate to their own successive slot.
-function insert_text_animated(text, button) {
+export function insert_text_animated(text, button) {
     if (!can_insert(text)) {
         if (button && animations_enabled()) {
             button.animate(
@@ -439,7 +441,7 @@ function insert_text_animated(text, button) {
 }
 
 // Dark text on light colors, white text on dark colors
-function key_text_color(hex) {
+export function key_text_color(hex) {
     var r = parseInt(hex.slice(1, 3), 16);
     var g = parseInt(hex.slice(3, 5), 16);
     var b = parseInt(hex.slice(5, 7), 16);
@@ -447,7 +449,7 @@ function key_text_color(hex) {
 }
 
 // A colored peg showing its letter, used for both entered tries and solutions
-function make_peg(index) {
+export function make_peg(index) {
     var peg = document.createElement('span');
     peg.className = 'code-peg';
     peg.textContent = LETTERS.charAt(index);
@@ -457,14 +459,14 @@ function make_peg(index) {
 }
 
 // An empty slot for a letter not entered yet
-function make_hole() {
+export function make_hole() {
     var hole = document.createElement('span');
     hole.className = 'code-hole';
     return hole;
 }
 
 // Split a raw line into its letter part (at most CODE_LENGTH) and digit part
-function classify_line(line) {
+export function classify_line(line) {
     var letters = '';
     var digits = '';
     for (var k = 0; k < line.length; k++) {
@@ -479,7 +481,7 @@ function classify_line(line) {
 }
 
 // Display the entered tries as rows of pegs plus their two feedback digits
-function render_guesses() {
+export function render_guesses() {
     var box = document.getElementById('guesses');
     box.innerHTML = '';
     var lines = input_text.split('\n');
@@ -537,7 +539,7 @@ function render_guesses() {
     box.scrollTop = box.scrollHeight;
 }
 
-function build_keypad() {
+export function build_keypad() {
     var color_keys = document.getElementById('color-keys');
     for (var i = 0; i < LETTERS.length; i++) {
         (function(index) {
@@ -579,7 +581,7 @@ function build_keypad() {
 }
 
 // Enable/disable the inserting keypad buttons (backspace always stays active)
-function update_keypad_enabled() {
+export function update_keypad_enabled() {
     var active = document.activeElement;
     for (var i = 0; i < input_buttons.length; i++) {
         input_buttons[i].disabled = solutions_blocked;
@@ -598,7 +600,7 @@ function update_keypad_enabled() {
 // Visually-hidden live region echoing the row currently being typed, so screen
 // readers hear each keystroke without #guesses (no longer a live region)
 // re-announcing the whole list on every change.
-function render_input_echo() {
+export function render_input_echo() {
     var echo = document.getElementById('input-echo');
     if (!echo) {
         return;
@@ -634,7 +636,7 @@ function render_input_echo() {
     echo.textContent = msg;
 }
 
-function render() {
+export function render() {
     if (active_flyer_anim) {
         active_flyer_anim.cancel();
     }
@@ -712,8 +714,11 @@ function render() {
 }
 
 // The solver UI boots only on its own page (index.html has #guesses); the
-// game page (game.html) loads this file just for the shared helpers above.
-if (typeof document !== 'undefined' && document.getElementById('guesses')) {
+// game page (game.html) imports this module just for the shared helpers
+// above. Tests strip the module syntax with mjsToClassic and inject stubs,
+// so the boot is also skipped when globalThis.__MASTERMIND_NO_BOOT__ is set.
+if (typeof document !== 'undefined' && !globalThis.__MASTERMIND_NO_BOOT__ &&
+    document.getElementById('guesses')) {
     // Physical keyboard: A-F insert a color, 0-4 a peg count, Backspace
     // deletes the last character. New lines start automatically once a try
     // is complete, so Enter has no role here.
@@ -735,7 +740,10 @@ if (typeof document !== 'undefined' && document.getElementById('guesses')) {
         }
     });
     build_keypad();
-    document.getElementById('btn-clear').onclick = function() { tap_feedback(); clear_input(); };
+    var clear_btn = document.getElementById('btn-clear');
+    if (clear_btn) {
+        clear_btn.addEventListener('click', function() { tap_feedback(); clear_input(); });
+    }
     // resume the tries saved before the page was left, if any
     load_saved_solver();
     render();

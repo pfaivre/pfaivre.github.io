@@ -1,33 +1,55 @@
-/* rummikub-engine.js — game state, tile moves and turn rules (validate /
+/* rummikub-engine.mjs — game state, tile moves and turn rules (validate /
    draw / undo). Pure engine: no DOM, no move search. Depends on
-   rummikub-rules.js. */
+   rummikub-rules.mjs and ../storage.mjs. */
+
+import {
+    COLORS, INITIAL_MIN_POINTS, RACK_SIZE, settings, ai_opponent_count,
+    set_next_tile_id, build_pool, shuffle, tile_points,
+    tile_label, validate_table
+} from './rummikub-rules.mjs';
+import { save_json, load_json, remove_raw } from '../storage.mjs';
 
 /* ---------- Game state ---------- */
 
-var state = null;
-var game_counter = 0; // bumped on every new_game, to abort stale async AI turns
+// Shared mutable state lives here (the lowest stateful module) so every other
+// module imports it without creating a cycle. ES module imports are read-only
+// live bindings: other modules READ these directly (the binding always holds
+// the current value) but WRITE through the exported setters below.
+export var state = null;
+export function set_state(v) { state = v; }
+
+export var game_counter = 0; // bumped on every new_game, to abort stale async AI turns
+// rummikub-dump.mjs bumps the counter when it installs a dumped position.
+export function next_game_id() { return ++game_counter; }
+
 // when true (auto-play only), melds are not re-sorted as tiles join them,
 // so each tile visibly lands where it is dropped; melds are normalized once
 // at the end of the animation
-var defer_normalize = false;
+export var defer_normalize = false;
+export function set_defer_normalize(v) { defer_normalize = v; }
 
-function getState() {
+// The current tile selection. Declared here (not in the UI module) because
+// the engine's backup/restore/run_as transactions read and replace it.
+export var selected = [];
+export function set_selected(v) { selected = v; }
+
+export function getState() {
     return state;
 }
 
-function snapshot() {
+export function snapshot() {
     return {
         rack: state.rack.slice(),
         table: state.table.map(function(meld) { return meld.slice(); })
     };
 }
 
-function restore_array(target, backup) {
+export function restore_array(target, backup) {
     target.length = 0;
     backup.forEach(function(value) { target.push(value); });
 }
 
-function backup_position() {
+export function backup_position() {
     return {
         rack: state.rack,
         rack_contents: state.rack.slice(),
@@ -39,7 +61,7 @@ function backup_position() {
     };
 }
 
-function restore_position(backup) {
+export function restore_position(backup) {
     state.rack = backup.rack;
     restore_array(state.rack, backup.rack_contents);
     state.table = backup.table;
@@ -51,7 +73,7 @@ function restore_position(backup) {
     restore_array(selected, backup.selected_contents);
 }
 
-function run_as(opp, fn) {
+export function run_as(opp, fn) {
     var position = backup_position();
     var saved_initial = state.initial_done;
     var saved_turn_start = state.turn_start;
@@ -106,7 +128,7 @@ function run_as(opp, fn) {
     }
 }
 
-function new_game() {
+export function new_game() {
     var pool = shuffle(build_pool());
     var n_opp = settings.mode === 'ai' ? ai_opponent_count() : 0;
     state = {
@@ -136,16 +158,16 @@ function new_game() {
     save_game();
 }
 
-function tile_full_label(tile) {
+export function tile_full_label(tile) {
     return tile.color === 'joker' ? 'Joker' : tile_label(tile) + ' ' + COLORS[tile.color];
 }
 
-function record_history(entry) {
+export function record_history(entry) {
     entry.turn = state.history.length + 1;
     state.history.push(entry);
 }
 
-function tile_index_by_id(tiles, tile) {
+export function tile_index_by_id(tiles, tile) {
     for (var i = 0; i < tiles.length; i++) {
         if (tiles[i].id === tile.id) {
             return i;
@@ -154,7 +176,7 @@ function tile_index_by_id(tiles, tile) {
     return -1;
 }
 
-function container_of(tile) {
+export function container_of(tile) {
     // Returns { zone: 'rack' } or { zone: 'table', meld: index }.
     if (!tile) {
         return null;
@@ -167,7 +189,7 @@ function container_of(tile) {
     return { zone: 'rack' };
 }
 
-function live_tile_list(tiles) {
+export function live_tile_list(tiles) {
     var live = [];
     var seen = [];
     for (var i = 0; i < tiles.length; i++) {
@@ -186,7 +208,7 @@ function live_tile_list(tiles) {
     return live;
 }
 
-function detach_live(tile) {
+export function detach_live(tile) {
     var c = container_of(tile);
     if (c.zone === 'rack') {
         state.rack.splice(tile_index_by_id(state.rack, tile), 1);
@@ -203,7 +225,7 @@ function detach_live(tile) {
     }
 }
 
-function detach(tile) {
+export function detach(tile) {
     var live = live_tile_list([tile]);
     if (!live) {
         return false;
@@ -216,7 +238,7 @@ function detach(tile) {
 // into a consecutive ascending sequence, with jokers filling the gaps (and
 // extending at the end, or at the start when the end is blocked at 13).
 // Sets and mixed melds are left untouched.
-function normalize_meld(meld) {
+export function normalize_meld(meld) {
     var color = null;
     for (var i = 0; i < meld.length; i++) {
         if (meld[i].color === 'joker') {
@@ -270,7 +292,7 @@ function normalize_meld(meld) {
 // Move tiles into a table meld, before anchor_tile (or at the end when
 // anchor_tile is null). The meld is passed as an object because detaching
 // the moved tiles can empty and remove it from the table.
-function move_tiles_to_meld(tiles, meld, anchor_tile) {
+export function move_tiles_to_meld(tiles, meld, anchor_tile) {
     var live = live_tile_list(tiles);
     if (!meld || !live || live.length === 0) {
         return false;
@@ -296,7 +318,7 @@ function move_tiles_to_meld(tiles, meld, anchor_tile) {
     return true;
 }
 
-function move_tiles_to_rack(tiles) {
+export function move_tiles_to_rack(tiles) {
     var live = live_tile_list(tiles);
     if (!live || live.length === 0) {
         return false;
@@ -309,7 +331,7 @@ function move_tiles_to_rack(tiles) {
     return true;
 }
 
-function create_meld(tiles) {
+export function create_meld(tiles) {
     var live = live_tile_list(tiles);
     if (tiles.length === 0 || !live) {
         return false;
@@ -327,7 +349,7 @@ function create_meld(tiles) {
 }
 
 // Replace `meld` in the table by the given parts (each a tile array).
-function split_meld(meld, parts) {
+export function split_meld(meld, parts) {
     var idx = state.table.indexOf(meld);
     if (idx === -1) {
         return false;
@@ -344,7 +366,7 @@ function split_meld(meld, parts) {
 }
 
 // Tiles moved from the rack to the table since the turn started
-function tiles_played_this_turn() {
+export function tiles_played_this_turn() {
     var start_ids = {};
     state.turn_start.rack.forEach(function(t) { start_ids[t.id] = true; });
     var played = [];
@@ -362,7 +384,7 @@ function tiles_played_this_turn() {
 // table with exactly the same tiles (any order). Enforces the first-turn
 // rule: before the initial meld is down, existing table groups may not be
 // extended or rearranged at all — only brand-new melds from the rack.
-function table_melds_untouched() {
+export function table_melds_untouched() {
     var current = state.table.map(function(meld) {
         return meld.map(function(t) { return t.id; }).sort();
     });
@@ -386,7 +408,7 @@ function table_melds_untouched() {
 // Ids of tiles that were on the table at the start of the turn but are not
 // on the table anymore (e.g. moved back to the rack). Table tiles must stay
 // in play: they can be rearranged between melds, but never taken back.
-function table_tiles_removed() {
+export function table_tiles_removed() {
     var start_ids = {};
     state.turn_start.table.forEach(function(meld) {
         meld.forEach(function(t) { start_ids[t.id] = true; });
@@ -400,7 +422,7 @@ function table_tiles_removed() {
 
 // Checks whether the current (possibly pending) table position could be
 // validated right now, without mutating anything.
-function can_validate_now() {
+export function can_validate_now() {
     if (state.over) {
         return { ok: false, reason: 'La partie est terminée.' };
     }
@@ -440,7 +462,7 @@ function can_validate_now() {
 // Validates the current table and, on success, commits the turn.
 // Always returns one shape: { ok: bool, won: bool, reason: string|null,
 // meld: number|null } — reason/meld are only set on failure.
-function validate_turn() {
+export function validate_turn() {
     var check = can_validate_now();
     if (!check.ok) {
         return { ok: false, won: false, reason: check.reason, meld: check.meld !== undefined ? check.meld : null };
@@ -477,7 +499,7 @@ function validate_turn() {
 // pile ends the game (stalemate: nobody can empty their rack anymore).
 // Drawing gives up on the current turn, so any unvalidated moves on the
 // table are reverted first.
-function draw_tile() {
+export function draw_tile() {
     if (state.over) {
         return;
     }
@@ -502,7 +524,7 @@ function draw_tile() {
     save_game();
 }
 
-function undo_turn() {
+export function undo_turn() {
     if (state.over) {
         return;
     }
@@ -515,7 +537,7 @@ function undo_turn() {
 
 // Ends the game when the pool runs out: the player with the fewest tiles
 // left wins (standard Rummikub ending); a tie is a draw (winner = null).
-function end_by_empty_pool() {
+export function end_by_empty_pool() {
     state.over = true;
     state.win_by = 'points';
     var all = [{ name: 'Vous', rack: state.rack }].concat(state.opponents || []);
@@ -535,7 +557,7 @@ function end_by_empty_pool() {
     state.won = state.winner === 'Vous';
 }
 
-function same_tiles(a, b) {
+export function same_tiles(a, b) {
     if (a.length !== b.length) {
         return false;
     }
@@ -549,7 +571,7 @@ function same_tiles(a, b) {
 
 // True when tiles have been moved since the turn started (rack or table
 // differ from the last committed state).
-function has_pending_changes() {
+export function has_pending_changes() {
     if (!state || !state.turn_start) {
         return false;
     }
@@ -580,11 +602,18 @@ function has_pending_changes() {
    (run_as swaps the racks into state), saving is suspended so that
    intermediate state is never written. */
 
-var RUMMIKUB_STORAGE_KEY = 'rummikub-game';
+export var RUMMIKUB_STORAGE_KEY = 'rummikub-game';
 // true while run_as() has an opponent's rack swapped into state
-var save_suspended = false;
+export var save_suspended = false;
+export function set_save_suspended(v) { save_suspended = v; }
 
-function valid_tile(t) {
+// rummikub-dump.mjs registers its log_state_dump here at load time. The dump
+// module imports this one, so this module must not import it back (that would
+// cycle); the indirection keeps save_game's commit-point logging working.
+var state_dump_logger = null;
+export function set_state_dump_logger(fn) { state_dump_logger = fn; }
+
+export function valid_tile(t) {
     return !!t && Number.isInteger(t.id) && t.id > 0 &&
         (t.color === 'joker' ||
          (Number.isInteger(t.color) && t.color >= 0 && t.color < COLORS.length)) &&
@@ -592,17 +621,17 @@ function valid_tile(t) {
         (t.color === 'joker' ? t.number === 0 : t.number >= 1);
 }
 
-function valid_tile_list(tiles) {
+export function valid_tile_list(tiles) {
     return Array.isArray(tiles) && tiles.every(valid_tile);
 }
 
-function valid_tile_table(table) {
+export function valid_tile_table(table) {
     return Array.isArray(table) && table.every(valid_tile_list);
 }
 
 // The exact payload persisted under RUMMIKUB_STORAGE_KEY. dump_state('json')
 // emits the same shape, so a dump and the save are interchangeable.
-function save_payload() {
+export function save_payload() {
     return {
         counter: game_counter,
         settings: {
@@ -630,11 +659,13 @@ function save_payload() {
     };
 }
 
-function save_game() {
+export function save_game() {
     if (!state || save_suspended) {
         return;
     }
-    log_state_dump(); // no-op unless the dump log is on (?dumplog / set_dump_log)
+    if (state_dump_logger) {
+        state_dump_logger(); // no-op unless the dump log is on (?dumplog / set_dump_log)
+    }
     if (state.over && !state.won) {
         // lost or drawn game: drop the save so a reload starts fresh
         remove_raw(RUMMIKUB_STORAGE_KEY);
@@ -645,8 +676,8 @@ function save_game() {
 
 // Load and strictly validate a saved game; returns true when a valid game
 // was restored (settings included), false otherwise — the caller then
-// starts a fresh game. The raw read + JSON.parse live in ../storage.js.
-function load_saved_game() {
+// starts a fresh game. The raw read + JSON.parse live in ../storage.mjs.
+export function load_saved_game() {
     return restore_saved_payload(load_json(RUMMIKUB_STORAGE_KEY));
 }
 
@@ -655,7 +686,7 @@ function load_saved_game() {
 // load_dump (a pasted save in the same JSON format). Returns true when a
 // valid game was restored, false otherwise — the live state is left
 // untouched on failure.
-function restore_saved_payload(data) {
+export function restore_saved_payload(data) {
     if (!data || !data.game) {
         return false;
     }
@@ -756,7 +787,7 @@ function restore_saved_payload(data) {
     if (Number.isInteger(data.counter) && data.counter >= 0) {
         game_counter = data.counter;
     }
-    next_tile_id = max_id + 1; // no future tile may reuse a restored id
+    set_next_tile_id(max_id + 1); // no future tile may reuse a restored id
     state = {
         pool: g.pool,
         rack: g.rack,
@@ -776,4 +807,3 @@ function restore_saved_payload(data) {
     selected = [];
     return true;
 }
-

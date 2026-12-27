@@ -1,11 +1,78 @@
 // Unit tests for the Ataxx engine, run with Node's built-in test runner:
 //   node --test ataxx/*.test.js
-// The engine is headless-safe (its UI boot only runs when `document`
-// exists) and exports its internals via module.exports when loaded in Node.
+// The engine is headless-safe (its UI boot only runs when `document` exists).
+//
+// The browser loads the split files as ES modules; under Node there is no
+// shared scope across files, so the tests read the .mjs sources directly,
+// strip the module syntax with mjsToClassic, concatenate them in dependency
+// order (the same order as the import statements) and evaluate them in one
+// shared function scope — what the browser's module graph provides.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const A = require('./ataxx.js');
+const fs = require('node:fs');
+const path = require('node:path');
+
+// Stub globalThis.localStorage before loading modules: Node 26 has an
+// experimental localStorage global whose getter emits a warning when accessed
+// without --localstorage-file. Setting a plain object here replaces the getter.
+// Persistence tests override this with their own stub.
+globalThis.localStorage = {
+    getItem: () => null,
+    setItem: () => {},
+    removeItem: () => {},
+};
+
+// Strip ES module syntax to make a source loadable via new Function().
+function mjsToClassic(src) {
+    src = src.replace(/^import\s+[\s\S]*?from\s+['"][^'"]+['"];?\s*$/gm, '');
+    src = src.replace(/^import\s+['"][^'"]+['"];?\s*$/gm, '');
+    src = src.replace(/^export\s*\{[\s\S]*?\};?\s*$/gm, '');
+    src = src.replace(/^export\s+default\s+.*?;?\s*$/gm, '');
+    src = src.replace(/^export\s+(const|let|var|function|class)\s/gm, '$1 ');
+    return src;
+}
+
+// Dependency order, same as the import statements (and index.html).
+const SOURCE_FILES = [
+    '../storage.mjs',
+    '../fx.mjs',
+    'ataxx-engine.mjs',
+    'ataxx-ai.mjs',
+    'ataxx-anim.mjs',
+    'ataxx-trace.mjs',
+    'ataxx-ai-turn.mjs',
+    'ataxx-tour.mjs',
+    'ataxx-ui.mjs',
+];
+
+function load_app() {
+    const src = SOURCE_FILES.map(function(f) {
+        return mjsToClassic(fs.readFileSync(path.join(__dirname, f), 'utf8'));
+    }).join('\n');
+    // Every top-level declaration becomes part of the export, through a
+    // getter so reassigned bindings (state, game_score_hist, ...) read live.
+    // One name per top-level declaration statement, so the scrape sees them
+    // all; a scraped name that is not actually defined throws at load.
+    const names = [];
+    const decl_re = /^(?:async\s+)?function\s*\*?\s+([A-Za-z_$][\w$]*)|^(?:var|let|const)\s+([A-Za-z_$][\w$]*)/gm;
+    let m;
+    while ((m = decl_re.exec(src))) {
+        const n = m[1] || m[2];
+        if (names.indexOf(n) === -1) {
+            names.push(n);
+        }
+    }
+    const check_stmt = names.map(function(n) {
+        return 'if (typeof ' + n + ' === "undefined") { throw new Error("ataxx test loader: scraped top-level declaration \\"' + n + '\\" is not defined (matched inside a comment?)"); }';
+    }).join('\n');
+    const export_stmt = check_stmt + '\nreturn {' + names.map(function(n) {
+        return 'get ' + n + '() { return ' + n + '; }';
+    }).join(',') + '};';
+    return new Function(src + '\n' + export_stmt)();
+}
+
+const A = load_app();
 
 A.settings.log_moves = false; // keep the test output clean; re-enabled in the log tests
 
@@ -239,7 +306,7 @@ test('undo restores passed_player from before the undone move', () => {
     assert.equal(s.passed_player, BLUE, 'undo restores the pass status from before M2');
 });
 
-/* ---------- AI (ataxx-ai.js) ---------- */
+/* ---------- AI (ataxx-ai.mjs) ---------- */
 
 test('ai_choose_move returns a legal move at every difficulty', () => {
     for (const diff of ['easy', 'normal', 'hard']) {
@@ -344,9 +411,8 @@ test('ai_run_session: aborted slices are retried, reaching the same depth as one
     const g1 = A.ai_run_session(sessFull, null);
     let r1 = g1.next();
     while (!r1.done) r1 = g1.next();
-    // fallback path: the same driver pulled with the fallback's slice policy —
-    // tiny slices, but an aborted step is relaunched with all the remaining
-    // time (see fallback_sync_ai in ataxx-ai-turn.js)
+    // sliced path: the same driver pulled with tiny slices — an aborted step
+    // is relaunched with all the remaining time instead of stopping early
     const sessSliced = A.ai_new_search(s.board, RED, 'normal', budget);
     let lastSt = null;
     const g2 = A.ai_run_session(sessSliced, () => {
@@ -908,7 +974,7 @@ test('apply_move appends notation to state.moves_log; undo_move pops it', () => 
 });
 
 test('log_moves=true records entries and echoes without throwing (console output goes to stdout)', () => {
-    A.settings.log_moves = true; // gjs routes console.log to stdout; just exercise the path
+    A.settings.log_moves = true; // console.log routes to stdout; just exercise the path
     try {
         const s = setup();
         A.apply_move(A.idx(6, 0), A.idx(5, 1));

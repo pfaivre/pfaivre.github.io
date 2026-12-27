@@ -1,6 +1,32 @@
-var ATAXX_TOUR_STORAGE_KEY = 'ataxx-guided-tour-seen';
+/* ataxx-tour.mjs — seven-step guided tour with fake-state save/restore.
+   The tour saves the real game state, plays scripted demo moves on a fake
+   state, then restores everything. Cross-module reassignments go through the
+   owning module's setter (ES module imports are read-only live bindings);
+   reads use the imported live bindings directly. Every DOM touch is
+   runtime-only, so the file stays loadable headless by the tests. Loaded
+   before ataxx-ui.mjs, whose boot runs last. */
 
-var ATAXX_TOUR_STEPS = [
+import { save_raw, load_raw } from '../storage.mjs';
+import {
+    BOARD_SIZE, CELL_COUNT, EMPTY, RED, BLUE, BLOCKED,
+    state, settings, save_suspended, set_state, set_save_suspended,
+    in_board, idx, counts_on, moves_from_on, apply_move
+} from './ataxx-engine.mjs';
+import { evaluate_on } from './ataxx-ai.mjs';
+import {
+    ai_trace, ai_trace_on, game_score_hist,
+    set_ai_trace, set_ai_trace_on, set_game_score_hist, clear_trace_marks
+} from './ataxx-trace.mjs';
+import { ai_pending } from './ataxx-ai-turn.mjs';
+import {
+    selected, ai_thinking, pending_announcement, cell_buttons,
+    set_selected, set_ai_thinking, set_pending_announcement,
+    after_move, do_move, set_status, render, animations_enabled, tap_feedback
+} from './ataxx-ui.mjs';
+
+export var ATAXX_TOUR_STORAGE_KEY = 'ataxx-guided-tour-seen';
+
+export var ATAXX_TOUR_STEPS = [
     {
         id: 'objectif',
         title: 'Bienvenue dans Ataxx',
@@ -119,20 +145,20 @@ var ATAXX_TOUR_STEPS = [
     }
 ];
 
-var ataxx_tour_active = false;
-var ataxx_tour_busy = false;
-var ataxx_tour_action_complete = false;
-var ataxx_tour_completed = false;
-var ataxx_tour_step_index = 0;
-var ataxx_tour_saved = null;
-var ataxx_tour_seen = false;
-var ataxx_tour_last_focus = null;
+export var ataxx_tour_active = false;
+export var ataxx_tour_busy = false;
+export var ataxx_tour_action_complete = false;
+export var ataxx_tour_completed = false;
+export var ataxx_tour_step_index = 0;
+export var ataxx_tour_saved = null;
+export var ataxx_tour_seen = false;
+export var ataxx_tour_last_focus = null;
 
-function ataxx_tour_clamp_index(index) {
+export function ataxx_tour_clamp_index(index) {
     return Math.max(0, Math.min(ATAXX_TOUR_STEPS.length - 1, index));
 }
 
-function ataxx_tour_cell(name) {
+export function ataxx_tour_cell(name) {
     var col = 'abcdefg'.indexOf(name.charAt(0));
     var row = BOARD_SIZE - Number(name.slice(1));
     if (col < 0 || !in_board(row, col)) {
@@ -141,7 +167,7 @@ function ataxx_tour_cell(name) {
     return idx(row, col);
 }
 
-function ataxx_tour_board(entries) {
+export function ataxx_tour_board(entries) {
     var board = new Array(CELL_COUNT).fill(EMPTY);
     entries.forEach(function(entry) {
         board[ataxx_tour_cell(entry[0])] = entry[1];
@@ -149,11 +175,11 @@ function ataxx_tour_board(entries) {
     return board;
 }
 
-function ataxx_tour_initial_board() {
+export function ataxx_tour_initial_board() {
     return ataxx_tour_board([['a1', RED], ['g7', RED], ['a7', BLUE], ['g1', BLUE]]);
 }
 
-function ataxx_tour_pass_board() {
+export function ataxx_tour_pass_board() {
     var board = new Array(CELL_COUNT).fill(RED);
     board[ataxx_tour_cell('a7')] = BLUE;
     board[ataxx_tour_cell('e4')] = EMPTY;
@@ -161,17 +187,17 @@ function ataxx_tour_pass_board() {
     return board;
 }
 
-function ataxx_tour_is(name, value) {
+export function ataxx_tour_is(name, value) {
     return state.board[ataxx_tour_cell(name)] === value;
 }
 
-function ataxx_tour_move_played(from, to, jump) {
+export function ataxx_tour_move_played(from, to, jump) {
     var move = state.last_move;
     return !!move && move.from === ataxx_tour_cell(from) && move.to === ataxx_tour_cell(to) &&
         move.jump === jump;
 }
 
-function ataxx_tour_apply_highlight() {
+export function ataxx_tour_apply_highlight() {
     if (typeof document === 'undefined') {
         return;
     }
@@ -199,7 +225,7 @@ function ataxx_tour_apply_highlight() {
     });
 }
 
-function ataxx_tour_render_panel() {
+export function ataxx_tour_render_panel() {
     if (typeof document === 'undefined') {
         return;
     }
@@ -227,7 +253,7 @@ function ataxx_tour_render_panel() {
         step.action ? 'Jouer et continuer' : 'Suivant';
 }
 
-function ataxx_tour_begin() {
+export function ataxx_tour_begin() {
     if (ataxx_tour_active || !state || ai_thinking || ai_pending) {
         return false;
     }
@@ -249,22 +275,22 @@ function ataxx_tour_begin() {
     ataxx_tour_completed = false;
     ataxx_tour_action_complete = false;
     ataxx_tour_busy = false;
-    save_suspended = true;
+    set_save_suspended(true);
     settings.mode = 'local';
     settings.log_moves = false;
-    ai_trace_on = false;
-    ai_trace = null;
+    set_ai_trace_on(false);
+    set_ai_trace(null);
     clear_trace_marks();
     return true;
 }
 
-function ataxx_tour_install_step(index) {
+export function ataxx_tour_install_step(index) {
     ataxx_tour_step_index = ataxx_tour_clamp_index(index);
     ataxx_tour_completed = false;
     ataxx_tour_action_complete = false;
     ataxx_tour_busy = false;
     var spec = ATAXX_TOUR_STEPS[ataxx_tour_step_index].setup();
-    state = {
+    set_state({
         board: spec.board.slice(),
         turn: spec.turn || RED,
         over: false,
@@ -278,12 +304,12 @@ function ataxx_tour_install_step(index) {
         history: [],
         moves_log: [],
         game_id: -1
-    };
-    selected = null;
-    ai_thinking = false;
-    pending_announcement = null;
+    });
+    set_selected(null);
+    set_ai_thinking(false);
+    set_pending_announcement(null);
     ataxx_tour_echo('');
-    game_score_hist = [{ ply: 0, score: evaluate_on(state.board, RED) }];
+    set_game_score_hist([{ ply: 0, score: evaluate_on(state.board, RED) }]);
     if (typeof document !== 'undefined') {
         after_move(null);
     }
@@ -291,25 +317,25 @@ function ataxx_tour_install_step(index) {
     ataxx_tour_render_panel();
 }
 
-function ataxx_tour_restore() {
+export function ataxx_tour_restore() {
     if (!ataxx_tour_active || !ataxx_tour_saved) {
         return;
     }
     var saved = ataxx_tour_saved;
     clear_trace_marks();
-    state = saved.state;
-    selected = saved.selected;
-    ai_thinking = saved.ai_thinking;
-    pending_announcement = saved.pending_announcement;
+    set_state(saved.state);
+    set_selected(saved.selected);
+    set_ai_thinking(saved.ai_thinking);
+    set_pending_announcement(saved.pending_announcement);
     ataxx_tour_echo(saved.pending_announcement);
     settings.mode = saved.mode;
     settings.difficulty = saved.difficulty;
     settings.pattern = saved.pattern;
     settings.log_moves = saved.log_moves;
-    save_suspended = saved.save_suspended;
-    game_score_hist = saved.game_score_hist;
-    ai_trace = saved.ai_trace;
-    ai_trace_on = saved.ai_trace_on;
+    set_save_suspended(saved.save_suspended);
+    set_game_score_hist(saved.game_score_hist);
+    set_ai_trace(saved.ai_trace);
+    set_ai_trace_on(saved.ai_trace_on);
     ataxx_tour_active = false;
     ataxx_tour_busy = false;
     ataxx_tour_action_complete = false;
@@ -318,7 +344,7 @@ function ataxx_tour_restore() {
     ataxx_tour_saved = null;
 }
 
-function ataxx_tour_echo(text) {
+export function ataxx_tour_echo(text) {
     if (typeof document === 'undefined') {
         return;
     }
@@ -328,14 +354,14 @@ function ataxx_tour_echo(text) {
     }
 }
 
-function ataxx_tour_pause(ms) {
+export function ataxx_tour_pause(ms) {
     if (typeof document === 'undefined' || !animations_enabled()) {
         return Promise.resolve();
     }
     return new Promise(function(resolve) { setTimeout(resolve, ms); });
 }
 
-function ataxx_tour_play(from, to) {
+export function ataxx_tour_play(from, to) {
     var from_idx = ataxx_tour_cell(from);
     var to_idx = ataxx_tour_cell(to);
     var legal = moves_from_on(state.board, from_idx).some(function(move) {
@@ -352,12 +378,12 @@ function ataxx_tour_play(from, to) {
     ataxx_tour_apply_highlight();
 }
 
-function ataxx_tour_mark_seen() {
+export function ataxx_tour_mark_seen() {
     ataxx_tour_seen = true;
     save_raw(ATAXX_TOUR_STORAGE_KEY, '1');
 }
 
-function ataxx_tour_open() {
+export function ataxx_tour_open() {
     if (ataxx_tour_active || !ataxx_tour_begin()) {
         return;
     }
@@ -369,7 +395,7 @@ function ataxx_tour_open() {
     document.getElementById('ataxx-tour-panel').focus();
 }
 
-function ataxx_tour_close() {
+export function ataxx_tour_close() {
     if (!ataxx_tour_active || ataxx_tour_busy) {
         return;
     }
@@ -385,7 +411,7 @@ function ataxx_tour_close() {
     ataxx_tour_last_focus = null;
 }
 
-function ataxx_tour_maybe_open() {
+export function ataxx_tour_maybe_open() {
     if (ataxx_tour_seen || load_raw(ATAXX_TOUR_STORAGE_KEY) === '1') {
         return false;
     }
@@ -393,6 +419,8 @@ function ataxx_tour_maybe_open() {
     return ataxx_tour_active;
 }
 
+// Declared without the `export` prefix (mjsToClassic, the test helper, does
+// not strip `export async function`), exported via the list below.
 async function on_ataxx_tour_next() {
     if (!ataxx_tour_active || ataxx_tour_busy) {
         return;
@@ -451,8 +479,9 @@ async function on_ataxx_tour_next() {
         ataxx_tour_render_panel();
     }
 }
+export { on_ataxx_tour_next };
 
-function on_ataxx_tour_previous() {
+export function on_ataxx_tour_previous() {
     if (!ataxx_tour_active || ataxx_tour_busy || ataxx_tour_completed ||
         (!ataxx_tour_action_complete && ataxx_tour_step_index === 0)) {
         return;
@@ -460,7 +489,11 @@ function on_ataxx_tour_previous() {
     ataxx_tour_install_step(ataxx_tour_action_complete ? ataxx_tour_step_index : ataxx_tour_step_index - 1);
 }
 
-if (typeof document !== 'undefined') {
+// Button wiring (the buttons previously relied on shared global scope).
+// Guarded so the file stays loadable headless; the flag lets browser-side
+// test stubs suppress the wiring. Only listeners are registered here — the
+// handlers run at click time, when every module is fully evaluated.
+if (typeof document !== 'undefined' && !globalThis.__ATAXX_NO_BOOT__) {
     document.getElementById('btn-ataxx-tour').addEventListener('click', function() {
         tap_feedback();
         ataxx_tour_open();

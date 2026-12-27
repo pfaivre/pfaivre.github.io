@@ -1,17 +1,7 @@
-// Storage module equivalence: src/core/storage.mjs must behave identically
-// to the shared root storage.js (used by ataxx, mastermind, rummikub).
-// The module is a self-contained copy since the shared file cannot be
-// converted to ESM without affecting other apps. This test prevents drift.
+// Storage module tests: src/core/storage.mjs re-exports the shared root
+// storage.mjs. These tests verify the exported functions behave correctly.
 
 (function() {
-    // Load the classic root storage.js and the module, then compare behavior.
-    const classicSrc = read_src('../storage.js');
-    const ClassicStorage = new Function(
-        classicSrc +
-        '\n;return { storage_available: storage_available, save_raw: save_raw,' +
-        ' remove_raw: remove_raw, load_raw: load_raw, save_json: save_json, load_json: load_json };')();
-
-    // The module exports are already in E (built from storage.mjs).
     const ModuleStorage = {
         storage_available: E.storage_available,
         save_raw: E.save_raw,
@@ -31,66 +21,45 @@
         };
     }
 
-    test('storage: module and classic share the same function set', function() {
-        const classicFns = Object.keys(ClassicStorage).sort();
-        const moduleFns = Object.keys(ModuleStorage).sort();
-        assertDeepEqual(moduleFns, classicFns, 'same exported function names');
-        for (const name of classicFns) {
+    test('storage: exports the expected function set', function() {
+        const expected = ['load_json', 'load_raw', 'remove_raw', 'save_json', 'save_raw', 'storage_available'];
+        assertDeepEqual(Object.keys(ModuleStorage).sort(), expected, 'same exported function names');
+        for (const name of expected) {
             assertEqual(typeof ModuleStorage[name], 'function', name + ' is a function');
         }
     });
 
-    test('storage: save_json/load_json round-trip matches classic', function() {
-        const fakeClassic = makeFakeLocalStorage();
-        const fakeModule = makeFakeLocalStorage();
-        globalThis.localStorage = fakeClassic;
-        ClassicStorage.save_json('key1', { a: 1, b: 'hello' });
-        globalThis.localStorage = fakeModule;
-        ModuleStorage.save_json('key1', { a: 1, b: 'hello' });
+    test('storage: save_json/load_json round-trip', function() {
+        const fake = makeFakeLocalStorage();
+        globalThis.localStorage = fake;
         try {
-            assertDeepEqual(fakeModule._data, fakeClassic._data,
-                'save_json writes identical raw data');
-            globalThis.localStorage = fakeClassic;
-            const classicLoaded = ClassicStorage.load_json('key1');
-            globalThis.localStorage = fakeModule;
-            const moduleLoaded = ModuleStorage.load_json('key1');
-            assertDeepEqual(moduleLoaded, classicLoaded, 'load_json returns identical values');
+            ModuleStorage.save_json('key1', { a: 1, b: 'hello' });
+            assertDeepEqual(fake._data, { key1: '{"a":1,"b":"hello"}' }, 'save_json writes JSON');
+            const loaded = ModuleStorage.load_json('key1');
+            assertDeepEqual(loaded, { a: 1, b: 'hello' }, 'load_json returns parsed value');
         } finally {
             delete globalThis.localStorage;
         }
     });
 
-    test('storage: load_json returns null for missing/corrupt data, same as classic', function() {
-        const fakeClassic = makeFakeLocalStorage({ corrupt: 'not json{{' });
-        const fakeModule = makeFakeLocalStorage({ corrupt: 'not json{{' });
+    test('storage: load_json returns null for missing/corrupt data', function() {
+        const fake = makeFakeLocalStorage({ corrupt: 'not json{{' });
         try {
-            globalThis.localStorage = fakeClassic;
-            const classicMissing = ClassicStorage.load_json('nonexistent');
-            const classicCorrupt = ClassicStorage.load_json('corrupt');
-            globalThis.localStorage = fakeModule;
-            const moduleMissing = ModuleStorage.load_json('nonexistent');
-            const moduleCorrupt = ModuleStorage.load_json('corrupt');
-            assertEqual(moduleMissing, classicMissing, 'missing key: both return null');
-            assertEqual(moduleCorrupt, classicCorrupt, 'corrupt JSON: both return null');
+            globalThis.localStorage = fake;
+            assertEqual(ModuleStorage.load_json('nonexistent'), null, 'missing key returns null');
+            assertEqual(ModuleStorage.load_json('corrupt'), null, 'corrupt JSON returns null');
         } finally {
             delete globalThis.localStorage;
         }
     });
 
-    test('storage: remove_raw and load_raw match classic', function() {
-        const fakeClassic = makeFakeLocalStorage({ k: 'value' });
-        const fakeModule = makeFakeLocalStorage({ k: 'value' });
+    test('storage: remove_raw and load_raw work correctly', function() {
+        const fake = makeFakeLocalStorage({ k: 'value' });
         try {
-            globalThis.localStorage = fakeClassic;
-            const classicRaw = ClassicStorage.load_raw('k');
-            ClassicStorage.remove_raw('k');
-            const classicAfterRemove = ClassicStorage.load_raw('k');
-            globalThis.localStorage = fakeModule;
-            const moduleRaw = ModuleStorage.load_raw('k');
+            globalThis.localStorage = fake;
+            assertEqual(ModuleStorage.load_raw('k'), 'value', 'load_raw returns stored value');
             ModuleStorage.remove_raw('k');
-            const moduleAfterRemove = ModuleStorage.load_raw('k');
-            assertEqual(moduleRaw, classicRaw, 'load_raw returns same value');
-            assertEqual(moduleAfterRemove, classicAfterRemove, 'remove_raw has same effect');
+            assertEqual(ModuleStorage.load_raw('k'), null, 'remove_raw deletes the key');
         } finally {
             delete globalThis.localStorage;
         }
@@ -101,9 +70,22 @@
         delete globalThis.localStorage;
         try {
             assertEqual(ModuleStorage.storage_available(), false,
-                'module: storage_available() is false without localStorage');
-            assertEqual(ClassicStorage.storage_available(), false,
-                'classic: storage_available() is false without localStorage');
+                'storage_available() is false without localStorage');
+        } finally {
+            if (saved !== undefined) { globalThis.localStorage = saved; }
+        }
+    });
+
+    test('storage: operations no-op gracefully when localStorage is undefined', function() {
+        const saved = globalThis.localStorage;
+        delete globalThis.localStorage;
+        try {
+            // None of these should throw
+            ModuleStorage.save_raw('k', 'v');
+            ModuleStorage.save_json('k', { a: 1 });
+            ModuleStorage.remove_raw('k');
+            assertEqual(ModuleStorage.load_raw('k'), null, 'load_raw returns null');
+            assertEqual(ModuleStorage.load_json('k'), null, 'load_json returns null');
         } finally {
             if (saved !== undefined) { globalThis.localStorage = saved; }
         }

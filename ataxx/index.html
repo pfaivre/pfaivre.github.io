@@ -19,20 +19,20 @@
   <link rel="stylesheet" href="../index.css">
   <link rel="stylesheet" href="../components.css">
   <link rel="stylesheet" href="ataxx.css">
-  <!-- Deferred: fetched while the HTML parses, executed in document order
-       once the DOM is ready — the same ordering and DOM-readiness guarantees
-       the old end-of-body placement gave, with an earlier download start.
-       Keep `src` as the first attribute: the test loader (ataxx.js) scrapes
-       the script tags with a regex that requires src to come first. -->
-  <script src="../storage.js" defer></script>
-  <script src="../fx.js" defer></script>
-  <script src="ataxx-engine.js" defer></script>
-  <script src="ataxx-ai.js" defer></script>
-  <script src="ataxx-anim.js" defer></script>
-  <script src="ataxx-trace.js" defer></script>
-  <script src="ataxx-ai-turn.js" defer></script>
-  <script src="ataxx-tour.js" defer></script>
-  <script src="ataxx-ui.js" defer></script>
+  <!-- ES modules: deferred by default — fetched while the HTML parses,
+       executed in document order once the DOM is ready. The modules import
+       each other in dependency order (storage → fx → engine → ai → anim →
+       trace → ai-turn → tour → ui); ataxx-ui.mjs boots the game on
+       DOMContentLoaded, once the whole graph has been evaluated. -->
+  <script type="module" src="../storage.mjs"></script>
+  <script type="module" src="../fx.mjs"></script>
+  <script type="module" src="ataxx-engine.mjs"></script>
+  <script type="module" src="ataxx-ai.mjs"></script>
+  <script type="module" src="ataxx-anim.mjs"></script>
+  <script type="module" src="ataxx-trace.mjs"></script>
+  <script type="module" src="ataxx-ai-turn.mjs"></script>
+  <script type="module" src="ataxx-tour.mjs"></script>
+  <script type="module" src="ataxx-ui.mjs"></script>
 </head>
 
 <body>
@@ -109,8 +109,8 @@
            re-reading the whole board -->
       <div id="move-echo" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
-      <!-- Live visualization of the AI search while it thinks (worker or
-           sync fallback both stream progress events); filled by ataxx-trace.js.
+      <!-- Live visualization of the AI search while it thinks (the worker
+           streams progress events); filled by ataxx-trace.mjs.
            On the board, violet outlines the root move being evaluated and
            gold the best move found so far. -->
       <section id="ai-trace" class="hidden" aria-label="Recherche de l'IA en direct">
@@ -277,10 +277,9 @@
   </div>
 
   <script>
-    // Service workers require an http(s) origin; on file:// the origin is
-    // 'null' and register() rejects with an unhandled promise error, so skip
-    // it there — and catch any other registration failure (e.g. SW disabled).
-    if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+    // Register the offline service worker; catch any registration failure
+    // (e.g. SW disabled or an unsupported origin) so it never breaks the page.
+    if ('serviceWorker' in navigator) {
       window.addEventListener('load', function() {
         navigator.serviceWorker.register('sw.js').catch(function() {});
       });

@@ -1,8 +1,76 @@
+// Unit tests for the Ataxx guided tour, run with Node's built-in test runner:
+//   node --test ataxx/*.test.js
+//
+// The browser loads the split files as ES modules; under Node there is no
+// shared scope across files, so the tests read the .mjs sources directly,
+// strip the module syntax with mjsToClassic, concatenate them in dependency
+// order (the same order as the import statements) and evaluate them in one
+// shared function scope — what the browser's module graph provides.
+
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const A = require('./ataxx.js');
+
+// Stub globalThis.localStorage before loading modules: Node 26 has an
+// experimental localStorage global whose getter emits a warning when accessed
+// without --localstorage-file. Setting a plain object here replaces the getter.
+globalThis.localStorage = {
+    getItem: () => null,
+    setItem: () => {},
+    removeItem: () => {},
+};
+
+// Strip ES module syntax to make a source loadable via new Function().
+function mjsToClassic(src) {
+    src = src.replace(/^import\s+[\s\S]*?from\s+['"][^'"]+['"];?\s*$/gm, '');
+    src = src.replace(/^import\s+['"][^'"]+['"];?\s*$/gm, '');
+    src = src.replace(/^export\s*\{[\s\S]*?\};?\s*$/gm, '');
+    src = src.replace(/^export\s+default\s+.*?;?\s*$/gm, '');
+    src = src.replace(/^export\s+(const|let|var|function|class)\s/gm, '$1 ');
+    return src;
+}
+
+// Dependency order, same as the import statements (and index.html).
+const SOURCE_FILES = [
+    '../storage.mjs',
+    '../fx.mjs',
+    'ataxx-engine.mjs',
+    'ataxx-ai.mjs',
+    'ataxx-anim.mjs',
+    'ataxx-trace.mjs',
+    'ataxx-ai-turn.mjs',
+    'ataxx-tour.mjs',
+    'ataxx-ui.mjs',
+];
+
+function load_app() {
+    const src = SOURCE_FILES.map(function(f) {
+        return mjsToClassic(fs.readFileSync(path.join(__dirname, f), 'utf8'));
+    }).join('\n');
+    // Every top-level declaration becomes part of the export, through a
+    // getter so reassigned bindings (state, game_score_hist, ...) read live.
+    // One name per top-level declaration statement, so the scrape sees them
+    // all; a scraped name that is not actually defined throws at load.
+    const names = [];
+    const decl_re = /^(?:async\s+)?function\s*\*?\s+([A-Za-z_$][\w$]*)|^(?:var|let|const)\s+([A-Za-z_$][\w$]*)/gm;
+    let m;
+    while ((m = decl_re.exec(src))) {
+        const n = m[1] || m[2];
+        if (names.indexOf(n) === -1) {
+            names.push(n);
+        }
+    }
+    const check_stmt = names.map(function(n) {
+        return 'if (typeof ' + n + ' === "undefined") { throw new Error("ataxx test loader: scraped top-level declaration \\"' + n + '\\" is not defined (matched inside a comment?)"); }';
+    }).join('\n');
+    const export_stmt = check_stmt + '\nreturn {' + names.map(function(n) {
+        return 'get ' + n + '() { return ' + n + '; }';
+    }).join(',') + '};';
+    return new Function(src + '\n' + export_stmt)();
+}
+
+const A = load_app();
 
 A.settings.log_moves = false;
 
@@ -157,15 +225,15 @@ test('tour: HTML controls and offline shell are wired', () => {
     const sw = fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8');
     assert.match(html, /<button id="btn-ataxx-tour-exit"[^>]*>Fermer<\/button>/);
     assert.match(html, /<button id="btn-ataxx-tour"[^>]*>Guide<\/button>/);
-    const tourScript = html.indexOf('<script src="ataxx-tour.js" defer></script>');
-    const uiScript = html.indexOf('<script src="ataxx-ui.js" defer></script>');
+    const tourScript = html.indexOf('<script type="module" src="ataxx-tour.mjs"></script>');
+    const uiScript = html.indexOf('<script type="module" src="ataxx-ui.mjs"></script>');
     assert.ok(tourScript >= 0 && tourScript < uiScript, 'the tour loads before the UI boot');
-    assert.ok(sw.includes("'./ataxx-tour.js'"), 'the tour belongs to the offline shell');
-    assert.match(sw, /var CACHE = 'ataxx-v22';/);
+    assert.ok(sw.includes("'./ataxx-tour.mjs'"), 'the tour belongs to the offline shell');
+    assert.match(sw, /var CACHE = 'ataxx-v\d+';/);
 });
 
 test('tour: boot offers an unseen guide before starting the restored game', () => {
-    const ui = fs.readFileSync(path.join(__dirname, 'ataxx-ui.js'), 'utf8');
+    const ui = fs.readFileSync(path.join(__dirname, 'ataxx-ui.mjs'), 'utf8');
     assert.match(ui, /if \(!ataxx_tour_maybe_open\(\)\) \{\s*after_move\(null\);\s*\}/);
     assert.doesNotMatch(ui, /if \(!ataxx_restored_game\)\s*\{\s*ataxx_tour_maybe_open\(\);/);
 });

@@ -1,40 +1,51 @@
-/* ataxx-trace.js — the live "Recherche IA" panel: merges the search progress
-   events streamed by the worker (or the sliced sync fallback) into
-   `ai_trace` and renders the depth log, PV, eval breakdown and game
-   sparkline, plus the violet/gold root-scan highlights on the board.
-   Cosmetic only: the events never influence the search. Every DOM touch is
-   runtime-only, so the file stays loadable headless by the tests. Loaded
-   before ataxx-ui.js, whose boot runs last. */
+/* ataxx-trace.mjs — the live "Recherche IA" panel: merges the search progress
+   events streamed by the worker into `ai_trace` and renders the depth log,
+   PV, eval breakdown and game sparkline, plus the violet/gold root-scan
+   highlights on the board. Cosmetic only: the events never influence the
+   search. Every DOM touch is runtime-only, so the file stays loadable
+   headless by the tests. Loaded before ataxx-ui.mjs, whose boot runs last. */
+
+import { RED, state, other, cell_name } from './ataxx-engine.mjs';
+import { WIN_SCORE, evaluate_on, captures_on } from './ataxx-ai.mjs';
+import { cell_buttons, ai_thinking, tap_feedback, render } from './ataxx-ui.mjs';
+import { ataxx_tour_active } from './ataxx-tour.mjs';
 
 /* ---------- AI search trace (near-real-time visualization) ----------
-   While the AI thinks, the search (in the worker, or the sliced sync
-   fallback) streams progress events through the ctx.report hook: this UI
-   merges them into `ai_trace` and re-renders the panel on a rAF (events
-   can arrive much faster than frames). On the board, two outline colors
-   follow the root scan: violet = the move currently being evaluated, gold =
-   the best move found so far (gold marks the valuable one). Purely
-   cosmetic: the events never influence the search, and they are dropped
-   when their game_id is stale. */
+   While the AI thinks, the search (in the worker) streams progress events
+   through the ctx.report hook: this UI merges them into `ai_trace` and
+   re-renders the panel on a rAF (events can arrive much faster than frames).
+   On the board, two outline colors follow the root scan: violet = the move
+   currently being evaluated, gold = the best move found so far (gold marks
+   the valuable one). Purely cosmetic: the events never influence the search,
+   and they are dropped when their game_id is stale. */
 
-var ai_trace_on = false; // "Recherche IA" toggle, off by default, persisted in localStorage
+export var ai_trace_on = false; // "Recherche IA" toggle, off by default, persisted in localStorage
 try {
     if (typeof localStorage !== 'undefined' && localStorage.getItem('ataxx-ai-trace') === '1') {
         ai_trace_on = true;
     }
 } catch (err) { /* storage unavailable (private mode): keep the default */ }
 
-var ai_trace = null; // merged progress of the latest search (null = none yet)
-var trace_raf = 0;   // pending requestAnimationFrame id
-var trace_marks = { cur: [-1, -1], best: [-1, -1] }; // highlighted cell indexes
-var TRACE_LOG_MAX = 8;  // rows kept in the per-depth log
-var TRACE_EVAL_SCALE = 120; // eval score mapping to half of the eval bar (and sparkline)
+export var ai_trace = null; // merged progress of the latest search (null = none yet)
+export var trace_raf = 0;   // pending requestAnimationFrame id
+export var trace_marks = { cur: [-1, -1], best: [-1, -1] }; // highlighted cell indexes
+export var TRACE_LOG_MAX = 8;  // rows kept in the per-depth log
+export var TRACE_EVAL_SCALE = 120; // eval score mapping to half of the eval bar (and sparkline)
 // Relative score over the whole game: one point per applied move plus the
 // initial position, from Rouge's perspective. evaluate_on is zero-sum
 // (verified: eval(RED) + eval(BLUE) === 0), so the sign alone says who has
 // the advantage globally.
-var game_score_hist = [];
+export var game_score_hist = [];
 
-function trace_notation(from, to) {
+// Cross-module writers (the guided tour saves/restores these) cannot assign
+// to an imported binding — ES module imports are read-only live bindings —
+// so reassignments go through these setters. Reads use the imported live
+// bindings directly, which always see the current value.
+export function set_ai_trace(v) { ai_trace = v; }
+export function set_ai_trace_on(v) { ai_trace_on = v; }
+export function set_game_score_hist(v) { game_score_hist = v; }
+
+export function trace_notation(from, to) {
     if (from < 0 || to < 0) {
         return '—';
     }
@@ -48,7 +59,7 @@ function trace_notation(from, to) {
     return n;
 }
 
-function trace_score_text(score) {
+export function trace_score_text(score) {
     if (typeof score !== 'number') {
         return '';
     }
@@ -58,18 +69,18 @@ function trace_score_text(score) {
     return (score > 0 ? '+' : '') + Math.round(score);
 }
 
-function trace_fmt_nodes(n) {
+export function trace_fmt_nodes(n) {
     return Math.round(n).toLocaleString('fr-FR');
 }
 
-function trace_fmt_time(ms) {
+export function trace_fmt_time(ms) {
     if (ms >= 1000) {
         return (ms / 1000).toFixed(2).replace('.', ',') + ' s';
     }
     return Math.round(ms) + ' ms';
 }
 
-function on_ai_progress(info, gid) {
+export function on_ai_progress(info, gid) {
     if (typeof document === 'undefined' || !info || !state || gid !== state.game_id) {
         return; // stale event from a previous game
     }
@@ -133,7 +144,7 @@ function on_ai_progress(info, gid) {
     schedule_trace_render();
 }
 
-function schedule_trace_render() {
+export function schedule_trace_render() {
     if (!trace_raf && typeof requestAnimationFrame === 'function') {
         trace_raf = requestAnimationFrame(function() {
             trace_raf = 0;
@@ -145,7 +156,7 @@ function schedule_trace_render() {
 // Move the violet (cur) / gold (best) outlines to the given cell indexes.
 // The best mark takes a list: several root moves can tie for the best score,
 // and all of them are highlighted (the final pick is random among the ties).
-function set_trace_mark(kind, cells) {
+export function set_trace_mark(kind, cells) {
     var cls = kind === 'cur' ? 'ai-cur' : 'ai-best';
     var prev = trace_marks[kind];
     for (var k = 0; k < prev.length; k++) {
@@ -163,12 +174,12 @@ function set_trace_mark(kind, cells) {
     trace_marks[kind] = next;
 }
 
-function clear_trace_marks() {
+export function clear_trace_marks() {
     set_trace_mark('cur', []);
     set_trace_mark('best', []);
 }
 
-function render_ai_trace() {
+export function render_ai_trace() {
     if (typeof document === 'undefined') {
         return;
     }
@@ -197,17 +208,19 @@ function render_ai_trace() {
     }
     document.getElementById('trace-best-score').textContent = best_txt;
     // eval bar: centered on 0 (the AI's perspective), half bar = ±TRACE_EVAL_SCALE, mat = full
-    var eval = document.getElementById('trace-eval-fill');
+    // (named eval_el: `eval` is a restricted identifier in strict mode, and
+    // ES modules are always strict)
+    var eval_el = document.getElementById('trace-eval-fill');
     var sc = t ? t.best_score : null;
     if (typeof sc === 'number') {
         var half = Math.abs(sc) >= WIN_SCORE ? 1 : Math.min(1, Math.abs(sc) / TRACE_EVAL_SCALE);
-        eval.style.width = (half * 50) + '%';
-        eval.style.left = sc >= 0 ? '50%' : (50 - half * 50) + '%';
-        eval.classList.toggle('pos', sc >= 0);
-        eval.classList.toggle('neg', sc < 0);
+        eval_el.style.width = (half * 50) + '%';
+        eval_el.style.left = sc >= 0 ? '50%' : (50 - half * 50) + '%';
+        eval_el.classList.toggle('pos', sc >= 0);
+        eval_el.classList.toggle('neg', sc < 0);
     } else {
-        eval.style.width = '0%';
-        eval.classList.remove('pos', 'neg');
+        eval_el.style.width = '0%';
+        eval_el.classList.remove('pos', 'neg');
     }
     // PV line of the best move so far (plain notation: capture counts would
     // need each ply's own board, not the current one)
@@ -293,7 +306,7 @@ function render_ai_trace() {
     }
 }
 
-function reset_ai_trace() {
+export function reset_ai_trace() {
     ai_trace = null;
     clear_trace_marks();
     // seed the game sparkline with the initial position
@@ -301,7 +314,7 @@ function reset_ai_trace() {
     render_ai_trace();
 }
 
-function on_toggle_trace() {
+export function on_toggle_trace() {
     if (ataxx_tour_active) {
         return;
     }

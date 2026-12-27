@@ -353,7 +353,7 @@ body,
     line-height: 1;
 }
 
-/* hover proximity lean (same effect as Ataxx): game.js sets --hx/--hy
+/* hover proximity lean (same effect as Ataxx): game.mjs sets --hx/--hy
    (lean), --ha (cursor angle) and --hs (stretch) on a palette peg when the
    cursor nears it — the peg translates toward the cursor and elongates
    along that axis. Gated like in Ataxx; the JS checks the same queries.

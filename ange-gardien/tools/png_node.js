@@ -26,8 +26,7 @@ function loadPx(rootDir) {
 }
 
 // tools/png_lib.js -> PX_PNG_LIB, with the Node zlib level-9 deflate injected
-// as PX_ZLIB_DEFLATE — the platform dependency png_lib.js expects (without
-// it png_lib falls back to the legacy GJS Gio compressor).
+// as PX_ZLIB_DEFLATE — the platform dependency png_lib.js requires.
 function loadPng(rootDir) {
     return new Function('PX_ZLIB_DEFLATE',
         fs.readFileSync(path.join(rootDir, 'tools', 'png_lib.js'), 'utf8') + '\n;return PX_PNG_LIB;')(

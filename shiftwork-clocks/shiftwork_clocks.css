@@ -14,7 +14,7 @@ Example of usage:
          data-timezone="Europe/Paris"
          data-day-start="9" data-day-end="17">
 
-    <script src="shiftwork_clocks.js"></script>
+    <script type="module" src="shiftwork_clocks.mjs"></script>
 **/
 
 :root {

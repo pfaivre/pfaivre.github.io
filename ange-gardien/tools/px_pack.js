@@ -1,5 +1,4 @@
-// Sprite packer — Node port of the original GJS tool. Runs with plain Node
-// (no GJS required), from any working directory:
+// Sprite packer — runs with plain Node from any working directory:
 //
 //     node tools/px_pack.js            (from ange-gardien/)
 //     node ange-gardien/tools/px_pack.js   (from the repository root)
@@ -7,8 +6,7 @@
 // Phase 1 regenerates the M8 autotile .px variants from their primitives;
 // phase 2 packs every top-level sprites-pixel/*.px into ONE atlas PNG and
 // writes src/generated/sprites-pixel-data.mjs (+ the gitignored sprites-atlas.png dev
-// artifact). The packing algorithm, frame metadata (t/b/bot) and output
-// format are unchanged from the GJS version.
+// artifact).
 //
 // The logic is also loadable in unit tests without running the CLI:
 //     const PX_PACK = new Function('require', src + '\n;return PX_PACK;')(require);

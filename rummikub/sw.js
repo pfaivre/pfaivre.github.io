@@ -11,28 +11,28 @@
  * changes and old caches are dropped on activate.
  */
 
-var CACHE = 'rummikub-v11';
+var CACHE = 'rummikub-v12';
 
 var APP_SHELL = [
     './',
     './index.html',
     './rummikub.css',
-    './rummikub-rules.js',
-    './rummikub-engine.js',
-    './rummikub-remeld.js',
-    './rummikub-hint.js',
-    './rummikub-ai.js',
-    './rummikub-anim.js',
-    './rummikub-input.js',
-    './rummikub-modal.js',
-    './rummikub-board-tour.js',
-    './rummikub-auto.js',
-    './rummikub-dump.js',
-    './rummikub-ui.js',
+    './rummikub-rules.mjs',
+    './rummikub-engine.mjs',
+    './rummikub-remeld.mjs',
+    './rummikub-hint.mjs',
+    './rummikub-ai.mjs',
+    './rummikub-anim.mjs',
+    './rummikub-input.mjs',
+    './rummikub-modal.mjs',
+    './rummikub-board-tour.mjs',
+    './rummikub-auto.mjs',
+    './rummikub-dump.mjs',
+    './rummikub-ui.mjs',
     './manifest.webmanifest',
     '../index.css',
     '../components.css',
-    '../storage.js',
+    '../storage.mjs',
     './icons/rummikub.svg',
     './icons/icon-180.png',
     './icons/icon-192.png',

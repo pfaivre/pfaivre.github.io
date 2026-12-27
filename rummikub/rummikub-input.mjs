@@ -1,17 +1,29 @@
-/* rummikub-input.js — click input (tile selection, background clicks, the
-   action buttons) and drag & drop. Uses UI state declared in rummikub-ui.js
+/* rummikub-input.mjs — click input (tile selection, background clicks, the
+   action buttons) and drag & drop. Uses UI state declared in rummikub-ui.mjs
    at call time. */
+
+import { COLORS, tile_label } from './rummikub-rules.mjs';
+import {
+    state, selected, tile_full_label, container_of, move_tiles_to_meld,
+    move_tiles_to_rack, create_meld, draw_tile, undo_turn, has_pending_changes
+} from './rummikub-engine.mjs';
+import { animations_enabled, tap_feedback } from './rummikub-anim.mjs';
+import { maybe_run_ai_turns } from './rummikub-auto.mjs';
+import {
+    is_selected, tile_elements, tile_by_id, auto_playing, tile_color_letter,
+    meld_elements, render, set_status, set_hint, set_pending_announcement
+} from './rummikub-ui.mjs';
 
 // Click rules:
 //  - empty selection: select the tile
 //  - tile already selected: deselect it
 //  - tile in the rack: add it to the selection (multi-select)
 //  - tile on the table: move the current selection just before it
-function on_tile_click(tile) {
+export function on_tile_click(tile) {
     if (auto_playing) {
         return;
     }
-    hint = null;
+    set_hint(null);
     if (suppress_next_click) {
         // the click that follows a drag-and-drop must not act as a click
         suppress_next_click = false;
@@ -22,47 +34,47 @@ function on_tile_click(tile) {
     }
     if (is_selected(tile)) {
         selected.splice(selected.indexOf(tile), 1);
-        pending_announcement = tile_full_label(tile) + ' désélectionnée.';
+        set_pending_announcement(tile_full_label(tile) + ' désélectionnée.');
     } else if (selected.length === 0) {
         selected.push(tile);
-        pending_announcement = tile_full_label(tile) + ' sélectionnée.';
+        set_pending_announcement(tile_full_label(tile) + ' sélectionnée.');
     } else if (container_of(tile).zone === 'rack') {
         selected.push(tile);
-        pending_announcement = tile_full_label(tile) + ' ajoutée à la sélection.';
+        set_pending_announcement(tile_full_label(tile) + ' ajoutée à la sélection.');
     } else {
         var c = container_of(tile);
-        pending_announcement = selected.map(tile_full_label).join(', ') +
+        set_pending_announcement(selected.map(tile_full_label).join(', ') +
             (selected.length > 1 ? ' déplacées avant ' : ' déplacée avant ') +
-            tile_full_label(tile) + ' (groupe ' + (c.meld + 1) + ').';
+            tile_full_label(tile) + ' (groupe ' + (c.meld + 1) + ').');
         move_tiles_to_meld(selected.slice(), state.table[c.meld], tile);
     }
     tap_feedback();
     render();
 }
 
-function on_rack_background_click() {
+export function on_rack_background_click() {
     if (selected.length > 0 && !state.over && !auto_playing) {
-        pending_announcement = selected.map(tile_full_label).join(', ') +
-            (selected.length > 1 ? ' remises au rack.' : ' remise au rack.');
+        set_pending_announcement(selected.map(tile_full_label).join(', ') +
+            (selected.length > 1 ? ' remises au rack.' : ' remise au rack.'));
         move_tiles_to_rack(selected.slice());
         tap_feedback();
         render();
     }
 }
 
-function on_meld_background_click(meld_index) {
+export function on_meld_background_click(meld_index) {
     if (selected.length > 0 && !state.over && !auto_playing) {
-        pending_announcement = selected.map(tile_full_label).join(', ') +
+        set_pending_announcement(selected.map(tile_full_label).join(', ') +
             (selected.length > 1 ? ' ajoutées' : ' ajoutée') +
-            ' à la fin du groupe ' + (meld_index + 1) + '.';
+            ' à la fin du groupe ' + (meld_index + 1) + '.');
         move_tiles_to_meld(selected.slice(), state.table[meld_index], null);
         tap_feedback();
         render();
     }
 }
 
-function on_draw() {
-    hint = null;
+export function on_draw() {
+    set_hint(null);
     if (has_pending_changes()) {
         // safety net: the button is disabled in this state, but never draw
         // over unvalidated changes
@@ -98,18 +110,18 @@ function on_draw() {
     }
 }
 
-function on_undo() {
-    hint = null;
+export function on_undo() {
+    set_hint(null);
     set_status(null);
     undo_turn();
     render();
 }
 
-function on_new_meld() {
-    hint = null;
+export function on_new_meld() {
+    set_hint(null);
     if (selected.length > 0 && !state.over) {
-        pending_announcement = selected.map(tile_full_label).join(', ') +
-            ' : nouveau groupe créé sur la table.';
+        set_pending_announcement(selected.map(tile_full_label).join(', ') +
+            ' : nouveau groupe créé sur la table.');
         create_meld(selected.slice());
         render();
     }
@@ -117,14 +129,14 @@ function on_new_meld() {
 
 /* ---------- Drag & drop ---------- */
 
-var drag = null;            // { tiles, startX, startY, active, ghost, target }
-var suppress_next_click = false;
-var DRAG_THRESHOLD_PX = 6;
+export var drag = null;            // { tiles, startX, startY, active, ghost, target }
+export var suppress_next_click = false;
+export var DRAG_THRESHOLD_PX = 6;
 // gap kept between the fingertip and the bottom of the drag ghost on touch
-var DRAG_GHOST_FINGER_GAP_PX = 24;
-var DRAG_GHOST_VIEWPORT_MARGIN_PX = 8;
+export var DRAG_GHOST_FINGER_GAP_PX = 24;
+export var DRAG_GHOST_VIEWPORT_MARGIN_PX = 8;
 
-function on_tile_pointer_down(event, tile) {
+export function on_tile_pointer_down(event, tile) {
     if (state.over || auto_playing || event.button !== 0) {
         return;
     }
@@ -139,7 +151,7 @@ function on_tile_pointer_down(event, tile) {
     };
 }
 
-function start_drag_ghost(event) {
+export function start_drag_ghost(event) {
     var ghost = document.createElement('div');
     ghost.id = 'drag-ghost';
     // purely visual drag clone: keep it out of the accessibility tree (its
@@ -166,7 +178,7 @@ function start_drag_ghost(event) {
     });
 }
 
-function move_drag_ghost(event) {
+export function move_drag_ghost(event) {
     if (event.pointerType === 'mouse') {
         drag.ghost.style.left = (event.clientX + 10) + 'px';
         drag.ghost.style.top = (event.clientY + 10) + 'px';
@@ -187,7 +199,7 @@ function move_drag_ghost(event) {
 
 // Drop target under the pointer: { type: 'before-tile', tile } |
 // { type: 'meld-end', meld } | { type: 'rack' } | { type: 'new-meld' }
-function drop_target_at(x, y) {
+export function drop_target_at(x, y) {
     var el = document.elementFromPoint(x, y);
     while (el) {
         if (el.tileId != null && tile_by_id[el.tileId]) {
@@ -211,7 +223,7 @@ function drop_target_at(x, y) {
     return null;
 }
 
-function clear_drop_highlights() {
+export function clear_drop_highlights() {
     var els = document.querySelectorAll('.drop-target, .drop-before');
     for (var i = 0; i < els.length; i++) {
         els[i].classList.remove('drop-target');
@@ -219,7 +231,7 @@ function clear_drop_highlights() {
     }
 }
 
-function highlight_drop_target(target) {
+export function highlight_drop_target(target) {
     clear_drop_highlights();
     if (!target) {
         return;
@@ -245,7 +257,7 @@ function highlight_drop_target(target) {
     }
 }
 
-function on_pointer_move(event) {
+export function on_pointer_move(event) {
     if (!drag) {
         return;
     }
@@ -262,8 +274,8 @@ function on_pointer_move(event) {
     highlight_drop_target(drag.target);
 }
 
-function apply_drop() {
-    hint = null;
+export function apply_drop() {
+    set_hint(null);
     var target = drag.target;
     if (!target) {
         return;
@@ -282,7 +294,7 @@ function apply_drop() {
     }
 }
 
-function cleanup_drag() {
+export function cleanup_drag() {
     if (drag.ghost) {
         drag.ghost.remove();
     }
@@ -294,7 +306,7 @@ function cleanup_drag() {
     });
 }
 
-function on_pointer_up(event) {
+export function on_pointer_up(event) {
     if (!drag) {
         return;
     }
@@ -311,7 +323,7 @@ function on_pointer_up(event) {
     drag = null;
 }
 
-function on_pointer_cancel() {
+export function on_pointer_cancel() {
     if (drag && drag.active) {
         cleanup_drag();
         suppress_next_click = true;

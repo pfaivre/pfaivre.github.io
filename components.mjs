@@ -1,14 +1,13 @@
-/* components.js — shared behaviors for all pages, loaded with defer.
-   Currently: a lightbox for article images. An <a class="img-zoom"
-   href="full.png"> wrapping an <img> opens the image full-size in an
-   overlay on click (Esc or click closes it); without JS the link still
-   works and opens the raw image in a new tab. */
+// components.mjs — shared behaviors for all pages, loaded as a module.
+// Currently: a lightbox for article images. An <a class="img-zoom"
+// href="full.png"> wrapping an <img> opens the image full-size in an
+// overlay on click (Esc or click closes it); without JS the link still
+// works and opens the raw image in a new tab.
+//
+// Side-effect module: no exports. Guards on `typeof document` so it stays
+// loadable headless by the tests.
 
-(function() {
-    'use strict';
-    if (typeof document === 'undefined') {
-        return;
-    }
+if (typeof document !== 'undefined') {
 
     function onReady(fn) {
         if (document.readyState === 'loading') {
@@ -242,7 +241,7 @@
             btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
                 'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
                 '<rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>' +
-                '<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+                '<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 0-2 2v1"/></svg>';
             btn.addEventListener('click', function(e) {
                 e.preventDefault();
                 e.stopPropagation();
@@ -253,7 +252,7 @@
                         btn.title = 'Code copié !';
                         setTimeout(function() {
                             btn.classList.remove('copied');
-                            btn.title = 'Copier le code';
+                            btn.title = 'Copier le contenu du bloc de code';
                         }, 1500);
                     }
                 });
@@ -261,4 +260,4 @@
             pre.appendChild(btn);
         });
     });
-})();
+}

@@ -1,5 +1,16 @@
-/* rummikub-auto.js — AI turn orchestration (vs-IA mode) and the auto-play
-   animation loop. Uses UI state declared in rummikub-ui.js at call time. */
+/* rummikub-auto.mjs — AI turn orchestration (vs-IA mode) and the auto-play
+   animation loop. Uses UI state declared in rummikub-ui.mjs at call time. */
+
+import { settings, hint_mode } from './rummikub-rules.mjs';
+import {
+    state, snapshot, save_game, container_of, normalize_meld, set_defer_normalize
+} from './rummikub-engine.mjs';
+import { find_hint, apply_plan_step } from './rummikub-hint.mjs';
+import { AI_LEVELS, ai_play_turn } from './rummikub-ai.mjs';
+import {
+    render, set_status, auto_playing, set_auto_playing, set_ai_view, set_hint
+} from './rummikub-ui.mjs';
+import { log_state_dump } from './rummikub-dump.mjs';
 
 // After the human's turn (validate or draw), each AI opponent plays in
 // turn. Input is locked (auto_playing) while they play, and the rack keeps
@@ -11,8 +22,8 @@ async function maybe_run_ai_turns() {
     if (!state.opponents || state.opponents.length === 0) {
         return;
     }
-    auto_playing = true;
-    ai_view = { human_rack: state.rack.slice() };
+    set_auto_playing(true);
+    set_ai_view({ human_rack: state.rack.slice() });
     var gid = state.game_id;
     render();
     for (var i = 0; i < state.opponents.length; i++) {
@@ -49,20 +60,20 @@ async function maybe_run_ai_turns() {
     // fresh turn baseline for the human: the AI committed table changes
     state.turn_start = snapshot();
     save_game(); // persist the position once the AI turns are done
-    ai_view = null;
-    auto_playing = false;
+    set_ai_view(null);
+    set_auto_playing(false);
     set_status(state.over ? null : 'À vous de jouer.', '');
     render();
 }
 
-function sleep(ms) {
+export function sleep(ms) {
     return new Promise(function(resolve) { setTimeout(resolve, ms); });
 }
 
 // Delay before animating a tile: tiles pulled from another meld
 // (reorganizations) get a small extra pause so the move is easier to follow.
 // Must be called BEFORE the tile is moved.
-function auto_delay_for(tile) {
+export function auto_delay_for(tile) {
     return container_of(tile).zone === 'table' ? 550 : 300;
 }
 
@@ -73,9 +84,9 @@ async function on_auto() {
     if (state.over || auto_playing || !settings.allow_auto) {
         return;
     }
-    hint = null;
-    auto_playing = true;
-    defer_normalize = true;
+    set_hint(null);
+    set_auto_playing(true);
+    set_defer_normalize(true);
     var gid = state.game_id;
     // once a new game starts, this loop must stop touching the shared state
     function stale() {
@@ -131,8 +142,8 @@ async function on_auto() {
     }
     // re-sort every meld once at the end, so during the animation each tile
     // simply lands where it is dropped
-    defer_normalize = false;
-    auto_playing = false;
+    set_defer_normalize(false);
+    set_auto_playing(false);
     state.table.forEach(normalize_meld);
     if (played_any) {
         set_status('Coups joués : validez le tour, ou annulez pour revenir en arrière.', 'hint');
@@ -141,3 +152,7 @@ async function on_auto() {
     }
     render();
 }
+
+// Async functions are exported here (not inline) so the test loader's
+// mjsToClassic helper can evaluate this file in a classic scope.
+export { maybe_run_ai_turns, on_auto };

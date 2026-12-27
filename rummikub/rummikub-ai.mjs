@@ -1,8 +1,19 @@
+/* rummikub-ai.mjs — AI difficulty levels and complete AI-turn behavior.
+   Depends on rummikub-rules.mjs, rummikub-hint.mjs and rummikub-engine.mjs. */
+
+import { MIN_MELD } from './rummikub-rules.mjs';
+import {
+    REORG_CREATE_MAX, REORG_ADD_MAX, find_hint, apply_plan_step
+} from './rummikub-hint.mjs';
+import {
+    state, run_as, validate_turn, undo_turn, draw_tile, end_by_empty_pool
+} from './rummikub-engine.mjs';
+
 // AI difficulty levels. Each level picks the search mode ('any' = first move
 // found, 'best' = most rack tiles), how many moves are played per turn, and
 // the reorg search depth caps passed to find_hint — deeper caps find bigger
 // reorganizations but cost time (worst case ~0.5 s per move at 'hard').
-var AI_LEVELS = {
+export var AI_LEVELS = {
     // remeld = node budget for the stage-4 multi-meld reorganization
     easy:   { mode: 'any',  max_moves: 1,  create_max: MIN_MELD,         add_max: 1,            remeld: 0 },
     normal: { mode: 'best', max_moves: 50, create_max: REORG_CREATE_MAX, add_max: REORG_ADD_MAX, remeld: 15000 },
@@ -15,7 +26,7 @@ var AI_LEVELS = {
 // difficulty: a key of AI_LEVELS ('easy', 'normal', 'hard'); unknown values
 // fall back to 'normal'. on_step(step), if given, is called just before
 // each plan step is applied. Returns { played, points, drew, won }.
-function ai_play_turn(opp, difficulty, on_step) {
+export function ai_play_turn(opp, difficulty, on_step) {
     var level = AI_LEVELS[difficulty] || AI_LEVELS.normal;
     var h0 = state.history.length;
     var summary = run_as(opp, function() {

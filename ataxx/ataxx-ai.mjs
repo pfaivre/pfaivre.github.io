@@ -1,9 +1,10 @@
-/* ataxx-ai.js — the AI opponent. Loaded after ataxx-engine.js (in index.html
-   and in ataxx-ai-worker.js); uses the engine's board representation and pure
-   helpers (legal_moves_on, apply_on, counts_on, row_of, col_of, idx, other,
-   RED/BLUE/EMPTY/BLOCKED, CELL_COUNT, BOARD_SIZE). This file is pure itself:
+/* ataxx-ai.mjs — the AI opponent. Imports ataxx-engine.mjs (both in the page
+   and in ataxx-ai-worker.mjs); uses the engine's board representation and
+   pure helpers (legal_moves_on, apply_on, unapply_on, counts_on, cells_hash,
+   board_hash, move_count_on, other, NEIGHBORS/NEIGHBOR_JUMP, IS_EDGE/IS_CORNER,
+   ZOB_TURN, RED/BLUE/EMPTY/BLOCKED, CELL_COUNT). This file is pure itself:
    no DOM, no timers, no state that survives a call, so it runs headless in
-   the unit tests (via ataxx.js) and inside the Web Worker. The only
+   the unit tests (module syntax stripped) and inside the Web Worker. The only
    module-level mutable data are scratch buffers (SCAN_REACH/SCAN_ADJ/
    REACH_OPP_SCRATCH), rewritten at the start of every use; scan_board hands
    two of them out as *_scratch fields valid only until the next call.
@@ -17,25 +18,31 @@
    hanging pieces (own pieces the opponent can actually flip next move) +
    corner/edge anchors + growth potential early on. */
 
-var DIFFICULTIES = ['easy', 'normal', 'hard'];
+import {
+    CELL_COUNT, EMPTY, RED, BLUE, BLOCKED,
+    NEIGHBORS, NEIGHBOR_JUMP, IS_EDGE, IS_CORNER, ZOB_TURN,
+    other, legal_moves_on, move_count_on, cells_hash, board_hash,
+    apply_on, unapply_on, counts_on
+} from './ataxx-engine.mjs';
+
+export var DIFFICULTIES = ['easy', 'normal', 'hard'];
 
 // difficulty -> search profile. max_depth bounds iterative deepening, budget_ms
 // the total thinking time (the worker runs off-thread, so the budget bounds
-// the wait; on the file:// fallback the UI slices the same budget into
-// macrotasks). easy stays beatable: depth 1 plus a blunder chance and a small
+// the wait). easy stays beatable: depth 1 plus a blunder chance and a small
 // margin so it sometimes picks a near-best instead of the best move.
-var AI_LEVELS = {
+export var AI_LEVELS = {
     easy: { max_depth: 2, budget_ms: 60, tt: true, jump_cut: false, blunder: 0.3, margin: 0.3 },
     normal: { max_depth: 6, budget_ms: 400, tt: true, jump_cut: true, blunder: 0, margin: 0 },
     hard: { max_depth: 14, budget_ms: 5000, tt: true, jump_cut: true, blunder: 0, margin: 0 }
 };
 
-var WIN_SCORE = 100000; // mate detection threshold: terminal scores use a
+export var WIN_SCORE = 100000; // mate detection threshold: terminal scores use a
 // 2*WIN_SCORE base (see terminal_score) so any mate still satisfies
 // |score| >= WIN_SCORE
-var QUIESCENCE_DEPTH = 6; // capture-only plies followed at the horizon
-var TIME_CHECK_MASK = 511; // the search checks its deadline every 512 nodes
-var JUMP_CUT_MIN_EMPTIES = 12; // dominated jumps are cut only while the board is open
+export var QUIESCENCE_DEPTH = 6; // capture-only plies followed at the horizon
+export var TIME_CHECK_MASK = 511; // the search checks its deadline every 512 nodes
+export var JUMP_CUT_MIN_EMPTIES = 12; // dominated jumps are cut only while the board is open
 
 // Evaluation weights, relative to the piece count. The piece count dominates
 // on purpose: a clone grows it by one and no tactical term may outweigh that.
@@ -45,7 +52,7 @@ var JUMP_CUT_MIN_EMPTIES = 12; // dominated jumps are cut only while the board i
 // strategy literature. pot (reachable empty cells = clone targets) matters
 // more in the opening; edge/corner anchors are stable because they have few
 // neighbors to be flipped from.
-var EVAL_WEIGHTS = { piece: 10, mob: 1, hang: 3, corner: 4, edge: 1, pot: 0.8 };
+export var EVAL_WEIGHTS = { piece: 10, mob: 1, hang: 3, corner: 4, edge: 1, pot: 0.8 };
 
 /* ---------- search node state ----------
    The search plays every move on one shared board via the engine's
@@ -63,8 +70,8 @@ var EVAL_WEIGHTS = { piece: 10, mob: 1, hang: 3, corner: 4, edge: 1, pot: 0.8 };
 // avoids allocating four Int8Array(CELL_COUNT) per evaluation. scan_board
 // returns them as its adj_scratch/reach_scratch fields: shared module buffers,
 // so a result's scratch rows are valid only until the next scan_board call.
-var SCAN_REACH = [new Int8Array(CELL_COUNT), new Int8Array(CELL_COUNT)];
-var SCAN_ADJ = [new Int8Array(CELL_COUNT), new Int8Array(CELL_COUNT)];
+export var SCAN_REACH = [new Int8Array(CELL_COUNT), new Int8Array(CELL_COUNT)];
+export var SCAN_ADJ = [new Int8Array(CELL_COUNT), new Int8Array(CELL_COUNT)];
 
 // One pass over the board computing, per side (indexed by player value,
 // 1 = RED, 2 = BLUE):
@@ -78,7 +85,7 @@ var SCAN_ADJ = [new Int8Array(CELL_COUNT), new Int8Array(CELL_COUNT)];
 //     piece, counted per piece like legal_moves_on, i.e. with multiplicity)
 //   - counts: { red, blue, empty, blocked }, same as counts_on
 // Only the small per-side summary arrays are freshly allocated per call.
-function scan_board(board) {
+export function scan_board(board) {
     var reach = SCAN_REACH;
     var adj = SCAN_ADJ;
     reach[0].fill(0); reach[1].fill(0);
@@ -144,7 +151,7 @@ function scan_board(board) {
 // individually (not just summed) so the trace UI can show *why* a position
 // scores the way it does. The growth-potential weight fades as the board
 // fills (endgame: material and stability dominate).
-function eval_terms(board, player) {
+export function eval_terms(board, player) {
     // one scan_board pass gives counts AND mobility — no separate counts_on
     // or move_count_on calls (mob is exactly the legal-move count, multiplicity
     // included, so the evaluation is unchanged)
@@ -155,7 +162,7 @@ function eval_terms(board, player) {
 // scans once per node and reuses the result for the stand-pat, the terminal
 // check via mob, and the capture filter via adj_scratch/reach_scratch — no
 // second pass).
-function eval_terms_scan(s, player) {
+export function eval_terms_scan(s, player) {
     var c = s.counts;
     var opp = other(player);
     var diff = player === RED ? c.red - c.blue : c.blue - c.red;
@@ -174,7 +181,7 @@ function eval_terms_scan(s, player) {
 
 // Static evaluation from `player`'s perspective: the sum of the terms, in the
 // same order as the former inline expression, so the value is unchanged.
-function evaluate_on(board, player) {
+export function evaluate_on(board, player) {
     var t = eval_terms(board, player);
     return t.piece + t.mob + t.hang + t.corner + t.edge + t.pot;
 }
@@ -188,7 +195,7 @@ function evaluate_on(board, player) {
 // which makes no progress toward filling the board and can leave the game
 // cycling. The base is 2*WIN_SCORE so even the slowest mate stays above
 // WIN_SCORE and is still caught by the |score| >= WIN_SCORE checks.
-function terminal_score(c, player, ply) {
+export function terminal_score(c, player, ply) {
     var diff = player === RED ? c.red - c.blue : c.blue - c.red;
     ply = ply || 0;
     if (diff > 0) {
@@ -203,7 +210,7 @@ function terminal_score(c, player, ply) {
 /* ---------- move generation and ordering ---------- */
 
 // Captures a move landing on `to` would make, computed without applying it.
-function captures_on(board, to, opp) {
+export function captures_on(board, to, opp) {
     var n = 0;
     var nb = NEIGHBORS[1][to];
     for (var k = 0; k < nb.length; k++) {
@@ -225,7 +232,7 @@ function captures_on(board, to, opp) {
 // Scratch buffer for the opponent-reach bitmap in ai_moves_on, reused
 // across calls (zeroed at the start of each use) instead of allocating a new
 // Int8Array per node.
-var REACH_OPP_SCRATCH = new Int8Array(CELL_COUNT);
+export var REACH_OPP_SCRATCH = new Int8Array(CELL_COUNT);
 
 // Cells the opponent could land on next (within Chebyshev 2 of an enemy
 // piece), built into REACH_OPP_SCRATCH. Called lazily — only once a dominated
@@ -233,7 +240,7 @@ var REACH_OPP_SCRATCH = new Int8Array(CELL_COUNT);
 // pieces and most nodes have no dominated jump at all. The result is a pure
 // function of the board, so lazy building yields exactly the same kept set as
 // building it up front.
-function scan_reach_opp(board, opp) {
+export function scan_reach_opp(board, opp) {
     var reachOpp = REACH_OPP_SCRATCH;
     reachOpp.fill(0);
     for (var i = 0; i < CELL_COUNT; i++) {
@@ -253,7 +260,7 @@ function scan_reach_opp(board, opp) {
 // and dominates) AND the origin piece is not attackable next move (no empty
 // cell adjacent to the origin that the opponent could land on). reachOpp is
 // passed null and built on demand via scan_reach_opp.
-function keep_jump_cut(board, player, opp, mv, reach) {
+export function keep_jump_cut(board, player, opp, mv, reach) {
     var nbTo = NEIGHBORS[1][mv.to];
     var dominated = false;
     for (var nk = 0; nk < nbTo.length; nk++) {
@@ -276,7 +283,7 @@ function keep_jump_cut(board, player, opp, mv, reach) {
     return false;
 }
 
-function ai_moves_on(board, player, empty_count, jump_cut) {
+export function ai_moves_on(board, player, empty_count, jump_cut) {
     var moves = legal_moves_on(board, player);
     if (!jump_cut || JUMP_CUT_MIN_EMPTIES <= 0 || empty_count < JUMP_CUT_MIN_EMPTIES) {
         return moves;
@@ -306,7 +313,7 @@ function ai_moves_on(board, player, empty_count, jump_cut) {
 // per-move neighbor rescan and no extra reach pass. Jump-cut is applied to the
 // capture jumps with the same per-move rule as ai_moves_on, so the kept set
 // (and its order, before the caller's stable sort) is identical.
-function cap_moves_on(board, player, opp, adjOpp, reachOpp, empty_count, jump_cut) {
+export function cap_moves_on(board, player, opp, adjOpp, reachOpp, empty_count, jump_cut) {
     var caps = [];
     var cut = jump_cut && JUMP_CUT_MIN_EMPTIES > 0 && empty_count >= JUMP_CUT_MIN_EMPTIES;
     var reach = { value: reachOpp };
@@ -338,7 +345,7 @@ function cap_moves_on(board, player, opp, adjOpp, reachOpp, empty_count, jump_cu
 
 // Search order: the transposition-table best move first, then captures (more
 // first), then corner/edge destinations, clones before jumps.
-function order_moves(board, moves, opp, tt_move) {
+export function order_moves(board, moves, opp, tt_move) {
     var scored = [];
     for (var i = 0; i < moves.length; i++) {
         var mv = moves[i];
@@ -367,7 +374,7 @@ function order_moves(board, moves, opp, tt_move) {
 // play the search currently expects. Display only — the search itself never
 // relies on it, and entries may come from a shallower iteration, which is fine
 // for a preview.
-function pv_from(board, player, depth, tt) {
+export function pv_from(board, player, depth, tt) {
     var pv = [];
     if (!tt) {
         return pv;
@@ -388,7 +395,7 @@ function pv_from(board, player, depth, tt) {
 
 // PV starting with a known root move (the root position itself is never stored
 // in the TT, so the root move is prepended explicitly).
-function pv_with_root(board, turn, depth, tt, root_move) {
+export function pv_with_root(board, turn, depth, tt, root_move) {
     var child = board.slice();
     apply_on(child, root_move);
     return [{ from: root_move.from, to: root_move.to }].concat(
@@ -403,7 +410,7 @@ function pv_with_root(board, turn, depth, tt, root_move) {
 // position, and the node/time counters. One builder, so the three event
 // kinds (root in ai_root_moves, depth via depth_event, done in
 // ai_search_finish) can never drift apart.
-function event_payload(board, turn, depth, ctx, best_move, best_moves) {
+export function event_payload(board, turn, depth, ctx, best_move, best_moves) {
     var child = board.slice();
     apply_on(child, best_move);
     return {
@@ -424,7 +431,7 @@ function event_payload(board, turn, depth, ctx, best_move, best_moves) {
 // visualization of the search — {type:'nodes'|'root'|'depth'|'start'|'done',
 // ...} — always with nodes and ms since the ctx was created. It never
 // influences the search itself.
-function new_search_ctx(budget_ms) {
+export function new_search_ctx(budget_ms) {
     return {
         deadline: Date.now() + budget_ms,
         start: Date.now(),
@@ -444,7 +451,7 @@ function new_search_ctx(budget_ms) {
 // A copy of ctx with only the deadline changed, keeping the level's config
 // (tt/jump_cut/margin/report): used to redo a depth-1 that a tiny budget cut
 // short, so the redo searches exactly like the session would have.
-function ctx_with_deadline(ctx, budget_ms) {
+export function ctx_with_deadline(ctx, budget_ms) {
     var copy = new_search_ctx(budget_ms);
     copy.tt = ctx.tt;
     copy.jump_cut = ctx.jump_cut;
@@ -453,7 +460,7 @@ function ctx_with_deadline(ctx, budget_ms) {
     return copy;
 }
 
-function check_time(ctx) {
+export function check_time(ctx) {
     if ((ctx.nodes & TIME_CHECK_MASK) === 0 && Date.now() > ctx.deadline) {
         ctx.aborted = true;
     }
@@ -466,7 +473,7 @@ function check_time(ctx) {
 
 // Quiescence: at the horizon, follow capturing moves only, so the evaluation
 // never stands just before a capture swings it. Stand-pat plus captures.
-function quiescence(board, player, alpha, beta, ctx, qleft, ply) {
+export function quiescence(board, player, alpha, beta, ctx, qleft, ply) {
     ply = ply || 0;
     ctx.nodes++;
     check_time(ctx);
@@ -535,7 +542,7 @@ function quiescence(board, player, alpha, beta, ctx, qleft, ply) {
 // Negamax with alpha-beta pruning and a Zobrist transposition table.
 // Terminal: board full, a side wiped out, or neither side can move (a double
 // pass); a single pass recurses with the same board and the other player.
-function negamax(board, player, depth, alpha, beta, ctx, qleft, ply) {
+export function negamax(board, player, depth, alpha, beta, ctx, qleft, ply) {
     ply = ply || 0;
     ctx.nodes++;
     check_time(ctx);
@@ -634,7 +641,7 @@ function negamax(board, player, depth, alpha, beta, ctx, qleft, ply) {
 // contains every move within that margin of the best score (used by the easy
 // level to vary its play). Depth 1 (evaluate_on per move) always completes;
 // deeper depths honor ctx and return null when aborted mid-iteration.
-function ai_root_moves(board, turn, depth, ctx) {
+export function ai_root_moves(board, turn, depth, ctx) {
     // fresh incremental state for this root call (the shared board is back at
     // the root position: every apply above was paired with an unapply)
     ctx.st = { hash: cells_hash(board), counts: counts_on(board) };
@@ -693,18 +700,18 @@ function ai_root_moves(board, turn, depth, ctx) {
 
 /* ---------- resumable iterative-deepening session ----------
 
-   One session per AI turn, driven by the single ai_run_session loop (below)
-   so the two paths can never drift: the worker (ai_choose_move) drains it
-   under one hard deadline, the file:// fallback (fallback_sync_ai in
-   ataxx-ai-turn.js) pulls one step per macrotask. All state — hard deadline,
-   transposition table, best move set so far, node count — lives in the
-   session; the progress events are built by the single helpers below. */
+   One session per AI turn, driven by the single ai_run_session loop (below).
+   The worker (ai_choose_move) drains it under one hard deadline; the session
+   API also allows pulling one step per macrotask (used by the tests to
+   simulate sliced searches). All state — hard deadline, transposition table,
+   best move set so far, node count — lives in the session; the progress
+   events are built by the single helpers below. */
 
 // Creates a search session for `turn` on `board`. budget_ms overrides the
 // level's budget (used by tests). on_report (optional) receives the
 // start/depth/done progress events; the per-root-move and node events flow
 // through ctx.report (ai_root_moves and check_time), exactly as before.
-function ai_new_search(board, turn, difficulty, budget_ms, on_report) {
+export function ai_new_search(board, turn, difficulty, budget_ms, on_report) {
     var level = AI_LEVELS[difficulty] || AI_LEVELS.normal;
     var ctx = new_search_ctx(budget_ms || level.budget_ms);
     ctx.tt = level.tt ? new Map() : null;
@@ -751,7 +758,7 @@ function ai_new_search(board, turn, difficulty, budget_ms, on_report) {
 // the caller may retry the same depth with a bigger slice). slice_ms bounds
 // this step only — the session's hard deadline always applies; the worker
 // passes Infinity, the sliced fallback passes its slice.
-function ai_search_step(sess, slice_ms) {
+export function ai_search_step(sess, slice_ms) {
     var ctx = sess.ctx;
     if (sess.done) {
         return 'done';
@@ -780,7 +787,7 @@ function ai_search_step(sess, slice_ms) {
 // Progress event for a completed depth: the tied best set, the PV and the
 // eval-terms breakdown of the position after the leading move — the single
 // builder shared by the worker and the sliced fallback.
-function depth_event(sess, res) {
+export function depth_event(sess, res) {
     var mv = res.moves[0];
     var payload = event_payload(sess.board, sess.turn, sess.depth, sess.ctx, mv, res.moves);
     payload.type = 'depth';
@@ -794,7 +801,7 @@ function depth_event(sess, res) {
 // Ends a session: picks randomly among the tied best moves, emits the 'done'
 // event carrying the move actually played, and returns it (null when the side
 // to move has no legal move at all).
-function ai_search_finish(sess) {
+export function ai_search_finish(sess) {
     if (!sess.best) {
         // depth 1 was cut short (tiny budget): redo it without a deadline,
         // keeping the level's config (tt/jump_cut/margin/report)
@@ -822,12 +829,11 @@ function ai_search_finish(sess) {
 
 /* ---------- the single session driver ----------
 
-   One loop drives every search session, so the worker and the file://
-   fallback can never drift apart (this seam once shipped a bug: an aborted
-   slice was mistaken for a stop and the search collapsed to depth 1 with
-   time left). The worker (ai_choose_move) drains ai_run_session in one go
-   under the single hard deadline; the fallback (fallback_sync_ai in
-   ataxx-ai-turn.js) pulls one step per macrotask so the page keeps painting. */
+   One loop drives every search session (this seam once shipped a bug: an
+   aborted slice was mistaken for a stop and the search collapsed to depth 1
+   with time left). The worker (ai_choose_move) drains ai_run_session in one
+   go under the single hard deadline; a caller may also pull one step per
+   macrotask by passing a slice_fn. */
 
 // Drives `sess` one ai_search_step per pull; each yield carries the step's
 // status ('depth' | 'aborted' | 'done'). slice_fn (null = Infinity, the
@@ -835,7 +841,8 @@ function ai_search_finish(sess) {
 // aborted step is retried while the hard deadline is still ahead and ends the
 // loop once time is out. The generator's return value is the chosen move
 // (ai_search_finish: random among the tied best), null when the side to move
-// has no legal move.
+// has no legal move. Declared without the `export` prefix (mjsToClassic, the
+// test helper, does not strip `export function*`), exported via the list below.
 function* ai_run_session(sess, slice_fn) {
     var st = 'depth';
     while (st === 'depth' || (st === 'aborted' && Date.now() < sess.hard_deadline)) {
@@ -844,6 +851,7 @@ function* ai_run_session(sess, slice_fn) {
     }
     return ai_search_finish(sess);
 }
+export { ai_run_session };
 
 // Picks a move for `turn` on `board` by draining the single session driver
 // (ai_run_session) under one hard deadline. Depth 1 always completes and
@@ -856,7 +864,7 @@ function* ai_run_session(sess, slice_fn) {
 // passed explicitly and the global `state` is never read, so the worker
 // needs no graft and the tests stay headless. Returns null when the side to
 // move has no legal move.
-function ai_choose_move(board, turn, difficulty, budget_ms, on_report) {
+export function ai_choose_move(board, turn, difficulty, budget_ms, on_report) {
     if (!board || move_count_on(board, turn) === 0) {
         return null;
     }
