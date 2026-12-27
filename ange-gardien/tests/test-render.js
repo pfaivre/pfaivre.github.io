@@ -40,15 +40,16 @@ test('render: FONT_INDEX gives O(1) charset lookup with ? fallback', () => {
     assertEqual(R.FONT_INDEX['\u0001'], undefined, 'unknown char -> undefined (caller falls back)');
 });
 
-test('render: text_line_height uses the unified shadow offset per font', () => {
+test('render: text_line_height uses the unified shadow offset per font, scaled with the glyphs', () => {
     const r = new R.Renderer(fake_canvas());
-    // small font: gh=8, shadow offset=1
-    assertEqual(r.text_line_height(1, false), 8 * 1 + 1, 'small scale 1');
-    assertEqual(r.text_line_height(2, false), 8 * 2 + 1, 'small scale 2');
-    assertEqual(r.text_line_height(3, false), 8 * 3 + 1, 'small scale 3');
+    // small font: gh=8, shadow offset=1 (scaled: the shadow lives on the
+    // same pixel grid as the glyphs — uniform pixel scaling)
+    assertEqual(r.text_line_height(1, false), 8 * 1 + 1 * 1, 'small scale 1');
+    assertEqual(r.text_line_height(2, false), 8 * 2 + 1 * 2, 'small scale 2');
+    assertEqual(r.text_line_height(3, false), 8 * 3 + 1 * 3, 'small scale 3');
     // big font: gh=14, shadow offset=2
-    assertEqual(r.text_line_height(1, true), 14 * 1 + 2, 'big scale 1');
-    assertEqual(r.text_line_height(2, true), 14 * 2 + 2, 'big scale 2');
+    assertEqual(r.text_line_height(1, true), 14 * 1 + 2 * 1, 'big scale 1');
+    assertEqual(r.text_line_height(2, true), 14 * 2 + 2 * 2, 'big scale 2');
 });
 
 test('render: draw_text_sh blits a single pre-rendered canvas (no per-glyph drawImage, no ctx.filter)', () => {
@@ -189,8 +190,46 @@ test('render: wood buttons blit their seeded procedural canvas without a sprite 
     r.draw_button({ x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 7 });
     assertDeepEqual(seeds, [[76, 56, 7]], 'level seed reaches the texture cache');
     assertEqual(draws.length, 1, 'one cached-canvas blit');
-    assertDeepEqual(draws[0], [texture, 24, 140], 'native-size texture at the button origin');
+    // Scale 1 (544x384 fallback frame): the virtual grid is the frame grid,
+    // so the dest rect is the button rect with an explicit dest size.
+    assertDeepEqual(draws[0], [texture, 24, 140, 76, 56], 'texture blitted at the button origin');
     assertEqual(fills.length, 0, 'no sprite fallback or cream face');
+});
+
+test('render: wood bakes at virtual resolution and upscales by the integer UI scale', () => {
+    // Uniform pixel scaling: at UI scale 2 a 76x56 frame-px button bakes a
+    // 38x28-texel texture and blits it back at 76x56 — grain and speckles
+    // are 2x2 frame px, the same chunk size as the text on the plank.
+    const bakes = [], draws = [];
+    const origDocument = globalThis.document;
+    globalThis.document = { createElement: function() {
+        const cv = { width: 0, height: 0, getContext: function() {
+            return { imageSmoothingEnabled: true, fillStyle: '',
+                fillRect: function() { bakes.push(Array.prototype.slice.call(arguments)); } };
+        } };
+        return cv;
+    } };
+    try {
+        const ctx = { drawImage: function() { draws.push(Array.prototype.slice.call(arguments)); },
+            fillRect: function() {}, strokeRect: function() {} };
+        const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return ctx; } });
+        r.uiLayout = { scale: 2 };
+        r.draw_wood_face(24, 140, 76, 56, false, 7);
+        const cv = draws[0][0];
+        assertEqual(cv.width, 38, 'baked at virtual width (76 / 2)');
+        assertEqual(cv.height, 28, 'baked at virtual height (56 / 2)');
+        assertDeepEqual(draws[0].slice(1), [24, 140, 76, 56], 'blit upscales to the frame-px rect');
+        assertTrue(bakes.length > 20, 'the virtual-res bake still draws grain');
+        // Every bake mark stays inside the 38x28 virtual canvas.
+        assertTrue(bakes.every(function(call) {
+            return call[0] >= 0 && call[1] >= 0 && call[0] + call[2] <= 38 && call[1] + call[3] <= 28;
+        }), 'every mark stays inside the virtual canvas');
+        // Off-grid input snaps to the virtual grid (deviation <= half a pixel).
+        r.draw_wood_face(25, 141, 77, 57, false, 7);
+        assertDeepEqual(draws[1].slice(1), [26, 142, 78, 58], 'dest snapped to the scale-2 grid');
+    } finally {
+        globalThis.document = origDocument;
+    }
 });
 
 test('render: button icon + label center as a group on both axes (boutique buy buttons)', () => {
@@ -293,17 +332,20 @@ test('render: sprite_glow is a no-op without shadowBlur (never draws the ghost d
     assertEqual(drew, false, 'no glow drawn when shadowBlur is unsupported');
 });
 
-test('render: sprite_glow bakes at backing resolution and blits 1:1 (iOS square-glow bug)', () => {
-    // Regression: the cached path used to bake at CALLER resolution with the
-    // blur already multiplied by effScale, then draw under the CTM — the blur
-    // was scaled twice and the nearest-neighbor upscale turned the halo into
-    // square blocks (board zoom 2 on iOS; menus looked fine only because
-    // their scale is 1 there). Live shadows ignore the CTM, so the bake must
-    // happen at backing resolution and blit back 1:1.
+test('render: sprite_glow bakes at virtual resolution and upscales by an integer factor (uniform pixel scaling)', () => {
+    // The chunky-halo model: the bake rasterizes at VIRTUAL-pixel resolution
+    // (blur in virtual px, NOT scaled by the CTM) and the blit upscales by k
+    // (backing px per virtual px), an integer on integer-dpr displays — the
+    // halo is made of the same chunky pixels as the sprite. The cache key
+    // carries no scale: board (u=1) and menu (u=uiLayout.scale) calls with
+    // the same virtual size share one entry.
     const mainCalls = [];
+    // Board at zoom 2, baseScale 1: m.a = 2, u = 1 -> k = 2.
+    const m = { a: 2, b: 0, c: 0, d: 2, e: 0, f: 0 };
     const mainCtx = { shadowBlur: 0, shadowColor: '', shadowOffsetX: 0, shadowOffsetY: 0,
         imageSmoothingEnabled: true, globalAlpha: 1,
         save: function() {}, restore: function() {},
+        getTransform: function() { return m; },
         drawImage: function() { mainCalls.push(Array.prototype.slice.call(arguments)); } };
     const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return mainCtx; } });
     r.frames = { carrot: { x: 0, y: 0, w: 16, h: 16 } };
@@ -322,12 +364,11 @@ test('render: sprite_glow bakes at backing resolution and blits 1:1 (iOS square-
         return cv;
     } };
     try {
-        const E = 2;                                   // iPhone board: zoom 2, baseScale 1
-        r.sprite_glow('carrot', 10, 20, 24, 24, E);
+        r.sprite_glow('carrot', 10, 20, 24, 24);
         assertEqual(bakes.length, 2, 'one extraction + one bake');
-        const blur = Math.round(7 * E);                // GLOW_SHADOW_BLUR_BASE * E
+        const blur = 7;                       // GLOW_SHADOW_BLUR_BASE, VIRTUAL px
         const pad = blur * 2 + 2;
-        const bw = Math.round(24 * E);
+        const k = 2;                          // m.a * u
         const x = bakes[0], b = bakes[1];
         // _glowSource: the frame is extracted standalone, WITHOUT shadow, so
         // WebKit casts the silhouette shadow instead of the atlas sub-rect.
@@ -338,41 +379,45 @@ test('render: sprite_glow bakes at backing resolution and blits 1:1 (iOS square-
             'extraction copies the frame 1:1 out of the atlas');
         assertEqual(b.calls[0][0], x.canvas,
             'bake draws from the extracted canvas, not the atlas sub-rect');
-        assertEqual(b.canvas.width, bw + pad * 2, 'baked canvas width at backing resolution');
-        assertEqual(b.canvas.height, bw + pad * 2, 'baked canvas height at backing resolution');
-        assertEqual(b.ctx.shadowBlur, blur, 'bake blur in backing px (live-shadow semantics)');
+        assertEqual(b.canvas.width, 24 + pad * 2, 'baked canvas at VIRTUAL size (dw / u)');
+        assertEqual(b.canvas.height, 24 + pad * 2, 'baked canvas at VIRTUAL size (dh / u)');
+        assertEqual(b.ctx.shadowBlur, blur, 'bake blur in virtual px (not scaled by k)');
         assertEqual(b.ctx.imageSmoothingEnabled, false, 'bake keeps the pixel-art sampling');
-        assertDeepEqual(b.calls[0].slice(1), [0, 0, 16, 16, pad, pad, bw, bw],
-            'bake draws the sprite at backing size inside the padding');
+        assertDeepEqual(b.calls[0].slice(1), [0, 0, 16, 16, pad, pad, 24, 24],
+            'bake draws the sprite at virtual size inside the padding');
 
         assertEqual(mainCalls.length, 1, 'one blit on the main ctx');
         const blit = mainCalls[0];
         assertEqual(blit.length, 5, 'blit with an explicit dest size');
-        assertEqual(blit[3] * E, b.canvas.width, 'dest width * E == baked width (1:1 blit)');
-        assertEqual(blit[4] * E, b.canvas.height, 'dest height * E == baked height (1:1 blit)');
-        assertEqual(blit[1] * E, Math.round(10 * E) - pad, 'blit x aligned in backing px');
-        assertEqual(blit[2] * E, Math.round(20 * E) - pad, 'blit y aligned in backing px');
-        assertEqual(blit[1] * E + pad, Math.round(10 * E),
+        const devX = m.a * blit[1] + m.e, devW = m.a * blit[3];
+        assertEqual(devX, Math.round(m.a * 10 + m.e) - pad * k,
+            'device dest x = snapped sprite pos - pad*k (whole backing px)');
+        assertEqual(devW, b.canvas.width * k,
+            'device dest width = baked width * k (integer upscale, not 1:1)');
+        assertEqual(devX + pad * k, Math.round(m.a * 10 + m.e),
             'baked sprite lands exactly on the caller x (padding cancels)');
 
-        r.sprite_glow('carrot', 10, 20, 24, 24, E);
-        assertEqual(bakes.length, 2, 'same effScale reuses extraction and bake caches');
-        r.sprite_glow('carrot', 10, 20, 24, 24, 3);
-        assertEqual(bakes.length, 3, 'a different effScale bakes a new entry (extraction cached)');
-        assertEqual(bakes[2].ctx.shadowBlur, Math.round(7 * 3), 'new blur for the new scale');
+        r.sprite_glow('carrot', 10, 20, 24, 24);
+        assertEqual(bakes.length, 2, 'same virtual size reuses extraction and bake caches');
+        // Menu-style call: u = 2 (UI scale), dw = 48 frame px -> same 24
+        // virtual px -> THE SAME cache entry (scale-independent key).
+        r.sprite_glow('carrot', 10, 20, 48, 48, 2);
+        assertEqual(bakes.length, 2, 'menu call with the same virtual size shares the bake');
         assertEqual(mainCalls.length, 3, 'every call blits exactly once');
+        const menuBlit = mainCalls[2];
+        assertEqual(m.a * menuBlit[3], b.canvas.width * (m.a * 2),
+            'menu blit upscales by k = m.a * u');
     } finally {
         globalThis.document = origDocument;
     }
 });
 
 test('render: sprite_glow snaps the blit to the backing-pixel grid under a translated CTM (iOS fractional-translation bug)', () => {
-    // Regression: sprite_glow computed the blit position from the scale alone
-    // (round(dx * E) / E), ignoring the CTM translation components (camera,
-    // safe-area frame, world offset). With a fractional translation the blit
-    // landed on a half-pixel boundary and nearest-neighbor sampling turned
-    // the halo into a square — on the iOS board (fractional camera) and on
-    // level select (fractional safe-area frame offset). The fix reads the
+    // Regression (kept under the virtual-pixel model): sprite_glow computed
+    // the blit position from the scale alone, ignoring the CTM translation
+    // components (camera, safe-area frame, world offset). With a fractional
+    // translation the blit landed on a half-pixel boundary and nearest-
+    // neighbor sampling turned the halo into a square. The fix reads the
     // full CTM via getTransform() and snaps the device-space dest rect to
     // whole backing px, same strategy as _snap_rect_to_backing (sprite()).
     const mainCalls = [];
@@ -403,28 +448,27 @@ test('render: sprite_glow snaps the blit to the backing-pixel grid under a trans
         r.sprite_glow('carrot', 10.3, 20.7, 24, 24);
         assertEqual(bakes.length, 2, 'one extraction + one bake');
         const b = bakes[1];
-        const blur = Math.round(7 * m.a);
+        const blur = 7;                       // virtual px
         const pad = blur * 2 + 2;
-        // Baked sprite size matches what sprite() snaps to: round(m.a * dw).
-        const bw = Math.round(m.a * 24);
-        assertEqual(b.canvas.width, bw + pad * 2, 'baked width uses the CTM scale');
-        assertEqual(b.ctx.shadowBlur, blur, 'bake blur from the CTM scale');
+        const k = m.a;                        // u = 1 (board)
+        assertEqual(b.canvas.width, 24 + pad * 2, 'baked width at virtual size (dw / u)');
+        assertEqual(b.ctx.shadowBlur, blur, 'bake blur in virtual px');
 
         assertEqual(mainCalls.length, 1, 'one blit on the main ctx');
         const blit = mainCalls[0];
-        // Device-space dest rect must be integer-aligned for a 1:1 blit.
+        // Device-space dest rect must be integer-aligned for a crisp upscale.
         const devX = m.a * blit[1] + m.e;
         const devY = m.d * blit[2] + m.f;
         const devW = m.a * blit[3];
         const devH = m.d * blit[4];
         assertEqual(devX, Math.round(devX), 'device dest x is a whole backing px');
         assertEqual(devY, Math.round(devY), 'device dest y is a whole backing px');
-        assertEqual(devW, b.canvas.width, 'device dest width == baked width (1:1)');
-        assertEqual(devH, b.canvas.height, 'device dest height == baked height (1:1)');
-        // The sprite inside the glow canvas (at pad,pad) must land on the same
-        // device px that sprite() snaps to via _snap_rect_to_backing.
-        const spriteDevX = devX + pad;
-        const spriteDevY = devY + pad;
+        assertEqual(devW, b.canvas.width * k, 'device dest width = baked width * k');
+        assertEqual(devH, b.canvas.height * k, 'device dest height = baked height * k');
+        // The sprite inside the glow canvas (at pad,pad, upscaled by k) must
+        // land on the same device px that sprite() snaps to.
+        const spriteDevX = devX + pad * k;
+        const spriteDevY = devY + pad * k;
         assertEqual(spriteDevX, Math.round(m.a * 10.3 + m.e),
             'glow sprite lands on the same device x as sprite()');
         assertEqual(spriteDevY, Math.round(m.d * 20.7 + m.f),
@@ -435,9 +479,9 @@ test('render: sprite_glow snaps the blit to the backing-pixel grid under a trans
 });
 
 test('render: sprite_glow falls back to scale-only blit without getTransform', () => {
-    // Without getTransform (older browsers, DOM-less test envs) the legacy
-    // scale-only path is kept: dest size = baked size / effScale, position
-    // from round(dx * effScale) - pad.
+    // Without getTransform (older browsers, DOM-less test envs) the fallback
+    // derives k from the unified scale: k = baseScale * zoom (board, u=1).
+    // e = k / u is the backing px per caller unit; dest size = baked * u.
     const mainCalls = [];
     const mainCtx = { shadowBlur: 0, shadowColor: '', shadowOffsetX: 0, shadowOffsetY: 0,
         imageSmoothingEnabled: false, globalAlpha: 1,
@@ -446,6 +490,7 @@ test('render: sprite_glow falls back to scale-only blit without getTransform', (
     const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return mainCtx; } });
     r.frames = { carrot: { x: 0, y: 0, w: 16, h: 16 } };
     r.atlas = { fakeAtlas: true };
+    r.zoom = 2;                       // board at zoom 2, baseScale 1 -> k = 2
 
     const origDocument = globalThis.document;
     globalThis.document = { createElement: function() {
@@ -455,23 +500,28 @@ test('render: sprite_glow falls back to scale-only blit without getTransform', (
         return { width: 0, height: 0, getContext: function() { return ctx; } };
     } };
     try {
-        const E = 2;
-        r.sprite_glow('carrot', 10, 20, 24, 24, E);
+        r.sprite_glow('carrot', 10, 20, 24, 24);
         assertEqual(mainCalls.length, 1, 'one blit');
         const blit = mainCalls[0];
-        const blur = Math.round(7 * E);
-        const pad = blur * 2 + 2;
-        assertEqual(blit[1] * E, Math.round(10 * E) - pad, 'legacy blit x');
-        assertEqual(blit[2] * E, Math.round(20 * E) - pad, 'legacy blit y');
+        const blur = 7, pad = blur * 2 + 2, k = 2, e = k;   // u = 1
+        assertEqual(blit[1], (Math.round(10 * e) - pad * k) / e, 'fallback blit x');
+        assertEqual(blit[2], (Math.round(20 * e) - pad * k) / e, 'fallback blit y');
+        assertEqual(blit[3], (24 + pad * 2) * 1, 'fallback dest width = baked * u');
+        // Menu-style call (u = 2): same 24-virtual-px bake, e = k / u = 1.
+        r.sprite_glow('carrot', 10, 20, 48, 48, 2);
+        const menuBlit = mainCalls[1];
+        assertEqual(menuBlit[3], (24 + pad * 2) * 2, 'menu fallback dest width = baked * u');
+        assertEqual(menuBlit[1], Math.round(10 * 1) - pad * k, 'menu fallback blit x (e = 1)');
     } finally {
         globalThis.document = origDocument;
     }
 });
 
 test('render: sprite_glow direct path sets the live shadowBlur in backing px (reference)', () => {
-    // Live shadows ignore the CTM: shadowBlur is already in backing-store px.
-    // The cached path must reproduce this exact blur (pinned in the test above:
-    // bake shadowBlur == round(GLOW_SHADOW_BLUR_BASE * effScale), blitted 1:1).
+    // Live shadows ignore the CTM: shadowBlur is already in backing-store px,
+    // so the direct path multiplies the virtual-px blur by k (backing px per
+    // virtual px) — the cached path reproduces the same extent by upscaling
+    // its virtual-res bake by k.
     const ctx = { shadowBlur: 0, shadowColor: '', shadowOffsetX: 0, shadowOffsetY: 0,
         globalAlpha: 1, save: function() {}, restore: function() {},
         drawImage: function() {} };

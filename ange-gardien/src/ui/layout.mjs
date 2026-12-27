@@ -89,6 +89,12 @@ const AGLayout = (function() {
         }
 
         var toolSize = ux(scale, 32), toolGap = ux(scale, 4);
+        // Fit the five-tool row inside the frame at any width (the unified
+        // integer scale can overflow small phones): shrink the tool size to
+        // a whole number of virtual pixels.
+        var toolsMaxW = Math.max(scale, w - 2 * margin);
+        var fitTool = Math.floor((toolsMaxW - 4 * toolGap) / 5 / scale) * scale;
+        if (fitTool >= scale && fitTool < toolSize) { toolSize = fitTool; }
         var topPad = ux(scale, 4), rowGap = ux(scale, 8), bottomPad = ux(scale, 8);
         var desiredBarH = topPad + 2 * toolSize + rowGap + bottomPad;
         var maxBarH = Math.round(h * (narrow(w, h, scale) ? 0.28 : 0.42));
@@ -129,6 +135,20 @@ const AGLayout = (function() {
         var cols = isNarrow ? 2 : (w < ux(scale, 500) ? 3 : 6);
         var cellW = ux(scale, 76), cellH = ux(scale, 56);
         var gapX = ux(scale, 12), gapY = ux(scale, 12);
+        // The unified integer scale can make the fixed cell size overflow
+        // narrow frames (small phones at scale 2): shrink the cell width to
+        // a whole number of virtual pixels, dropping a column when even the
+        // minimum cell cannot fit — the grid always stays inside the frame.
+        var marginX = ux(scale, 8);
+        var maxGridW = Math.max(scale, w - 2 * marginX);
+        while (cols > 1 && cols * cellW + (cols - 1) * gapX > maxGridW) {
+            var fitW = Math.floor((maxGridW - (cols - 1) * gapX) / cols / scale) * scale;
+            if (fitW >= scale && fitW < cellW) { cellW = fitW; }
+            else { cols -= 1; cellW = ux(scale, 76); }
+        }
+        if (cols === 1 && cellW > maxGridW) {
+            cellW = Math.max(scale, Math.floor(maxGridW / scale) * scale);
+        }
         var gridW = cols * cellW + (cols - 1) * gapX;
         var gx0 = Math.round((w - gridW) / 2);
         var headerH = isNarrow ? ux(scale, 68) : ux(scale, 60);

@@ -77,26 +77,40 @@ export function bake_wood_texture(c, rng, w, h) {
     fill(w - 2, 2, 1, h - 4, P.frame);
 }
 
+// Virtual-pixel wood (uniform pixel scaling backlog): the texture bakes at
+// VIRTUAL resolution — one texel per UI pixel (uiLayout.scale frame px) — and
+// draw_wood_face upscales it by that integer scale with nearest-neighbor
+// sampling, so grain, speckles and knots are the same chunk size as the text
+// and button borders drawn on top. The bake is a pure function of
+// (baked w, baked h, seed), so the cache key needs no scale: two callers that
+// want the same virtual-size texture share the entry. The dest rect snaps to
+// the virtual grid; inputs already multiple of the scale (buttons, level
+// cells) land exactly, others deviate by at most half a virtual pixel.
 Renderer.prototype.wood_texture = function(w, h, seed) {
     if (!this._woodTextures) { this._woodTextures = {}; }
     seed = (seed === undefined ? 0 : seed) >>> 0;
-    var key = w + 'x' + h + ':' + seed;
+    var s = this.uiLayout ? this.uiLayout.scale : 1;
+    var bw = Math.max(1, Math.round(w / s)), bh = Math.max(1, Math.round(h / s));
+    var key = bw + 'x' + bh + ':' + seed;
     if (this._woodTextures[key]) { return this._woodTextures[key]; }
     if (Object.keys(this._woodTextures).length >= WOOD_TEXTURE_CACHE_MAX) { this._woodTextures = {}; }
     var cv = document.createElement('canvas');
-    cv.width = w; cv.height = h;
+    cv.width = bw; cv.height = bh;
     var c = cv.getContext('2d');
     c.imageSmoothingEnabled = false;
-    bake_wood_texture(c, make_rng(seed ^ 0x1eafb00b), w, h);
+    bake_wood_texture(c, make_rng(seed ^ 0x1eafb00b), bw, bh);
     this._woodTextures[key] = cv;
     return cv;
 };
 
 Renderer.prototype.draw_wood_face = function(x, y, w, h, hover, seed) {
-    this.ctx.drawImage(this.wood_texture(w, h, seed), x, y);
+    var s = this.uiLayout ? this.uiLayout.scale : 1;
+    var dx = Math.round(x / s) * s, dy = Math.round(y / s) * s;
+    var dw = Math.max(1, Math.round(w / s)) * s, dh = Math.max(1, Math.round(h / s)) * s;
+    this.ctx.drawImage(this.wood_texture(dw, dh, seed), dx, dy, dw, dh);
     if (hover) {
         this.ctx.fillStyle = 'rgba(255,255,255,0.10)';
-        this.ctx.fillRect(x, y, w, h);
+        this.ctx.fillRect(dx, dy, dw, dh);
     }
 };
 

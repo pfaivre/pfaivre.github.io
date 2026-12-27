@@ -45,7 +45,7 @@ export function createMenuScreens({
                 var ix2 = vx02 + vi2 * (vegSize2 + vegGap2), iy2 = ux(40);
                 var collected2 = save.vegetables.indexOf(v2.id) >= 0;
                 if (collected2) {
-                    r.sprite_glow(v2.sprite, ix2, iy2, vegSize2, vegSize2, r.dpr / r.renderScale);
+                    r.sprite_glow(v2.sprite, ix2, iy2, vegSize2, vegSize2, r.uiLayout.scale);
                     r.sprite(v2.sprite, ix2, iy2, vegSize2, vegSize2);
                 } else {
                     r.sprite_flat(v2.sprite, 'rgba(0,0,0,0.35)', ix2, iy2, vegSize2, vegSize2);
@@ -71,7 +71,7 @@ export function createMenuScreens({
                 var ix = vx0 + vi * (vegSize + vegGap), iy = titleY + ux(16);
                 var collected = save.vegetables.indexOf(v.id) >= 0;
                 if (collected) {
-                    r.sprite_glow(v.sprite, ix, iy, vegSize, vegSize, r.dpr / r.renderScale);
+                    r.sprite_glow(v.sprite, ix, iy, vegSize, vegSize, r.uiLayout.scale);
                     r.sprite(v.sprite, ix, iy, vegSize, vegSize);
                 } else {
                     r.sprite_flat(v.sprite, 'rgba(0,0,0,0.35)', ix, iy, vegSize, vegSize);

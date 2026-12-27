@@ -12,6 +12,7 @@ function menuRecorder() {
         ctx,
         dpr: 3,
         renderScale: 1.5,
+        uiLayout: { scale: 2 },
         text_width: (text, scale) => {
             calls.push(['text_width', text, scale]);
             return text.length * 5 + scale;

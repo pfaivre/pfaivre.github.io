@@ -193,16 +193,19 @@ Renderer.prototype.simulation_paused = function() {
     return this.guide_open || this.transition_active();
 };
 
+// ONE global integer pixel scale for the whole game (backlog "inconsistent
+// pixel definition"): the board zoom and the UI scale are the SAME value S,
+// derived from the frame exactly like the zoom always was. A virtual pixel is
+// therefore S frame px on every screen and in every space, and every bake
+// (wood, glow, backgrounds) rasterizes at virtual resolution and upscales by
+// an integer factor — uniform pixel scaling everywhere. S is uncapped (the
+// old UI-scale cap of 4 diverged from the uncapped zoom on very large
+// screens); the touch minimum stays 2 so the board remains readable.
+// Consequence: the touch UI scale is now integer (phones go from 1.5 to 2).
 Renderer.prototype.compute_ui_scale = function(w, h) {
-    var scale;
-    if (this.isTouch) {
-        scale = Math.max(1.5, Math.min(w / 360, h / 640));
-        scale = Math.min(scale, 3);
-    } else {
-        scale = Math.max(1, Math.min(Math.floor(w / 544), Math.floor(h / 384)));
-        scale = Math.min(scale, 4);
-    }
-    return scale;
+    var fit = Math.min(w / RENDER_W, h / RENDER_H);
+    var minScale = this.isTouch ? TOUCH_MIN_ZOOM : MIN_ZOOM;
+    return Math.max(minScale, Math.floor(fit));
 };
 
 Renderer.prototype.resize = function() {
@@ -234,10 +237,8 @@ Renderer.prototype.resize = function() {
     var insets = AGLayout.reclaim_bottom(this.read_insets(rect));
     var F = AGLayout.inset_frame(w, h, insets);
 
-    var fitZoom = Math.min(F.w / RENDER_W, F.h / RENDER_H);
-    var z = Math.floor(fitZoom);
-    var minZoom = this.isTouch ? TOUCH_MIN_ZOOM : MIN_ZOOM;
-    var zoom = Math.max(minZoom, z);
+    // One global integer scale S (see compute_ui_scale): zoom IS the UI scale.
+    var zoom = this.compute_ui_scale(F.w, F.h);
 
     var renderScale = 1;
     if (typeof window !== 'undefined') {

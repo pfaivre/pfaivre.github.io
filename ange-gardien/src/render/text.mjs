@@ -60,8 +60,12 @@ Renderer.prototype.text_canvas = function(text, color, scale, big, shadowed) {
     var pad = 0, off = 0, sh = null;
     if (shadowed) {
         sh = text_shadow_style(big);
-        off = sh.offset;
-        pad = Math.ceil(sh.blur) + off;
+        // Uniform pixel scaling: the shadow blur and offset scale with the
+        // glyph scale, so the shadow lives on the same pixel grid as the
+        // glyphs (previously a flat 1-2 caller px, finer than the glyphs at
+        // scale > 1).
+        off = sh.offset * scale;
+        pad = Math.ceil(sh.blur * scale) + off;
     }
 
     var sheet = this.font_tint(color, big);
@@ -84,7 +88,7 @@ Renderer.prototype.text_canvas = function(text, color, scale, big, shadowed) {
         if (shadowed) {
             var shadowSheet = this.font_tint(sh.color, big);
             if (shadowSheet) {
-                c.filter = 'blur(' + sh.blur + 'px)';
+                c.filter = 'blur(' + (sh.blur * scale) + 'px)';
                 c.globalAlpha = sh.opacity;
                 var sx = pad + off, sy = pad + off;
                 for (var i = 0; i < s.length; i++) {
@@ -139,7 +143,7 @@ Renderer.prototype.text_width = function(text, scale, big) {
 Renderer.prototype.text_line_height = function(scale, big) {
     scale = scale || 2;
     var m = font_metrics(big);
-    return m.gh * scale + text_shadow_style(big).offset;
+    return m.gh * scale + text_shadow_style(big).offset * scale;
 };
 
 // Largest integer scale <= desired at which text fits maxW (min 1).
