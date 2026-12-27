@@ -24,6 +24,7 @@ const APP_SHELL = [
     './src/ui/guide.mjs',
     './src/core/save.mjs',
     './src/ui/layout.mjs',
+    './src/ui/intro-layout.mjs',
     './src/ui/gestures.mjs',
     './src/render/renderer.mjs',
     './src/render/camera.mjs',

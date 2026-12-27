@@ -50,11 +50,12 @@ const SPARK_TIP = '#f7941e', SPARK_GOLD = '#ffd94d', SPARK_CORE = '#fff3c4';
 const C_OUT = '#3f2d20', C_MID = '#f7941e', C_DARK = '#d96f0e', C_LIGHT = '#ffb84d';
 const C_LEAF = '#58b368', C_LEAF_HI = '#8fd07a', C_LEAF_LO = '#3f7d46';
 
-// Glow colors float without an outline (the sparkles are unoutlined like
-// the in-game star particle) — exempt from the seal check, everything else
-// is not. Both outline browns are exempt too.
-const GLOW_COLORS = [SPARK_TIP, SPARK_GOLD, SPARK_CORE];
-const OUTLINE_COLORS = [OUTLINE, C_OUT];
+// Seal hygiene is validated PER COMPONENT (see checkComponents below), never
+// by exempting colors on the composed grid: the sparkle tip orange is the
+// same value as the carrot mid orange, so a color-based exemption on the
+// composed grid would silently exempt every carrot mid-orange pixel too.
+// The sparkles are intentionally outline-less (like the in-game star
+// particle) and are pinned by pattern in tests/test-title.js instead.
 
 const TEXT_H = BIG_GH;  // 14
 
@@ -263,6 +264,24 @@ function carrotLeaf(g, bx, by, angleDeg, len, wMax) {
     }
 }
 
+// Trim a grid to its content bounds. Returns { grid, w, h, x0, y0 } where
+// x0/y0 are the content offsets in the source grid (for rebasing part
+// rects after composition).
+function trimGrid(g) {
+    const h = g.length, w = g[0].length;
+    let x0 = w, x1 = -1, y0 = h, y1 = -1;
+    for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+            if (g[y][x] === null) { continue; }
+            if (x < x0) { x0 = x; } if (x > x1) { x1 = x; }
+            if (y < y0) { y0 = y; } if (y > y1) { y1 = y; }
+        }
+    }
+    const out = [];
+    for (let y = y0; y <= y1; y++) { out.push(g[y].slice(x0, x1 + 1)); }
+    return { grid: out, w: x1 - x0 + 1, h: y1 - y0 + 1, x0: x0, y0: y0 };
+}
+
 function giantCarrot() {
     const g = newGrid(CAR_W, CAR_H);
     // Five blades fanning left from the crown, center longest — the same
@@ -283,30 +302,9 @@ function giantCarrot() {
         carrotLeaf(g, bx, by, b[2] + TILT, b[3], b[4]);
     }
     carrotBody(g, BODY_X0, BODY_CY, TILT, BODY_LEN, BODY_W);
-    // Outline wrap on the carrot's own grid (plain-array variant).
-    const add = [];
-    for (let y = 0; y < CAR_H; y++) {
-        for (let x = 0; x < CAR_W; x++) {
-            if (g[y][x] !== null) { continue; }
-            if ((x > 0 && g[y][x - 1]) || (x < CAR_W - 1 && g[y][x + 1]) ||
-                (y > 0 && g[y - 1][x]) || (y < CAR_H - 1 && g[y + 1][x])) {
-                add.push([x, y]);
-            }
-        }
-    }
-    for (const p of add) { g[p[1]][p[0]] = C_OUT; }
-    // Trim to the drawn bounds so the emblem composition stays tight.
-    let x0 = CAR_W, x1 = -1, y0 = CAR_H, y1 = -1;
-    for (let y = 0; y < CAR_H; y++) {
-        for (let x = 0; x < CAR_W; x++) {
-            if (g[y][x] === null) { continue; }
-            if (x < x0) { x0 = x; } if (x > x1) { x1 = x; }
-            if (y < y0) { y0 = y; } if (y > y1) { y1 = y; }
-        }
-    }
-    const out = [];
-    for (let y = y0; y <= y1; y++) { out.push(g[y].slice(x0, x1 + 1)); }
-    return { grid: out, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+    GEN_SHARED.outlineWrap(g, C_OUT);
+    const t = trimGrid(g);
+    return { grid: t.grid, w: t.w, h: t.h };
 }
 
 // ---------------------------------------------------------------- sparkles
@@ -363,50 +361,33 @@ function buildTitle(fontBig) {
     GEN_SHARED.blit(g, spark, sparkR.x, sparkR.y, 1);
     GEN_SHARED.blit(g, text.grid, textX, textY, 1);
     // Trim to the content bounds and rebase the part rects.
-    let x0 = W0, x1 = -1, y0 = H0, y1 = -1;
-    for (let y = 0; y < H0; y++) {
-        for (let x = 0; x < W0; x++) {
-            if (g[y][x] === null) { continue; }
-            if (x < x0) { x0 = x; } if (x > x1) { x1 = x; }
-            if (y < y0) { y0 = y; } if (y > y1) { y1 = y; }
-        }
-    }
-    const out = [];
-    for (let y = y0; y <= y1; y++) { out.push(g[y].slice(x0, x1 + 1)); }
-    function rebase(r) { return { x: r.x - x0, y: r.y - y0, w: r.w, h: r.h }; }
-    return { grid: out, w: x1 - x0 + 1, h: y1 - y0 + 1, parts: {
+    const t = trimGrid(g);
+    function rebase(r) { return { x: r.x - t.x0, y: r.y - t.y0, w: r.w, h: r.h }; }
+    return { grid: t.grid, w: t.w, h: t.h, parts: {
         carrot: rebase({ x: carX, y: carY, w: carrot.w, h: carrot.h }),
         text: rebase({ x: textX, y: textY, w: text.w, h: text.h }),
         sparkles: [
-            { x: sparkL.x - x0, y: sparkL.y - y0 },
-            { x: sparkR.x - x0, y: sparkR.y - y0 }
+            { x: sparkL.x - t.x0, y: sparkL.y - t.y0 },
+            { x: sparkR.x - t.x0, y: sparkR.y - t.y0 }
         ],
         overflow: overflow
     } };
 }
 
-// Seal hygiene: no fill pixel may touch transparency directly. The outline
-// colors and the documented glow colors (sparkles) are exempt.
-function checkSeal(grid, name) {
-    const exempt = {};
-    for (const c of OUTLINE_COLORS) { exempt[c] = true; }
-    for (const c of GLOW_COLORS) { exempt[c] = true; }
-    const problems = [];
-    const h = grid.length, w = grid[0].length;
-    for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-            const c = grid[y][x];
-            if (c === null || exempt[c]) { continue; }
-            const nb = [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]];
-            for (const n of nb) {
-                if (n[0] < 0 || n[0] >= w || n[1] < 0 || n[1] >= h) { continue; }
-                if (grid[n[1]][n[0]] === null) {
-                    problems.push(name + ': ' + c + ' at (' + x + ',' + y + ') touches transparency at (' + n[0] + ',' + n[1] + ')');
-                }
-            }
-        }
-    }
-    return problems;
+// Seal hygiene, validated PER COMPONENT before composition: no fill pixel
+// may touch transparency directly, each component against its own outline
+// color via the canonical GEN_SHARED.checkSeal. Validating the composed
+// grid by exempting colors would be unsound here — the sparkle tip orange
+// equals the carrot mid orange, so a color exemption would silently exempt
+// carrot pixels too. The sparkles are intentionally outline-less (like the
+// in-game star particle); their fixed pattern is pinned in tests instead.
+// Composition cannot introduce new fill/transparency adjacencies (blits
+// only overwrite, never erase), so component seals cover the emblem.
+function checkComponents(fontBig) {
+    const carrot = giantCarrot();
+    const text = buildTextBlock(fontBig);
+    return GEN_SHARED.checkSeal(carrot.grid, 'title carrot', C_OUT)
+        .concat(GEN_SHARED.checkSeal(text.grid, 'title lettering', OUTLINE));
 }
 
 function main() {
@@ -425,12 +406,12 @@ function main() {
     const grid = built.grid;
     console.log('=== title (' + built.w + 'x' + built.h + ')');
     console.log(GEN_SHARED.ascii(grid, GEN_SHARED.autoPalette(grid)));
-    const problems = checkSeal(grid, 'title');
+    const problems = checkComponents(readPx('font-big'));
     if (problems.length > 0) {
         for (const p of problems) { console.log('SEAL BREACH: ' + p); }
         throw new Error(problems.length + ' seal breach(es) — fix before showing');
     }
-    console.log('seal: OK');
+    console.log('seal: OK (carrot + lettering components)');
 
     // Zoomed preview on the meadow green (gitignored graphics-lab/.sheet/).
     const PNG = PNG_NODE.loadPng(rootDir);

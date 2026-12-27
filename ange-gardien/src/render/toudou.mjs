@@ -330,7 +330,7 @@ Renderer.prototype.intro_toudou_top_y = function() {
 };
 
 // Scene landmarks in viewport px, for the title UI layout
-// (AGLayout.intro_screen).
+// (AGIntroLayout.intro_screen).
 Renderer.prototype.intro_ui_metrics = function() {
     var t = this.compute_intro_transform();
     return {

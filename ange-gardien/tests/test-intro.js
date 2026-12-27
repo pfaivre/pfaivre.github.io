@@ -459,7 +459,7 @@ test('intro: update_intro_stroll — Toudou stays inside the visible band on a c
     }
 });
 
-// The renderer's own text measurement, injected into AGLayout.intro_screen
+// The renderer's own text measurement, injected into AGIntroLayout.intro_screen
 // exactly like ui.js does — the test drives the REAL layout code, no mirror.
 // titleSprite mirrors the widget-flow wiring: the emblem's native size from
 // the packed atlas data (E.SPRITES).
@@ -494,7 +494,7 @@ test('intro: intro_screen — the real title layout keeps Jouer clear of Toudou,
         r.frames = FRAMES;
         const s = c[2] || r.uiLayout.scale;
         const m = r.intro_ui_metrics();
-        const L = R.AGLayout.intro_screen(w, h, s, m, TEXTS, measure_from(r));
+        const L = R.AGIntroLayout.intro_screen(w, h, s, m, TEXTS, measure_from(r));
         const b = L.button;
         const gap = Math.round(10 * L.scale);
         assertEqual(b.x, Math.round((w - b.w) / 2), 'centered ' + tag);
@@ -544,6 +544,68 @@ test('intro: intro_screen — the real title layout keeps Jouer clear of Toudou,
     }
 });
 
+test('intro: intro_screen — production version line: no rect intersections on any viewport, incl. degenerate short frames', () => {
+    // Regression test for the emblem no-fit path: with the PRODUCTION texts
+    // (version line present), no pair of UI rects may intersect and nothing
+    // may cover Toudou — on every viewport, including frames too short for
+    // the full emblem+version+button stack (where the version line is
+    // dropped by design rather than covered).
+    const TEXTS = { footer: 'Hommage non officiel au jeu Ange gardien de Prizee',
+        version: 'beta build v57' };
+    const cases = [
+        [544, 384, 0], [1280, 800, 0], [1920, 1080, 0], [2560, 1080, 0],
+        [844, 390, 0], [844, 390, 1.5], [568, 320, 1.5], [480, 320, 1.5],
+        [844, 250, 1.5], [932, 280, 1.5], [250, 200, 0], [280, 200, 0],
+        [320, 240, 1.5], [390, 844, 0], [390, 844, 1.5], [320, 568, 1.5]
+    ];
+    let dropped = 0;
+    for (const c of cases) {
+        const w = c[0], h = c[1];
+        const tag = w + 'x' + h + (c[2] ? '@touch' : '');
+        const r = new R.Renderer(recording_canvas());
+        if (c[2]) { r.isTouch = true; }
+        poke_viewport(r, w, h);
+        r.compute_ui_layout();
+        r.frames = FRAMES;
+        const s = c[2] || r.uiLayout.scale;
+        const m = r.intro_ui_metrics();
+        const L = R.AGIntroLayout.intro_screen(w, h, s, m, TEXTS, measure_from(r));
+        const b = L.button;
+        const gap = Math.round(10 * L.scale);
+        if (!L.version) { dropped++; }
+        // Button on-screen, clear of the footer, never covering Toudou.
+        assertTrue(b.x >= 0 && b.x + b.w <= w && b.y >= 0 && b.y + b.h <= h,
+            'button in bounds ' + tag);
+        assertTrue(b.y + b.h <= L.footer.y - gap + 1e-6, 'button clear of footer ' + tag);
+        assertTrue(b.y >= m.groundY - 1e-6 || b.y + b.h <= m.toudouTopY + 1e-6,
+            'button clear of Toudou ' + tag + ' (button ' + b.y + '..' + (b.y + b.h) +
+            ', halo top ' + m.toudouTopY.toFixed(1) + ', ground ' + m.groundY.toFixed(1) + ')');
+        // The emblem never covers Toudou's halo band.
+        assertTrue(L.title.y + L.title.h <= m.toudouTopY + 1e-6,
+            'emblem clear of halo ' + tag + ' (emblem bottom ' + (L.title.y + L.title.h) +
+            ', halo top ' + m.toudouTopY.toFixed(1) + ')');
+        // The footer never covers Toudou either.
+        const footerH = L.footer.lines.length * L.footer.lineH;
+        assertTrue(L.footer.y >= m.groundY - 1e-6 || L.footer.y + footerH <= m.toudouTopY + 1e-6,
+            'footer clear of Toudou ' + tag);
+        // When the version line is present it sits under the emblem, clears
+        // Toudou, and the button never covers it (the no-fit path drops the
+        // version instead of letting the button cover it).
+        if (L.version) {
+            const vBottom = L.version.y + r.text_line_height(L.version.scale);
+            assertTrue(L.version.y >= L.title.y + L.title.h - 1e-6,
+                'version under the emblem ' + tag);
+            assertTrue(vBottom <= m.toudouTopY + 1e-6,
+                'version clear of halo ' + tag + ' (version bottom ' + vBottom +
+                ', halo top ' + m.toudouTopY.toFixed(1) + ')');
+            assertTrue(b.y >= vBottom - 1e-6,
+                'button clear of version ' + tag + ' (button top ' + b.y +
+                ', version bottom ' + vBottom + ')');
+        }
+    }
+    assertTrue(dropped > 0, 'at least one degenerate frame drops the version line (exercised path)');
+});
+
 test('intro: intro_screen — the height cap shrinks the title UI on short viewports', () => {
     const TEXTS = { footer: 'Hommage non officiel au jeu Ange gardien de Prizee' };
     const r = new R.Renderer(recording_canvas());
@@ -553,7 +615,7 @@ test('intro: intro_screen — the height cap shrinks the title UI on short viewp
     poke_viewport(r, 844, 250);
     r.compute_ui_layout();
     const m = r.intro_ui_metrics();
-    const L = R.AGLayout.intro_screen(844, 250, 1.5, m, TEXTS, measure_from(r));
+    const L = R.AGIntroLayout.intro_screen(844, 250, 1.5, m, TEXTS, measure_from(r));
     assertTrue(L.scale < 1.5, 'effective scale capped below the raw touch scale');
     assertTrue(L.scale >= 1, 'never below 1');
     const b = L.button;
@@ -565,7 +627,7 @@ test('intro: intro_screen — the height cap shrinks the title UI on short viewp
     // a tall viewport keeps the raw scale untouched (floor(480/240) = 2 >= 1.5)
     poke_viewport(r, 844, 480);
     r.compute_ui_layout();
-    const L2 = R.AGLayout.intro_screen(844, 480, 1.5, r.intro_ui_metrics(), TEXTS, measure_from(r));
+    const L2 = R.AGIntroLayout.intro_screen(844, 480, 1.5, r.intro_ui_metrics(), TEXTS, measure_from(r));
     assertEqual(L2.scale, 1.5, 'tall enough: raw scale preserved');
 });
 
@@ -581,7 +643,7 @@ test('intro: intro_screen — the disclaimer moves above the halo when the botto
     poke_viewport(r, 844, 250);
     r.compute_ui_layout();
     const m = r.intro_ui_metrics();
-    const L = R.AGLayout.intro_screen(844, 250, 1.5, m, TEXTS, measure_from(r));
+    const L = R.AGIntroLayout.intro_screen(844, 250, 1.5, m, TEXTS, measure_from(r));
     const footerH = L.footer.lines.length * L.footer.lineH;
     const bottomAnchoredTop = 250 - Math.round(14 * L.scale) - footerH;
     assertTrue(bottomAnchoredTop < m.groundY && bottomAnchoredTop + footerH > m.toudouTopY,
@@ -593,7 +655,7 @@ test('intro: intro_screen — the disclaimer moves above the halo when the botto
     // a tall viewport keeps the disclaimer bottom-anchored
     poke_viewport(r, 1280, 720);
     r.compute_ui_layout();
-    const L2 = R.AGLayout.intro_screen(1280, 720, r.uiLayout.scale, r.intro_ui_metrics(),
+    const L2 = R.AGIntroLayout.intro_screen(1280, 720, r.uiLayout.scale, r.intro_ui_metrics(),
         TEXTS, measure_from(r));
     const footerH2 = L2.footer.lines.length * L2.footer.lineH;
     assertEqual(L2.footer.y, 720 - Math.round(14 * L2.scale) - footerH2,

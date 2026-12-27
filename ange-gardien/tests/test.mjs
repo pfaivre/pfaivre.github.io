@@ -27,6 +27,7 @@ import * as spritesDataModule from '../src/generated/sprites-pixel-data.mjs';
 
 // ---- Runtime modules: UI ----
 import * as layoutModule from '../src/ui/layout.mjs';
+import * as introLayoutModule from '../src/ui/intro-layout.mjs';
 import * as gesturesModule from '../src/ui/gestures.mjs';
 import * as frameModule from '../src/ui/frame.mjs';
 import * as guideModule from '../src/ui/guide.mjs';
@@ -105,6 +106,7 @@ const E = {
     ...autotileModule,
     ...mapGeneratorModule,
     ...layoutModule,
+    AGIntroLayout: introLayoutModule.AGIntroLayout,
     ...gesturesModule,
     ...animationsModule,
     ...grassModule,

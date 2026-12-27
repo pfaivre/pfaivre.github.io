@@ -46,15 +46,17 @@ function widgetFlowFixture(options) {
             calls.push(['settings', w, h, scale]);
             return { kind: 'settings', maxScroll: 25 };
         },
+        to_canvas: (point, frame) => {
+            calls.push(['to_canvas', point, frame]);
+            return { x: point.x + frame.x, y: point.y + frame.y };
+        }
+    };
+    const AGIntroLayout = {
         intro_screen_frame: (frame, scale, metrics, texts, measure) => {
             calls.push(['intro', frame, scale, metrics, texts,
                 measure.width('A', 1, false), measure.lineHeight(1, false),
                 measure.fit('A', 10, 2, false), measure.titleSprite]);
             return { kind: 'intro', maxScroll: 0 };
-        },
-        to_canvas: (point, frame) => {
-            calls.push(['to_canvas', point, frame]);
-            return { x: point.x + frame.x, y: point.y + frame.y };
         }
     };
     const AGWidgets = {
@@ -107,7 +109,7 @@ function widgetFlowFixture(options) {
     };
     const api = E.createWidgetFlow({
         AG_VERSION: 'v56', LEVELS: new Array(18), BUYABLES: ['buy'], SPRITES: E.SPRITES,
-        AGLayout, AGWidgets,
+        AGLayout, AGIntroLayout, AGWidgets,
         scroll_gesture: scroll,
         activate: action => { calls.push(['activate', action]); },
         get_screen: () => screen,

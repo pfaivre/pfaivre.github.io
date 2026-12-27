@@ -19,7 +19,8 @@
     // never touches require here, and the entry guard does not fire).
     const GEN = new Function(read_src('graphics-lab/gen_shared.js') +
         read_src('graphics-lab/gen_title.js') +
-        '\n;return { buildTitle: buildTitle, checkSeal: checkSeal,' +
+        '\n;return { buildTitle: buildTitle, checkComponents: checkComponents,' +
+        ' sparkleGrid: sparkleGrid,' +
         ' glyphMask: glyphMask, inkBounds: inkBounds,' +
         ' FONT_CHARSET: FONT_CHARSET, BIG_COLS: BIG_COLS, BIG_CW: BIG_CW,' +
         ' BIG_CH: BIG_CH, BIG_GW: BIG_GW, BIG_GH: BIG_GH,' +
@@ -28,6 +29,7 @@
         ' TILT: TILT, CARROT_DX: CARROT_DX,' +
         ' OUTLINE: OUTLINE, GOLD_LIGHT: GOLD_LIGHT, GOLD_BASE: GOLD_BASE,' +
         ' GOLD_SHADE: GOLD_SHADE, SPARK_CORE: SPARK_CORE,' +
+        ' SPARK_TIP: SPARK_TIP, SPARK_GOLD: SPARK_GOLD,' +
         ' C_MID: C_MID, C_DARK: C_DARK, C_LIGHT: C_LIGHT,' +
         ' C_LEAF: C_LEAF, C_LEAF_HI: C_LEAF_HI, C_LEAF_LO: C_LEAF_LO };')();
 
@@ -51,7 +53,10 @@
         assertEqual(committed.w, built.w, 'committed width == generated width');
         assertEqual(committed.h, built.h, 'committed height == generated height');
         assertDeepEqual(committed.colors, built.grid, 'generated grid == committed .px');
-        assertDeepEqual(GEN.checkSeal(built.grid, 'title'), [], 'title seal');
+        // Component-wise seals (carrot against its outline, lettering against
+        // its own) — never a color-exempt check on the composed grid, whose
+        // sparkle/carrot orange collision would exempt carrot pixels.
+        assertDeepEqual(GEN.checkComponents(FONT_BIG), [], 'component seals');
         // The packed atlas carries the same native size the layout reads.
         assertEqual(E.SPRITES['title'].w, built.w, 'atlas frame width');
         assertEqual(E.SPRITES['title'].h, built.h, 'atlas frame height');
@@ -98,6 +103,21 @@
         const monoW = (GEN.TITLE_TEXT.length - 1) * GEN.BIG_CW + GEN.BIG_GW + 2;
         assertTrue(built.parts.text.w < monoW,
             'proportional block (' + built.parts.text.w + ') narrower than monospaced (' + monoW + ')');
+    });
+
+    test('title: sparkles — the outline-less glow component is pinned by pattern', function() {
+        // The sparkles intentionally carry no outline (like the in-game star
+        // particle), so they are validated by pattern rather than by seal.
+        const g = GEN.sparkleGrid();
+        const T = GEN.SPARK_TIP, G = GEN.SPARK_GOLD, W = GEN.SPARK_CORE;
+        const expected = [
+            [null, null, T, null, null],
+            [null, null, G, null, null],
+            [T, G, W, G, T],
+            [null, null, G, null, null],
+            [null, null, T, null, null]
+        ];
+        assertDeepEqual(g, expected, '5x5 four-point sparkle pattern');
     });
 
     test('title: composition — giant carrot behind the lettering, half overflowing above', function() {

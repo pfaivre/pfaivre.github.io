@@ -7,7 +7,7 @@
 // claim — with the REAL ui scale curve and the REAL text measurement (no
 // mirrored font metrics), across several device configurations.
 
-const renderSrc = ['src/core/levels.mjs', 'src/core/engine.mjs', 'src/ui/layout.mjs', 'src/ui/gestures.mjs',
+const renderSrc = ['src/core/levels.mjs', 'src/core/engine.mjs', 'src/ui/layout.mjs', 'src/ui/intro-layout.mjs', 'src/ui/gestures.mjs',
     'src/ui/guide.mjs',
     'src/render/animations.mjs', 'src/render/grass.mjs', 'src/core/autotile.mjs',
     'src/render/renderer.mjs', 'src/render/camera.mjs', 'src/render/sprites.mjs',
@@ -16,9 +16,10 @@ const renderSrc = ['src/core/levels.mjs', 'src/core/engine.mjs', 'src/ui/layout.
     'src/render/ui.mjs', 'src/ui/frame.mjs']
     .map(f => mjsToClassic(read_src(f))).join('\n');
 const R = new Function(renderSrc + '\n;return { Renderer: Renderer, RENDER_W: RENDER_W, RENDER_H: RENDER_H,' +
-    ' AGLayout: AGLayout, AGFrame: AGFrame,' +
+    ' AGLayout: AGLayout, AGIntroLayout: AGIntroLayout, AGFrame: AGFrame,' +
     ' draw_ui_framed: Renderer.prototype.draw_ui_framed };')();
 const L = R.AGLayout;
+const IL = R.AGIntroLayout;
 
 function sized_canvas(w, h, left, top) {
     left = left || 0; top = top || 0;
@@ -510,10 +511,10 @@ test('safe-area: every screen keeps its controls inside the safe frame (real sca
             tag + ': guide panel inside the frame');
         g.buttons.forEach(function(b, i) { inside(b, 'guide: button ' + i); });
 
-        // Title screen through AGLayout.intro_screen_frame — the frame shift
+        // Title screen through AGIntroLayout.intro_screen_frame — the frame shift
         // itself is pinned here, with the renderer's REAL intro metrics.
         const metrics = r.intro_ui_metrics();          // canvas space, real transform
-        const intro = L.intro_screen_frame(F, scale, metrics, INTRO_TEXTS, measure);
+        const intro = IL.intro_screen_frame(F, scale, metrics, INTRO_TEXTS, measure);
         inside(intro.button, 'intro: Jouer button');
         // The emblem stays inside the frame horizontally (centered on cx).
         assertTrue(intro.title.cx - intro.title.w / 2 >= -1e-6 &&

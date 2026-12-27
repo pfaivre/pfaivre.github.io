@@ -1,5 +1,5 @@
 export function createWidgetFlow({
-    AG_VERSION, LEVELS, BUYABLES, SPRITES, AGLayout, AGWidgets, scroll_gesture, activate,
+    AG_VERSION, LEVELS, BUYABLES, SPRITES, AGLayout, AGIntroLayout, AGWidgets, scroll_gesture, activate,
     get_screen, get_modal, get_save, get_run, get_renderer, get_elements,
     get_focus_action, set_focus_action, get_hover_action, get_pressed_action,
     get_pressed_at, frame, fw, fh, ui_s, ts
@@ -49,7 +49,7 @@ export function createWidgetFlow({
     function intro_layout() {
         var renderer = get_renderer();
         var titleFrame = SPRITES && SPRITES['title'];
-        return AGLayout.intro_screen_frame(frame(), ui_s(), renderer.intro_ui_metrics(),
+        return AGIntroLayout.intro_screen_frame(frame(), ui_s(), renderer.intro_ui_metrics(),
             INTRO_TEXTS, {
                 width: function(text, scale, big) { return renderer.text_width(text, scale, big); },
                 lineHeight: function(scale, big) { return renderer.text_line_height(scale, big); },
