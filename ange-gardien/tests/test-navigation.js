@@ -166,3 +166,19 @@ test('navigation: app, loaders, offline shell, and documentation delegate', () =
     assertTrue(read_src('tests/test-font.js').includes("'src/ui/navigation.mjs'"));
     assertTrue(read_src('AGENTS.md').includes('`src/ui/navigation.mjs`'));
 });
+
+test('navigation: game entry skips build_bg — set_map owns the game background', () => {
+    // attempt-flow start_level calls show_screen('game') then synchronously
+    // new_attempt -> set_map, which builds the island bg for the new map.
+    // Building in show_screen would bake the previous map's island (or the
+    // map-less water bg) for nothing — no frame renders in between (same
+    // call stack). Measured waste: ~0.7-0.9ms JS + ~13k fillRects per level
+    // start.
+    const f = navigationFixture({ screen: 'levels' });
+    f.api.show_screen('game', { x: 1, y: 2 });
+    assertTrue(!f.calls.some(c => c[0] === 'build_bg'),
+        'no build_bg on game entry (set_map builds it right after)');
+    assertEqual(f.state().screen, 'game', 'screen switched');
+    assertEqual(f.state().renderer.menu_bg, false, 'game is not a menu bg screen');
+    assertTrue(f.calls.some(c => c[0] === 'compute'), 'ui layout still computed for the HUD');
+});

@@ -29,7 +29,12 @@ export function createNavigation({
         renderer.menu_bg = (name !== 'game');
         renderer.compute_ui_layout();
         renderer.cancel_pan();
-        renderer.build_bg();
+        // Game entry skips build_bg: the only caller (attempt-flow
+        // start_level) synchronously follows with new_attempt -> set_map,
+        // which builds the island background for the new map. Building here
+        // would bake the previous map's island (or the map-less water bg)
+        // for nothing — no frame can render in between (same call stack).
+        if (name !== 'game') { renderer.build_bg(); }
         set_focus_action(null);
         audio.set_level(name === 'game');
     }
