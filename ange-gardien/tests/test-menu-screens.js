@@ -84,9 +84,9 @@ function menuSave(overrides) {
     }, overrides);
 }
 
-test('menu screens: intro preserves title, optional version, play button, and footer', () => {
+test('menu screens: intro draws the title emblem, optional version, play button, and footer', () => {
     const layout = {
-        title: { cx: 160, y: 40, text: 'Ange gardien', scale: 2 },
+        title: { cx: 160, y: 40, scale: 2, w: 240, h: 96 },
         version: { cx: 160, y: 70, text: 'beta build v56', scale: 1 },
         footer: { cx: 160, y: 300, lineH: 12, scale: 1, lines: ['Line one', 'Line two'] }
     };
@@ -96,9 +96,12 @@ test('menu screens: intro preserves title, optional version, play button, and fo
         layout
     });
     f.screens.draw_intro(f.renderer);
+    // The emblem sprite, centered on the layout's cx at its fitted draw rect.
+    assertDeepEqual(menuCalls(f.calls, 'sprite'),
+        [['sprite', 'title', 40, 40, 240, 96]]);
     const texts = menuCalls(f.calls, 'draw_text_sh');
-    assertDeepEqual(texts.map(call => call[3]), ['Ange gardien', 'beta build v56', 'Line one', 'Line two']);
-    assertEqual(texts[3][2], 312);
+    assertDeepEqual(texts.map(call => call[3]), ['beta build v56', 'Line one', 'Line two']);
+    assertEqual(texts[2][2], 312);
     assertEqual(menuCalls(f.calls, 'draw_button').length, 1);
     assertEqual(menuCalls(f.calls, 'draw_button')[0][1].action, 'jouer');
 
@@ -112,7 +115,9 @@ test('menu screens: intro preserves title, optional version, play button, and fo
         }
     });
     withoutOptionals.screens.draw_intro(withoutOptionals.renderer);
-    assertDeepEqual(menuCalls(withoutOptionals.calls, 'draw_text_sh').map(call => call[3]), ['Ange gardien']);
+    assertDeepEqual(menuCalls(withoutOptionals.calls, 'sprite'),
+        [['sprite', 'title', 40, 40, 240, 96]]);
+    assertDeepEqual(menuCalls(withoutOptionals.calls, 'draw_text_sh'), []);
     assertEqual(menuCalls(withoutOptionals.calls, 'draw_button').length, 0);
 });
 

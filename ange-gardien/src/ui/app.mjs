@@ -12,7 +12,9 @@ import {
     launch_run, stop_run
 } from '../core/engine.mjs';
 import { generate_map, roll_vegetable_levels } from '../core/map-generator.mjs';
+import { SPRITES } from '../generated/sprites-pixel-data.mjs';
 import { AGLayout } from './layout.mjs';
+import { AGIntroLayout } from './intro-layout.mjs';
 import { AGGestures } from './gestures.mjs';
 // Render layer: import Renderer and all prototype extension modules.
 // The extension modules import Renderer from renderer.mjs and add methods
@@ -98,7 +100,9 @@ import { createAudio } from '../audio/engine.mjs';
         AG_VERSION: AG_VERSION,
         LEVELS: LEVELS,
         BUYABLES: BUYABLES,
+        SPRITES: SPRITES,
         AGLayout: AGLayout,
+        AGIntroLayout: AGIntroLayout,
         AGWidgets: AGWidgets,
         scroll_gesture: scroll_gesture,
         activate: function(action) { AGMenuActions.activate(action); },

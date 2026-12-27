@@ -709,134 +709,6 @@ const AGLayout = (function() {
     // list screens; the title screen only cares about orientation.)
     function portrait(w, h) { return h > w; }
 
-    // Title-screen ui scale: like guide_scale, never let a touch scale make
-    // the title UI taller than a short viewport can host (phone landscape
-    // with browser chrome) — the Jouer button and the texts shrink together
-    // instead of colliding with Toudou or the title. Floored to a whole
-    // number of UI pixels (uniform pixel scaling, phase 3).
-    function intro_scale(h, scale) { return Math.min(scale, Math.max(1, Math.floor(h / 240))); }
-
-    // Title text top on the title screen: near the top edge, except in
-    // portrait where it drops below the sky strip (skyBottomY, viewport px)
-    // so the title never sits in front of the sky.
-    function intro_title_y(scale, isPortrait, skyBottomY) {
-        var y = ux(scale, 20);
-        if (isPortrait) { y = Math.max(y, Math.round(skyBottomY) + ux(scale, 10)); }
-        return y;
-    }
-
-    // Jouer button placement on the title screen. Hard invariants, in
-    // priority order: (1) on-screen and clear of the footer text; (2) never
-    // cover Toudou — his forbidden band runs from his halo top down to the
-    // ground line; (3) clear of the title text, grazed only when 1 and 2
-    // cannot all hold (a grazed title beats a covered character). groundY /
-    // toudouTopY are viewport px (renderer.intro_ui_metrics); titleBottom /
-    // footerTop are the raw text edges — the gaps are applied here, inside.
-    function intro_button(w, h, scale, groundY, toudouTopY, titleBottom, footerTop) {
-        var bw = ux(scale, 160), bh = ux(scale, 40);
-        var gap = ux(scale, 10);
-        var maxY = footerTop - gap - bh;
-        var y;
-        if (maxY >= Math.round(groundY) + gap) {
-            y = maxY; // bottom-aligned just above the footer, below Toudou
-        } else {
-            // Above his halo instead: center in the free band when it fits.
-            var lo = titleBottom + ux(scale, 8);
-            var hi = Math.min(Math.round(toudouTopY) - gap - bh, maxY);
-            if (hi >= lo) { y = Math.round((lo + hi) / 2); }
-            else { y = Math.max(0, Math.min(lo, hi)); } // graze the title, never Toudou
-        }
-        y = Math.max(0, Math.min(y, h - bh));
-        return rect(Math.round((w - bw) / 2), y, bw, bh);
-    }
-
-    // Greedy word wrap over the injected width measure — the same algorithm
-    // ui.js wrap_text() uses, kept here so the title layout needs no wrap
-    // callback (and tests need no wrap mirror).
-    function wrap_lines(text, maxW, scale, measure) {
-        var words = String(text).split(/\s+/);
-        var lines = [], cur = '';
-        for (var i = 0; i < words.length; i++) {
-            var t = cur ? cur + ' ' + words[i] : words[i];
-            if (!cur || measure.width(t, scale) <= maxW) { cur = t; }
-            else { lines.push(cur); cur = words[i]; }
-        }
-        if (cur) { lines.push(cur); }
-        return lines;
-    }
-
-    // Full title-screen geometry over the cover-scaled meadow: viewport-
-    // anchored title and disclaimer plus the Jouer button placed from the
-    // renderer's scene landmarks (metrics = renderer.intro_ui_metrics()).
-    // All text measurement goes through the injected `measure` callbacks
-    // (the AGLayout.shop precedent), so the real wiring is unit-testable in
-    // Node and ui.js keeps only the cache plumbing. `texts` carries the
-    // display strings; the effective (height-capped) ui scale is returned as
-    // `scale` so callers draw with the same scale the geometry used.
-    // In portrait the title drops below the sky strip and the disclaimer
-    // wraps onto several lines at a readable size; in landscape the
-    // disclaimer fits on one line, wrapping only when even the fitted scale
-    // overflows (the full-screen title has no clip rect to hide a bleed).
-    function intro_screen(w, h, scale, metrics, texts, measure) {
-        var s = intro_scale(h, scale);
-        var isPortrait = portrait(w, h);
-        var maxTextW = w - ux(s, 24);
-        var titleScale = measure.fit(texts.title, maxTextW,
-            Math.max(1, Math.round(2 * s)), true);
-        var titleY = intro_title_y(s, isPortrait, metrics.skyBottomY);
-        var titleBottom = titleY + measure.lineHeight(titleScale, true);
-        // Optional build-version line under the title (small font). It extends
-        // the title block downward: the Jouer button takes the block bottom as
-        // its lower bound, so it never covers the version line either.
-        var version = null;
-        var blockBottom = titleBottom;
-        if (texts.version) {
-            var versionScale = measure.fit(texts.version, maxTextW,
-                Math.max(1, Math.round(s)));
-            var versionY = titleBottom + ux(s, 4);
-            version = { cx: Math.round(w / 2), y: versionY,
-                scale: versionScale, text: texts.version };
-            blockBottom = versionY + measure.lineHeight(versionScale);
-        }
-        var footerScale, footerLines;
-        if (isPortrait) {
-            // Never shrink the disclaimer below a readable pixel size (scale
-            // 1 glyphs are 5x8): wrap it onto several lines instead.
-            footerScale = Math.max(Math.max(1, Math.round(s)), 2);
-            footerLines = wrap_lines(texts.footer, maxTextW, footerScale, measure);
-        } else {
-            footerScale = measure.fit(texts.footer, maxTextW,
-                Math.max(1, Math.round(s)));
-            footerLines = [texts.footer];
-            if (measure.width(texts.footer, footerScale) > maxTextW) {
-                // fit bottoms out at scale 1: wrap instead of bleeding off
-                // both viewport edges.
-                footerLines = wrap_lines(texts.footer, maxTextW, footerScale, measure);
-            }
-        }
-        var footerLineH = measure.lineHeight(footerScale);
-        var footerH = footerLines.length * footerLineH;
-        var gap = ux(s, 10);
-        var footerTop = h - ux(s, 14) - footerH;
-        // The disclaimer never covers Toudou either: when the bottom-anchored
-        // slot would cross his band (halo top .. ground line — short/wide
-        // viewports where he stands near the bottom edge), it moves up just
-        // above his halo, under the button, which stacks above it.
-        if (footerTop < metrics.groundY && footerTop + footerH > metrics.toudouTopY) {
-            footerTop = Math.max(0, Math.round(metrics.toudouTopY) - gap - footerH);
-        }
-        return {
-            scale: s,
-            maxTextW: maxTextW,
-            title: { cx: Math.round(w / 2), y: titleY, scale: titleScale, text: texts.title },
-            version: version,
-            footer: { cx: Math.round(w / 2), y: footerTop, scale: footerScale,
-                lines: footerLines, lineH: footerLineH },
-            button: intro_button(w, h, s, metrics.groundY, metrics.toudouTopY,
-                blockBottom, footerTop)
-        };
-    }
-
     function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
     // env() insets are VIEWPORT-relative, but the canvas may not start at the
@@ -955,28 +827,12 @@ const AGLayout = (function() {
         return rects;
     }
 
-    // Title-screen layout in frame space. The meadow art is full-bleed
-    // (canvas space) while the title block lives in the safe frame, so the
-    // metrics the layout avoids (Toudou, the ground line, the sky) are
-    // shifted into frame space HERE — one place, pinned by tests, instead of
-    // a hand-rolled shift in the UI layer.
-    function intro_screen_frame(F, scale, metrics, texts, measure) {
-        var m = {
-            groundY: metrics.groundY - F.y,
-            toudouTopY: metrics.toudouTopY - F.y,
-            skyBottomY: metrics.skyBottomY - F.y
-        };
-        return intro_screen(F.w, F.h, scale, m, texts, measure);
-    }
-
     return {
-        narrow: narrow, portrait: portrait, guide_scale: guide_scale,
+        narrow: narrow, portrait: portrait, ux: ux, rect: rect,
+        guide_scale: guide_scale,
         game: game, levels: levels, shop: shop,
         settings: settings, guide: guide, modal: modal,
         modal_content_hit: modal_content_hit,
-        intro_screen: intro_screen, intro_button: intro_button,
-        intro_title_y: intro_title_y, intro_scale: intro_scale,
-        intro_screen_frame: intro_screen_frame,
         clamp_offset: clamp_offset, reveal: reveal,
         rubber_band: rubber_band, resist_step: resist_step,
         clamp: clamp, canvas_insets: canvas_insets, reclaim_bottom: reclaim_bottom,

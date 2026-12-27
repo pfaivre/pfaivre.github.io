@@ -421,7 +421,11 @@ appear on its introduction level or a later level where the mechanic is present.
 The complete game is presented in one canvas, with separate accessible text equivalents
 outside it.
 
-1. **Introduction:** title with a small build-version line under it
+1. **Introduction:** the title emblem (a giant hand-drawn-style carrot
+   lying flat behind the gold « Ange gardien » lettering, tilted slightly
+   clockwise with about half of it overflowing above the text,
+   `sprites-pixel/title.px` baked by `graphics-lab/gen_title.js`) with a
+   small build-version line under it
    (« beta build vNN », the version the service-worker cache name derives
    from), animated meadow and Toudou, **Jouer**, and the homage disclaimer.
 2. **Level select:** 18 level buttons with stars and best scores, total score, coin
@@ -492,7 +496,13 @@ drifting sky stays visible even on ultrawide screens; the ground line itself
 is visible on every aspect ratio. While a window drag is actively resizing the
 viewport, the meadow bakes at reduced density (sparser blades, coarser dither)
 to keep the drag responsive, and returns to full density on the first quiet
-frame. The **Jouer** button is bottom-aligned, just
+frame. The title emblem draws at an integer scale fitted to the text column
+width, the desired scale, and the free band above Toudou's worst-case halo
+top — the emblem is much taller than plain text, so the band cap keeps it
+from covering him on short frames; when the **Jouer** button cannot take its
+bottom slot (below Toudou) the cap reserves the button's band too, so a
+non-grazing slot exists whenever the viewport allows one. The **Jouer** button
+is bottom-aligned, just
 above the homage disclaimer; on short screens where that would cover Toudou it
 moves up between the title and his halo, and never covers him — when the free
 band cannot fit the button it grazes the title instead, and the title UI scale
