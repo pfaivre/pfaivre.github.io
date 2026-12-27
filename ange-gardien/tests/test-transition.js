@@ -903,3 +903,22 @@ test('transition: create throws on unknown style rather than silently falling ba
     assertEqual(AG.create('scroll').style, 'scroll', 'scroll ok');
     assertEqual(AG.create().style, 'dither-fade', 'default ok');
 });
+
+test('transition: dither tile cache holds one cell size at a time', function() {
+    // Regression: the cache key carried the cell size, so resizing through
+    // several integer scales retained a tile set per historical scale.
+    // The cache now clears on a cell-size change (cell_px_for: scale 3 -> 3px,
+    // scale 5 -> 5px cells) and keys tiles by step only.
+    const a1 = AGD.tile(1, 3);
+    const b1 = AGD.tile(1, 5);
+    assertTrue(a1 !== b1, 'different cell sizes bake different tiles');
+    assertEqual(a1.width, AGD.BAYER_N * 3, 'scale 3 tile at 3px cells');
+    assertEqual(b1.width, AGD.BAYER_N * 5, 'scale 5 tile at 5px cells');
+    assertEqual(AGD.tile(1, 5), b1, 'cached within the current cell size');
+    assertEqual(AGD.tile(2, 5), AGD.tile(2, 5), 'second step baked once, then cached');
+    AGD.tile(1, 3); // switch back: the cp-5 cache is cleared
+    const a2 = AGD.tile(1, 3);
+    assertTrue(a2 !== a1, 'returning to a previous cell size rebakes (one size live)');
+    assertEqual(a2.width, a1.width, 'rebake keeps the cell-size dimensions');
+    assertEqual(AGD.tile(1, 3), a2, 'the rebaked tile is then cached');
+});

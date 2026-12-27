@@ -258,15 +258,18 @@ const AGTransition = (function() {
 
     // --- canvas side (browser only; the pure logic above runs in Node tests) ---
 
-    // One repeatable dither tile per (cell size, step): a BAYER_N x BAYER_N
-    // cell grid at cell_px_for(scale) CSS px per cell, cream where the Bayer
-    // threshold is below the step. Cached — the tiles are static for a given
-    // scale (a resize to a different integer scale bakes new ones).
+    // One repeatable dither tile per step at the CURRENT cell size: a
+    // BAYER_N x BAYER_N cell grid at cell_px_for(scale) CSS px per cell,
+    // cream where the Bayer threshold is below the step. Cached per step —
+    // the tiles are static for a given cell size, and the cache holds ONE
+    // cell size at a time: a resize to a different integer scale clears it
+    // (bound: STEPS entries, never one set per historical scale).
     var tiles = {};
+    var tilesCp = 0;
     function tile(step, scale) {
         var cp = cell_px_for(scale);
-        var key = cp + ':' + step;
-        if (tiles[key]) { return tiles[key]; }
+        if (cp !== tilesCp) { tiles = {}; tilesCp = cp; }
+        if (tiles[step]) { return tiles[step]; }
         var c = document.createElement('canvas');
         c.width = BAYER_N * cp;
         c.height = BAYER_N * cp;
@@ -279,7 +282,7 @@ const AGTransition = (function() {
                 }
             }
         }
-        tiles[key] = c;
+        tiles[step] = c;
         return c;
     }
 
