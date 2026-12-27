@@ -41,16 +41,59 @@ test('render: FONT_INDEX gives O(1) charset lookup with ? fallback', () => {
     assertEqual(R.FONT_INDEX['\u0001'], undefined, 'unknown char -> undefined (caller falls back)');
 });
 
-test('render: text_line_height uses the unified shadow offset per font, scaled with the glyphs', () => {
+test('render: text_line_height uses the unified shadow offset per font (flat, unscaled)', () => {
     const r = new R.Renderer(fake_canvas());
-    // small font: gh=8, shadow offset=1 (scaled: the shadow lives on the
-    // same pixel grid as the glyphs — uniform pixel scaling)
-    assertEqual(r.text_line_height(1, false), 8 * 1 + 1 * 1, 'small scale 1');
-    assertEqual(r.text_line_height(2, false), 8 * 2 + 1 * 2, 'small scale 2');
-    assertEqual(r.text_line_height(3, false), 8 * 3 + 1 * 3, 'small scale 3');
+    // small font: gh=8, shadow offset=1 (flat: the shadow style does not
+    // scale with the glyphs — deliberate look)
+    assertEqual(r.text_line_height(1, false), 8 * 1 + 1, 'small scale 1');
+    assertEqual(r.text_line_height(2, false), 8 * 2 + 1, 'small scale 2');
+    assertEqual(r.text_line_height(3, false), 8 * 3 + 1, 'small scale 3');
     // big font: gh=14, shadow offset=2
-    assertEqual(r.text_line_height(1, true), 14 * 1 + 2 * 1, 'big scale 1');
-    assertEqual(r.text_line_height(2, true), 14 * 2 + 2 * 2, 'big scale 2');
+    assertEqual(r.text_line_height(1, true), 14 * 1 + 2, 'big scale 1');
+    assertEqual(r.text_line_height(2, true), 14 * 2 + 2, 'big scale 2');
+});
+
+test('render: text shadow offset and blur stay flat per font at scale 2', () => {
+    // Regression pin: the shadow style is flat (small 1px offset + 1px blur,
+    // big 2px + 2px) and does NOT scale with the glyphs — at scale 2 the
+    // shadow sits one caller px from the text, finer than the glyph grid.
+    const offscreen = [];
+    const origCreateElement = document.createElement;
+    document.createElement = function(tag) {
+        const calls = [];
+        const offCtx = {
+            filter: 'none', globalAlpha: 1, imageSmoothingEnabled: true,
+            drawImage: function() {
+                calls.push({ args: Array.prototype.slice.call(arguments), filter: this.filter });
+            }
+        };
+        offscreen.push({ calls: calls, ctx: offCtx });
+        return { width: 0, height: 0, getContext: function() { return offCtx; } };
+    };
+    try {
+        const r = new R.Renderer({ width: 0, height: 0, getContext: function() {
+            return { filter: 'none', globalAlpha: 1, imageSmoothingEnabled: true,
+                drawImage: function() {} };
+        } });
+        r.font_tint = function() { return { width: 96, height: 48 }; };
+        // Small font at scale 2: shadow pass then main pass, one glyph each.
+        r.draw_text_left_sh(0, 0, 'A', '#fff', 2, false);
+        const small = offscreen[0].calls;
+        assertEqual(small.length, 2, 'small: shadow glyph + main glyph');
+        assertEqual(small[0].filter, 'blur(1px)', 'small: flat 1px blur at scale 2');
+        assertEqual(small[1].filter, 'none', 'small: main pass unfiltered');
+        // Shadow glyph dx (arg 5) sits pad+off, main glyph dx sits pad:
+        // the difference is the flat offset, not offset * scale.
+        assertEqual(small[0].args[5] - small[1].args[5], 1, 'small: flat 1px offset at scale 2');
+        // Big font at scale 2: flat 2px offset + 2px blur.
+        r.draw_text_left_sh(0, 0, 'A', '#fff', 2, true);
+        const big = offscreen[1].calls;
+        assertEqual(big.length, 2, 'big: shadow glyph + main glyph');
+        assertEqual(big[0].filter, 'blur(2px)', 'big: flat 2px blur at scale 2');
+        assertEqual(big[0].args[5] - big[1].args[5], 2, 'big: flat 2px offset at scale 2');
+    } finally {
+        document.createElement = origCreateElement;
+    }
 });
 
 test('render: draw_text_sh blits a single pre-rendered canvas (no per-glyph drawImage, no ctx.filter)', () => {
