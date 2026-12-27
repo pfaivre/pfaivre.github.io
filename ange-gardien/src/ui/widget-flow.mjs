@@ -17,10 +17,28 @@ export function createWidgetFlow({
         var words = String(text).split(/\s+/);
         var lines = [], cur = '';
         var scale = text_scale || ts(1);
+        function fits(t) { return renderer.text_width(t, scale) <= max_w; }
         for (var i = 0; i < words.length; i++) {
-            var t = cur ? cur + ' ' + words[i] : words[i];
-            if (!cur || renderer.text_width(t, scale) <= max_w) { cur = t; }
-            else { lines.push(cur); cur = words[i]; }
+            var word = words[i];
+            if (!fits(word)) {
+                // A single word wider than the line (long French words on
+                // narrow modals): split it into fitting chunks. Emitted
+                // whole, the modal's clip would cut glyphs away.
+                if (cur) { lines.push(cur); cur = ''; }
+                var chunk = '';
+                for (var c = 0; c < word.length; c++) {
+                    if (chunk && !fits(chunk + word.charAt(c))) {
+                        lines.push(chunk);
+                        chunk = '';
+                    }
+                    chunk += word.charAt(c);
+                }
+                cur = chunk;
+                continue;
+            }
+            var t = cur ? cur + ' ' + word : word;
+            if (!cur || fits(t)) { cur = t; }
+            else { lines.push(cur); cur = word; }
         }
         if (cur) { lines.push(cur); }
         return lines;

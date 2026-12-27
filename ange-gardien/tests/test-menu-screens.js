@@ -1,4 +1,4 @@
-function menuRecorder() {
+function menuRecorder(realText) {
     const calls = [];
     const ctx = {
         fillStyle: '',
@@ -7,6 +7,9 @@ function menuRecorder() {
         fillRect: (...args) => { calls.push(['fillRect', ctx.fillStyle, ...args]); },
         strokeRect: (...args) => { calls.push(['strokeRect', ctx.strokeStyle, ctx.lineWidth, ...args]); }
     };
+    // Real small-font metrics (cw 6, gw 5, gh 8, shadow offset 1 —
+    // src/render/text.mjs) when realText is set, the recorder fake otherwise.
+    const smallWidth = (text, scale) => (String(text).length - 1) * 6 * scale + 5 * scale;
     const target = {
         calls,
         ctx,
@@ -15,11 +18,18 @@ function menuRecorder() {
         uiLayout: { scale: 2 },
         text_width: (text, scale) => {
             calls.push(['text_width', text, scale]);
-            return text.length * 5 + scale;
+            return realText ? smallWidth(text, scale) : text.length * 5 + scale;
         },
         text_line_height: (scale, big) => {
             calls.push(['text_line_height', scale, big]);
-            return (big ? 14 : 8) * scale + (big ? 2 : 1);
+            return realText ? 8 * scale + 1 : (big ? 14 : 8) * scale + (big ? 2 : 1);
+        },
+        // Mirrors Renderer.fit_text_scale on the active text_width:
+        // largest integer scale <= desired that fits maxW (min 1).
+        fit_text_scale: (text, maxW, desired, big) => {
+            calls.push(['fit_text_scale', text, maxW, desired, big]);
+            const w = realText ? smallWidth(text, desired) : text.length * 5 + desired;
+            return w <= maxW ? desired : Math.max(1, Math.floor(desired * maxW / w));
         },
         clip_scroll: layout => {
             calls.push(['clip_scroll', layout]);
@@ -40,7 +50,7 @@ function menuFixture(options) {
     const scale = options.scale === undefined ? 1 : options.scale;
     const scrollOffset = options.scrollOffset === undefined ? 0 : options.scrollOffset;
     const clampedOffset = options.clampedOffset === undefined ? scrollOffset : options.clampedOffset;
-    const renderer = menuRecorder();
+    const renderer = menuRecorder(!!options.realText);
     const screens = E.createMenuScreens({
         VEGETABLES: options.vegetables || E.VEGETABLES,
         option_level: E.option_level,
@@ -312,6 +322,46 @@ test('menu screens: settings preserves toggles, focus rings, links, and panel sc
     assertDeepEqual(buttons.map(call => call[1].action), ['reset', 'back']);
     assertEqual(buttons[0][1].danger, true, 'the reset button carries the danger style');
     assertDeepEqual(menuCalls(f.calls, 'draw_scroll_fade')[0].slice(1), [0, 100, 320, 100, 8, 50]);
+});
+
+test('menu screens: settings labels fit inside the panel on narrow touch screens', () => {
+    // 280x320@2 — a narrow foldable-class frame — with the REAL small-font
+    // metrics (cw 6, gw 5): the panel shrinks, and the labels must shrink
+    // with it (largest integer scale that fits, min 1) instead of spilling
+    // past the panel edge or the reset button's face.
+    const scale = 2;
+    const layout = E.AGLayout.settings(280, 320, scale);
+    const save = { settings: { sound: true, music: false } };
+    const widgets = E.AGWidgets.build_structural(
+        { screen: 'settings', save: save, run: null }, layout, 0);
+    const f = menuFixture({
+        realText: true, scale: scale, width: 280,
+        save: save, layout: layout, widgets: widgets, lookupWidgets: widgets
+    });
+    f.screens.draw_settings(f.renderer);
+    const panel = layout.panel;
+    const smallWidth = (text, s) => (String(text).length - 1) * 6 * s + 5 * s;
+    // Sanity: without fitting, the link label WOULD overflow this panel.
+    assertTrue(smallWidth('Notes de version', scale) > panel.w - 40 - 24,
+        'the raw link label overflows without fitting');
+    // Every drawn row/link label ends inside the panel.
+    const labels = menuCalls(f.calls, 'draw_text_left');
+    assertTrue(labels.length >= 4, 'row and link labels drawn: ' + labels.length);
+    labels.forEach(call => {
+        const x = call[1], text = call[3], s = call[5];
+        assertTrue(x + smallWidth(text, s) <= panel.x + panel.w,
+            'label fits the panel: ' + text + ' at scale ' + s);
+    });
+    // The reset button label fits inside its face (the widget carries the
+    // fitted scale when the raw label overflows).
+    const reset = menuCalls(f.calls, 'draw_button')
+        .map(call => call[1]).find(w => w.action === 'reset');
+    assertTrue(reset, 'reset button drawn');
+    const resetScale = reset.scale || scale;
+    assertTrue(smallWidth(reset.label, resetScale) <= reset.w - 16,
+        'reset label fits its face at scale ' + resetScale);
+    assertTrue(smallWidth(reset.label, scale) > reset.w - 16,
+        'the raw reset label overflows without fitting');
 });
 
 test('menu screens: app and loaders delegate to the native module', () => {

@@ -74,9 +74,12 @@ export function createModalFlow({
         if (key === modal.layoutKey) { return; }
         apply_geo(modal, compute_geo(modal, w, h, s));
         modal.layoutKey = key;
-        // Clamp into the new range; no-op while a drag, fling or snap-back
-        // owns the position — those re-clamp against the new layout on the
-        // next update.
+        // A resize invalidates any in-flight gesture: drop it and clamp both
+        // the offset and the target into the new range. clamp() alone no-ops
+        // while a drag, fling or snap-back owns the position, and a held
+        // drag never re-clamps on update — the stale offset would draw
+        // unclipped over the modal chrome when the new maxScroll is zero.
+        scroll.cancel('modal', modal_layout(modal));
         scroll.clamp('modal', modal_layout(modal));
         sync_offset(modal);
     }
@@ -128,7 +131,9 @@ export function createModalFlow({
 
     function modal_drag_end(time, allow_fling) {
         var modal = get_modal();
-        if (!modal) { return false; }
+        // The modal may have closed mid-drag (Escape, navigation): drop the
+        // gesture outright so it cannot strand in 'dragging' mode.
+        if (!modal) { scroll.cancel('modal'); return false; }
         var dragging = scroll.is_dragging('modal');
         if (dragging) {
             var renderer = get_renderer();
@@ -141,7 +146,9 @@ export function createModalFlow({
 
     function modal_drag_cancel() {
         var modal = get_modal();
-        if (!modal) { return; }
+        // No modal: still drop any stranded drag (the modal may have closed
+        // mid-gesture); cancel() is a no-op while the gesture is idle.
+        if (!modal) { scroll.cancel('modal'); return; }
         scroll.cancel('modal', modal_layout(modal));
         sync_offset(modal);
     }

@@ -104,8 +104,9 @@ test('keyboard: modal focus, activation, and non-guide escape are preserved', ()
 test('keyboard: scrollable modals page and jump with PageUp, PageDown, Home, and End', () => {
     const modal = { guide: false, maxScroll: 150, contentViewportH: 100, scrollOffset: 0 };
     const f = keyboardFixture({ modal });
-    [['PageDown', [['modal_scroll_by', 80], ['prevent']]],
-     ['PageUp', [['modal_scroll_by', -80], ['prevent']]],
+    // One full viewport per page (SPEC §4.3), like the wheel's page mode.
+    [['PageDown', [['modal_scroll_by', 100], ['prevent']]],
+     ['PageUp', [['modal_scroll_by', -100], ['prevent']]],
      ['End', [['modal_scroll_to', 150], ['prevent']]],
      ['Home', [['modal_scroll_to', 0], ['prevent']]],
      ['ArrowDown', [['move_focus', 1], ['prevent']]]

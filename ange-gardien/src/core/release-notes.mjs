@@ -14,13 +14,13 @@ export const RELEASE_NOTES_CAP = 8;
 export const RELEASE_NOTES = [
     { version: 'v55',
         notes: [
-            'Échelle pixel unique et entière : sprites, décors et halos nets à toutes les tailles.',
-            'Menus plus fluides : arrière-plans en cache, fini les reconstructions à chaque écran.',
-            'Petits écrans : commandes, niveaux et textes restent lisibles sans chevauchement.',
-            'Guide : scènes d\'aperçu alignées sur la grille pixel.',
-            'Page de réglages améliorée',
-            'Ajout des notes de version',
-            'Refonte de l\'architecture en modules ES'
+            '- Échelle pixel unique et entière : sprites, décors et halos nets à toutes les tailles.',
+            '- Menus plus fluides : arrière-plans en cache, fini les reconstructions à chaque écran.',
+            '- Petits écrans : commandes, niveaux et textes restent lisibles sans chevauchement.',
+            '- Guide : scènes d\'aperçu alignées sur la grille pixel.',
+            '- Page de réglages améliorée.',
+            '- Ajout des notes de version.',
+            '- Refonte de l\'architecture en modules ES.'
         ] },
     { version: 'v45',
         notes: ['Le halo lumineux épouse enfin la silhouette des sprites sur iPhone.'] },

@@ -238,10 +238,15 @@ buttons stay fixed. Scrolling reuses the menu-screen gesture physics of §4.3 th
 `AGGestures.create_scroll` — the wheel over the content region and PageUp/PageDown (one
 viewport) / Home/End (the ends) set animated targets, vertical drags past the 8 px threshold
 run 1:1 with 0.35 rubber-band resistance past the edges, and the release flings or springs
-back (it does not click through) — while the arrow keys keep moving button focus. The modal
-re-derives its geometry when the frame or UI scale changes (window resize) and clamps the
-scroll position to the new range. Content that fits keeps a zero scroll range and draws
-exactly as before. Version tags in the release notes carry a paragraph margin above them.
+back (it does not click through) — while the arrow keys keep moving button focus. A new
+pointer down or `pointercancel` stops modal scroll motion and clamps overscroll like the
+screens (§4.3), and closing the modal mid-drag drops the gesture instead of stranding it.
+The modal re-derives its geometry when the frame or UI scale changes (window resize): any
+in-flight scroll gesture is dropped and the scroll position clamps to the new range. Content
+that fits keeps a zero scroll range and draws exactly as before; a frame too short to host
+any content region (button row above the header) reports a zero scroll range so no input
+scrolls an invisible offset. Words wider than the region are split across lines rather than
+clipped. Version tags in the release notes carry a paragraph margin above them.
 
 ### 4.4 Game camera pan
 
@@ -383,7 +388,10 @@ outside it.
    full-width click targets, the rows' focus ring), then a red-tinted **Réinitialiser**
    button 6 virtual px below with side margins inside the panel as the last element (with
    save-reset confirmation); **Retour** stays fixed at the bottom, outside the scroll
-   region, and returns to the level select. The Guide link opens the complete paged guide
+   region, and returns to the level select. Labels never spill past the panel or a button
+   face: on narrow screens each label drops to the largest integer text scale that fits
+   (minimum 1, so glyphs stay on the pixel grid), text and underline shrinking together.
+   The Guide link opens the complete paged guide
    manually; the Notes de version link opens a modal listing the last published build
    versions with brief change notes (newest first, capped at 8).
 

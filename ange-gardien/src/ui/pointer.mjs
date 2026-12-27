@@ -1,3 +1,5 @@
+import { AGLayout } from './layout.mjs';
+
 var PAN_THRESHOLD_PX = 8;
 
 export function createPointer({
@@ -12,12 +14,15 @@ export function createPointer({
     // inside a scrollable modal's content region.
     var modal_drag = null;
 
+    // Scrollable modal content hit test: the cheap guards stay here (no
+    // coordinate read unless a scrollable modal is open), while the region
+    // policy itself lives in AGLayout.modal_content_hit — shared with the
+    // wheel path in input.mjs so the two cannot drift apart.
     function modal_content_hit(state, clientX, clientY) {
         var m = state.modal;
         if (!m || !m.maxScroll || m.maxScroll <= 0) { return false; }
         var fp = input.fcoords(clientX, clientY);
-        return fp.x >= m.x && fp.x < m.x + m.w &&
-            fp.y >= m.contentTop && fp.y < m.contentTop + m.contentViewportH;
+        return AGLayout.modal_content_hit(m, fp.x, fp.y);
     }
 
     function on_pointer_down(e, state) {
@@ -26,6 +31,10 @@ export function createPointer({
         if (input_blocked()) { return; }
         state.renderer.cancel_pan();
         scroll_gesture.cancel(state.screen, current_layout());
+        // A new pointer owns the gesture: stop any modal fling, snap-back
+        // or drag like the screen scroll above (new-pointer cancellation),
+        // so a tap or a second finger cannot strand the modal scroll.
+        if (state.modal && state.modal_drag_cancel) { state.modal_drag_cancel(); }
         pointer_down = true;
         pointer_start_x = e.clientX;
         pointer_start_y = e.clientY;

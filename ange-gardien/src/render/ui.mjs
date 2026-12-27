@@ -129,7 +129,9 @@ Renderer.prototype.draw_button = function(b) {
     if (wood) {
         this.draw_wood_face(x, y + dy, w, h, hover, b.wood_seed);
     } else {
-        var face = b.danger ? (hover ? '#e06c60' : '#c94f4f')
+        // Danger face keeps WCAG AA contrast with the cream label in both
+        // states: #fff6e2 on #b03e3e is 5.4:1, on hover #bf4646 4.7:1.
+        var face = b.danger ? (hover ? '#bf4646' : '#b03e3e')
             : b.accent ? (hover ? '#f7bd63' : '#e8a33d') : (hover ? '#fff6e2' : '#f2ead8');
         ctx.fillStyle = '#5b4636';
         ctx.fillRect(x, y + dy, w, h);

@@ -187,6 +187,22 @@ test('pointer: scroll dragging starts inside the viewport and rebuilds widgets',
     assertEqual(pointerCalls(f.calls, 'build_widgets').length, 2);
 });
 
+test('pointer: a new down cancels modal scroll motion before tracking the drag', () => {
+    // New-pointer cancellation, like the screen scroll gesture: a tap or a
+    // second finger stops a modal fling/snap-back/drag instead of leaving
+    // it running (or stranding it in 'dragging' mode).
+    const modal = { x: 0, y: 0, w: 300, h: 200, contentTop: 50, contentViewportH: 100, maxScroll: 150, scrollOffset: 0 };
+    const f = pointerFixture({ modal, screen: 'settings' });
+    f.api.on_pointer_down(f.event({ clientX: 100, clientY: 100 }), f.state);
+    assertEqual(pointerCalls(f.calls, 'modal_drag_cancel').length, 1,
+        'a down with a modal open cancels modal motion');
+    // Without a modal, no modal cancellation is attempted.
+    const plain = pointerFixture({ screen: 'settings' });
+    plain.api.on_pointer_down(plain.event({ clientX: 100, clientY: 100 }), plain.state);
+    assertEqual(pointerCalls(plain.calls, 'modal_drag_cancel').length, 0,
+        'no modal: no modal cancellation');
+});
+
 test('pointer: scrollable modal content drags through the gesture adapters', () => {
     // The fixture's fcoords is the identity: client coords are frame coords.
     const modal = { x: 0, y: 0, w: 300, h: 200, contentTop: 50, contentViewportH: 100, maxScroll: 150, scrollOffset: 0 };

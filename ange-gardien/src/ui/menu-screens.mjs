@@ -204,9 +204,19 @@ export function createMenuScreens({
         var clipped = r.clip_scroll(layout);
         var panel = layout.panel;
         r.draw_panel(panel.x, panel.y - offset, panel.w, panel.h);
-        // Small-font labels, vertically centered on their checkbox (rows) or
-        // rect (links); text_line_height carries the font metrics.
-        var labelH = r.text_line_height(ts(1), false);
+        // Labels fit inside the panel on narrow screens: the scale drops to
+        // the largest integer that fits (min 1, so glyphs stay on the pixel
+        // grid) instead of spilling past the panel edge. Buttons fit their
+        // label inside the face the same way — cream on cream past a danger
+        // face would erase the edge glyphs.
+        function draw_fitted_button(w) {
+            var scale = r.fit_text_scale(w.label, w.w - ux(16), ts(1), w.big);
+            if (scale === ts(1)) { r.draw_button(w); return; }
+            var copy = {};
+            for (var k in w) { copy[k] = w[k]; }
+            copy.scale = scale;
+            r.draw_button(copy);
+        }
         layout.rows.forEach(function(row) {
             var w = widget_by_action(row.action);
             var ry = row.rect.y - offset;
@@ -215,8 +225,10 @@ export function createMenuScreens({
             var boxSize = ux(14);
             var boxY = ry + Math.round((row.rect.h - boxSize) / 2);
             r.draw_checkbox(panel.x + ux(20), boxY, on, boxSize);
-            r.draw_text_left(panel.x + ux(44), boxY + Math.round((boxSize - labelH) / 2),
-                row.label, '#3a2f26', ts(1), false);
+            var rowScale = r.fit_text_scale(row.label, panel.w - ux(44) - ux(12), ts(1), false);
+            var rowLabelH = r.text_line_height(rowScale, false);
+            r.draw_text_left(panel.x + ux(44), boxY + Math.round((boxSize - rowLabelH) / 2),
+                row.label, '#3a2f26', rowScale, false);
             if (w && w.focused) { focus_ring(row.rect.x, ry, row.rect.w, row.rect.h); }
         });
         // Links read as plain small-font labels left-aligned with the
@@ -225,13 +237,15 @@ export function createMenuScreens({
         ['rules', 'notes', 'reset'].forEach(function(a) {
             var w = widget_by_action(a);
             if (!w) { return; }
-            if (!w.link) { r.draw_button(w); return; }
-            var ly = w.y + Math.round((w.h - labelH) / 2);
+            if (!w.link) { draw_fitted_button(w); return; }
+            var linkScale = r.fit_text_scale(w.label, panel.w - ux(20) - ux(12), ts(1), false);
+            var linkLabelH = r.text_line_height(linkScale, false);
+            var ly = w.y + Math.round((w.h - linkLabelH) / 2);
             var lx = panel.x + ux(20);
-            r.draw_text_left(lx, ly, w.label, '#3a2f26', ts(1), false);
+            r.draw_text_left(lx, ly, w.label, '#3a2f26', linkScale, false);
             ctx.fillStyle = '#3a2f26';
-            ctx.fillRect(lx, ly + labelH + ux(1),
-                r.text_width(w.label, ts(1), false), Math.max(1, ux(1)));
+            ctx.fillRect(lx, ly + linkLabelH + ux(1),
+                r.text_width(w.label, linkScale, false), Math.max(1, ux(1)));
             if (w.focused) { focus_ring(w.x, w.y, w.w, w.h); }
         });
         r.restore_scroll_clip(clipped);

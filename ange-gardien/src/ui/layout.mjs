@@ -310,14 +310,16 @@ const AGLayout = (function() {
         // read as one compact list instead of floating in tall rows.
         var itemGap = ux(scale, 2);
         var linkH = ux(scale, 24), resetH = ux(scale, 36);
-        var panel = rect(px, titleH + ux(scale, 8), pw,
-            padY + rowH + itemGap + rowH + itemGap + linkH + itemGap + linkH + gap + resetH + padY);
-        var y = panel.y + padY;
+        var panelY = titleH + ux(scale, 8);
+        var y = panelY + padY;
         var soundY = y; y += rowH + itemGap;
         var musicY = y; y += rowH + itemGap;
         var rulesY = y; y += linkH + itemGap;
         var notesY = y; y += linkH + gap;
         var resetY = y;
+        // The panel hugs its stacked content: the height derives from the
+        // final cursor position, so it cannot drift from the row placement.
+        var panel = rect(px, panelY, pw, resetY + resetH + padY - panelY);
         var rows = [
             { action: 'toggle_sound', label: 'Son', rect: rect(px, soundY, pw, rowH) },
             { action: 'toggle_music', label: 'Musique', rect: rect(px, musicY, pw, rowH) }
@@ -537,10 +539,11 @@ const AGLayout = (function() {
     // viewport. Three metric sets are tried in order — standard, compact,
     // then tight for short screens. Content line boxes keep their natural
     // heights, which never go below the real glyph metrics: when even the
-    // tight tier overflows, gaps drop to zero, the decorative stars row is
-    // dropped, and finally content lines are truncated from the end — text
-    // is never squeezed into unreadable overlap, and the buttons always stay
-    // inside the modal and reachable.
+    // tight tier overflows, gaps drop to zero and EVERY line is kept — the
+    // content scrolls inside the region between the header and the button
+    // row (scroll metrics below) instead of being truncated. Text is never
+    // squeezed into unreadable overlap, and the buttons always stay inside
+    // the modal and reachable.
     // minLineH is the real height of one text line (glyphs + shadow offset).
     function modal(W, H, scale, spec, wrap, minLineH) {
         var minTextH = minLineH || 0;
@@ -600,7 +603,11 @@ const AGLayout = (function() {
                 // gapBefore applies to the first wrapped segment only.
                 spec.extra.forEach(function(ln) {
                     var lnScale = ln.scale || 1;
-                    wrap(ln.text, Math.max(1, mw - ux(scale, 24))).forEach(function(segment, segIndex) {
+                    // Measure at the scale the segment will be DRAWN at
+                    // (mirrors ts: Math.max(1, Math.round(n * uiScale))) —
+                    // a scaled line wrapped at scale 1 would overflow.
+                    var absScale = Math.max(1, Math.round(lnScale * scale));
+                    wrap(ln.text, Math.max(1, mw - ux(scale, 24)), absScale).forEach(function(segment, segIndex) {
                         lines.push({ text: segment, color: ln.color, scale: lnScale,
                             h: Math.round(M.textH * lnScale),
                             gapBefore: segIndex === 0 ? ln.gapBefore : 0 });
@@ -679,8 +686,22 @@ const AGLayout = (function() {
             contentTop: contentTop,
             contentViewportH: contentViewportH,
             contentH: contentH,
-            maxScroll: Math.max(0, contentH - contentViewportH)
+            // A zero-height region (ultra-short frame: the button row sits
+            // above the header) can neither scroll nor hit-test — report
+            // maxScroll 0 so wheel, drag and keys stay inert instead of
+            // scrolling an invisible offset.
+            maxScroll: contentViewportH > 0 ? Math.max(0, contentH - contentViewportH) : 0
         };
+    }
+
+    // Hit test for a scrollable modal's content region, in frame coords:
+    // the rectangle between the header and the button row, only while the
+    // content actually overflows. Shared by the wheel and pointer paths so
+    // the region policy lives in exactly one place.
+    function modal_content_hit(m, fx, fy) {
+        return !!(m && m.maxScroll > 0 &&
+            fx >= m.x && fx < m.x + m.w &&
+            fy >= m.contentTop && fy < m.contentTop + m.contentViewportH);
     }
 
     // Canonical orientation predicate: portrait means taller than wide.
@@ -952,6 +973,7 @@ const AGLayout = (function() {
         narrow: narrow, portrait: portrait, guide_scale: guide_scale,
         game: game, levels: levels, shop: shop,
         settings: settings, guide: guide, modal: modal,
+        modal_content_hit: modal_content_hit,
         intro_screen: intro_screen, intro_button: intro_button,
         intro_title_y: intro_title_y, intro_scale: intro_scale,
         intro_screen_frame: intro_screen_frame,

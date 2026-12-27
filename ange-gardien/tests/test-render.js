@@ -252,17 +252,38 @@ test('render: draw_button danger tints the face red with a cream label', () => {
     r.draw_text_left = function(x, y, text, color) { texts.push([text, color]); };
     r.draw_button({ x: 10, y: 20, w: 120, h: 36, label: 'Réinitialiser', danger: true });
     assertEqual(fills[0][0], '#5b4636', 'brown border first');
-    assertEqual(fills[1][0], '#c94f4f', 'danger face is red-tinted');
+    assertEqual(fills[1][0], '#b03e3e', 'danger face is red-tinted');
     assertDeepEqual(texts[0], ['Réinitialiser', '#fff6e2'], 'cream label on the red face');
     // Hover brightens the red.
     fills.length = 0;
     r.draw_button({ x: 10, y: 20, w: 120, h: 36, label: 'Réinitialiser', danger: true, hover: true });
-    assertEqual(fills[1][0], '#e06c60', 'hover brightens the danger face');
+    assertEqual(fills[1][0], '#bf4646', 'hover brightens the danger face');
     // A plain button keeps the cream face and dark label.
     fills.length = 0; texts.length = 0;
     r.draw_button({ x: 10, y: 20, w: 120, h: 36, label: 'Retour' });
     assertEqual(fills[1][0], '#f2ead8', 'plain face unchanged');
     assertDeepEqual(texts[0], ['Retour', '#3a2f26'], 'plain label unchanged');
+});
+
+test('render: danger face keeps WCAG AA contrast with its label in both states', () => {
+    // WCAG relative luminance and contrast ratio, computed from the same
+    // hex values draw_button uses (pinned above).
+    function luminance(hex) {
+        const c = [1, 3, 5].map(i => parseInt(hex.substr(i, 2), 16) / 255)
+            .map(v => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    }
+    function contrast(a, b) {
+        const hi = Math.max(luminance(a), luminance(b));
+        const lo = Math.min(luminance(a), luminance(b));
+        return (hi + 0.05) / (lo + 0.05);
+    }
+    const label = '#fff6e2';
+    assertTrue(contrast(label, '#b03e3e') >= 4.5,
+        'normal danger face contrast: ' + contrast(label, '#b03e3e').toFixed(2));
+    assertTrue(contrast(label, '#bf4646') >= 4.5,
+        'hover danger face contrast: ' + contrast(label, '#bf4646').toFixed(2));
+    assertTrue(luminance('#bf4646') > luminance('#b03e3e'), 'hover still brightens the face');
 });
 
 test('render: wood bakes at virtual resolution and upscales by the integer UI scale', () => {

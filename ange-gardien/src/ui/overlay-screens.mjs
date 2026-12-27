@@ -47,7 +47,10 @@ export function createOverlayScreens({
         // unclipped at offset 0.
         var offset = modal.scrollOffset || 0;
         var maxScroll = modal.maxScroll || 0;
-        var clipped = maxScroll > 0
+        // Clip whenever the content overflows OR a nonzero offset is being
+        // rendered: a stale offset with maxScroll 0 (e.g. mid-resize) must
+        // not draw over the title or buttons.
+        var clipped = (maxScroll > 0 || offset !== 0)
             ? r.clip_rect(modal.x, modal.contentTop, modal.w, modal.contentViewportH)
             : false;
         modal.lines.forEach(function(ln) {

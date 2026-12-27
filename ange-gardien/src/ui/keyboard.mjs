@@ -34,7 +34,9 @@ export function createKeyboard() {
                 // viewport, Home/End jump to the ends. Arrows keep their
                 // focus-moving duty.
                 if (k === 'PageDown' || k === 'PageUp') {
-                    var page = Math.max(1, (modal.contentViewportH || 0) - 20);
+                    // One full viewport per page, like the wheel's page
+                    // delta mode and SPEC §4.3.
+                    var page = Math.max(1, modal.contentViewportH || 0);
                     state.scroll_modal_by(k === 'PageDown' ? page : -page);
                     e.preventDefault();
                     return;

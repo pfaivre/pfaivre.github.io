@@ -14,13 +14,16 @@ function text_line_h(textScale) {
 }
 
 function layout_wrap(scale) {
-    return function(text, maxW) {
+    return function(text, maxW, textScale) {
+        // textScale mirrors wrap_text's third argument: the absolute scale
+        // to measure at (defaults to the closure scale).
+        const s = textScale || scale;
         const words = String(text).toUpperCase().split(/\s+/);
         const lines = [];
         let cur = '';
         words.forEach(function(word) {
             const candidate = cur ? cur + ' ' + word : word;
-            if (!cur || layout_text_width(candidate, scale) <= maxW) { cur = candidate; }
+            if (!cur || layout_text_width(candidate, s) <= maxW) { cur = candidate; }
             else { lines.push(cur); cur = word; }
         });
         if (cur) { lines.push(cur); }
@@ -301,7 +304,12 @@ test('layout: modal content never overlaps the button row, even on short screens
                 assertTrue(b.y >= geo.y && b.y + b.h <= geo.y + geo.h, 'button inside the modal: ' + at);
             });
             geo.lines.forEach(function(ln, li) {
-                assertTrue(ln.y + ln.h <= buttonsTop, 'content line stays above the buttons: ' + at);
+                // Only fitting content (maxScroll 0) must end above the
+                // button row; overflowing content intentionally keeps every
+                // line and scrolls inside the clipped region instead.
+                if (geo.maxScroll === 0) {
+                    assertTrue(ln.y + ln.h <= buttonsTop, 'content line stays above the buttons: ' + at);
+                }
                 if (li > 0) {
                     assertTrue(ln.y >= geo.lines[li - 1].y + geo.lines[li - 1].h,
                         'content lines never overlap each other: ' + at);
@@ -313,6 +321,10 @@ test('layout: modal content never overlaps the button row, even on short screens
                     assertTrue(ln.h >= glyphH, 'line box fits the glyphs: ' + at);
                 }
             });
+            if (geo.maxScroll > 0) {
+                assertEqual(geo.maxScroll, geo.contentH - geo.contentViewportH,
+                    'overflow exposes a consistent scroll range: ' + at);
+            }
             if (geo.lines.length) {
                 assertTrue(geo.titleY0 + spec.title.length * geo.titleLineH <= geo.lines[0].y,
                     'title stays above the content: ' + at);
@@ -521,6 +533,54 @@ test('layout: modal gapBefore adds a paragraph margin above a line', function() 
     assertEqual(wrapped.lines[0].gapBefore, 10, 'first segment keeps gapBefore');
     assertTrue(wrapped.lines.slice(1).every(function(ln) { return !ln.gapBefore; }),
         'later segments carry no gapBefore');
+});
+
+test('layout: modal content hit test shares one region policy', function() {
+    const m = { x: 10, y: 20, w: 300, h: 200, contentTop: 60, contentViewportH: 100, maxScroll: 50 };
+    assertTrue(L.modal_content_hit(m, 20, 70), 'inside the content region');
+    assertTrue(L.modal_content_hit(m, 309, 159), 'bottom-right corner is inside');
+    assertTrue(!L.modal_content_hit(m, 5, 70), 'left of the modal');
+    assertTrue(!L.modal_content_hit(m, 310, 70), 'right of the modal');
+    assertTrue(!L.modal_content_hit(m, 20, 50), 'above the region (header)');
+    assertTrue(!L.modal_content_hit(m, 20, 160), 'below the region (button row)');
+    assertTrue(!L.modal_content_hit(Object.assign({}, m, { maxScroll: 0 }), 20, 70),
+        'fitting content never hit-tests');
+    assertTrue(!L.modal_content_hit(null, 20, 70), 'no modal');
+    assertTrue(!L.modal_content_hit({}, 20, 70), 'modal without scroll metrics');
+});
+
+test('layout: an ultra-short frame gives the modal no scrollable region', function() {
+    // 320x100@2: the button row sits ABOVE the header, so the content
+    // region has zero height while content lines still exist. maxScroll
+    // must be 0 — wheel, drag and keys hit-test an empty region and would
+    // otherwise scroll an invisible offset.
+    const geo = L.modal(320, 100, 2, {
+        title: ['Notes de version'],
+        extra: [{ text: 'Note.', color: '#3a2f26', scale: 1 }],
+        buttons: [{ label: 'Fermer' }]
+    }, layout_wrap(2), text_line_h(2));
+    assertEqual(geo.contentViewportH, 0, 'no room between header and buttons');
+    assertTrue(geo.contentH > 0, 'content lines still exist');
+    assertEqual(geo.maxScroll, 0, 'no invisible scroll range');
+});
+
+test('layout: scaled extra lines wrap at their drawn scale', function() {
+    // A scale-2 extra line must be MEASURED at scale 2 (ts mirrors
+    // Math.max(1, Math.round(n * uiScale))): wrapped at scale 1, the
+    // segments would overflow the panel when drawn twice as wide.
+    const geo = L.modal(400, 600, 1, {
+        title: ['Notes'],
+        extra: [{ text: 'UN MESSAGE BEAUCOUP TROP LONG POUR TENIR SUR UNE SEULE LIGNE',
+            color: '#3a2f26', scale: 2 }],
+        buttons: [{ label: 'Fermer' }]
+    }, layout_wrap(1), text_line_h(1));
+    const segments = geo.lines.filter(function(ln) { return ln.text !== undefined; })
+        .map(function(ln) { return ln.text; });
+    assertTrue(segments.length > 1, 'the long line wraps: ' + segments.length);
+    segments.forEach(function(t) {
+        assertTrue(layout_text_width(t, 2) <= geo.w - 24,
+            'every segment fits at the drawn scale 2: ' + t);
+    });
 });
 
 test('layout: rubber band resists overscroll and stays exact in bounds', function() {

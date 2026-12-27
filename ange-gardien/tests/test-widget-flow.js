@@ -141,6 +141,20 @@ function widgetFlowCalls(calls, name) {
     return calls.filter(call => call[0] === name);
 }
 
+test('widget flow: wrap_text splits a word wider than the line instead of emitting it whole', () => {
+    const f = widgetFlowFixture({ screen: 'intro' });
+    // The fixture measures text.length * scale: 20 chars into a 10px line
+    // at scale 1 must become two 10-char chunks — emitted whole, the
+    // modal's clip would cut glyphs away.
+    assertDeepEqual(f.api.wrap_text('supercalifragilistic', 10, 1),
+        ['supercalif', 'ragilistic']);
+    // The chunks rejoin the surrounding text greedily afterwards.
+    assertDeepEqual(f.api.wrap_text('un supercalifragilistic mot', 10, 1),
+        ['un', 'supercalif', 'ragilistic', 'mot']);
+    // A word that fits is untouched.
+    assertDeepEqual(f.api.wrap_text('one two three', 7, 1), ['one two', 'three']);
+});
+
 test('widget flow: wrapping, intro metrics, screen layouts, and layout cache are preserved', () => {
     const f = widgetFlowFixture({ screen: 'intro' });
     assertDeepEqual(f.api.wrap_text('one two three', 7, 1), ['one two', 'three']);

@@ -1,3 +1,5 @@
+import { AGLayout } from './layout.mjs';
+
 export function createInput({
     get_canvas, get_frame, to_frame, pick_widget, point_in_rect,
     performance: performanceImpl, date_now: dateNowImpl
@@ -57,8 +59,7 @@ export function createInput({
             var m = state.modal;
             if (!m.maxScroll || m.maxScroll <= 0 || !state.scroll_modal_by) { return; }
             var fp = fcoords(e.clientX, e.clientY);
-            if (fp.x < m.x || fp.x >= m.x + m.w ||
-                fp.y < m.contentTop || fp.y >= m.contentTop + m.contentViewportH) { return; }
+            if (!AGLayout.modal_content_hit(m, fp.x, fp.y)) { return; }
             e.preventDefault();
             var delta = e.deltaY;
             if (e.deltaMode === 1) { delta *= 16; }

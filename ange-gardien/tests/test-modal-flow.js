@@ -180,6 +180,77 @@ test('modal flow: ensure re-layouts on resize and clamps the scroll offset', () 
     assertDeepEqual(f.calls, []);
 });
 
+test('modal flow: a resize during an active drag drops the gesture and clamps the offset', () => {
+    const f = modalFlowFixture({});
+    const modal = { title: 'Notes', buttons: [{ label: 'Fermer' }] };
+    f.api.open_modal(modal);
+    assertEqual(modal.maxScroll, 160);
+    // Drag past the bottom edge: rubber-band overscroll.
+    f.api.modal_drag_begin(100, 100, 0);
+    f.api.modal_drag_move(-200, 10);
+    assertTrue(modal.scrollOffset > modal.maxScroll, 'overscrolled: ' + modal.scrollOffset);
+    // Resize so the content now fits (maxScroll 0) while the drag is held.
+    f.setDims(500, 500, 2);
+    f.api.ensure_modal_layout();
+    assertEqual(modal.maxScroll, 0, 'the new geometry fits');
+    assertEqual(modal.scrollOffset, 0, 'the stale offset is clamped away');
+    // The drag is dropped: further moves do nothing and the release
+    // starts no fling; later frames keep the offset put.
+    f.api.modal_drag_move(-300, 20);
+    assertEqual(modal.scrollOffset, 0, 'the dropped drag no longer moves the offset');
+    assertEqual(f.api.modal_drag_end(30, true), false, 'no drag left to end');
+    for (let i = 0; i < 10; i++) { f.api.update_scroll(16, false); }
+    assertEqual(modal.scrollOffset, 0, 'the offset stays put on later frames');
+});
+
+test('modal flow: a resize during snap-back clamps the offset and stops the motion', () => {
+    const f = modalFlowFixture({});
+    const modal = { title: 'Notes', buttons: [{ label: 'Fermer' }] };
+    f.api.open_modal(modal);
+    f.api.modal_drag_begin(100, 100, 0);
+    f.api.modal_drag_move(-200, 10);
+    assertTrue(modal.scrollOffset > modal.maxScroll, 'overscrolled: ' + modal.scrollOffset);
+    f.api.modal_drag_end(20, false); // no fling: snap-back owns the position
+    const beforeSnap = modal.scrollOffset;
+    f.api.update_scroll(16, false);
+    assertTrue(modal.scrollOffset !== beforeSnap, 'the snap-back was in flight');
+    // Resize mid-snap: the motion is dropped and the offset clamps.
+    f.setDims(500, 500, 2);
+    f.api.ensure_modal_layout();
+    assertEqual(modal.maxScroll, 0);
+    assertEqual(modal.scrollOffset, 0);
+    for (let i = 0; i < 10; i++) { f.api.update_scroll(16, false); }
+    assertEqual(modal.scrollOffset, 0, 'no motion survives the resize');
+});
+
+test('modal flow: drag adapters drop a stranded drag when the modal closed mid-gesture', () => {
+    const f = modalFlowFixture({});
+    const modal = { title: 'Notes', buttons: [{ label: 'Fermer' }] };
+    f.api.open_modal(modal);
+    f.api.modal_drag_begin(100, 100, 0);
+    f.api.modal_drag_move(-200, 10);
+    assertTrue(modal.scrollOffset > modal.maxScroll, 'overscrolled mid-drag');
+    // Escape closes the modal while the pointer is still down.
+    f.setModal(null);
+    assertEqual(f.api.modal_drag_end(20, true), false, 'no modal: no fling start');
+    // The gesture must not stay in 'dragging' mode: with the modal back,
+    // the per-frame update clamps the offset instead of freezing it
+    // overscrolled (a stranded drag would keep it out of range forever).
+    f.setModal(modal);
+    f.api.update_scroll(16, false);
+    assertTrue(modal.scrollOffset >= 0 && modal.scrollOffset <= modal.maxScroll,
+        'offset back inside the range: ' + modal.scrollOffset);
+    // Same guarantee through the cancel adapter.
+    f.api.modal_drag_begin(100, 100, 0);
+    f.api.modal_drag_move(-200, 10);
+    f.setModal(null);
+    f.api.modal_drag_cancel();
+    f.setModal(modal);
+    f.api.update_scroll(16, false);
+    assertTrue(modal.scrollOffset >= 0 && modal.scrollOffset <= modal.maxScroll,
+        'cancel also drops the stranded drag: ' + modal.scrollOffset);
+});
+
 test('modal flow: drags rubber-band past the edges and fling on release', () => {
     const f = modalFlowFixture({});
     const modal = { title: 'Notes', buttons: [{ label: 'Fermer' }] };
