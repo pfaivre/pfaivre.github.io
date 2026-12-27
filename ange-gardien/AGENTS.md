@@ -99,6 +99,7 @@ scope; Node tools, tests, and standalone debug pages stay outside `src/`.
 | `src/ui/debug-flow.mjs` | Native header-logo slicing and hash-gated `window.__AG` debug harness with explicit DOM, renderer, state, and event adapters |
 | `src/core/save.mjs` | Native save factory for creation, validation, migration, and rewards, with injected game-data dependencies |
 | `src/ui/layout.mjs` | Responsive widget geometry, scroll metrics, modal fitting, and pure view geometry (`inset_frame`, `canvas_insets`, `reclaim_bottom` — the bottom-inset reclaim policy, `chrome_rects`, canvas↔frame converters, `pick_widget`) |
+| `src/ui/intro-layout.mjs` | Title-screen (intro) layout split from `layout.mjs` (`AGIntroLayout`): ui scale, title position, the canonical Jouer button band, sprite fit, word wrap and the full `intro_screen` geometry, reusing the `AGLayout` primitives |
 | `src/ui/gestures.mjs` | Explicit scroll/pan state machines and motion physics |
 | `src/render/renderer.mjs` | Renderer constructor, frame presentation, board composition, shared constants (`RENDER_W`, `RENDER_H`, `CELL`, etc.), `angle_for_dir`, `ease_in_out`; a live run must be driven through the frame flow's simulation callback — `frame()` without it warns once per run |
 | `src/render/camera.mjs` | Visibility, camera bounds/follow/pan, screen-to-world conversion, and the board zoom: range (`min_board_zoom`, `max_board_zoom` = S + 1), detents (`board_zoom_detents`), anchor-preserving apply (`apply_board_zoom`, `set_board_zoom`), animated steps/snap (`step_board_zoom_detent`, `snap_board_zoom`, `animate_board_zoom`, `update_zoom_anim`), clamping and reset (extends `Renderer.prototype`) |
@@ -293,6 +294,5 @@ written atomically (tmp file + rename, cleaned up on failure) through the inject
 
 - [ ] New map environments styles (purely cosmetic). Every n levels would have a new style (like in the classic Sonic games).
 - [ ] the text and background are not scrolling exactly 1:1 together in some places, like the boutique, let's fix that.
-- [ ] Boutique screen layout: limit the width of the item cards list, list in the settings screen. And place the back button on the bottom, like the other pages.
 - [ ] Sounds: add a few variations to the click and arrow effects that are selected randomly when used.
 - [ ] Music: rework the music engine to have an atmosphere reminiscent to the Super NES.

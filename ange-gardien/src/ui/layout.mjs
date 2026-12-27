@@ -251,15 +251,40 @@ const AGLayout = (function() {
     function shop(w, h, scale, items, status, wrap, minLineH) {
         var isNarrow = narrow(w, h, scale);
         var compact = isNarrow || w < ux(scale, 560);
-        var cardX = ux(scale, 8), cardW = w - 2 * cardX;
+        // The cards column is capped at 560 virtual px — the compact
+        // threshold — and centered on wide frames, the same treatment the
+        // settings panel gets; narrower frames keep the full-width column.
+        var cardW = Math.min(ux(scale, 560), w - 2 * ux(scale, 8));
+        var cardX = Math.round((w - cardW) / 2);
         var buttonW = ux(scale, 72), buttonH = ux(scale, 32);
         // minLineH is the real height of one text line (glyphs + shadow
         // offset); stacked lines must never overlap, whatever the font metrics.
         var lineH = Math.max(ux(scale, 10), minLineH || 0);
-        var statusY = isNarrow ? ux(scale, 92) : ux(scale, 64);
         var statusLines = status ? wrap(status, Math.max(1, w - ux(scale, 32))) : [];
-        var baseHeaderH = isNarrow ? ux(scale, 104) : ux(scale, 80);
-        var headerH = baseHeaderH + Math.max(0, statusLines.length - 1) * lineH;
+        var statusExtra = Math.max(0, statusLines.length - 1) * lineH;
+        // Retour sits at the bottom like the other pages (settings): fixed,
+        // centered, outside the scroll region, which ends just above it.
+        var back = rect(Math.round((w - ux(scale, 120)) / 2), h - ux(scale, 60), ux(scale, 120), ux(scale, 36));
+        // Header tiers (levels precedent): the bottom Retour reserves its
+        // slot below the scroll viewport, so on short touch-landscape frames
+        // the tier-0 header can leave less than one full card row visible —
+        // which no scroll position can reveal. Compact the header (smaller
+        // title, tighter wallet/status; on narrow frames the status also
+        // reclaims the slot the old top Retour left) until one full base row
+        // fits. Tier 0 is byte-identical to the historical header; the
+        // drawing side reads layout.header to match the active tier.
+        var tiers = isNarrow
+            ? [ { titleY: 12, titleBig: false, walletY: 34, walletTextY: 36, statusY: 92, baseH: 104 },
+                { titleY: 8, titleBig: false, walletY: 24, walletTextY: 26, statusY: 56, baseH: 68 } ]
+            : [ { titleY: 16, titleBig: true, walletY: 44, walletTextY: 46, statusY: 64, baseH: 80 },
+                { titleY: 6, titleBig: false, walletY: 22, walletTextY: 24, statusY: 40, baseH: 54 } ];
+        var minRowH = compact ? ux(scale, 72) : ux(scale, 56);
+        var ti = 0;
+        while (ti < tiers.length - 1 &&
+            back.y - ux(scale, 8) - ux(scale, tiers[ti].baseH) - statusExtra < minRowH) { ti++; }
+        var T = tiers[ti];
+        var headerH = ux(scale, T.baseH) + statusExtra;
+        var statusY = ux(scale, T.statusY);
         var textX = cardX + ux(scale, 42);
         var textW = Math.max(1, cardW - ux(scale, 42) - (compact ? ux(scale, 16) : buttonW + ux(scale, 16)));
         var rows = [], y = headerH;
@@ -279,16 +304,15 @@ const AGLayout = (function() {
             });
             y += rowH;
         });
-        var back = isNarrow
-            ? rect(Math.round((w - ux(scale, 88)) / 2), ux(scale, 56), ux(scale, 88), ux(scale, 28))
-            : rect(w - ux(scale, 96) - ux(scale, 8), ux(scale, 8), ux(scale, 88), ux(scale, 28));
         var statusRows = statusLines.map(function(text, i) {
             return { text: text, y: statusY + i * lineH };
         });
         return scroll_metrics({
             narrow: isNarrow, compact: compact, cardX: cardX, cardW: cardW,
-            rows: rows, back: back, statusRows: statusRows
-        }, headerH, h - headerH - ux(scale, 8), y - headerH);
+            rows: rows, back: back, statusRows: statusRows,
+            header: { tier: ti, titleY: ux(scale, T.titleY), titleBig: T.titleBig,
+                walletY: ux(scale, T.walletY), walletTextY: ux(scale, T.walletTextY) }
+        }, headerH, back.y - ux(scale, 8) - headerH, y - headerH);
     }
 
     function settings(w, h, scale) {

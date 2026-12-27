@@ -269,6 +269,112 @@ test('layout: shop name and purchase pips never overlap horizontally', function(
     });
 });
 
+test('layout: shop cards column is capped at 560 virtual px and centered on wide frames', function() {
+    // Backlog: the item cards list spanned the full frame width on desktop.
+    // The column now stops at 560 virtual px (the compact threshold) and
+    // centers, the same treatment the settings panel gets; frames at or
+    // below the cap keep the historical full-width column and margins.
+    function ux(scale, n) { return Math.round(n * scale); }
+    const wide = L.shop(1920, 1080, 2, E.BUYABLES, '', layout_wrap(2), text_line_h(2));
+    assertEqual(wide.cardW, ux(2, 560), 'capped at 560 virtual px at scale 2');
+    assertEqual(wide.cardX, Math.round((1920 - wide.cardW) / 2), 'centered on the wide frame');
+    assertEqual(wide.maxScroll, 0, 'the whole list fits a 1080p desktop without scrolling');
+    const desk = L.shop(1280, 720, 1, E.BUYABLES, '', layout_wrap(1), text_line_h(1));
+    assertEqual(desk.cardW, 560, 'capped at 560 virtual px at scale 1');
+    assertEqual(desk.cardX, Math.round((1280 - 560) / 2), 'centered at scale 1');
+    assertEqual(desk.maxScroll, 0, 'the whole list fits a 720p desktop without scrolling');
+    [[844, 390, 1.5], [390, 844, 1.5], [320, 568, 2]].forEach(function(vp) {
+        const textScale = Math.max(1, Math.round(vp[2]));
+        const layout = L.shop(vp[0], vp[1], vp[2], E.BUYABLES, '',
+            layout_wrap(textScale), text_line_h(textScale));
+        assertEqual(layout.cardW, vp[0] - 2 * ux(vp[2], 8),
+            'full-width column kept at ' + vp[0] + 'x' + vp[1]);
+        assertEqual(layout.cardX, ux(vp[2], 8), 'historical margin at ' + vp[0] + 'x' + vp[1]);
+    });
+    // Every row derives from the column: icon, text and buy button inside.
+    [wide, desk].forEach(function(layout) {
+        layout.rows.forEach(function(row) {
+            assertTrue(row.iconX >= layout.cardX &&
+                row.iconX + row.iconSize <= layout.cardX + layout.cardW,
+                'icon inside the card: ' + row.item.id);
+            assertTrue(row.buttonX >= layout.cardX &&
+                row.buttonX + row.buttonW <= layout.cardX + layout.cardW,
+                'buy button inside the card: ' + row.item.id);
+            assertTrue(row.textX >= layout.cardX &&
+                row.textX + row.textW <= layout.cardX + layout.cardW,
+                'text column inside the card: ' + row.item.id);
+        });
+    });
+});
+
+test('layout: shop Retour sits at the bottom like settings, outside the scroll region', function() {
+    function ux(scale, n) { return Math.round(n * scale); }
+    const viewports = [[1920, 1080, 2], [1280, 720, 1], [844, 390, 1.5], [390, 844, 1.5], [320, 568, 2]];
+    viewports.forEach(function(vp) {
+        const w = vp[0], h = vp[1], scale = vp[2];
+        const textScale = Math.max(1, Math.round(scale));
+        const layout = L.shop(w, h, scale, E.BUYABLES, '', layout_wrap(textScale), text_line_h(textScale));
+        const back = layout.back, at = w + 'x' + h + '@' + scale;
+        assertEqual(back.w, ux(scale, 120), 'settings-sized Retour width: ' + at);
+        assertEqual(back.h, ux(scale, 36), 'settings-sized Retour height: ' + at);
+        assertEqual(back.x, Math.round((w - back.w) / 2), 'Retour centered: ' + at);
+        assertEqual(back.y, h - ux(scale, 60), 'Retour anchored to the bottom: ' + at);
+        assertTrue(back.y + back.h <= h, 'Retour inside the frame: ' + at);
+        assertTrue(back.y >= layout.viewportTop, 'Retour below the header: ' + at);
+        // The scroll viewport ends just above the fixed button, so no row
+        // can ever draw under it, at any scroll offset.
+        assertEqual(layout.viewportTop + layout.viewportH, back.y - ux(scale, 8),
+            'scroll viewport ends above Retour: ' + at);
+    });
+    // Short frame: the content still scrolls and the last row stops at the
+    // viewport bottom, above the button.
+    const short = L.shop(844, 390, 1.5, E.BUYABLES, '', layout_wrap(2), text_line_h(2));
+    assertTrue(short.maxScroll > 0, 'short frame scrolls');
+    const last = short.rows[short.rows.length - 1];
+    assertTrue(last.y + last.h - short.maxScroll <= short.viewportTop + short.viewportH,
+        'last row stops at the viewport bottom at max scroll');
+});
+
+test('layout: shop header tiers keep one full card row visible on short frames', function() {
+    function ux(scale, n) { return Math.round(n * scale); }
+    // Short touch landscape: tier 0 would leave less than one full base row
+    // (112px at scale 2) in the viewport, which no scroll can reveal, so the
+    // header compacts to tier 1 (levels-screen precedent).
+    const short = L.shop(844, 390, 2, E.BUYABLES, '', layout_wrap(2), text_line_h(2));
+    assertEqual(short.header.tier, 1, 'short landscape compacts the header');
+    assertEqual(short.header.titleBig, false, 'tier 1 drops the big title');
+    assertTrue(short.viewportH >= ux(2, 56),
+        'tier 1 keeps one full base row visible (' + short.viewportH + 'px)');
+    assertEqual(short.viewportTop + short.viewportH, short.back.y - ux(2, 8),
+        'viewport still ends above Retour');
+    // The same frame at scale 1.5 already fits two rows on tier 0 (non-compact
+    // rows need only 84px there).
+    const mid = L.shop(844, 390, 1.5, E.BUYABLES, '', layout_wrap(2), text_line_h(2));
+    assertEqual(mid.header.tier, 0, 'no compaction when tier 0 fits');
+    // At scale 2 any phone-width frame uses compact stacked rows (base minimum
+    // 144px), so 932x430-class landscape compacts too: tier 0 leaves 134px.
+    const land = L.shop(838, 430, 2, E.BUYABLES, '', layout_wrap(2), text_line_h(2));
+    assertEqual(land.header.tier, 1, 'compact rows compact the header on phone landscape');
+    assertTrue(land.viewportH >= ux(2, 72),
+        'one full compact base row visible (' + land.viewportH + 'px)');
+    // Tier 0 header values are the historical narrow/wide split.
+    const desk = L.shop(1280, 720, 1, E.BUYABLES, '', layout_wrap(1), text_line_h(1));
+    assertDeepEqual(desk.header, { tier: 0, titleY: 16, titleBig: true, walletY: 44, walletTextY: 46 },
+        'wide tier-0 header unchanged');
+    const port = L.shop(390, 844, 1.5, E.BUYABLES, '', layout_wrap(2), text_line_h(2));
+    assertDeepEqual(port.header, { tier: 0, titleY: ux(1.5, 12), titleBig: false,
+        walletY: ux(1.5, 34), walletTextY: ux(1.5, 36) }, 'narrow tier-0 header unchanged');
+    // A wrapping status message stacks in the header and eats viewport
+    // exactly one line height; the tier still keeps one full compact row.
+    const status = 'Pas assez de pièces : il en faut 1000 pièces, vous en avez 0. Revenez plus tard.';
+    const withStatus = L.shop(838, 430, 2, E.BUYABLES, status, layout_wrap(2), text_line_h(2));
+    assertTrue(withStatus.statusRows.length > 1, 'long status wraps');
+    assertEqual(withStatus.header.tier, 1, 'status lines compact on phone landscape');
+    assertEqual(land.viewportH - withStatus.viewportH, Math.max(ux(2, 10), text_line_h(2)),
+        'the extra status line eats exactly one line height of viewport');
+    assertTrue(withStatus.viewportH >= ux(2, 72), 'one full compact row visible with a status line');
+});
+
 test('layout: modal content never overlaps the button row, even on short screens', function() {
     // Regression: the two-line win title used to push the content lines into
     // the buttons at 480x320@1.5 (small landscape touch viewports).

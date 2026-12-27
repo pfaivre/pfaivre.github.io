@@ -434,7 +434,11 @@ outside it.
    and **Lancer/Stop** and **Niveaux** actions. Win and fail modals show the relevant
    result and navigation actions. Onboarding guides open as paged pop-ups on level entry.
 4. **Boutique:** wallet balance and one row per upgrade with its icon, level, price, and
-   purchase state.
+   purchase state; the cards column is capped at 560 virtual px and centered on wide
+   frames (narrower frames keep the full-width column), and **Retour** stays fixed at
+   the bottom, outside the scroll region, like on the settings screen. On frames too
+   short to show one full card row above the button, the header compacts (smaller
+   title, tighter wallet/status) until one full row fits.
 5. **Settings:** one panel that respects frame margins and shrinks on narrow screens holds
    all the content stacked vertically — the sound and music toggles and the **Guide** /
    **Notes de version** links are 24 virtual px tall with small-font labels and sit 2
