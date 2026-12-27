@@ -209,8 +209,9 @@ function build_candidate(L, tierIndex, subSeed, vegetableId) {
         if (!seen[ck]) { seen[ck] = 1; uniq.push(route[i]); }
     }
     // Carrots are spread evenly along the route, but never on a cell
-    // adjacent to the start: a carrot right next to Toudou reads as a
-    // placement mistake (and would sit under the start-direction hint).
+    // orthogonally adjacent to the start: a carrot right next to Toudou
+    // reads as a placement mistake (the first-step cell would also sit
+    // under the start-direction hint).
     var carrotPool = [];
     for (i = 0; i < uniq.length; i++) {
         if (Math.abs(uniq[i].x - sx) + Math.abs(uniq[i].y - sy) > 1) {
@@ -359,7 +360,7 @@ function build_candidate(L, tierIndex, subSeed, vegetableId) {
         }
     }
 
-    var lastCarrot = carrotPool[Math.floor((C.carrots - 1) * carrotPool.length / C.carrots)];
+    var lastCarrot = carrotCells[carrotCells.length - 1];
     var lastCarrotIdx = routeIndexOf[lastCarrot.x + ',' + lastCarrot.y] || 0;
     var toggleCell = null;
     var wallsUpLeft = C.walls_up - preWalls;

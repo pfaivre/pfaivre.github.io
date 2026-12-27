@@ -30,12 +30,12 @@ player-placed items, including when it contains a carrot or bush.
 The start cell marks Toudou's initial position and facing. During placement, a band of
 white arrow heads marks the way he faces: static, tight against the edge of the
 first-step cell nearest Toudou, pointing into that cell. Each head's point fills the
-next one's notch, so the band is continuous with no gaps between heads. A color wave
+next one's notch, so the band is continuous with no gaps between heads. An opacity wave
 travels along the band in the pointed direction (at rest under reduced motion). White
 keeps the band distinct from the terrain, and no carrot can sit under it: carrots
-never grow on cells adjacent to the start (§3.1). The band hides when the run starts
-(the hop frames show the direction then) and when the player places an arrow in that
-cell. Leaving the grid is a failure, not a separate playable area.
+never grow on cells orthogonally adjacent to the start (§3.1). The band hides when
+the run starts (the hop frames show the direction then) and when the player places
+an arrow in that cell. Leaving the grid is a failure, not a separate playable area.
 
 ### 2.2 Placement
 
@@ -134,7 +134,7 @@ Maps are solvable by construction. Their intended route:
 - accounts for wall toggles, mines, and required katana cuts;
 - includes the object types introduced by the tier;
 - turns often enough and distributes carrots across the grid rather than aligning them;
-- never places a carrot on a cell adjacent to the start (no carrot right next to Toudou).
+- never places a carrot on a cell orthogonally adjacent to the start (none next to Toudou).
 
 The arrow budget covers the intended route plus at most one spare arrow. Katana stock
 covers the intended cuts plus at most one spare, within the tier's rolled count.
@@ -582,6 +582,6 @@ interaction. Sound and music can be controlled independently and their settings 
 
 ## 9. Scope exclusions
 
-Version 1 does not include hints or an auto-solver, accounts, online leaderboards, a
+Version 1 does not include solution hints or an auto-solver, accounts, online leaderboards, a
 real-money or prize economy, Prizee assets, non-French locales, 3D/WebGL rendering, or
 the original cross-run « quête de la soupe » mechanic.

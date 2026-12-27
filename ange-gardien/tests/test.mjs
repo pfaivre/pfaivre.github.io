@@ -298,6 +298,7 @@ const CASE_FILES = [
     'test-render-fx.js',
     'test-render-shadows.js',
     'test-render-toudou-shadow.js',
+    'test-start-hint.js',
     'test-intro.js',
     'test-background.js',
     'test-butterfly.js',

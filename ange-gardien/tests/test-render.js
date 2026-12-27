@@ -2084,6 +2084,14 @@ test('render: start-direction hint marks the first-step cell during placement on
     assertEqual(r.start_hint_cell(), null, 'no hint without a run');
     r.run = { state: 'placing', x: 3, y: 4, dir: 9, arrows: Array.from({ length: 10 }, () => new Array(15).fill(-1)) };
     assertEqual(r.start_hint_cell(), null, 'no hint for an invalid direction');
+    r.run.dir = 1.5;
+    assertEqual(r.start_hint_cell(), null, 'no hint for a fractional direction');
+    r.run.dir = NaN;
+    assertEqual(r.start_hint_cell(), null, 'no hint for a NaN direction');
+    // Restore a valid direction so the no-map guard is tested on its own
+    // (with dir still invalid, the direction guard would mask a missing
+    // map guard).
+    r.run.dir = 1;
     r.map = null;
     assertEqual(r.start_hint_cell(), null, 'no hint without a map');
 });
