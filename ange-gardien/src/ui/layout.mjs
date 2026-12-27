@@ -174,8 +174,8 @@ const AGLayout = (function() {
     function levels(w, h, scale, count) {
         var isNarrow = narrow(w, h, scale);
         var cols = isNarrow ? 2 : (w < ux(scale, 500) ? 3 : 6);
-        var cellW = ux(scale, 76), cellH = ux(scale, 56);
-        var gapX = ux(scale, 12), gapY = ux(scale, 12);
+        var cellW = ux(scale, 76);
+        var gapX = ux(scale, 12);
         // The unified integer scale can make the fixed cell size overflow
         // narrow frames (small phones at scale 2): shrink the cell width to
         // a whole number of virtual pixels, dropping a column when even the
@@ -192,8 +192,36 @@ const AGLayout = (function() {
         }
         var gridW = cols * cellW + (cols - 1) * gapX;
         var gx0 = Math.round((w - gridW) / 2);
-        var headerH = isNarrow ? ux(scale, 68) : ux(scale, 60);
-        var navH = isNarrow ? ux(scale, 44) : ux(scale, 50);
+        // Height tiers (short frames): the forced touch scale can leave less
+        // than one full cell row in the scroll viewport, which no scroll
+        // position can reveal. Pick the first tier whose chrome still leaves
+        // one full row visible; the drawing side (draw_levels) reads `tier`
+        // to compact the header and cell content to match. Tier 0 is the
+        // historical layout, byte-identical wherever it already fit.
+        var bottomGap = ux(scale, 8);
+        var tiers = [
+            { tier: 0, headerH: isNarrow ? ux(scale, 68) : ux(scale, 60),
+                navH: isNarrow ? ux(scale, 44) : ux(scale, 50),
+                cellH: ux(scale, 56), gapY: ux(scale, 12), navBtnH: ux(scale, 32) },
+            { tier: 1, headerH: isNarrow ? ux(scale, 32) : ux(scale, 26),
+                navH: ux(scale, 36),
+                cellH: ux(scale, 40), gapY: ux(scale, 8), navBtnH: ux(scale, 24) },
+            { tier: 2, headerH: ux(scale, 24), navH: ux(scale, 28),
+                cellH: ux(scale, 28), gapY: ux(scale, 4), navBtnH: ux(scale, 20) }
+        ];
+        var ti = 0;
+        while (ti < tiers.length - 1 &&
+            h - tiers[ti].headerH - tiers[ti].navH - bottomGap < tiers[ti].cellH) { ti++; }
+        var T = tiers[ti];
+        var headerH = T.headerH, navH = T.navH, cellH = T.cellH, gapY = T.gapY;
+        var viewportH = h - headerH - navH - bottomGap;
+        if (viewportH < cellH) {
+            // Even the minimal tier cannot show one full row: shrink the
+            // cell to the remaining height (whole virtual pixels) so a
+            // scroll can still reveal a complete cell when the frame allows.
+            var fitCell = Math.floor(Math.max(0, viewportH) / scale) * scale;
+            cellH = Math.max(ux(scale, 12), Math.min(cellH, fitCell));
+        }
         var rows = Math.ceil(count / cols);
         var contentH = rows * cellH + Math.max(0, rows - 1) * gapY;
         var cells = [], n;
@@ -205,18 +233,19 @@ const AGLayout = (function() {
         if (isNarrow) {
             var nbW = Math.round((w - ux(scale, 24)) / 2);
             var navY = h - navH + ux(scale, 4);
-            settings = rect(ux(scale, 8), navY, nbW, ux(scale, 32));
-            shop = rect(ux(scale, 8) + nbW + ux(scale, 8), navY, nbW, ux(scale, 32));
+            settings = rect(ux(scale, 8), navY, nbW, T.navBtnH);
+            shop = rect(ux(scale, 8) + nbW + ux(scale, 8), navY, nbW, T.navBtnH);
         } else {
             var settingsW = ux(scale, 100), shopW = ux(scale, 104), navGap = ux(scale, 8);
             var nx = Math.round((w - settingsW - shopW - navGap) / 2);
-            var wideY = h - ux(scale, 50);
-            settings = rect(nx, wideY, settingsW, ux(scale, 32));
-            shop = rect(nx + settingsW + navGap, wideY, shopW, ux(scale, 32));
+            var wideY = h - navH;
+            settings = rect(nx, wideY, settingsW, T.navBtnH);
+            shop = rect(nx + settingsW + navGap, wideY, shopW, T.navBtnH);
         }
         return scroll_metrics({
-            narrow: isNarrow, cols: cols, cells: cells, settings: settings, shop: shop
-        }, headerH, h - headerH - navH - ux(scale, 8), contentH);
+            narrow: isNarrow, cols: cols, cells: cells, settings: settings, shop: shop,
+            tier: T.tier
+        }, headerH, h - headerH - navH - bottomGap, contentH);
     }
 
     function shop(w, h, scale, items, status, wrap, minLineH) {

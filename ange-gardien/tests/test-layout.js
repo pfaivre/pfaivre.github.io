@@ -305,6 +305,32 @@ test('layout: focus reveal scrolls offscreen widgets in both directions', functi
     assertTrue(first.y - firstOffset >= layout.viewportTop, 'first level is visible again');
 });
 
+test('layout: level select keeps one full cell row visible on short touch frames', function() {
+    // Regression: at the forced touch scale 2 the fixed chrome left a 14px
+    // scroll viewport at 844x250 — no scroll position could reveal a
+    // complete level cell. Height tiers compact the chrome and the cells
+    // until one full row fits (draw_levels reads layout.tier to match).
+    const viewports = [[844, 250, 2], [568, 320, 2], [932, 280, 2], [480, 320, 2],
+        [844, 200, 2], [844, 150, 2], [390, 844, 2], [844, 390, 2], [1920, 1080, 2]];
+    viewports.forEach(function(vp) {
+        const w = vp[0], h = vp[1], scale = vp[2];
+        const layout = L.levels(w, h, scale, 18);
+        const at = w + 'x' + h + '@' + scale;
+        assertTrue(layout.viewportH >= layout.cells[0].h,
+            'one full cell row visible in the scroll viewport: ' + at);
+        layout.cells.forEach(function(c) {
+            assertTrue(c.x >= 0 && c.x + c.w <= w, 'cells inside the frame horizontally: ' + at);
+        });
+        assertTrue(layout.settings.y + layout.settings.h <= h &&
+            layout.shop.y + layout.shop.h <= h, 'nav buttons on-canvas: ' + at);
+    });
+    // Normal frames keep the historical (tier 0) layout.
+    assertEqual(L.levels(390, 844, 1.5, 18).tier, 0, 'portrait phone keeps the full layout');
+    assertEqual(L.levels(844, 390, 2, 18).tier, 0, 'phone landscape keeps the full layout');
+    assertEqual(L.levels(1920, 1080, 2, 18).tier, 0, 'desktop keeps the full layout');
+    assertTrue(L.levels(844, 250, 2, 18).tier >= 1, 'short touch frame compacts');
+});
+
 test('layout: settings scroll height includes the panel offset', function() {
     const layout = L.settings(844, 390, 1.5);
     assertEqual(layout.contentH, layout.panel.y + layout.panel.h - layout.viewportTop);
