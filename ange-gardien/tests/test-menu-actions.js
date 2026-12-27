@@ -45,7 +45,7 @@ function menuActionsFixture(options) {
     const api = E.createMenuActions({
         LEVELS: new Array(18), VEGETABLES: new Array(8), SAVE_KEY: 'save-key',
         RELEASE_NOTES: opts.releaseNotes || [{ version: 'v99', notes: ['Note un.', 'Note deux.'] }],
-        RELEASE_NOTES_CAP: opts.releaseNotesCap === undefined ? 5 : opts.releaseNotesCap,
+        RELEASE_NOTES_CAP: opts.releaseNotesCap === undefined ? 8 : opts.releaseNotesCap,
         validate_save: value => {
             calls.push(['validate', value]);
             return opts.validated === undefined ? save : opts.validated;

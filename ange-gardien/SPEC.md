@@ -385,7 +385,7 @@ outside it.
    save-reset confirmation); **Retour** stays fixed at the bottom, outside the scroll
    region, and returns to the level select. The Guide link opens the complete paged guide
    manually; the Notes de version link opens a modal listing the last published build
-   versions with brief change notes (newest first, capped at 5).
+   versions with brief change notes (newest first, capped at 8).
 
 The win modal shows the score breakdown and stars. The fail modal announces time-out and
 offers level 1 or level select.

@@ -1,15 +1,27 @@
 // Release notes shown in the settings "Notes de version" modal.
-// Newest first. Drafted from the published build history (main): each entry
-// covers the commits since the previous published build version — the version
-// file on main jumped within single commits (v30 -> v34, v38 -> v42), so the
-// listed versions are the distinct committed build versions, not every integer.
-// The modal lists at most RELEASE_NOTES_CAP entries, so a future release just
-// prepends an entry here (and bumps AG_VERSION).
+// Newest first. The v55 entry covers every commit since the last published
+// build (main's v45): the branch bumped the version file v45 -> v49 -> v55
+// without publishing, so one entry spans the whole range. Older entries
+// were drafted from main's published history — the version file on main
+// jumped within single commits (v30 -> v34, v38 -> v42), so the listed
+// versions are the distinct committed build versions, not every integer.
+// The modal lists at most RELEASE_NOTES_CAP entries, so a future release
+// just prepends an entry here (and bumps AG_VERSION).
 // Every string stays inside FONT_CHARSET (src/render/text.mjs) — audited by
 // tests/test-font.js. Straight apostrophes only, no guillemets.
-export const RELEASE_NOTES_CAP = 5;
+export const RELEASE_NOTES_CAP = 8;
 
 export const RELEASE_NOTES = [
+    { version: 'v55',
+        notes: [
+            'Échelle pixel unique et entière : sprites, décors et halos nets à toutes les tailles.',
+            'Menus plus fluides : arrière-plans en cache, fini les reconstructions à chaque écran.',
+            'Petits écrans : commandes, niveaux et textes restent lisibles sans chevauchement.',
+            'Guide : scènes d\'aperçu alignées sur la grille pixel.',
+            'Page de réglages améliorée',
+            'Ajout des notes de version',
+            'Refonte de l\'architecture en modules ES'
+        ] },
     { version: 'v45',
         notes: ['Le halo lumineux épouse enfin la silhouette des sprites sur iPhone.'] },
     { version: 'v44',

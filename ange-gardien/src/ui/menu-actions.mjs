@@ -83,7 +83,7 @@ export function createMenuActions({
             // first). AGLayout.modal wraps the long note lines; gapBefore
             // puts a paragraph margin above each version tag.
             var extra = [];
-            (RELEASE_NOTES || []).slice(0, RELEASE_NOTES_CAP || 5).forEach(function(entry) {
+            (RELEASE_NOTES || []).slice(0, RELEASE_NOTES_CAP || 8).forEach(function(entry) {
                 extra.push({ text: entry.version, color: '#8a5a1a', scale: 1, gapBefore: 10 });
                 entry.notes.forEach(function(note) {
                     extra.push({ text: note, color: '#3a2f26', scale: 1 });

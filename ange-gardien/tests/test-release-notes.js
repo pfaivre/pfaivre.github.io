@@ -1,6 +1,6 @@
 test('release notes: entries are newest first, well-formed, and capped', () => {
     assertTrue(Array.isArray(E.RELEASE_NOTES) && E.RELEASE_NOTES.length > 0, 'notes exist');
-    assertEqual(E.RELEASE_NOTES_CAP, 5, 'the modal caps at 5 versions');
+    assertEqual(E.RELEASE_NOTES_CAP, 8, 'the modal caps at 8 versions');
     let previous = null;
     E.RELEASE_NOTES.forEach(function(entry) {
         assertTrue(/^v[0-9]+$/.test(entry.version), 'version label shape: ' + entry.version);
