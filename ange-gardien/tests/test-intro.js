@@ -82,6 +82,9 @@ function menu_bg(screenName, mapSeed) {
     return r;
 }
 
+// The cache state of the background kind the renderer's screen draws.
+function bg_state(r) { return r.bgCache[r.active_bg_kind()]; }
+
 test('intro: intro_step_target — plain steps, edge clamps, turn-around when stuck', () => {
     assertDeepEqual(R.intro_step_target(R.INTRO_CENTER_X, 1), { x: R.INTRO_CENTER_X + R.INTRO_STEP_PX, dir: 1 },
         'plain step right');
@@ -293,23 +296,83 @@ test('intro: draw_intro_toudou — reduced motion stands at the center even mid-
 });
 
 test('intro: build_bg derives the background from screen_name (no separate flag)', () => {
-    assertEqual(menu_bg('intro').waterGlints.length, 0, 'intro -> meadow (no glints)');
-    assertTrue(menu_bg('levels').waterGlints.length > 0, 'levels -> water');
-    assertTrue(menu_bg('shop').waterGlints.length > 0, 'shop -> water');
-    assertTrue(menu_bg('help').waterGlints.length > 0, 'help -> water');
+    assertEqual(bg_state(menu_bg('intro')).glints.length, 0, 'intro -> meadow (no glints)');
+    assertTrue(bg_state(menu_bg('levels')).glints.length > 0, 'levels -> water');
+    assertTrue(bg_state(menu_bg('shop')).glints.length > 0, 'shop -> water');
+    assertTrue(bg_state(menu_bg('help')).glints.length > 0, 'help -> water');
     const r = new R.Renderer(recording_canvas());
     r.screen_name = 'game';
     r.map = { seed: 42, w: 15, h: 10 };
     r.build_bg();
-    assertEqual(r.clouds.length, 0, 'game + map -> island bg (no clouds)');
-    assertTrue(r.waterGlints.length > 0, 'island bg keeps its water glints');
+    assertEqual(bg_state(r).clouds.length, 0, 'game + map -> island bg (no clouds)');
+    assertTrue(bg_state(r).glints.length > 0, 'island bg keeps its water glints');
+});
+
+test('intro: per-kind background caches — alternating screens never rebake a fresh kind', () => {
+    const r = new R.Renderer(recording_canvas());
+    r.map = { seed: 42, w: 15, h: 10 };   // fixed map: menu keys stay stable
+    // A rebake always creates a fresh canvas (document.createElement in the
+    // builder), so canvas identity is the rebake probe.
+    r.menu_bg = true;
+    r.screen_name = 'levels'; r.build_bg();
+    const menuCanvas = r.bgCache.menu.canvas;
+    r.screen_name = 'intro'; r.build_bg();
+    const introCanvas = r.bgCache.intro.canvas;
+    assertTrue(!!menuCanvas && !!introCanvas && menuCanvas !== introCanvas,
+        'both kinds baked their own canvas');
+
+    // title <-> levels alternation (the Escape policy reaches both ways)
+    r.screen_name = 'levels'; r.build_bg();
+    assertEqual(r.bgCache.menu.canvas, menuCanvas, 'menu canvas kept across the alternation');
+    r.screen_name = 'intro'; r.build_bg();
+    assertEqual(r.bgCache.intro.canvas, introCanvas, 'meadow canvas kept across the alternation');
+
+    // game visit: the island bakes once, and a repeated build with the same
+    // map hits the per-kind key guard instead of rebaking
+    r.menu_bg = false;
+    r.screen_name = 'game';
+    r.build_bg();
+    const islandCanvas = r.bgCache.island.canvas;
+    assertTrue(!!islandCanvas, 'the island baked');
+    r.build_bg();
+    assertEqual(r.bgCache.island.canvas, islandCanvas, 'same map -> same island canvas (key guard)');
+    r.menu_bg = true;
+    r.screen_name = 'levels'; r.build_bg();
+    assertEqual(r.bgCache.menu.canvas, menuCanvas, 'menu cache survives a game visit (same map seed)');
+    r.menu_bg = false;
+    r.screen_name = 'game'; r.build_bg();
+    assertEqual(r.bgCache.island.canvas, islandCanvas, 'island cache survives a menu visit');
+
+    // A real input change still rebakes only its own kind.
+    r.menu_bg = true;
+    r.screen_name = 'levels';
+    r.viewW = 999; r.viewH = 999; r.zoom = 3;
+    r.build_bg();
+    assertTrue(r.bgCache.menu.canvas !== menuCanvas, 'a viewport change rebakes the menu kind');
+    assertEqual(r.bgCache.intro.canvas, introCanvas, 'the meadow cache is untouched');
+    assertEqual(r.bgCache.island.canvas, islandCanvas, 'the island cache is untouched');
+});
+
+test('intro: draw paths read their own kind cache state after alternation', () => {
+    const r = new R.Renderer(recording_canvas());
+    r.menu_bg = true;
+    r.screen_name = 'intro'; r.build_bg();
+    r.screen_name = 'levels'; r.build_bg();
+    const introCanvas = r.bgCache.intro.canvas, menuCanvas = r.bgCache.menu.canvas;
+    assertTrue(!!introCanvas && !!menuCanvas && introCanvas !== menuCanvas,
+        'both kinds keep their own canvas');
+    r.draw_menu_screen(r.ctx, 16);
+    const blits = r.canvas.calls.filter(c => c[0] === 'drawImage');
+    assertTrue(blits.some(b => b[1] === menuCanvas), 'the menu draw blits the menu kind canvas');
+    assertTrue(!blits.some(b => b[1] === introCanvas), 'the meadow is not blitted on a menu screen');
+    assertEqual(r.bgCache.intro.canvas, introCanvas, 'the meadow cache is not clobbered');
 });
 
 test('intro: build_bg meadow — sky strip kept, hazed hills clipped, NO horizon line, meadow below', () => {
     const r = menu_bg('intro');
-    assertEqual(r.waterGlints.length, 0, 'no water glints on the meadow');
-    assertEqual(r.clouds.length, 4, 'the clouds keep drifting in the sky strip');
-    const calls = r.introBg.calls;
+    assertEqual(bg_state(r).glints.length, 0, 'no water glints on the meadow');
+    assertEqual(bg_state(r).clouds.length, 4, 'the clouds keep drifting in the sky strip');
+    const calls = bg_state(r).canvas.calls;
     const has = function(pred) { return calls.some(pred); };
     assertTrue(has(c => c[0] === 'fillRect' && c[5] === '#6ec1f0' && c[1] === 0 && c[2] === 0),
         'sky band baked');
@@ -348,12 +411,13 @@ test('intro: build_bg meadow — sky strip kept, hazed hills clipped, NO horizon
 test('intro: build_bg — fixed seeds: the whole title is map-independent (meadow + clouds)', () => {
     function bake(withMap) {
         const r = menu_bg('intro', withMap ? 999 : undefined);
-        return JSON.stringify(r.introBg.calls) + '|' + JSON.stringify(r.clouds) + '|' + JSON.stringify(r.waterGlints);
+        const st = bg_state(r);
+        return JSON.stringify(st.canvas.calls) + '|' + JSON.stringify(st.clouds) + '|' + JSON.stringify(st.glints);
     }
     assertEqual(bake(false), bake(true),
         'meadow + clouds + glints identical whatever the last map');
     const r = menu_bg('intro');
-    assertEqual(hash_str(JSON.stringify(r.clouds)), GOLDEN.intro_nomap_clouds,
+    assertEqual(hash_str(JSON.stringify(bg_state(r).clouds)), GOLDEN.intro_nomap_clouds,
         'no-map title clouds unchanged by the fix (golden)');
 });
 
@@ -374,14 +438,17 @@ test('intro: water menus — glints and clouds golden (menu screens)', () => {
     // Glints keep their historical rng sequence (byte-identical); clouds
     // drift on a dedicated stream since the split (goldens re-based).
     const r = menu_bg('levels');
-    assertEqual(hash_str(JSON.stringify(r.waterGlints)), GOLDEN.water_nomap_glints, 'water glints golden (no map)');
-    assertEqual(hash_str(JSON.stringify(r.clouds)), GOLDEN.water_nomap_clouds, 'water clouds golden (no map)');
+    const st = bg_state(r);
+    assertEqual(hash_str(JSON.stringify(st.glints)), GOLDEN.water_nomap_glints, 'water glints golden (no map)');
+    assertEqual(hash_str(JSON.stringify(st.clouds)), GOLDEN.water_nomap_clouds, 'water clouds golden (no map)');
     const r2 = menu_bg('levels', 999);
-    assertEqual(hash_str(JSON.stringify(r2.waterGlints)), GOLDEN.water_map_glints, 'water glints golden (map seed 999)');
-    assertEqual(hash_str(JSON.stringify(r2.clouds)), GOLDEN.water_map_clouds, 'water clouds golden (map seed 999)');
-    assertTrue(r.waterGlints.length > 0, 'water menus keep their sun glints');
-    assertTrue(!!r.menuBg, 'menu screens bake the viewport menuBg');
-    assertEqual(r.bg, null, 'menu screens no longer bake the canonical bg');
+    const st2 = bg_state(r2);
+    assertEqual(hash_str(JSON.stringify(st2.glints)), GOLDEN.water_map_glints, 'water glints golden (map seed 999)');
+    assertEqual(hash_str(JSON.stringify(st2.clouds)), GOLDEN.water_map_clouds, 'water clouds golden (map seed 999)');
+    assertTrue(st.glints.length > 0, 'water menus keep their sun glints');
+    assertTrue(!!st.canvas, 'menu screens bake the viewport menuBg');
+    assertEqual(r.bgCache.gamewater.canvas, null, 'menu screens no longer bake the canonical bg');
+    assertEqual(r.bgCache.island.canvas, null, 'menu screens bake no island either');
 });
 
 test('intro: bake_sky_strip — water defaults keep the historical below-horizon spill', () => {
@@ -697,7 +764,7 @@ test('intro: draw_intro_screen — full-screen meadow, no letterbox box', () => 
     const calls = r.canvas.calls;
     assertTrue(!calls.some(c => c[0] === 'fillRect' && c[5] === '#000000'),
         'no black letterbox fill (the old boxed title filled the viewport black)');
-    assertTrue(calls.some(c => c[0] === 'drawImage' && c[1] === r.introBg),
+    assertTrue(calls.some(c => c[0] === 'drawImage' && c[1] === bg_state(r).canvas),
         'the meadow background is blitted');
     // 1280x720 at S=1: visible world [-368, 912] (Toudou centered)
     approx(r.introVisX0, -368, 'desktop: visible world starts at the bake left edge');

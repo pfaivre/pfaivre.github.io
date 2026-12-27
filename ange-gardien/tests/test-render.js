@@ -679,7 +679,8 @@ test('render: a pending resize is applied at the top of frame(), before the draw
         set: function(v) { h = v; log.push('height=' + v); } });
     const r = new R.Renderer(cv);
     r.screen_name = 'levels';            // menu path: clearRect + draw_menu_screen
-    r.bg = { width: 544, height: 384 };  // give the menu draw something to blit
+    // give the menu draw something to blit (per-kind cache state)
+    r.bgCache.menu.canvas = { width: 544, height: 384 };
     r.ensure_menu_bg = function() {};    // this test owns resize ordering, not bg baking
     log.length = 0;
 
@@ -1505,7 +1506,8 @@ test('render: draw_menu_screen blits the viewport-sized menuBg at the integer sc
     const BLEED = 32;
     const menuBg = { width: 640 + 2 * BLEED, height: 360 };
     const fake = { dpr: 1, renderScale: 1, viewW: 1280, viewH: 720, zoom: 2,
-        menuBg: menuBg, bg: null, menuBgBleed: BLEED, menuWorldW: 640,
+        bgCache: { menu: { key: null, canvas: menuBg, worldW: 640, bleed: BLEED,
+            clouds: [], glints: [] } },
         ensure_menu_bg() {},
         draw_water_glints() {}, draw_sky() {} };
     const draw = R.Renderer.prototype.draw_menu_screen;
@@ -1547,16 +1549,18 @@ test('render: draw_menu_screen blits the viewport-sized menuBg at the integer sc
             'bake dims at ' + w + 'x' + h + ' S=' + S);
     }
 
-    // Fallback: when menuBg is absent, the regular bg is used with bleed 0.
+    // No menu canvas -> early return (the ensure guarantees a canvas in
+    // production; the old fallback to the shared canonical bg went away with
+    // the per-kind caches).
     calls.length = 0;
-    const fakeNarrow = { dpr: 1, renderScale: 1, viewW: 1280, viewH: 720, zoom: 2,
-        menuBg: null, bg: { width: 544, height: 384 }, menuBgBleed: 0, menuWorldW: 0,
+    const fakeNoCanvas = { dpr: 1, renderScale: 1, viewW: 1280, viewH: 720, zoom: 2,
+        bgCache: { menu: { key: null, canvas: null, worldW: 0, bleed: 0,
+            clouds: [], glints: [] } },
         ensure_menu_bg() {},
         draw_water_glints() {}, draw_sky() {} };
-    draw.call(fakeNarrow, ctx, 16, 30);
+    draw.call(fakeNoCanvas, ctx, 16, 30);
     blits = calls.filter(c => c[0] === 'drawImage');
-    assertEqual(blits.length, 1, 'narrow bg fallback -> single blit (bleed 0)');
-    assertDeepEqual(blits[0].slice(2), [0, 0], 'narrow bg blitted at 0 (bleed 0)');
+    assertEqual(blits.length, 0, 'no menu canvas -> no blit (early return)');
 });
 
 // ---- Regression tests for thermos review findings ----

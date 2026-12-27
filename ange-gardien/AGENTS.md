@@ -151,6 +151,14 @@ or `src/render/renderer.mjs`, which are already large.
   fractional cover scales or fixed-CSS-px raster detail. Named exceptions (SPEC §7.1):
   guide/intro modals cap their local scale by viewport height (integer, never above S),
   and the per-font text shadow stays flat/unscaled.
+- Background caches are per kind (`renderer.bgCache`, initialized in
+  `src/render/renderer.mjs`; builders, keys and dispatch in `src/render/background.mjs`):
+  menu, intro, game-water and island each keep their own key/canvas/clouds/glints, and
+  `active_bg_kind()` is the single dispatch owner shared by `build_bg` and the draw
+  paths. Builders self-guard on their kind's key, so alternating screens never rebake a
+  fresh kind and no kind's clouds/glints can clobber another's. The shared draw helpers
+  (`draw_sky`, `draw_water_glints`) take the owning kind's lists explicitly — there are
+  no shared mutable background slots.
 - Gesture changes must preserve explicit ownership and cancellation on new pointers,
   `pointercancel`, screen/map changes, follow mode, and reduced-motion changes. Add
   regression tests for interrupted drags, flings, and snap-back.

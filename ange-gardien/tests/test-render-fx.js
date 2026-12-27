@@ -266,7 +266,7 @@ test('render: M12 slice 2 sun glints draw — smooth fade through the palette st
     r.screen_name = 'game';
     r.map = {};
     r.draw_butterfly = function() {};
-    r.waterGlints = [
+    r.bgCache.island.glints = [
         { x: 10, y: 40, len: 2, ph: 0 },
         { x: 20, y: 40, len: 2, ph: Math.PI / 2 },
         { x: 30, y: 40, len: 2, ph: Math.PI }

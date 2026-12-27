@@ -7,7 +7,7 @@ function debugRenderer(calls) {
         transition_active: () => { calls.push(['transitioning']); return true; },
         toudou: { anim: 'hop', poof: true },
         introToudou: { phaseT: 0.25 },
-        waterGlints: [{}, {}],
+        active_bg_state: () => ({ glints: [{}, {}] }),
         butterfly: { phaseT: 0.5, mode: 'fly' }
     };
 }

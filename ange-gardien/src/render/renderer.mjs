@@ -91,18 +91,20 @@ export function Renderer(canvas) {
     this.cell = CELL;
     this.ox = BOARD_OX;
     this.oy = BOARD_OY;
-    this.bg = null;
-    this.menuBg = null; // viewport-sized menu bg (visible world + side bleed), built by build_menu_bg
-    this.introBg = null; // viewport-sized title meadow, built by build_intro_bg
-    this.bgKey = null; // lazy-rebake key, last build wins (background.mjs)
-    this.menuWorldW = 0; // visible world size of the last menu bake
-    this.menuWorldH = 0;
-    this.menuBgBleed = 0; // side bleed (world px) of the last menu bake
-    this.introWorldW = 0;
-    this.introBakeX0 = 0;
+    // Per-kind background caches — background.mjs owns the builders, the
+    // keys and the kind dispatch (active_bg_kind). Each kind keeps its own
+    // key/canvas/geometry/clouds/glints, so alternating screens (title <->
+    // levels, menu <-> game) never rebake a still-fresh kind; the old single
+    // last-build-wins bgKey forced a rebake on every kind switch and let one
+    // kind's clouds/glints clobber another's (thermos review).
+    this.bgCache = {
+        menu: { key: null, canvas: null, worldW: 0, bleed: 0, clouds: [], glints: [] },
+        intro: { key: null, canvas: null, clouds: [], glints: [] },
+        gamewater: { key: null, canvas: null, clouds: [], glints: [] },
+        island: { key: null, canvas: null, clouds: [], glints: [] }
+    };
     this.board = null;
     this.boardDirty = false;
-    this.clouds = [];
     this.coins = [];
     this.overflowTops = []; // top overflow strips of tall sprites (re-blit in draw)
     this.carrots = {};
@@ -141,7 +143,6 @@ export function Renderer(canvas) {
                             // regular frames keep drawing it there (the menu bg's
                             // baked side bleed absorbs the offset)
     this.deck_flash = 0;
-    this.waterGlints = [];
     this.decor = [];
     this.grassField = null;
     // Reduced-motion: read once, then track changes live via a single
@@ -458,7 +459,8 @@ Renderer.prototype.draw_intro_screen = function(ctx, dt) {
     var W = this.viewW, H = this.viewH;
     this.ensure_intro_bg();
     var t = this.compute_intro_transform();
-    var bg = this.introBg || this.bg;
+    var st = this.bgCache.intro;
+    var bg = st.canvas;
 
     ctx.save();
     if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }
@@ -475,7 +477,7 @@ Renderer.prototype.draw_intro_screen = function(ctx, dt) {
 
     // Sun + drifting clouds, shared with the menu screens (draw_sky) so the
     // title clouds move exactly like the level select instead of freezing.
-    this.draw_sky(ctx, t.worldW, t.bakeX0);
+    this.draw_sky(ctx, t.worldW, t.bakeX0, st.clouds);
 
     this.draw_intro_toudou(ctx);
 
@@ -490,10 +492,11 @@ Renderer.prototype.draw_intro_screen = function(ctx, dt) {
 // never overlap. The per-level Int8Array is reused across frames.
 // `worldW` is the width of the world space the glints live in (the visible
 // menu world on menu screens, the canonical RENDER_W on the board) — the
-// horizontal drift wraps inside it.
-Renderer.prototype.draw_water_glints = function(ctx, worldW) {
+// horizontal drift wraps inside it. `glints` is the owning background kind's
+// list (renderer.bgCache) — no shared mutable slot.
+Renderer.prototype.draw_water_glints = function(ctx, worldW, glints) {
     worldW = worldW || RENDER_W;
-    var glints = this.waterGlints;
+    glints = glints || [];
     var n = glints.length;
     if (!n || !ctx.fillRect) { return; }
     if (!this._glintLevels || this._glintLevels.length < n) {
@@ -530,17 +533,19 @@ Renderer.prototype.draw_water_glints = function(ctx, worldW) {
 // menu world on menu screens (worldX0 = 0), the visible title world on the
 // intro (worldX0 = the bake's left edge), the canonical RENDER_W board world
 // on the game backdrop (defaults). The formulas reduce exactly to the
-// historical ones at the defaults.
-Renderer.prototype.draw_sky = function(ctx, worldW, worldX0) {
+// historical ones at the defaults. `clouds` is the owning background kind's
+// list (renderer.bgCache).
+Renderer.prototype.draw_sky = function(ctx, worldW, worldX0, clouds) {
     worldW = worldW || RENDER_W;
     worldX0 = worldX0 || 0;
+    clouds = clouds || [];
     var sunName = anim_frame('ambient_sun', null, this.elapsed, this.reduced) || 'sun';
     var sf = this.frames && this.frames[sunName];
     var sw = sf ? sf.w : 16;
     this.sprite(sunName, worldX0 + worldW - 8 - sw, Math.max(2, SKY_H - 6 - sw), sw, sw);
     var t = this.reduced ? 0 : this.elapsed;
-    for (var i = 0; i < this.clouds.length; i++) {
-        var cl = this.clouds[i];
+    for (var i = 0; i < clouds.length; i++) {
+        var cl = clouds[i];
         var cx = worldX0 + ((cl.x - worldX0 + cl.speed * t / 1000) % (worldW + 80)) - 40;
         var cf = this.frames && this.frames[cl.sprite];
         this.sprite(cl.sprite, cx, cl.y, cf ? cf.w : 44, cf ? cf.h : 18);
@@ -607,11 +612,12 @@ Renderer.prototype.draw = function(dt) {
         var m = this.shakeMag * (this.shakeT > 0 ? 1 : 0);
         ctx.translate(Math.round((Math.random() - 0.5) * 2 * m), Math.round((Math.random() - 0.5) * 2 * m));
     }
-    if (this.bg) { ctx.drawImage(this.bg, 0, 0); }
-    this.draw_water_glints(ctx);
+    var gst = this.active_bg_state();
+    if (gst.canvas) { ctx.drawImage(gst.canvas, 0, 0); }
+    this.draw_water_glints(ctx, RENDER_W, gst.glints);
     // Sky only on map-less backdrops: island maps bake no clouds, so guarding
     // the whole helper loses nothing (it draws sun + clouds together).
-    if (this.menu_bg || !this.map) { this.draw_sky(ctx); }
+    if (this.menu_bg || !this.map) { this.draw_sky(ctx, RENDER_W, 0, gst.clouds); }
     var in_game = this.screen_name === 'game';
     if (in_game) { this.flush_board(); }
     if (in_game && this.board) { ctx.drawImage(this.board, 0, 0); }
