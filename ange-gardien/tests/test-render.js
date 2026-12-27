@@ -15,6 +15,7 @@ const R = new Function(renderSrc + '\n;return { Renderer: Renderer, anim_duratio
     + ' plunge_pos: plunge_pos, PLUNGE_HOP_MS: PLUNGE_HOP_MS,'
     + ' PLUNGE_SINK_MS: PLUNGE_SINK_MS, PLUNGE_BEAT_MS: PLUNGE_BEAT_MS,'
     + ' W_BASE: W_BASE, RENDER_W: RENDER_W, RENDER_H: RENDER_H, MENU_BG_BLEED: MENU_BG_BLEED,'
+    + ' MENU_SWAY_FRAC: MENU_SWAY_FRAC,'
     + ' BUSH_SPRITES: BUSH_SPRITES, bush_sprite_index: bush_sprite_index,'
     + ' DIR_NAMES: DIR_NAMES, CELL_WALL: CELL_WALL, CELL_WALL_DOWN: CELL_WALL_DOWN,'
     + ' FONT_GH: FONT_GH, FONT_GW: FONT_GW, FONT_INDEX: FONT_INDEX,'
@@ -1510,12 +1511,13 @@ test('render: draw_menu_screen blits the viewport-sized menuBg at the integer sc
     assertDeepEqual(translates[0].slice(1), [32, 0], 'fractional sway snaps to the world grid');
 
     // The bleed covers the maximum clamped sway at any viewport:
-    // bleed >= 0.05 * vw world px (mirrors transition.mjs PARALLAX_FRAC).
+    // bleed >= MENU_SWAY_FRAC * vw world px (the canonical shared value —
+    // transition.mjs PARALLAX_FRAC is cross-pinned to it below).
     for (const [w, h, S] of [[544, 384, 1], [1280, 720, 2], [800, 600, 1], [400, 300, 2], [1920, 1080, 3]]) {
         const g = R.menu_view_geometry(w, h, S);
-        assertTrue(g.bleed >= 0.05 * g.vw,
+        assertTrue(g.bleed >= R.MENU_SWAY_FRAC * g.vw,
             'bleed covers max sway at ' + w + 'x' + h + ' S=' + S +
-            ' (bleed=' + g.bleed + ' >= 0.05*vw=' + (0.05 * g.vw).toFixed(1) + ')');
+            ' (bleed=' + g.bleed + ' >= frac*vw=' + (R.MENU_SWAY_FRAC * g.vw).toFixed(1) + ')');
         assertTrue(g.bakeW === g.vw + 2 * g.bleed && g.bakeH === g.vh && g.bakeX0 === -g.bleed,
             'bake dims at ' + w + 'x' + h + ' S=' + S);
     }
@@ -1566,4 +1568,16 @@ test('render: capture() fill color in transition.mjs matches W_BASE (cross-file 
     const m = src.match(/cx\.fillStyle = '(#[0-9a-f]{6})'; \/\/ = W_BASE/);
     assertTrue(!!m, 'capture() fill literal found with W_BASE cross-reference');
     assertEqual(m[1], R.W_BASE, 'capture fill == W_BASE (canvas CSS background)');
+});
+
+test('render: transition.mjs PARALLAX_FRAC literal matches MENU_SWAY_FRAC (cross-file pin)', () => {
+    // Same standalone-loading constraint as W_BASE above: transition.mjs keeps
+    // the sway fraction as a literal, and this pin catches drift between it and
+    // the canonical MENU_SWAY_FRAC that sizes the menu background bleed — so the
+    // bleed always covers the maximum sway (no exposed edge) at any viewport.
+    const src = read_src('src/render/transition.mjs');
+    const m = src.match(/PARALLAX_FRAC = ([0-9.]+);/);
+    assertTrue(!!m, 'PARALLAX_FRAC literal found in transition.mjs');
+    assertEqual(parseFloat(m[1]), R.MENU_SWAY_FRAC,
+        'PARALLAX_FRAC == MENU_SWAY_FRAC (menu bleed covers the max sway)');
 });

@@ -48,7 +48,9 @@ const AGTransition = (function() {
     var IRIS_HOLD_MS = 200;    // iris: pause on full black between the circles
     var IRIS_IN_MS = 480;      // iris: the level opens from Toudou
     var SCROLL_MS = 360;       // menu push: one continuous phase (in_ms = 0)
-    var PARALLAX_FRAC = 0.05;  // background sway amplitude, fraction of width
+    var PARALLAX_FRAC = 0.05;  // = MENU_SWAY_FRAC (renderer.mjs); literal because
+    // this module loads standalone in tests (like W_BASE) — cross-pinned by
+    // test-render.js so the menu background bleed always covers the max sway
     // Snapshot resolution scale for iris/dither "out" phases. The full-canvas
     // snapshot blit is the most expensive per-frame operation during transitions
     // (3.7M pixels on a 2560x1440 canvas). Capturing at a lower resolution and

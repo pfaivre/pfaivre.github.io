@@ -23,6 +23,11 @@ const DECK_TOP_Y = RENDER_H - 16;
 
 const MIN_ZOOM = 1;
 const TOUCH_MIN_ZOOM = 2;
+// Maximum menu push-transition background sway, as a fraction of the viewport
+// width. Canonical value for the menu background bleed (background.mjs
+// menu_view_geometry); transition.mjs carries the same value as a literal
+// (it loads standalone in tests, like W_BASE) cross-pinned by test-render.js.
+const MENU_SWAY_FRAC = 0.05;
 const W_BASE = '#3f8fd2', W_DEEP = '#3584c8', W_CREST = '#4f9cda', W_CREST_HI = '#5aa8e0';
 // W_BASE is also the #board-canvas CSS background (ange-gardien.css) and is
 // hardcoded in src/render/transition.js capture() (which loads standalone
@@ -756,7 +761,7 @@ Renderer.prototype.draw = function(dt) {
 
 export {
     RENDER_W, RENDER_H, CELL, SKY_H, BOARD_OX, BOARD_OY, DECK_TOP_Y,
-    MIN_ZOOM, TOUCH_MIN_ZOOM,
+    MIN_ZOOM, TOUCH_MIN_ZOOM, MENU_SWAY_FRAC,
     W_BASE, W_DEEP, W_CREST, W_CREST_HI, W_GLINT_STEPS,
     COIN_LIFT
 };

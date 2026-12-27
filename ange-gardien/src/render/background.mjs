@@ -1,6 +1,6 @@
 import {
     Renderer, RENDER_W, RENDER_H, SKY_H, BOARD_OX, BOARD_OY, CELL,
-    W_BASE, W_DEEP, W_CREST, W_CREST_HI
+    W_BASE, W_DEEP, W_CREST, W_CREST_HI, MENU_SWAY_FRAC
 } from './renderer.mjs';
 import {
     bake_grass_field, bake_meadow_field,
@@ -14,10 +14,12 @@ const CLOUD_SPRITES = ['cloud-1', 'cloud-2', 'cloud-1-f2', 'cloud-2-f2'];
 // Minimum horizontal bleed (world px) baked into the menu background on each
 // side. The bleed absorbs the push-transition sway so no edge is ever
 // exposed — no edge-column stretching. The actual bleed is
-// max(MENU_BG_BLEED, ceil(0.05 * vw)) world px: 0.05 mirrors
-// transition.mjs PARALLAX_FRAC (maximum sway = 5% of the viewport width,
-// cross-pinned by test-transition.js), so the bleed always covers the
-// maximum sway at any viewport size.
+// max(MENU_BG_BLEED, ceil(MENU_SWAY_FRAC * vw)) world px: MENU_SWAY_FRAC
+// (renderer.mjs) is the maximum sway as a fraction of the viewport width.
+// transition.mjs PARALLAX_FRAC carries the same value as a literal (that
+// module loads standalone in tests, like W_BASE) — cross-pinned by
+// test-render.js — so the bleed always covers the maximum sway at any
+// viewport size.
 const MENU_BG_BLEED = 32;
 
 // Uniform pixel scaling (phase 2): menu and title backgrounds bake at the
@@ -34,7 +36,7 @@ function menu_view_geometry(viewW, viewH, S) {
     S = Math.max(1, Math.round(S || 1));
     var vw = Math.max(1, Math.ceil(viewW / S));
     var vh = Math.max(1, Math.ceil(viewH / S));
-    var bleed = Math.max(MENU_BG_BLEED, Math.ceil(0.05 * vw));
+    var bleed = Math.max(MENU_BG_BLEED, Math.ceil(MENU_SWAY_FRAC * vw));
     return { S: S, vw: vw, vh: vh, bleed: bleed,
         bakeW: vw + 2 * bleed, bakeH: vh, bakeX0: -bleed };
 }
