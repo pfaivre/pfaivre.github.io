@@ -29,6 +29,22 @@ export function createKeyboard() {
                 e.preventDefault();
                 return;
             }
+            if (!modal.guide && modal.maxScroll > 0) {
+                // Scrollable modal content: PageUp/PageDown scroll by one
+                // viewport, Home/End jump to the ends. Arrows keep their
+                // focus-moving duty.
+                if (k === 'PageDown' || k === 'PageUp') {
+                    var page = Math.max(1, (modal.contentViewportH || 0) - 20);
+                    state.scroll_modal_by(k === 'PageDown' ? page : -page);
+                    e.preventDefault();
+                    return;
+                }
+                if (k === 'Home' || k === 'End') {
+                    state.scroll_modal_to(k === 'Home' ? 0 : modal.maxScroll);
+                    e.preventDefault();
+                    return;
+                }
+            }
             if (k === 'Tab' || k === 'ArrowRight' || k === 'ArrowDown') { state.move_focus(e.shiftKey ? -1 : 1); e.preventDefault(); return; }
             if (k === 'ArrowLeft' || k === 'ArrowUp') { state.move_focus(-1); e.preventDefault(); return; }
             if (k === 'Enter' || k === ' ') { state.activate_focused(); e.preventDefault(); return; }

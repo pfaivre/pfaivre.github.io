@@ -67,6 +67,10 @@ function pointerFixture(options) {
             state.pressed_action = action;
             state.pressed_at = at;
             calls.push(['pressed', action, at]);
+        },
+        scroll_modal_by: delta => {
+            calls.push(['modal_scroll', delta]);
+            if (state.modal) { state.modal.scrollOffset = (state.modal.scrollOffset || 0) + delta; }
         }
     };
     const api = E.createPointer({
@@ -174,6 +178,39 @@ test('pointer: scroll dragging starts inside the viewport and rebuilds widgets',
     assertEqual(pointerCalls(f.calls, 'begin_drag').length, 1);
     assertEqual(pointerCalls(f.calls, 'move_drag').length, 2);
     assertEqual(pointerCalls(f.calls, 'build_widgets').length, 2);
+});
+
+test('pointer: scrollable modal content drags to scroll and suppresses the click', () => {
+    // The fixture's fcoords is the identity: client coords are frame coords.
+    const modal = { x: 0, y: 0, w: 300, h: 200, contentTop: 50, contentViewportH: 100, maxScroll: 150, scrollOffset: 0 };
+    const f = pointerFixture({ modal, screen: 'settings', pick: { type: 'ui', action: 'modal_0' } });
+    f.api.on_pointer_down(f.event({ clientX: 100, clientY: 100 }), f.state);
+    f.api.on_pointer_move(f.event({ clientX: 100, clientY: 95 }), f.state);
+    assertEqual(pointerCalls(f.calls, 'modal_scroll').length, 0, 'below the 8px threshold');
+    f.calls.length = 0;
+    f.api.on_pointer_move(f.event({ clientX: 100, clientY: 60 }), f.state);
+    assertDeepEqual(pointerCalls(f.calls, 'modal_scroll').map(call => call[1]), [40]);
+    assertEqual(modal.scrollOffset, 40);
+    assertEqual(f.canvas.style.cursor, 'grabbing');
+    assertEqual(pointerCalls(f.calls, 'pick').length, 0, 'no hover pick while scrolling');
+    f.api.on_pointer_move(f.event({ clientX: 100, clientY: 50 }), f.state);
+    assertEqual(modal.scrollOffset, 50, 'subsequent moves scroll incrementally');
+    // The release ends the scroll gesture: it is not a click.
+    f.calls.length = 0;
+    f.api.on_pointer_up(f.event({ clientX: 100, clientY: 50 }), f.state);
+    assertEqual(pointerCalls(f.calls, 'pick').length, 0);
+    assertEqual(pointerCalls(f.calls, 'activate').length, 0);
+    // A tap inside the region (no drag) still clicks through.
+    const tap = pointerFixture({ modal: Object.assign({}, modal), screen: 'settings', pick: { type: 'ui', action: 'modal_0' } });
+    tap.api.on_pointer_down(tap.event({ clientX: 100, clientY: 100 }), tap.state);
+    tap.api.on_pointer_up(tap.event({ clientX: 100, clientY: 100 }), tap.state);
+    assertDeepEqual(pointerCalls(tap.calls, 'activate').map(call => call[1]), ['modal_0']);
+    // Down outside the content region never starts a modal drag.
+    const outside = pointerFixture({ modal: Object.assign({}, modal), screen: 'settings' });
+    outside.api.on_pointer_down(outside.event({ clientX: 100, clientY: 20 }), outside.state);
+    outside.calls.length = 0;
+    outside.api.on_pointer_move(outside.event({ clientX: 100, clientY: 0 }), outside.state);
+    assertEqual(pointerCalls(outside.calls, 'modal_scroll').length, 0);
 });
 
 test('pointer: hover preserves UI actions, cell placement decisions, and cursor style', () => {

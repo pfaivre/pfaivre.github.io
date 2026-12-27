@@ -347,6 +347,17 @@ Renderer.prototype.clip_scroll = function(layout) {
     ctx.clip();
     return true;
 };
+// Generic rectangular clip (modal content regions clip to the modal, not
+// the full frame width). Restore with restore_scroll_clip.
+Renderer.prototype.clip_rect = function(x, y, w, h) {
+    var ctx = this.ctx;
+    if (!ctx.save || !ctx.beginPath || !ctx.rect || !ctx.clip) { return false; }
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+    return true;
+};
 Renderer.prototype.restore_scroll_clip = function(clipped) {
     if (clipped) { this.ctx.restore(); }
 };

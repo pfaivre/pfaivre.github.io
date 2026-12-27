@@ -164,6 +164,10 @@ function wheelFixture(options) {
         set_scroll_target: (screen, target, immediate) => {
             calls.scroll++;
             calls.args = [screen, target, immediate];
+        },
+        scroll_modal_by: delta => {
+            calls.modalScroll = (calls.modalScroll || 0) + 1;
+            calls.modalDelta = delta;
         }
     };
     function event(overrides) {
@@ -232,6 +236,35 @@ test('input: wheel normalizes line and page delta modes', () => {
     page.input.wheel(page.event({ deltaY: 2, deltaMode: 2 }), page.state);
     assertDeepEqual(page.calls.args, ['levels', 250, false]);
     assertEqual(page.calls.prevent, 1);
+});
+
+test('input: wheel scrolls scrollable modal content under the pointer', () => {
+    // Default event lands at frame coords (2, 103): inside this content region.
+    const modal = { x: 0, y: 10, w: 300, h: 200, contentTop: 50, contentViewportH: 100, maxScroll: 150 };
+    const f = wheelFixture({ modal });
+    f.input.wheel(f.event({ deltaY: 30, deltaMode: 0 }), f.state);
+    assertEqual(f.calls.prevent, 1);
+    assertEqual(f.calls.modalDelta, 30);
+    assertEqual(f.calls.scroll, 0, 'screen scroll stays untouched');
+    const line = wheelFixture({ modal });
+    line.input.wheel(line.event({ deltaY: 2, deltaMode: 1 }), line.state);
+    assertEqual(line.calls.modalDelta, 32, 'line mode counts 16px lines');
+    const page = wheelFixture({ modal });
+    page.input.wheel(page.event({ deltaY: 2, deltaMode: 2 }), page.state);
+    assertEqual(page.calls.modalDelta, 200, 'page mode counts content viewports');
+    // Outside the content region the wheel is inert, as on fitting modals.
+    const above = wheelFixture({ modal });
+    above.input.wheel(above.event({ clientY: 20 }), above.state);
+    assertEqual(above.calls.prevent, 0);
+    assertEqual(above.calls.modalScroll || 0, 0);
+    const right = wheelFixture({ modal });
+    right.input.wheel(right.event({ clientX: 313 }), right.state);
+    assertEqual(right.calls.prevent, 0);
+    assertEqual(right.calls.modalScroll || 0, 0);
+    const fitting = wheelFixture({ modal: Object.assign({}, modal, { maxScroll: 0 }) });
+    fitting.input.wheel(fitting.event(), fitting.state);
+    assertEqual(fitting.calls.prevent, 0);
+    assertEqual(fitting.calls.modalScroll || 0, 0);
 });
 
 test('input: app delegates timing, coordinates, hit-testing, and wheel handling to the native module', () => {

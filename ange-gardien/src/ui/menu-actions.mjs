@@ -80,10 +80,11 @@ export function createMenuActions({
             audio.click();
             // Release notes modal: one colored header line per version plus
             // its note lines, capped at RELEASE_NOTES_CAP entries (newest
-            // first). AGLayout.modal wraps the long note lines.
+            // first). AGLayout.modal wraps the long note lines; gapBefore
+            // puts a paragraph margin above each version tag.
             var extra = [];
             (RELEASE_NOTES || []).slice(0, RELEASE_NOTES_CAP || 5).forEach(function(entry) {
-                extra.push({ text: entry.version, color: '#8a5a1a', scale: 1 });
+                extra.push({ text: entry.version, color: '#8a5a1a', scale: 1, gapBefore: 10 });
                 entry.notes.forEach(function(note) {
                     extra.push({ text: note, color: '#3a2f26', scale: 1 });
                 });

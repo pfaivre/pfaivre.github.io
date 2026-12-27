@@ -99,6 +99,11 @@ test('overlay screens: regular modals preserve titles, lines, stars, and widget 
             titleLines: ['Level complete', 'Score'],
             titleY0: 40,
             titleLineH: 20,
+            textX: 70,
+            contentTop: 90,
+            contentViewportH: 100,
+            maxScroll: 0,
+            scrollOffset: 0,
             lines: [
                 { y: 100, stars: 3, size: 16 },
                 { y: 130, text: 'Bonus', color: '#123456', scale: 2 }
@@ -114,8 +119,14 @@ test('overlay screens: regular modals preserve titles, lines, stars, and widget 
     assertDeepEqual(titles.map(call => call[3]), ['Level complete', 'Score']);
     assertDeepEqual(titles.map(call => call[2]), [40, 60]);
     assertDeepEqual(titles.map(call => call[5]), [2, 2]);
-    assertEqual(overlayCalls(f.calls, 'draw_stars')[0][3], 3);
-    const text = overlayCalls(f.calls, 'draw_text')[0];
+    // Content that fits draws unclipped at offset 0, left-aligned at textX.
+    assertEqual(overlayCalls(f.calls, 'clip_rect').length, 0);
+    assertEqual(overlayCalls(f.calls, 'draw_scroll_fade').length, 0);
+    const stars = overlayCalls(f.calls, 'draw_stars')[0];
+    assertEqual(stars[3], 3);
+    assertDeepEqual(stars.slice(1, 3), [200, 100]);
+    const text = overlayCalls(f.calls, 'draw_text_left')[0];
+    assertDeepEqual(text.slice(1, 3), [70, 130]);
     assertEqual(text[3], 'Bonus');
     assertEqual(text[4], '#123456');
     assertEqual(text[5], 4);
@@ -124,6 +135,50 @@ test('overlay screens: regular modals preserve titles, lines, stars, and widget 
     assertEqual(button.hover, false);
     assertEqual(overlayCalls(f.calls, 'fit_text_scale').length, 0);
     assertEqual(overlayCalls(f.calls, 'draw_guide_preview').length, 0);
+});
+
+test('overlay screens: overflowing modal content scrolls inside a clipped region', () => {
+    const f = overlayFixture({
+        width: 400,
+        scale: 1,
+        modal: {
+            guide: false,
+            x: 50,
+            y: 20,
+            w: 300,
+            h: 220,
+            titleLines: ['Notes de version'],
+            titleY0: 40,
+            titleLineH: 20,
+            textX: 70,
+            contentTop: 90,
+            contentViewportH: 100,
+            contentH: 250,
+            maxScroll: 150,
+            scrollOffset: 30,
+            lines: [
+                { y: 100, text: 'v45', color: '#8a5a1a', scale: 1 },
+                { y: 320, text: 'last line', color: '#3a2f26', scale: 1 }
+            ],
+            widgets: [
+                { action: 'modal_0', x: 170, y: 200, w: 60, h: 24, label: 'Fermer', accent: false }
+            ]
+        }
+    });
+    f.screens.draw_modal(f.renderer);
+    // The content region is clipped to the modal, lines scroll up by the
+    // offset, the fade hints at the hidden ends, and the clip is restored
+    // BEFORE the buttons draw (they stay fixed).
+    assertDeepEqual(overlayCalls(f.calls, 'clip_rect')[0].slice(1), [50, 90, 300, 100]);
+    const texts = overlayCalls(f.calls, 'draw_text_left');
+    assertDeepEqual(texts.map(call => call[2]), [70, 290]);
+    assertDeepEqual(texts.map(call => call[3]), ['v45', 'last line']);
+    assertDeepEqual(overlayCalls(f.calls, 'draw_scroll_fade')[0].slice(1), [50, 90, 300, 100, 30, 150]);
+    const names = f.calls.map(call => call[0]);
+    assertTrue(names.indexOf('restore_scroll_clip') < names.indexOf('draw_button'),
+        'the clip is restored before the buttons draw');
+    assertTrue(names.indexOf('draw_scroll_fade') < names.indexOf('draw_button'),
+        'the fade draws before the buttons');
 });
 
 test('overlay screens: a missing guide page draws nothing', () => {

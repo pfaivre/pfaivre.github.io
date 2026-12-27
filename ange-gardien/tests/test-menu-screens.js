@@ -236,9 +236,9 @@ test('menu screens: settings preserves toggles, focus rings, links, and panel sc
     const widgets = [
         { action: 'toggle_sound', focused: true },
         { action: 'toggle_music', focused: false },
-        { action: 'rules', link: true, label: 'Guide', x: 20, y: 220, w: 90, h: 24 },
-        { action: 'notes', link: true, label: 'Notes de version', x: 118, y: 220, w: 90, h: 24 },
-        { action: 'reset', danger: true, label: 'Réinitialiser', x: 20, y: 252, w: 188, h: 36 },
+        { action: 'rules', link: true, label: 'Guide', x: 20, y: 220, w: 200, h: 24 },
+        { action: 'notes', link: true, label: 'Notes de version', x: 20, y: 252, w: 200, h: 24 },
+        { action: 'reset', danger: true, label: 'Réinitialiser', x: 20, y: 284, w: 200, h: 36 },
         { action: 'back', label: 'Retour', x: 100, y: 300, w: 120, h: 36 }
     ];
     const f = menuFixture({

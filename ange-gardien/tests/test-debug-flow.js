@@ -296,6 +296,33 @@ test('debug flow: state snapshots preserve full and absent renderer, run, and mo
     assertEqual(empty.butterfly_mode, null);
 });
 
+test('debug flow: modal_info exposes geometry and scroll state, null when closed', () => {
+    const f = debugFixture({ hash: '#debug', modal: {
+        titleLines: ['Notes de version'], guide: false,
+        x: 10, y: 20, w: 300, h: 200,
+        maxScroll: 150, scrollOffset: 40,
+        contentTop: 60, contentViewportH: 100, layoutKey: '320x240x2'
+    } });
+    f.api.install_debug_harness();
+    const A = f.window.__AG;
+    assertDeepEqual(A.modal_info(), {
+        title: 'Notes de version', guide: false,
+        x: 10, y: 20, w: 300, h: 200,
+        maxScroll: 150, scrollOffset: 40,
+        contentTop: 60, contentViewportH: 100, layoutKey: '320x240x2'
+    });
+    f.state.modal = null;
+    assertEqual(A.modal_info(), null);
+    // Modals without scroll metrics (guide modals) report zeroed defaults.
+    f.state.modal = { titleLines: ['Guide'], guide: true };
+    const info = A.modal_info();
+    assertEqual(info.title, 'Guide');
+    assertEqual(info.guide, true);
+    assertEqual(info.maxScroll, 0);
+    assertEqual(info.scrollOffset, 0);
+    assertEqual(info.layoutKey, '');
+});
+
 test('debug flow: app boot composition, loaders, offline shell, and documentation delegate', () => {
     const app = read_src('src/ui/app.mjs');
     const debug = read_src('src/ui/debug-flow.mjs');

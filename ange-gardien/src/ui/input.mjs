@@ -50,7 +50,23 @@ export function createInput({
 
     function wheel(e, state) {
         if (state.input_blocked()) { return; }
-        if (state.modal || state.screen === 'game' || state.screen === 'intro') { return; }
+        if (state.modal) {
+            // Scrollable modal content (release notes): the wheel scrolls the
+            // content region when the pointer is over it. Modals whose
+            // content fits, and wheel events outside the region, stay inert.
+            var m = state.modal;
+            if (!m.maxScroll || m.maxScroll <= 0 || !state.scroll_modal_by) { return; }
+            var fp = fcoords(e.clientX, e.clientY);
+            if (fp.x < m.x || fp.x >= m.x + m.w ||
+                fp.y < m.contentTop || fp.y >= m.contentTop + m.contentViewportH) { return; }
+            e.preventDefault();
+            var delta = e.deltaY;
+            if (e.deltaMode === 1) { delta *= 16; }
+            else if (e.deltaMode === 2) { delta *= m.contentViewportH; }
+            state.scroll_modal_by(delta);
+            return;
+        }
+        if (state.screen === 'game' || state.screen === 'intro') { return; }
         var layout = state.current_layout();
         if (!layout || layout.maxScroll === undefined || layout.maxScroll <= 0) { return; }
         var fp = fcoords(e.clientX, e.clientY);

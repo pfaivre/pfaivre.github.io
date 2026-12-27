@@ -23,6 +23,8 @@ function keyboardFixture(options) {
         set_modal: value => { state.modal = value; },
         close_guide: () => { calls.push(['close_guide']); },
         set_guide_page: value => { calls.push(['set_guide_page', value]); },
+        scroll_modal_by: delta => { calls.push(['modal_scroll_by', delta]); },
+        scroll_modal_to: offset => { calls.push(['modal_scroll_to', offset]); },
         move_focus: value => { calls.push(['move_focus', value]); },
         activate_focused: () => { calls.push(['activate_focused']); },
         set_selected: value => { state.selected = value; },
@@ -97,6 +99,28 @@ test('keyboard: modal focus, activation, and non-guide escape are preserved', ()
         f.press(scenario.key, scenario.event);
         assertDeepEqual(f.calls.slice(2), scenario.expected);
     });
+});
+
+test('keyboard: scrollable modals page and jump with PageUp, PageDown, Home, and End', () => {
+    const modal = { guide: false, maxScroll: 150, contentViewportH: 100, scrollOffset: 0 };
+    const f = keyboardFixture({ modal });
+    [['PageDown', [['modal_scroll_by', 80], ['prevent']]],
+     ['PageUp', [['modal_scroll_by', -80], ['prevent']]],
+     ['End', [['modal_scroll_to', 150], ['prevent']]],
+     ['Home', [['modal_scroll_to', 0], ['prevent']]],
+     ['ArrowDown', [['move_focus', 1], ['prevent']]]
+    ].forEach(([key, expected]) => {
+        f.calls.length = 0;
+        f.press(key);
+        assertDeepEqual(f.calls.slice(2), expected, key);
+    });
+    // Modals whose content fits ignore the scroll keys entirely.
+    const fitting = keyboardFixture({ modal: { guide: false, maxScroll: 0 } });
+    fitting.press('PageDown');
+    assertDeepEqual(fitting.calls.slice(2), []);
+    const guide = keyboardFixture({ modal: { guide: true, pageIndex: 0, pages: [0, 1], maxScroll: 150, contentViewportH: 100 } });
+    guide.press('PageDown');
+    assertDeepEqual(guide.calls.slice(2), [], 'guide modals keep their own key policy');
 });
 
 test('keyboard: game number keys update selection before refreshing hover', () => {

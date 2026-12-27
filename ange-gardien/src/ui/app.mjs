@@ -310,6 +310,7 @@ import { createAudio } from '../audio/engine.mjs';
         AGOverlayScreens: AGOverlayScreens,
         AGGameScreen: AGGameScreen,
         AGGuideFlow: AGGuideFlow,
+        AGModalFlow: AGModalFlow,
         AGAttemptFlow: AGAttemptFlow,
         get_screen: function() { return screen; },
         get_run: function() { return run; },
@@ -428,6 +429,7 @@ import { createAudio } from '../audio/engine.mjs';
             modal: modal,
             run: run,
             selected: selected,
+            scroll_modal_by: AGModalFlow.scroll_modal_by,
             set_hover_action: function(value) { hover_action = value; },
             set_pressed: function(action, at) { pressed_action = action; pressed_at = at; }
         };
@@ -468,7 +470,8 @@ import { createAudio } from '../audio/engine.mjs';
             screen: screen,
             current_layout: AGWidgetFlow.current_layout,
             scroll_target: AGWidgetFlow.scroll_target,
-            set_scroll_target: AGWidgetFlow.set_scroll_target
+            set_scroll_target: AGWidgetFlow.set_scroll_target,
+            scroll_modal_by: AGModalFlow.scroll_modal_by
         });
     }
 
@@ -481,6 +484,8 @@ import { createAudio } from '../audio/engine.mjs';
             set_modal: function(value) { modal = value; },
             close_guide: AGGuideFlow.close_guide,
             set_guide_page: AGGuideFlow.set_guide_page,
+            scroll_modal_by: AGModalFlow.scroll_modal_by,
+            scroll_modal_to: AGModalFlow.scroll_modal_to,
             move_focus: AGWidgetFlow.move_focus,
             activate_focused: AGWidgetFlow.activate_focused,
             screen: screen,

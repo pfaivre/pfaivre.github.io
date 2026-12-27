@@ -1,7 +1,7 @@
 export function createFrameFlow({
     AGRunLoop, run_loop, scroll_gesture,
     AGWidgetFlow, AGMenuScreens, AGOverlayScreens, AGGameScreen,
-    AGGuideFlow, AGAttemptFlow,
+    AGGuideFlow, AGModalFlow, AGAttemptFlow,
     get_screen, get_run, get_modal, get_renderer,
     announce, request_animation_frame
 }) {
@@ -14,6 +14,7 @@ export function createFrameFlow({
     function draw_ui(r, dt) {
         var modal = get_modal();
         if (modal && modal.guide) { AGGuideFlow.ensure_guide_layout(); }
+        else if (modal) { AGModalFlow.ensure_modal_layout(); }
         AGWidgetFlow.build_widgets();
         var screen = get_screen();
         if (screen === 'intro') { AGMenuScreens.draw_intro(r); }

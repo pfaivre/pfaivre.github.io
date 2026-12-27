@@ -100,6 +100,20 @@ export function createDebugFlow({
                     butterfly_phaseT: renderer && renderer.butterfly ? renderer.butterfly.phaseT : null,
                     butterfly_mode: renderer && renderer.butterfly ? renderer.butterfly.mode : null
                 };
+            },
+            modal_info: function() {
+                var m = get_modal();
+                if (!m) { return null; }
+                return {
+                    title: m.titleLines ? m.titleLines.join(' ') : '',
+                    guide: !!m.guide,
+                    x: m.x, y: m.y, w: m.w, h: m.h,
+                    maxScroll: m.maxScroll || 0,
+                    scrollOffset: m.scrollOffset || 0,
+                    contentTop: m.contentTop,
+                    contentViewportH: m.contentViewportH,
+                    layoutKey: m.layoutKey || ''
+                };
             }
         };
     }

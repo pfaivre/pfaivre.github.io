@@ -367,18 +367,24 @@ test('layout: level select keeps one full cell row visible on short touch frames
 
 test('layout: settings scroll height reaches the reset button at the end', function() {
     const layout = L.settings(844, 390, 1.5);
-    // Content runs from the viewport top to the LAST element (the reset
-    // button) plus its bottom margin; maxScroll derives from it.
+    // Content runs from the viewport top to the panel bottom (the reset
+    // button is the LAST element, inside the panel) plus its bottom margin;
+    // maxScroll derives from it.
     assertTrue(layout.contentH + layout.viewportTop >= layout.reset.y + layout.reset.h,
         'the scroll content covers the reset button');
     assertEqual(layout.maxScroll, Math.max(0, layout.contentH - layout.viewportH));
-    // Arrangement: panel, then the two links side by side, then reset last.
-    assertTrue(layout.rules.y >= layout.panel.y + layout.panel.h, 'links below the panel');
-    assertEqual(layout.rules.y, layout.notes.y, 'the two links share a row');
-    assertTrue(layout.notes.x >= layout.rules.x + layout.rules.w, 'notes right of rules');
-    assertTrue(layout.reset.y >= layout.rules.y + layout.rules.h, 'reset below the links');
-    assertEqual(layout.reset.w, layout.panel.w, 'reset spans the full panel width');
-    assertEqual(layout.reset.x, layout.panel.x, 'reset aligned with the panel');
+    // Arrangement: ONE panel holds everything, stacked vertically — the
+    // toggle rows, then the Guide and Notes de version links, then reset.
+    [layout.rules, layout.notes, layout.reset].forEach(function(w) {
+        assertTrue(w.y >= layout.panel.y && w.y + w.h <= layout.panel.y + layout.panel.h,
+            'content inside the panel vertically');
+        assertEqual(w.x, layout.panel.x, 'content aligned with the panel');
+        assertEqual(w.w, layout.panel.w, 'content spans the full panel width');
+    });
+    assertTrue(layout.rules.y >= layout.rows[1].rect.y + layout.rows[1].rect.h,
+        'links below the toggle rows');
+    assertTrue(layout.notes.y >= layout.rules.y + layout.rules.h, 'notes below the guide link');
+    assertTrue(layout.reset.y >= layout.notes.y + layout.notes.h, 'reset below the links');
 });
 
 test('layout: settings panel respects responsive margins', function() {
@@ -390,8 +396,10 @@ test('layout: settings panel respects responsive margins', function() {
     const narrow = L.settings(320, 240, 1);
     assertEqual(narrow.panel.w, 320 - 32, 'narrow frame shrinks the panel');
     assertEqual(narrow.panel.x, 16, '16px margin kept on narrow frames');
-    // Rows and reset follow the panel width on every frame, and the panel
-    // hugs its rows (no dead space): pad 12 + row 40 + gap 8 + row 40 + pad 12.
+    // Rows, links and reset follow the panel width on every frame, and the
+    // panel hugs its stacked content (no dead space): pad 14 + row 40 +
+    // gap 10 + row 40 + gap 10 + link 28 + gap 10 + link 28 + gap 10 +
+    // reset 36 + pad 14.
     [wide, narrow].forEach(function(layout) {
         const s = layout === wide ? 1.5 : 1;
         layout.rows.forEach(function(row) {
@@ -399,8 +407,11 @@ test('layout: settings panel respects responsive margins', function() {
             assertTrue(row.rect.x >= layout.panel.x && row.rect.x + row.rect.w <= layout.panel.x + layout.panel.w,
                 'rows inside the panel horizontally');
         });
-        assertEqual(layout.panel.h, Math.round((12 + 40 + 8 + 40 + 12) * s), 'panel hugs its rows');
-        assertEqual(layout.reset.w, layout.panel.w, 'reset spans the panel');
+        assertEqual(layout.panel.h, Math.round((14 + 40 + 10 + 40 + 10 + 28 + 10 + 28 + 10 + 36 + 14) * s),
+            'panel hugs its stacked content');
+        [layout.rules, layout.notes, layout.reset].forEach(function(w) {
+            assertEqual(w.w, layout.panel.w, 'links and reset span the panel');
+        });
     });
 });
 
@@ -427,6 +438,70 @@ test('layout: modal extra lines wrap like the body text, keeping color and scale
         assertTrue(layout_text_width(t, 1) <= geo.w - 40,
             'every wrapped segment fits the body width: ' + t);
     });
+});
+
+test('layout: overflowing modal content scrolls instead of truncating', function() {
+    // A release-notes-sized modal on a small frame: no tier fits, so the
+    // content must be KEPT whole and exposed through scroll metrics.
+    const extra = [];
+    for (let v = 0; v < 12; v++) {
+        extra.push({ text: 'v' + (45 - v), color: '#8a5a1a', scale: 1, gapBefore: 10 });
+        extra.push({ text: 'Note de version numéro ' + v + ' avec assez de mots pour wrapped',
+            color: '#3a2f26', scale: 1 });
+    }
+    const spec = { title: ['Notes de version'], extra: extra, buttons: [{ label: 'Fermer' }] };
+    const geo = L.modal(320, 240, 1, spec, layout_wrap(1), text_line_h(1));
+    const tall = L.modal(320, 4000, 1, spec, layout_wrap(1), text_line_h(1));
+    assertEqual(geo.lines.length, tall.lines.length, 'no line is truncated away');
+    assertTrue(geo.maxScroll > 0, 'the content overflows: maxScroll ' + geo.maxScroll);
+    assertEqual(geo.contentTop, geo.y + geo.headerH, 'the content region starts below the header');
+    const buttonsTop = geo.buttons[0].y;
+    assertEqual(geo.contentViewportH, buttonsTop - geo.contentTop,
+        'the content region ends at the button row');
+    const last = geo.lines[geo.lines.length - 1];
+    assertEqual(geo.contentH, last.y + last.h - geo.contentTop, 'contentH spans every line');
+    assertEqual(geo.maxScroll, geo.contentH - geo.contentViewportH);
+    assertTrue(last.y + last.h > buttonsTop, 'the overflow really extends past the button row');
+    assertEqual(geo.textX, geo.x + 20, 'textX left-aligns content at the wrap inset');
+    // The modal itself still fits the frame and keeps its buttons inside.
+    assertTrue(geo.y >= 0 && geo.y + geo.h <= 240, 'the modal fits the viewport');
+    assertTrue(geo.buttons[0].y + geo.buttons[0].h <= geo.y + geo.h, 'button inside the modal');
+    // Fitting content keeps maxScroll 0 and draws exactly as before.
+    const fit = L.modal(400, 600, 1, {
+        title: ['Réinitialiser ?'], text: 'Tout sera effacé.',
+        buttons: [{ label: 'Confirmer' }, { label: 'Annuler' }]
+    }, layout_wrap(1), text_line_h(1));
+    assertEqual(fit.maxScroll, 0, 'fitting content does not scroll');
+    assertTrue(fit.contentH <= fit.contentViewportH);
+});
+
+test('layout: modal gapBefore adds a paragraph margin above a line', function() {
+    const geo = L.modal(400, 600, 1, {
+        title: ['Notes de version'],
+        extra: [
+            { text: 'v45', color: '#8a5a1a', scale: 1 },
+            { text: 'Premiere note.', color: '#3a2f26', scale: 1 },
+            { text: 'v44', color: '#8a5a1a', scale: 1, gapBefore: 10 }
+        ],
+        buttons: [{ label: 'Fermer' }]
+    }, layout_wrap(1), text_line_h(1));
+    assertEqual(geo.lines.length, 3);
+    const gap01 = geo.lines[1].y - (geo.lines[0].y + geo.lines[0].h);
+    const gap12 = geo.lines[2].y - (geo.lines[1].y + geo.lines[1].h);
+    assertEqual(gap12 - gap01, 10, 'gapBefore adds exactly 10 virtual px above the version tag');
+    // A wrapped source line carries gapBefore on its FIRST segment only.
+    const wrapped = L.modal(320, 600, 1, {
+        title: ['Notes'],
+        extra: [
+            { text: 'UN MESSAGE BEAUCOUP TROP LONG POUR TENIR SUR UNE SEULE LIGNE DANS LE PANNEAU',
+                color: '#3a2f26', scale: 1, gapBefore: 10 }
+        ],
+        buttons: [{ label: 'Fermer' }]
+    }, layout_wrap(1), text_line_h(1));
+    assertTrue(wrapped.lines.length > 1, 'the long line wraps');
+    assertEqual(wrapped.lines[0].gapBefore, 10, 'first segment keeps gapBefore');
+    assertTrue(wrapped.lines.slice(1).every(function(ln) { return !ln.gapBefore; }),
+        'later segments carry no gapBefore');
 });
 
 test('layout: rubber band resists overscroll and stays exact in bounds', function() {

@@ -8,6 +8,17 @@ export function createPointer({
     var pointer_start_x = 0;
     var pointer_start_y = 0;
     var last_pointer = null;
+    // Modal content drag-scroll state: null unless the pointer went down
+    // inside a scrollable modal's content region.
+    var modal_drag = null;
+
+    function modal_content_hit(state, clientX, clientY) {
+        var m = state.modal;
+        if (!m || !m.maxScroll || m.maxScroll <= 0 || !state.scroll_modal_by) { return false; }
+        var fp = input.fcoords(clientX, clientY);
+        return fp.x >= m.x && fp.x < m.x + m.w &&
+            fp.y >= m.contentTop && fp.y < m.contentTop + m.contentViewportH;
+    }
 
     function on_pointer_down(e, state) {
         if (e.button === 2) { return; }
@@ -18,6 +29,9 @@ export function createPointer({
         pointer_down = true;
         pointer_start_x = e.clientX;
         pointer_start_y = e.clientY;
+        modal_drag = modal_content_hit(state, e.clientX, e.clientY)
+            ? { startY: e.clientY, lastY: e.clientY, scrolling: false }
+            : null;
         get_canvas().setPointerCapture(e.pointerId);
     }
 
@@ -29,6 +43,22 @@ export function createPointer({
         // Keep the event time on synthetic re-fires (refresh_hover) so they
         // stay on the same clock and carry no new motion sample.
         last_pointer = { clientX: e.clientX, clientY: e.clientY, timeStamp: input.event_time(e) };
+
+        // Scrollable modal content drags like a touch list: past the same
+        // pan threshold, vertical motion scrolls the content 1:1.
+        if (pointer_down && modal_drag && state.modal) {
+            if (!modal_drag.scrolling &&
+                    Math.abs(e.clientY - modal_drag.startY) > PAN_THRESHOLD_PX) {
+                modal_drag.scrolling = true;
+                state.set_hover_action(null);
+            }
+            if (modal_drag.scrolling) {
+                state.scroll_modal_by(modal_drag.lastY - e.clientY);
+                modal_drag.lastY = e.clientY;
+                get_canvas().style.cursor = 'grabbing';
+                return;
+            }
+        }
 
         if (pointer_down && state.screen === 'game' && !state.modal) {
             var totalDx = e.clientX - pointer_start_x;
@@ -81,6 +111,8 @@ export function createPointer({
     function on_pointer_up(e, state) {
         if (!pointer_down) { return; }
         pointer_down = false;
+        var was_modal_scrolling = !!(modal_drag && modal_drag.scrolling);
+        modal_drag = null;
         try { get_canvas().releasePointerCapture(e.pointerId); } catch (err) {}
         // A transition may have started AFTER this pointer went down (e.g.
         // mousedown then Escape): the release must not hit-test the incoming
@@ -101,6 +133,11 @@ export function createPointer({
             get_canvas().style.cursor = '';
             return;
         }
+        if (was_modal_scrolling) {
+            // The gesture scrolled the modal content: it is not a click.
+            get_canvas().style.cursor = '';
+            return;
+        }
         var p = pick(e.clientX, e.clientY);
         if (!p) { return; }
         if (p.type === 'cell') { try_place(p.x, p.y); return; }
@@ -110,6 +147,7 @@ export function createPointer({
 
     function clear_pointer(state) {
         pointer_down = false;
+        modal_drag = null;
         state.set_hover_action(null);
         state.renderer.hover_cell = null;
         last_pointer = null;

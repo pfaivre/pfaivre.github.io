@@ -294,38 +294,38 @@ const AGLayout = (function() {
     function settings(w, h, scale) {
         // Responsive margins: the panel is capped at 360 virtual px and never
         // closer than 16 virtual px to the frame edges, so narrow screens get
-        // a narrower panel instead of clipped content. Rows keep even spacing
-        // and the panel hugs them (no dead space). Below the panel: the Guide
-        // and Notes de version links side by side, then the reset button full
-        // panel width as the LAST content element. Retour stays fixed at the
+        // a narrower panel instead of clipped content. ONE panel holds all
+        // the content, stacked vertically: the two toggle rows, the Guide and
+        // Notes de version links (full panel width), then the red-tinted
+        // reset button as the LAST content element. Retour stays fixed at the
         // bottom, outside the scroll region.
         var margin = ux(scale, 16);
         var pw = Math.min(ux(scale, 360), w - 2 * margin);
         var px = Math.round((w - pw) / 2);
         var titleH = ux(scale, 56);
-        var padY = ux(scale, 12), rowH = ux(scale, 40), rowGap = ux(scale, 8);
+        var padY = ux(scale, 14), rowH = ux(scale, 40), gap = ux(scale, 10);
+        var linkH = ux(scale, 28), resetH = ux(scale, 36);
         var panel = rect(px, titleH + ux(scale, 8), pw,
-            padY + rowH + rowGap + rowH + padY);
-        var soundY = panel.y + padY;
-        var musicY = soundY + rowH + rowGap;
+            padY + rowH + gap + rowH + gap + linkH + gap + linkH + gap + resetH + padY);
+        var y = panel.y + padY;
+        var soundY = y; y += rowH + gap;
+        var musicY = y; y += rowH + gap;
+        var rulesY = y; y += linkH + gap;
+        var notesY = y; y += linkH + gap;
+        var resetY = y;
         var rows = [
             { action: 'toggle_sound', label: 'Son', rect: rect(px, soundY, pw, rowH) },
             { action: 'toggle_music', label: 'Musique', rect: rect(px, musicY, pw, rowH) }
         ];
-        var linksY = panel.y + panel.h + ux(scale, 12);
-        var linkH = ux(scale, 24);
-        var halfW = Math.round((pw - ux(scale, 8)) / 2);
-        var resetY = linksY + linkH + ux(scale, 12);
-        var resetH = ux(scale, 36);
         var back = rect(Math.round((w - ux(scale, 120)) / 2), h - ux(scale, 60), ux(scale, 120), ux(scale, 36));
         return scroll_metrics({
             panel: panel, rows: rows,
-            rules: rect(px, linksY, halfW, linkH),
-            notes: rect(px + halfW + ux(scale, 8), linksY, halfW, linkH),
+            rules: rect(px, rulesY, pw, linkH),
+            notes: rect(px, notesY, pw, linkH),
             reset: rect(px, resetY, pw, resetH),
             back: back
         }, titleH, back.y - ux(scale, 8) - titleH,
-            resetY + resetH + ux(scale, 12) - titleH);
+            panel.y + panel.h + ux(scale, 12) - titleH);
     }
 
     function guide(W, H, scale, spec, wrap, minLineH) {
@@ -564,9 +564,13 @@ const AGLayout = (function() {
             };
         }
         var chosen = null, si, M, mw, headerH, lines, total, modalH, maxH;
+        // A line may carry gapBefore (virtual px): extra breathing room above
+        // it — the release-notes modal uses it to separate version headers
+        // from the previous version's notes.
+        function lineGapBefore(ln) { return ux(scale, ln.gapBefore || 0); }
         function recompute(gap) {
             total = headerH + ux(scale, 2) + M.footerH;
-            lines.forEach(function(ln) { total += ln.h + gap; });
+            lines.forEach(function(ln) { total += lineGapBefore(ln) + ln.h + gap; });
             modalH = Math.min(total, maxH);
         }
         function build(tier) {
@@ -586,11 +590,13 @@ const AGLayout = (function() {
                 // Extra lines wrap like the body text (same width), keeping
                 // their own color and scale on every wrapped segment — the
                 // release-notes modal relies on this for long note lines.
+                // gapBefore applies to the first wrapped segment only.
                 spec.extra.forEach(function(ln) {
                     var lnScale = ln.scale || 1;
-                    wrap(ln.text, Math.max(1, mw - ux(scale, 40))).forEach(function(segment) {
+                    wrap(ln.text, Math.max(1, mw - ux(scale, 40))).forEach(function(segment, segIndex) {
                         lines.push({ text: segment, color: ln.color, scale: lnScale,
-                            h: Math.round(M.textH * lnScale) });
+                            h: Math.round(M.textH * lnScale),
+                            gapBefore: segIndex === 0 ? ln.gapBefore : 0 });
                     });
                 });
             }
@@ -600,7 +606,9 @@ const AGLayout = (function() {
         // Content fits when every line ends above the button row.
         function contentFits(gap) {
             var bottom = headerH, n = lines.length;
-            lines.forEach(function(ln, i) { bottom += ln.h + (i < n - 1 ? gap : 0); });
+            lines.forEach(function(ln, i) {
+                bottom += lineGapBefore(ln) + ln.h + (i < n - 1 ? gap : 0);
+            });
             return bottom <= modalH - M.buttonOff;
         }
         for (si = 0; si < 3 && !chosen; si++) {
@@ -611,22 +619,13 @@ const AGLayout = (function() {
             }
         }
         if (!chosen) {
-            // No tier fits: degrade the tight tier — zero gaps, drop the
-            // decorative stars row, then truncate content lines from the
-            // end. Line boxes keep their natural (glyph-safe) heights.
+            // No tier fits: degrade to the tight tier with zero gaps and keep
+            // EVERY line — overflowing content scrolls inside the modal
+            // (scroll metrics below) instead of being truncated away.
             build(2);
-            var gap = 0;
-            recompute(gap);
-            if (!contentFits(gap) && lines.length && lines[0].stars !== undefined) {
-                lines.shift();
-                recompute(gap);
-            }
-            while (!contentFits(gap) && lines.length) {
-                lines.pop();
-                recompute(gap);
-            }
+            recompute(0);
             chosen = { M: M, mw: mw, headerH: headerH, lines: lines,
-                modalH: modalH, gap: gap };
+                modalH: modalH, gap: 0 };
         }
         M = chosen.M;
         modalH = chosen.modalH;
@@ -649,11 +648,31 @@ const AGLayout = (function() {
             }
         }
         var ly = y + chosen.headerH;
-        lines.forEach(function(ln) { ln.y = ly; ly += ln.h + chosen.gap; });
+        var contentTop = ly;
+        var contentBottom = ly;
+        lines.forEach(function(ln) {
+            ly += lineGapBefore(ln);
+            ln.y = ly;
+            ly += ln.h + chosen.gap;
+            contentBottom = ln.y + ln.h;
+        });
+        // Scroll metrics: the content region runs from below the header down
+        // to the button row (or the modal bottom when there are no buttons).
+        // Content taller than the region scrolls; content that fits yields
+        // maxScroll 0 and draws exactly as before. textX left-aligns the
+        // content lines, matching the wrap width (20 virtual px insets).
+        var buttonsTop = buttons.length ? buttons[0].y : y + modalH - ux(scale, 6);
+        var contentViewportH = Math.max(0, buttonsTop - contentTop);
+        var contentH = Math.max(0, contentBottom - contentTop);
         return {
             x: x, y: y, w: chosen.mw, h: modalH, headerH: chosen.headerH,
             titleY0: y + M.padTop, titleLineH: M.titleLineH,
-            lines: lines, buttons: buttons
+            lines: lines, buttons: buttons,
+            textX: x + ux(scale, 20),
+            contentTop: contentTop,
+            contentViewportH: contentViewportH,
+            contentH: contentH,
+            maxScroll: Math.max(0, contentH - contentViewportH)
         };
     }
 

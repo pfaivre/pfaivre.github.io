@@ -3,6 +3,7 @@ function modalFlowFixture(options) {
     const calls = [];
     let modal = opts.modal === undefined ? null : opts.modal;
     let focus = opts.focus === undefined ? 'old-focus' : opts.focus;
+    const dims = { w: 320, h: 240, s: 2 };
     const frameValue = { x: 5, y: 7 };
     const renderer = {
         text_line_height: scale => {
@@ -15,9 +16,12 @@ function modalFlowFixture(options) {
             calls.push(['layout', w, h, scale, content.title, content.stars, content.text,
                 content.extra, content.buttons.map(button => button.label), lineHeight]);
             const lines = wrap(content.text, 100);
+            const maxScroll = Math.max(0, 400 - h);
             return {
                 x: 1, y: 2, w: 300, h: 200,
                 titleY0: 10, titleLineH: 20, lines,
+                textX: 21, contentTop: 30, contentViewportH: 100,
+                contentH: 100 + maxScroll, maxScroll,
                 buttons: content.buttons.map((button, index) => (
                     { x: 10 + index * 50, y: 150, w: 40, h: 20 }
                 ))
@@ -38,9 +42,9 @@ function modalFlowFixture(options) {
         },
         set_focus_action: value => { focus = value; calls.push(['focus', value]); },
         get_renderer: () => renderer,
-        fw: () => { calls.push(['fw']); return 320; },
-        fh: () => { calls.push(['fh']); return 240; },
-        ui_s: () => { calls.push(['ui_s']); return 2; },
+        fw: () => { calls.push(['fw']); return dims.w; },
+        fh: () => { calls.push(['fh']); return dims.h; },
+        ui_s: () => { calls.push(['ui_s']); return dims.s; },
         ts: value => { calls.push(['ts', value]); return value * 2; },
         frame: () => { calls.push(['frame']); return frameValue; },
         wrap_text: (text, maxW) => {
@@ -52,7 +56,8 @@ function modalFlowFixture(options) {
         api, calls,
         getModal: () => modal,
         getFocus: () => focus,
-        setModal: value => { modal = value; }
+        setModal: value => { modal = value; },
+        setDims: (w, h, s) => { dims.w = w; dims.h = h; dims.s = s; }
     };
 }
 
@@ -100,6 +105,67 @@ test('modal flow: array titles retain identity and empty buttons clear focus', (
     const layout = modalFlowCalls(f.calls, 'layout')[0];
     assertEqual(layout[4], title);
     assertEqual(layout[9], 17);
+});
+
+test('modal flow: scroll offsets clamp to the modal maxScroll', () => {
+    const f = modalFlowFixture({});
+    const modal = { title: 'Notes', buttons: [{ label: 'Fermer' }] };
+    f.api.open_modal(modal);
+    assertEqual(modal.layoutKey, '320x240x2');
+    assertEqual(modal.maxScroll, 160);
+    assertEqual(modal.scrollOffset, 0);
+    assertEqual(modal.textX, 21);
+    assertEqual(modal.contentTop, 30);
+    assertEqual(modal.contentViewportH, 100);
+    f.api.scroll_modal_by(40);
+    assertEqual(modal.scrollOffset, 40);
+    f.api.scroll_modal_by(1000);
+    assertEqual(modal.scrollOffset, 160, 'clamped at maxScroll');
+    f.api.scroll_modal_to(-5);
+    assertEqual(modal.scrollOffset, 0, 'clamped at 0');
+    f.api.scroll_modal_to(60);
+    assertEqual(modal.scrollOffset, 60);
+    const idle = modalFlowFixture({});
+    assertEqual(idle.api.scroll_modal_by(10), 0, 'no modal: no-op');
+    assertEqual(idle.api.scroll_modal_to(10), 0);
+});
+
+test('modal flow: ensure re-layouts on resize and clamps the scroll offset', () => {
+    const f = modalFlowFixture({});
+    const modal = { title: 'Notes', buttons: [{ label: 'Fermer' }] };
+    f.api.open_modal(modal);
+    f.api.scroll_modal_to(60);
+    // Unchanged dimensions: ensure only reads the dims — no wrap, no layout.
+    f.calls.length = 0;
+    f.api.ensure_modal_layout();
+    assertDeepEqual(f.calls, [['fw'], ['fh'], ['ui_s']]);
+    assertEqual(modal.scrollOffset, 60);
+    // A resized frame re-runs the layout around the modal's own spec.
+    f.setDims(500, 300, 2);
+    f.calls.length = 0;
+    f.api.ensure_modal_layout();
+    assertDeepEqual(f.calls.slice(0, 3), [['fw'], ['fh'], ['ui_s']]);
+    assertEqual(modalFlowCalls(f.calls, 'layout').length, 1);
+    assertEqual(modalFlowCalls(f.calls, 'layout')[0][1], 500);
+    assertEqual(modal.layoutKey, '500x300x2');
+    assertEqual(modal.maxScroll, 100);
+    assertEqual(modal.scrollOffset, 60, 'still inside the new range');
+    // A shrink that eliminates the overflow clamps the offset to 0.
+    f.setDims(500, 500, 2);
+    f.api.ensure_modal_layout();
+    assertEqual(modal.maxScroll, 0);
+    assertEqual(modal.scrollOffset, 0);
+    // Guide modals and modals not opened through open_modal are skipped.
+    f.setModal({ guide: true, titleLines: ['Guide'] });
+    f.calls.length = 0;
+    f.api.ensure_modal_layout();
+    assertDeepEqual(f.calls, []);
+    f.setModal({ buttons: [] });
+    f.api.ensure_modal_layout();
+    assertDeepEqual(f.calls, []);
+    f.setModal(null);
+    f.api.ensure_modal_layout();
+    assertDeepEqual(f.calls, []);
 });
 
 test('modal flow: activation captures iris origin before clearing and invoking callbacks', () => {

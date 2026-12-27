@@ -51,6 +51,9 @@ function frameFlowFixture(options) {
         ensure_guide_layout: () => { calls.push(['ensure_guide']); },
         open_next_guide: () => { calls.push(['open_guide']); }
     };
+    const AGModalFlow = {
+        ensure_modal_layout: () => { calls.push(['ensure_modal']); }
+    };
     const AGAttemptFlow = {
         on_state_change: () => { calls.push(['state_change']); },
         open_pending_win: ts => { calls.push(['pending_win', ts]); }
@@ -58,7 +61,7 @@ function frameFlowFixture(options) {
     const api = E.createFrameFlow({
         AGRunLoop, run_loop: {}, scroll_gesture: scroll,
         AGWidgetFlow, AGMenuScreens, AGOverlayScreens, AGGameScreen,
-        AGGuideFlow, AGAttemptFlow,
+        AGGuideFlow, AGModalFlow, AGAttemptFlow,
         get_screen: () => screen,
         get_run: () => run,
         get_modal: () => modal,
@@ -98,7 +101,9 @@ test('frame flow: draw dispatch preserves screen order, guide layout, widgets, a
     ]);
     const generic = frameFlowFixture({ modal: { guide: false } });
     generic.api.draw_ui(r, 0);
-    assertDeepEqual(generic.calls, [['build'], ['draw_game', r], ['draw_modal', r]]);
+    assertDeepEqual(generic.calls, [
+        ['ensure_modal'], ['build'], ['draw_game', r], ['draw_modal', r]
+    ]);
 });
 
 test('frame flow: ticks preserve timestamp clamping, event order, progress, and auto-launch', () => {

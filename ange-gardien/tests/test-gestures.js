@@ -19,7 +19,7 @@ test('gestures: focus reveal uses rectangles in target scroll coordinates', func
     const layout = G.AGLayout.settings(320, 240, 1);
     const scroll = G.AGGestures.create_scroll(['settings']);
     scroll.set_target('settings', layout, 92, true, false);
-    scroll.set_target('settings', layout, 40, false, false);
+    scroll.set_target('settings', layout, 0, false, false);
     const rect = {
         x: layout.rules.x,
         y: layout.rules.y - scroll.offset('settings'),

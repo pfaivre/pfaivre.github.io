@@ -206,8 +206,9 @@ Entering a screen resets its scroll state.
 
 - **Wheel:** scrolling over an overflowing viewport updates its target. Line-based deltas
   are multiplied by 16 px and page-based deltas by the viewport height. Wheel input outside
-  the viewport, in a modal, on the introduction or game screen, or when content does not
-  overflow is not captured.
+  the viewport, on the introduction or game screen, or when content does not overflow is not
+  captured; while a modal is open the wheel only scrolls its overflowing content region
+  (below).
 - **Focus reveal:** Tab navigation brings an offscreen focused widget into view. Reveal is
   calculated in target-offset coordinates, including while an earlier scroll animation is
   still running. Focus movement on scrollable widgets cancels a fling even when no target
@@ -228,6 +229,17 @@ A new pointer gesture or `pointercancel` stops active dragging, fling, or snap-b
 clamps overscroll. Wheel input and focus movement on scrollable widgets cancel fling;
 changing screens resets scroll state. Reduced motion makes target
 changes and snap-back immediate and suppresses fling.
+
+Generic modals (win, fail, reset, release notes) draw their content left-aligned below the
+title. When the content is taller than the region between the header and the button row, it
+scrolls inside that region instead of being truncated: the region is clipped, edge fades
+hint at the hidden ends, and the title and buttons stay fixed. The wheel over the content
+region, vertical drags past the 8 px threshold (1:1, clamped; the release does not click
+through), and PageUp/PageDown (one viewport) / Home/End (the ends) scroll it, while the
+arrow keys keep moving button focus. The modal re-derives its geometry when the frame or UI
+scale changes (window resize) and clamps the scroll offset to the new range. Content that
+fits keeps a zero scroll range and draws exactly as before. Version tags in the release
+notes carry a paragraph margin above them.
 
 ### 4.4 Game camera pan
 
@@ -361,10 +373,11 @@ outside it.
    result and navigation actions. Onboarding guides open as paged pop-ups on level entry.
 4. **Boutique:** wallet balance and one row per upgrade with its icon, level, price, and
    purchase state.
-5. **Settings:** sound and music toggles in a panel that respects frame margins and
-   shrinks on narrow screens, keyboard help, **Guide** and **Notes de version** text
-   links, and a red-tinted **Réinitialiser** button as the last content element (with
-   save-reset confirmation); **Retour** returns to the level select. The Guide link opens
+5. **Settings:** one panel that respects frame margins and shrinks on narrow screens holds
+   all the content stacked vertically — the sound and music toggles, the **Guide** and
+   **Notes de version** text links (full panel width), and a red-tinted **Réinitialiser**
+   button as the last element (with save-reset confirmation); **Retour** stays fixed at the
+   bottom, outside the scroll region, and returns to the level select. The Guide link opens
    the complete paged guide manually; the Notes de version link opens a modal listing the
    last published build versions with brief change notes (newest first, capped at 5).
 
