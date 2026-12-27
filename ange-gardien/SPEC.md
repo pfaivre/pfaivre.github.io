@@ -27,8 +27,15 @@ Every level uses a 15×10 grid. A cell can contain:
 Carrots and bushes can also grow on cut grass. Cut grass is walkable but never accepts
 player-placed items, including when it contains a carrot or bush.
 
-The start cell marks Toudou's initial position and facing. Leaving the grid is a failure,
-not a separate playable area.
+The start cell marks Toudou's initial position and facing. During placement, a band of
+white arrow heads marks the way he faces: static, tight against the edge of the
+first-step cell nearest Toudou, pointing into that cell. Each head's point fills the
+next one's notch, so the band is continuous with no gaps between heads. A color wave
+travels along the band in the pointed direction (at rest under reduced motion). White
+keeps the band distinct from the terrain, and no carrot can sit under it: carrots
+never grow on cells adjacent to the start (§3.1). The band hides when the run starts
+(the hop frames show the direction then) and when the player places an arrow in that
+cell. Leaving the grid is a failure, not a separate playable area.
 
 ### 2.2 Placement
 
@@ -126,7 +133,8 @@ Maps are solvable by construction. Their intended route:
 - collects the vegetable before the last carrot on vegetable levels;
 - accounts for wall toggles, mines, and required katana cuts;
 - includes the object types introduced by the tier;
-- turns often enough and distributes carrots across the grid rather than aligning them.
+- turns often enough and distributes carrots across the grid rather than aligning them;
+- never places a carrot on a cell adjacent to the start (no carrot right next to Toudou).
 
 The arrow budget covers the intended route plus at most one spare arrow. Katana stock
 covers the intended cuts plus at most one spare, within the tier's rolled count.

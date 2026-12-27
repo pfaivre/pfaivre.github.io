@@ -1,0 +1,10 @@
+palette:
+  . = none
+  a = #ffffff
+rows:
+.......aa.......
+.....aaaaaa.....
+..aaaaaaaaaaaa..
+aaaaaaa..aaaaaaa
+aaaaa......aaaaa
+aa............aa

@@ -2051,3 +2051,39 @@ test('render: transition.mjs PARALLAX_FRAC literal matches MENU_SWAY_FRAC (cross
     assertEqual(parseFloat(m[1]), R.MENU_SWAY_FRAC,
         'PARALLAX_FRAC == MENU_SWAY_FRAC (menu bleed covers the max sway)');
 });
+
+test('render: start-direction hint marks the first-step cell during placement only', () => {
+    const r = new R.Renderer(camera_canvas(544, 384));
+    r.map = { w: 15, h: 10, start: { x: 3, y: 4, dir: 1 } };
+    r.run = { state: 'placing', x: 3, y: 4, dir: 1,
+        arrows: Array.from({ length: 10 }, () => new Array(15).fill(-1)) };
+    assertDeepEqual(r.start_hint_cell(), { x: 4, y: 4, dir: 1 },
+        'right-facing start hints the cell to the right');
+    r.run.dir = 0;
+    assertDeepEqual(r.start_hint_cell(), { x: 3, y: 3, dir: 0 }, 'up-facing start hints the cell above');
+    r.run.dir = 2;
+    assertDeepEqual(r.start_hint_cell(), { x: 3, y: 5, dir: 2 }, 'down-facing start hints the cell below');
+    r.run.dir = 3;
+    assertDeepEqual(r.start_hint_cell(), { x: 2, y: 4, dir: 3 }, 'left-facing start hints the cell to the left');
+    // No hint once the run has started: the hop frames show the direction.
+    r.run.state = 'running';
+    assertEqual(r.start_hint_cell(), null, 'no hint once the run starts');
+    r.run.state = 'placing';
+    // Off-grid first step: no cell to draw in.
+    r.run.x = 0; r.run.dir = 3;
+    assertEqual(r.start_hint_cell(), null, 'no hint when the first step leaves the grid');
+    r.run.x = 3; r.run.dir = 1;
+    // A placed arrow in the first-step cell takes over its direction language.
+    r.run.arrows[4][4] = 2;
+    assertEqual(r.start_hint_cell(), null, 'no hint where the player placed an arrow');
+    r.run.arrows[4][4] = -1;
+    assertDeepEqual(r.start_hint_cell(), { x: 4, y: 4, dir: 1 },
+        'the hint returns when the arrow is removed');
+    // Defensive: no run, no map, or an invalid direction never hint.
+    r.run = null;
+    assertEqual(r.start_hint_cell(), null, 'no hint without a run');
+    r.run = { state: 'placing', x: 3, y: 4, dir: 9, arrows: Array.from({ length: 10 }, () => new Array(15).fill(-1)) };
+    assertEqual(r.start_hint_cell(), null, 'no hint for an invalid direction');
+    r.map = null;
+    assertEqual(r.start_hint_cell(), null, 'no hint without a map');
+});

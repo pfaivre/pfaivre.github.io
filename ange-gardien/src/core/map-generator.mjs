@@ -208,15 +208,24 @@ function build_candidate(L, tierIndex, subSeed, vegetableId) {
         var ck = route[i].x + ',' + route[i].y;
         if (!seen[ck]) { seen[ck] = 1; uniq.push(route[i]); }
     }
-    if (uniq.length < C.carrots){ return null; }
+    // Carrots are spread evenly along the route, but never on a cell
+    // adjacent to the start: a carrot right next to Toudou reads as a
+    // placement mistake (and would sit under the start-direction hint).
+    var carrotPool = [];
+    for (i = 0; i < uniq.length; i++) {
+        if (Math.abs(uniq[i].x - sx) + Math.abs(uniq[i].y - sy) > 1) {
+            carrotPool.push(uniq[i]);
+        }
+    }
+    if (carrotPool.length < C.carrots){ return null; }
 
     var carrotSet = {};
     var carrotCells = [];
     for (i = 0; i < C.carrots; i++) {
-        var ci2 = Math.floor(i * uniq.length / C.carrots);
-        cells[uniq[ci2].y][uniq[ci2].x] = CELL_CARROT;
-        carrotSet[uniq[ci2].x + ',' + uniq[ci2].y] = 1;
-        carrotCells.push(uniq[ci2]);
+        var ci2 = Math.floor(i * carrotPool.length / C.carrots);
+        cells[carrotPool[ci2].y][carrotPool[ci2].x] = CELL_CARROT;
+        carrotSet[carrotPool[ci2].x + ',' + carrotPool[ci2].y] = 1;
+        carrotCells.push(carrotPool[ci2]);
     }
     // carrots must not be collinear (not all on one row or one column)
     if (C.carrots >= 3) {
@@ -350,7 +359,7 @@ function build_candidate(L, tierIndex, subSeed, vegetableId) {
         }
     }
 
-    var lastCarrot = uniq[Math.floor((C.carrots - 1) * uniq.length / C.carrots)];
+    var lastCarrot = carrotPool[Math.floor((C.carrots - 1) * carrotPool.length / C.carrots)];
     var lastCarrotIdx = routeIndexOf[lastCarrot.x + ',' + lastCarrot.y] || 0;
     var toggleCell = null;
     var wallsUpLeft = C.walls_up - preWalls;

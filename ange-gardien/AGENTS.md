@@ -291,7 +291,6 @@ written atomically (tmp file + rename, cleaned up on failure) through the inject
 
 ## Backlog
 
-- [ ] Visual indicator of which direction Toudou starts his run.
 - [ ] New map environments styles (purely cosmetic). Every n levels would have a new style (like in the classic Sonic games).
 - [ ] the text and background are not scrolling exactly 1:1 together in some places, like the boutique, let's fix that.
 - [ ] New title artwork to replace the basic "Ange Gardien" white text.

@@ -1,5 +1,5 @@
 import {
-    CELL_EMPTY, CELL_VEGETABLE, DIR_NAMES,
+    CELL_EMPTY, CELL_VEGETABLE, DIR_NAMES, DX, DY,
     is_carrot_cell, make_rng, rand_int
 } from '../core/engine.mjs';
 import { VEGETABLE_BY_ID } from '../core/levels.mjs';
@@ -63,6 +63,29 @@ export function hover_lift(base, bob, maxLift) {
 const COIN_LIFT = 7;
 
 export function arrow_angle_for(dir) { return dir * 90; }
+
+// Start-direction hint: a band of white arrow heads on the edge of the
+// first-step cell nearest Toudou, pointing the way he faces. Static
+// position; the color wave travels along the band in the pointed
+// direction. Each segment's point exactly fills the next segment's notch,
+// so the band is continuous — no gaps between segments — and every pixel
+// is drawn exactly once, so the wave never double-composites. All segments
+// use the same art. Distances in world px (the cell is 32). The art frame
+// is 16x6 (even, so blits stay pixel-crisp): a 3-row point (half-widths
+// 1, 3, 6) directly backed by a 3-row notch with the matching empty
+// profiles, so spacing = shape depth - point depth = 3 pairs each point
+// row exactly with the next segment's notch row. The band straddles the
+// shared edge: the nearest drawn pixel sits 1px inside Toudou's tile.
+// White keeps the band distinct from the terrain; opacity never exceeds
+// START_HINT_ALPHA_MAX.
+const START_HINT_CHEVRONS = 4;
+const START_HINT_INSET = -2;    // seg 0 frame origin; nearest pixel 1px into Toudou's tile
+const START_HINT_DEPTH = 6;     // art frame depth along the direction
+const START_HINT_SPACING = 3;   // center-to-center = shape depth - point depth
+const START_HINT_WAVE_MS = 1000; // color wave period
+const START_HINT_PHASE = 1.1;   // radians of phase offset per segment
+const START_HINT_ALPHA_MIN = 0.1;
+const START_HINT_ALPHA_MAX = 0.95; // opacity cap; reduced motion rests at the cap
 
 export function shortest_angle_delta(from, to) {
     var d = (to - from) % 360;
@@ -370,6 +393,23 @@ Renderer.prototype.set_map = function(map, run) {
 
 Renderer.prototype.cell_px = function(x, y) {
     return { x: this.ox + (x + 0.5) * this.cell, y: this.oy + (y + 0.5) * this.cell };
+};
+
+// Cell the start-direction hint anchors to: during placement, the cell
+// Toudou will enter first, with the direction he faces — the chevron set
+// draws on
+// that cell's edge nearest Toudou. Null when no hint should draw — no
+// run/map, run already started (the hop frames show the direction then),
+// first step off the grid, or the player already placed an arrow in that
+// cell (their arrow takes over the cell's direction language).
+Renderer.prototype.start_hint_cell = function() {
+    if (!this.run || !this.map || this.run.state !== 'placing') { return null; }
+    var d = this.run.dir;
+    if (d < 0 || d > 3) { return null; }
+    var x = this.run.x + DX[d], y = this.run.y + DY[d];
+    if (x < 0 || y < 0 || x >= this.map.w || y >= this.map.h) { return null; }
+    if (this.run.arrows[y][x] >= 0) { return null; }
+    return { x: x, y: y, dir: d };
 };
 Renderer.prototype.pick = function(clientX, clientY) {
     var r;
@@ -720,6 +760,44 @@ Renderer.prototype.draw = function(dt) {
                 var lift = hover_lift(5, abob, ap.y - 12 - this.oy);
                 this.sprite_rot(this.arrow_sprite_at(ax, ay), ap.x, ap.y - lift, arrow_angle_for(adir));
             }
+        }
+        // Start-direction hint: a band of white arrow heads on the edge of
+        // the first-step cell nearest Toudou, pointing the way he faces.
+        // Static position (no hover); the color wave travels along the band
+        // in the pointed direction and rests under reduced motion. Segments
+        // interlock point-into-notch with no gaps and no shared pixels, all
+        // using the same art. Dedicated art (start-chevron), so it never
+        // reads as a placed arrow or a carrot. Drawn with the per-frame
+        // entities so the overflow-strip re-blit occludes it like every
+        // other board object.
+        var hint = this.start_hint_cell();
+        if (hint) {
+            var hc = this.cell_px(hint.x, hint.y);
+            var hdx = DX[hint.dir], hdy = DY[hint.dir];
+            // Near edge of the first-step cell (the edge shared with
+            // Toudou's cell), then step into the cell along the direction.
+            // Centers stay integer so the rotated blits stay pixel-crisp.
+            var hEdgeX = hc.x - hdx * this.cell / 2;
+            var hEdgeY = hc.y - hdy * this.cell / 2;
+            var hrot = arrow_angle_for(hint.dir);
+            ctx.save();
+            for (var hi = 0; hi < START_HINT_CHEVRONS; hi++) {
+                var hstep = START_HINT_INSET + START_HINT_DEPTH / 2
+                    + hi * START_HINT_SPACING;
+                var halpha = START_HINT_ALPHA_MAX;
+                if (!this.reduced) {
+                    // Peak travels toward higher i — along the pointed
+                    // direction, away from Toudou.
+                    var hwave = 0.5 + 0.5 * Math.sin(
+                        this.elapsed * 2 * Math.PI / START_HINT_WAVE_MS - hi * START_HINT_PHASE);
+                    halpha = START_HINT_ALPHA_MIN
+                        + (START_HINT_ALPHA_MAX - START_HINT_ALPHA_MIN) * hwave;
+                }
+                ctx.globalAlpha = halpha;
+                this.sprite_rot('start-chevron',
+                    hEdgeX + hdx * hstep, hEdgeY + hdy * hstep, hrot);
+            }
+            ctx.restore();
         }
         for (var fi = 0; fi < this.arrowFx.length; fi++) {
             var afx = this.arrowFx[fi];
