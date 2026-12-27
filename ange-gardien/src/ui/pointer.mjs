@@ -14,7 +14,7 @@ export function createPointer({
 
     function modal_content_hit(state, clientX, clientY) {
         var m = state.modal;
-        if (!m || !m.maxScroll || m.maxScroll <= 0 || !state.scroll_modal_by) { return false; }
+        if (!m || !m.maxScroll || m.maxScroll <= 0) { return false; }
         var fp = input.fcoords(clientX, clientY);
         return fp.x >= m.x && fp.x < m.x + m.w &&
             fp.y >= m.contentTop && fp.y < m.contentTop + m.contentViewportH;
@@ -30,7 +30,7 @@ export function createPointer({
         pointer_start_x = e.clientX;
         pointer_start_y = e.clientY;
         modal_drag = modal_content_hit(state, e.clientX, e.clientY)
-            ? { startY: e.clientY, lastY: e.clientY, scrolling: false }
+            ? { startY: e.clientY, scrolling: false }
             : null;
         get_canvas().setPointerCapture(e.pointerId);
     }
@@ -44,17 +44,18 @@ export function createPointer({
         // stay on the same clock and carry no new motion sample.
         last_pointer = { clientX: e.clientX, clientY: e.clientY, timeStamp: input.event_time(e) };
 
-        // Scrollable modal content drags like a touch list: past the same
-        // pan threshold, vertical motion scrolls the content 1:1.
+        // Scrollable modal content drags through the same gesture machinery
+        // as the menu screens: past the pan threshold the drag begins, then
+        // the gesture owns the physics (1:1, rubber band, fling on release).
         if (pointer_down && modal_drag && state.modal) {
             if (!modal_drag.scrolling &&
                     Math.abs(e.clientY - modal_drag.startY) > PAN_THRESHOLD_PX) {
                 modal_drag.scrolling = true;
                 state.set_hover_action(null);
+                state.modal_drag_begin(modal_drag.startY, e.clientY, input.event_time(e));
             }
             if (modal_drag.scrolling) {
-                state.scroll_modal_by(modal_drag.lastY - e.clientY);
-                modal_drag.lastY = e.clientY;
+                state.modal_drag_move(e.clientY, input.event_time(e));
                 get_canvas().style.cursor = 'grabbing';
                 return;
             }
@@ -120,6 +121,7 @@ export function createPointer({
         if (input_blocked()) {
             state.renderer.cancel_pan();
             scroll_gesture.cancel(state.screen, current_layout());
+            state.modal_drag_cancel();
             get_canvas().style.cursor = '';
             return;
         }
@@ -135,6 +137,8 @@ export function createPointer({
         }
         if (was_modal_scrolling) {
             // The gesture scrolled the modal content: it is not a click.
+            // Releasing hands the drag to the gesture (fling or snap-back).
+            state.modal_drag_end(input.event_time(e), true);
             get_canvas().style.cursor = '';
             return;
         }
@@ -159,6 +163,9 @@ export function createPointer({
         if (scroll_gesture.is_dragging(state.screen)) {
             scroll_gesture.end_drag(state.screen, current_layout(), input.event_time(null), false, state.renderer.reduced);
         }
+        if (modal_drag && modal_drag.scrolling) {
+            state.modal_drag_end(input.event_time(null), false);
+        }
         clear_pointer(state);
     }
 
@@ -166,6 +173,7 @@ export function createPointer({
         try { get_canvas().releasePointerCapture(e.pointerId); } catch (err) {}
         state.renderer.cancel_pan();
         scroll_gesture.cancel(state.screen, current_layout());
+        state.modal_drag_cancel();
         clear_pointer(state);
     }
 

@@ -303,7 +303,7 @@ const AGLayout = (function() {
         var pw = Math.min(ux(scale, 360), w - 2 * margin);
         var px = Math.round((w - pw) / 2);
         var titleH = ux(scale, 56);
-        var padY = ux(scale, 14), rowH = ux(scale, 40), gap = ux(scale, 10);
+        var padY = ux(scale, 12), rowH = ux(scale, 40), gap = ux(scale, 6);
         var linkH = ux(scale, 28), resetH = ux(scale, 36);
         var panel = rect(px, titleH + ux(scale, 8), pw,
             padY + rowH + gap + rowH + gap + linkH + gap + linkH + gap + resetH + padY);
@@ -322,7 +322,9 @@ const AGLayout = (function() {
             panel: panel, rows: rows,
             rules: rect(px, rulesY, pw, linkH),
             notes: rect(px, notesY, pw, linkH),
-            reset: rect(px, resetY, pw, resetH),
+            // The reset button keeps side margins inside the panel instead
+            // of touching its borders.
+            reset: rect(px + ux(scale, 20), resetY, pw - 2 * ux(scale, 20), resetH),
             back: back
         }, titleH, back.y - ux(scale, 8) - titleH,
             panel.y + panel.h + ux(scale, 12) - titleH);
@@ -582,7 +584,7 @@ const AGLayout = (function() {
                 lines.push({ stars: spec.stars, h: M.starsH, size: M.starsSize });
             }
             if (spec.text) {
-                wrap(spec.text, Math.max(1, mw - ux(scale, 40))).forEach(function(ln) {
+                wrap(spec.text, Math.max(1, mw - ux(scale, 24))).forEach(function(ln) {
                     lines.push({ text: ln, color: '#3a2f26', scale: 1, h: M.textH });
                 });
             }
@@ -593,7 +595,7 @@ const AGLayout = (function() {
                 // gapBefore applies to the first wrapped segment only.
                 spec.extra.forEach(function(ln) {
                     var lnScale = ln.scale || 1;
-                    wrap(ln.text, Math.max(1, mw - ux(scale, 40))).forEach(function(segment, segIndex) {
+                    wrap(ln.text, Math.max(1, mw - ux(scale, 24))).forEach(function(segment, segIndex) {
                         lines.push({ text: segment, color: ln.color, scale: lnScale,
                             h: Math.round(M.textH * lnScale),
                             gapBefore: segIndex === 0 ? ln.gapBefore : 0 });
@@ -660,7 +662,7 @@ const AGLayout = (function() {
         // to the button row (or the modal bottom when there are no buttons).
         // Content taller than the region scrolls; content that fits yields
         // maxScroll 0 and draws exactly as before. textX left-aligns the
-        // content lines, matching the wrap width (20 virtual px insets).
+        // content lines, matching the wrap width (12 virtual px insets).
         var buttonsTop = buttons.length ? buttons[0].y : y + modalH - ux(scale, 6);
         var contentViewportH = Math.max(0, buttonsTop - contentTop);
         var contentH = Math.max(0, contentBottom - contentTop);
@@ -668,7 +670,7 @@ const AGLayout = (function() {
             x: x, y: y, w: chosen.mw, h: modalH, headerH: chosen.headerH,
             titleY0: y + M.padTop, titleLineH: M.titleLineH,
             lines: lines, buttons: buttons,
-            textX: x + ux(scale, 20),
+            textX: x + ux(scale, 12),
             contentTop: contentTop,
             contentViewportH: contentViewportH,
             contentH: contentH,

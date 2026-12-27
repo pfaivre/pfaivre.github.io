@@ -231,15 +231,17 @@ changing screens resets scroll state. Reduced motion makes target
 changes and snap-back immediate and suppresses fling.
 
 Generic modals (win, fail, reset, release notes) draw their content left-aligned below the
-title. When the content is taller than the region between the header and the button row, it
-scrolls inside that region instead of being truncated: the region is clipped, edge fades
-hint at the hidden ends, and the title and buttons stay fixed. The wheel over the content
-region, vertical drags past the 8 px threshold (1:1, clamped; the release does not click
-through), and PageUp/PageDown (one viewport) / Home/End (the ends) scroll it, while the
-arrow keys keep moving button focus. The modal re-derives its geometry when the frame or UI
-scale changes (window resize) and clamps the scroll offset to the new range. Content that
-fits keeps a zero scroll range and draws exactly as before. Version tags in the release
-notes carry a paragraph margin above them.
+title, 12 virtual px from the panel's side edges. When the content is taller than the region
+between the header and the button row, it scrolls inside that region instead of being
+truncated: the region is clipped, edge fades hint at the hidden ends, and the title and
+buttons stay fixed. Scrolling reuses the menu-screen gesture physics of §4.3 through
+`AGGestures.create_scroll` — the wheel over the content region and PageUp/PageDown (one
+viewport) / Home/End (the ends) set animated targets, vertical drags past the 8 px threshold
+run 1:1 with 0.35 rubber-band resistance past the edges, and the release flings or springs
+back (it does not click through) — while the arrow keys keep moving button focus. The modal
+re-derives its geometry when the frame or UI scale changes (window resize) and clamps the
+scroll position to the new range. Content that fits keeps a zero scroll range and draws
+exactly as before. Version tags in the release notes carry a paragraph margin above them.
 
 ### 4.4 Game camera pan
 
@@ -374,9 +376,11 @@ outside it.
 4. **Boutique:** wallet balance and one row per upgrade with its icon, level, price, and
    purchase state.
 5. **Settings:** one panel that respects frame margins and shrinks on narrow screens holds
-   all the content stacked vertically — the sound and music toggles, the **Guide** and
-   **Notes de version** text links (full panel width), and a red-tinted **Réinitialiser**
-   button as the last element (with save-reset confirmation); **Retour** stays fixed at the
+   all the content stacked vertically with compact gaps — the sound and music toggles, the
+   **Guide** and **Notes de version** links drawn as plain left-aligned labels in the
+   toggles' label column (full-width click targets, the rows' focus ring, a thin underline
+   on hover), and a red-tinted **Réinitialiser** button with side margins inside the panel
+   as the last element (with save-reset confirmation); **Retour** stays fixed at the
    bottom, outside the scroll region, and returns to the level select. The Guide link opens
    the complete paged guide manually; the Notes de version link opens a modal listing the
    last published build versions with brief change notes (newest first, capped at 5).

@@ -185,40 +185,6 @@ Renderer.prototype.draw_button = function(b) {
     }
 };
 
-// Text link: no button face — a centered label with an underline on the
-// virtual pixel grid, for secondary actions (the settings Guide and Notes de
-// version links). Same widget contract as draw_button (rect + label + dynamic
-// focused/hover/disabled), so hit-testing, keyboard focus and scrolling are
-// shared. The label shrinks to fit the rect so narrow panels never clip it;
-// the focus ring matches draw_button's double stroke.
-Renderer.prototype.draw_link = function(b) {
-    var ctx = this.ctx;
-    var x = Math.round(b.x), y = Math.round(b.y), w = Math.round(b.w), h = Math.round(b.h);
-    var u1 = this.upx(1), u2 = this.upx(2), u3 = this.upx(3), u5 = this.upx(5);
-    var uiScale = this.uiLayout ? this.uiLayout.scale : 1;
-    var scale = b.scale || Math.max(1, Math.round((b.text_scale || 1) * uiScale));
-    var label = b.label || '';
-    var gh = font_metrics(b.big).gh;
-    scale = this.fit_text_scale(label, Math.max(1, w - u2 * 2), scale, b.big);
-    var color = b.disabled ? '#9a94a0'
-        : b.focused ? '#ffd166'
-        : (b.hover ? '#ffffff' : (b.color || '#eaf6ff'));
-    var tw = this.text_width(label, scale, b.big);
-    var tx = x + Math.round((w - tw) / 2);
-    var ty = y + Math.round((h - gh * scale) / 2);
-    this.draw_text_left(tx, ty, label, color, scale, b.big);
-    ctx.fillStyle = color;
-    ctx.fillRect(tx, ty + gh * scale + u1, tw, u1);
-    if (b.focused) {
-        ctx.strokeStyle = '#ffd166';
-        ctx.lineWidth = u2;
-        ctx.strokeRect(x - u3, y - u3, w + u3 * 2, h + u3 * 2);
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = u1;
-        ctx.strokeRect(x - u5, y - u5, w + u5 * 2, h + u5 * 2);
-    }
-};
-
 Renderer.prototype.draw_panel = function(x, y, w, h) {
     var ctx = this.ctx;
     var u2 = this.upx(2);

@@ -52,7 +52,8 @@ function frameFlowFixture(options) {
         open_next_guide: () => { calls.push(['open_guide']); }
     };
     const AGModalFlow = {
-        ensure_modal_layout: () => { calls.push(['ensure_modal']); }
+        ensure_modal_layout: () => { calls.push(['ensure_modal']); },
+        update_scroll: (dt, reduced) => { calls.push(['modal_scroll', dt, reduced]); }
     };
     const AGAttemptFlow = {
         on_state_change: () => { calls.push(['state_change']); },
@@ -150,6 +151,18 @@ test('frame flow: simulation gates and loop scheduling preserve active-state and
     assertEqual(loop.getScheduled(), loop.api.loop);
     assertEqual(loop.api.get_last_ts(), 50);
     assertDeepEqual(loop.calls[loop.calls.length - 1], ['pending_win', 50]);
+});
+
+test('frame flow: ticks update the modal scroll only while a modal is open', () => {
+    const closed = frameFlowFixture({});
+    closed.api.tick_once(1000);
+    assertEqual(frameFlowCalls(closed.calls, 'modal_scroll').length, 0);
+    const open = frameFlowFixture({ modal: { guide: false } });
+    open.api.tick_once(1000);
+    assertDeepEqual(frameFlowCalls(open.calls, 'modal_scroll'), [['modal_scroll', 0, false]]);
+    open.api.tick_once(1016);
+    assertDeepEqual(frameFlowCalls(open.calls, 'modal_scroll'),
+        [['modal_scroll', 0, false], ['modal_scroll', 16, false]]);
 });
 
 test('frame flow: app, attempt timestamp adapter, loaders, and documentation delegate', () => {

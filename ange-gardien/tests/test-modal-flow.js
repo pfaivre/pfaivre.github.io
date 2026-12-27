@@ -34,6 +34,7 @@ function modalFlowFixture(options) {
     };
     const api = E.createModalFlow({
         AGLayout,
+        AGGestures: E.AGGestures,
         audio: { click: () => { calls.push(['click']); } },
         get_modal: () => modal,
         set_modal: value => {
@@ -107,7 +108,7 @@ test('modal flow: array titles retain identity and empty buttons clear focus', (
     assertEqual(layout[9], 17);
 });
 
-test('modal flow: scroll offsets clamp to the modal maxScroll', () => {
+test('modal flow: scroll targets clamp to the modal maxScroll and animate', () => {
     const f = modalFlowFixture({});
     const modal = { title: 'Notes', buttons: [{ label: 'Fermer' }] };
     f.api.open_modal(modal);
@@ -117,17 +118,26 @@ test('modal flow: scroll offsets clamp to the modal maxScroll', () => {
     assertEqual(modal.textX, 21);
     assertEqual(modal.contentTop, 30);
     assertEqual(modal.contentViewportH, 100);
-    f.api.scroll_modal_by(40);
-    assertEqual(modal.scrollOffset, 40);
-    f.api.scroll_modal_by(1000);
-    assertEqual(modal.scrollOffset, 160, 'clamped at maxScroll');
-    f.api.scroll_modal_to(-5);
-    assertEqual(modal.scrollOffset, 0, 'clamped at 0');
-    f.api.scroll_modal_to(60);
-    assertEqual(modal.scrollOffset, 60);
+    // Wheel-style scrolls set an animated TARGET, clamped to [0, maxScroll];
+    // the offset itself advances on the per-frame update.
+    assertEqual(f.api.scroll_modal_by(40), 40);
+    assertEqual(modal.scrollOffset, 0, 'the offset does not jump on the wheel');
+    assertEqual(f.api.scroll_modal_by(1000), 160, 'target clamped at maxScroll');
+    assertEqual(f.api.scroll_modal_to(-5), 0, 'target clamped at 0');
+    assertEqual(f.api.scroll_modal_to(60), 60);
+    f.api.update_scroll(16, false);
+    assertTrue(modal.scrollOffset > 0 && modal.scrollOffset < 60,
+        'the offset lerps toward the target: ' + modal.scrollOffset);
+    for (let i = 0; i < 100; i++) { f.api.update_scroll(16, false); }
+    assertEqual(modal.scrollOffset, 60, 'the offset converges on the target');
+    // Reduced motion jumps straight to the target.
+    f.api.scroll_modal_to(100);
+    f.api.update_scroll(16, true);
+    assertEqual(modal.scrollOffset, 100);
     const idle = modalFlowFixture({});
     assertEqual(idle.api.scroll_modal_by(10), 0, 'no modal: no-op');
     assertEqual(idle.api.scroll_modal_to(10), 0);
+    idle.api.update_scroll(16, false);
 });
 
 test('modal flow: ensure re-layouts on resize and clamps the scroll offset', () => {
@@ -135,6 +145,8 @@ test('modal flow: ensure re-layouts on resize and clamps the scroll offset', () 
     const modal = { title: 'Notes', buttons: [{ label: 'Fermer' }] };
     f.api.open_modal(modal);
     f.api.scroll_modal_to(60);
+    for (let i = 0; i < 100; i++) { f.api.update_scroll(16, false); }
+    assertEqual(modal.scrollOffset, 60);
     // Unchanged dimensions: ensure only reads the dims — no wrap, no layout.
     f.calls.length = 0;
     f.api.ensure_modal_layout();
@@ -166,6 +178,36 @@ test('modal flow: ensure re-layouts on resize and clamps the scroll offset', () 
     f.setModal(null);
     f.api.ensure_modal_layout();
     assertDeepEqual(f.calls, []);
+});
+
+test('modal flow: drags rubber-band past the edges and fling on release', () => {
+    const f = modalFlowFixture({});
+    const modal = { title: 'Notes', buttons: [{ label: 'Fermer' }] };
+    f.api.open_modal(modal);
+    // Drag down past the top edge: rubber-band resistance, not a hard clamp.
+    f.api.modal_drag_begin(100, 100, 0);
+    f.api.modal_drag_move(160, 10);
+    assertTrue(modal.scrollOffset < 0, 'overscroll above the top: ' + modal.scrollOffset);
+    assertTrue(modal.scrollOffset > -60, 'resistance reduces the travel');
+    // Release with velocity: a fling starts (mode reported by the gesture).
+    f.api.modal_drag_move(200, 20);
+    f.api.modal_drag_move(240, 30);
+    const wasDragging = f.api.modal_drag_end(40, true);
+    assertEqual(wasDragging, true);
+    // The fling keeps moving the offset on subsequent frames.
+    const before = modal.scrollOffset;
+    f.api.update_scroll(16, false);
+    assertTrue(modal.scrollOffset !== before, 'the fling advances the offset');
+    // Eventually it springs back into [0, maxScroll].
+    for (let i = 0; i < 400; i++) { f.api.update_scroll(16, false); }
+    assertTrue(modal.scrollOffset >= 0 && modal.scrollOffset <= modal.maxScroll,
+        'rests inside the range: ' + modal.scrollOffset);
+    // Cancel clamps an active overscroll immediately.
+    f.api.modal_drag_begin(100, 100, 0);
+    f.api.modal_drag_move(-100, 10);
+    assertTrue(modal.scrollOffset > modal.maxScroll, 'overscroll below the bottom');
+    f.api.modal_drag_cancel();
+    assertEqual(modal.scrollOffset, modal.maxScroll, 'cancel clamps to maxScroll');
 });
 
 test('modal flow: activation captures iris origin before clearing and invoking callbacks', () => {

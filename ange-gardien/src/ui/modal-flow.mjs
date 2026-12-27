@@ -1,7 +1,25 @@
 export function createModalFlow({
-    AGLayout, audio, get_modal, set_modal, set_focus_action,
+    AGLayout, AGGestures, audio, get_modal, set_modal, set_focus_action,
     get_renderer, fw, fh, ui_s, ts, frame, wrap_text
 }) {
+    // Modal content scrolls through the SAME gesture machinery as the menu
+    // screens: animated targets, rubber-band overscroll and fling all come
+    // from AGGestures.create_scroll, so the scroll physics are never
+    // duplicated here. A dedicated instance keeps the modal's drag/fling
+    // state machine isolated from the screen scroll channels (create_scroll
+    // runs one shared mode across its names).
+    var scroll = AGGestures.create_scroll(['modal']);
+
+    // The gesture works against a scroll layout; the modal's content region
+    // (below the header, above the button row) is that layout.
+    function modal_layout(m) {
+        return { viewportTop: m.contentTop, viewportH: m.contentViewportH, maxScroll: m.maxScroll || 0 };
+    }
+
+    // The renderer reads modal.scrollOffset: mirror the gesture offset onto
+    // the modal whenever it may have moved.
+    function sync_offset(m) { m.scrollOffset = scroll.offset('modal'); }
+
     function apply_geo(modal, geo) {
         modal.x = geo.x; modal.y = geo.y; modal.w = geo.w; modal.h = geo.h;
         modal.titleY0 = geo.titleY0;
@@ -37,13 +55,14 @@ export function createModalFlow({
         set_modal(modal);
         apply_geo(modal, geo);
         modal.layoutKey = w + 'x' + h + 'x' + s;
+        scroll.reset('modal');
         modal.scrollOffset = 0;
         set_focus_action(modal.buttons.length ? 'modal_0' : null);
     }
 
     // Re-derive the geometry when the frame or UI scale changed since the
     // modal opened (window resize): the modal re-layouts around its own spec
-    // and the scroll offset clamps to the new range. Guide modals lay
+    // and the scroll position clamps to the new range. Guide modals lay
     // themselves out (AGGuideFlow) and are skipped, as is any modal not
     // opened through open_modal (no titleLines). The common path only reads
     // the three dimensions — no wrap, no layout — when nothing changed.
@@ -55,20 +74,76 @@ export function createModalFlow({
         if (key === modal.layoutKey) { return; }
         apply_geo(modal, compute_geo(modal, w, h, s));
         modal.layoutKey = key;
-        scroll_modal_to(modal.scrollOffset || 0);
+        // Clamp into the new range; no-op while a drag, fling or snap-back
+        // owns the position — those re-clamp against the new layout on the
+        // next update.
+        scroll.clamp('modal', modal_layout(modal));
+        sync_offset(modal);
     }
 
-    function scroll_modal_to(offset) {
+    // Once per frame, before the draw: advance the scroll animation (target
+    // approach, fling, snap-back) and mirror the offset for the renderer.
+    function update_scroll(dt, reduced) {
         var modal = get_modal();
-        if (!modal) { return 0; }
-        modal.scrollOffset = Math.max(0, Math.min(modal.maxScroll || 0, offset));
-        return modal.scrollOffset;
+        if (!modal || modal.guide || !modal.titleLines) { return; }
+        var layout = modal_layout(modal);
+        scroll.clamp('modal', layout);
+        scroll.update('modal', layout, dt, reduced);
+        sync_offset(modal);
     }
 
+    // Wheel and PageUp/PageDown: an animated target, like the menu screens.
     function scroll_modal_by(delta) {
         var modal = get_modal();
         if (!modal) { return 0; }
-        return scroll_modal_to((modal.scrollOffset || 0) + delta);
+        var renderer = get_renderer();
+        scroll.set_target('modal', modal_layout(modal), scroll.target('modal') + delta, false,
+            renderer && renderer.reduced);
+        return scroll.target('modal');
+    }
+
+    // Home/End: an animated target to an end of the content.
+    function scroll_modal_to(offset) {
+        var modal = get_modal();
+        if (!modal) { return 0; }
+        var renderer = get_renderer();
+        scroll.set_target('modal', modal_layout(modal), offset, false, renderer && renderer.reduced);
+        return scroll.target('modal');
+    }
+
+    // Pointer drag adapters: the pointer owns the content hit test and the
+    // 8 px threshold; the gesture owns the drag physics (1:1 in bounds,
+    // rubber band past the edges, fling on release).
+    function modal_drag_begin(startY, clientY, time) {
+        if (!get_modal()) { return; }
+        scroll.begin_drag('modal', startY, clientY, time);
+    }
+
+    function modal_drag_move(clientY, time) {
+        var modal = get_modal();
+        if (!modal) { return; }
+        scroll.move_drag('modal', modal_layout(modal), clientY, time);
+        sync_offset(modal);
+    }
+
+    function modal_drag_end(time, allow_fling) {
+        var modal = get_modal();
+        if (!modal) { return false; }
+        var dragging = scroll.is_dragging('modal');
+        if (dragging) {
+            var renderer = get_renderer();
+            scroll.end_drag('modal', modal_layout(modal), time, allow_fling,
+                renderer && renderer.reduced);
+            sync_offset(modal);
+        }
+        return dragging;
+    }
+
+    function modal_drag_cancel() {
+        var modal = get_modal();
+        if (!modal) { return; }
+        scroll.cancel('modal', modal_layout(modal));
+        sync_offset(modal);
     }
 
     function activate_modal_button(i) {
@@ -92,8 +167,13 @@ export function createModalFlow({
     return {
         open_modal: open_modal,
         ensure_modal_layout: ensure_modal_layout,
+        update_scroll: update_scroll,
         scroll_modal_by: scroll_modal_by,
         scroll_modal_to: scroll_modal_to,
+        modal_drag_begin: modal_drag_begin,
+        modal_drag_move: modal_drag_move,
+        modal_drag_end: modal_drag_end,
+        modal_drag_cancel: modal_drag_cancel,
         activate_modal_button: activate_modal_button
     };
 }

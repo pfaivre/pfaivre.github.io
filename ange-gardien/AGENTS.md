@@ -91,7 +91,7 @@ scope; Node tools, tests, and standalone debug pages stay outside `src/`.
 | `src/core/storage.mjs` | Adapter re-exporting shared root `storage.js` globals for ES module consumers |
 | `src/ui/guide.mjs` | Native guide factory with injected level data, cell constants and `CELL`; owns the canonical preview scene geometry — `scene()` stamps `w`/`h` + `worldW`/`worldH` once, consumers read the stamped contract |
 | `src/ui/guide-flow.mjs` | Native guide queue, page layout/navigation, modal lifecycle, and seen-state persistence with explicit shared-state adapters |
-| `src/ui/modal-flow.mjs` | Native generic modal layout (re-derived when the frame or UI scale changes), overflowing-content scrolling, focus, button activation, iris origins, and keep-open behavior with explicit shared-state adapters |
+| `src/ui/modal-flow.mjs` | Native generic modal layout (re-derived when the frame or UI scale changes), content scrolling through the shared `AGGestures.create_scroll` physics (dedicated `modal` channel), focus, button activation, iris origins, and keep-open behavior with explicit shared-state adapters |
 | `src/ui/navigation.mjs` | Native screen transitions, Escape back-policy, guide/status cleanup, cache invalidation, and renderer/audio screen resets |
 | `src/ui/attempt-flow.mjs` | Native attempt creation, run-state progression, rewards, loss/win modals, and delayed win delivery with explicit shared-state adapters |
 | `src/ui/frame-flow.mjs` | Native UI dispatch and frame loop owning frame timestamps, scroll/run-loop advancement, auto-launch, guide retries, and delayed wins |

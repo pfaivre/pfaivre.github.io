@@ -271,8 +271,20 @@ test('menu screens: settings preserves toggles, focus rings, links, and panel sc
     assertEqual(rings.length, 2);
     assertEqual(rings[0][1], '#ffd166');
     assertEqual(rings[1][1], '#ffffff');
-    // Links draw through draw_link, buttons through draw_button.
-    assertDeepEqual(menuCalls(f.calls, 'draw_link').map(call => call[1].action), ['rules', 'notes']);
+    // Links draw as plain labels in the toggle rows' left column — same
+    // font, color and scale — not through the removed draw_link.
+    assertEqual(menuCalls(f.calls, 'draw_link').length, 0, 'draw_link is gone');
+    const linkLabels = menuCalls(f.calls, 'draw_text_left')
+        .filter(call => call[3] === 'Guide' || call[3] === 'Notes de version');
+    assertEqual(linkLabels.length, 2);
+    linkLabels.forEach(call => {
+        assertEqual(call[1], 20 + 44, 'link label in the rows left column');
+        assertEqual(call[4], '#3a2f26', 'link label keeps the row label color');
+        assertEqual(call[5], 1, 'link label scale matches the rows');
+        assertEqual(call[6], true, 'link label uses the row label font');
+    });
+    assertDeepEqual(linkLabels.map(call => call[2]), [224, 256],
+        'link labels centered in their rects like the row labels');
     const buttons = menuCalls(f.calls, 'draw_button');
     assertDeepEqual(buttons.map(call => call[1].action), ['reset', 'back']);
     assertEqual(buttons[0][1].danger, true, 'the reset button carries the danger style');

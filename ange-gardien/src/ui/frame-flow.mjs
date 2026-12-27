@@ -32,6 +32,8 @@ export function createFrameFlow({
         var screen = get_screen();
         var run = get_run();
         scroll_gesture.update(screen, AGWidgetFlow.current_layout(), dt, renderer.reduced);
+        // Modal content scrolls on the same per-frame update as the screens.
+        if (get_modal()) { AGModalFlow.update_scroll(dt, renderer.reduced); }
         var simulation_active = run && screen === 'game' && !renderer.simulation_paused();
         var tick_evs = AGRunLoop.advance_timer(run_loop, dt, simulation_active, function(evs) {
             renderer.apply_events(evs);

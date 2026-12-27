@@ -68,10 +68,17 @@ function pointerFixture(options) {
             state.pressed_at = at;
             calls.push(['pressed', action, at]);
         },
-        scroll_modal_by: delta => {
-            calls.push(['modal_scroll', delta]);
-            if (state.modal) { state.modal.scrollOffset = (state.modal.scrollOffset || 0) + delta; }
-        }
+        modal_drag_begin: (startY, clientY, time) => {
+            calls.push(['modal_drag_begin', startY, clientY, time]);
+        },
+        modal_drag_move: (clientY, time) => {
+            calls.push(['modal_drag_move', clientY, time]);
+        },
+        modal_drag_end: (time, allow_fling) => {
+            calls.push(['modal_drag_end', time, allow_fling]);
+            return true;
+        },
+        modal_drag_cancel: () => { calls.push(['modal_drag_cancel']); }
     };
     const api = E.createPointer({
         get_canvas: () => canvas,
@@ -180,24 +187,26 @@ test('pointer: scroll dragging starts inside the viewport and rebuilds widgets',
     assertEqual(pointerCalls(f.calls, 'build_widgets').length, 2);
 });
 
-test('pointer: scrollable modal content drags to scroll and suppresses the click', () => {
+test('pointer: scrollable modal content drags through the gesture adapters', () => {
     // The fixture's fcoords is the identity: client coords are frame coords.
     const modal = { x: 0, y: 0, w: 300, h: 200, contentTop: 50, contentViewportH: 100, maxScroll: 150, scrollOffset: 0 };
     const f = pointerFixture({ modal, screen: 'settings', pick: { type: 'ui', action: 'modal_0' } });
-    f.api.on_pointer_down(f.event({ clientX: 100, clientY: 100 }), f.state);
-    f.api.on_pointer_move(f.event({ clientX: 100, clientY: 95 }), f.state);
-    assertEqual(pointerCalls(f.calls, 'modal_scroll').length, 0, 'below the 8px threshold');
+    f.api.on_pointer_down(f.event({ clientX: 100, clientY: 100, timeStamp: 1 }), f.state);
+    f.api.on_pointer_move(f.event({ clientX: 100, clientY: 95, timeStamp: 2 }), f.state);
+    assertEqual(pointerCalls(f.calls, 'modal_drag_begin').length, 0, 'below the 8px threshold');
     f.calls.length = 0;
-    f.api.on_pointer_move(f.event({ clientX: 100, clientY: 60 }), f.state);
-    assertDeepEqual(pointerCalls(f.calls, 'modal_scroll').map(call => call[1]), [40]);
-    assertEqual(modal.scrollOffset, 40);
+    f.api.on_pointer_move(f.event({ clientX: 100, clientY: 60, timeStamp: 3 }), f.state);
+    assertDeepEqual(pointerCalls(f.calls, 'modal_drag_begin'), [['modal_drag_begin', 100, 60, 3]]);
+    assertDeepEqual(pointerCalls(f.calls, 'modal_drag_move'), [['modal_drag_move', 60, 3]]);
     assertEqual(f.canvas.style.cursor, 'grabbing');
     assertEqual(pointerCalls(f.calls, 'pick').length, 0, 'no hover pick while scrolling');
-    f.api.on_pointer_move(f.event({ clientX: 100, clientY: 50 }), f.state);
-    assertEqual(modal.scrollOffset, 50, 'subsequent moves scroll incrementally');
-    // The release ends the scroll gesture: it is not a click.
+    f.api.on_pointer_move(f.event({ clientX: 100, clientY: 50, timeStamp: 4 }), f.state);
+    assertDeepEqual(pointerCalls(f.calls, 'modal_drag_move'),
+        [['modal_drag_move', 60, 3], ['modal_drag_move', 50, 4]]);
+    // The release hands the drag to the gesture (fling or snap-back): no click.
     f.calls.length = 0;
-    f.api.on_pointer_up(f.event({ clientX: 100, clientY: 50 }), f.state);
+    f.api.on_pointer_up(f.event({ clientX: 100, clientY: 50, timeStamp: 5 }), f.state);
+    assertDeepEqual(pointerCalls(f.calls, 'modal_drag_end'), [['modal_drag_end', 5, true]]);
     assertEqual(pointerCalls(f.calls, 'pick').length, 0);
     assertEqual(pointerCalls(f.calls, 'activate').length, 0);
     // A tap inside the region (no drag) still clicks through.
@@ -205,12 +214,26 @@ test('pointer: scrollable modal content drags to scroll and suppresses the click
     tap.api.on_pointer_down(tap.event({ clientX: 100, clientY: 100 }), tap.state);
     tap.api.on_pointer_up(tap.event({ clientX: 100, clientY: 100 }), tap.state);
     assertDeepEqual(pointerCalls(tap.calls, 'activate').map(call => call[1]), ['modal_0']);
+    assertEqual(pointerCalls(tap.calls, 'modal_drag_begin').length, 0);
     // Down outside the content region never starts a modal drag.
     const outside = pointerFixture({ modal: Object.assign({}, modal), screen: 'settings' });
     outside.api.on_pointer_down(outside.event({ clientX: 100, clientY: 20 }), outside.state);
     outside.calls.length = 0;
     outside.api.on_pointer_move(outside.event({ clientX: 100, clientY: 0 }), outside.state);
-    assertEqual(pointerCalls(outside.calls, 'modal_scroll').length, 0);
+    assertEqual(pointerCalls(outside.calls, 'modal_drag_begin').length, 0);
+    // Leaving mid-drag ends it without a fling; cancel drops it outright.
+    const leave = pointerFixture({ modal: Object.assign({}, modal), screen: 'settings' });
+    leave.api.on_pointer_down(leave.event({ clientX: 100, clientY: 100, timeStamp: 1 }), leave.state);
+    leave.api.on_pointer_move(leave.event({ clientX: 100, clientY: 40, timeStamp: 2 }), leave.state);
+    leave.calls.length = 0;
+    leave.api.on_pointer_leave(leave.state);
+    assertDeepEqual(pointerCalls(leave.calls, 'modal_drag_end'), [['modal_drag_end', 1000, false]]);
+    const cancel = pointerFixture({ modal: Object.assign({}, modal), screen: 'settings' });
+    cancel.api.on_pointer_down(cancel.event({ clientX: 100, clientY: 100 }), cancel.state);
+    cancel.api.on_pointer_move(cancel.event({ clientX: 100, clientY: 40 }), cancel.state);
+    cancel.calls.length = 0;
+    cancel.api.on_pointer_cancel(cancel.event(), cancel.state);
+    assertEqual(pointerCalls(cancel.calls, 'modal_drag_cancel').length, 1);
 });
 
 test('pointer: hover preserves UI actions, cell placement decisions, and cursor style', () => {

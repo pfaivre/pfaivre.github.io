@@ -156,6 +156,7 @@ import { createAudio } from '../audio/engine.mjs';
     });
     var AGModalFlow = createModalFlow({
         AGLayout: AGLayout,
+        AGGestures: AGGestures,
         audio: AGAUDIO,
         get_modal: function() { return modal; },
         set_modal: function(value) { modal = value; },
@@ -429,7 +430,10 @@ import { createAudio } from '../audio/engine.mjs';
             modal: modal,
             run: run,
             selected: selected,
-            scroll_modal_by: AGModalFlow.scroll_modal_by,
+            modal_drag_begin: AGModalFlow.modal_drag_begin,
+            modal_drag_move: AGModalFlow.modal_drag_move,
+            modal_drag_end: AGModalFlow.modal_drag_end,
+            modal_drag_cancel: AGModalFlow.modal_drag_cancel,
             set_hover_action: function(value) { hover_action = value; },
             set_pressed: function(action, at) { pressed_action = action; pressed_at = at; }
         };
