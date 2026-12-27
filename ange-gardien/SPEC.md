@@ -376,12 +376,13 @@ outside it.
 4. **Boutique:** wallet balance and one row per upgrade with its icon, level, price, and
    purchase state.
 5. **Settings:** one panel that respects frame margins and shrinks on narrow screens holds
-   all the content stacked vertically with compact gaps — the sound and music toggles, the
-   **Guide** and **Notes de version** links drawn as plain left-aligned labels in the
-   toggles' label column (full-width click targets, the rows' focus ring, a thin underline
-   on hover), and a red-tinted **Réinitialiser** button with side margins inside the panel
-   as the last element (with save-reset confirmation); **Retour** stays fixed at the
-   bottom, outside the scroll region, and returns to the level select. The Guide link opens
+   all the content stacked vertically — the sound and music toggles and the **Guide** /
+   **Notes de version** links sit 2 virtual px apart, the links drawn as plain labels
+   aligned with the checkboxes (same font and color as the row labels, always underlined
+   so they read as links, full-width click targets, the rows' focus ring), then a red-tinted
+   **Réinitialiser** button 6 virtual px below with side margins inside the panel as the
+   last element (with save-reset confirmation); **Retour** stays fixed at the bottom,
+   outside the scroll region, and returns to the level select. The Guide link opens
    the complete paged guide manually; the Notes de version link opens a modal listing the
    last published build versions with brief change notes (newest first, capped at 5).
 

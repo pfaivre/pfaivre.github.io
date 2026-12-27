@@ -304,13 +304,16 @@ const AGLayout = (function() {
         var px = Math.round((w - pw) / 2);
         var titleH = ux(scale, 56);
         var padY = ux(scale, 12), rowH = ux(scale, 40), gap = ux(scale, 6);
+        // The four list items (toggles and links) sit tighter together than
+        // the reset button, which keeps a larger gap as a separate action.
+        var itemGap = ux(scale, 2);
         var linkH = ux(scale, 28), resetH = ux(scale, 36);
         var panel = rect(px, titleH + ux(scale, 8), pw,
-            padY + rowH + gap + rowH + gap + linkH + gap + linkH + gap + resetH + padY);
+            padY + rowH + itemGap + rowH + itemGap + linkH + itemGap + linkH + gap + resetH + padY);
         var y = panel.y + padY;
-        var soundY = y; y += rowH + gap;
-        var musicY = y; y += rowH + gap;
-        var rulesY = y; y += linkH + gap;
+        var soundY = y; y += rowH + itemGap;
+        var musicY = y; y += rowH + itemGap;
+        var rulesY = y; y += linkH + itemGap;
         var notesY = y; y += linkH + gap;
         var resetY = y;
         var rows = [

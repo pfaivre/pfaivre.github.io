@@ -215,22 +215,21 @@ export function createMenuScreens({
             r.draw_text_left(panel.x + ux(44), boxY - ux(1), row.label, '#3a2f26', ts(1), true);
             if (w && w.focused) { focus_ring(row.rect.x, ry, row.rect.w, row.rect.h); }
         });
-        // Links read as plain labels — same font, color and left column as
-        // the toggle rows — with the same focus ring; a thin underline on
-        // hover keeps the click affordance. Buttons draw as buttons.
+        // Links read as plain labels — same font and color as the toggle
+        // rows, left-aligned with the checkboxes — always underlined so
+        // they read as links, with the rows' focus ring. Buttons draw as
+        // buttons.
         ['rules', 'notes', 'reset'].forEach(function(a) {
             var w = widget_by_action(a);
             if (!w) { return; }
             if (!w.link) { r.draw_button(w); return; }
             var boxSize = ux(14);
             var ly = w.y + Math.round((w.h - boxSize) / 2) - ux(1);
-            var lx = panel.x + ux(44);
+            var lx = panel.x + ux(20);
             r.draw_text_left(lx, ly, w.label, '#3a2f26', ts(1), true);
-            if (w.hover) {
-                ctx.fillStyle = '#3a2f26';
-                ctx.fillRect(lx, ly + r.text_line_height(ts(1), true) + ux(1),
-                    r.text_width(w.label, ts(1), true), Math.max(1, ux(1)));
-            }
+            ctx.fillStyle = '#3a2f26';
+            ctx.fillRect(lx, ly + r.text_line_height(ts(1), true) + ux(1),
+                r.text_width(w.label, ts(1), true), Math.max(1, ux(1)));
             if (w.focused) { focus_ring(w.x, w.y, w.w, w.h); }
         });
         r.restore_scroll_clip(clipped);

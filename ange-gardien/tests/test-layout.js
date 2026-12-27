@@ -406,8 +406,8 @@ test('layout: settings panel respects responsive margins', function() {
     assertEqual(narrow.panel.w, 320 - 32, 'narrow frame shrinks the panel');
     assertEqual(narrow.panel.x, 16, '16px margin kept on narrow frames');
     // Rows, links and reset follow the panel on every frame, and the panel
-    // hugs its stacked content (no dead space): pad 12 + row 40 + gap 6 +
-    // row 40 + gap 6 + link 28 + gap 6 + link 28 + gap 6 + reset 36 + pad 12.
+    // hugs its stacked content (no dead space): pad 12 + row 40 + gap 2 +
+    // row 40 + gap 2 + link 28 + gap 2 + link 28 + gap 6 + reset 36 + pad 12.
     [wide, narrow].forEach(function(layout) {
         const s = layout === wide ? 1.5 : 1;
         layout.rows.forEach(function(row) {
@@ -415,13 +415,20 @@ test('layout: settings panel respects responsive margins', function() {
             assertTrue(row.rect.x >= layout.panel.x && row.rect.x + row.rect.w <= layout.panel.x + layout.panel.w,
                 'rows inside the panel horizontally');
         });
-        assertEqual(layout.panel.h, Math.round((12 + 40 + 6 + 40 + 6 + 28 + 6 + 28 + 6 + 36 + 12) * s),
+        assertEqual(layout.panel.h, Math.round((12 + 40 + 2 + 40 + 2 + 28 + 2 + 28 + 6 + 36 + 12) * s),
             'panel hugs its stacked content');
         [layout.rules, layout.notes].forEach(function(w) {
             assertEqual(w.w, layout.panel.w, 'links span the panel');
         });
         assertEqual(layout.reset.w, layout.panel.w - 2 * Math.round(20 * s),
             'reset keeps 20 virtual px side margins');
+        // The four list items sit tighter together than the reset button.
+        const itemGap = layout.rules.y - (layout.rows[1].rect.y + layout.rows[1].rect.h);
+        assertEqual(itemGap, Math.round(2 * s), 'list items keep a 2 virtual px gap');
+        assertEqual(layout.notes.y - (layout.rules.y + layout.rules.h), itemGap,
+            'the two links share the item gap');
+        assertEqual(layout.reset.y - (layout.notes.y + layout.notes.h), Math.round(6 * s),
+            'reset keeps a larger 6 virtual px gap');
     });
 });
 
