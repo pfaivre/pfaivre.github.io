@@ -315,11 +315,11 @@ test('safe-area: screen<->world mapping honours the frame origin', () => {
     const L2 = r.uiLayout;
     assertEqual(L2.worldX, 47, 'landscape left inset');
     assertEqual(r.ui_frame.h, 430, 'landscape: bottom inset reclaimed, frame keeps the full height');
-    assertEqual(r.visible_world_w(), L2.worldW / r.zoom, 'visible width from the frame');
-    assertEqual(r.visible_world_h(), L2.worldH / r.zoom, 'visible height from the frame');
+    assertEqual(r.visible_world_w(), L2.worldW / r.boardZoom, 'visible width from the frame');
+    assertEqual(r.visible_world_h(), L2.worldH / r.boardZoom, 'visible height from the frame');
     const wx = 123.5, wy = 45.25;
-    const sx = L2.worldX + (wx - r.camera.x) * r.zoom;
-    const sy = L2.worldY + (wy - r.camera.y) * r.zoom;
+    const sx = L2.worldX + (wx - r.camera.x) * r.boardZoom;
+    const sy = L2.worldY + (wy - r.camera.y) * r.boardZoom;
     const back = r.screen_to_world(sx, sy);
     assertTrue(Math.abs(back.x - wx) < 1e-9 && Math.abs(back.y - wy) < 1e-9,
         'screen_to_world inverts the world->screen mapping: ' + JSON.stringify(back));

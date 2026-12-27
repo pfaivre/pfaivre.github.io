@@ -2,7 +2,8 @@ function debugRenderer(calls) {
     return {
         atlas: { id: 'atlas' },
         frames: { 'toudou-idle': { x: 1, y: 2, w: 3, h: 4 } },
-        camera: { x: 10, y: 20 }, zoom: 2,
+        camera: { x: 10, y: 20 }, zoom: 2, boardZoom: 2,
+        min_board_zoom: () => 0.5, max_board_zoom: () => 3,
         uiLayout: { worldX: 30, worldY: 40 },
         transition_active: () => { calls.push(['transitioning']); return true; },
         toudou: { anim: 'hop', poof: true },
@@ -271,6 +272,7 @@ test('debug flow: state snapshots preserve full and absent renderer, run, and mo
         focus: 'launch_stop', hover: 'level_1',
         toudou_anim: 'hop', toudou_poof: true,
         intro_stroll: true, intro_phaseT: 0.25, menu_glints: 2,
+        board_zoom: 2, board_zoom_min: 0.5, board_zoom_max: 3, ui_scale: 2,
         butterfly: true, butterfly_phaseT: 0.5, butterfly_mode: 'fly'
     });
     f.setRenderer(null);
@@ -291,6 +293,10 @@ test('debug flow: state snapshots preserve full and absent renderer, run, and mo
     assertEqual(empty.intro_stroll, false);
     assertEqual(empty.intro_phaseT, null);
     assertEqual(empty.menu_glints, -1);
+    assertEqual(empty.board_zoom, null);
+    assertEqual(empty.board_zoom_min, null);
+    assertEqual(empty.board_zoom_max, null);
+    assertEqual(empty.ui_scale, null);
     assertEqual(empty.butterfly, false);
     assertEqual(empty.butterfly_phaseT, null);
     assertEqual(empty.butterfly_mode, null);

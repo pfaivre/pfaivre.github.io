@@ -240,6 +240,7 @@ test('font: every display string literal is covered by the charset (audit)', () 
         'src/render/effects.mjs': ['fx_arrow_pop', 'fx_sparkle', 'toudou_eat', 'toudou_turn', 'fx_carrot_pop', 'fx_veg_burst', 'fx_slash', 'fx_arrow_shrink', 'fx_toggle_throw', 'auto_launch', 'toudou_anticipate', 'toudou_win', 'fx_confetti', 'mine_boom', 'fx_boom', 'toudou_dizzy', 'off_grid', 'toudou_idle'],
         'src/audio/engine.mjs': ['C#', 'D#', 'F#', 'G#', 'A#', 'auto_launch', 'mine_boom', 'off_grid'],
         'src/ui/pointer.mjs': ['fx_arrow_shrink'],
+        'src/ui/keyboard.mjs': ['+', '=', '-', '_'], // key names, never displayed
         'src/ui/widgets.mjs': ['level_', 'tool_', 'launch_stop', 'buy_', '|'],
         'src/ui/widget-flow.mjs': ['|'],
         'src/ui/menu-screens.mjs': ['level_', 'buy_', 'toggle_sound', 'toggle_music'],

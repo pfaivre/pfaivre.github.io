@@ -333,8 +333,8 @@ const AGTransition = (function() {
     }
 
     // Toudou's position on screen, in canvas CSS px, using the same transform
-    // as the game draw (camera rounded, zoom, world viewport offset). Null
-    // when there is no map (menus): the iris then falls back to the center.
+    // as the game draw (camera rounded, board zoom, world viewport offset).
+    // Null when there is no map (menus): the iris then falls back to the center.
     // Uses the last DRAWN world position (td.lastX/lastY — the interpolated
     // fx->tx glide with hop and TOUDOU_LIFT already applied by draw_toudou)
     // when available, so an Esc-exit iris blooms from where Toudou is visibly
@@ -353,8 +353,8 @@ const AGTransition = (function() {
         // World px -> canvas px: the canonical local->canvas conversion
         // (AGLayout.to_canvas) with the world origin (worldX/worldY) as offset.
         return AGLayout.to_canvas({
-            x: (wx - Math.round(r.camera.x)) * r.zoom,
-            y: (wy - Math.round(r.camera.y)) * r.zoom
+            x: (wx - Math.round(r.camera.x)) * r.boardZoom,
+            y: (wy - Math.round(r.camera.y)) * r.boardZoom
         }, { x: r.uiLayout.worldX, y: r.uiLayout.worldY });
     }
 

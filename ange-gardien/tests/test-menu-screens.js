@@ -87,7 +87,7 @@ function menuSave(overrides) {
 test('menu screens: intro preserves title, optional version, play button, and footer', () => {
     const layout = {
         title: { cx: 160, y: 40, text: 'Ange gardien', scale: 2 },
-        version: { cx: 160, y: 70, text: 'beta build v55', scale: 1 },
+        version: { cx: 160, y: 70, text: 'beta build v56', scale: 1 },
         footer: { cx: 160, y: 300, lineH: 12, scale: 1, lines: ['Line one', 'Line two'] }
     };
     const f = menuFixture({
@@ -97,7 +97,7 @@ test('menu screens: intro preserves title, optional version, play button, and fo
     });
     f.screens.draw_intro(f.renderer);
     const texts = menuCalls(f.calls, 'draw_text_sh');
-    assertDeepEqual(texts.map(call => call[3]), ['Ange gardien', 'beta build v55', 'Line one', 'Line two']);
+    assertDeepEqual(texts.map(call => call[3]), ['Ange gardien', 'beta build v56', 'Line one', 'Line two']);
     assertEqual(texts[3][2], 312);
     assertEqual(menuCalls(f.calls, 'draw_button').length, 1);
     assertEqual(menuCalls(f.calls, 'draw_button')[0][1].action, 'jouer');

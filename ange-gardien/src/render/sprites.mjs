@@ -111,13 +111,15 @@ Renderer.prototype.sprite_flat = function(name, color, dx, dy, dw, dh) {
 //
 // UNITS MODEL (uniform pixel scaling backlog — deliberate chunky halo): the
 // bake happens at VIRTUAL-pixel resolution and the blit upscales by an
-// INTEGER factor with nearest-neighbor sampling, so the halo is made of the
-// same chunky pixels as the sprite and the rest of the game. Callers pass
+// INTEGER factor with nearest-neighbor sampling at every resting zoom
+// (between detents the board zoom is fractional — a named SPEC §7.1
+// exception — and the blit snaps to the backing grid instead), so the halo
+// is made of the same chunky pixels as the sprite and the rest of the game. Callers pass
 // `u`, the caller-units-per-virtual-pixel of their space: 1 on the board
 // (world px, the default) and uiLayout.scale in UI space (frame px per UI
 // pixel). `k` is the backing-px-per-virtual-pixel of the current ctx
-// transform (board: baseScale*zoom with u=1; menus: baseScale with u=S —
-// both equal baseScale*S under the unified scale, see compute_ui_scale).
+// transform (board: baseScale*boardZoom with u=1; menus: baseScale with u=S —
+// both equal baseScale*S while boardZoom == S, see compute_ui_scale).
 // The blur constants are in VIRTUAL px: the halo extent scales with the
 // local pixel grid exactly like every other element (7 world px on the
 // board, 7 UI px on menus — previously the menu halo stayed 7 frame px
@@ -198,13 +200,17 @@ Renderer.prototype._sprite_glow_direct = function(name, dx, dy, dw, dh, k) {
 };
 
 // Cached path. `u` = caller units per virtual px (1 on the board — the
-// default —, uiLayout.scale in UI space). The bake rasterizes at virtual
-// resolution; the blit upscales by k (backing px per virtual px), an integer
-// on integer-dpr displays, so the halo lands on the same pixel grid as the
-// sprite. The cache key carries no scale and no blur (a constant): the bake
-// is a pure function of (sprite, virtual size), so board and menu calls with
-// the same virtual size share one entry and resizes never invalidate it.
-Renderer.prototype.sprite_glow = function(name, dx, dy, dw, dh, u) {
+// default —, uiLayout.scale in UI space). `scale` = the world/UI scale of
+// the caller's space (boardZoom on the board, zoom in UI space), used only
+// by the no-CTM fallback below — pass it explicitly so the fallback never
+// has to infer the coordinate space from global state. The bake rasterizes
+// at virtual resolution; the blit upscales by k (backing px per virtual px),
+// an integer on integer-dpr displays, so the halo lands on the same pixel
+// grid as the sprite. The cache key carries no scale and no blur (a
+// constant): the bake is a pure function of (sprite, virtual size), so board
+// and menu calls with the same virtual size share one entry and resizes
+// never invalidate it.
+Renderer.prototype.sprite_glow = function(name, dx, dy, dw, dh, u, scale) {
     var f = this.frames && this.frames[name];
     if (!f || !this.atlas) { return; }
     var ctx = this.ctx;
@@ -214,15 +220,16 @@ Renderer.prototype.sprite_glow = function(name, dx, dy, dw, dh, u) {
     var bw = Math.round(dw / u), bh = Math.round(dh / u);
     if (bw <= 0 || bh <= 0) { return; }
     // k: backing px per virtual px. Read from the full CTM when available
-    // (m.a * u); otherwise derive it from the unified scale — board CTM is
-    // baseScale*zoom with u=1, menu CTM is baseScale with u=S, both give
-    // baseScale*S (zoom == uiLayout.scale, see compute_ui_scale).
+    // (m.a * u); otherwise derive it from the caller-passed scale (the board
+    // zoom on the board, the global scale S in UI space — under the unified
+    // scale both were baseScale*S, see compute_ui_scale; they differ now on
+    // sub-canonical frames, see Renderer.resize).
     var m = null;
     if (typeof ctx.getTransform === 'function') {
         try { m = ctx.getTransform(); } catch (e) { m = null; }
         if (m && (m.b !== 0 || m.c !== 0 || !(m.a > 0) || !(m.d > 0))) { m = null; }
     }
-    var k = m ? m.a * u : (this.dpr / this.renderScale) * (this.zoom || 1);
+    var k = m ? m.a * u : (this.dpr / this.renderScale) * (scale || this.zoom || 1);
     if (!(k > 0)) { k = 1; }
     if (typeof document === 'undefined' || !document.createElement) {
         this._sprite_glow_direct(name, dx, dy, dw, dh, k);

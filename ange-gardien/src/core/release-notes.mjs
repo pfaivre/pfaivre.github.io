@@ -12,6 +12,12 @@
 export const RELEASE_NOTES_CAP = 8;
 
 export const RELEASE_NOTES = [
+    { version: 'v56',
+        notes: [
+            '- Zoom du plateau de jeu : molette, pincement ou clavier.',
+            '- La direction initiale de Toudou est indiquée sur le plateau.',
+            '- Correction du placement des carottes.',
+        ] },
     { version: 'v55',
         notes: [
             '- Échelle pixel unique et entière : sprites, décors et halos nets à toutes les tailles.',

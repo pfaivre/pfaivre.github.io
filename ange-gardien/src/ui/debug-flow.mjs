@@ -42,9 +42,11 @@ export function createDebugFlow({
             tap_world: function(wx, wy) {
                 var renderer = get_renderer();
                 var r = get_elements().canvas.getBoundingClientRect();
+                // Same transform as the game draw: camera rounded to whole
+                // world px (see screen_to_world in camera.mjs).
                 var p = AGLayout.to_canvas({
-                    x: (wx - renderer.camera.x) * renderer.zoom,
-                    y: (wy - renderer.camera.y) * renderer.zoom
+                    x: (wx - Math.round(renderer.camera.x)) * renderer.boardZoom,
+                    y: (wy - Math.round(renderer.camera.y)) * renderer.boardZoom
                 }, { x: renderer.uiLayout.worldX, y: renderer.uiLayout.worldY });
                 on_pointer_down({ button: 0, clientX: r.left + p.x, clientY: r.top + p.y, pointerId: 1 });
                 on_pointer_up({ button: 0, clientX: r.left + p.x, clientY: r.top + p.y, pointerId: 1 });
@@ -96,6 +98,10 @@ export function createDebugFlow({
                     intro_stroll: !!(renderer && renderer.introToudou),
                     intro_phaseT: renderer && renderer.introToudou ? renderer.introToudou.phaseT : null,
                     menu_glints: renderer ? renderer.active_bg_state().glints.length : -1,
+                    board_zoom: renderer ? renderer.boardZoom : null,
+                    board_zoom_min: renderer ? renderer.min_board_zoom() : null,
+                    board_zoom_max: renderer ? renderer.max_board_zoom() : null,
+                    ui_scale: renderer ? renderer.zoom : null,
                     butterfly: !!(renderer && renderer.butterfly),
                     butterfly_phaseT: renderer && renderer.butterfly ? renderer.butterfly.phaseT : null,
                     butterfly_mode: renderer && renderer.butterfly ? renderer.butterfly.mode : null

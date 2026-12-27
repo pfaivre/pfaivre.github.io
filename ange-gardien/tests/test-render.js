@@ -613,8 +613,10 @@ test('render: sprite_glow snaps the blit to the backing-pixel grid under a trans
 
 test('render: sprite_glow falls back to scale-only blit without getTransform', () => {
     // Without getTransform (older browsers, DOM-less test envs) the fallback
-    // derives k from the unified scale: k = baseScale * zoom (board, u=1).
-    // e = k / u is the backing px per caller unit; dest size = baked * u.
+    // derives k from the caller-passed scale: board calls pass the BOARD zoom,
+    // UI calls the global scale S. e = k / u is the backing px per caller
+    // unit; dest size = baked * u. Fractional coordinates keep the assertions
+    // sensitive to k (integer ones are k-invariant).
     const mainCalls = [];
     const mainCtx = { shadowBlur: 0, shadowColor: '', shadowOffsetX: 0, shadowOffsetY: 0,
         imageSmoothingEnabled: false, globalAlpha: 1,
@@ -623,7 +625,8 @@ test('render: sprite_glow falls back to scale-only blit without getTransform', (
     const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return mainCtx; } });
     r.frames = { carrot: { x: 0, y: 0, w: 16, h: 16 } };
     r.atlas = { fakeAtlas: true };
-    r.zoom = 2;                       // board at zoom 2, baseScale 1 -> k = 2
+    r.zoom = 2;                       // UI scale 2
+    r.boardZoom = 2;                  // board at board zoom 2, baseScale 1 -> k = 2
 
     const origDocument = globalThis.document;
     globalThis.document = { createElement: function() {
@@ -633,18 +636,33 @@ test('render: sprite_glow falls back to scale-only blit without getTransform', (
         return { width: 0, height: 0, getContext: function() { return ctx; } };
     } };
     try {
-        r.sprite_glow('carrot', 10, 20, 24, 24);
+        r.sprite_glow('carrot', 10.3, 20.7, 24, 24, 1, r.boardZoom);
         assertEqual(mainCalls.length, 1, 'one blit');
         const blit = mainCalls[0];
         const blur = 7, pad = blur * 2 + 2, k = 2, e = k;   // u = 1
-        assertEqual(blit[1], (Math.round(10 * e) - pad * k) / e, 'fallback blit x');
-        assertEqual(blit[2], (Math.round(20 * e) - pad * k) / e, 'fallback blit y');
+        assertEqual(blit[1], (Math.round(10.3 * e) - pad * k) / e, 'fallback blit x');
+        assertEqual(blit[2], (Math.round(20.7 * e) - pad * k) / e, 'fallback blit y');
         assertEqual(blit[3], (24 + pad * 2) * 1, 'fallback dest width = baked * u');
-        // Menu-style call (u = 2): same 24-virtual-px bake, e = k / u = 1.
-        r.sprite_glow('carrot', 10, 20, 48, 48, 2);
+        // Menu-style call (u = 2, UI scale): same 24-virtual-px bake, e = k / u = 1.
+        r.sprite_glow('carrot', 10, 20, 48, 48, 2, r.zoom);
         const menuBlit = mainCalls[1];
         assertEqual(menuBlit[3], (24 + pad * 2) * 2, 'menu fallback dest width = baked * u');
         assertEqual(menuBlit[1], Math.round(10 * 1) - pad * k, 'menu fallback blit x (e = 1)');
+        // Board call with the board zoom BELOW the UI scale (small screens):
+        // the fallback follows the passed board zoom, not the global scale.
+        r.boardZoom = 0.5;
+        r.sprite_glow('carrot', 10.3, 20.7, 24, 24, 1, r.boardZoom);
+        const smallBlit = mainCalls[2];
+        const k2 = 0.5, e2 = k2;
+        assertEqual(smallBlit[1], (Math.round(10.3 * e2) - pad * k2) / e2,
+            'board fallback follows the passed boardZoom below the UI scale (x)');
+        assertEqual(smallBlit[2], (Math.round(20.7 * e2) - pad * k2) / e2,
+            'board fallback follows the passed boardZoom below the UI scale (y)');
+        // No scale passed: the fallback defaults to the global UI scale.
+        r.sprite_glow('carrot', 10.3, 20.7, 24, 24);
+        const defaultBlit = mainCalls[3];
+        assertEqual(defaultBlit[1], (Math.round(10.3 * 2) - pad * 2) / 2,
+            'missing scale falls back to the UI scale (x)');
     } finally {
         globalThis.document = origDocument;
     }
@@ -1228,6 +1246,7 @@ function camera_canvas(w, h) {
 test('render: camera bounds pan when the world overflows and center when it fits', () => {
     const r = new R.Renderer(camera_canvas(500, 300));
     assertEqual(r.zoom, 1, 'small viewport zooms 1x');
+    assertEqual(r.boardZoom, 1, 'board zoom defaults to the UI scale');
     const b = r.camera_bounds();
     assertEqual(b.minX, 0, 'x pan starts at 0');
     assertEqual(b.maxX, 44, 'x pan reaches RENDER_W - viewW (544 - 500)');
@@ -1236,9 +1255,292 @@ test('render: camera bounds pan when the world overflows and center when it fits
 
     const big = new R.Renderer(camera_canvas(390, 844));
     const bb = big.camera_bounds();
-    assertTrue(bb.maxX > bb.minX, 'portrait still pans horizontally');
+    assertTrue(bb.maxX > bb.minX, 'portrait still pans horizontally at the default zoom');
     assertEqual(bb.minY, bb.maxY, 'world shorter than the viewport is centered vertically');
     assertEqual(bb.minY, (R.RENDER_H - big.visible_world_h()) / 2, 'centered on the world middle');
+});
+
+test('render: board zoom detents, max level, anchor, snap and animation', () => {
+    // Default is the UI scale S; the range is [min_board_zoom(), S + 1].
+    const r = new R.Renderer(camera_canvas(390, 844));
+    assertEqual(r.boardZoom, r.zoom, 'default board zoom == UI scale');
+    assertEqual(r.min_board_zoom(), 390 / 544, 'zoom-out bound: whole grid above the HUD');
+    assertEqual(r.max_board_zoom(), r.zoom + 1, 'max zoom is one integer level above default');
+    assertDeepEqual(r.board_zoom_detents(), [390 / 544, 1, 2],
+        'detents: the bound plus every integer level up to max');
+    const canonical = new R.Renderer(camera_canvas(544, 384));
+    assertEqual(canonical.min_board_zoom(), 336 / 384,
+        'canonical viewport can zoom out past the HUD strip (worldH 336)');
+    assertDeepEqual(canonical.board_zoom_detents(), [336 / 384, 1, 2]);
+    const desktop = new R.Renderer(camera_canvas(1200, 768));
+    assertEqual(desktop.min_board_zoom(), 672 / 384, 'desktop bound derives from worldH');
+    assertEqual(desktop.max_board_zoom(), 3, 'desktop max is S + 1');
+    assertDeepEqual(desktop.board_zoom_detents(), [672 / 384, 2, 3]);
+    assertEqual(desktop.boardZoom, 2, 'desktop default stays S');
+
+    // Clamps: never below the bound, never above max (S + 1).
+    r.set_board_zoom(0.1);
+    assertEqual(r.boardZoom, r.min_board_zoom(), 'zoom-out clamps at the whole-grid bound');
+    r.set_board_zoom(99);
+    assertEqual(r.boardZoom, r.max_board_zoom(), 'zoom-in clamps at max (S + 1)');
+
+    // Anchor preservation on a partial zoom-out (the clamp must not bind):
+    // back at the default zoom, camera mid-pan on x, collapsed center on y,
+    // anchor at viewport center. Two invariants (see screen_to_world in
+    // camera.mjs): apply_board_zoom keeps the RAW-camera world point under
+    // the anchor exactly fixed, and the drawn position (screen_to_world,
+    // which rounds the camera like the draw does) stays within the
+    // integer-grid quantization bound of 1 world px.
+    r.reset_board_zoom();
+    const b0 = r.camera_bounds();
+    r.camera.x = r.camera.targetX = (b0.minX + b0.maxX) / 2;
+    r.camera.y = r.camera.targetY = b0.minY;
+    const L = r.uiLayout;
+    const ax = L.worldX + L.worldW / 2, ay = L.worldY + L.worldH / 2;
+    const rawWorld = (sx, sy) => ({
+        x: (sx - L.worldX) / r.boardZoom + r.camera.x,
+        y: (sy - L.worldY) / r.boardZoom + r.camera.y
+    });
+    const before = rawWorld(ax, ay);
+    r.set_board_zoom(0.85, ax, ay);
+    const after = rawWorld(ax, ay);
+    assertTrue(Math.abs(after.x - before.x) < 1e-9 && Math.abs(after.y - before.y) < 1e-9,
+        'set_board_zoom keeps the raw anchor world point fixed: ' + JSON.stringify(after));
+    const seen = r.screen_to_world(ax, ay);
+    assertTrue(Math.abs(seen.x - before.x) <= 1 + 1e-9 && Math.abs(seen.y - before.y) <= 1 + 1e-9,
+        'the drawn anchor stays within the quantization bound: ' + JSON.stringify(seen));
+    const b1 = r.camera_bounds();
+    assertTrue(r.camera.x >= b1.minX - 1e-9 && r.camera.x <= b1.maxX + 1e-9 &&
+        r.camera.y >= b1.minY - 1e-9 && r.camera.y <= b1.maxY + 1e-9,
+        'camera stays inside the bounds after zooming');
+
+    // Zoomed all the way out, the whole grid fits: both axes stop panning.
+    r.set_board_zoom(r.min_board_zoom());
+    const b2 = r.camera_bounds();
+    assertEqual(b2.minX, b2.maxX, 'at the bound, x no longer pans');
+    assertEqual(b2.minY, b2.maxY, 'at the bound, the whole grid fits vertically');
+
+    // Detent steps (reduced motion: instant). From the default S = 1 the
+    // detents are [min, 1, 2]: out -> min, in -> 1, in -> 2 (max), in -> no-op.
+    r.reduced = true;
+    r.reset_board_zoom();
+    assertEqual(r.boardZoom, r.zoom, 'reset restores the default zoom');
+    r.step_board_zoom_detent(-1);
+    assertEqual(r.boardZoom, r.min_board_zoom(), 'one step out reaches the bound detent');
+    r.step_board_zoom_detent(1);
+    assertEqual(r.boardZoom, 1, 'one step in returns to the integer level');
+    r.step_board_zoom_detent(1);
+    assertEqual(r.boardZoom, 2, 'one more step in reaches max (S + 1)');
+    r.step_board_zoom_detent(1);
+    assertEqual(r.boardZoom, 2, 'stepping past max is a no-op');
+    r.step_board_zoom_detent(-1);
+    r.step_board_zoom_detent(-1);
+    assertEqual(r.boardZoom, r.min_board_zoom(), 'stepping past min is a no-op');
+
+    // Snap to the nearest detent (reduced motion: instant).
+    r.set_board_zoom(0.9);
+    r.snap_board_zoom();
+    assertEqual(r.boardZoom, 1, 'snap from 0.9 lands on 1 (nearer than the bound)');
+    r.set_board_zoom(0.8);
+    r.snap_board_zoom();
+    assertEqual(r.boardZoom, r.min_board_zoom(), 'snap from 0.8 lands on the bound detent');
+    r.set_board_zoom(1.6);
+    r.snap_board_zoom();
+    assertEqual(r.boardZoom, 2, 'snap from 1.6 lands on 2');
+
+    // Animated step: intermediate frames stay between from and to, the anchor
+    // holds throughout, and the final value is exactly the detent. The camera
+    // starts mid-pan so no clamp binds during the animation.
+    r.reduced = false;
+    r.reset_board_zoom();
+    const bA = r.camera_bounds();
+    r.camera.x = r.camera.targetX = (bA.minX + bA.maxX) / 2;
+    r.camera.y = r.camera.targetY = bA.minY;
+    const anchorBefore = rawWorld(ax, ay);
+    r.step_board_zoom_detent(-1);
+    assertTrue(!!r.zoomAnim, 'a step starts an animation');
+    r.update_zoom_anim(90);
+    const mid = r.boardZoom;
+    assertTrue(mid < 1 && mid > r.min_board_zoom(), 'mid-animation zoom is between the detents: ' + mid);
+    const anchorMid = rawWorld(ax, ay);
+    assertTrue(Math.abs(anchorMid.x - anchorBefore.x) < 1e-9 &&
+        Math.abs(anchorMid.y - anchorBefore.y) < 1e-9, 'the raw anchor holds mid-animation');
+    r.update_zoom_anim(90);
+    assertEqual(r.boardZoom, r.min_board_zoom(), 'the animation lands exactly on the detent');
+    assertEqual(r.zoomAnim, null, 'the animation completes');
+    const anchorAfter = rawWorld(ax, ay);
+    assertTrue(Math.abs(anchorAfter.x - anchorBefore.x) < 1e-9 &&
+        Math.abs(anchorAfter.y - anchorBefore.y) < 1e-9, 'the raw anchor holds at the end');
+    // A pinch (set_board_zoom) cancels a running animation.
+    r.step_board_zoom_detent(1);
+    assertTrue(!!r.zoomAnim, 'animation running');
+    r.set_board_zoom(1.3);
+    assertEqual(r.zoomAnim, null, 'direct zoom cancels the animation');
+    assertEqual(r.boardZoom, 1.3);
+
+    // Resize: a renderer at the default follows S; a user zoom is kept while
+    // it fits the new range and re-clamped when the range moves past it.
+    const rect = { left: 0, top: 0, width: 500, height: 300 };
+    const c = { width: 0, height: 0, getContext: function() { return {}; },
+        getBoundingClientRect: function() { return rect; } };
+    const g = new R.Renderer(c);
+    assertEqual(g.boardZoom, 1, 'small window default');
+    rect.width = 1200; rect.height = 768;
+    g.resize();
+    assertEqual(g.zoom, 2, 'UI scale follows the frame');
+    assertEqual(g.boardZoom, 2, 'default board zoom follows S across resizes');
+    rect.width = 500; rect.height = 300;
+    g.resize();
+    g.set_board_zoom(0.8);
+    assertEqual(g.boardZoom, 0.8, 'user zoom applies inside the range');
+    rect.width = 450; rect.height = 350;
+    g.resize();
+    assertEqual(g.boardZoom, 0.8, 'user zoom survives a resize inside the new range');
+    rect.width = 1200; rect.height = 768;
+    g.resize();
+    assertEqual(g.boardZoom, g.min_board_zoom(), 'user zoom re-clamps when the range moves past it');
+});
+
+test('render: zoom animation lifecycle — resize, reduced motion, follow mode, pan ownership', () => {
+    // Resize during a running step: a renderer at the default zoom follows
+    // the new S and the stale animation is cancelled (the review repro:
+    // without this the old animation dragged the zoom to the new minimum).
+    const rect = { left: 0, top: 0, width: 500, height: 300 };
+    const c = { width: 0, height: 0, getContext: function() { return {}; },
+        getBoundingClientRect: function() { return rect; } };
+    const g = new R.Renderer(c);
+    g.reduced = false;
+    assertEqual(g.zoom, 1, 'small window S=1');
+    g.step_board_zoom_detent(-1);
+    assertTrue(!!g.zoomAnim, 'a step is running');
+    rect.width = 1200; rect.height = 768;
+    g.resize();
+    assertEqual(g.zoom, 2, 'UI scale follows the frame');
+    assertEqual(g.boardZoom, 2, 'the default-zoom renderer follows the new S');
+    assertEqual(g.zoomAnim, null, 'the stale animation is cancelled');
+    g.update_zoom_anim(200);
+    assertEqual(g.boardZoom, 2, 'no stale animation frame moves the zoom afterwards');
+    // A user-zoomed renderer completes its step at the target, re-clamped
+    // into the new range (the target is a detent, so the zoom still rests
+    // on a detent).
+    rect.width = 500; rect.height = 300;
+    g.resize();
+    g.set_board_zoom(0.8);
+    g.step_board_zoom_detent(1);
+    assertTrue(!!g.zoomAnim, 'user step running');
+    rect.width = 450; rect.height = 350;
+    g.resize();
+    assertEqual(g.zoomAnim, null, 'resize cancels the animation');
+    assertEqual(g.boardZoom, 1, 'the step completes at its target detent');
+    // Reduced motion flipping mid-animation finishes instantly.
+    const r = new R.Renderer(camera_canvas(390, 844));
+    r.reduced = false;
+    r.reset_board_zoom();
+    r.step_board_zoom_detent(-1);
+    assertTrue(!!r.zoomAnim, 'animation running');
+    r.reduced = true;
+    r.update_zoom_anim(16);
+    assertEqual(r.zoomAnim, null, 'reduced motion ends the animation');
+    assertEqual(r.boardZoom, r.min_board_zoom(), 'it lands exactly on the target detent');
+    // User zoom yields follow mode, so update_camera cannot overwrite the
+    // anchor-preserving camera target on the next frame.
+    const f = new R.Renderer(camera_canvas(390, 844));
+    f.camera.mode = 'follow';
+    f.set_board_zoom(0.85);
+    assertEqual(f.camera.mode, 'manual', 'apply_board_zoom yields follow mode');
+    // A new pan cancels a running zoom step: the newer gesture wins.
+    const p = new R.Renderer(camera_canvas(390, 844));
+    p.reduced = false;
+    p.step_board_zoom_detent(-1);
+    assertTrue(!!p.zoomAnim, 'animation running');
+    p.start_pan(0, 0, 10, 10, 100);
+    assertEqual(p.zoomAnim, null, 'start_pan cancels the zoom animation');
+});
+
+test('render: snap ties resolve to the lower detent despite float noise', () => {
+    const r = new R.Renderer(camera_canvas(320, 844));
+    const lo = r.min_board_zoom();
+    assertEqual(lo, 320 / 544, 'the bound derives from the world width');
+    // The exact mathematical midpoint between the bound detent and 1: float
+    // noise makes the upper distance microscopically smaller, and a strict
+    // comparison would wrongly pick the higher detent.
+    const mid = (lo + 1) / 2;
+    r.reduced = true;
+    r.set_board_zoom(mid);
+    r.snap_board_zoom();
+    assertEqual(r.boardZoom, lo, 'the tie snaps to the LOWER detent');
+});
+
+test('render: screen_to_world inverts the draw transform at a fractional camera', () => {
+    const r = new R.Renderer(camera_canvas(390, 844));
+    r.set_board_zoom(r.min_board_zoom());
+    // Fractional camera, as the pan/follow lerp routinely produces: the draw
+    // rounds it, so screen_to_world must round too — the round-trip through
+    // the DRAW formula is then exact (the review repro drifted by half a
+    // world px before the rounding policy was unified).
+    r.camera.x = r.camera.targetX = 20.3;
+    r.camera.y = r.camera.targetY = 50.7;
+    const L = r.uiLayout;
+    const wx = 100, wy = 200;
+    const sx = L.worldX + (wx - Math.round(r.camera.x)) * r.boardZoom;
+    const sy = L.worldY + (wy - Math.round(r.camera.y)) * r.boardZoom;
+    const back = r.screen_to_world(sx, sy);
+    assertTrue(Math.abs(back.x - wx) < 1e-9 && Math.abs(back.y - wy) < 1e-9,
+        'draw-formula round-trip is exact at a fractional camera: ' + JSON.stringify(back));
+});
+
+test('render: floating text projection is pixel-identical at the default zoom', () => {
+    const r = new R.Renderer(camera_canvas(1200, 768));
+    assertEqual(r.zoom, 2, 'desktop S=2');
+    assertEqual(r.boardZoom, 2, 'default board zoom');
+    r.camera.x = r.camera.targetX = 0;
+    r.camera.y = r.camera.targetY = 0;
+    const L = r.uiLayout;
+    const t = { x: 48, y: 29, text: '+10', scale: 1, color: '#fff', life: 0, max: 60 };
+    const pos = r.float_text_frame_pos(t, 29, 1);
+    // The old world-CTM path: center-round in WORLD units, then scale.
+    const wWorld = r.text_width(t.text, 1);
+    const oldLeftWorld = Math.round(t.x - wWorld / 2);
+    assertEqual(pos.x, L.worldX + (oldLeftWorld - Math.round(r.camera.x)) * r.zoom,
+        'main-text x matches the old world-space draw exactly');
+    assertEqual(pos.y, L.worldY + (29 - Math.round(r.camera.y)) * r.zoom,
+        'main-text y matches exactly');
+    assertEqual(pos.x - L.worldX, 80,
+        'the review case: the old path gave 80, scale-then-round gave 79');
+    assertEqual(pos.ss, 2, 'integer glyph scale at the default zoom');
+    assertEqual(pos.off, 2, 'shadow offset = old world offset times S');
+    // At a fractional board zoom the glyph scale stays a positive integer.
+    const phone = new R.Renderer(camera_canvas(390, 844));
+    phone.set_board_zoom(phone.min_board_zoom());
+    assertTrue(phone.boardZoom < 1, 'fractional zoom below 1');
+    const pos2 = phone.float_text_frame_pos(t, 29, 1);
+    assertEqual(pos2.ss, 1, 'integer scale derived from the fractional zoom, never below 1');
+    assertEqual(pos2.off, 1, 'shadow offset at least 1');
+});
+
+test('render: input mapping round-trips at a fractional board zoom', () => {
+    const r = new R.Renderer(camera_canvas(390, 844));
+    r.set_board_zoom(r.min_board_zoom()); // the user zoomed all the way out
+    assertTrue(r.boardZoom < 1, 'zoomed-out board renders below 1');
+    // Pin the camera to integer world px so the draw transform and
+    // screen_to_world agree exactly (both round the camera; the separate
+    // fractional-camera test above covers the rounded round-trip).
+    const b = r.camera_bounds();
+    r.camera.x = r.camera.targetX = Math.round(b.minX);
+    r.camera.y = r.camera.targetY = Math.round(b.minY);
+    const L = r.uiLayout;
+    const wx = 100, wy = 200;
+    const sx = L.worldX + (wx - Math.round(r.camera.x)) * r.boardZoom;
+    const sy = L.worldY + (wy - Math.round(r.camera.y)) * r.boardZoom;
+    const back = r.screen_to_world(sx, sy);
+    assertTrue(Math.abs(back.x - wx) < 1e-9 && Math.abs(back.y - wy) < 1e-9,
+        'screen_to_world inverts the draw transform: ' + JSON.stringify(back));
+    r.map = { w: 15, h: 10, start: { x: 0, y: 0, dir: 1 } };
+    const cell = r.cell_px(3, 4);
+    const csx = L.worldX + (cell.x - Math.round(r.camera.x)) * r.boardZoom;
+    const csy = L.worldY + (cell.y - Math.round(r.camera.y)) * r.boardZoom;
+    assertDeepEqual(r.pick(csx, csy), { x: 3, y: 4 },
+        'pick maps a tapped cell center to that cell through the fractional zoom');
 });
 
 test('render: cancel_pan releases an owned drag and restores clamping', () => {
@@ -1748,4 +2050,48 @@ test('render: transition.mjs PARALLAX_FRAC literal matches MENU_SWAY_FRAC (cross
     assertTrue(!!m, 'PARALLAX_FRAC literal found in transition.mjs');
     assertEqual(parseFloat(m[1]), R.MENU_SWAY_FRAC,
         'PARALLAX_FRAC == MENU_SWAY_FRAC (menu bleed covers the max sway)');
+});
+
+test('render: start-direction hint marks the first-step cell during placement only', () => {
+    const r = new R.Renderer(camera_canvas(544, 384));
+    r.map = { w: 15, h: 10, start: { x: 3, y: 4, dir: 1 } };
+    r.run = { state: 'placing', x: 3, y: 4, dir: 1,
+        arrows: Array.from({ length: 10 }, () => new Array(15).fill(-1)) };
+    assertDeepEqual(r.start_hint_cell(), { x: 4, y: 4, dir: 1 },
+        'right-facing start hints the cell to the right');
+    r.run.dir = 0;
+    assertDeepEqual(r.start_hint_cell(), { x: 3, y: 3, dir: 0 }, 'up-facing start hints the cell above');
+    r.run.dir = 2;
+    assertDeepEqual(r.start_hint_cell(), { x: 3, y: 5, dir: 2 }, 'down-facing start hints the cell below');
+    r.run.dir = 3;
+    assertDeepEqual(r.start_hint_cell(), { x: 2, y: 4, dir: 3 }, 'left-facing start hints the cell to the left');
+    // No hint once the run has started: the hop frames show the direction.
+    r.run.state = 'running';
+    assertEqual(r.start_hint_cell(), null, 'no hint once the run starts');
+    r.run.state = 'placing';
+    // Off-grid first step: no cell to draw in.
+    r.run.x = 0; r.run.dir = 3;
+    assertEqual(r.start_hint_cell(), null, 'no hint when the first step leaves the grid');
+    r.run.x = 3; r.run.dir = 1;
+    // A placed arrow in the first-step cell takes over its direction language.
+    r.run.arrows[4][4] = 2;
+    assertEqual(r.start_hint_cell(), null, 'no hint where the player placed an arrow');
+    r.run.arrows[4][4] = -1;
+    assertDeepEqual(r.start_hint_cell(), { x: 4, y: 4, dir: 1 },
+        'the hint returns when the arrow is removed');
+    // Defensive: no run, no map, or an invalid direction never hint.
+    r.run = null;
+    assertEqual(r.start_hint_cell(), null, 'no hint without a run');
+    r.run = { state: 'placing', x: 3, y: 4, dir: 9, arrows: Array.from({ length: 10 }, () => new Array(15).fill(-1)) };
+    assertEqual(r.start_hint_cell(), null, 'no hint for an invalid direction');
+    r.run.dir = 1.5;
+    assertEqual(r.start_hint_cell(), null, 'no hint for a fractional direction');
+    r.run.dir = NaN;
+    assertEqual(r.start_hint_cell(), null, 'no hint for a NaN direction');
+    // Restore a valid direction so the no-map guard is tested on its own
+    // (with dir still invalid, the direction guard would mask a missing
+    // map guard).
+    r.run.dir = 1;
+    r.map = null;
+    assertEqual(r.start_hint_cell(), null, 'no hint without a map');
 });

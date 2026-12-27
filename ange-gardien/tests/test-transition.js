@@ -51,12 +51,13 @@ function FakeRenderer() {
     this.frames_drawn = 0;
     this.menuBgSway = 0;   // persistent menu-background offset (CSS px)
     // Renderer fields used by the iris anchors (same numbers as fake_overlay_r:
-    // Toudou world 40,30; camera 10,5; zoom 2; worldY 7 -> screen 60,57).
+    // Toudou world 40,30; camera 10,5; board zoom 2; worldY 7 -> screen 60,57).
     this.screen_name = 'game';
     this.map = { start: { x: 2, y: 3 } };
     this.toudou = { fx: 40, fy: 30 };
     this.camera = { x: 10, y: 5 };
     this.zoom = 2;
+    this.boardZoom = 2;
     // Full uiLayout contract (worldX/worldY/worldW/worldH) + the UI frame:
     // the production code reads them without defensive guards.
     this.uiLayout = { worldX: 0, worldY: 7, worldW: 120, worldH: 73 };
@@ -109,7 +110,7 @@ function fake_overlay_r() {
     ctx.translate = function(x, y) { cv.calls.push(['translate', x, y]); origTranslate.call(ctx, x, y); };
     // dpr 2 / renderScale 1 -> baseScale 2; viewW 120 CSS px -> 240 device px.
     // Renderer fields used by the iris anchors (world px -> CSS px transform:
-    // camera 10,5; zoom 2; worldY 7; Toudou at world 40,30 -> screen 60,57).
+    // camera 10,5; board zoom 2; worldY 7; Toudou at world 40,30 -> screen 60,57).
     // Full uiLayout contract + UI frame, and the production draw_ui_framed
     // installed from the real frame module (see with_framed_ui).
     return with_framed_ui({ ctx: ctx, canvas: cv, dpr: 2, renderScale: 1, viewW: 120, viewH: 80,
@@ -118,6 +119,7 @@ function fake_overlay_r() {
         toudou: { fx: 40, fy: 30 },
         camera: { x: 10, y: 5 },
         zoom: 2,
+        boardZoom: 2,
         uiLayout: { worldX: 0, worldY: 7, worldW: 120, worldH: 73 },
         ui_frame: { x: 0, y: 0, w: 120, h: 80 } });
 }

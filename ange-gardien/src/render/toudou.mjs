@@ -1,10 +1,10 @@
 import {
     Renderer, RENDER_W, RENDER_H, SKY_H, DECK_TOP_Y,
-    ease_in_out, angle_for_dir
+    ease_in_out, angle_for_dir, arrow_angle_for
 } from './renderer.mjs';
 import { AGLayout } from '../ui/layout.mjs';
 import { anim_frame, anim_frame_phase, anim_duration, ANIMS } from './animations.mjs';
-import { DIR_NAMES, rand_int } from '../core/engine.mjs';
+import { DIR_NAMES, rand_int, DX, DY, in_grid } from '../core/engine.mjs';
 import { plunge_pos } from './effects.mjs';
 
 
@@ -32,6 +32,95 @@ export function toudou_shadow_metrics(liftPx, peakPx, scale) {
 }
 
 
+
+// ---- Start-direction hint (SPEC §2.1) ----
+// During placement, a band of white chevrons on the edge of the first-step
+// cell nearest Toudou points the way he faces. Static position; an opacity
+// wave travels along the band in the pointed direction (at rest under
+// reduced motion). Dedicated art (start-chevron.px, 16 wide x 6 deep):
+// rows 0-2 are the point (half-widths 1, 3, 6), rows 3-5 the notch with
+// the matching empty middle profiles, so segment i's point exactly fills
+// segment i+1's notch row for row (point row r pairs with notch row 5-r) —
+// the band is continuous, with no gaps and no pixel drawn twice. Segment
+// centers sit at INSET + DEPTH/2 + i*SPACING = 1 + 3i px past the shared
+// edge (into the first-step cell); seg 0's frame origin therefore rests
+// 2px on Toudou's side, where its trailing notch rows put two ink rows
+// (centers 0.5px and 1.5px inside his tile). All centers are integer world
+// px (the cell is 32), so the right-angle blits stay on the world pixel
+// grid — pixel-crisp at integer board zoom (the resting detents). Between
+// detents the fractional board zoom resamples the band through the world
+// CTM exactly like every other rotated sprite (placed arrows included);
+// no backing-grid snapping is claimed. White keeps the band distinct from
+// the terrain; opacity never exceeds START_HINT_ALPHA_MAX.
+export const START_HINT_CHEVRONS = 4;
+export const START_HINT_INSET = -2;   // seg 0 frame origin, relative to the shared edge
+export const START_HINT_DEPTH = 6;    // art frame depth along the direction (rows)
+export const START_HINT_SPACING = 3;  // center-to-center = depth - point depth (3 rows)
+export const START_HINT_WAVE_MS = 1000; // opacity wave period
+export const START_HINT_PHASE = 1.1;  // radians of phase offset per segment
+export const START_HINT_ALPHA_MIN = 0.1;
+export const START_HINT_ALPHA_MAX = 0.95; // opacity cap; reduced motion rests at the cap
+
+// The cell the hint anchors to during placement — the cell Toudou enters
+// first, with the direction he faces — or null when no hint should draw:
+// no run/map, run already started (the hop frames show the direction
+// then), non-integer or out-of-range direction, first step off the grid,
+// or a player-placed arrow in that cell (their arrow takes over its
+// direction language). Pure: takes the run and map explicitly.
+export function start_hint_cell(run, map) {
+    if (!run || !map || run.state !== 'placing') { return null; }
+    var d = run.dir;
+    if (d !== 0 && d !== 1 && d !== 2 && d !== 3) { return null; }
+    var x = run.x + DX[d], y = run.y + DY[d];
+    if (!in_grid(map.w, map.h, x, y)) { return null; }
+    if (run.arrows[y][x] >= 0) { return null; }
+    return { x: x, y: y, dir: d };
+}
+
+// World-px centers of the chevron segments for a hint cell: the shared-edge
+// midpoint, then INSET + DEPTH/2 + i*SPACING px along the pointed
+// direction. Pure layout, directly testable; rot is the sprite_rot angle.
+export function start_hint_segments(hint, cellPx, cell) {
+    var dx = DX[hint.dir], dy = DY[hint.dir];
+    var edgeX = cellPx.x - dx * cell / 2;
+    var edgeY = cellPx.y - dy * cell / 2;
+    var segs = [];
+    for (var i = 0; i < START_HINT_CHEVRONS; i++) {
+        var step = START_HINT_INSET + START_HINT_DEPTH / 2 + i * START_HINT_SPACING;
+        segs.push({ x: edgeX + dx * step, y: edgeY + dy * step,
+            rot: arrow_angle_for(hint.dir) });
+    }
+    return segs;
+}
+
+// Opacity of segment i: a sine wave whose peak travels toward higher i —
+// along the pointed direction, away from Toudou. Reduced motion rests at
+// the cap. Pure: takes the clock explicitly.
+export function start_hint_alpha(i, elapsedMs, reduced) {
+    if (reduced) { return START_HINT_ALPHA_MAX; }
+    var wave = 0.5 + 0.5 * Math.sin(elapsedMs * 2 * Math.PI / START_HINT_WAVE_MS
+        - i * START_HINT_PHASE);
+    return START_HINT_ALPHA_MIN + (START_HINT_ALPHA_MAX - START_HINT_ALPHA_MIN) * wave;
+}
+
+Renderer.prototype.start_hint_cell = function() {
+    return start_hint_cell(this.run, this.map);
+};
+
+// One ordered call from Renderer.draw, placed with the per-frame entities
+// so the overflow-strip re-blit occludes the band like every other board
+// object.
+Renderer.prototype.draw_start_hint = function(ctx) {
+    var hint = this.start_hint_cell();
+    if (!hint) { return; }
+    var segs = start_hint_segments(hint, this.cell_px(hint.x, hint.y), this.cell);
+    ctx.save();
+    for (var i = 0; i < segs.length; i++) {
+        ctx.globalAlpha = start_hint_alpha(i, this.elapsed, this.reduced);
+        this.sprite_rot('start-chevron', segs[i].x, segs[i].y, segs[i].rot);
+    }
+    ctx.restore();
+};
 
 Renderer.prototype.toudou_anim = function(name, then) {
     this.toudou.anim = name;

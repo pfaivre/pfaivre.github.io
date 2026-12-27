@@ -27,6 +27,7 @@ function navigationFixture(options) {
             calls.push(['begin', style, origin, dir, screen]);
         },
         compute_ui_layout: () => { calls.push(['compute']); },
+        reset_board_zoom: () => { calls.push(['reset_zoom']); },
         cancel_pan: () => { calls.push(['cancel_pan']); },
         build_bg: () => { calls.push(['build_bg']); }
     };
@@ -77,7 +78,7 @@ test('navigation: transition capture precedes every screen and renderer mutation
         ['pair', 'intro', 'levels'], ['begin', 'iris', origin, 1, 'intro'],
         ['clear_guides'], ['screen', 'levels'], ['modal', null],
         ['scroll_cancel'], ['scroll_reset', 'levels'], ['cursor', ''], ['invalidate'],
-        ['compute'], ['cancel_pan'], ['focus', null], ['level', false]
+        ['compute'], ['reset_zoom'], ['cancel_pan'], ['focus', null], ['level', false]
     ]);
     assertDeepEqual(f.state(), {
         screen: 'levels', modal: null, focus: null, layoutKey: null, widgetsKey: null,

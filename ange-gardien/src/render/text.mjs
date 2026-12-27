@@ -129,6 +129,28 @@ Renderer.prototype.draw_text = function(cx, y, text, color, scale, big) {
     return this.draw_text_left(Math.round(cx - w / 2), y, text, color, scale, big);
 };
 
+// Frame-space projection of a board floating text (used by Renderer.draw,
+// which draws the texts outside the world transform so glyphs stay on the
+// integer UI grid at a fractional board zoom). The world-space centering
+// round happens BEFORE the board-zoom scale — the same order the old
+// world-CTM draw used — so at boardZoom == S the result is pixel-identical
+// to the old path; at a fractional board zoom draw_text_left rounds the
+// frame position onto the integer grid. `ty` is the already-rounded world
+// y (the float-up animation). Returns the main-text left/top in frame px,
+// the integer glyph scale, and the shadow offset in frame px.
+Renderer.prototype.float_text_frame_pos = function(t, ty, ts) {
+    var L = this.uiLayout;
+    var bz = this.boardZoom;
+    var wWorld = this.text_width(t.text, ts);
+    var leftWorld = Math.round(t.x - wWorld / 2);
+    return {
+        x: L.worldX + (leftWorld - Math.round(this.camera.x)) * bz,
+        y: L.worldY + (ty - Math.round(this.camera.y)) * bz,
+        ss: Math.max(1, Math.round(ts * bz)),
+        off: Math.max(1, Math.round(Math.max(1, ts - 1) * bz))
+    };
+};
+
 Renderer.prototype.text_width = function(text, scale, big) {
     scale = scale || 2;
     var m = font_metrics(big);

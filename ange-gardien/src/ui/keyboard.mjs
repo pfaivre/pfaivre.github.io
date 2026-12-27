@@ -72,6 +72,17 @@ export function createKeyboard() {
                 e.preventDefault();
             }
             else if (k === 'n' || k === 'N') { state.new_attempt(state.rand_seed()); }
+            else if ((k === '+' || k === '=') && !e.ctrlKey && !e.metaKey) {
+                // Board zoom (SPEC §4.6): one detent per press, anchored at
+                // the viewport center. Modified presses (Ctrl/Cmd +/-) stay
+                // with the browser's own zoom shortcuts.
+                state.renderer.step_board_zoom_detent(1);
+                e.preventDefault();
+            }
+            else if ((k === '-' || k === '_') && !e.ctrlKey && !e.metaKey) {
+                state.renderer.step_board_zoom_detent(-1);
+                e.preventDefault();
+            }
             else if (k === 'Escape') { state.show_screen('levels'); }
         } else {
             if (k === 'Tab' || k === 'ArrowRight' || k === 'ArrowDown') { state.move_focus(e.shiftKey ? -1 : 1); e.preventDefault(); }
