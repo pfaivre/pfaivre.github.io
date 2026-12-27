@@ -180,6 +180,7 @@ Collecting all eight vegetables completes the Jackpotager achievement.
 - Right-click removes an arrow.
 - Selecting a cell containing the other tool swaps the objects when possible.
 - Use the on-canvas buttons for launching, stopping, navigation, purchases, and settings.
+- Pinch with two fingers on the board to zoom out/in (§4.6); a finger on the HUD keeps its button press.
 
 A hover or focus indicator shows whether the current cell can accept the selected action.
 
@@ -192,6 +193,7 @@ A hover or focus indicator shows whether the current cell can accept the selecte
 - **Enter:** place, remove, or activate the focused control.
 - **Space:** launch or stop during a level; key auto-repeat is ignored.
 - **N:** generate a new map.
+- **+ / -:** zoom the board one detent in / out (§4.6; also = / _).
 - **Esc:** go back or close a modal.
 - **M:** mute or unmute sound.
 
@@ -206,9 +208,10 @@ Entering a screen resets its scroll state.
 
 - **Wheel:** scrolling over an overflowing viewport updates its target. Line-based deltas
   are multiplied by 16 px and page-based deltas by the viewport height. Wheel input outside
-  the viewport, on the introduction or game screen, or when content does not overflow is not
-  captured; while a modal is open the wheel only scrolls its overflowing content region
-  (below).
+  the viewport, on the introduction screen, or when content does not overflow is not
+  captured; on the game screen the wheel over the world viewport zooms the board (§4.6)
+  and stays inert elsewhere; while a modal is open the wheel only scrolls its overflowing
+  content region (below).
 - **Focus reveal:** Tab navigation brings an offscreen focused widget into view. Reveal is
   calculated in target-offset coordinates, including while an earlier scroll animation is
   still running. Focus movement on scrollable widgets cancels a fling even when no target
@@ -251,9 +254,10 @@ clipped. Version tags in the release notes carry a paragraph margin above them.
 ### 4.4 Game camera pan
 
 A pointer drag greater than 8 px on the game screen enters manual camera pan. Movement is
-absolute from the drag start, with screen deltas divided by the renderer zoom. In-bounds
+absolute from the drag start, with screen deltas divided by the board zoom (§4.6). In-bounds
 dragging is 1:1. Each axis uses `Renderer.camera_bounds()` independently; an axis where
-the world fits the viewport remains fixed and centered.
+the world fits the viewport remains fixed and centered — at the default zoom this is the
+usual zoomed-in panning view, and zoomed all the way out (§4.6) both axes rest centered.
 
 Overscroll uses 0.35 resistance independently per axis. Releasing an overscrolled camera
 animates both targets back through `update_camera` and finishes when both axes are within
@@ -261,11 +265,12 @@ animates both targets back through `update_camera` and finishes when both axes a
 
 An in-bounds release can fling when either axis reaches 0.3 px/ms, using the same 100 ms
 window, velocity averaging, 0.95 decay, and 0.02 px/ms stop threshold as menu scrolling.
-Screen velocity is converted to world units using the zoom. An axis that reaches its edge
+Screen velocity is converted to world units using the board zoom. An axis that reaches its edge
 stops while the other axis can continue.
 
 Follow mode, screen changes, new maps, new pointer gestures, and `pointercancel` cancel
-active pan motion and restore clamped camera bounds. Reduced motion suppresses fling while
+active pan motion and restore clamped camera bounds — and the interrupted gesture never
+turns into a click on release. Reduced motion suppresses fling while
 leaving direct dragging available.
 
 ### 4.5 Guide pop-up
@@ -302,6 +307,44 @@ integer cap (whole UI pixels only); short wide screens place the scene beside th
 The preview scene snaps to whole multiples of the UI pixel scale (128·m·S × 96·m·S for
 the 4×3-cell scene, integer m ≥ 1 — m = 1 shows it exactly like in-game) and is omitted
 when even one multiple does not fit, rather than drawn off-grid.
+
+### 4.6 Board zoom
+
+The board defaults to the UI scale S — the legible zoomed-in view, exactly as before —
+and the player can zoom on demand within [min, S + 1]: the lower bound min is the scale
+at which the whole 15×10 grid fits the world viewport ABOVE the HUD bar
+(`min(S, worldW/544, worldH/384)`), so nothing hides behind the HUD; the upper bound is
+one integer level above the default. Resting zoom snaps to DETENTS — every integer level
+in range plus both bounds — so integer levels stay pixel-crisp while the whole-grid view
+remains reachable on phones:
+
+- **Mouse wheel** over the world viewport: one detent per notch (100 normalized px,
+  wheel down = out), animated (~180 ms, ease-in-out), anchored at the cursor. Over the
+  HUD bar or outside the world viewport the wheel stays inert. Small deltas accumulate
+  across consecutive wheel events; handling the wheel anywhere else, blocked input, or
+  any pointer/key press resets the remainder.
+- **Touch pinch** on the board (both fingers over the world viewport): CONTINUOUS during
+  the gesture — zoom follows the finger distance ratio, anchored at the midpoint, and the
+  midpoint drag also pans. On release or interruption (either finger lifts or is
+  cancelled, a modal opens, the screen changes or a transition starts) the zoom snaps,
+  animated, to the nearest detent. A finger on the HUD keeps its button press (whatever
+  the down order) and never engages a pinch; a second finger cancels a running pan or
+  scroll (§4.4) and the interrupted gesture never clicks through. The pinch owns both
+  fingers — no placement, pan or click-through — and remaining fingers stay dropped until
+  they lift.
+- **Keyboard + / -** (also = / _, without Ctrl/Cmd — modified presses stay with the
+  browser's own zoom shortcuts): one detent per press, animated, anchored at the
+  viewport center.
+
+Every change keeps the world point under the anchor fixed on screen and clamps the
+camera into its bounds; steps chain from the running animation's target so rapid inputs
+each advance a level. User zoom yields follow mode (like a pan starts one), and a resize
+or a reduced-motion change finishes a running step instantly at its target. Reduced
+motion applies steps and snaps instantly. Screen switches
+and level entries reset the zoom to S; poofs and map rerolls (N) keep it. Between
+detents (mid-gesture or mid-animation) the board scale is fractional: sprites snap to
+the backing-pixel grid and board floating text rides the integer UI grid (§7.1). Wheel,
+pinch and keys are inert while a modal or transition is open.
 
 ## 5. Score, rewards, and persistence
 
@@ -409,19 +452,25 @@ neighbor sampling so pixels remain sharp.
 
 **Uniform pixel scaling.** The whole game renders on ONE global integer pixel scale S,
 derived from the safe frame on every resize (S = max(min, floor(min(frameW/544,
-frameH/384))), min = 1 on desktop, 2 on touch; board zoom and UI scale are the same
-value). One virtual pixel is S CSS px on every screen and in every space. Every
-rasterized element snaps to this grid: sprites, text and particles draw in world/UI
-units under the integer scale; the wood texture and the vegetable glow bake at
-virtual-pixel resolution and upscale by an integer factor; menu and title backgrounds
-bake at the visible world size and draw at S with integer offsets; guide preview scenes
-snap to whole multiples of S; dither cells snap to S. Deliberate exceptions: transition
-motion (iris edge, content slides) stays smooth; fractional device-pixel-ratio
-displays cannot factor into whole numbers (the renderer falls back to device-pixel
-rendering there); guide and intro modals cap their local scale by viewport height
-(integer cap, never above S) so short frames stay readable; and the per-font text
-shadow keeps a flat unscaled offset/blur (1px small font, 2px big font) — finer than
-the glyph grid at S > 1, a deliberate look.
+frameH/384))), min = 1 on desktop, 2 on touch). One virtual pixel is S CSS px on every
+screen and in every UI space. Every rasterized element snaps to this grid: sprites,
+text and particles draw in world/UI units under the integer scale; the wood texture
+and the vegetable glow bake at virtual-pixel resolution and upscale by an integer
+factor; menu and title backgrounds bake at the visible world size and draw at S with
+integer offsets; guide preview scenes snap to whole multiples of S; dither cells snap
+to S. **Board zoom.** The game world renders at the board zoom Z, which DEFAULTS to S (the
+legible zoomed-in view) and which the player can zoom on demand (§4.6) within
+[min, S + 1], resting on detents (integer levels plus both bounds). Between detents —
+mid-pinch or mid-animation — Z is fractional: sprites snap to the backing-pixel grid
+under the fractional transform, and board floating text detaches from the world
+transform to ride the integer UI grid at an integer scale derived from Z (never below
+1), so glyphs stay crisp. Deliberate exceptions: the fractional board zoom between
+detents; transition motion (iris edge, content slides) stays smooth; fractional
+device-pixel-ratio displays cannot factor into whole numbers (the renderer falls back
+to device-pixel rendering there); guide and intro modals cap their local scale by
+viewport height (integer cap, never above S) so short frames stay readable; and the
+per-font text shadow keeps a flat unscaled offset/blur (1px small font, 2px big font) —
+finer than the glyph grid at S > 1, a deliberate look.
 
 The board has a subtle alternating-tile shading aid. Tall objects overflow into the tile
 above and occlude objects behind them in row-major order. Placed items, pickups, Toudou,
@@ -459,8 +508,8 @@ Animation communicates game state:
 - Carrots, coins, and vegetables have pickup animations and sound.
 - Wall toggles animate every affected wall and emit dust.
 - Bush hits shake the bush and eject leaves; cut bushes also eject leaves.
-- Leaving the grid produces a jump: water edges end in a plunge and splash, while the
-  south edge disappears behind the HUD.
+- Leaving the grid produces a jump: water edges end in a plunge and splash, while on
+  short frames the south edge can disappear behind the HUD.
 - Menu scrolling and camera panning provide direct manipulation, animated target tracking,
   fling inertia, and rubber-band edge feedback as specified in sections 4.3–4.4.
 - Floating text, particles, confetti, and screen shake reinforce pickups and outcomes.

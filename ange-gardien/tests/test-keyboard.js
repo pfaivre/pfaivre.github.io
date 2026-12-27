@@ -14,7 +14,8 @@ function keyboardFixture(options) {
         set_cursor: (x, y) => {
             calls.push(['cursor', x, y]);
             state.renderer.cursor = { x, y };
-        }
+        },
+        step_board_zoom_detent: dir => { calls.push(['zoom_detent', dir]); }
     };
     Object.assign(state, {
         unlock_audio: () => { calls.push(['unlock']); },
@@ -194,6 +195,41 @@ test('keyboard: game enter, space, new-attempt, and escape policies are preserve
         f.press(scenario.key, scenario.event);
         assertDeepEqual(f.calls.slice(2), scenario.expected);
     });
+});
+
+test('keyboard: +/- zoom the board on the game screen only', () => {
+    const f = keyboardFixture({});
+    ['+', '=', '-', '_'].forEach(k => f.press(k));
+    assertDeepEqual(f.calls, [
+        ['unlock'], ['blocked'], ['zoom_detent', 1], ['prevent'],
+        ['unlock'], ['blocked'], ['zoom_detent', 1], ['prevent'],
+        ['unlock'], ['blocked'], ['zoom_detent', -1], ['prevent'],
+        ['unlock'], ['blocked'], ['zoom_detent', -1], ['prevent']
+    ]);
+    const menu = keyboardFixture({ screen: 'levels', run: null });
+    menu.press('+');
+    assertDeepEqual(menu.calls, [['unlock'], ['blocked']], 'no zoom off the game screen');
+    const modal = keyboardFixture({ modal: {} });
+    modal.press('-');
+    assertDeepEqual(modal.calls, [['unlock'], ['blocked']], 'no zoom under a modal');
+});
+
+test('keyboard: Ctrl/Cmd +/- stay with the browser zoom shortcuts', () => {
+    const f = keyboardFixture({});
+    f.press('+', { ctrlKey: true });
+    f.press('=', { metaKey: true });
+    f.press('-', { ctrlKey: true });
+    f.press('_', { metaKey: true });
+    assertDeepEqual(f.calls, [
+        ['unlock'], ['blocked'],
+        ['unlock'], ['blocked'],
+        ['unlock'], ['blocked'],
+        ['unlock'], ['blocked']
+    ], 'modified presses neither zoom nor preventDefault');
+    // Unmodified presses still zoom one detent.
+    const g = keyboardFixture({});
+    g.press('+');
+    assertDeepEqual(g.calls, [['unlock'], ['blocked'], ['zoom_detent', 1], ['prevent']]);
 });
 
 test('keyboard: non-game navigation keeps focus and back behavior', () => {

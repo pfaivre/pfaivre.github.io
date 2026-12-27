@@ -75,7 +75,7 @@ export function shortest_angle_delta(from, to) {
 // Minimum imports to construct a Renderer:
 //   import { Renderer } from './renderer.mjs';
 //   import '../ui/frame.mjs';    // read_insets, compute_ui_layout (resize calls them)
-//   import '../render/camera.mjs'; // clamp_camera (resize calls it)
+//   import '../render/camera.mjs'; // clamp_camera, clamp_board_zoom (resize calls them)
 // The constructor calls this.resize(), which invokes those prototype methods.
 // Pages that also call frame(), set_map(), or draw() need the full extension
 // set (sprites, text, particles, effects, toudou, butterfly, board, background,
@@ -182,6 +182,8 @@ export function Renderer(canvas) {
     this.dpr = 1;
     this.renderScale = 1;
     this.zoom = 1;
+    this.boardZoom = 1; // world scale; defaults to zoom, user can zoom out (camera.mjs)
+    this.zoomAnim = null; // running detent step / snap animation (camera.mjs)
     this.camera = { x: 0, y: 0, targetX: 0, targetY: 0, mode: 'manual' };
     this.pan_gesture = AGGestures.create_pan();
     this.hudLayout = null;
@@ -206,14 +208,15 @@ Renderer.prototype.simulation_paused = function() {
     return this.guide_open || this.transition_active();
 };
 
-// ONE global integer pixel scale for the whole game (backlog "inconsistent
-// pixel definition"): the board zoom and the UI scale are the SAME value S,
-// derived from the frame exactly like the zoom always was. A virtual pixel is
-// therefore S frame px on every screen and in every space, and every bake
+// ONE global integer pixel scale for the UI (backlog "inconsistent pixel
+// definition"): S is derived from the frame exactly like the zoom always
+// was. A virtual pixel is S frame px in every UI space, and every UI bake
 // (wood, glow, backgrounds) rasterizes at virtual resolution and upscales by
-// an integer factor — uniform pixel scaling everywhere. S is uncapped (the
-// old UI-scale cap of 4 diverged from the uncapped zoom on very large
-// screens); the touch minimum stays 2 so the board remains readable.
+// an integer factor. The game WORLD renders at the board zoom
+// (Renderer.boardZoom, camera.mjs), which defaults to S but can differ while
+// the user is zoomed (SPEC §4.6/§7.1). S is uncapped (the old UI-scale cap
+// of 4 diverged from the uncapped zoom on very large screens); the touch
+// minimum stays 2 so the board remains readable.
 // Consequence: the touch UI scale is now integer (phones go from 1.5 to 2).
 Renderer.prototype.compute_ui_scale = function(w, h) {
     var fit = Math.min(w / RENDER_W, h / RENDER_H);
@@ -254,6 +257,14 @@ Renderer.prototype.resize = function() {
 
     // One global integer scale S (see compute_ui_scale): zoom IS the UI scale.
     var zoom = this.compute_ui_scale(F.w, F.h);
+    // Board zoom (SPEC §4.6): the WORLD scale defaults to S — the legible
+    // zoomed-in view, exactly as before — and the user can zoom on demand
+    // (wheel, pinch, +/- keys) within [min_board_zoom(), max_board_zoom()].
+    // A renderer at the default follows S across resizes; a user-zoomed
+    // renderer keeps its zoom, re-clamped into the new range below once the
+    // fresh uiLayout exists.
+    var wasDefaultZoom = this.boardZoom === this.zoom;
+    var boardZoom = wasDefaultZoom ? zoom : this.boardZoom;
 
     var renderScale = 1;
     if (typeof window !== 'undefined') {
@@ -274,6 +285,7 @@ Renderer.prototype.resize = function() {
 
     if (w === this.viewW && h === this.viewH && dpr === this.dpr &&
         renderScale === this.renderScale && zoom === this.zoom &&
+        boardZoom === this.boardZoom &&
         F.x === this.ui_frame.x && F.y === this.ui_frame.y &&
         F.w === this.ui_frame.w && F.h === this.ui_frame.h) { return false; }
     this.viewW = w;
@@ -283,10 +295,26 @@ Renderer.prototype.resize = function() {
     this.dpr = dpr;
     this.renderScale = renderScale;
     this.zoom = zoom;
+    this.boardZoom = boardZoom;
     this.canvas.width = Math.max(1, Math.round(w * dpr / renderScale));
     this.canvas.height = Math.max(1, Math.round(h * dpr / renderScale));
     this.ctx.imageSmoothingEnabled = false;
     this.compute_ui_layout();
+    // A running step/snap cannot survive a resize: its anchor and range are
+    // stale. Cancel it — a renderer at the default zoom simply follows the
+    // new S; a user-zoomed renderer completes the step instantly at its
+    // target, re-clamped into the new range (the target is a detent, and the
+    // range bounds are detents too, so the zoom still rests on a detent).
+    if (this.zoomAnim) {
+        var zoomTarget = this.zoomAnim.to;
+        this.zoomAnim = null;
+        if (!wasDefaultZoom) {
+            this.boardZoom = Math.max(this.min_board_zoom(),
+                Math.min(this.max_board_zoom(), zoomTarget));
+        }
+    } else {
+        this.clamp_board_zoom();
+    }
     this.clamp_camera();
     return true;
 };
@@ -453,6 +481,7 @@ Renderer.prototype.frame = function(ts, on_simulation) {
         console.warn('Renderer.frame: live run without simulation callback - the run stays frozen; drive frames through the frame flow');
     }
     this.check_toudou_landing();
+    this.update_zoom_anim(dt);
     this.update_camera(dt);
     this.draw(dt);
     this.update_fx_anims(dt);
@@ -615,7 +644,7 @@ Renderer.prototype.draw = function(dt) {
     if ((this.uiLayout.worldX !== 0 || this.uiLayout.worldY !== 0) && ctx.translate) {
         ctx.translate(this.uiLayout.worldX, this.uiLayout.worldY);
     }
-    if (this.zoom !== 1 && ctx.scale) { ctx.scale(this.zoom, this.zoom); }
+    if (this.boardZoom !== 1 && ctx.scale) { ctx.scale(this.boardZoom, this.boardZoom); }
     if ((this.camera.x !== 0 || this.camera.y !== 0) && ctx.translate) {
         ctx.translate(-Math.round(this.camera.x), -Math.round(this.camera.y));
     }
@@ -729,7 +758,7 @@ Renderer.prototype.draw = function(dt) {
                 : Math.round(Math.sin(this.elapsed / 380 + vgx * 4 + vgy * 6) * 2);
             var vlift = hover_lift(6, vbob, vp.y - vh / 2 - this.oy);
             var vx0 = Math.round(vp.x - vw / 2), vy0 = Math.round(vp.y - vh / 2 - vlift);
-            this.sprite_glow(vname, vx0, vy0, vw, vh);
+            this.sprite_glow(vname, vx0, vy0, vw, vh, 1, this.boardZoom);
             this.sprite(vname, vx0, vy0, vw, vh);
         }
     }
@@ -750,16 +779,6 @@ Renderer.prototype.draw = function(dt) {
     if (in_game) { this.draw_fx_anims(false); }
     if (in_game && this.map) { this.draw_butterfly(); }
     this.draw_particles();
-    for (i = 0; i < this.texts.length; i++) {
-        var t = this.texts[i];
-        var ta = 1 - t.life / t.max;
-        var ty = Math.round(t.y - Math.floor(t.life / 60) * 2);
-        var ts = t.scale || 1;
-        var off = Math.max(1, ts - 1);
-        ctx.globalAlpha = ta;
-        this.draw_text(t.x + off, ty + off, t.text, '#5b4636', ts);
-        this.draw_text(t.x, ty, t.text, t.color, ts);
-    }
     ctx.globalAlpha = 1;
     if (in_game && this.cursor && this.run && this.run.state === 'placing') {
         var cp2 = this.cell_px(this.cursor.x, this.cursor.y);
@@ -774,6 +793,30 @@ Renderer.prototype.draw = function(dt) {
             this.cell - 6, this.cell - 6);
     }
     ctx.restore();
+    // Floating texts ride the integer UI pixel grid (board zoom-out): under
+    // a fractional board zoom the world CTM would resample the baked glyph
+    // canvases off-grid, so they draw in frame space at an integer scale
+    // derived from the board zoom, anchored at their world position through
+    // the same transform the world draw used (camera rounded to world px) —
+    // float_text_frame_pos (text.mjs) keeps the world-space rounding order,
+    // so at boardZoom == S the draw is pixel-identical to the old world-space
+    // path. They no longer inherit the screen shake — static text stays
+    // readable.
+    if (this.texts.length) {
+        ctx.save();
+        if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }
+        for (i = 0; i < this.texts.length; i++) {
+            var t = this.texts[i];
+            var ta = 1 - t.life / t.max;
+            var ty = Math.round(t.y - Math.floor(t.life / 60) * 2);
+            var pos = this.float_text_frame_pos(t, ty, t.scale || 1);
+            ctx.globalAlpha = ta;
+            this.draw_text_left(pos.x + pos.off, pos.y + pos.off, t.text, '#5b4636', pos.ss);
+            this.draw_text_left(pos.x, pos.y, t.text, t.color, pos.ss);
+        }
+        ctx.globalAlpha = 1;
+        ctx.restore();
+    }
     if (this.ui_draw) {
         ctx.save();
         if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }

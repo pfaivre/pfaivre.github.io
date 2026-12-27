@@ -440,6 +440,9 @@ import { createAudio } from '../audio/engine.mjs';
     }
 
     function on_pointer_down(e) {
+        // Any pointer press breaks a wheel-zoom accumulation in progress:
+        // the remainder must not fire a stale detent step afterwards.
+        AGInput.reset_wheel_zoom();
         AGPointer.on_pointer_down(e, pointer_event_state());
     }
 
@@ -472,6 +475,7 @@ import { createAudio } from '../audio/engine.mjs';
             input_blocked: input_blocked,
             modal: modal,
             screen: screen,
+            renderer: renderer,
             current_layout: AGWidgetFlow.current_layout,
             scroll_target: AGWidgetFlow.scroll_target,
             set_scroll_target: AGWidgetFlow.set_scroll_target,
@@ -480,6 +484,8 @@ import { createAudio } from '../audio/engine.mjs';
     }
 
     function on_key(e) {
+        // Same wheel-accumulation reset as pointer presses (see above).
+        AGInput.reset_wheel_zoom();
         AGKeyboard.on_key(e, {
             unlock_audio: function() { AGAUDIO.unlock(); },
             input_blocked: input_blocked,

@@ -27,6 +27,11 @@ export function createNavigation({
         renderer.screen_name = name;
         renderer.guide_open = false;
         renderer.compute_ui_layout();
+        // Board zoom (SPEC §4.6) resets to the default S on every screen
+        // switch — which every level entry flows through (start_level calls
+        // show_screen). Poofs and map rerolls stay on the same screen and
+        // keep the player's zoom.
+        renderer.reset_board_zoom();
         renderer.cancel_pan();
         // No background build here: every draw path ensures its own kind
         // lazily through the self-guarded builders (background.mjs), so a
