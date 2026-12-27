@@ -269,7 +269,8 @@ Screen velocity is converted to world units using the board zoom. An axis that r
 stops while the other axis can continue.
 
 Follow mode, screen changes, new maps, new pointer gestures, and `pointercancel` cancel
-active pan motion and restore clamped camera bounds. Reduced motion suppresses fling while
+active pan motion and restore clamped camera bounds — and the interrupted gesture never
+turns into a click on release. Reduced motion suppresses fling while
 leaving direct dragging available.
 
 ### 4.5 Guide pop-up
@@ -320,19 +321,26 @@ remains reachable on phones:
 - **Mouse wheel** over the world viewport: one detent per notch (100 normalized px,
   wheel down = out), animated (~180 ms, ease-in-out), anchored at the cursor. Over the
   HUD bar or outside the world viewport the wheel stays inert. Small deltas accumulate
-  across events; handling the wheel anywhere else resets the remainder.
+  across consecutive wheel events; handling the wheel anywhere else, blocked input, or
+  any pointer/key press resets the remainder.
 - **Touch pinch** on the board (both fingers over the world viewport): CONTINUOUS during
   the gesture — zoom follows the finger distance ratio, anchored at the midpoint, and the
-  midpoint drag also pans. On release (either finger lifts or is cancelled) the zoom
-  snaps, animated, to the nearest detent. A finger on the HUD keeps its button press and
-  never engages a pinch. The pinch owns both fingers — no placement, pan or
-  click-through — and remaining fingers stay dropped until they lift.
-- **Keyboard + / -** (also = / _): one detent per press, animated, anchored at the
+  midpoint drag also pans. On release or interruption (either finger lifts or is
+  cancelled, a modal opens, the screen changes or a transition starts) the zoom snaps,
+  animated, to the nearest detent. A finger on the HUD keeps its button press (whatever
+  the down order) and never engages a pinch; a second finger cancels a running pan or
+  scroll (§4.4) and the interrupted gesture never clicks through. The pinch owns both
+  fingers — no placement, pan or click-through — and remaining fingers stay dropped until
+  they lift.
+- **Keyboard + / -** (also = / _, without Ctrl/Cmd — modified presses stay with the
+  browser's own zoom shortcuts): one detent per press, animated, anchored at the
   viewport center.
 
 Every change keeps the world point under the anchor fixed on screen and clamps the
 camera into its bounds; steps chain from the running animation's target so rapid inputs
-each advance a level. Reduced motion applies steps and snaps instantly. Screen switches
+each advance a level. User zoom yields follow mode (like a pan starts one), and a resize
+or a reduced-motion change finishes a running step instantly at its target. Reduced
+motion applies steps and snaps instantly. Screen switches
 and level entries reset the zoom to S; poofs and map rerolls (N) keep it. Between
 detents (mid-gesture or mid-animation) the board scale is fractional: sprites snap to
 the backing-pixel grid and board floating text rides the integer UI grid (§7.1). Wheel,

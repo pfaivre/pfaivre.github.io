@@ -24,6 +24,10 @@ export function createPointer({
     // they lift: their moves neither hover nor gesture, and their up never
     // clicks through. A fresh down with the same pointerId revives it.
     var dropped = {};
+    // UI widgets pressed by a non-gesture finger (SPEC §4.6: a finger on the
+    // HUD keeps its button press): pointerId -> action, tracked on the down
+    // so the up can activate only over the same widget — never a cell.
+    var presses = {};
 
     // Scrollable modal content hit test: the cheap guards stay here (no
     // coordinate read unless a scrollable modal is open), while the region
@@ -58,23 +62,48 @@ export function createPointer({
         try { get_canvas().setPointerCapture(id); } catch (err) {}
     }
 
+    // ONE termination path for every pinch ending (owning finger up or
+    // cancel, modal or screen change, pointer leave, transition): the
+    // remaining fingers stay dropped until they lift — no click-through —
+    // and the zoom rests on the nearest detent (SPEC §4.6). A screen change
+    // already reset the zoom (navigation.show_screen), which makes the snap
+    // a no-op there.
+    function finish_pinch(state) {
+        for (var id in pointers) { dropped[id] = true; }
+        pinch = null;
+        pointer_down = false;
+        gesture_id = null;
+        presses = {};
+        state.renderer.clamp_camera();
+        state.renderer.snap_board_zoom();
+        get_canvas().style.cursor = '';
+    }
+
     function on_pointer_down(e, state) {
         if (e.button === 2) { return; }
         audio.unlock(); // idempotent, safe during transitions
         if (input_blocked()) { return; }
         pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
         delete dropped[e.pointerId];
+        delete presses[e.pointerId];
         if (pinch) {
             // Third finger during a pinch: tracked, never gestures.
             capture_pointer(e.pointerId);
             return;
         }
         if (pointer_down) {
-            // A new pointer stops active motions (SPEC §4.3/§4.4), then
-            // either engages pinch-to-zoom — game board, BOTH fingers over
-            // the world viewport (a finger on the HUD keeps its button
-            // press) — or is tracked without stealing the running
-            // single-pointer gesture.
+            // A new pointer gesture cancels active motions (SPEC §4.3/§4.4).
+            // When a motion was actually running, the first pointer's
+            // gesture is consumed with it — its owner stays dropped until it
+            // lifts, so the cancelled motion never turns into a click on
+            // release (no placement, no stale-origin re-pan). The new
+            // pointer either engages pinch-to-zoom — game board, BOTH
+            // fingers over the world viewport — or may press UI widgets
+            // itself (SPEC §4.6: a finger on the HUD keeps its button
+            // press).
+            var had_motion = state.renderer.is_panning() ||
+                scroll_gesture.is_dragging(state.screen) ||
+                !!(modal_drag && modal_drag.scrolling);
             state.renderer.cancel_pan();
             scroll_gesture.cancel(state.screen, current_layout());
             if (state.modal_drag_cancel) { state.modal_drag_cancel(); }
@@ -85,6 +114,9 @@ export function createPointer({
                     world_hit(state, first.x, first.y) &&
                     world_hit(state, e.clientX, e.clientY)) {
                 var dx = e.clientX - first.x, dy = e.clientY - first.y;
+                // The fingers own the zoom now: cancel any running step/snap
+                // before capturing the start ratio.
+                state.renderer.zoomAnim = null;
                 pinch = { ids: [gesture_id, e.pointerId],
                     startDist: Math.max(1, Math.sqrt(dx * dx + dy * dy)),
                     startZoom: state.renderer.boardZoom,
@@ -98,6 +130,18 @@ export function createPointer({
                 state.set_hover_action(null);
                 state.renderer.hover_cell = null;
                 get_canvas().style.cursor = '';
+            } else {
+                if (had_motion && gesture_id !== null) {
+                    // The cancelled motion must not fire a click on release.
+                    dropped[gesture_id] = true;
+                    pointer_down = false;
+                    gesture_id = null;
+                    state.set_hover_action(null);
+                    state.renderer.hover_cell = null;
+                    get_canvas().style.cursor = '';
+                }
+                var p = pick(e.clientX, e.clientY);
+                if (p && p.type === 'ui') { presses[e.pointerId] = p.action; }
             }
             capture_pointer(e.pointerId);
             return;
@@ -122,28 +166,34 @@ export function createPointer({
     function on_pointer_move(e, state) {
         // Gate motion too: a pan/scroll drag must not start or continue on the
         // incoming screen while the overlay runs (a pointer held down before
-        // the transition began would otherwise hit-test the new screen).
-        if (input_blocked()) { return; }
+        // the transition began would otherwise hit-test the new screen). A
+        // transition also interrupts a pinch: drop it here so a stale ratio
+        // cannot resume on the incoming screen (navigation resets the zoom
+        // itself on screen changes, making the snap a no-op).
+        if (input_blocked()) {
+            if (pinch) { finish_pinch(state); }
+            return;
+        }
         if (pointers[e.pointerId]) {
             pointers[e.pointerId].x = e.clientX;
             pointers[e.pointerId].y = e.clientY;
         }
         if (dropped[e.pointerId]) { return; }
-        // Keep the event time on synthetic re-fires (refresh_hover) so they
-        // stay on the same clock and carry no new motion sample.
-        last_pointer = { clientX: e.clientX, clientY: e.clientY,
-            timeStamp: input.event_time(e), pointerId: e.pointerId };
-
+        if (pointer_down && gesture_id !== null && e.pointerId !== undefined &&
+                gesture_id !== undefined && e.pointerId !== gesture_id) {
+            // A second tracked pointer must not drive the running gesture,
+            // and must not overwrite last_pointer (hover refresh re-fires
+            // it through these same guards).
+            return;
+        }
         if (pinch) {
             if (e.pointerId !== pinch.ids[0] && e.pointerId !== pinch.ids[1] &&
                     e.pointerId !== undefined) { return; }
             if (state.screen !== 'game' || state.modal) {
-                // The screen changed under the gesture (Escape, modal):
-                // drop the pinch instead of zooming the incoming screen.
-                for (var id in pointers) { dropped[id] = true; }
-                pinch = null;
-                state.renderer.clamp_camera();
-                get_canvas().style.cursor = '';
+                // The screen changed under the gesture (Escape, modal): end
+                // the pinch through the snapping path instead of zooming the
+                // incoming screen.
+                finish_pinch(state);
                 return;
             }
             var m = pinch_metrics();
@@ -163,11 +213,10 @@ export function createPointer({
             get_canvas().style.cursor = 'grabbing';
             return;
         }
-        if (pointer_down && gesture_id !== null && e.pointerId !== undefined &&
-                gesture_id !== undefined && e.pointerId !== gesture_id) {
-            // A second tracked pointer must not drive the running gesture.
-            return;
-        }
+        // Keep the event time on synthetic re-fires (refresh_hover) so they
+        // stay on the same clock and carry no new motion sample.
+        last_pointer = { clientX: e.clientX, clientY: e.clientY,
+            timeStamp: input.event_time(e), pointerId: e.pointerId };
 
         // Scrollable modal content drags through the same gesture machinery
         // as the menu screens: past the pan threshold the drag begins, then
@@ -239,24 +288,33 @@ export function createPointer({
             // A dropped finger lifting: silent cleanup, never a click.
             delete dropped[e.pointerId];
             delete pointers[e.pointerId];
+            delete presses[e.pointerId];
             try { get_canvas().releasePointerCapture(e.pointerId); } catch (err) {}
             return;
         }
         delete pointers[e.pointerId];
+        if (presses[e.pointerId] !== undefined) {
+            // A non-gesture finger that pressed a UI widget on the way down
+            // (SPEC §4.6: a finger on the HUD keeps its button press):
+            // activate only if it lifts over the same widget — never a cell
+            // placement, never a pan.
+            var action = presses[e.pointerId];
+            delete presses[e.pointerId];
+            try { get_canvas().releasePointerCapture(e.pointerId); } catch (err) {}
+            if (input_blocked()) { return; }
+            var pp = pick(e.clientX, e.clientY);
+            if (pp && pp.type === 'ui' && pp.action === action) {
+                state.set_pressed(action, state.renderer.elapsed);
+                activate(action);
+            }
+            return;
+        }
         if (pinch) {
             try { get_canvas().releasePointerCapture(e.pointerId); } catch (err) {}
             if (e.pointerId === pinch.ids[0] || e.pointerId === pinch.ids[1] ||
                     e.pointerId === undefined) {
-                // Either finger lifting ends the pinch; the remaining
-                // fingers stay dropped until they lift — no click-through.
-                // The zoom rests on the nearest detent (SPEC §4.6).
-                for (var id in pointers) { dropped[id] = true; }
-                pinch = null;
-                pointer_down = false;
-                gesture_id = null;
-                state.renderer.clamp_camera();
-                state.renderer.snap_board_zoom();
-                get_canvas().style.cursor = '';
+                // Either owning finger lifting ends the pinch (SPEC §4.6).
+                finish_pinch(state);
             }
             return;
         }
@@ -307,10 +365,11 @@ export function createPointer({
     }
 
     function clear_pointer(state) {
+        if (pinch) { finish_pinch(state); }
         pointer_down = false;
         gesture_id = null;
-        pinch = null;
         pointers = {};
+        presses = {};
         modal_drag = null;
         state.set_hover_action(null);
         state.renderer.hover_cell = null;
@@ -326,21 +385,37 @@ export function createPointer({
         if (modal_drag && modal_drag.scrolling) {
             state.modal_drag_end(input.event_time(null), false);
         }
-        if (pinch) { state.renderer.clamp_camera(); }
         clear_pointer(state);
     }
 
     function on_pointer_cancel(e, state) {
-        delete pointers[e.pointerId];
-        for (var id in pointers) { dropped[id] = true; }
-        if (pinch && (e.pointerId === pinch.ids[0] || e.pointerId === pinch.ids[1] ||
-                e.pointerId === undefined)) {
-            pinch = null;
-            pointer_down = false;
-            gesture_id = null;
-            state.renderer.snap_board_zoom();
+        var id = e.pointerId;
+        delete pointers[id];
+        delete presses[id];
+        try { get_canvas().releasePointerCapture(id); } catch (err) {}
+        if (pinch) {
+            if (id === pinch.ids[0] || id === pinch.ids[1] || id === undefined) {
+                // An owning finger cancelled: end the pinch through the
+                // snapping path (SPEC §4.6); the remaining fingers stay
+                // dropped until they lift.
+                finish_pinch(state);
+                state.renderer.cancel_pan();
+                scroll_gesture.cancel(state.screen, current_layout());
+                state.modal_drag_cancel();
+                clear_pointer(state);
+            }
+            // A third finger cancelling leaves the owning pinch untouched.
+            return;
         }
-        try { get_canvas().releasePointerCapture(e.pointerId); } catch (err) {}
+        if (pointer_down && gesture_id !== null && id !== undefined &&
+                gesture_id !== undefined && id !== gesture_id) {
+            // A non-gesture pointer cancelling must not disturb the running
+            // gesture — only its own tracking goes away.
+            return;
+        }
+        // The gesture owner (or a lone pointer) cancelled: stop all motion
+        // and drop any other tracked fingers so they cannot click through.
+        for (var pid in pointers) { dropped[pid] = true; }
         state.renderer.cancel_pan();
         scroll_gesture.cancel(state.screen, current_layout());
         state.modal_drag_cancel();

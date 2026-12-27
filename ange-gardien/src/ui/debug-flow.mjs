@@ -42,9 +42,11 @@ export function createDebugFlow({
             tap_world: function(wx, wy) {
                 var renderer = get_renderer();
                 var r = get_elements().canvas.getBoundingClientRect();
+                // Same transform as the game draw: camera rounded to whole
+                // world px (see screen_to_world in camera.mjs).
                 var p = AGLayout.to_canvas({
-                    x: (wx - renderer.camera.x) * renderer.boardZoom,
-                    y: (wy - renderer.camera.y) * renderer.boardZoom
+                    x: (wx - Math.round(renderer.camera.x)) * renderer.boardZoom,
+                    y: (wy - Math.round(renderer.camera.y)) * renderer.boardZoom
                 }, { x: renderer.uiLayout.worldX, y: renderer.uiLayout.worldY });
                 on_pointer_down({ button: 0, clientX: r.left + p.x, clientY: r.top + p.y, pointerId: 1 });
                 on_pointer_up({ button: 0, clientX: r.left + p.x, clientY: r.top + p.y, pointerId: 1 });

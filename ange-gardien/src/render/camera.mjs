@@ -37,6 +37,9 @@ Renderer.prototype.is_panning = function() {
 
 Renderer.prototype.start_pan = function(pointer_start_x, pointer_start_y, current_x, current_y, time) {
     this.camera.mode = 'manual';
+    // A new drag owns the camera: cancel any running zoom step so the older
+    // animation cannot override the newer gesture on its next frame.
+    this.zoomAnim = null;
     this.pan_gesture.start(this.camera, pointer_start_x, pointer_start_y, current_x, current_y, time);
 };
 
@@ -85,15 +88,22 @@ Renderer.prototype.update_camera = function(dt) {
     this.clamp_camera();
 };
 
+// Inverts the DRAW transform: the world draw translates by the camera
+// rounded to whole world px (renderer.mjs draw), so the conversion rounds
+// too — picking then hits exactly the cell the user sees under the finger,
+// at any camera position. apply_board_zoom deliberately keeps its anchor
+// math in RAW camera space (the logical anchor stays exact; the drawn
+// anchor wobbles by at most half a board-zoom px, the integer-grid
+// quantization bound).
 Renderer.prototype.screen_to_world = function(sx, sy) {
     var L = this.uiLayout;
     return {
-        x: (sx - L.worldX) / this.boardZoom + this.camera.x,
-        y: (sy - L.worldY) / this.boardZoom + this.camera.y
+        x: (sx - L.worldX) / this.boardZoom + Math.round(this.camera.x),
+        y: (sy - L.worldY) / this.boardZoom + Math.round(this.camera.y)
     };
 };
 
-// --- Board zoom (backlog: on-demand zoom-out, SPEC §4.6) ------------------
+// --- Board zoom (SPEC §4.6) -----------------------------------------------
 // The world scale (boardZoom) DEFAULTS to the UI scale S (Renderer.zoom) —
 // the legible zoomed-in view, exactly as before. The player zooms on demand
 // (mouse wheel, touch pinch, +/- keys) within [min_board_zoom(), max_board_zoom()]:
@@ -150,9 +160,11 @@ Renderer.prototype.reset_board_zoom = function() {
 // Apply a board zoom immediately, keeping the world point under the anchor
 // fixed on screen. `ax`/`ay` are CANVAS px (the screen_to_world convention)
 // and default to the world viewport center. Any active pan motion is
-// cancelled: the zoom owns the camera now. The result is clamped into
-// [min_board_zoom(), max_board_zoom()]; at the bounds the camera still
-// clamps, so the anchor yields at the edges like any camera move.
+// cancelled and follow mode yields: the zoom owns the camera now, like
+// start_pan. The result is clamped into [min_board_zoom(), max_board_zoom()];
+// at the bounds the camera still clamps, so the anchor yields at the edges
+// like any camera move. The anchor math stays in RAW camera space so the
+// logical anchor is exact (see screen_to_world for the rounding policy).
 Renderer.prototype.apply_board_zoom = function(z, ax, ay) {
     var L = this.uiLayout;
     z = Math.max(this.min_board_zoom(), Math.min(this.max_board_zoom(), z));
@@ -163,6 +175,7 @@ Renderer.prototype.apply_board_zoom = function(z, ax, ay) {
     var wx = (ax - L.worldX) / old + this.camera.x;
     var wy = (ay - L.worldY) / old + this.camera.y;
     this.pan_gesture.cancel();
+    this.camera.mode = 'manual';
     this.boardZoom = z;
     this.camera.x = this.camera.targetX = wx - (ax - L.worldX) / z;
     this.camera.y = this.camera.targetY = wy - (ay - L.worldY) / z;
@@ -197,6 +210,13 @@ Renderer.prototype.animate_board_zoom = function(to, ax, ay) {
 Renderer.prototype.update_zoom_anim = function(dt) {
     var a = this.zoomAnim;
     if (!a) { return; }
+    if (this.reduced) {
+        // The OS reduced-motion setting flipped mid-animation: finish
+        // instantly instead of running the fractional travel out.
+        this.zoomAnim = null;
+        this.apply_board_zoom(a.to, a.ax, a.ay);
+        return;
+    }
     a.t += dt;
     var k = a.dur <= 0 ? 1 : Math.min(1, a.t / a.dur);
     if (k >= 1) {
@@ -228,14 +248,16 @@ Renderer.prototype.step_board_zoom_detent = function(dir, ax, ay) {
 };
 
 // Snap to the nearest detent (pinch release). Ties resolve to the lower
-// detent. Anchored at the viewport center unless told otherwise.
+// detent — the epsilon keeps float noise from flipping a mathematical tie
+// to the higher detent. Anchored at the viewport center unless told
+// otherwise.
 Renderer.prototype.snap_board_zoom = function(ax, ay) {
     var d = this.board_zoom_detents();
     var cur = this.zoomAnim ? this.zoomAnim.to : this.boardZoom;
     var best = d[0], bestDist = Math.abs(cur - d[0]);
     for (var i = 1; i < d.length; i++) {
         var dist = Math.abs(cur - d[i]);
-        if (dist < bestDist) { best = d[i]; bestDist = dist; }
+        if (dist < bestDist - 1e-9) { best = d[i]; bestDist = dist; }
     }
     this.animate_board_zoom(best, ax, ay);
 };

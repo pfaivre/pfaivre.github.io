@@ -613,10 +613,10 @@ test('render: sprite_glow snaps the blit to the backing-pixel grid under a trans
 
 test('render: sprite_glow falls back to scale-only blit without getTransform', () => {
     // Without getTransform (older browsers, DOM-less test envs) the fallback
-    // derives k from the scales: board calls (game screen, u=1) use the BOARD
-    // zoom, UI calls the global scale S. e = k / u is the backing px per
-    // caller unit; dest size = baked * u. Fractional coordinates keep the
-    // assertions sensitive to k (integer ones are k-invariant).
+    // derives k from the caller-passed scale: board calls pass the BOARD zoom,
+    // UI calls the global scale S. e = k / u is the backing px per caller
+    // unit; dest size = baked * u. Fractional coordinates keep the assertions
+    // sensitive to k (integer ones are k-invariant).
     const mainCalls = [];
     const mainCtx = { shadowBlur: 0, shadowColor: '', shadowOffsetX: 0, shadowOffsetY: 0,
         imageSmoothingEnabled: false, globalAlpha: 1,
@@ -636,28 +636,33 @@ test('render: sprite_glow falls back to scale-only blit without getTransform', (
         return { width: 0, height: 0, getContext: function() { return ctx; } };
     } };
     try {
-        r.sprite_glow('carrot', 10.3, 20.7, 24, 24);
+        r.sprite_glow('carrot', 10.3, 20.7, 24, 24, 1, r.boardZoom);
         assertEqual(mainCalls.length, 1, 'one blit');
         const blit = mainCalls[0];
         const blur = 7, pad = blur * 2 + 2, k = 2, e = k;   // u = 1
         assertEqual(blit[1], (Math.round(10.3 * e) - pad * k) / e, 'fallback blit x');
         assertEqual(blit[2], (Math.round(20.7 * e) - pad * k) / e, 'fallback blit y');
         assertEqual(blit[3], (24 + pad * 2) * 1, 'fallback dest width = baked * u');
-        // Menu-style call (u = 2): same 24-virtual-px bake, e = k / u = 1.
-        r.sprite_glow('carrot', 10, 20, 48, 48, 2);
+        // Menu-style call (u = 2, UI scale): same 24-virtual-px bake, e = k / u = 1.
+        r.sprite_glow('carrot', 10, 20, 48, 48, 2, r.zoom);
         const menuBlit = mainCalls[1];
         assertEqual(menuBlit[3], (24 + pad * 2) * 2, 'menu fallback dest width = baked * u');
         assertEqual(menuBlit[1], Math.round(10 * 1) - pad * k, 'menu fallback blit x (e = 1)');
-        // Board call with boardZoom BELOW the UI scale (small screens): the
-        // fallback follows the board zoom, not the global scale.
+        // Board call with the board zoom BELOW the UI scale (small screens):
+        // the fallback follows the passed board zoom, not the global scale.
         r.boardZoom = 0.5;
-        r.sprite_glow('carrot', 10.3, 20.7, 24, 24);
+        r.sprite_glow('carrot', 10.3, 20.7, 24, 24, 1, r.boardZoom);
         const smallBlit = mainCalls[2];
         const k2 = 0.5, e2 = k2;
         assertEqual(smallBlit[1], (Math.round(10.3 * e2) - pad * k2) / e2,
-            'board fallback follows boardZoom below the UI scale (x)');
+            'board fallback follows the passed boardZoom below the UI scale (x)');
         assertEqual(smallBlit[2], (Math.round(20.7 * e2) - pad * k2) / e2,
-            'board fallback follows boardZoom below the UI scale (y)');
+            'board fallback follows the passed boardZoom below the UI scale (y)');
+        // No scale passed: the fallback defaults to the global UI scale.
+        r.sprite_glow('carrot', 10.3, 20.7, 24, 24);
+        const defaultBlit = mainCalls[3];
+        assertEqual(defaultBlit[1], (Math.round(10.3 * 2) - pad * 2) / 2,
+            'missing scale falls back to the UI scale (x)');
     } finally {
         globalThis.document = origDocument;
     }
@@ -1281,18 +1286,29 @@ test('render: board zoom detents, max level, anchor, snap and animation', () => 
 
     // Anchor preservation on a partial zoom-out (the clamp must not bind):
     // back at the default zoom, camera mid-pan on x, collapsed center on y,
-    // anchor at viewport center.
+    // anchor at viewport center. Two invariants (see screen_to_world in
+    // camera.mjs): apply_board_zoom keeps the RAW-camera world point under
+    // the anchor exactly fixed, and the drawn position (screen_to_world,
+    // which rounds the camera like the draw does) stays within the
+    // integer-grid quantization bound of 1 world px.
     r.reset_board_zoom();
     const b0 = r.camera_bounds();
     r.camera.x = r.camera.targetX = (b0.minX + b0.maxX) / 2;
     r.camera.y = r.camera.targetY = b0.minY;
     const L = r.uiLayout;
     const ax = L.worldX + L.worldW / 2, ay = L.worldY + L.worldH / 2;
-    const before = r.screen_to_world(ax, ay);
+    const rawWorld = (sx, sy) => ({
+        x: (sx - L.worldX) / r.boardZoom + r.camera.x,
+        y: (sy - L.worldY) / r.boardZoom + r.camera.y
+    });
+    const before = rawWorld(ax, ay);
     r.set_board_zoom(0.85, ax, ay);
-    const after = r.screen_to_world(ax, ay);
+    const after = rawWorld(ax, ay);
     assertTrue(Math.abs(after.x - before.x) < 1e-9 && Math.abs(after.y - before.y) < 1e-9,
-        'set_board_zoom keeps the anchor world point fixed: ' + JSON.stringify(after));
+        'set_board_zoom keeps the raw anchor world point fixed: ' + JSON.stringify(after));
+    const seen = r.screen_to_world(ax, ay);
+    assertTrue(Math.abs(seen.x - before.x) <= 1 + 1e-9 && Math.abs(seen.y - before.y) <= 1 + 1e-9,
+        'the drawn anchor stays within the quantization bound: ' + JSON.stringify(seen));
     const b1 = r.camera_bounds();
     assertTrue(r.camera.x >= b1.minX - 1e-9 && r.camera.x <= b1.maxX + 1e-9 &&
         r.camera.y >= b1.minY - 1e-9 && r.camera.y <= b1.maxY + 1e-9,
@@ -1340,21 +1356,21 @@ test('render: board zoom detents, max level, anchor, snap and animation', () => 
     const bA = r.camera_bounds();
     r.camera.x = r.camera.targetX = (bA.minX + bA.maxX) / 2;
     r.camera.y = r.camera.targetY = bA.minY;
-    const anchorBefore = r.screen_to_world(ax, ay);
+    const anchorBefore = rawWorld(ax, ay);
     r.step_board_zoom_detent(-1);
     assertTrue(!!r.zoomAnim, 'a step starts an animation');
     r.update_zoom_anim(90);
     const mid = r.boardZoom;
     assertTrue(mid < 1 && mid > r.min_board_zoom(), 'mid-animation zoom is between the detents: ' + mid);
-    const anchorMid = r.screen_to_world(ax, ay);
+    const anchorMid = rawWorld(ax, ay);
     assertTrue(Math.abs(anchorMid.x - anchorBefore.x) < 1e-9 &&
-        Math.abs(anchorMid.y - anchorBefore.y) < 1e-9, 'the anchor holds mid-animation');
+        Math.abs(anchorMid.y - anchorBefore.y) < 1e-9, 'the raw anchor holds mid-animation');
     r.update_zoom_anim(90);
     assertEqual(r.boardZoom, r.min_board_zoom(), 'the animation lands exactly on the detent');
     assertEqual(r.zoomAnim, null, 'the animation completes');
-    const anchorAfter = r.screen_to_world(ax, ay);
+    const anchorAfter = rawWorld(ax, ay);
     assertTrue(Math.abs(anchorAfter.x - anchorBefore.x) < 1e-9 &&
-        Math.abs(anchorAfter.y - anchorBefore.y) < 1e-9, 'the anchor holds at the end');
+        Math.abs(anchorAfter.y - anchorBefore.y) < 1e-9, 'the raw anchor holds at the end');
     // A pinch (set_board_zoom) cancels a running animation.
     r.step_board_zoom_detent(1);
     assertTrue(!!r.zoomAnim, 'animation running');
@@ -1385,12 +1401,130 @@ test('render: board zoom detents, max level, anchor, snap and animation', () => 
     assertEqual(g.boardZoom, g.min_board_zoom(), 'user zoom re-clamps when the range moves past it');
 });
 
+test('render: zoom animation lifecycle — resize, reduced motion, follow mode, pan ownership', () => {
+    // Resize during a running step: a renderer at the default zoom follows
+    // the new S and the stale animation is cancelled (the review repro:
+    // without this the old animation dragged the zoom to the new minimum).
+    const rect = { left: 0, top: 0, width: 500, height: 300 };
+    const c = { width: 0, height: 0, getContext: function() { return {}; },
+        getBoundingClientRect: function() { return rect; } };
+    const g = new R.Renderer(c);
+    g.reduced = false;
+    assertEqual(g.zoom, 1, 'small window S=1');
+    g.step_board_zoom_detent(-1);
+    assertTrue(!!g.zoomAnim, 'a step is running');
+    rect.width = 1200; rect.height = 768;
+    g.resize();
+    assertEqual(g.zoom, 2, 'UI scale follows the frame');
+    assertEqual(g.boardZoom, 2, 'the default-zoom renderer follows the new S');
+    assertEqual(g.zoomAnim, null, 'the stale animation is cancelled');
+    g.update_zoom_anim(200);
+    assertEqual(g.boardZoom, 2, 'no stale animation frame moves the zoom afterwards');
+    // A user-zoomed renderer completes its step at the target, re-clamped
+    // into the new range (the target is a detent, so the zoom still rests
+    // on a detent).
+    rect.width = 500; rect.height = 300;
+    g.resize();
+    g.set_board_zoom(0.8);
+    g.step_board_zoom_detent(1);
+    assertTrue(!!g.zoomAnim, 'user step running');
+    rect.width = 450; rect.height = 350;
+    g.resize();
+    assertEqual(g.zoomAnim, null, 'resize cancels the animation');
+    assertEqual(g.boardZoom, 1, 'the step completes at its target detent');
+    // Reduced motion flipping mid-animation finishes instantly.
+    const r = new R.Renderer(camera_canvas(390, 844));
+    r.reduced = false;
+    r.reset_board_zoom();
+    r.step_board_zoom_detent(-1);
+    assertTrue(!!r.zoomAnim, 'animation running');
+    r.reduced = true;
+    r.update_zoom_anim(16);
+    assertEqual(r.zoomAnim, null, 'reduced motion ends the animation');
+    assertEqual(r.boardZoom, r.min_board_zoom(), 'it lands exactly on the target detent');
+    // User zoom yields follow mode, so update_camera cannot overwrite the
+    // anchor-preserving camera target on the next frame.
+    const f = new R.Renderer(camera_canvas(390, 844));
+    f.camera.mode = 'follow';
+    f.set_board_zoom(0.85);
+    assertEqual(f.camera.mode, 'manual', 'apply_board_zoom yields follow mode');
+    // A new pan cancels a running zoom step: the newer gesture wins.
+    const p = new R.Renderer(camera_canvas(390, 844));
+    p.reduced = false;
+    p.step_board_zoom_detent(-1);
+    assertTrue(!!p.zoomAnim, 'animation running');
+    p.start_pan(0, 0, 10, 10, 100);
+    assertEqual(p.zoomAnim, null, 'start_pan cancels the zoom animation');
+});
+
+test('render: snap ties resolve to the lower detent despite float noise', () => {
+    const r = new R.Renderer(camera_canvas(320, 844));
+    const lo = r.min_board_zoom();
+    assertEqual(lo, 320 / 544, 'the bound derives from the world width');
+    // The exact mathematical midpoint between the bound detent and 1: float
+    // noise makes the upper distance microscopically smaller, and a strict
+    // comparison would wrongly pick the higher detent.
+    const mid = (lo + 1) / 2;
+    r.reduced = true;
+    r.set_board_zoom(mid);
+    r.snap_board_zoom();
+    assertEqual(r.boardZoom, lo, 'the tie snaps to the LOWER detent');
+});
+
+test('render: screen_to_world inverts the draw transform at a fractional camera', () => {
+    const r = new R.Renderer(camera_canvas(390, 844));
+    r.set_board_zoom(r.min_board_zoom());
+    // Fractional camera, as the pan/follow lerp routinely produces: the draw
+    // rounds it, so screen_to_world must round too — the round-trip through
+    // the DRAW formula is then exact (the review repro drifted by half a
+    // world px before the rounding policy was unified).
+    r.camera.x = r.camera.targetX = 20.3;
+    r.camera.y = r.camera.targetY = 50.7;
+    const L = r.uiLayout;
+    const wx = 100, wy = 200;
+    const sx = L.worldX + (wx - Math.round(r.camera.x)) * r.boardZoom;
+    const sy = L.worldY + (wy - Math.round(r.camera.y)) * r.boardZoom;
+    const back = r.screen_to_world(sx, sy);
+    assertTrue(Math.abs(back.x - wx) < 1e-9 && Math.abs(back.y - wy) < 1e-9,
+        'draw-formula round-trip is exact at a fractional camera: ' + JSON.stringify(back));
+});
+
+test('render: floating text projection is pixel-identical at the default zoom', () => {
+    const r = new R.Renderer(camera_canvas(1200, 768));
+    assertEqual(r.zoom, 2, 'desktop S=2');
+    assertEqual(r.boardZoom, 2, 'default board zoom');
+    r.camera.x = r.camera.targetX = 0;
+    r.camera.y = r.camera.targetY = 0;
+    const L = r.uiLayout;
+    const t = { x: 48, y: 29, text: '+10', scale: 1, color: '#fff', life: 0, max: 60 };
+    const pos = r.float_text_frame_pos(t, 29, 1);
+    // The old world-CTM path: center-round in WORLD units, then scale.
+    const wWorld = r.text_width(t.text, 1);
+    const oldLeftWorld = Math.round(t.x - wWorld / 2);
+    assertEqual(pos.x, L.worldX + (oldLeftWorld - Math.round(r.camera.x)) * r.zoom,
+        'main-text x matches the old world-space draw exactly');
+    assertEqual(pos.y, L.worldY + (29 - Math.round(r.camera.y)) * r.zoom,
+        'main-text y matches exactly');
+    assertEqual(pos.x - L.worldX, 80,
+        'the review case: the old path gave 80, scale-then-round gave 79');
+    assertEqual(pos.ss, 2, 'integer glyph scale at the default zoom');
+    assertEqual(pos.off, 2, 'shadow offset = old world offset times S');
+    // At a fractional board zoom the glyph scale stays a positive integer.
+    const phone = new R.Renderer(camera_canvas(390, 844));
+    phone.set_board_zoom(phone.min_board_zoom());
+    assertTrue(phone.boardZoom < 1, 'fractional zoom below 1');
+    const pos2 = phone.float_text_frame_pos(t, 29, 1);
+    assertEqual(pos2.ss, 1, 'integer scale derived from the fractional zoom, never below 1');
+    assertEqual(pos2.off, 1, 'shadow offset at least 1');
+});
+
 test('render: input mapping round-trips at a fractional board zoom', () => {
     const r = new R.Renderer(camera_canvas(390, 844));
     r.set_board_zoom(r.min_board_zoom()); // the user zoomed all the way out
     assertTrue(r.boardZoom < 1, 'zoomed-out board renders below 1');
-    // Pin the camera to integer world px so the draw transform (which rounds
-    // the camera) and screen_to_world (which does not) agree exactly.
+    // Pin the camera to integer world px so the draw transform and
+    // screen_to_world agree exactly (both round the camera; the separate
+    // fractional-camera test above covers the rounded round-trip).
     const b = r.camera_bounds();
     r.camera.x = r.camera.targetX = Math.round(b.minX);
     r.camera.y = r.camera.targetY = Math.round(b.minY);

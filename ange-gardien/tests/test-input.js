@@ -145,6 +145,7 @@ test('input: pick suppresses cell fallback while a modal is open', () => {
 function wheelFixture(options) {
     const opts = options || {};
     const calls = { rect: 0, blocked: 0, layout: 0, prevent: 0, target: 0, scroll: 0, zoom: [] };
+    let blockedNow = !!opts.blocked;
     const layout = opts.layout === undefined
         ? { viewportTop: 40, viewportH: 100, maxScroll: 200 }
         : opts.layout;
@@ -163,7 +164,7 @@ function wheelFixture(options) {
         step_board_zoom_detent: (dir, x, y) => { calls.zoom.push([dir, x, y]); }
     } : opts.renderer;
     const state = {
-        input_blocked: () => { calls.blocked++; return !!opts.blocked; },
+        input_blocked: () => { calls.blocked++; return blockedNow; },
         modal: opts.modal || null,
         screen: opts.screen || 'levels',
         renderer: renderer,
@@ -187,7 +188,7 @@ function wheelFixture(options) {
             preventDefault: () => { calls.prevent++; }
         }, overrides);
     }
-    return { input, state, calls, event };
+    return { input, state, calls, event, setBlocked: value => { blockedNow = value; } };
 }
 
 function assertWheelIdle(f, layoutCalls, rectCalls) {
@@ -242,6 +243,28 @@ test('input: wheel zooms the board on the game screen in accumulated steps', () 
     h.state.screen = 'game';
     h.input.wheel(h.event({ deltaY: 60 }), h.state);
     assertEqual(h.calls.zoom.length, 0, 'accumulator resets when handled elsewhere');
+});
+
+test('input: wheel zoom accumulator resets on blocked input and on demand', () => {
+    // Blocked input (a transition) clears the remainder: 60 px accumulated,
+    // a blocked event, then 40 px must not complete a step (review repro).
+    const f = wheelFixture({ screen: 'game' });
+    f.input.wheel(f.event({ deltaY: 60 }), f.state);
+    f.setBlocked(true);
+    f.input.wheel(f.event({ deltaY: 60 }), f.state);
+    f.setBlocked(false);
+    f.input.wheel(f.event({ deltaY: 40 }), f.state);
+    assertEqual(f.calls.zoom.length, 0, 'blocked input reset the accumulator');
+    // The explicit reset (wired to pointer/key presses in app.mjs) clears a
+    // remainder between wheel events, so a modal opened and closed without
+    // any wheel event in between cannot leave a stale fraction behind.
+    const g = wheelFixture({ screen: 'game' });
+    g.input.wheel(g.event({ deltaY: 60 }), g.state);
+    g.input.reset_wheel_zoom();
+    g.input.wheel(g.event({ deltaY: 40 }), g.state);
+    assertEqual(g.calls.zoom.length, 0, 'reset_wheel_zoom cleared the remainder');
+    g.input.wheel(g.event({ deltaY: 60 }), g.state);
+    assertEqual(g.calls.zoom.length, 1, 'accumulation still works after a reset');
 });
 
 test('input: wheel ignores unavailable scroll layouts and points outside the viewport', () => {

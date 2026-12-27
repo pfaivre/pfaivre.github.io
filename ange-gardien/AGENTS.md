@@ -113,7 +113,7 @@ scope; Node tools, tests, and standalone debug pages stay outside `src/`.
 | `src/generated/sprites-pixel-data.mjs` | Adapter re-exporting `SPRITES_ATLAS` and `SPRITES` from the generated classic script |
 | `src/ui/input.mjs` | Native input factory for event timestamps, coordinate conversion, UI/world hit-testing, wheel-scroll orchestration, and board-zoom wheel steps |
 | `src/ui/keyboard.mjs` | Native keyboard mapping, modal/game navigation, cursor movement, and board zoom keys with explicit event state and action callbacks |
-| `src/ui/pointer.mjs` | Native pointer, pan/scroll drag, pinch-to-zoom (multi-pointer tracking with dropped-finger ownership), hover, cancellation, and context-menu orchestration with owned transient tracking |
+| `src/ui/pointer.mjs` | Native pointer, pan/scroll drag, pinch-to-zoom (multi-pointer tracking with dropped-finger ownership and independent UI presses for non-gesture fingers), hover, cancellation, and context-menu orchestration with owned transient tracking |
 | `src/ui/widgets.mjs` | Native widget factory for geometry, state, lookup, focus, scrollability, and iris anchors |
 | `src/ui/widget-flow.mjs` | Native layout/widget coordinator owning layout and widget caches, text wrapping, scrolling, lookup, and focus reveal |
 | `src/ui/accessibility.mjs` | Native live announcements, level instructions, vegetable labels, and screen-reader board mirror text |
@@ -291,8 +291,10 @@ written atomically (tmp file + rename, cleaned up on failure) through the inject
 
 ## Backlog
 
-- [x] Zoom out the game board so the whole grid fits on small screens while preserving readability and correct camera bounds. (on-demand zoom — wheel, pinch, +/- keys; default stays S — SPEC §4.6)
-- [x] Zoom experiment follow-up: resting zoom snaps to detents (integer levels + range bounds) on input end, pinch stays continuous; max zoom raised to S + 1 with the default unchanged. (SPEC §4.6)
-- [ ] New map environments styles
-- [ ] the text and background are not scrolling exactly 1:1 in some places, like the boutique.
-- [ ] Title artwork to replace the basic "Ange Gardien" white text.
+- [ ] Visual indicator of which direction Toudou starts his run.
+- [ ] New map environments styles (purely cosmetic). Every n levels would have a new style (like in the classic Sonic games).
+- [ ] the text and background are not scrolling exactly 1:1 together in some places, like the boutique, let's fix that.
+- [ ] New title artwork to replace the basic "Ange Gardien" white text.
+- [ ] Boutique screen layout: limit the width of the item cards list, list in the settings screen. And place the back button on the bottom, like the other pages.
+- [ ] Sounds: add a few variations to the click and arrow effects that are selected randomly when used.
+- [ ] Music: rework the music engine to have an atmosphere reminiscent to the Super NES.

@@ -14,9 +14,7 @@ export const RELEASE_NOTES_CAP = 8;
 export const RELEASE_NOTES = [
     { version: 'v56',
         notes: [
-            '- Zoom du plateau à la demande : molette, pincement ou touches + et -.',
-            '- Le zoom se cale sur des crans entiers en fin de geste, avec un niveau maximum supplémentaire.',
-            '- Le zoom par défaut reste inchangé, réinitialisé à chaque écran ou niveau.'
+            '- Zoom du plateau de jeu : molette, pincement ou clavier.',
         ] },
     { version: 'v55',
         notes: [
