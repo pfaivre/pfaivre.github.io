@@ -271,13 +271,23 @@ test('menu screens: settings preserves toggles, focus rings, links, and panel sc
     assertDeepEqual(checkboxes.map(call => call[1]), [40, 40], 'checkbox at panel.x + ux(20)');
     const labels = menuCalls(f.calls, 'draw_text_left').map(call => call[3]);
     assertTrue(labels.includes('Sound label') && labels.includes('Music label'));
+    // Row labels use the small font, centered on their checkbox.
+    const rowLabels = menuCalls(f.calls, 'draw_text_left')
+        .filter(call => call[3] === 'Sound label' || call[3] === 'Music label');
+    assertEqual(rowLabels.length, 2);
+    rowLabels.forEach(call => {
+        assertEqual(call[6], false, 'row labels use the small font');
+        assertEqual(call[4], '#3a2f26', 'row label color');
+    });
+    assertDeepEqual(rowLabels.map(call => call[2]), [133, 173],
+        'row labels centered on their checkboxes');
     const rings = menuCalls(f.calls, 'strokeRect');
     assertEqual(rings.length, 2);
     assertEqual(rings[0][1], '#ffd166');
     assertEqual(rings[1][1], '#ffffff');
-    // Links draw as plain labels aligned with the checkboxes — same font,
-    // color and scale as the row labels — always underlined so they read
-    // as links, not through the removed draw_link.
+    // Links draw as plain small-font labels aligned with the checkboxes —
+    // same color and scale as the row labels — always underlined so they
+    // read as links, not through the removed draw_link.
     assertEqual(menuCalls(f.calls, 'draw_link').length, 0, 'draw_link is gone');
     const linkLabels = menuCalls(f.calls, 'draw_text_left')
         .filter(call => call[3] === 'Guide' || call[3] === 'Notes de version');
@@ -286,16 +296,16 @@ test('menu screens: settings preserves toggles, focus rings, links, and panel sc
         assertEqual(call[1], 20 + 20, 'link label aligned with the checkboxes');
         assertEqual(call[4], '#3a2f26', 'link label keeps the row label color');
         assertEqual(call[5], 1, 'link label scale matches the rows');
-        assertEqual(call[6], true, 'link label uses the row label font');
+        assertEqual(call[6], false, 'link label uses the small font');
     });
-    assertDeepEqual(linkLabels.map(call => call[2]), [224, 256],
-        'link labels centered in their rects like the row labels');
+    assertDeepEqual(linkLabels.map(call => call[2]), [228, 260],
+        'link labels centered in their rects');
     // Every link carries its underline (label color, label width, 1px).
     const underlines = menuCalls(f.calls, 'fillRect')
         .filter(call => call[1] === '#3a2f26');
     assertEqual(underlines.length, 2, 'both links are underlined');
     assertDeepEqual(underlines.map(call => call[2]), [40, 40], 'underlines start at the label x');
-    assertDeepEqual(underlines.map(call => call[3]), [241, 273],
+    assertDeepEqual(underlines.map(call => call[3]), [238, 270],
         'underlines sit below the labels');
     assertDeepEqual(underlines.map(call => call[4]), [26, 81], 'underlines span the label width');
     const buttons = menuCalls(f.calls, 'draw_button');

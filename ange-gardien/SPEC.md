@@ -377,15 +377,15 @@ outside it.
    purchase state.
 5. **Settings:** one panel that respects frame margins and shrinks on narrow screens holds
    all the content stacked vertically — the sound and music toggles and the **Guide** /
-   **Notes de version** links are 24 virtual px tall and sit 2 virtual px apart (rows hug
-   their 14 px checkbox/label content), the links drawn as plain labels aligned with the
-   checkboxes (same font and color as the row labels, always underlined so they read as
-   links, full-width click targets, the rows' focus ring), then a red-tinted
-   **Réinitialiser** button 6 virtual px below with side margins inside the panel as the
-   last element (with save-reset confirmation); **Retour** stays fixed at the bottom,
-   outside the scroll region, and returns to the level select. The Guide link opens
-   the complete paged guide manually; the Notes de version link opens a modal listing the
-   last published build versions with brief change notes (newest first, capped at 5).
+   **Notes de version** links are 24 virtual px tall with small-font labels and sit 2
+   virtual px apart (rows hug their 14 px checkbox/label content), the links aligned with
+   the checkboxes (same color as the row labels, always underlined so they read as links,
+   full-width click targets, the rows' focus ring), then a red-tinted **Réinitialiser**
+   button 6 virtual px below with side margins inside the panel as the last element (with
+   save-reset confirmation); **Retour** stays fixed at the bottom, outside the scroll
+   region, and returns to the level select. The Guide link opens the complete paged guide
+   manually; the Notes de version link opens a modal listing the last published build
+   versions with brief change notes (newest first, capped at 5).
 
 The win modal shows the score breakdown and stars. The fail modal announces time-out and
 offers level 1 or level select.

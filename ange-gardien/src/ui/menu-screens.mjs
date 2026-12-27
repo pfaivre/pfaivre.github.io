@@ -204,6 +204,9 @@ export function createMenuScreens({
         var clipped = r.clip_scroll(layout);
         var panel = layout.panel;
         r.draw_panel(panel.x, panel.y - offset, panel.w, panel.h);
+        // Small-font labels, vertically centered on their checkbox (rows) or
+        // rect (links); text_line_height carries the font metrics.
+        var labelH = r.text_line_height(ts(1), false);
         layout.rows.forEach(function(row) {
             var w = widget_by_action(row.action);
             var ry = row.rect.y - offset;
@@ -212,24 +215,23 @@ export function createMenuScreens({
             var boxSize = ux(14);
             var boxY = ry + Math.round((row.rect.h - boxSize) / 2);
             r.draw_checkbox(panel.x + ux(20), boxY, on, boxSize);
-            r.draw_text_left(panel.x + ux(44), boxY - ux(1), row.label, '#3a2f26', ts(1), true);
+            r.draw_text_left(panel.x + ux(44), boxY + Math.round((boxSize - labelH) / 2),
+                row.label, '#3a2f26', ts(1), false);
             if (w && w.focused) { focus_ring(row.rect.x, ry, row.rect.w, row.rect.h); }
         });
-        // Links read as plain labels — same font and color as the toggle
-        // rows, left-aligned with the checkboxes — always underlined so
-        // they read as links, with the rows' focus ring. Buttons draw as
-        // buttons.
+        // Links read as plain small-font labels left-aligned with the
+        // checkboxes — always underlined so they read as links, with the
+        // rows' focus ring. Buttons draw as buttons.
         ['rules', 'notes', 'reset'].forEach(function(a) {
             var w = widget_by_action(a);
             if (!w) { return; }
             if (!w.link) { r.draw_button(w); return; }
-            var boxSize = ux(14);
-            var ly = w.y + Math.round((w.h - boxSize) / 2) - ux(1);
+            var ly = w.y + Math.round((w.h - labelH) / 2);
             var lx = panel.x + ux(20);
-            r.draw_text_left(lx, ly, w.label, '#3a2f26', ts(1), true);
+            r.draw_text_left(lx, ly, w.label, '#3a2f26', ts(1), false);
             ctx.fillStyle = '#3a2f26';
-            ctx.fillRect(lx, ly + r.text_line_height(ts(1), true) + ux(1),
-                r.text_width(w.label, ts(1), true), Math.max(1, ux(1)));
+            ctx.fillRect(lx, ly + labelH + ux(1),
+                r.text_width(w.label, ts(1), false), Math.max(1, ux(1)));
             if (w.focused) { focus_ring(w.x, w.y, w.w, w.h); }
         });
         r.restore_scroll_clip(clipped);
