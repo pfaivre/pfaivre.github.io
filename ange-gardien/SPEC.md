@@ -401,7 +401,10 @@ full-screen perspective grass meadow with a strolling Toudou under the same
 drifting clouds as the menu screens: the scene covers the whole viewport edge
 to edge (no letterbox), top-anchored whenever the ground line allows so the
 drifting sky stays visible even on ultrawide screens; the ground line itself
-is visible on every aspect ratio. The **Jouer** button is bottom-aligned, just
+is visible on every aspect ratio. While a window drag is actively resizing the
+viewport, the meadow bakes at reduced density (sparser blades, coarser dither)
+to keep the drag responsive, and returns to full density on the first quiet
+frame. The **Jouer** button is bottom-aligned, just
 above the homage disclaimer; on short screens where that would cover Toudou it
 moves up between the title and his halo, and never covers him — when the free
 band cannot fit the button it grazes the title instead, and the title UI scale

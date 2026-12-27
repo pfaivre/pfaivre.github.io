@@ -368,6 +368,48 @@ test('intro: draw paths read their own kind cache state after alternation', () =
     assertEqual(r.bgCache.intro.canvas, introCanvas, 'the meadow cache is not clobbered');
 });
 
+test('intro: window drag bakes the meadow at reduced density, full density on settle', () => {
+    const r = new R.Renderer(recording_canvas());
+    r.menu_bg = true;
+    r.screen_name = 'intro';
+    r.build_bg();
+    const fullCanvas = r.bgCache.intro.canvas;
+    const fullCalls = JSON.stringify(fullCanvas.calls);
+
+    // Entering a drag (consecutive resize requests) rebakes at reduced
+    // density — the density is part of the intro key.
+    r.resize_streak = 2;
+    r.build_bg();
+    const dragCanvas = r.bgCache.intro.canvas;
+    const dragCalls = JSON.stringify(dragCanvas.calls);
+    assertTrue(dragCanvas !== fullCanvas, 'entering a drag rebakes (density is part of the key)');
+    assertTrue(dragCalls !== fullCalls, 'the reduced bake differs from the full bake');
+    assertTrue(dragCanvas.calls.length < fullCanvas.calls.length,
+        'the reduced bake emits fewer marks (' + dragCanvas.calls.length + ' < ' + fullCanvas.calls.length + ')');
+
+    // Deterministic per inputs: a fresh renderer at the same streak bakes the
+    // same reduced meadow.
+    const r2 = new R.Renderer(recording_canvas());
+    r2.menu_bg = true; r2.screen_name = 'intro'; r2.resize_streak = 2;
+    r2.build_bg();
+    assertEqual(JSON.stringify(r2.bgCache.intro.canvas.calls), dragCalls,
+        'the reduced bake is deterministic per inputs');
+
+    // One-off resize (streak 1) keeps the full-density bake.
+    const r3 = new R.Renderer(recording_canvas());
+    r3.menu_bg = true; r3.screen_name = 'intro'; r3.resize_streak = 1;
+    r3.build_bg();
+    assertEqual(JSON.stringify(r3.bgCache.intro.canvas.calls), fullCalls,
+        'a one-off resize (streak 1) bakes at full density');
+
+    // Settle: the first quiet frame rebakes at full density, byte-identical
+    // to the original full bake.
+    r.resize_streak = 0;
+    r.build_bg();
+    assertEqual(JSON.stringify(r.bgCache.intro.canvas.calls), fullCalls,
+        'the settle rebake restores the byte-identical full-density meadow');
+});
+
 test('intro: build_bg meadow — sky strip kept, hazed hills clipped, NO horizon line, meadow below', () => {
     const r = menu_bg('intro');
     assertEqual(bg_state(r).glints.length, 0, 'no water glints on the meadow');

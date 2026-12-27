@@ -168,6 +168,7 @@ export function Renderer(canvas) {
     // A composited frame in between would present the cleared — transparent —
     // bitmap, i.e. the canvas CSS background: the blue flash on resize.
     this.resize_pending = false;
+    this.resize_streak = 0; // consecutive frames with a consumed resize request (drag detection, background.mjs)
     // Safe-area insets (CSS px, canvas-relative, bottom reclaimed per
     // SPEC §8) and the UI frame derived from them — derivation lives in
     // src/ui/frame.js + AGLayout.reclaim_bottom. The canvas is
@@ -422,6 +423,13 @@ Renderer.prototype.frame = function(ts, on_simulation) {
     if (this.resize_pending) {
         this.resize_pending = false;
         this.resize();
+        // Consecutive frames with a consumed resize request = an active window
+        // drag (ResizeObserver + window resize fire per frame while dragging);
+        // background.mjs bakes the intro meadow at reduced density while the
+        // streak lasts and returns to full density on the first quiet frame.
+        this.resize_streak++;
+    } else {
+        this.resize_streak = 0;
     }
     if (this.lastTs < 0) { this.lastTs = ts; }
     var dt = Math.min(ts - this.lastTs, 100);

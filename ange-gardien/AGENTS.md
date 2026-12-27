@@ -158,7 +158,10 @@ or `src/render/renderer.mjs`, which are already large.
   paths. Builders self-guard on their kind's key, so alternating screens never rebake a
   fresh kind and no kind's clouds/glints can clobber another's. The shared draw helpers
   (`draw_sky`, `draw_water_glints`) take the owning kind's lists explicitly — there are
-  no shared mutable background slots.
+  no shared mutable background slots. While a window drag is active (resize requests on
+  consecutive frames, tracked as `renderer.resize_streak`), the intro meadow bakes at
+  reduced density (`INTRO_DRAG_DENSITY`, part of the intro key via `intro_bg_density()`);
+  the first quiet frame rebakes at full density. One-off resizes keep the full bake.
 - Gesture changes must preserve explicit ownership and cancellation on new pointers,
   `pointercancel`, screen/map changes, follow mode, and reduced-motion changes. Add
   regression tests for interrupted drags, flings, and snap-back.

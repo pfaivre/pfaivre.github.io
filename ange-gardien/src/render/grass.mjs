@@ -193,15 +193,26 @@ export function meadow_blade(c, rng, blade, region) {
 // ground-gap dashes first in the near zones so the blades overlay them.
 // Blade heights scale with depth (small toward the horizon, tall at the
 // bottom); deterministic per rng, every mark inside the region.
-export function bake_meadow_field(c, rng, x0, y0, w, h) {
+// `density` (default 1) is the window-drag mitigation (background.mjs): the
+// base dither samples every `step` px and the blade/dash gates scale by
+// `density` — at 1 the bake stays byte-identical (golden-pinned).
+export function bake_meadow_field(c, rng, x0, y0, w, h, density) {
+    if (!density) { density = 1; }
+    var step = density >= 1 ? 1 : Math.max(2, Math.round(1 / density));
     var i, x, y;
     var last = MEADOW_LADDER.length - 1;
     for (y = 0; y < h; y++) {
         var pos = h > 1 ? (y / (h - 1)) * last : 0;
         var i0 = Math.min(last - 1, Math.floor(pos));
         var f = pos - i0;
+        var sx = -1, scol = MEADOW_LADDER[0];
         emit_tone_row(c, x0, y0 + y, w, function(px) {
-            return MEADOW_LADDER[rng() < f ? i0 + 1 : i0];
+            var sp = Math.floor(px / step) * step;
+            if (sp !== sx) {
+                sx = sp;
+                scol = MEADOW_LADDER[rng() < f ? i0 + 1 : i0];
+            }
+            return scol;
         });
     }
     var bounds = [y0], acc = 0;
@@ -217,7 +228,7 @@ export function bake_meadow_field(c, rng, x0, y0, w, h) {
         if (b.dark) {
             for (y = top; y < bot; y += b.cell) {
                 for (x = 0; x < w; x += b.cell) {
-                    if (rng() >= b.darkChance) { continue; }
+                    if (rng() >= b.darkChance * density) { continue; }
                     var dx = x0 + x + rand_int(rng, b.cell);
                     if (dx >= x0 + w) { dx = x0 + w - 1; }
                     var dy2 = y + rand_int(rng, b.cell);
@@ -231,7 +242,7 @@ export function bake_meadow_field(c, rng, x0, y0, w, h) {
         }
         for (y = top; y < bot; y += b.cell) {
             for (x = 0; x < w; x += b.cell) {
-                if (rng() >= b.density) { continue; }
+                if (rng() >= b.density * density) { continue; }
                 var bx = x0 + x + rand_int(rng, b.cell);
                 var baseY = y + rand_int(rng, b.cell);
                 if (baseY >= y0 + h) { continue; }

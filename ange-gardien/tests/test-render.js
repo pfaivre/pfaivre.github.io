@@ -658,6 +658,30 @@ test('render: sprite keeps legacy rounding without getTransform, under rotation,
     assertDeepEqual(c.slice(5), [10, 21, 24, 24], 'identity CTM -> snap equals legacy rounding');
 });
 
+test('render: frame() tracks the resize streak — consecutive requests mean an active drag', () => {
+    const ctx = { imageSmoothingEnabled: true, globalAlpha: 1,
+        save: function() {}, restore: function() {}, scale: function() {}, translate: function() {},
+        clearRect: function() {}, drawImage: function() {}, fillRect: function() {} };
+    const cv = { getContext: function() { return ctx; },
+        getBoundingClientRect: function() { return { left: 0, top: 0, width: 800, height: 600, right: 800, bottom: 600 }; } };
+    const r = new R.Renderer(cv);
+    r.screen_name = 'levels';
+    r.bgCache.menu.canvas = { width: 544, height: 384 };
+    r.ensure_menu_bg = function() {};    // this test owns the streak, not bg baking
+    assertEqual(r.resize_streak, 0, 'no requests yet');
+    r.request_resize();
+    r.frame(16);
+    assertEqual(r.resize_streak, 1, 'one request -> streak 1 (one-off resize keeps full density)');
+    r.request_resize();
+    r.frame(32);
+    assertEqual(r.resize_streak, 2, 'consecutive requests -> streak 2 (active drag)');
+    r.request_resize();
+    r.frame(48);
+    assertEqual(r.resize_streak, 3, 'the drag continues');
+    r.frame(64);
+    assertEqual(r.resize_streak, 0, 'the first quiet frame resets the streak (settle)');
+});
+
 test('render: a pending resize is applied at the top of frame(), before the draw (no blue flash)', () => {
     // Assigning canvas.width/height clears the bitmap; if a composited frame
     // landed between that reset and the next draw, the canvas CSS background
