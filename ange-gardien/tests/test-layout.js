@@ -406,19 +406,21 @@ test('layout: settings panel respects responsive margins', function() {
     assertEqual(narrow.panel.w, 320 - 32, 'narrow frame shrinks the panel');
     assertEqual(narrow.panel.x, 16, '16px margin kept on narrow frames');
     // Rows, links and reset follow the panel on every frame, and the panel
-    // hugs its stacked content (no dead space): pad 12 + row 40 + gap 2 +
-    // row 40 + gap 2 + link 28 + gap 2 + link 28 + gap 6 + reset 36 + pad 12.
+    // hugs its stacked content (no dead space): pad 12 + row 24 + gap 2 +
+    // row 24 + gap 2 + link 24 + gap 2 + link 24 + gap 6 + reset 36 + pad 12.
     [wide, narrow].forEach(function(layout) {
         const s = layout === wide ? 1.5 : 1;
         layout.rows.forEach(function(row) {
             assertEqual(row.rect.w, layout.panel.w, 'rows span the panel');
+            assertEqual(row.rect.h, Math.round(24 * s), 'rows hug their content');
             assertTrue(row.rect.x >= layout.panel.x && row.rect.x + row.rect.w <= layout.panel.x + layout.panel.w,
                 'rows inside the panel horizontally');
         });
-        assertEqual(layout.panel.h, Math.round((12 + 40 + 2 + 40 + 2 + 28 + 2 + 28 + 6 + 36 + 12) * s),
+        assertEqual(layout.panel.h, Math.round((12 + 24 + 2 + 24 + 2 + 24 + 2 + 24 + 6 + 36 + 12) * s),
             'panel hugs its stacked content');
         [layout.rules, layout.notes].forEach(function(w) {
             assertEqual(w.w, layout.panel.w, 'links span the panel');
+            assertEqual(w.h, Math.round(24 * s), 'links match the row height');
         });
         assertEqual(layout.reset.w, layout.panel.w - 2 * Math.round(20 * s),
             'reset keeps 20 virtual px side margins');

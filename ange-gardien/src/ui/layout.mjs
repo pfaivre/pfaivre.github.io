@@ -303,11 +303,13 @@ const AGLayout = (function() {
         var pw = Math.min(ux(scale, 360), w - 2 * margin);
         var px = Math.round((w - pw) / 2);
         var titleH = ux(scale, 56);
-        var padY = ux(scale, 12), rowH = ux(scale, 40), gap = ux(scale, 6);
+        var padY = ux(scale, 12), rowH = ux(scale, 24), gap = ux(scale, 6);
         // The four list items (toggles and links) sit tighter together than
         // the reset button, which keeps a larger gap as a separate action.
+        // Rows hug their content (14px checkbox / label) so the checkboxes
+        // read as one compact list instead of floating in tall rows.
         var itemGap = ux(scale, 2);
-        var linkH = ux(scale, 28), resetH = ux(scale, 36);
+        var linkH = ux(scale, 24), resetH = ux(scale, 36);
         var panel = rect(px, titleH + ux(scale, 8), pw,
             padY + rowH + itemGap + rowH + itemGap + linkH + itemGap + linkH + gap + resetH + padY);
         var y = panel.y + padY;
