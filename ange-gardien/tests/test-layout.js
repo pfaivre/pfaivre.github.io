@@ -37,7 +37,11 @@ function layout_overlap(a, b) {
 test('layout: game HUD controls stay in bounds and never overlap', function() {
     const viewports = [
         [320, 568, 1.5], [390, 844, 1.5], [400, 300, 1], [480, 320, 1.5],
-        [667, 375, 1.5], [844, 390, 1.5], [1920, 1080, 2]
+        [667, 375, 1.5], [844, 390, 1.5], [1920, 1080, 2],
+        // Short touch-landscape frames at the forced touch scale 2 (regression:
+        // the stacked action row used to hang below the frame, and the single
+        // row overflowed when the bar clamp went under the tool size).
+        [844, 250, 2], [568, 320, 2], [932, 280, 2], [1000, 300, 2], [1200, 250, 2]
     ];
     viewports.forEach(function(vp) {
         const w = vp[0], h = vp[1], layout = L.game(w, h, vp[2]);
@@ -49,6 +53,12 @@ test('layout: game HUD controls stay in bounds and never overlap', function() {
                 assertEqual(layout_overlap(r, rects[j]), 0, 'overlap at ' + w + 'x' + h);
             }
         });
+        // The timer label (drawn at timerBar.y + ux(5), one small-font line)
+        // must stay inside its bar whatever the height fitting did.
+        const ts1 = Math.max(1, Math.round(vp[2]));
+        assertTrue(layout.timerBar.y + Math.round(5 * vp[2]) + text_line_h(ts1)
+            <= layout.timerBar.y + layout.timerBar.h,
+            'timer label fits its bar at ' + w + 'x' + h);
     });
 });
 

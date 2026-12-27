@@ -66,6 +66,18 @@ const AGLayout = (function() {
 
         if (!stacked) {
             var singleBarH = Math.min(ux(scale, 48), Math.round(h * 0.22));
+            // Height fit (short frames): the tool row overflows the frame
+            // exactly when the tool is taller than the bar. Grow the bar to
+            // the timer-label floor (ux(scale, 26) keeps the label inside
+            // its bar at any scale), then shrink the tool size in whole
+            // virtual pixels.
+            if (singleBarH < singleTool) {
+                singleBarH = Math.min(h, Math.max(singleBarH, ux(scale, 26) + ux(scale, 4)));
+                singleTool = Math.max(scale, Math.floor((singleBarH - ux(scale, 4)) / scale) * scale);
+                singleToolsW = 5 * singleTool + 4 * singleGap;
+                required = 2 * margin + singleToolsW + 2 * gap + singleTimerW +
+                    singleLaunchW + actionGap + singleLevelsW;
+            }
             var singleBotY = h - singleBarH;
             var singleY = singleBotY + Math.round((singleBarH - singleTool) / 2);
             var extra = Math.max(0, w - required);
@@ -102,6 +114,32 @@ const AGLayout = (function() {
         var desiredBarH = topPad + 2 * toolSize + rowGap + bottomPad;
         var maxBarH = Math.round(h * (narrow(w, h, scale) ? 0.28 : 0.42));
         var barH = Math.max(2 * toolSize + ux(scale, 4), Math.min(desiredBarH, maxBarH));
+        // Height fit (short frames): the clamped bar lets the action row
+        // hang below the frame exactly when topPad + 2*toolSize + rowGap
+        // exceeds barH. Only then shrink the tool size in whole virtual
+        // pixels (compacting the pads first) until both rows fit on-canvas.
+        // The tool size floors at ux(scale, 26) — the timer label still fits
+        // its bar — and never exceeds the width fit; past the floor the bar
+        // takes the height it needs, capped by the frame itself.
+        if (topPad + 2 * toolSize + rowGap > barH) {
+            var minTool = Math.min(Math.max(scale, ux(scale, 26)), toolSize);
+            var fitH = Math.floor((maxBarH - topPad - rowGap - bottomPad) / 2 / scale) * scale;
+            if (fitH < toolSize) { toolSize = Math.max(minTool, fitH); }
+            if (topPad + 2 * toolSize + rowGap + bottomPad > maxBarH) {
+                topPad = ux(scale, 2); rowGap = ux(scale, 4); bottomPad = ux(scale, 4);
+                fitH = Math.floor((maxBarH - topPad - rowGap - bottomPad) / 2 / scale) * scale;
+                if (fitH < toolSize) { toolSize = Math.max(minTool, fitH); }
+            }
+            desiredBarH = topPad + 2 * toolSize + rowGap + bottomPad;
+            barH = Math.min(h, desiredBarH);
+            if (topPad + 2 * toolSize + rowGap > barH) {
+                // Absolute last resort: never exceed the frame itself.
+                fitH = Math.floor((h - topPad - rowGap - bottomPad) / 2 / scale) * scale;
+                toolSize = Math.max(scale, Math.min(toolSize, fitH));
+                desiredBarH = topPad + 2 * toolSize + rowGap + bottomPad;
+                barH = Math.min(h, desiredBarH);
+            }
+        }
         var botY = h - barH;
         var toolsW = 5 * toolSize + 4 * toolGap;
         var toolsX = Math.round((w - toolsW) / 2);
