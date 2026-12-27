@@ -47,7 +47,13 @@ function menu_view_geometry(viewW, viewH, S) {
 function menu_bg_key(r) {
     var g = menu_view_geometry(r.viewW, r.viewH, r.zoom || 1);
     var seed = r.map ? ((r.map.seed >>> 0) ^ 0x9e3779b9) : 0x51ab1e;
-    return ['menu', seed, g.S, g.vw, g.vh, r.screen_name === 'game' ? 1 : 0].join(',');
+    return ['menu', seed, g.S, g.vw, g.vh].join(',');
+}
+// Map-less game backdrop: canonical 544x384 bake + canonical-world glints and
+// clouds — nothing here depends on the viewport, so resizes never rebake it.
+function game_water_bg_key(r) {
+    var seed = r.map ? ((r.map.seed >>> 0) ^ 0x9e3779b9) : 0x51ab1e;
+    return ['gamewater', seed].join(',');
 }
 function intro_bg_key(r) {
     var t = r.compute_intro_transform();
@@ -157,6 +163,7 @@ Renderer.prototype.build_bg = function() {
     var menu = this.menu_bg || !this.map;
     if (!menu) { this.build_island_bg(); return; }
     if (this.screen_name === 'intro') { this.build_intro_bg(); return; }
+    if (this.screen_name === 'game') { this.build_game_water_bg(); return; }
     this.build_menu_bg();
 };
 
@@ -170,33 +177,38 @@ Renderer.prototype.ensure_intro_bg = function() {
     if (this.bgKey !== intro_bg_key(this)) { this.build_intro_bg(); }
 };
 
-Renderer.prototype.build_menu_bg = function() {
-    var key = menu_bg_key(this);
-    // Single shared bgKey (last build wins): the bakes share mutable state
-    // (bg, clouds, waterGlints, menuBg), so the cache is only valid when the
-    // LAST build was this one with these inputs — any other build (island,
-    // intro, other viewport) invalidates it.
-    if (this.bgKey === key) { return; }
-    var g = menu_view_geometry(this.viewW, this.viewH, this.zoom || 1);
-    var seed = this.map ? ((this.map.seed >>> 0) ^ 0x9e3779b9) : 0x51ab1e;
-    var game = this.screen_name === 'game';
-    // Glints and clouds live in the space that draws them: the visible menu
-    // world on menu screens, the canonical 544x384 board world on the
-    // map-less game backdrop.
-    var gw = game ? RENDER_W : g.vw;
-    var gh = game ? RENDER_H : g.vh;
-
-    // Canonical narrow 544x384 bake (golden-pinned by test-intro.js; also
-    // the map-less game backdrop).
+// Canonical 544x384 water+sky bake — the map-less game backdrop. Pure apart
+// from the 2d-context calls: same seed -> byte-identical canvas (golden-pinned
+// by test-intro.js, which calls this directly instead of requiring a dead
+// production canvas on menu screens). Returns the post-water rng: the
+// map-less game clouds drift on it (historical coupling, kept on that path).
+export function bake_canonical_water_bg(seed) {
     var bg = document.createElement('canvas');
     bg.width = RENDER_W; bg.height = RENDER_H;
     var c = bg.getContext('2d');
     c.imageSmoothingEnabled = false;
-
     var rng = make_rng(seed);
     bake_pond_water(c, rng, 0, 0, RENDER_W, RENDER_H);
     bake_sky_strip(c, '#2f6ea8', null, null, true);
-    this.bg = bg;
+    return { canvas: bg, rng: rng };
+}
+
+// Menu-screen clouds drift on their own rng stream (decoupled from the
+// canonical water bake, which menu screens no longer run): same four-cloud
+// drift look and per-map-seed variation, viewport-independent jitter so
+// resizes scale positions smoothly instead of reshuffling them.
+const MENU_CLOUD_XOR = 0xC10D5;
+
+Renderer.prototype.build_menu_bg = function() {
+    var key = menu_bg_key(this);
+    // Single shared bgKey (last build wins): the bakes share mutable state
+    // (clouds, waterGlints, menuBg), so the cache is only valid when the
+    // LAST build was this one with these inputs — any other build (island,
+    // intro, game water, other viewport) invalidates it.
+    if (this.bgKey === key) { return; }
+    var g = menu_view_geometry(this.viewW, this.viewH, this.zoom || 1);
+    var seed = this.map ? ((this.map.seed >>> 0) ^ 0x9e3779b9) : 0x51ab1e;
+    var gw = g.vw, gh = g.vh;
 
     this.waterGlints = [];
     var rngG = make_rng(seed ^ 0x6a17);
@@ -206,8 +218,8 @@ Renderer.prototype.build_menu_bg = function() {
     // Sun + clouds live in the sky strip, drawn per frame from the atlas in
     // draw(). Four clouds, one per sprite, each KEEPING its sprite (no frame
     // anim) while DRIFTING — deterministic start positions spread across the
-    // sky strip. They drift on the pond rng (post-water state), as before.
-    var cloudRng = rng;
+    // sky strip.
+    var cloudRng = make_rng(seed ^ MENU_CLOUD_XOR);
     this.clouds = [];
     for (var i = 0; i < CLOUD_SPRITES.length; i++) {
         this.clouds.push({
@@ -219,9 +231,10 @@ Renderer.prototype.build_menu_bg = function() {
     }
 
     // Viewport-sized menu background: visible world + side bleed, baked
-    // procedurally with its own rng so the golden sequence above stays
-    // undisturbed. Hills continue across the whole width via the world-x
-    // offset (bakeX0 = -bleed).
+    // procedurally with its own rng. Hills continue across the whole width
+    // via the world-x offset (bakeX0 = -bleed). This is the ONLY canvas a
+    // menu screen draws — the canonical 544x384 bake moved to the map-less
+    // game path (build_game_water_bg) and to test-intro.js's golden pin.
     var menuBg = document.createElement('canvas');
     menuBg.width = g.bakeW; menuBg.height = g.bakeH;
     var mc = menuBg.getContext('2d');
@@ -233,6 +246,37 @@ Renderer.prototype.build_menu_bg = function() {
     this.menuWorldW = g.vw;
     this.menuWorldH = g.vh;
     this.menuBgBleed = g.bleed;
+    this.bgKey = key;
+};
+
+// Map-less game backdrop: the canonical 544x384 water bake plus glints and
+// clouds in the canonical board world — the only things the game draw path
+// consumes (renderer.mjs draw). No viewport-sized menuBg: menu screens own
+// that bake now. Viewport-independent, so resizes never rebake it.
+Renderer.prototype.build_game_water_bg = function() {
+    var key = game_water_bg_key(this);
+    if (this.bgKey === key) { return; }
+    var seed = this.map ? ((this.map.seed >>> 0) ^ 0x9e3779b9) : 0x51ab1e;
+    var baked = bake_canonical_water_bg(seed);
+    this.bg = baked.canvas;
+
+    this.waterGlints = [];
+    var rngG = make_rng(seed ^ 0x6a17);
+    gen_glitter_column(rngG, RENDER_W - 16, SKY_H + 2, RENDER_H - 1, 4, 34, this.waterGlints, RENDER_W);
+    gen_ambient_glints(rngG, 0, SKY_H, RENDER_W, RENDER_H, 6, 0.04, null, this.waterGlints, RENDER_W, RENDER_H);
+
+    // Sun + clouds, drifting on the post-water rng state as before on this
+    // path (byte-identical to the old game=true branch).
+    var cloudRng = baked.rng;
+    this.clouds = [];
+    for (var i = 0; i < CLOUD_SPRITES.length; i++) {
+        this.clouds.push({
+            sprite: CLOUD_SPRITES[i],
+            x: Math.round((i + 0.5) * RENDER_W / CLOUD_SPRITES.length + (cloudRng() - 0.5) * 60),
+            y: 3 + Math.round(cloudRng() * (SKY_H - 16)),
+            speed: 4 + cloudRng() * 7
+        });
+    }
     this.bgKey = key;
 };
 

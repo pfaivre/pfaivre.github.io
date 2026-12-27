@@ -96,6 +96,7 @@ function load_render_scope(read_src, mjsToClassic) {
     return new Function('document', renderSrc + '\n;return { Renderer: Renderer, AGLayout: AGLayout, anim_duration: anim_duration, ANIMS: ANIMS,'
         + ' anim_frame: anim_frame, anim_frame_phase: anim_frame_phase,'
         + ' make_rng: make_rng, bake_pond_water: bake_pond_water,'
+        + ' bake_canonical_water_bg: bake_canonical_water_bg,'
         + ' bake_grass_field: bake_grass_field, bake_meadow_field: bake_meadow_field,'
         + ' meadow_blade: meadow_blade, emit_tone_row: emit_tone_row,'
         + ' bake_sky_strip: bake_sky_strip,'

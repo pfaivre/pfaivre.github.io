@@ -47,8 +47,8 @@ const EXPECTED_MEADOW_TONES = ['#9bd5ab', '#84c985', '#71bf66', '#68bb57', '#b9e
     '#5cb544', '#65bd4c', '#6ec653', '#79ce5a', '#85d561', '#51a53c', '#438935'];
 
 const GOLDEN = {
-    water_nomap_bg: -1509415603, water_nomap_glints: 1125827575, water_nomap_clouds: 1554086249,
-    water_map_bg: -1781812800, water_map_glints: 1747000345, water_map_clouds: -1076219613,
+    water_nomap_bg: -1509415603, water_nomap_glints: 1125827575, water_nomap_clouds: 1055168682,
+    water_map_bg: -1781812800, water_map_glints: 1747000345, water_map_clouds: 324285368,
     meadow_title: 136458535, meadow_title_marks: 104688,
     grass_field: 130725164,
     intro_nomap_clouds: -1482478421
@@ -357,18 +357,31 @@ test('intro: build_bg — fixed seeds: the whole title is map-independent (meado
         'no-map title clouds unchanged by the fix (golden)');
 });
 
-test('intro: build_bg water menus — golden pin (byte-identical to the pre-refactor bake)', () => {
+test('intro: canonical water bake — golden pin via the pure baker (byte-identical)', () => {
+    // The canonical 544x384 bake is pinned through the pure exported baker
+    // (bake_canonical_water_bg): menu screens no longer run it, so the pin
+    // must not require a dead production canvas (thermos review split).
+    const b1 = R.bake_canonical_water_bg(0x51ab1e);
+    assertEqual(hash_str(JSON.stringify(b1.canvas.calls)), GOLDEN.water_nomap_bg, 'water bg calls golden (no map)');
+    const b2 = R.bake_canonical_water_bg((999 >>> 0) ^ 0x9e3779b9);
+    assertEqual(hash_str(JSON.stringify(b2.canvas.calls)), GOLDEN.water_map_bg, 'water bg calls golden (map seed 999)');
+    assertTrue(b1.canvas.calls.some(c => c[0] === 'fillRect' && c[5] === '#2f6ea8' && c[2] === R.SKY_H - 1),
+        'blue horizon line kept on the water bake');
+});
+
+test('intro: water menus — glints and clouds golden (menu screens)', () => {
+    // Menu screens bake only the viewport menuBg plus glints and clouds.
+    // Glints keep their historical rng sequence (byte-identical); clouds
+    // drift on a dedicated stream since the split (goldens re-based).
     const r = menu_bg('levels');
-    assertEqual(hash_str(JSON.stringify(r.bg.calls)), GOLDEN.water_nomap_bg, 'water bg calls golden (no map)');
     assertEqual(hash_str(JSON.stringify(r.waterGlints)), GOLDEN.water_nomap_glints, 'water glints golden (no map)');
     assertEqual(hash_str(JSON.stringify(r.clouds)), GOLDEN.water_nomap_clouds, 'water clouds golden (no map)');
     const r2 = menu_bg('levels', 999);
-    assertEqual(hash_str(JSON.stringify(r2.bg.calls)), GOLDEN.water_map_bg, 'water bg calls golden (map seed 999)');
     assertEqual(hash_str(JSON.stringify(r2.waterGlints)), GOLDEN.water_map_glints, 'water glints golden (map seed 999)');
     assertEqual(hash_str(JSON.stringify(r2.clouds)), GOLDEN.water_map_clouds, 'water clouds golden (map seed 999)');
     assertTrue(r.waterGlints.length > 0, 'water menus keep their sun glints');
-    assertTrue(r.bg.calls.some(c => c[0] === 'fillRect' && c[5] === '#2f6ea8' && c[2] === R.SKY_H - 1),
-        'blue horizon line kept on the water menus');
+    assertTrue(!!r.menuBg, 'menu screens bake the viewport menuBg');
+    assertEqual(r.bg, null, 'menu screens no longer bake the canonical bg');
 });
 
 test('intro: bake_sky_strip — water defaults keep the historical below-horizon spill', () => {
