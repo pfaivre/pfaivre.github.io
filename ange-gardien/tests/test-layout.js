@@ -340,44 +340,73 @@ test('layout: shop Retour sits at the bottom, level-select size, outside the scr
 
 test('layout: shop header tiers keep one full card row visible on short frames', function() {
     function ux(scale, n) { return Math.round(n * scale); }
-    // Short touch landscape: tier 0 would leave less than one full compact
-    // base row (144px at scale 2) in the viewport, which no scroll can
-    // reveal, so the header compacts to tier 1 (levels-screen precedent).
+    // Short touch landscape without a status message: the hugging header
+    // already leaves one full compact base row (144px at scale 2), so the
+    // historical tier 0 stays.
     const short = L.shop(844, 390, 2, E.BUYABLES, '', layout_wrap(2), text_line_h(2));
-    assertEqual(short.header.tier, 1, 'short landscape compacts the header');
-    assertEqual(short.header.titleBig, false, 'tier 1 drops the big title');
+    assertEqual(short.header.tier, 0, 'the hugging header fits one full row on short landscape');
     assertTrue(short.viewportH >= ux(2, 72),
-        'tier 1 keeps one full compact base row visible (' + short.viewportH + 'px)');
+        'one full compact base row visible (' + short.viewportH + 'px)');
     assertEqual(short.viewportTop + short.viewportH, short.back.y - ux(2, 8),
         'viewport still ends above Retour');
-    // The same frame at scale 1.5 already fits two rows on tier 0 (non-compact
-    // rows need only 84px there).
+    // Ultra-short frames still compact even without a status message.
+    const tiny = L.shop(568, 320, 2, E.BUYABLES, '', layout_wrap(2), text_line_h(2));
+    assertEqual(tiny.header.tier, 1, 'ultra-short frames still compact the header');
+    // The same frame at scale 1.5 fits comfortably on tier 0.
     const mid = L.shop(844, 390, 1.5, E.BUYABLES, '', layout_wrap(2), text_line_h(2));
     assertEqual(mid.header.tier, 0, 'no compaction when tier 0 fits');
-    // Lowering the Retour gave 932x430-class landscape enough room to stay
-    // on tier 0 with one full compact base row visible.
+    // 932x430-class landscape stays on tier 0 with room to spare.
     const land = L.shop(838, 430, 2, E.BUYABLES, '', layout_wrap(2), text_line_h(2));
-    assertEqual(land.header.tier, 0, 'phone landscape stays on tier 0 once the Retour is lowered');
+    assertEqual(land.header.tier, 0, 'phone landscape stays on tier 0');
     assertTrue(land.viewportH >= ux(2, 72),
         'one full compact base row visible (' + land.viewportH + 'px)');
     // Tier 0 header values: the historical wide split, and the narrow header
-    // reclaims the slot the old top Retour left (viewportTop 156 -> 102).
+    // hugging the wallet (the old top-Retour slot stays reclaimed).
     const desk = L.shop(1280, 720, 1, E.BUYABLES, '', layout_wrap(1), text_line_h(1));
     assertDeepEqual(desk.header, { tier: 0, titleY: 16, titleBig: true, walletY: 42, walletTextY: 46 },
         'wide tier-0 header unchanged');
     const port = L.shop(390, 844, 1.5, E.BUYABLES, '', layout_wrap(2), text_line_h(2));
     assertDeepEqual(port.header, { tier: 0, titleY: ux(1.5, 12), titleBig: false,
         walletY: ux(1.5, 36) - ux(1.5, 4), walletTextY: ux(1.5, 36) }, 'narrow tier-0 header');
-    assertEqual(port.viewportTop, ux(1.5, 68), 'narrow header reclaims the old top-Retour slot');
-    // A wrapping status message stacks in the header and eats viewport
-    // exactly one line height; the tier still keeps one full compact row.
+    assertEqual(port.viewportTop, ux(1.5, 56), 'narrow header hugs the wallet (coin bottom + gap)');
+    // A wrapping status message brings the reserve back and can push a short
+    // frame onto the compact tier: the header grows, one full row still fits.
     const status = 'Pas assez de pièces : il en faut 1000 pièces, vous en avez 0. Revenez plus tard.';
     const withStatus = L.shop(844, 390, 2, E.BUYABLES, status, layout_wrap(2), text_line_h(2));
+    const lineH = Math.max(ux(2, 10), text_line_h(2));
     assertTrue(withStatus.statusRows.length > 1, 'long status wraps');
-    assertEqual(withStatus.header.tier, 1, 'status lines compact on short landscape');
-    assertEqual(short.viewportH - withStatus.viewportH, Math.max(ux(2, 10), text_line_h(2)),
-        'the extra status line eats exactly one line height of viewport');
+    assertEqual(withStatus.header.tier, 1, 'the status reserve compacts short landscape');
+    assertEqual(withStatus.viewportTop, ux(2, 54) + (withStatus.statusRows.length - 1) * lineH,
+        'with a message the header grows to baseH + the extra lines');
     assertTrue(withStatus.viewportH >= ux(2, 72), 'one full compact row visible with a status line');
+});
+
+test('layout: shop header hugs the wallet when no status message is shown', function() {
+    function ux(scale, n) { return Math.round(n * scale); }
+    // Without a message the list starts one small gap below the coin bottom
+    // instead of below a reserved status slot.
+    [[1280, 720, 1], [1920, 1080, 2], [390, 844, 1.5], [844, 390, 2], [838, 430, 2]]
+        .forEach(function(vp) {
+            const textScale = Math.max(1, Math.round(vp[2]));
+            const layout = L.shop(vp[0], vp[1], vp[2], E.BUYABLES, '',
+                layout_wrap(textScale), text_line_h(textScale));
+            const at = vp[0] + 'x' + vp[1] + '@' + vp[2];
+            assertEqual(layout.viewportTop,
+                layout.header.walletY + ux(vp[2], 16) + ux(vp[2], 8),
+                'header hugs the wallet at ' + at);
+            assertEqual(layout.rows[0].y, layout.viewportTop,
+                'list starts at the header bottom: ' + at);
+        });
+    // With a message the reserve exists again: baseH + the extra lines.
+    const status = 'Pas assez de pièces : il en faut 1000 pièces, vous en avez 0. Revenez plus tard.';
+    const withStatus = L.shop(390, 844, 1.5, E.BUYABLES, status, layout_wrap(2), text_line_h(2));
+    const lineH = Math.max(ux(1.5, 10), text_line_h(2));
+    assertTrue(withStatus.statusRows.length > 1, 'long status wraps on a phone');
+    assertEqual(withStatus.viewportTop, ux(1.5, 68) + (withStatus.statusRows.length - 1) * lineH,
+        'the status reserve returns while a message is shown');
+    const noStatus = L.shop(390, 844, 1.5, E.BUYABLES, '', layout_wrap(2), text_line_h(2));
+    assertTrue(withStatus.viewportTop > noStatus.viewportTop,
+        'the reserve costs space only while a message is shown');
 });
 
 test('layout: shop wallet coin stays vertically centered on the Pièces text', function() {

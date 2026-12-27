@@ -284,11 +284,24 @@ const AGLayout = (function() {
             : [ { titleY: 16, titleBig: true, walletTextY: 46, statusY: 64, baseH: 80 },
                 { titleY: 6, titleBig: false, walletTextY: 24, statusY: 40, baseH: 54 } ];
         var minRowH = compact ? ux(scale, 72) : ux(scale, 56);
+        // Header height per tier. With a status message the full reserve
+        // applies (baseH + the extra wrapped lines). Without one the header
+        // HUGS the title and wallet — the coin bottom plus a small gap — so
+        // the band between the header and the list is reclaimed instead of
+        // being reserved for a message that is not there. (Messages appear
+        // on purchase feedback and stay until the next game exit.)
+        function tierHeaderH(i) {
+            var Ti = tiers[i];
+            var full = ux(scale, Ti.baseH) + statusExtra;
+            if (statusLines.length) { return full; }
+            var coinBottom = ux(scale, Ti.walletTextY) - ux(scale, 4) + ux(scale, 16);
+            return Math.min(coinBottom + ux(scale, 8), full);
+        }
         var ti = 0;
         while (ti < tiers.length - 1 &&
-            back.y - ux(scale, 8) - ux(scale, tiers[ti].baseH) - statusExtra < minRowH) { ti++; }
+            back.y - ux(scale, 8) - tierHeaderH(ti) < minRowH) { ti++; }
         var T = tiers[ti];
-        var headerH = ux(scale, T.baseH) + statusExtra;
+        var headerH = tierHeaderH(ti);
         var statusY = ux(scale, T.statusY);
         var textX = cardX + ux(scale, 42);
         var textW = Math.max(1, cardW - ux(scale, 42) - (compact ? ux(scale, 16) : buttonW + ux(scale, 16)));
