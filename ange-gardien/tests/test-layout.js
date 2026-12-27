@@ -247,7 +247,11 @@ test('layout: modal content never overlaps the button row, even on short screens
           buttons: [{ label: 'Confirmer' }, { label: 'Annuler' }] }
     ];
     const viewports = [[480, 320, 1.5], [568, 320, 1.5], [480, 280, 1.5], [400, 300, 1],
-        [320, 568, 1.5], [390, 844, 1.5], [844, 390, 1.5], [1920, 1080, 2]];
+        [320, 568, 1.5], [390, 844, 1.5], [844, 390, 1.5], [1920, 1080, 2],
+        // Short touch-landscape frames at the forced touch scale 2 (regression:
+        // line boxes were squeezed below the real glyph height there, so the
+        // score text overlapped itself and the buttons).
+        [844, 250, 2], [568, 320, 2], [932, 280, 2]];
     viewports.forEach(function(vp) {
         const w = vp[0], h = vp[1], scale = vp[2];
         const textScale = Math.max(1, Math.round(scale));
@@ -268,11 +272,21 @@ test('layout: modal content never overlaps the button row, even on short screens
                     assertTrue(ln.y >= geo.lines[li - 1].y + geo.lines[li - 1].h,
                         'content lines never overlap each other: ' + at);
                 }
+                if (ln.text !== undefined) {
+                    // Line boxes must never shrink below the real glyph
+                    // height (glyphs + shadow), whatever the fitting did.
+                    const glyphH = text_line_h(Math.max(1, Math.round((ln.scale || 1) * scale)));
+                    assertTrue(ln.h >= glyphH, 'line box fits the glyphs: ' + at);
+                }
             });
             if (geo.lines.length) {
                 assertTrue(geo.titleY0 + spec.title.length * geo.titleLineH <= geo.lines[0].y,
                     'title stays above the content: ' + at);
             }
+            // No silent truncation where the content fits at glyph height:
+            // an unconstrained tall frame keeps every line.
+            const tall = L.modal(w, 4000, scale, spec, layout_wrap(textScale), text_line_h(textScale));
+            assertEqual(geo.lines.length, tall.lines.length, 'all content lines kept: ' + at);
         });
     });
 });

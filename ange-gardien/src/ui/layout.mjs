@@ -481,17 +481,29 @@ const AGLayout = (function() {
     }
 
     // Modal geometry: title lines, content lines and buttons fitted into the
-    // viewport. Two metric sets are tried in order — standard, then compact
-    // for short screens — and content lines are guaranteed to stay above the
-    // button row (in pathological cases gaps drop to zero and line heights
-    // are squeezed proportionally rather than overlap the buttons).
+    // viewport. Three metric sets are tried in order — standard, compact,
+    // then tight for short screens. Content line boxes keep their natural
+    // heights, which never go below the real glyph metrics: when even the
+    // tight tier overflows, gaps drop to zero, the decorative stars row is
+    // dropped, and finally content lines are truncated from the end — text
+    // is never squeezed into unreadable overlap, and the buttons always stay
+    // inside the modal and reachable.
     // minLineH is the real height of one text line (glyphs + shadow offset).
     function modal(W, H, scale, spec, wrap, minLineH) {
         var minTextH = minLineH || 0;
         var titleLines = spec.title || [];
         var buttonCount = (spec.buttons || []).length;
-        function metrics(compact) {
-            return compact ? {
+        function metrics(tier) {
+            if (tier === 2) {
+                return {
+                    titleLineH: ux(scale, 14), padTop: ux(scale, 4), padBot: ux(scale, 2),
+                    gap: ux(scale, 1), textH: Math.max(ux(scale, 9), minTextH),
+                    starsH: ux(scale, 20), starsSize: ux(scale, 16),
+                    footerH: ux(scale, 36), buttonH: ux(scale, 20), buttonOff: ux(scale, 28),
+                    margin: ux(scale, 8)
+                };
+            }
+            return tier === 1 ? {
                 titleLineH: ux(scale, 20), padTop: ux(scale, 6), padBot: ux(scale, 4),
                 gap: ux(scale, 1), textH: Math.max(ux(scale, 11), minTextH),
                 starsH: ux(scale, 30), starsSize: ux(scale, 26),
@@ -505,9 +517,14 @@ const AGLayout = (function() {
                 margin: ux(scale, 40)
             };
         }
-        var chosen = null, si, M, mw, headerH, lines, h, maxH;
-        for (si = 0; si < 2 && !chosen; si++) {
-            M = metrics(si === 1);
+        var chosen = null, si, M, mw, headerH, lines, total, modalH, maxH;
+        function recompute(gap) {
+            total = headerH + ux(scale, 2) + M.footerH;
+            lines.forEach(function(ln) { total += ln.h + gap; });
+            modalH = Math.min(total, maxH);
+        }
+        function build(tier) {
+            M = metrics(tier);
             mw = Math.min(ux(scale, 380), W - ux(scale, 24));
             headerH = M.padTop + titleLines.length * M.titleLineH + M.padBot;
             lines = [];
@@ -525,50 +542,62 @@ const AGLayout = (function() {
                         h: Math.round(M.textH * (ln.scale || 1)) });
                 });
             }
-            h = headerH + ux(scale, 2);
-            lines.forEach(function(ln) { h += ln.h + M.gap; });
-            h += M.footerH;
             maxH = H - M.margin;
-            if (h <= maxH || si === 1) {
+            recompute(M.gap);
+        }
+        // Content fits when every line ends above the button row.
+        function contentFits(gap) {
+            var bottom = headerH, n = lines.length;
+            lines.forEach(function(ln, i) { bottom += ln.h + (i < n - 1 ? gap : 0); });
+            return bottom <= modalH - M.buttonOff;
+        }
+        for (si = 0; si < 3 && !chosen; si++) {
+            build(si);
+            if (contentFits(M.gap) && modalH >= headerH) {
                 chosen = { M: M, mw: mw, headerH: headerH, lines: lines,
-                    h: Math.min(h, maxH) };
+                    modalH: modalH, gap: M.gap };
             }
         }
+        if (!chosen) {
+            // No tier fits: degrade the tight tier — zero gaps, drop the
+            // decorative stars row, then truncate content lines from the
+            // end. Line boxes keep their natural (glyph-safe) heights.
+            build(2);
+            var gap = 0;
+            recompute(gap);
+            if (!contentFits(gap) && lines.length && lines[0].stars !== undefined) {
+                lines.shift();
+                recompute(gap);
+            }
+            while (!contentFits(gap) && lines.length) {
+                lines.pop();
+                recompute(gap);
+            }
+            chosen = { M: M, mw: mw, headerH: headerH, lines: lines,
+                modalH: modalH, gap: gap };
+        }
         M = chosen.M;
-        var modalH = chosen.h;
+        modalH = chosen.modalH;
         var x = Math.round((W - chosen.mw) / 2);
         var y = Math.max(Math.round(M.margin / 2), Math.round((H - modalH) / 2));
         var buttons = [], i;
         if (buttonCount) {
+            // Buttons always stay inside the modal, even when the frame is
+            // too short for the tier's nominal button metrics.
+            var buttonH = Math.min(M.buttonH, modalH);
+            var buttonOff = Math.max(buttonH, Math.min(M.buttonOff, modalH));
             var bw = Math.min(ux(scale, 150),
                 Math.round((chosen.mw - ux(scale, 24)) / buttonCount) - ux(scale, 8));
             var gapB = ux(scale, 12);
-            var total = buttonCount * bw + (buttonCount - 1) * gapB;
-            var x0 = Math.round((W - total) / 2);
+            var totalB = buttonCount * bw + gapB * (buttonCount - 1);
+            var x0 = Math.round((W - totalB) / 2);
             for (i = 0; i < buttonCount; i++) {
-                buttons.push({ x: x0 + i * (bw + gapB), y: y + modalH - M.buttonOff,
-                    w: bw, h: M.buttonH });
-            }
-        }
-        // Hard guarantee: content lines never run into the button row.
-        var gap = M.gap;
-        if (buttonCount && lines.length) {
-            var avail = (y + modalH - M.buttonOff) - (y + chosen.headerH);
-            var need = 0, sumH = 0;
-            lines.forEach(function(ln) { need += ln.h + gap; sumH += ln.h; });
-            if (need > avail) {
-                gap = 0;
-                if (sumH > avail && sumH > 0) {
-                    var factor = Math.max(0, avail) / sumH;
-                    lines.forEach(function(ln) {
-                        ln.h = Math.max(1, Math.floor(ln.h * factor));
-                        if (ln.size !== undefined) { ln.size = Math.min(ln.size, ln.h); }
-                    });
-                }
+                buttons.push({ x: x0 + i * (bw + gapB), y: y + modalH - buttonOff,
+                    w: bw, h: buttonH });
             }
         }
         var ly = y + chosen.headerH;
-        lines.forEach(function(ln) { ln.y = ly; ly += ln.h + gap; });
+        lines.forEach(function(ln) { ln.y = ly; ly += ln.h + chosen.gap; });
         return {
             x: x, y: y, w: chosen.mw, h: modalH, headerH: chosen.headerH,
             titleY0: y + M.padTop, titleLineH: M.titleLineH,
