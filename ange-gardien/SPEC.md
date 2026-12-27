@@ -279,8 +279,8 @@ The general flag and the cut-grass, katana, mine, and interrupteur flags are ind
 The settings **Guide** button opens the complete guide manually; dismissing it records only
 the topic groups actually viewed. Guide scaling is capped by viewport height with an
 integer cap (whole UI pixels only); short wide screens place the scene beside the text.
-The preview scene snaps to whole multiples of the UI pixel scale (192·m·S × 96·m·S for
-the 6×3-cell scene, integer m ≥ 1 — m = 1 shows it exactly like in-game) and is omitted
+The preview scene snaps to whole multiples of the UI pixel scale (128·m·S × 96·m·S for
+the 4×3-cell scene, integer m ≥ 1 — m = 1 shows it exactly like in-game) and is omitted
 when even one multiple does not fit, rather than drawn off-grid.
 
 ## 5. Score, rewards, and persistence

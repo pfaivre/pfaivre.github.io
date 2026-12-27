@@ -71,7 +71,7 @@ test('layout: guide scale is capped by viewport height (integer cap — uniform 
 test('layout: guide pages keep text, scene, page counter, and buttons legible', function() {
     const viewports = [[320, 120, 1.5], [320, 140, 1.5], [320, 160, 1.5],
         [320, 240, 1.5], [280, 320, 1.5], [320, 568, 1.5], [390, 844, 1.5],
-        [400, 300, 1], [844, 390, 1.5], [1920, 1080, 2]];
+        [390, 844, 2], [400, 300, 1], [844, 390, 1.5], [1920, 1080, 2]];
     const groups = ['general', 'cut_grass', 'katana', 'mine', 'toggle'];
     let seenPreview = false;
     viewports.forEach(function(vp) {
@@ -124,8 +124,8 @@ test('layout: guide pages keep text, scene, page counter, and buttons legible', 
                                 assertTrue(layout.preview.y + layout.preview.h <= first.y,
                                     'scene stays above the text: ' + page.id);
                             }
-                            assertTrue(Math.abs(layout.preview.w - 2 * layout.preview.h) <= 1e-9,
-                                'scene keeps its exact 2:1 aspect ratio');
+                            assertTrue(Math.abs(3 * layout.preview.w - 4 * layout.preview.h) <= 1e-9,
+                                'scene keeps its exact 4:3 aspect ratio');
                         }
                     } else {
                         assertEqual(layout.preview, null, 'text-only pages have no scene');
@@ -135,6 +135,26 @@ test('layout: guide pages keep text, scene, page counter, and buttons legible', 
         });
     });
     assertTrue(seenPreview, 'at least one viewport keeps a scene preview');
+});
+
+test('layout: the 4x3 scene preview fits a touch phone at scale 2', function() {
+    // Regression pin: at touch scale 2 the old 6x3 scene (384px wide) exceeded
+    // the text column on a 390px phone, so the preview was dropped entirely.
+    const w = 390, h = 844, scale = 2;
+    const guideScale = L.guide_scale(h, scale);
+    const textScale = Math.max(1, Math.round(guideScale));
+    const titleScale = guideScale <= 1 ? 1 : Math.max(1, Math.floor(guideScale * 2));
+    const page = E.AGGuide.pages('general')[0];
+    const layout = L.guide(w, h, scale, {
+        title: E.AGGuide.TITLE, subtitle: page.title, text: page.text,
+        titleLineH: 14 * titleScale + 2, subtitleLineH: 14 * textScale + 2,
+        pageLabel: '1 / 8', preview: true, buttons: [{}, {}] },
+        layout_wrap(textScale), text_line_h(textScale));
+    assertTrue(!!layout.preview, 'the preview is shown on a 390x844 touch phone');
+    if (layout.preview) {
+        assertEqual(layout.preview.w, 128 * guideScale, 'one scene multiple wide');
+        assertEqual(layout.preview.h, 96 * guideScale, 'one scene multiple tall');
+    }
 });
 
 test('layout: shop preserves every description line and wraps status messages', function() {

@@ -249,13 +249,13 @@ const AGLayout = (function() {
     function guide(W, H, scale, spec, wrap, minLineH) {
         scale = guide_scale(H, scale);
         var lineH = Math.max(ux(scale, 11), minLineH || 0);
-        // Uniform pixel scaling (phase 3): the preview scene (6x3 cells of
-        // 32px = 192x96 world px) snaps to whole multiples of the UI pixel
-        // scale — box = 192*m*scale x 96*m*scale for an integer m >= 1 — so
+        // Uniform pixel scaling (phase 3): the preview scene (4x3 cells of
+        // 32px = 128x96 world px) snaps to whole multiples of the UI pixel
+        // scale — box = 128*m*scale x 96*m*scale for an integer m >= 1 — so
         // scene pixels are whole UI pixels like everything else (m = 1 shows
         // the scene exactly like in-game). When even m = 1 does not fit, the
         // preview is omitted rather than drawn off-grid.
-        var sceneW = 192 * scale, sceneH = 96 * scale;
+        var sceneW = 128 * scale, sceneH = 96 * scale;
         if (spec.preview && W >= 320 && H < 180) {
             var shortMargin = ux(scale, 4);
             var shortW = Math.min(ux(scale, 460), Math.max(1, W - 2 * shortMargin));

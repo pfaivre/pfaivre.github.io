@@ -14,23 +14,23 @@ export function createGuide({
     }
 
     function scene(items, ground) {
-        return { w: 6, h: 3, items: items, ground: ground || [] };
+        return { w: 4, h: 3, items: items, ground: ground || [] };
     }
 
     var SWITCH_SCENE = scene([
-        item('toggle', 0, 1), item('wall-down', 2, 1), item('tile-wall-blob00', 4, 1)
+        item('toggle', 0, 1), item('wall-down', 2, 1), item('tile-wall-blob00', 3, 1)
     ]);
     var SWITCH_THROWN_SCENE = scene([
         item('toggle', 0, 1, 0, { flip: true }),
-        item('tile-wall-blob00', 2, 1), item('wall-down', 4, 1)
+        item('tile-wall-blob00', 2, 1), item('wall-down', 3, 1)
     ]);
 
     var GENERAL = [
         { id: 'goal', title: 'Le but', text: 'Amenez Toudou sur toutes les carottes.',
-            scene: scene([item('toudou-air-right', 1, 1), item('carrot', 4, 1)]) },
+            scene: scene([item('toudou-air-right', 1, 1), item('carrot', 3, 1)]) },
         { id: 'arrows', title: 'Les flèches',
             text: 'Posez une flèche pour changer sa direction. Elle disparaît après son passage.',
-            scene: scene([item('toudou-air', 2, 1), item('arrow', 2, 2, 1), item('carrot', 4, 2)]) },
+            scene: scene([item('toudou-air', 1, 1), item('arrow', 1, 2, 1), item('carrot', 3, 2)]) },
         { id: 'bushes', title: 'Les buissons', text: 'Toudou fait demi-tour devant un buisson.',
             scene: scene([item('toudou-air-right', 1, 1), item('bush-a', 2, 1)]) }
     ];
@@ -39,8 +39,8 @@ export function createGuide({
             { id: 'cut_grass', title: 'L\'herbe coupée',
                 text: 'L\'herbe coupée se franchit, mais on ne peut rien y poser.',
                 scene: scene([], [
-                    item('tile-cut-blob10', 2, 1), item('tile-cut-blob26', 3, 1),
-                    item('tile-cut-blob04', 2, 2), item('tile-cut-blob34', 3, 2)
+                    item('tile-cut-blob10', 1, 1), item('tile-cut-blob26', 2, 1),
+                    item('tile-cut-blob04', 1, 2), item('tile-cut-blob34', 2, 2)
                 ]) }
         ],
         toggle: [

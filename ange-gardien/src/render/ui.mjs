@@ -335,13 +335,13 @@ Renderer.prototype.draw_guide_preview = function(box, scene) {
     var ctx = this.ctx, self = this;
     var border = Math.max(1, this.upx(2));
     // INVARIANT (uniform pixel scaling, phase 3): AGLayout.guide guarantees
-    // box.w/box.h are whole multiples of the UI pixel scale (192*m*S x
-    // 96*m*S for the 6x3-cell scene), so the scale below is an integer
+    // box.w/box.h are whole multiples of the UI pixel scale (128*m*S x
+    // 96*m*S for the 4x3-cell scene), so the scale below is an integer
     // multiple of S and every scene pixel lands on the UI pixel grid.
     ctx.fillStyle = '#5b4636';
     ctx.fillRect(box.x - border, box.y - border, box.w + 2 * border, box.h + 2 * border);
     if (!scene) { return; }
-    var cols = scene.w || 6, rows = scene.h || 3, cell = 32;
+    var cols = scene.w || 4, rows = scene.h || 3, cell = 32;
     var canClip = ctx.save && ctx.restore;
     if (canClip) { ctx.save(); }
     if (ctx.beginPath && ctx.rect && ctx.clip) {
