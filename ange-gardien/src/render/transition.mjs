@@ -446,9 +446,10 @@ const AGTransition = (function() {
         ctx.save();
         if (ctx.setTransform) { ctx.setTransform(1, 0, 0, 1, 0, 0); }
         ctx.clearRect(0, 0, cv.width, cv.height);
-        // 1. background: live, at its constant cover scale — the sway is a
-        // pure translation and the menu bg's baked side bleed absorbs it, so
-        // the background never zooms and never shows an edge.
+        // 1. background: live, at its constant integer scale — the sway is a
+        // pure translation (quantized to whole world px) and the menu bg's
+        // baked side bleed absorbs it, so the background never zooms and
+        // never shows an edge.
         r.draw_menu_screen(ctx, dt, bgX);
         // 2. old content layer sliding out (device-px blit, rounded = crisp)
         if (tr.content && ctx.drawImage) {

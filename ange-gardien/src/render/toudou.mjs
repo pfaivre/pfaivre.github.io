@@ -180,32 +180,47 @@ const INTRO_PAUSE_RAND_MS = 1500;
 const INTRO_BURST_STEPS = 2;
 const INTRO_BURST_RAND = 3;
 const INTRO_TURN_CHANCE = 0.25;
-// Full-screen title (backlog): the 544x384 meadow scene COVERS the whole
-// viewport — the scale is the max of the two axis fits, so no letterbox band
-// ever appears. The scene is centered horizontally (in portrait this crops
-// the static sun on the right edge; the drifting clouds wrap across the
-// whole world width, so they still cross the visible band) and anchored
-// vertically by priority:
-//   1. the scene always covers the viewport bottom (no letterbox);
+// Full-screen title (backlog): the meadow scene COVERS the whole viewport —
+// no letterbox band ever appears. Uniform pixel scaling (phase 2): instead
+// of a fractional cover scale, the scene bakes at the VISIBLE WORLD SIZE
+// (build_intro_bg in background.mjs) and draws at the global integer scale S
+// (this.zoom) — one world px = S CSS px like every other element, with
+// integer world offsets so the scene stays on the pixel grid. The visible
+// world derives from the viewport and S only (dpr-independent).
+// Horizontal: Toudou's world x is centered in the viewport (in portrait the
+// scene crops on both sides; the drifting clouds wrap across the visible
+// world width, so they still cross the visible band). Vertical, by priority:
+//   1. the scene always covers the viewport bottom (no letterbox) — the bake
+//      extends below the visible range by the upward shift;
 //   2. the ground line always stays visible (Toudou never walks off-screen),
 //      on ANY aspect ratio;
 //   3. subject to 1-2, the shift is the smallest possible, so the sky strip
-//      keeps the most room — top-anchored like the menu screens whenever the
-//      ground line allows it, which keeps the drifting sky (the point of the
-//      full-screen title) visible on ultrawide and short viewports.
-// When the shift is forced (very wide/short viewports), the ground line sits
-// at the bottom edge: below-grass and sky yield before the ground line does.
-// The visible world rect always stays inside the scene.
+//      keeps the most room — top-anchored whenever the ground line allows
+//      it, which keeps the drifting sky (the point of the full-screen title)
+//      visible on ultrawide and short viewports.
+// When the shift is forced (very short viewports), the ground line sits at
+// the bottom edge: below-grass and sky yield before the ground line does.
+// Returns the old transform shape (scale/offsetX/offsetY/scaledW/scaledH —
+// offsets are now multiples of S) plus the bake geometry (worldW, bakeW,
+// bakeH, bakeX0, oxWorld, oyWorld) shared with build_intro_bg.
 Renderer.prototype.compute_intro_transform = function() {
+    var S = Math.max(1, Math.round(this.zoom || 1));
     var W = this.viewW, H = this.viewH;
-    var scale = Math.max(W / RENDER_W, H / RENDER_H);
-    if (!(scale > 0)) { scale = 1; }
-    var scaledW = RENDER_W * scale, scaledH = RENDER_H * scale;
-    var offsetX = (W - scaledW) / 2;
-    var offsetY = Math.min(0, H - INTRO_GROUND_Y * scale);
-    offsetY = Math.max(offsetY, H - scaledH);
-    return { scale: scale, offsetX: offsetX, offsetY: offsetY,
-        scaledW: scaledW, scaledH: scaledH };
+    var vw = Math.max(1, Math.ceil(W / S));
+    var vh = Math.max(1, Math.ceil(H / S));
+    // Horizontal: center Toudou's world x in the viewport (integer world px).
+    var oxWorld = Math.round(vw / 2 - INTRO_CENTER_X);
+    // Vertical: top-anchored whenever the ground line fits, else shifted up
+    // just enough to keep it exactly at the bottom edge.
+    var oyWorld = Math.min(0, Math.floor(H / S) - INTRO_GROUND_Y);
+    // The bake starts at world y 0 (the sky strip always sits at the canvas
+    // top) and covers the visible range plus the upward shift; horizontally
+    // it starts at the visible left edge.
+    var bakeH = vh - oyWorld;
+    return { scale: S, offsetX: oxWorld * S, offsetY: oyWorld * S,
+        scaledW: vw * S, scaledH: bakeH * S,
+        worldW: vw, worldH: vh, bakeW: vw, bakeH: bakeH, bakeX0: 0 - oxWorld,
+        oxWorld: oxWorld, oyWorld: oyWorld };
 };
 
 // Sprite metrics of the intro Toudou and his halo (2x pixel doubling),

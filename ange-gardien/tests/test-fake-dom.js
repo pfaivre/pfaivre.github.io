@@ -107,6 +107,7 @@ function load_render_scope(read_src, mjsToClassic) {
         + ' GRASS_BASE: GRASS_BASE, GRASS_SHADE: GRASS_SHADE, GRASS_DEEP: GRASS_DEEP,'
         + ' GRASS_SUN: GRASS_SUN, GRASS_HI: GRASS_HI,'
         + ' gen_glitter_column: gen_glitter_column, gen_ambient_glints: gen_ambient_glints,'
+        + ' menu_view_geometry: menu_view_geometry,'
         + ' water_glint_level: water_glint_level, W_GLINT_STEPS: W_GLINT_STEPS,'
         + ' bush_shake_dx: bush_shake_dx, BUSH_SHAKE_MS: BUSH_SHAKE_MS,'
         + ' plunge_pos: plunge_pos, PLUNGE_HOP_MS: PLUNGE_HOP_MS,'

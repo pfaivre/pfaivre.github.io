@@ -9,6 +9,7 @@ const renderSrc = ['src/core/levels.mjs', 'src/core/engine.mjs', 'src/ui/layout.
 const R = new Function(renderSrc + '\n;return { Renderer: Renderer, anim_duration: anim_duration, ANIMS: ANIMS,'
     + ' make_rng: make_rng, bake_wood_texture: bake_wood_texture, WOOD_TEXTURE_PALETTE: WOOD_TEXTURE_PALETTE, bake_pond_water: bake_pond_water,'
     + ' gen_glitter_column: gen_glitter_column, gen_ambient_glints: gen_ambient_glints,'
+    + ' menu_view_geometry: menu_view_geometry,'
     + ' water_glint_level: water_glint_level, W_GLINT_STEPS: W_GLINT_STEPS,'
     + ' bush_shake_dx: bush_shake_dx, BUSH_SHAKE_MS: BUSH_SHAKE_MS,'
     + ' plunge_pos: plunge_pos, PLUNGE_HOP_MS: PLUNGE_HOP_MS,'
@@ -634,6 +635,7 @@ test('render: a pending resize is applied at the top of frame(), before the draw
     const r = new R.Renderer(cv);
     r.screen_name = 'levels';            // menu path: clearRect + draw_menu_screen
     r.bg = { width: 544, height: 384 };  // give the menu draw something to blit
+    r.ensure_menu_bg = function() {};    // this test owns resize ordering, not bg baking
     log.length = 0;
 
     // No pending resize: frame() must not touch the backing store.
@@ -1421,7 +1423,7 @@ test('render: frame warns once per run when a live run is presented without a si
     }
 });
 
-test('render: draw_menu_screen uses the wider menuBg bleed — no edge-column stretching', () => {
+test('render: draw_menu_screen blits the viewport-sized menuBg at the integer scale — bleed absorbs the sway', () => {
     const calls = [];
     const ctx = {
         save() {}, restore() {},
@@ -1429,68 +1431,62 @@ test('render: draw_menu_screen uses the wider menuBg bleed — no edge-column st
         translate(x, y) { calls.push(['translate', x, y]); },
         drawImage() { calls.push(['drawImage'].concat(Array.prototype.slice.call(arguments))); }
     };
-    // Wider menu bg: RENDER_W + 2*MENU_BG_BLEED. Import the constant so the
-    // test catches regressions if MENU_BG_BLEED changes.
-    const BLEED = R.MENU_BG_BLEED;
-    const menuBg = { width: 544 + 2 * BLEED, height: 384 };
-    const fake = { dpr: 1, renderScale: 1, viewW: 1280, viewH: 720,
-        menuBg: menuBg, bg: null,
+    // Viewport-sized menuBg (phase 2 model): 1280x720 at zoom 2 -> visible
+    // world 640x360, bleed max(32, ceil(0.05*640)) = 32 world px.
+    const BLEED = 32;
+    const menuBg = { width: 640 + 2 * BLEED, height: 360 };
+    const fake = { dpr: 1, renderScale: 1, viewW: 1280, viewH: 720, zoom: 2,
+        menuBg: menuBg, bg: null, menuBgBleed: BLEED, menuWorldW: 640,
+        ensure_menu_bg() {},
         draw_water_glints() {}, draw_sky() {} };
     const draw = R.Renderer.prototype.draw_menu_screen;
-    const coverScale = Math.max(1280 / 544, 720 / 384);
 
-    // no sway: exactly one blit (the full wider bg), no edge-fill
+    // no sway: one blit at -bleed under translate(0) + scale(S)
     draw.call(fake, ctx, 16);
     let blits = calls.filter(c => c[0] === 'drawImage');
-    assertEqual(blits.length, 1, 'no sway -> single blit of the wider bg');
+    assertEqual(blits.length, 1, 'no sway -> single blit of the viewport-sized bg');
     assertEqual(blits[0][1], menuBg, 'the menuBg is the source');
-    // offsetX = W - (bleed + RENDER_W) * scale = 1280 - (32+544)*coverScale
-    const expectedOffset = 1280 - (BLEED + 544) * coverScale;
-    const translates = calls.filter(c => c[0] === 'translate');
-    assertTrue(Math.abs(translates[0][1] - expectedOffset) < 1e-9,
-        'offset positions the visible center RENDER_W right-aligned');
-    // sky/glints translated by the bleed to align with the center crop
-    assertTrue(Math.abs(translates[1][1] - BLEED) < 1e-9,
-        'sky/glints translated by the bleed');
+    assertDeepEqual(blits[0].slice(2), [-BLEED, 0], 'blit at -bleed (bg pixel 0 = world -bleed)');
+    let translates = calls.filter(c => c[0] === 'translate');
+    assertDeepEqual(translates[0].slice(1), [0, 0], 'no sway -> zero translate');
+    const scales = calls.filter(c => c[0] === 'scale');
+    assertDeepEqual(scales[scales.length - 1].slice(1), [2, 2], 'integer scale S blit');
 
-    // sway +30 CSS px: still exactly ONE blit — the bleed absorbs the sway,
-    // no edge-column stretching
+    // sway +30 CSS px at S=2 -> swayWorld 15 -> translate 30 CSS px (on-grid)
     calls.length = 0;
     draw.call(fake, ctx, 16, 30);
     blits = calls.filter(c => c[0] === 'drawImage');
     assertEqual(blits.length, 1, 'sway -> still a single blit (bleed absorbs, no edge-fill)');
-    const translates2 = calls.filter(c => c[0] === 'translate');
-    assertTrue(Math.abs(translates2[0][1] - (expectedOffset + 30)) < 1e-9,
-        'sway added to the offset');
+    translates = calls.filter(c => c[0] === 'translate');
+    assertDeepEqual(translates[0].slice(1), [30, 0], 'sway in whole world px (15 * S)');
 
-    // sway -30 CSS px: same — one blit
+    // sway +31 CSS px -> round(15.5) = 16 world px -> 32 CSS px (grid snap)
     calls.length = 0;
-    draw.call(fake, ctx, 16, -30);
-    blits = calls.filter(c => c[0] === 'drawImage');
-    assertEqual(blits.length, 1, 'negative sway -> still a single blit');
+    draw.call(fake, ctx, 16, 31);
+    translates = calls.filter(c => c[0] === 'translate');
+    assertDeepEqual(translates[0].slice(1), [32, 0], 'fractional sway snaps to the world grid');
 
-    // The bleed covers the maximum clamped sway: bleed*scale >= PARALLAX_FRAC*W
-    // (32/544 ≈ 5.9% > 5%). Verify at several viewport sizes.
-    for (const [w, h] of [[544, 384], [1280, 720], [800, 600], [400, 300], [1920, 1080]]) {
-        const s = Math.max(w / 544, h / 384);
-        assertTrue(BLEED * s >= 0.05 * w,
-            'bleed covers max sway at ' + w + 'x' + h + ' (bleed*scale=' +
-            (BLEED * s).toFixed(1) + ' >= 0.05*W=' + (0.05 * w).toFixed(1) + ')');
+    // The bleed covers the maximum clamped sway at any viewport:
+    // bleed >= 0.05 * vw world px (mirrors transition.mjs PARALLAX_FRAC).
+    for (const [w, h, S] of [[544, 384, 1], [1280, 720, 2], [800, 600, 1], [400, 300, 2], [1920, 1080, 3]]) {
+        const g = R.menu_view_geometry(w, h, S);
+        assertTrue(g.bleed >= 0.05 * g.vw,
+            'bleed covers max sway at ' + w + 'x' + h + ' S=' + S +
+            ' (bleed=' + g.bleed + ' >= 0.05*vw=' + (0.05 * g.vw).toFixed(1) + ')');
+        assertTrue(g.bakeW === g.vw + 2 * g.bleed && g.bakeH === g.vh && g.bakeX0 === -g.bleed,
+            'bake dims at ' + w + 'x' + h + ' S=' + S);
     }
 
     // Fallback: when menuBg is absent, the regular bg is used with bleed 0.
     calls.length = 0;
-    const fakeNarrow = { dpr: 1, renderScale: 1, viewW: 1280, viewH: 720,
-        menuBg: null, bg: { width: 544, height: 384 },
+    const fakeNarrow = { dpr: 1, renderScale: 1, viewW: 1280, viewH: 720, zoom: 2,
+        menuBg: null, bg: { width: 544, height: 384 }, menuBgBleed: 0, menuWorldW: 0,
+        ensure_menu_bg() {},
         draw_water_glints() {}, draw_sky() {} };
     draw.call(fakeNarrow, ctx, 16, 30);
     blits = calls.filter(c => c[0] === 'drawImage');
     assertEqual(blits.length, 1, 'narrow bg fallback -> single blit (bleed 0)');
-    const translates3 = calls.filter(c => c[0] === 'translate');
-    // offsetX = W - RENDER_W*scale (bleed 0), no sky translate
-    assertTrue(Math.abs(translates3[0][1] - (1280 - 544 * coverScale + 30)) < 1e-9,
-        'narrow bg: offset without bleed');
-    assertEqual(translates3.length, 1, 'narrow bg: no sky translate (bleed 0)');
+    assertDeepEqual(blits[0].slice(2), [0, 0], 'narrow bg blitted at 0 (bleed 0)');
 });
 
 // ---- Regression tests for thermos review findings ----

@@ -87,7 +87,14 @@ export function Renderer(canvas) {
     this.ox = BOARD_OX;
     this.oy = BOARD_OY;
     this.bg = null;
-    this.menuBg = null; // wider menu bg (RENDER_W + 2*MENU_BG_BLEED), built by build_bg
+    this.menuBg = null; // viewport-sized menu bg (visible world + side bleed), built by build_menu_bg
+    this.introBg = null; // viewport-sized title meadow, built by build_intro_bg
+    this.bgKey = null; // lazy-rebake key, last build wins (background.mjs)
+    this.menuWorldW = 0; // visible world size of the last menu bake
+    this.menuWorldH = 0;
+    this.menuBgBleed = 0; // side bleed (world px) of the last menu bake
+    this.introWorldW = 0;
+    this.introBakeX0 = 0;
     this.board = null;
     this.boardDirty = false;
     this.clouds = [];
@@ -434,29 +441,36 @@ Renderer.prototype.frame = function(ts, on_simulation) {
 };
 
 // Full-screen title: the meadow scene covers the whole viewport edge to edge
-// (backlog) — no black letterbox, no border box. The cover transform comes
-// from compute_intro_transform (src/render/toudou.js); the visible
-// world x-range feeds the stroll clamp in update_intro_stroll so Toudou never
-// walks off the visible meadow on cropped (portrait) viewports.
+// (backlog) — no black letterbox, no border box. Uniform pixel scaling
+// (phase 2): the scene bakes at the visible world size (compute_intro_transform
+// in src/render/toudou.mjs) and draws at the global integer scale S — one
+// world px = S CSS px, integer offsets, so the whole title stays on the same
+// pixel grid as everything else. The visible world x-range feeds the stroll
+// clamp in update_intro_stroll so Toudou never walks off the visible meadow
+// on cropped (portrait) viewports.
 Renderer.prototype.draw_intro_screen = function(ctx, dt) {
     var baseScale = this.dpr / this.renderScale;
     var W = this.viewW, H = this.viewH;
+    this.ensure_intro_bg();
+    var t = this.compute_intro_transform();
+    var bg = this.introBg || this.bg;
 
     ctx.save();
     if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }
 
-    var t = this.compute_intro_transform();
     this.introVisX0 = -t.offsetX / t.scale;
     this.introVisX1 = (W - t.offsetX) / t.scale;
 
     if (ctx.translate) { ctx.translate(t.offsetX, t.offsetY); }
     if (ctx.scale) { ctx.scale(t.scale, t.scale); }
 
-    if (this.bg && ctx.drawImage) { ctx.drawImage(this.bg, 0, 0); }
+    // bg pixel i represents world (t.bakeX0 + i); drawn at t.bakeX0, world
+    // wx lands at scaled-unit wx, i.e. CSS t.offsetX + wx * t.scale.
+    if (bg && ctx.drawImage) { ctx.drawImage(bg, t.bakeX0, 0); }
 
     // Sun + drifting clouds, shared with the menu screens (draw_sky) so the
     // title clouds move exactly like the level select instead of freezing.
-    this.draw_sky(ctx);
+    this.draw_sky(ctx, t.worldW, t.bakeX0);
 
     this.draw_intro_toudou(ctx);
 
@@ -469,7 +483,11 @@ Renderer.prototype.draw_intro_screen = function(ctx, dt) {
 // fillStyle is set at most 4 times (levels 1-4; level 0 is hidden). Draw
 // order within a level is irrelevant: glints are 1px rows at distinct y and
 // never overlap. The per-level Int8Array is reused across frames.
-Renderer.prototype.draw_water_glints = function(ctx) {
+// `worldW` is the width of the world space the glints live in (the visible
+// menu world on menu screens, the canonical RENDER_W on the board) — the
+// horizontal drift wraps inside it.
+Renderer.prototype.draw_water_glints = function(ctx, worldW) {
+    worldW = worldW || RENDER_W;
     var glints = this.waterGlints;
     var n = glints.length;
     if (!n || !ctx.fillRect) { return; }
@@ -491,7 +509,7 @@ Renderer.prototype.draw_water_glints = function(ctx) {
             wg = glints[i];
             if (!styleSet) { ctx.fillStyle = style; styleSet = true; }
             var wgx = this.reduced ? 0 : Math.round(Math.sin(xoffT + wg.ph));
-            wgx = Math.max(-wg.x, Math.min(RENDER_W - wg.x - wg.len, wgx));
+            wgx = Math.max(-wg.x, Math.min(worldW - wg.x - wg.len, wgx));
             ctx.fillRect(wg.x + wgx, wg.y, wg.len, 1);
         }
     }
@@ -503,15 +521,22 @@ Renderer.prototype.draw_water_glints = function(ctx) {
 // the level select screen always has — except under prefers-reduced-motion,
 // where the drift clock freezes (same pattern as the water glints) so every
 // screen keeps a static sky in that mode.
-Renderer.prototype.draw_sky = function(ctx) {
+// `worldW`/`worldX0` describe the world space the sky lives in: the visible
+// menu world on menu screens (worldX0 = 0), the visible title world on the
+// intro (worldX0 = the bake's left edge), the canonical RENDER_W board world
+// on the game backdrop (defaults). The formulas reduce exactly to the
+// historical ones at the defaults.
+Renderer.prototype.draw_sky = function(ctx, worldW, worldX0) {
+    worldW = worldW || RENDER_W;
+    worldX0 = worldX0 || 0;
     var sunName = anim_frame('ambient_sun', null, this.elapsed, this.reduced) || 'sun';
     var sf = this.frames && this.frames[sunName];
     var sw = sf ? sf.w : 16;
-    this.sprite(sunName, RENDER_W - 8 - sw, Math.max(2, SKY_H - 6 - sw), sw, sw);
+    this.sprite(sunName, worldX0 + worldW - 8 - sw, Math.max(2, SKY_H - 6 - sw), sw, sw);
     var t = this.reduced ? 0 : this.elapsed;
     for (var i = 0; i < this.clouds.length; i++) {
         var cl = this.clouds[i];
-        var cx = ((cl.x + cl.speed * t / 1000) % (RENDER_W + 80)) - 40;
+        var cx = worldX0 + ((cl.x - worldX0 + cl.speed * t / 1000) % (worldW + 80)) - 40;
         var cf = this.frames && this.frames[cl.sprite];
         this.sprite(cl.sprite, cx, cl.y, cf ? cf.w : 44, cf ? cf.h : 18);
     }

@@ -11,10 +11,13 @@ const R = H.load_render_scope(read_src, mjsToClassic);
 // 544x384 while the test claimed another viewport (the suite stayed green
 // because the assertions are scale-agnostic relations — found in review).
 // Poke BOTH. compute_intro_transform() still reads viewW/viewH, so setting
-// both keeps every consumer correct.
+// both keeps every consumer correct. The zoom follows the frame like in
+// production (resize derives it from the same frame) — set r.isTouch BEFORE
+// poking to get the touch minimum scale.
 function poke_viewport(r, w, h) {
     r.viewW = w; r.viewH = h;
     r.ui_frame = { x: 0, y: 0, w: w, h: h };
+    r.zoom = r.compute_ui_scale(w, h);
     return r;
 }
 
@@ -306,7 +309,7 @@ test('intro: build_bg meadow — sky strip kept, hazed hills clipped, NO horizon
     const r = menu_bg('intro');
     assertEqual(r.waterGlints.length, 0, 'no water glints on the meadow');
     assertEqual(r.clouds.length, 4, 'the clouds keep drifting in the sky strip');
-    const calls = r.bg.calls;
+    const calls = r.introBg.calls;
     const has = function(pred) { return calls.some(pred); };
     assertTrue(has(c => c[0] === 'fillRect' && c[5] === '#6ec1f0' && c[1] === 0 && c[2] === 0),
         'sky band baked');
@@ -345,7 +348,7 @@ test('intro: build_bg meadow — sky strip kept, hazed hills clipped, NO horizon
 test('intro: build_bg — fixed seeds: the whole title is map-independent (meadow + clouds)', () => {
     function bake(withMap) {
         const r = menu_bg('intro', withMap ? 999 : undefined);
-        return JSON.stringify(r.bg.calls) + '|' + JSON.stringify(r.clouds) + '|' + JSON.stringify(r.waterGlints);
+        return JSON.stringify(r.introBg.calls) + '|' + JSON.stringify(r.clouds) + '|' + JSON.stringify(r.waterGlints);
     }
     assertEqual(bake(false), bake(true),
         'meadow + clouds + glints identical whatever the last map');
@@ -559,9 +562,11 @@ function approx(actual, expected, msg) {
 }
 
 // A title-screen renderer with the sprite/shadow draws recorded, the meadow
-// background baked, and an arbitrary viewport.
-function intro_screen_renderer(w, h) {
+// background baked, and an arbitrary viewport. `touch` sets the coarse-pointer
+// flag BEFORE poking so the zoom derives with the touch minimum scale.
+function intro_screen_renderer(w, h, touch) {
     const r = record_draws(menu_bg('intro'));
+    if (touch) { r.isTouch = true; }
     poke_viewport(r, w, h);
     r.frames = FRAMES;
     r.atlas = { fakeAtlas: true };
@@ -569,7 +574,7 @@ function intro_screen_renderer(w, h) {
     return r;
 }
 
-test('intro: compute_intro_transform — covers every viewport, ground line always visible, sky maximized', () => {
+test('intro: compute_intro_transform — integer scale, covers every viewport, ground line always visible, Toudou centered', () => {
     const viewports = [[544, 384], [1280, 720], [1920, 1080], [2560, 1080], [3440, 1440],
         [2560, 800], [3840, 1080], [390, 844], [320, 568], [844, 390], [932, 280], [844, 250],
         [568, 320], [480, 320], [500, 500], [1024, 768], [2760, 200], [5120, 1440]];
@@ -579,63 +584,73 @@ test('intro: compute_intro_transform — covers every viewport, ground line alwa
         const r = new R.Renderer(recording_canvas());
         poke_viewport(r, w, h);
         const t = r.compute_intro_transform();
+        assertTrue(Number.isInteger(t.scale) && t.scale >= 1, 'integer scale ' + tag);
         assertTrue(t.scaledW >= w - 1e-9 && t.scaledH >= h - 1e-9, 'covers the viewport ' + tag);
-        approx(t.offsetX, (w - t.scaledW) / 2, 'horizontally centered ' + tag);
-        assertTrue(t.offsetY <= 1e-9 && t.offsetY >= h - t.scaledH - 1e-9, 'offsetY in cover range ' + tag);
-        // the visible world rect stays inside the 544x384 scene
+        assertEqual(t.offsetX % t.scale, 0, 'offsetX on the pixel grid ' + tag);
+        assertEqual(t.offsetY % t.scale, 0, 'offsetY on the pixel grid ' + tag);
+        // the visible world rect stays inside the bake
         const vx0 = -t.offsetX / t.scale, vx1 = (w - t.offsetX) / t.scale;
         const vy0 = -t.offsetY / t.scale, vy1 = (h - t.offsetY) / t.scale;
-        assertTrue(vx0 >= -1e-9 && vx1 <= R.RENDER_W + 1e-9, 'visible x inside the scene ' + tag);
-        assertTrue(vy0 >= -1e-9 && vy1 <= R.RENDER_H + 1e-9, 'visible y inside the scene ' + tag);
+        assertTrue(vx0 >= t.bakeX0 - 1e-9 && vx1 <= t.bakeX0 + t.bakeW + 1e-9,
+            'visible x inside the bake ' + tag);
+        assertTrue(vy0 >= -1e-9 && vy1 <= t.bakeH + 1e-9, 'visible y inside the bake ' + tag);
+        // Toudou's world x centered in the viewport (within one scale step:
+        // world-rounding + the ceil of the visible world size)
+        const toudouCss = t.offsetX + R.INTRO_CENTER_X * t.scale;
+        assertTrue(Math.abs(toudouCss - w / 2) <= t.scale + 1e-9, 'Toudou centered ' + tag);
         // the ground line is visible on EVERY aspect ratio (Toudou never
         // walks off-screen), and the shift is the smallest possible:
         // top-anchored whenever the ground line allows (full drifting sky),
-        // ground line exactly at the bottom edge when the shift is forced.
+        // ground line at the bottom edge (within one scale step) when forced.
         const groundY = t.offsetY + R.INTRO_GROUND_Y * t.scale;
         assertTrue(groundY >= -1e-9 && groundY <= h + 1e-9, 'ground line visible ' + tag);
-        if (h >= R.INTRO_GROUND_Y * t.scale - 1e-9) {
+        if (Math.floor(h / t.scale) >= R.INTRO_GROUND_Y) {
             approx(t.offsetY, 0, 'top-anchored (full sky) ' + tag);
             approx(vy0, 0, 'full sky strip visible ' + tag);
         } else {
-            approx(groundY, h, 'shifted: ground line exactly at the bottom edge ' + tag);
+            approx(groundY, Math.floor(h / t.scale) * t.scale,
+                'shifted: ground line at the bottom edge ' + tag);
         }
     }
 });
 
 test('intro: compute_intro_transform — exact pins on representative viewports', () => {
     const desk = new R.Renderer(recording_canvas());
-    poke_viewport(desk, 1280, 720);
+    poke_viewport(desk, 1280, 720);          // S = floor(min(2.35, 1.875)) = 1
     const td = desk.compute_intro_transform();
-    approx(td.scale, 1280 / 544, 'desktop: scale = width fit');
-    approx(td.offsetX, 0, 'desktop: full width visible');
-    approx(td.offsetY, 0, 'desktop: top-anchored, full sky, bottom cropped');
-    approx(td.scaledH, 903.5294117647059, 'desktop: scaled height overflows (cover)');
+    assertEqual(td.scale, 1, 'desktop 1280x720: S = 1');
+    assertEqual(td.offsetX, 368, 'desktop: Toudou centered (round(640 - 272))');
+    assertEqual(td.offsetY, 0, 'desktop: top-anchored, full sky');
+    assertEqual(td.bakeW, 1280, 'desktop: bake = visible world width');
+    assertEqual(td.bakeH, 720, 'desktop: bake = visible world height');
+    assertEqual(td.bakeX0, -368, 'desktop: bake starts at the visible left edge');
 
     const port = new R.Renderer(recording_canvas());
-    poke_viewport(port, 390, 844);
+    poke_viewport(port, 390, 844);           // S = 1 (non-touch curve)
     const tp = port.compute_intro_transform();
-    approx(tp.scale, 844 / 384, 'portrait: scale = height fit');
-    approx(tp.offsetX, -402.83333333333334, 'portrait: sides cropped, centered');
-    approx(tp.offsetY, 0, 'portrait: full height visible');
+    assertEqual(tp.scale, 1, 'portrait: S = 1');
+    assertEqual(tp.offsetX, -77, 'portrait: Toudou centered (round(195 - 272))');
+    assertEqual(tp.offsetY, 0, 'portrait: top-anchored');
+    assertEqual(tp.bakeX0, 77, 'portrait: bake starts at the visible left edge');
 
-    // ultrawide: the ground line fits unshifted, so the scene stays
-    // top-anchored and the whole drifting sky remains visible (the old
-    // below-grass shift cropped it to slivers).
-    const wide = new R.Renderer(recording_canvas());
-    poke_viewport(wide, 2560, 1080);
-    const tw = wide.compute_intro_transform();
-    approx(tw.scale, 2560 / 544, 'ultrawide: scale = width fit');
-    approx(tw.offsetY, 0, 'ultrawide: top-anchored, full sky visible');
-    approx(tw.offsetY + R.INTRO_GROUND_Y * tw.scale, 214 * 2560 / 544,
-        'ultrawide: ground line low but visible');
+    // touch phone: the touch minimum scale S = 2 applies
+    const phone = new R.Renderer(recording_canvas());
+    phone.isTouch = true;
+    poke_viewport(phone, 390, 844);
+    const tph = phone.compute_intro_transform();
+    assertEqual(tph.scale, 2, 'touch portrait: S = 2 (touch minimum)');
+    assertEqual(tph.oxWorld, -174, 'touch portrait: round(97.5 - 272) world px');
+    assertEqual(tph.offsetY, 0, 'touch portrait: floor(844/2) = 422 >= 214 -> top-anchored');
 
-    // wide AND short: the shift is forced; the ground line sits exactly at
+    // wide AND short (touch): the shift is forced; the ground line sits at
     // the bottom edge rather than falling off it.
     const short = new R.Renderer(recording_canvas());
-    poke_viewport(short, 2560, 800);
+    short.isTouch = true;
+    poke_viewport(short, 844, 250);
     const ts = short.compute_intro_transform();
-    approx(ts.offsetY, 800 - 214 * 2560 / 544, 'wide-short: shifted up just enough');
-    approx(ts.offsetY + R.INTRO_GROUND_Y * ts.scale, 800,
+    assertEqual(ts.scale, 2, 'short touch: S = 2');
+    assertEqual(ts.oyWorld, Math.floor(250 / 2) - R.INTRO_GROUND_Y, 'wide-short: shifted up just enough');
+    approx(ts.offsetY + R.INTRO_GROUND_Y * ts.scale, Math.floor(250 / 2) * ts.scale,
         'wide-short: ground line exactly at the bottom edge');
 });
 
@@ -669,10 +684,11 @@ test('intro: draw_intro_screen — full-screen meadow, no letterbox box', () => 
     const calls = r.canvas.calls;
     assertTrue(!calls.some(c => c[0] === 'fillRect' && c[5] === '#000000'),
         'no black letterbox fill (the old boxed title filled the viewport black)');
-    assertTrue(calls.some(c => c[0] === 'drawImage' && c[1] === r.bg),
+    assertTrue(calls.some(c => c[0] === 'drawImage' && c[1] === r.introBg),
         'the meadow background is blitted');
-    approx(r.introVisX0, 0, 'desktop: visible world starts at x 0');
-    approx(r.introVisX1, R.RENDER_W, 'desktop: full world width visible');
+    // 1280x720 at S=1: visible world [-368, 912] (Toudou centered)
+    approx(r.introVisX0, -368, 'desktop: visible world starts at the bake left edge');
+    approx(r.introVisX1, 912, 'desktop: visible world ends at the bake right edge');
     const names = r.drawn.map(d => d[0]);
     assertTrue(names.indexOf('sun') >= 0, 'sun drawn');
     assertTrue(names.indexOf('toudou-idle') >= 0, 'Toudou drawn standing at elapsed 0');
@@ -691,11 +707,13 @@ test('intro: draw_intro_screen — the drifting sky stays visible on ultrawide v
     assertEqual(names.filter(n => n.indexOf('cloud-') === 0).length, 4, 'the four clouds drawn');
 });
 
-test('intro: draw_intro_screen — forced shift keeps the ground line at the bottom edge', () => {
-    const r = intro_screen_renderer(2560, 800);
+test('intro: draw_intro_screen — forced shift keeps the ground line at the bottom edge (short touch viewport)', () => {
+    // 844x250 touch: S = 2, visible world height 125 < 214 -> the shift is
+    // forced and the ground line sits exactly at the bottom edge.
+    const r = intro_screen_renderer(844, 250, true);
     r.draw_intro_screen(r.ctx, 16);
     const m = r.intro_ui_metrics();
-    approx(m.groundY, 800, 'ground line exactly at the bottom edge');
+    approx(m.groundY, 250, 'ground line exactly at the bottom edge');
     assertTrue(m.toudouTopY > 0 && m.toudouTopY < m.groundY, 'Toudou fully on screen');
 });
 
@@ -704,8 +722,9 @@ test('intro: draw_intro_screen — portrait crop exposes the visible x-range to 
     r.draw_intro_screen(r.ctx, 16);
     assertTrue(r.introVisX0 > 0 && r.introVisX1 < R.RENDER_W,
         'portrait: world x-range cropped on both sides');
-    approx(r.introVisX0, 183.27962085308057, 'portrait: visible left edge');
-    approx(r.introVisX1, 360.72037914691943, 'portrait: visible right edge');
+    // 390x844 at S=1: oxWorld = round(195 - 272) = -77 -> visible [77, 467]
+    approx(r.introVisX0, 77, 'portrait: visible left edge');
+    approx(r.introVisX1, 467, 'portrait: visible right edge');
 });
 
 test('intro: update_intro_stroll — Toudou stays inside the visible band on a cropped portrait viewport', () => {
@@ -826,9 +845,11 @@ test('intro: intro_screen — the disclaimer moves above the halo when the botto
         footer: 'Hommage non officiel au jeu Ange gardien de Prizee' };
     const r = new R.Renderer(recording_canvas());
     r.frames = FRAMES;
-    // 844x250 phone landscape + browser chrome: the ground line sits at the
-    // bottom edge, so the bottom-anchored disclaimer would run through
-    // Toudou's sprite — it moves up just above his halo, under the button.
+    // 844x250 phone landscape + browser chrome (touch: S = 2, forced shift):
+    // the ground line sits at the bottom edge, so the bottom-anchored
+    // disclaimer would run through Toudou's sprite — it moves up just above
+    // his halo, under the button.
+    r.isTouch = true;
     poke_viewport(r, 844, 250);
     r.compute_ui_layout();
     const m = r.intro_ui_metrics();
@@ -855,6 +876,7 @@ test('intro: draw_sky — clouds drift on the shared helper, frozen under reduce
     const cloudX = (r) => r.drawn.filter(d => d[0].indexOf('cloud-') === 0).map(d => d[1]);
     // title screen: clouds actually move with elapsed time
     const r = intro_screen_renderer(1280, 720);
+    const t = r.compute_intro_transform();
     r.elapsed = 0;
     r.draw_intro_screen(r.ctx, 16);
     const at0 = cloudX(r);
@@ -865,7 +887,7 @@ test('intro: draw_sky — clouds drift on the shared helper, frozen under reduce
     const at10s = cloudX(r);
     for (let i = 0; i < at0.length; i++) {
         assertTrue(at10s[i] !== at0[i], 'cloud ' + i + ' actually moved');
-        assertTrue(at10s[i] >= -40 && at10s[i] <= R.RENDER_W + 40,
+        assertTrue(at10s[i] >= t.bakeX0 - 40 && at10s[i] <= t.bakeX0 + t.worldW + 40,
             'cloud ' + i + ' stays inside the wrap band');
     }
     // menu screens drift through the very same helper
