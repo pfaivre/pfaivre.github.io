@@ -148,7 +148,9 @@ or `src/render/renderer.mjs`, which are already large.
   `sprite_glow`); backgrounds bake at the visible world size and draw at S with integer
   offsets (`menu_view_geometry`, `compute_intro_transform`); layout sizes that draw
   sampled content snap to whole multiples of S (guide preview scenes). Do not introduce
-  fractional cover scales or fixed-CSS-px raster detail.
+  fractional cover scales or fixed-CSS-px raster detail. Named exceptions (SPEC §7.1):
+  guide/intro modals cap their local scale by viewport height (integer, never above S),
+  and the per-font text shadow stays flat/unscaled.
 - Gesture changes must preserve explicit ownership and cancellation on new pointers,
   `pointercancel`, screen/map changes, follow mode, and reduced-motion changes. Add
   regression tests for interrupted drags, flings, and snap-back.

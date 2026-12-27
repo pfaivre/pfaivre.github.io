@@ -259,7 +259,8 @@ level receives a missed mechanic guide on the first later level where it is pres
 Guides due on the same level are queued rather than overlapping.
 
 Each page presents one concept under the **Ange gardien** title and a concept subtitle.
-Every page has a fixed 6×3 illustrative scene on a 2:1 preview, containing only the
+Every page has a fixed 4×3 illustrative scene on a 4:3 preview (128×96 world px),
+containing only the
 relevant sprites and no board crop or highlight squares. Scenes use the board's procedural
 grass texture, autotile edges, cell shading, sprite anchors, and ground/cast shadows. The
 general pages cover the goal, arrows, and bushes; the arrow example places Toudou directly
@@ -384,9 +385,12 @@ units under the integer scale; the wood texture and the vegetable glow bake at
 virtual-pixel resolution and upscale by an integer factor; menu and title backgrounds
 bake at the visible world size and draw at S with integer offsets; guide preview scenes
 snap to whole multiples of S; dither cells snap to S. Deliberate exceptions: transition
-motion (iris edge, content slides) stays smooth, and fractional device-pixel-ratio
+motion (iris edge, content slides) stays smooth; fractional device-pixel-ratio
 displays cannot factor into whole numbers (the renderer falls back to device-pixel
-rendering there).
+rendering there); guide and intro modals cap their local scale by viewport height
+(integer cap, never above S) so short frames stay readable; and the per-font text
+shadow keeps a flat unscaled offset/blur (1px small font, 2px big font) — finer than
+the glyph grid at S > 1, a deliberate look.
 
 The board has a subtle alternating-tile shading aid. Tall objects overflow into the tile
 above and occlude objects behind them in row-major order. Placed items, pickups, Toudou,
