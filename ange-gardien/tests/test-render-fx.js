@@ -630,12 +630,20 @@ test('render: M12 slice 4 poof smoke — low initial velocity, a FEW px of rise 
     const origRandom = Math.random;
     Math.random = () => 0.5;
     try {
-        const radii = [];
+        const radii = []; // widest particle row per frame (puffs grow)
+        let frameWidths = null; // non-null only while drawing particles
+        let arcCalls = 0;
         const ctx = { clearRect: function() {}, save: function() {}, restore: function() {},
             translate: function() {}, rotate: function() {}, beginPath: function() {},
-            ellipse: function() {}, fill: function() {}, fillRect: function() {},
-            stroke: function() {},
-            arc: function(x, y, r) { radii.push(r); },
+            ellipse: function() {}, fill: function() {}, stroke: function() {},
+            fillRect: function(x, y, w, h) {
+                if (!frameWidths) { return; }
+                assertTrue(Number.isInteger(x) && Number.isInteger(y) &&
+                    Number.isInteger(w) && Number.isInteger(h),
+                    'particle fillRect on integer world px (' + [x, y, w, h].join(',') + ')');
+                frameWidths.push(w);
+            },
+            arc: function(x, y, r) { arcCalls++; },
             set globalAlpha(v) {
                 assertTrue(v >= 0 && v <= 1, 'globalAlpha stays in [0,1] (got ' + v + ')');
                 this._ga = v;
@@ -645,6 +653,14 @@ test('render: M12 slice 4 poof smoke — low initial velocity, a FEW px of rise 
         const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return ctx; } });
         r.screen_name = 'game';
         r.map = {};
+        // Capture particle rows only (other draw paths may use fillRect freely).
+        const origDrawParticles = r.draw_particles;
+        r.draw_particles = function() {
+            frameWidths = [];
+            origDrawParticles.call(r);
+            if (frameWidths.length) { radii.push(Math.max.apply(null, frameWidths)); }
+            frameWidths = null;
+        };
         r.smoke_burst(80, 80);
         assertEqual(r.particles.length, 12, 'twelve puffs');
         const p0 = r.particles[0];
@@ -667,7 +683,8 @@ test('render: M12 slice 4 poof smoke — low initial velocity, a FEW px of rise 
             'only a FEW pixels of rise (' + (y0 - minY).toFixed(1) + 'px)');
         assertTrue(radii.length > 12, 'puffs drawn every frame');
         assertTrue(radii[radii.length - 1] > radii[0],
-            'puffs GROW as they drift (' + radii[0].toFixed(2) + ' -> ' + radii[radii.length - 1].toFixed(2) + ')');
+            'puffs GROW as they drift (' + radii[0] + ' -> ' + radii[radii.length - 1] + 'px wide)');
+        assertEqual(arcCalls, 0, 'no vector arcs — puffs are plotted on the pixel grid');
         assertEqual(r.particles.length, 0, 'all puffs fade out and expire');
         const r2 = new R.Renderer(fake_canvas());
         r2.reduced = true;
@@ -859,23 +876,37 @@ test('render: ambient glints stay inside their region and the framebuffer', () =
 
 test('render: landed leaves rest flat, in-flight leaves flutter (draw side)', () => {
     const rotates = [];
+    let rows = [];
     const ctx = { save: function() {}, restore: function() {},
         translate: function() {}, rotate: function(a) { rotates.push(a); },
-        beginPath: function() {}, ellipse: function() {}, fill: function() {},
+        fillRect: function(x, y, w, h) { rows.push([x, y, w, h]); },
         set globalAlpha(v) {}, set fillStyle(v) {} };
     const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return ctx; } });
-    r.particles = [{ shape: 'leaf', x: 10, y: 10, size: 3, color: '#58b368',
-        life: 100, ph: 0, rot: 0.5, landed: false, fade: 0 }];
+    const leaf = (over) => Object.assign({ shape: 'leaf', x: 10, y: 10, size: 3,
+        color: '#58b368', life: 100, ph: 0, rot: 0.5, landed: false, fade: 0 }, over);
+    const drawLeaf = (over) => {
+        rows = []; rotates.length = 0;
+        r.particles = [leaf(over)];
+        r.draw_particles();
+        return rows.length;
+    };
+    // size 3 -> flat: body ry = round(1.35) = 1 (3 rows) + rim ry = 2 (5 rows).
+    assertEqual(drawLeaf({}), 8, 'flat leaf: body + rim fillRect rows');
+    assertEqual(rotates.length, 0, 'leaves never rotate (on-grid flutter instead)');
+    // flutter: sin(400/200) = 0.909 -> flap +1 -> body ry 2 (5 rows) + rim ry 3 (7 rows).
+    assertEqual(drawLeaf({ life: 400 }), 12, 'in-flight leaf flutters in whole-pixel steps');
+    assertEqual(rotates.length, 0, 'flutter uses no rotation');
+    assertEqual(drawLeaf({ life: 900, landed: true, fade: 0.2 }), 8,
+        'landed leaf rests flat (no flutter)');
+    assertEqual(drawLeaf({ rot: 0 }), 8, 'reduced-motion leaf (rot = 0) never flutters');
+    // Fractional simulation positions snap to the world pixel grid.
+    rows = [];
+    r.particles = [leaf({ x: 10.4, y: 10.6 })];
     r.draw_particles();
-    assertEqual(rotates.length, 1, 'in-flight leaf rotates');
-    rotates.length = 0;
-    r.particles = [{ shape: 'leaf', x: 10, y: 10, size: 3, color: '#58b368',
-        life: 900, ph: 0, rot: 0.5, landed: true, fade: 0.2 }];
-    r.draw_particles();
-    assertEqual(rotates.length, 0, 'landed leaf does not rotate (rests flat)');
-    // a reduced-motion leaf (rot = 0) never rotates, even in flight
-    r.particles = [{ shape: 'leaf', x: 10, y: 10, size: 3, color: '#58b368',
-        life: 100, ph: 0, rot: 0, landed: false, fade: 0 }];
-    r.draw_particles();
-    assertEqual(rotates.length, 0, 'reduced-motion leaf never rotates');
+    assertTrue(rows.length > 0, 'leaf drawn');
+    for (const [x, y, w, h] of rows) {
+        assertTrue(Number.isInteger(x) && Number.isInteger(y) &&
+            Number.isInteger(w) && Number.isInteger(h),
+            'fillRect on integer world px: ' + [x, y, w, h].join(','));
+    }
 });
