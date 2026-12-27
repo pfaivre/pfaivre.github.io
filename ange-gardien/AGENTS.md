@@ -88,7 +88,7 @@ scope; Node tools, tests, and standalone debug pages stay outside `src/`.
 | `src/core/map-generator.mjs` | Seeded, solvable map generation (`generate_map`, `roll_vegetable_levels`) |
 | `src/core/autotile.mjs` | Autotile mask/kind/sprite-name computation |
 | `src/core/storage.mjs` | Adapter re-exporting shared root `storage.js` globals for ES module consumers |
-| `src/ui/guide.mjs` | Native guide factory with injected level data and cell constants |
+| `src/ui/guide.mjs` | Native guide factory with injected level data, cell constants and `CELL`; owns the canonical preview scene geometry — `scene()` stamps `w`/`h` + `worldW`/`worldH` once, consumers read the stamped contract |
 | `src/ui/guide-flow.mjs` | Native guide queue, page layout/navigation, modal lifecycle, and seen-state persistence with explicit shared-state adapters |
 | `src/ui/modal-flow.mjs` | Native generic modal layout, focus, button activation, iris origins, and keep-open behavior with explicit shared-state adapters |
 | `src/ui/navigation.mjs` | Native screen transitions, Escape back-policy, guide/status cleanup, cache invalidation, and renderer/audio screen resets |
@@ -152,16 +152,23 @@ or `src/render/renderer.mjs`, which are already large.
   guide/intro modals cap their local scale by viewport height (integer, never above S),
   and the per-font text shadow stays flat/unscaled.
 - Background caches are per kind (`renderer.bgCache`, initialized in
-  `src/render/renderer.mjs`; builders, keys and dispatch in `src/render/background.mjs`):
+  `src/render/renderer.mjs`; builders, inputs/keys and dispatch in `src/render/background.mjs`):
   menu, intro, game-water and island each keep their own key/canvas/clouds/glints, and
-  `active_bg_kind()` is the single dispatch owner shared by `build_bg` and the draw
-  paths. Builders self-guard on their kind's key, so alternating screens never rebake a
-  fresh kind and no kind's clouds/glints can clobber another's. The shared draw helpers
+  `active_bg_kind()` is the single dispatch owner, derived ONLY from `screen_name` + `map`
+  (intro → meadow, game → island or map-less water, every other screen → menu water) —
+  there is no secondary flag to desync it. Builders self-guard on their kind's key and
+  publish their cache entry atomically, so alternating screens never rebake a fresh kind
+  and no kind's clouds/glints can clobber another's. Every draw path calls the
+  self-guarded builders directly (lazy ensure): navigation builds nothing on screen
+  switches and `set_map` still builds eagerly for the new map, so a direct or map-less
+  game entry still gets its background on the first frame. The shared draw helpers
   (`draw_sky`, `draw_water_glints`) take the owning kind's lists explicitly — there are
-  no shared mutable background slots. While a window drag is active (resize requests on
-  consecutive frames, tracked as `renderer.resize_streak`), the intro meadow bakes at
-  reduced density (`INTRO_DRAG_DENSITY`, part of the intro key via `intro_bg_density()`);
-  the first quiet frame rebakes at full density. One-off resizes keep the full bake.
+  no shared mutable background slots. While a window drag is active (the viewport
+  geometry actually changing on consecutive frames, tracked as `renderer.resize_streak` —
+  `resize()` returns whether anything changed, so duplicate notifications at an unchanged
+  viewport never count), the intro meadow bakes at reduced density (`INTRO_DRAG_DENSITY`,
+  part of the intro key via `intro_bg_density()`); the first quiet frame rebakes at full
+  density. One-off resizes keep the full bake.
 - Gesture changes must preserve explicit ownership and cancellation on new pointers,
   `pointercancel`, screen/map changes, follow mode, and reduced-motion changes. Add
   regression tests for interrupted drags, flings, and snap-back.

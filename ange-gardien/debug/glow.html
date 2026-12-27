@@ -269,14 +269,17 @@
         sctx.restore();
         var keys = Object.keys(r._glowCache);
         if (keys.length !== 1) { lines.push('  ' + name + ' E=' + E + ' cache keys=' + keys.length); return; }
-        var entry = r._glowCache[keys[0]];
-        var pad = entry.pad, W = entry.canvas.width, H = entry.canvas.height;
-        padSeen = pad;
+        // Le cache stocke le canvas baké directement (la clé ne porte que
+        // sprite + taille virtuelle ; blur et pad sont des constantes).
+        var cv = r._glowCache[keys[0]];
         var bw = f.w, bh = f.h;   // taille virtuelle du bake (indépendante de E)
+        var W = cv.width, H = cv.height;
+        var pad = (W - bw) / 2;   // = GLOW_PAD : le bake marge de GLOW_PAD de chaque côté
+        padSeen = pad;
 
         // 2) Mesures : border sur le bake de production, reach + shape sur
         //    le grand bake. Toutes les lectures passent par readback().
-        var bakeData = readback(entry.canvas);
+        var bakeData = readback(cv);
         var border = borderMax(bakeData, W, H);
         var padBig = blur * 8 + 8;
         var big = bakeMeasure(name, f, bw, bh, blur, padBig);

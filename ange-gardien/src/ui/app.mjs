@@ -17,7 +17,7 @@ import { AGGestures } from './gestures.mjs';
 // The extension modules import Renderer from renderer.mjs and add methods
 // to its prototype as a side effect. Import order ensures all extensions
 // are applied before boot() constructs the first Renderer.
-import { Renderer, arrow_angle_for } from '../render/renderer.mjs';
+import { Renderer, arrow_angle_for, CELL } from '../render/renderer.mjs';
 import '../render/camera.mjs';
 import '../render/sprites.mjs';
 import '../render/text.mjs';
@@ -69,6 +69,7 @@ import { createAudio } from '../audio/engine.mjs';
     var fresh_save = AGSave.fresh_save;
     var AGGuide = createGuide({
         LEVELS: LEVELS,
+        CELL: CELL,
         CELL_CUT_GRASS: CELL_CUT_GRASS,
         CELL_CARROT_CUT: CELL_CARROT_CUT,
         CELL_BUSH_CUT: CELL_BUSH_CUT,

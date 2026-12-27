@@ -1,6 +1,3 @@
-import { GUIDE_SCENE_COLS, GUIDE_SCENE_ROWS } from './guide.mjs';
-import { CELL } from '../render/renderer.mjs';
-
 export function createGuideFlow({
     AGGuide, AGLayout, scroll_gesture, input_blocked,
     get_save, get_map, get_modal, set_modal,
@@ -28,13 +25,10 @@ export function createGuideFlow({
         var titleScale = scale <= 1 ? 1 : Math.max(1, Math.floor(scale * 2));
         var scene = page.scene || null;
         // The preview's world-pixel size flows to AGLayout.guide via the
-        // spec: derived here from the page's scene (canonical dims in
-        // guide.mjs) and the renderer's CELL, so layout.mjs reserves exactly
-        // what draw_guide_preview draws — no scene-size literals in layout.
-        var preview = scene ? {
-            worldW: (scene.w || GUIDE_SCENE_COLS) * CELL,
-            worldH: (scene.h || GUIDE_SCENE_ROWS) * CELL
-        } : null;
+        // spec, straight from the scene's stamped contract (guide.mjs owns
+        // the dims and stamps worldW/worldH once) — no re-derivation here,
+        // so layout reserves exactly what draw_guide_preview draws.
+        var preview = scene ? { worldW: scene.worldW, worldH: scene.worldH } : null;
         modal.buttons = [
             { label: modal.pageIndex === 0 ? 'Fermer' : 'Précédent',
                 fn: guide_previous, keepOpen: true },

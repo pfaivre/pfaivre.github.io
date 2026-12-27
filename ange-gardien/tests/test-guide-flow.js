@@ -2,7 +2,10 @@ function guideFlowFixture(options) {
     const opts = options || {};
     const calls = [];
     const pages = opts.pages || [
-        { id: 'first', group: 'general', title: 'First page', text: 'First text', scene: { items: [] } },
+        { id: 'first', group: 'general', title: 'First page', text: 'First text',
+            scene: { w: E.GUIDE_SCENE_COLS, h: E.GUIDE_SCENE_ROWS,
+                worldW: E.GUIDE_SCENE_COLS * E.CELL, worldH: E.GUIDE_SCENE_ROWS * E.CELL,
+                items: [] } },
         { id: 'second', group: 'toggle', title: 'Second page', text: 'Second text', scene: null }
     ];
     const save = opts.save || { seen: {} };
@@ -169,20 +172,31 @@ test('guide flow: manual open preserves layout, geometry, announcements, and foc
     assertEqual(f.getModal().layoutKey, '400|240|1.5|0');
 });
 
-test('guide flow: the layout spec derives the preview world size from the scene and CELL', () => {
+test('guide flow: the layout spec carries the stamped scene world size', () => {
+    // Thermos review: guide-flow used to re-derive worldW/worldH from the
+    // scene dims x CELL (with canonical fallbacks) — a second copy of the
+    // geometry contract, and a renderer import in the UI layer. guide.mjs
+    // scene() stamps w/h + worldW/worldH once; the flow passes the stamped
+    // size straight through to AGLayout.guide.
+    const real = E.AGGuide.pages('all')[0].scene;   // a real stamped scene
     const f = guideFlowFixture({ pages: [
+        { id: 'real', group: 'general', title: 'Real', text: 'Text', scene: real },
         { id: 'wide', group: 'general', title: 'Wide', text: 'Text',
-            scene: { w: 5, h: 2, items: [] } },
+            scene: { w: 5, h: 2, worldW: 5 * E.CELL, worldH: 2 * E.CELL, items: [] } },
         { id: 'plain', group: 'general', title: 'Plain', text: 'Text', scene: null }
     ] });
     f.api.open_guide('all', true);
     // Captured layout call: ['layout', w, h, scale, title, subtitle, titleLineH,
     // subtitleLineH, pageLabel, spec.preview, lineHeight, lines] — preview at 9.
     const first = guideFlowCalls(f.calls, 'layout')[0];
-    assertDeepEqual(first[9], { worldW: 5 * E.CELL, worldH: 2 * E.CELL },
-        'the spec carries the actual scene dims x CELL, not a hardcoded 4x3');
+    assertDeepEqual(first[9], { worldW: real.worldW, worldH: real.worldH },
+        'a real guide scene flows through with its stamped world size');
     f.api.set_guide_page(1);
-    const layouts = guideFlowCalls(f.calls, 'layout');
+    let layouts = guideFlowCalls(f.calls, 'layout');
+    assertDeepEqual(layouts[layouts.length - 1][9], { worldW: 5 * E.CELL, worldH: 2 * E.CELL },
+        'a custom-dims scene passes its own stamped size, not a hardcoded 4x3');
+    f.api.set_guide_page(2);
+    layouts = guideFlowCalls(f.calls, 'layout');
     assertEqual(layouts[layouts.length - 1][9], null, 'a page without a scene passes no preview');
 });
 

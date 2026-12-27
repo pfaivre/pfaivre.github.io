@@ -1,15 +1,14 @@
 // Canonical guide preview scene geometry: every scene is GUIDE_SCENE_COLS x
-// GUIDE_SCENE_ROWS cells of the renderer's CELL px (renderer.mjs). Consumers
-// derive their sizes from these — guide-flow.mjs passes the world-pixel size
-// to AGLayout.guide through its spec, and draw_guide_preview (render/ui.mjs)
-// draws scene.w/scene.h cells of CELL px — so no other module carries
-// scene-size literals that could silently desync the reserved box from the
-// drawn scene.
+// GUIDE_SCENE_ROWS cells of CELL px, stamped ONCE here as w/h (cells) and
+// worldW/worldH (world px). Consumers read the stamped contract — guide-flow
+// passes worldW/worldH to AGLayout.guide through its spec, draw_guide_preview
+// (render/ui.mjs) draws scene.w/scene.h cells of the renderer's CELL — so no
+// other module carries scene-size literals or re-derives the world size.
 export const GUIDE_SCENE_COLS = 4;
 export const GUIDE_SCENE_ROWS = 3;
 
 export function createGuide({
-    LEVELS, CELL_CUT_GRASS, CELL_CARROT_CUT, CELL_BUSH_CUT, CELL_MINE, CELL_TOGGLE
+    LEVELS, CELL, CELL_CUT_GRASS, CELL_CARROT_CUT, CELL_BUSH_CUT, CELL_MINE, CELL_TOGGLE
 }) {
     var TITLE = 'Ange gardien';
 
@@ -24,7 +23,9 @@ export function createGuide({
     }
 
     function scene(items, ground) {
-        return { w: GUIDE_SCENE_COLS, h: GUIDE_SCENE_ROWS, items: items, ground: ground || [] };
+        return { w: GUIDE_SCENE_COLS, h: GUIDE_SCENE_ROWS,
+            worldW: GUIDE_SCENE_COLS * CELL, worldH: GUIDE_SCENE_ROWS * CELL,
+            items: items, ground: ground || [] };
     }
 
     var SWITCH_SCENE = scene([

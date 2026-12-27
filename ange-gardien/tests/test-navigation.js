@@ -23,7 +23,6 @@ function navigationFixture(options) {
     const renderer = {
         screen_name: screen,
         guide_open: true,
-        menu_bg: false,
         begin_transition: (style, origin, dir) => {
             calls.push(['begin', style, origin, dir, screen]);
         },
@@ -64,8 +63,7 @@ function navigationFixture(options) {
             screen, modal, focus, layoutKey, widgetsKey, statusText, cursor,
             renderer: {
                 screen_name: renderer.screen_name,
-                guide_open: renderer.guide_open,
-                menu_bg: renderer.menu_bg
+                guide_open: renderer.guide_open
             }
         })
     };
@@ -79,12 +77,12 @@ test('navigation: transition capture precedes every screen and renderer mutation
         ['pair', 'intro', 'levels'], ['begin', 'iris', origin, 1, 'intro'],
         ['clear_guides'], ['screen', 'levels'], ['modal', null],
         ['scroll_cancel'], ['scroll_reset', 'levels'], ['cursor', ''], ['invalidate'],
-        ['compute'], ['cancel_pan'], ['build_bg'], ['focus', null], ['level', false]
+        ['compute'], ['cancel_pan'], ['focus', null], ['level', false]
     ]);
     assertDeepEqual(f.state(), {
         screen: 'levels', modal: null, focus: null, layoutKey: null, widgetsKey: null,
         statusText: 'status', cursor: '',
-        renderer: { screen_name: 'levels', guide_open: false, menu_bg: true }
+        renderer: { screen_name: 'levels', guide_open: false }
     });
 });
 
@@ -99,7 +97,6 @@ test('navigation: game exit clears status while game entry preserves it and guid
     const enter = navigationFixture({ screen: 'levels', status: 'menu status' });
     enter.api.show_screen('game');
     assertEqual(enter.state().statusText, 'menu status');
-    assertEqual(enter.state().renderer.menu_bg, false);
     assertEqual(enter.calls.some(call => call[0] === 'clear_guides'), false);
     assertEqual(enter.calls.some(call => call[0] === 'status'), false);
     assertDeepEqual(enter.calls[enter.calls.length - 1], ['level', true]);
@@ -167,18 +164,22 @@ test('navigation: app, loaders, offline shell, and documentation delegate', () =
     assertTrue(read_src('AGENTS.md').includes('`src/ui/navigation.mjs`'));
 });
 
-test('navigation: game entry skips build_bg — set_map owns the game background', () => {
-    // attempt-flow start_level calls show_screen('game') then synchronously
-    // new_attempt -> set_map, which builds the island bg for the new map.
-    // Building in show_screen would bake the previous map's island (or the
-    // map-less water bg) for nothing — no frame renders in between (same
-    // call stack). Measured waste: ~0.7-0.9ms JS + ~13k fillRects per level
-    // start.
+test('navigation: show_screen builds no background — every draw path ensures its own kind lazily', () => {
+    // Thermos review: game entry used to skip build_bg on the implicit
+    // invariant that the caller follows with set_map synchronously — a direct
+    // or map-less entry drew no background at all. Now NO screen entry builds
+    // anything: the self-guarded builders run from the draw paths themselves
+    // (background.mjs), so a game entry never bakes the previous map's island
+    // for nothing and any entry still gets its background on the first frame.
+    // set_map still builds eagerly for the new map (renderer.mjs).
     const f = navigationFixture({ screen: 'levels' });
     f.api.show_screen('game', { x: 1, y: 2 });
     assertTrue(!f.calls.some(c => c[0] === 'build_bg'),
-        'no build_bg on game entry (set_map builds it right after)');
+        'no build_bg on game entry (the draw path ensures lazily)');
     assertEqual(f.state().screen, 'game', 'screen switched');
-    assertEqual(f.state().renderer.menu_bg, false, 'game is not a menu bg screen');
     assertTrue(f.calls.some(c => c[0] === 'compute'), 'ui layout still computed for the HUD');
+    const g = navigationFixture({ screen: 'game' });
+    g.api.show_screen('levels');
+    assertTrue(!g.calls.some(c => c[0] === 'build_bg'),
+        'no build_bg on menu entry either (draw_menu_screen ensures)');
 });

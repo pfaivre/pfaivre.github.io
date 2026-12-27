@@ -260,16 +260,16 @@ const AGTransition = (function() {
 
     // One repeatable dither tile per step at the CURRENT cell size: a
     // BAYER_N x BAYER_N cell grid at cell_px_for(scale) CSS px per cell,
-    // cream where the Bayer threshold is below the step. Cached per step —
-    // the tiles are static for a given cell size, and the cache holds ONE
-    // cell size at a time: a resize to a different integer scale clears it
+    // cream where the Bayer threshold is below the step. Cached per step ON
+    // THE RENDERER (r._ditherTiles) — two renderers at different scales
+    // never clear each other's tiles. The cache holds ONE cell size at a
+    // time per renderer: a resize to a different integer scale clears it
     // (bound: STEPS entries, never one set per historical scale).
-    var tiles = {};
-    var tilesCp = 0;
-    function tile(step, scale) {
-        var cp = cell_px_for(scale);
-        if (cp !== tilesCp) { tiles = {}; tilesCp = cp; }
-        if (tiles[step]) { return tiles[step]; }
+    function tile(r, step) {
+        var cp = cell_px_for(r.zoom);
+        var cache = r._ditherTiles || (r._ditherTiles = { cp: 0, tiles: {} });
+        if (cp !== cache.cp) { cache.tiles = {}; cache.cp = cp; }
+        if (cache.tiles[step]) { return cache.tiles[step]; }
         var c = document.createElement('canvas');
         c.width = BAYER_N * cp;
         c.height = BAYER_N * cp;
@@ -282,7 +282,7 @@ const AGTransition = (function() {
                 }
             }
         }
-        tiles[step] = c;
+        cache.tiles[step] = c;
         return c;
     }
 
@@ -506,7 +506,7 @@ const AGTransition = (function() {
             ctx.fillRect(0, 0, cv.width, cv.height);
         } else if (step > 0) {
             if (baseScale !== 1 && ctx.scale) { ctx.scale(baseScale, baseScale); }
-            var pat = ctx.createPattern ? ctx.createPattern(tile(step, r.zoom), 'repeat') : null;
+            var pat = ctx.createPattern ? ctx.createPattern(tile(r, step), 'repeat') : null;
             if (pat) {
                 ctx.fillStyle = pat;
                 // small margin: rounding between CSS and device pixels must
@@ -666,27 +666,19 @@ const AGTransition = (function() {
     // (device-sized bitmaps) and recorded offsets (viewW-dependent deltas).
     // Cancel cleanly and re-clamp the persistent sway against the new width.
     // Lives here (not in renderer.mjs's resize) so the dependency runs one way:
-    // transition.mjs depends on renderer.mjs, never the reverse.
-    // The no-op test compares everything that invalidates a capture: canvas
-    // size, device pixel ratio / render scale (captures are device-sized
-    // bitmaps) and the safe-area frame (it can move while the canvas box
-    // stays put). Test fakes without ui_frame compare as '' on both sides.
+    // transition.mjs depends on renderer.mjs, never the reverse. Propagates
+    // the base resize()'s changed flag — frame() bases the window-drag streak
+    // on it, so the wrap must not swallow it.
     var base_resize = Renderer.prototype.resize;
-    function frame_key(r) {
-        var F = r.ui_frame;
-        return F ? (F.x + ',' + F.y + ',' + F.w + ',' + F.h) : '';
-    }
     if (base_resize) {
         Renderer.prototype.resize = function() {
-            var oldW = this.viewW, oldH = this.viewH;
-            var oldDpr = this.dpr, oldRS = this.renderScale, oldF = frame_key(this);
-            base_resize.call(this);
-            if (this.viewW === oldW && this.viewH === oldH && this.dpr === oldDpr &&
-                    this.renderScale === oldRS && frame_key(this) === oldF) { return; }
+            var changed = base_resize.call(this);
+            if (!changed) { return false; }
             if (this.transition && this.transition.active) { this.transition = null; }
             if (this.menuBgSway) {
                 this.menuBgSway = AGTransition.clamp_sway(this.menuBgSway, this.viewW);
             }
+            return true;
         };
     }
 })();

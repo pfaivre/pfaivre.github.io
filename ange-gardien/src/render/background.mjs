@@ -41,41 +41,47 @@ function menu_view_geometry(viewW, viewH, S) {
         bakeW: vw + 2 * bleed, bakeH: vh, bakeX0: -bleed };
 }
 
-// Cache keys for the lazy bakes: same inputs -> same bake, so unchanged
+// Cache inputs for the lazy bakes: same inputs -> same bake, so unchanged
 // resizes never rebake (the meadow bake is dense) and each kind keeps its
 // own key — building one kind never invalidates another (the per-kind
-// caches live in renderer.bgCache). Single source shared by the builders
-// and the ensure() checks.
-function menu_bg_key(r) {
+// caches live in renderer.bgCache). Each inputs function derives the key
+// AND the bake inputs in one pass, shared by the builder's self-guard and
+// the bake itself — nothing is recomputed two or three times per bake.
+function menu_bg_inputs(r) {
     var g = menu_view_geometry(r.viewW, r.viewH, r.zoom || 1);
     var seed = r.map ? ((r.map.seed >>> 0) ^ 0x9e3779b9) : 0x51ab1e;
-    return ['menu', seed, g.S, g.vw, g.vh].join(',');
+    return { key: ['menu', seed, g.S, g.vw, g.vh].join(','), g: g, seed: seed };
 }
 // Map-less game backdrop: canonical 544x384 bake + canonical-world glints and
 // clouds — nothing here depends on the viewport, so resizes never rebake it.
-function game_water_bg_key(r) {
-    var seed = r.map ? ((r.map.seed >>> 0) ^ 0x9e3779b9) : 0x51ab1e;
-    return ['gamewater', seed].join(',');
+// Map-less by construction (active_bg_kind picks this kind only without a
+// map), so the seed is the fixed canonical one.
+function game_water_bg_inputs(r) {
+    return { key: 'gamewater', seed: 0x51ab1e };
 }
-function island_bg_key(r) {
+function island_bg_inputs(r) {
     var map = r.map;
     var seed = (map.seed >>> 0) ^ 0x51ab1e;
-    return ['island', seed, map.w, map.h].join(',');
+    return { key: ['island', seed, map.w, map.h].join(','), seed: seed, map: map };
 }
-function intro_bg_key(r) {
+function intro_bg_inputs(r) {
     var t = r.compute_intro_transform();
-    return ['intro', r.intro_bg_density(), t.scale, t.worldW, t.worldH, t.oxWorld, t.oyWorld].join(',');
+    var density = r.intro_bg_density();
+    return { key: ['intro', density, t.scale, t.worldW, t.worldH, t.oxWorld, t.oyWorld].join(','),
+        t: t, density: density };
 }
 
-// Window-drag mitigation (perf follow-up from the review): while resize
-// requests arrive on consecutive frames (an active drag — ResizeObserver and
-// window resize fire per frame while dragging), the intro meadow bakes at
-// reduced density and the first quiet frame rebakes at full density. The
-// density is part of the intro key, so both transitions rebake automatically;
-// one-off resizes (streak 1) keep the full-density bake. Measured at the
-// laptop worst case (1280x720@1, bake 1280x720): full 478k fillRects / 1.50M
-// rng draws -> drag density 239k / 0.82M, ~1.7x faster (ratios hold across
-// harnesses; absolute ms vary with the fake ctx).
+// Window-drag mitigation (perf follow-up from the review): while the viewport
+// geometry actually changes on consecutive frames (an active drag —
+// ResizeObserver and window resize fire per frame while dragging), the intro
+// meadow bakes at reduced density and the first quiet frame rebakes at full
+// density. frame() extends renderer.resize_streak only on real changes, so
+// duplicate notifications at an unchanged viewport never flip the density.
+// The density is part of the intro key, so both transitions rebake
+// automatically; one-off resizes (streak 1) keep the full-density bake.
+// Measured at the laptop worst case (1280x720@1, bake 1280x720): full 478k
+// fillRects / 1.50M rng draws -> drag density 239k / 0.82M, ~1.7x faster
+// (ratios hold across harnesses; absolute ms vary with the fake ctx).
 const INTRO_DRAG_DENSITY = 0.5;
 
 Renderer.prototype.intro_bg_density = function() {
@@ -182,14 +188,14 @@ export function bake_sky_strip(c, horizon, hillA, hillB, spill, width, x0) {
 const INTRO_CLOUD_SEED = 0x51ab1e;
 
 // The background kind the current screen draws — the single dispatch owner
-// shared by build_bg (which bakes it) and the draw paths (which read its
-// cache state). Mirrors the historical build_bg dispatch exactly: a map in
-// game mode bakes the island, the title the meadow, a map-less game the
-// canonical water, every other screen the viewport menu water.
+// shared by build_bg (which bakes it) and the draw paths (which ensure and
+// read its cache state). Derived ONLY from screen_name and the map: the
+// intro always draws the meadow (even with a retained map), the game the
+// island (map) or the canonical water (map-less), every other screen the
+// viewport menu water. No secondary flag exists to desync it.
 Renderer.prototype.active_bg_kind = function() {
-    if (!this.menu_bg && this.map) { return 'island'; }
     if (this.screen_name === 'intro') { return 'intro'; }
-    if (this.screen_name === 'game') { return 'gamewater'; }
+    if (this.screen_name === 'game') { return this.map ? 'island' : 'gamewater'; }
     return 'menu';
 };
 
@@ -206,20 +212,15 @@ Renderer.prototype.build_bg = function() {
     this.build_menu_bg();
 };
 
-// Lazy rebake: the draw paths call these every frame; the per-kind key check
-// makes them no-ops until the viewport, scale, seed or screen class actually
-// changes — and a fresh kind is never rebaked just because another kind was
-// built in between (per-kind caches, thermos review).
-Renderer.prototype.ensure_menu_bg = function() {
-    if (this.bgCache.menu.key !== menu_bg_key(this)) { this.build_menu_bg(); }
-};
-Renderer.prototype.ensure_intro_bg = function() {
-    if (this.bgCache.intro.key !== intro_bg_key(this)) { this.build_intro_bg(); }
-};
+// Lazy bakes: the draw paths call the self-guarded builders directly every
+// frame; the per-kind key check makes them no-ops until the viewport, scale,
+// seed or screen class actually changes — and a fresh kind is never rebaked
+// just because another kind was built in between (per-kind caches, thermos
+// review). No caller must build a background ahead of the draw.
 
 // Canonical 544x384 water+sky bake — the map-less game backdrop. Pure apart
 // from the 2d-context calls: same seed -> byte-identical canvas (golden-pinned
-// by test-intro.js, which calls this directly instead of requiring a dead
+// by test-background.js, which calls this directly instead of requiring a dead
 // production canvas on menu screens). Returns the post-water rng: the
 // map-less game clouds drift on it (historical coupling, kept on that path).
 export function bake_canonical_water_bg(seed) {
@@ -239,41 +240,50 @@ export function bake_canonical_water_bg(seed) {
 // resizes scale positions smoothly instead of reshuffling them.
 const MENU_CLOUD_XOR = 0xC10D5;
 
-Renderer.prototype.build_menu_bg = function() {
-    var key = menu_bg_key(this);
-    var st = this.bgCache.menu;
-    // Per-kind cache: only this kind's own key guards the bake — building
-    // another kind (island, intro, game water) never invalidates it.
-    if (st.key === key) { return; }
-    var g = menu_view_geometry(this.viewW, this.viewH, this.zoom || 1);
-    var seed = this.map ? ((this.map.seed >>> 0) ^ 0x9e3779b9) : 0x51ab1e;
-    var gw = g.vw, gh = g.vh;
-
-    st.glints = [];
-    var rngG = make_rng(seed ^ 0x6a17);
-    gen_glitter_column(rngG, gw - 16, SKY_H + 2, gh - 1, 4, 34, st.glints, gw);
-    gen_ambient_glints(rngG, 0, SKY_H, gw, gh, 6, 0.04, null, st.glints, gw, gh);
-
-    // Sun + clouds live in the sky strip, drawn per frame from the atlas in
-    // draw(). Four clouds, one per sprite, each KEEPING its sprite (no frame
-    // anim) while DRIFTING — deterministic start positions spread across the
-    // sky strip.
-    var cloudRng = make_rng(seed ^ MENU_CLOUD_XOR);
-    st.clouds = [];
+// The four drifting clouds, one per sprite, each KEEPING its sprite (no frame
+// anim) while DRIFTING — deterministic start positions spread across the sky
+// strip. Shared by the menu, game-water and intro bakes; each kind passes its
+// OWN rng stream (menu: seed ^ MENU_CLOUD_XOR, game water: the post-water
+// rng, intro: the fixed INTRO_CLOUD_SEED) so the streams never merge.
+// worldX0 offsets the spread (the intro's bake left edge); 0 elsewhere.
+function make_clouds(rng, worldW, worldX0) {
+    var clouds = [];
     for (var i = 0; i < CLOUD_SPRITES.length; i++) {
-        st.clouds.push({
+        clouds.push({
             sprite: CLOUD_SPRITES[i],
-            x: Math.round((i + 0.5) * gw / CLOUD_SPRITES.length + (cloudRng() - 0.5) * 60),
-            y: 3 + Math.round(cloudRng() * (SKY_H - 16)),
-            speed: 4 + cloudRng() * 7
+            x: (worldX0 || 0) + Math.round((i + 0.5) * worldW / CLOUD_SPRITES.length + (rng() - 0.5) * 60),
+            y: 3 + Math.round(rng() * (SKY_H - 16)),
+            speed: 4 + rng() * 7
         });
     }
+    return clouds;
+}
+
+// Water glints for the menu and map-less game backdrops: a glitter column
+// near the right edge plus sparse ambient glints, on the kind's own rng
+// stream (seed ^ 0x6a17). Shared so the two water kinds never diverge; the
+// island bake keeps its own exclusion-zoned variant.
+function make_water_glints(seed, worldW, worldH) {
+    var glints = [];
+    var rngG = make_rng(seed ^ 0x6a17);
+    gen_glitter_column(rngG, worldW - 16, SKY_H + 2, worldH - 1, 4, 34, glints, worldW);
+    gen_ambient_glints(rngG, 0, SKY_H, worldW, worldH, 6, 0.04, null, glints, worldW, worldH);
+    return glints;
+}
+
+Renderer.prototype.build_menu_bg = function() {
+    var inputs = menu_bg_inputs(this);
+    // Per-kind cache: only this kind's own key guards the bake — building
+    // another kind (island, intro, game water) never invalidates it.
+    if (this.bgCache.menu.key === inputs.key) { return; }
+    var g = inputs.g, seed = inputs.seed;
+    var gw = g.vw, gh = g.vh;
 
     // Viewport-sized menu background: visible world + side bleed, baked
     // procedurally with its own rng. Hills continue across the whole width
     // via the world-x offset (bakeX0 = -bleed). This is the ONLY canvas a
     // menu screen draws — the canonical 544x384 bake moved to the map-less
-    // game path (build_game_water_bg) and to test-intro.js's golden pin.
+    // game path (build_game_water_bg) and to test-background.js's golden pin.
     var menuBg = document.createElement('canvas');
     menuBg.width = g.bakeW; menuBg.height = g.bakeH;
     var mc = menuBg.getContext('2d');
@@ -281,10 +291,15 @@ Renderer.prototype.build_menu_bg = function() {
     var rngM = make_rng(seed ^ 0xB1eed);
     bake_pond_water(mc, rngM, 0, 0, g.bakeW, g.bakeH);
     bake_sky_strip(mc, '#2f6ea8', null, null, true, g.bakeW, g.bakeX0);
-    st.canvas = menuBg;
-    st.worldW = g.vw;
-    st.bleed = g.bleed;
-    st.key = key;
+
+    // Sun + clouds live in the sky strip, drawn per frame from the atlas in
+    // draw(). Publish atomically: key, canvas, geometry and lists become
+    // visible together — a failed bake never leaves a half-updated entry.
+    this.bgCache.menu = {
+        key: inputs.key, canvas: menuBg, worldW: gw, bleed: g.bleed,
+        glints: make_water_glints(seed, gw, gh),
+        clouds: make_clouds(make_rng(seed ^ MENU_CLOUD_XOR), gw, 0)
+    };
 };
 
 // Map-less game backdrop: the canonical 544x384 water bake plus glints and
@@ -292,38 +307,23 @@ Renderer.prototype.build_menu_bg = function() {
 // consumes (renderer.mjs draw). No viewport-sized menuBg: menu screens own
 // that bake now. Viewport-independent, so resizes never rebake it.
 Renderer.prototype.build_game_water_bg = function() {
-    var key = game_water_bg_key(this);
-    var st = this.bgCache.gamewater;
-    if (st.key === key) { return; }
-    var seed = this.map ? ((this.map.seed >>> 0) ^ 0x9e3779b9) : 0x51ab1e;
-    var baked = bake_canonical_water_bg(seed);
-    st.canvas = baked.canvas;
-
-    st.glints = [];
-    var rngG = make_rng(seed ^ 0x6a17);
-    gen_glitter_column(rngG, RENDER_W - 16, SKY_H + 2, RENDER_H - 1, 4, 34, st.glints, RENDER_W);
-    gen_ambient_glints(rngG, 0, SKY_H, RENDER_W, RENDER_H, 6, 0.04, null, st.glints, RENDER_W, RENDER_H);
-
-    // Sun + clouds, drifting on the post-water rng state as before on this
-    // path (byte-identical to the old game=true branch).
-    var cloudRng = baked.rng;
-    st.clouds = [];
-    for (var i = 0; i < CLOUD_SPRITES.length; i++) {
-        st.clouds.push({
-            sprite: CLOUD_SPRITES[i],
-            x: Math.round((i + 0.5) * RENDER_W / CLOUD_SPRITES.length + (cloudRng() - 0.5) * 60),
-            y: 3 + Math.round(cloudRng() * (SKY_H - 16)),
-            speed: 4 + cloudRng() * 7
-        });
-    }
-    st.key = key;
+    var inputs = game_water_bg_inputs(this);
+    if (this.bgCache.gamewater.key === inputs.key) { return; }
+    var baked = bake_canonical_water_bg(inputs.seed);
+    // Sun + clouds drift on the post-water rng state, as on this path
+    // historically (byte-identical to the old game=true branch). Atomic
+    // publish, like every builder.
+    this.bgCache.gamewater = {
+        key: inputs.key, canvas: baked.canvas,
+        glints: make_water_glints(inputs.seed, RENDER_W, RENDER_H),
+        clouds: make_clouds(baked.rng, RENDER_W, 0)
+    };
 };
 
 Renderer.prototype.build_intro_bg = function() {
-    var key = intro_bg_key(this);
-    var st = this.bgCache.intro;
-    if (st.key === key) { return; }
-    var t = this.compute_intro_transform();
+    var inputs = intro_bg_inputs(this);
+    if (this.bgCache.intro.key === inputs.key) { return; }
+    var t = inputs.t;
     // Viewport-sized meadow: the visible world plus the upward shift, sky
     // strip always at the canvas top (world y 0), hills continued across the
     // whole width via the world-x offset.
@@ -333,32 +333,22 @@ Renderer.prototype.build_intro_bg = function() {
     c.imageSmoothingEnabled = false;
     bake_sky_strip(c, null, MEADOW_HILL_A, MEADOW_HILL_B, false, t.bakeW, t.bakeX0);
     bake_meadow_field(c, make_rng(MEADOW_SEED), 0, SKY_H, t.bakeW, t.bakeH - SKY_H,
-        this.intro_bg_density());
-    st.glints = [];
-    st.canvas = bg;
+        inputs.density);
     // Title clouds: fixed seed (map-independent), spread across the visible
-    // world starting at its left edge.
-    var cloudRng = make_rng(INTRO_CLOUD_SEED);
-    st.clouds = [];
-    for (var i = 0; i < CLOUD_SPRITES.length; i++) {
-        st.clouds.push({
-            sprite: CLOUD_SPRITES[i],
-            x: t.bakeX0 + Math.round((i + 0.5) * t.worldW / CLOUD_SPRITES.length + (cloudRng() - 0.5) * 60),
-            y: 3 + Math.round(cloudRng() * (SKY_H - 16)),
-            speed: 4 + cloudRng() * 7
-        });
-    }
-    st.key = key;
+    // world starting at its left edge. Atomic publish.
+    this.bgCache.intro = {
+        key: inputs.key, canvas: bg, glints: [],
+        clouds: make_clouds(make_rng(INTRO_CLOUD_SEED), t.worldW, t.bakeX0)
+    };
 };
 
 Renderer.prototype.build_island_bg = function() {
-    var map = this.map;
-    var key = island_bg_key(this);
-    var st = this.bgCache.island;
+    var inputs = island_bg_inputs(this);
+    var map = inputs.map;
     // Per-kind key guard: a repeated set_map with the same map no longer
     // rebakes the deterministic island.
-    if (st.key === key) { return; }
-    var seed = (map.seed >>> 0) ^ 0x51ab1e;
+    if (this.bgCache.island.key === inputs.key) { return; }
+    var seed = inputs.seed;
     var G_DARK = '#356e2c', G_MID = '#4a9c38', G_LIT = '#74cc58';
     var D_DARK = '#4a3524', D_MID = '#7a5a3a', D_LIT = '#8f6b45', D_HI = '#9a7b58';
     var bg = document.createElement('canvas');
@@ -429,15 +419,14 @@ Renderer.prototype.build_island_bg = function() {
         }
     }
 
-    st.glints = [];
+    var glints = [];
     var rngG = make_rng(seed ^ 0x6a17);
     gen_ambient_glints(rngG, 0, 2, RENDER_W, RENDER_H - 2, 5, 0.06,
         { x0: bx - 4, y0: by - 4, x1: bx + bw + 4, y1: by + bh + 13 },
-        st.glints);
+        glints);
 
-    st.canvas = bg;
-    st.clouds = [];
-    st.key = key;
+    // Atomic publish: key, canvas and lists become visible together.
+    this.bgCache.island = { key: inputs.key, canvas: bg, clouds: [], glints: glints };
 };
 
 // Menu screen background: the viewport-sized menuBg blitted at the global
@@ -449,13 +438,14 @@ Renderer.prototype.build_island_bg = function() {
 // the constant and its only consumer share one file.
 Renderer.prototype.draw_menu_screen = function(ctx, dt, sway) {
     var baseScale = this.dpr / this.renderScale;
-    this.ensure_menu_bg();
+    this.build_menu_bg(); // self-guarded: no-op while the menu key is fresh
     var st = this.bgCache.menu;
     var bg = st.canvas;
     if (!bg || !ctx.drawImage) { return; }
     var S = this.zoom || 1;
-    var bleed = st.bleed || 0;
-    var vw = st.worldW || RENDER_W;
+    // The ensure above guarantees a complete entry — no silent fallbacks.
+    var bleed = st.bleed;
+    var vw = st.worldW;
     var swayWorld = Math.round((sway || 0) / S);
 
     ctx.save();
@@ -474,7 +464,9 @@ Renderer.prototype.draw_menu_screen = function(ctx, dt, sway) {
 };
 
 Renderer.prototype.build_grass_field = function() {
-    if (this.menu_bg || !this.map) { this.grassField = null; return; }
+    // The grass field belongs to the island kind: no island backdrop (menu
+    // or intro screens, map-less game), no field.
+    if (this.active_bg_kind() !== 'island') { this.grassField = null; return; }
     var map = this.map;
     var gf = document.createElement('canvas');
     gf.width = map.w * CELL;

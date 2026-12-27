@@ -66,9 +66,22 @@ function FakeRenderer() {
     this._pendingFrame = null; this._pendingDpr = 0;
 }
 FakeRenderer.prototype.resize = function() {
-    if (this._pendingW) { this.viewW = this._pendingW; this.viewH = this._pendingH; }
-    if (this._pendingFrame) { this.ui_frame = this._pendingFrame; }
-    if (this._pendingDpr) { this.dpr = this._pendingDpr; }
+    // Mirrors the real resize() contract: returns whether the geometry
+    // ACTUALLY changed (the transition wrap and frame()'s drag streak rely
+    // on the flag — a no-op resize must report false).
+    var changed = false;
+    if (this._pendingW && (this._pendingW !== this.viewW || this._pendingH !== this.viewH)) {
+        this.viewW = this._pendingW; this.viewH = this._pendingH; changed = true;
+    }
+    if (this._pendingFrame &&
+        (this._pendingFrame.x !== this.ui_frame.x || this._pendingFrame.y !== this.ui_frame.y ||
+         this._pendingFrame.w !== this.ui_frame.w || this._pendingFrame.h !== this.ui_frame.h)) {
+        this.ui_frame = this._pendingFrame; changed = true;
+    }
+    if (this._pendingDpr && this._pendingDpr !== this.dpr) {
+        this.dpr = this._pendingDpr; changed = true;
+    }
+    return changed;
 };
 FakeRenderer.prototype.draw = function(dt) { this.frames_drawn++; };
 const G = new Function('document', 'Renderer',
@@ -263,21 +276,22 @@ test('transition: capture snapshots at SNAPSHOT_SCALE resolution', function() {
     assertEqual(tr2.snapshot, null, 'zero-size canvas skipped');
 });
 
-test('transition: tile(step) creams exactly step cells of CELL_PX and is cached', function() {
-    const t1 = AGD.tile(1);
+test('transition: tile(r, step) creams exactly step cells of CELL_PX and is cached', function() {
+    const r = { zoom: 1 };   // the cache lives on the renderer now
+    const t1 = AGD.tile(r, 1);
     assertEqual(t1.width, AGD.BAYER_N * AGD.CELL_PX, 'tile width');
     assertEqual(t1.height, AGD.BAYER_N * AGD.CELL_PX, 'tile height');
     const rects1 = t1.calls.filter(function(c) { return c[0] === 'fillRect'; });
     assertEqual(rects1.length, 1, 'step 1: one cream cell');
     assertDeepEqual(rects1[0].slice(1, 5), [0, 0, AGD.CELL_PX, AGD.CELL_PX],
         'the Bayer-0 cell sits at the top-left');
-    const t2 = AGD.tile(2);
+    const t2 = AGD.tile(r, 2);
     const rects2 = t2.calls.filter(function(c) { return c[0] === 'fillRect'; });
     assertEqual(rects2.length, 2, 'step 2: two cream cells');
     assertDeepEqual(rects2[1].slice(1, 5),
         [4 * AGD.CELL_PX, 4 * AGD.CELL_PX, AGD.CELL_PX, AGD.CELL_PX],
         'the Bayer-1 cell sits at (4,4)');
-    assertEqual(AGD.tile(2), t2, 'tiles are cached');
+    assertEqual(AGD.tile(r, 2), t2, 'tiles are cached');
 });
 
 test('transition: draw_overlay paints the snapshot then the scaled dither during out', function() {
@@ -904,21 +918,28 @@ test('transition: create throws on unknown style rather than silently falling ba
     assertEqual(AG.create().style, 'dither-fade', 'default ok');
 });
 
-test('transition: dither tile cache holds one cell size at a time', function() {
+test('transition: dither tile cache holds one cell size at a time, per renderer', function() {
     // Regression: the cache key carried the cell size, so resizing through
     // several integer scales retained a tile set per historical scale.
     // The cache now clears on a cell-size change (cell_px_for: scale 3 -> 3px,
-    // scale 5 -> 5px cells) and keys tiles by step only.
-    const a1 = AGD.tile(1, 3);
-    const b1 = AGD.tile(1, 5);
+    // scale 5 -> 5px cells) and keys tiles by step only. Thermos review: the
+    // cache is per RENDERER — two renderers at different scales never clear
+    // each other's tiles.
+    const rA = { zoom: 3 }, rB = { zoom: 5 };
+    const a1 = AGD.tile(rA, 1);
+    const b1 = AGD.tile(rB, 1);
     assertTrue(a1 !== b1, 'different cell sizes bake different tiles');
     assertEqual(a1.width, AGD.BAYER_N * 3, 'scale 3 tile at 3px cells');
     assertEqual(b1.width, AGD.BAYER_N * 5, 'scale 5 tile at 5px cells');
-    assertEqual(AGD.tile(1, 5), b1, 'cached within the current cell size');
-    assertEqual(AGD.tile(2, 5), AGD.tile(2, 5), 'second step baked once, then cached');
-    AGD.tile(1, 3); // switch back: the cp-5 cache is cleared
-    const a2 = AGD.tile(1, 3);
-    assertTrue(a2 !== a1, 'returning to a previous cell size rebakes (one size live)');
-    assertEqual(a2.width, a1.width, 'rebake keeps the cell-size dimensions');
-    assertEqual(AGD.tile(1, 3), a2, 'the rebaked tile is then cached');
+    assertEqual(AGD.tile(rB, 1), b1, 'cached within the current cell size');
+    assertEqual(AGD.tile(rB, 2), AGD.tile(rB, 2), 'second step baked once, then cached');
+    // The other renderer's cache is untouched by rB's bakes.
+    assertEqual(AGD.tile(rA, 1), a1, 'a second renderer never clears the first one\'s tiles');
+    rA.zoom = 5; // resize rA to rB's scale: rA's own cache clears, rB's holds
+    const a2 = AGD.tile(rA, 1);
+    assertTrue(a2 !== a1, 'a cell-size change rebakes (one size live per renderer)');
+    assertEqual(a2.width, AGD.BAYER_N * 5, 'rebake at the new cell size');
+    assertTrue(a2 !== b1, 'each renderer owns its own canvas even at the same cell size');
+    assertEqual(AGD.tile(rA, 1), a2, 'the rebaked tile is then cached');
+    assertEqual(AGD.tile(rB, 1), b1, 'rB keeps its own cache across rA\'s resize');
 });

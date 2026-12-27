@@ -132,7 +132,6 @@ export function Renderer(canvas) {
     this.shakeMag = 0;
     this.on_event = null;
     this.screen_name = 'game';
-    this.menu_bg = false;
     this.introToudou = null;
     this.butterfly = null;
     this.ui_draw = null;
@@ -247,7 +246,9 @@ Renderer.prototype.resize = function() {
     // through the same policy. Zoom and UI scale come from the frame. The
     // inset probe is a forced style recalc: callers coalesce resize events
     // (schedule_resize in src/ui/app.mjs) so it runs once per frame
-    // at most, before this early-out.
+    // at most, before this early-out. Returns whether the geometry actually
+    // changed — frame() bases the window-drag streak on it (a duplicate
+    // notification at an unchanged viewport is not a drag).
     var insets = AGLayout.reclaim_bottom(this.read_insets(rect));
     var F = AGLayout.inset_frame(w, h, insets);
 
@@ -274,7 +275,7 @@ Renderer.prototype.resize = function() {
     if (w === this.viewW && h === this.viewH && dpr === this.dpr &&
         renderScale === this.renderScale && zoom === this.zoom &&
         F.x === this.ui_frame.x && F.y === this.ui_frame.y &&
-        F.w === this.ui_frame.w && F.h === this.ui_frame.h) { return; }
+        F.w === this.ui_frame.w && F.h === this.ui_frame.h) { return false; }
     this.viewW = w;
     this.viewH = h;
     this.insets = insets;
@@ -287,6 +288,7 @@ Renderer.prototype.resize = function() {
     this.ctx.imageSmoothingEnabled = false;
     this.compute_ui_layout();
     this.clamp_camera();
+    return true;
 };
 
 // set_map additionally calls: resync_pickups, build_decor, build_bg (background.mjs),
@@ -422,12 +424,14 @@ Renderer.prototype.request_resize = function() { this.resize_pending = true; };
 Renderer.prototype.frame = function(ts, on_simulation) {
     if (this.resize_pending) {
         this.resize_pending = false;
-        this.resize();
-        // Consecutive frames with a consumed resize request = an active window
+        // Consecutive frames with a REAL geometry change = an active window
         // drag (ResizeObserver + window resize fire per frame while dragging);
         // background.mjs bakes the intro meadow at reduced density while the
         // streak lasts and returns to full density on the first quiet frame.
-        this.resize_streak++;
+        // resize() reports whether anything actually changed: a duplicate
+        // notification at an unchanged viewport neither extends nor resets
+        // the streak — it must not flip the meadow density and rebake.
+        if (this.resize()) { this.resize_streak++; }
     } else {
         this.resize_streak = 0;
     }
@@ -465,7 +469,7 @@ Renderer.prototype.frame = function(ts, on_simulation) {
 Renderer.prototype.draw_intro_screen = function(ctx, dt) {
     var baseScale = this.dpr / this.renderScale;
     var W = this.viewW, H = this.viewH;
-    this.ensure_intro_bg();
+    this.build_intro_bg(); // self-guarded: no-op while the intro key is fresh
     var t = this.compute_intro_transform();
     var st = this.bgCache.intro;
     var bg = st.canvas;
@@ -620,12 +624,17 @@ Renderer.prototype.draw = function(dt) {
         var m = this.shakeMag * (this.shakeT > 0 ? 1 : 0);
         ctx.translate(Math.round((Math.random() - 0.5) * 2 * m), Math.round((Math.random() - 0.5) * 2 * m));
     }
-    var gst = this.active_bg_state();
+    // The game backdrop ensures itself lazily (self-guarded builders): no
+    // caller — navigation, set_map — must have built it ahead of the draw,
+    // so a direct or map-less game entry still gets its background.
+    var kind = this.active_bg_kind();
+    this.build_bg();
+    var gst = this.bgCache[kind];
     if (gst.canvas) { ctx.drawImage(gst.canvas, 0, 0); }
     this.draw_water_glints(ctx, RENDER_W, gst.glints);
-    // Sky only on map-less backdrops: island maps bake no clouds, so guarding
-    // the whole helper loses nothing (it draws sun + clouds together).
-    if (this.menu_bg || !this.map) { this.draw_sky(ctx, RENDER_W, 0, gst.clouds); }
+    // Sky only on the map-less water backdrop: island maps bake no clouds,
+    // so guarding the whole helper loses nothing (sun + clouds together).
+    if (kind === 'gamewater') { this.draw_sky(ctx, RENDER_W, 0, gst.clouds); }
     var in_game = this.screen_name === 'game';
     if (in_game) { this.flush_board(); }
     if (in_game && this.board) { ctx.drawImage(this.board, 0, 0); }

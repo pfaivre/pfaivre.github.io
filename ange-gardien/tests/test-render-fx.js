@@ -178,7 +178,7 @@ test('render: M12 slice 5 wiring — set_map bakes the field, redraw_board blits
         [0, 0, W * R.CELL, H * R.CELL,
         R.BOARD_OX, R.BOARD_OY, W * R.CELL, H * R.CELL], 'exact source/dest rects');
     const rMenu = new R.Renderer(recording_canvas());
-    rMenu.menu_bg = true;
+    rMenu.screen_name = 'levels';
     rMenu.map = map;
     rMenu.build_grass_field();
     assertEqual(rMenu.grassField, null, 'menu screen: no grass field');
@@ -266,6 +266,7 @@ test('render: M12 slice 2 sun glints draw — smooth fade through the palette st
     r.screen_name = 'game';
     r.map = {};
     r.draw_butterfly = function() {};
+    r.build_bg = function() {};       // the test seeds the island cache state itself
     r.bgCache.island.glints = [
         { x: 10, y: 40, len: 2, ph: 0 },
         { x: 20, y: 40, len: 2, ph: Math.PI / 2 },
@@ -374,6 +375,7 @@ test('render: M12 slice 3 leaf physics — eject up, slow capped fall, land, res
         const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return ctx; } });
         r.screen_name = 'game';
         r.map = {};
+        r.build_bg = function() {};   // this test owns leaf physics, not backgrounds
         r.leaf_burst(80, 80, 96);
         assertEqual(r.particles.length, 10, 'ten leaves');
         const leaf = r.particles[0];
@@ -536,6 +538,7 @@ test('render: M12 slice 4 splash — small droplets in the pond palette, ring ex
     const r2 = new R.Renderer({ width: 0, height: 0, getContext: function() { return ctx; } });
     r2.screen_name = 'game';
     r2.map = {};
+    r2.build_bg = function() {};      // this test owns the ring ripple, not backgrounds
     r2.splash(100, 50);
     const ring = r2.particles.find((p) => p.shape === 'ring');
     const r0 = ring.r;
@@ -607,6 +610,7 @@ test('render: M12 slice 4 draw — the plunge clock drives Toudou position and t
     const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return ctx; } });
     r.screen_name = 'game';
     r.map = {};
+    r.build_bg = function() {};       // this test owns the plunge clock, not backgrounds
     r.run = { dir: 0, state: 'placing', x: 7, y: 0, mine_state: {}, arrows: [], katanas: [] };
     r.cell_px = function(x, y) { return { x: x * 32 + 16, y: y * 32 + 16 }; };
     r.sprite = function() { spriteCalls++; };
@@ -653,6 +657,7 @@ test('render: M12 slice 4 poof smoke — low initial velocity, a FEW px of rise 
         const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return ctx; } });
         r.screen_name = 'game';
         r.map = {};
+        r.build_bg = function() {};   // this test owns smoke physics, not backgrounds
         // Capture particle rows only (other draw paths may use fillRect freely).
         const origDrawParticles = r.draw_particles;
         r.draw_particles = function() {
@@ -919,14 +924,21 @@ test('render: pixel ellipse outline is one 8-connected ring (no gaps on shallow 
     // extremes, same spans as _fill_pixel_ellipse).
     function plot(rx, ry) {
         const pts = new Set();
+        let calls = 0;
         const ctx = { fillStyle: '',
             fillRect: function(x, y, w, h) {
+                calls++;
                 assertEqual(w, 1, 'outline plots 1px points');
                 assertEqual(h, 1, 'outline plots 1px points');
                 assertTrue(Number.isInteger(x) && Number.isInteger(y), 'on the pixel grid');
                 pts.add(x + ',' + y);
             } };
         R.Renderer.prototype._stroke_pixel_ellipse.call({}, ctx, '#ffffff', 100, 100, rx, ry);
+        // Thermos review: the row and column passes overlap (and the cx±dx /
+        // cy±dy pairs coincide at zero deltas) — under a fading globalAlpha a
+        // doubly-plotted pixel composites twice and fades late. Each point
+        // must be plotted exactly once.
+        assertEqual(calls, pts.size, 'no pixel plotted twice at (' + rx + ',' + ry + ')');
         return pts;
     }
     function components(pts) {

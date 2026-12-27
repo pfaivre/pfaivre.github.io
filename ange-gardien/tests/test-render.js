@@ -458,6 +458,49 @@ test('render: sprite_glow bakes at virtual resolution and upscales by an integer
     }
 });
 
+test('render: sprite_glow cache stores the baked canvas directly, keyed by sprite + virtual size', () => {
+    // Thermos review: the cache value shape changed (entries used to wrap
+    // { canvas, pad }) and debug/glow.html broke silently — no test pinned
+    // the shape. Pin the contract the debug page consumes: the entry IS the
+    // canvas, the key carries only (sprite, virtual size), and the padding
+    // is derivable from the canvas dims — pad = (W - bw) / 2 = GLOW_PAD.
+    const mainCtx = { shadowBlur: 0, shadowColor: '', shadowOffsetX: 0, shadowOffsetY: 0,
+        imageSmoothingEnabled: true, globalAlpha: 1,
+        save: function() {}, restore: function() {},
+        getTransform: function() { return { a: 2, b: 0, c: 0, d: 2, e: 0, f: 0 }; },
+        drawImage: function() {} };
+    const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return mainCtx; } });
+    r.frames = { carrot: { x: 0, y: 0, w: 16, h: 16 } };
+    r.atlas = { fakeAtlas: true };
+    let bakes = 0;
+    const origDocument = globalThis.document;
+    globalThis.document = { createElement: function() {
+        bakes++;
+        const ctx = { imageSmoothingEnabled: true, globalAlpha: 1, shadowBlur: 0,
+            shadowColor: '', shadowOffsetX: 0, shadowOffsetY: 0,
+            drawImage: function() {} };
+        return { width: 0, height: 0, getContext: function() { return ctx; } };
+    } };
+    try {
+        r.sprite_glow('carrot', 10, 20, 24, 24);
+        const keys = Object.keys(r._glowCache);
+        assertDeepEqual(keys, ['carrot|24x24'], 'the key carries only sprite + virtual size');
+        const entry = r._glowCache[keys[0]];
+        assertTrue(!!entry && typeof entry.getContext === 'function',
+            'the cache entry is the baked canvas itself (no wrapper object)');
+        const GLOW_PAD = 7 * 2 + 2;   // GLOW_BLUR * 2 + 2 (sprites.mjs constants)
+        assertEqual(entry.width, 24 + GLOW_PAD * 2, 'canvas = virtual width + GLOW_PAD per side');
+        assertEqual(entry.height, 24 + GLOW_PAD * 2, 'canvas = virtual height + GLOW_PAD per side');
+        assertEqual((entry.width - 24) / 2, GLOW_PAD,
+            'pad derivable from the canvas dims — the way debug/glow.html reads it');
+        const bakesBefore = bakes;
+        r.sprite_glow('carrot', 0, 0, 24, 24);
+        assertEqual(bakes, bakesBefore, 'same virtual size -> cache hit, no rebake');
+    } finally {
+        globalThis.document = origDocument;
+    }
+});
+
 test('render: sprite_glow snaps the blit to the backing-pixel grid under a translated CTM (iOS fractional-translation bug)', () => {
     // Regression (kept under the virtual-pixel model): sprite_glow computed
     // the blit position from the scale alone, ignoring the CTM translation
@@ -658,28 +701,54 @@ test('render: sprite keeps legacy rounding without getTransform, under rotation,
     assertDeepEqual(c.slice(5), [10, 21, 24, 24], 'identity CTM -> snap equals legacy rounding');
 });
 
-test('render: frame() tracks the resize streak — consecutive requests mean an active drag', () => {
+test('render: frame() tracks the resize streak — only real geometry changes count as a drag', () => {
     const ctx = { imageSmoothingEnabled: true, globalAlpha: 1,
         save: function() {}, restore: function() {}, scale: function() {}, translate: function() {},
         clearRect: function() {}, drawImage: function() {}, fillRect: function() {} };
+    const rect = { left: 0, top: 0, width: 800, height: 600, right: 800, bottom: 600 };
     const cv = { getContext: function() { return ctx; },
-        getBoundingClientRect: function() { return { left: 0, top: 0, width: 800, height: 600, right: 800, bottom: 600 }; } };
+        getBoundingClientRect: function() { return rect; } };
     const r = new R.Renderer(cv);
     r.screen_name = 'levels';
-    r.bgCache.menu.canvas = { width: 544, height: 384 };
-    r.ensure_menu_bg = function() {};    // this test owns the streak, not bg baking
+    r.draw = function() {};             // this test owns the streak, not drawing
     assertEqual(r.resize_streak, 0, 'no requests yet');
+    // One-off resize: a real change -> streak 1 (full density kept).
+    rect.width = 900; rect.right = 900;
     r.request_resize();
     r.frame(16);
-    assertEqual(r.resize_streak, 1, 'one request -> streak 1 (one-off resize keeps full density)');
+    assertEqual(r.resize_streak, 1, 'one real change -> streak 1 (one-off resize keeps full density)');
+    // Duplicate notification at the unchanged viewport: a no-op request that
+    // neither extends nor resets the streak (thermos review: no-op requests
+    // used to reach streak 2 and flip the meadow density -> rebake storm).
     r.request_resize();
     r.frame(32);
-    assertEqual(r.resize_streak, 2, 'consecutive requests -> streak 2 (active drag)');
+    assertEqual(r.resize_streak, 1, 'no-op request leaves the streak untouched');
+    // Real drag: geometry changes on consecutive frames.
+    rect.width = 950; rect.right = 950;
     r.request_resize();
     r.frame(48);
-    assertEqual(r.resize_streak, 3, 'the drag continues');
+    assertEqual(r.resize_streak, 2, 'consecutive real changes -> streak 2 (active drag)');
+    rect.width = 1000; rect.right = 1000;
+    r.request_resize();
     r.frame(64);
+    assertEqual(r.resize_streak, 3, 'the drag continues');
+    // Mid-drag duplicate: the streak holds (no density flip, no rebake).
+    r.request_resize();
+    r.frame(80);
+    assertEqual(r.resize_streak, 3, 'mid-drag duplicate keeps the streak');
+    // Quiet frame: settle.
+    r.frame(96);
     assertEqual(r.resize_streak, 0, 'the first quiet frame resets the streak (settle)');
+    // The original bug scenario: duplicate notifications at a viewport that
+    // never changes must never look like a drag.
+    const r2 = new R.Renderer(cv);
+    r2.screen_name = 'levels';
+    r2.draw = function() {};
+    r2.request_resize();
+    r2.frame(16);
+    r2.request_resize();
+    r2.frame(32);
+    assertEqual(r2.resize_streak, 0, 'no-op requests at an unchanged viewport never reach the drag threshold');
 });
 
 test('render: a pending resize is applied at the top of frame(), before the draw (no blue flash)', () => {
@@ -703,9 +772,10 @@ test('render: a pending resize is applied at the top of frame(), before the draw
         set: function(v) { h = v; log.push('height=' + v); } });
     const r = new R.Renderer(cv);
     r.screen_name = 'levels';            // menu path: clearRect + draw_menu_screen
-    // give the menu draw something to blit (per-kind cache state)
-    r.bgCache.menu.canvas = { width: 544, height: 384 };
-    r.ensure_menu_bg = function() {};    // this test owns resize ordering, not bg baking
+    // give the menu draw something to blit (complete per-kind cache entry)
+    r.bgCache.menu = { key: null, canvas: { width: 544, height: 384 }, worldW: 544, bleed: 0,
+        clouds: [], glints: [] };
+    r.build_menu_bg = function() {};     // this test owns resize ordering, not bg baking
     log.length = 0;
 
     // No pending resize: frame() must not touch the backing store.
@@ -963,6 +1033,7 @@ test('render: M11b FX created between frames are drawn at t=0, not pre-aged (the
     } });
     r.screen_name = 'game';
     r.map = {};
+    r.build_bg = function() {};       // this test owns FX timing, not backgrounds
     R.ANIMS.fx_test = { frames: ['toudou-idle', 'toudou-idle-f2'], fps: 10, loop: false };
     try {
         r.frames = { 'toudou-idle': { x: 0, y: 0, w: 24, h: 24 },
@@ -1403,11 +1474,10 @@ test('render: guide cut grass patch uses coherent board autotile edges', () => {
         'each patch cell uses the mask derived from its neighbors');
 });
 
-test('render: guide preview falls back to the canonical scene dims', () => {
-    // A scene without explicit w/h still draws at the canonical
-    // GUIDE_SCENE_COLS x GUIDE_SCENE_ROWS cells of CELL px — the same dims
-    // guide.mjs stamps on every scene and guide-flow passes to AGLayout.guide
-    // — so the reserved box and the drawn scene never desync.
+test('render: guide preview draws the stamped scene dims 1:1 into a matching box', () => {
+    // Every scene carries its stamped contract (guide.mjs scene(): w/h cells
+    // + worldW/worldH px) — draw_guide_preview consumes w/h directly (no
+    // fallback dims), so the reserved box and the drawn scene never desync.
     const worldW = E.GUIDE_SCENE_COLS * E.CELL, worldH = E.GUIDE_SCENE_ROWS * E.CELL;
     const scales = [];
     const ctx = {
@@ -1422,9 +1492,10 @@ test('render: guide preview falls back to the canonical scene dims', () => {
     r.uiLayout = { scale: 1 };
     r.grassField = { width: worldW, height: worldH };
     r.sprite = function() {};
-    r.draw_guide_preview({ x: 0, y: 0, w: worldW, h: worldH }, { items: [] });
+    r.draw_guide_preview({ x: 0, y: 0, w: worldW, h: worldH },
+        { w: E.GUIDE_SCENE_COLS, h: E.GUIDE_SCENE_ROWS, worldW: worldW, worldH: worldH, items: [] });
     assertDeepEqual(scales, [[1, 1]],
-        'a dim-less scene maps its canonical world size 1:1 into a matching box');
+        'a stamped scene maps its canonical world size 1:1 into a matching box');
 });
 
 test('render: guide grass fallback is baked once without a map', () => {
@@ -1532,7 +1603,7 @@ test('render: draw_menu_screen blits the viewport-sized menuBg at the integer sc
     const fake = { dpr: 1, renderScale: 1, viewW: 1280, viewH: 720, zoom: 2,
         bgCache: { menu: { key: null, canvas: menuBg, worldW: 640, bleed: BLEED,
             clouds: [], glints: [] } },
-        ensure_menu_bg() {},
+        build_menu_bg() {},
         draw_water_glints() {}, draw_sky() {} };
     const draw = R.Renderer.prototype.draw_menu_screen;
 
@@ -1573,14 +1644,14 @@ test('render: draw_menu_screen blits the viewport-sized menuBg at the integer sc
             'bake dims at ' + w + 'x' + h + ' S=' + S);
     }
 
-    // No menu canvas -> early return (the ensure guarantees a canvas in
-    // production; the old fallback to the shared canonical bg went away with
-    // the per-kind caches).
+    // No menu canvas -> early return (the self-guarded builder guarantees a
+    // canvas in production; the old fallback to the shared canonical bg went
+    // away with the per-kind caches).
     calls.length = 0;
     const fakeNoCanvas = { dpr: 1, renderScale: 1, viewW: 1280, viewH: 720, zoom: 2,
         bgCache: { menu: { key: null, canvas: null, worldW: 0, bleed: 0,
             clouds: [], glints: [] } },
-        ensure_menu_bg() {},
+        build_menu_bg() {},
         draw_water_glints() {}, draw_sky() {} };
     draw.call(fakeNoCanvas, ctx, 16, 30);
     blits = calls.filter(c => c[0] === 'drawImage');

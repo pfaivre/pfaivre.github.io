@@ -241,23 +241,33 @@ Renderer.prototype._fill_pixel_ellipse = function(ctx, color, cx, cy, rx, ry) {
 
 // Ellipse outline plotted as the exact boundary of the filled ellipse (same
 // row spans as _fill_pixel_ellipse): the extreme point of every row and every
-// column. 8-connected by construction — angular sampling left gaps on the
-// shallow top/bottom arcs (ring ripples use ry ≈ 0.45 * rx).
+// column, each plotted ONCE. The row and column passes overlap, and the
+// cx±dx / cy±dy pairs coincide when a delta is zero — ring ripples draw under
+// a fading globalAlpha, where a doubly-plotted pixel composites twice and
+// fades later than its neighbors. 8-connected by construction — angular
+// sampling left gaps on the shallow top/bottom arcs (ring ripples use
+// ry ≈ 0.45 * rx).
 Renderer.prototype._stroke_pixel_ellipse = function(ctx, color, cx, cy, rx, ry) {
     if (rx < 1) { rx = 1; }
     if (ry < 1) { ry = 1; }
     ctx.fillStyle = color;
+    var seen = this._ellipseSeen || (this._ellipseSeen = new Set());
+    seen.clear();
     var dy, dx;
     for (dy = -ry; dy <= ry; dy++) {
         dx = Math.floor(rx * Math.sqrt(Math.max(0, 1 - (dy * dy) / (ry * ry))));
-        ctx.fillRect(cx - dx, cy + dy, 1, 1);
-        ctx.fillRect(cx + dx, cy + dy, 1, 1);
+        seen.add((cx - dx) + ',' + (cy + dy));
+        seen.add((cx + dx) + ',' + (cy + dy));
     }
     for (dx = -rx; dx <= rx; dx++) {
         dy = Math.floor(ry * Math.sqrt(Math.max(0, 1 - (dx * dx) / (rx * rx))));
-        ctx.fillRect(cx + dx, cy - dy, 1, 1);
-        ctx.fillRect(cx + dx, cy + dy, 1, 1);
+        seen.add((cx + dx) + ',' + (cy - dy));
+        seen.add((cx + dx) + ',' + (cy + dy));
     }
+    seen.forEach(function(k) {
+        var p = k.split(',');
+        ctx.fillRect(+p[0], +p[1], 1, 1);
+    });
 };
 
 Renderer.prototype.draw_particles = function() {

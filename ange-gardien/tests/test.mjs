@@ -160,6 +160,7 @@ E.AGRunLoop = runLoopModule.createRunLoop({
 E.SIM_STEP_MS = runLoopModule.SIM_STEP_MS;
 E.AGGuide = guideModule.createGuide({
     LEVELS: E.LEVELS,
+    CELL: E.CELL,
     CELL_CUT_GRASS: E.CELL_CUT_GRASS,
     CELL_CARROT_CUT: E.CELL_CARROT_CUT,
     CELL_BUSH_CUT: E.CELL_BUSH_CUT,
@@ -295,6 +296,7 @@ const CASE_FILES = [
     'test-render-shadows.js',
     'test-render-toudou-shadow.js',
     'test-intro.js',
+    'test-background.js',
     'test-butterfly.js',
     'test-anims.js',
     'test-start.js',
