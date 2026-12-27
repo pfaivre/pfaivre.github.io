@@ -371,6 +371,7 @@ Renderer.prototype.set_map = function(map, run) {
 Renderer.prototype.cell_px = function(x, y) {
     return { x: this.ox + (x + 0.5) * this.cell, y: this.oy + (y + 0.5) * this.cell };
 };
+
 Renderer.prototype.pick = function(clientX, clientY) {
     var r;
     try {
@@ -721,6 +722,10 @@ Renderer.prototype.draw = function(dt) {
                 this.sprite_rot(this.arrow_sprite_at(ax, ay), ap.x, ap.y - lift, arrow_angle_for(adir));
             }
         }
+        // Start-direction hint (src/render/toudou.mjs): one ordered call,
+        // drawn with the per-frame entities so the overflow-strip re-blit
+        // occludes the band like every other board object.
+        this.draw_start_hint(ctx);
         for (var fi = 0; fi < this.arrowFx.length; fi++) {
             var afx = this.arrowFx[fi];
             if (afx.anim !== 'fx_arrow_shrink') { continue; }

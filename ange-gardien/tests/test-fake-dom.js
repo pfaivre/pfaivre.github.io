@@ -158,5 +158,11 @@ function load_render_scope(read_src, mjsToClassic) {
         + ' SHADOW_LEN: SHADOW_LEN, SHADOW_COLOR: SHADOW_COLOR,'
         + ' autotile_sprite_name: autotile_sprite_name, autotile_cell_mask: autotile_cell_mask,'
         + ' BUSH_SPRITES: BUSH_SPRITES, bush_sprite_index: bush_sprite_index,'
-        + ' DIR_NAMES: DIR_NAMES };')(fake_document);
+        + ' DIR_NAMES: DIR_NAMES,'
+        + ' start_hint_cell: start_hint_cell, start_hint_segments: start_hint_segments,'
+        + ' start_hint_alpha: start_hint_alpha,'
+        + ' START_HINT_CHEVRONS: START_HINT_CHEVRONS, START_HINT_INSET: START_HINT_INSET,'
+        + ' START_HINT_DEPTH: START_HINT_DEPTH, START_HINT_SPACING: START_HINT_SPACING,'
+        + ' START_HINT_WAVE_MS: START_HINT_WAVE_MS, START_HINT_PHASE: START_HINT_PHASE,'
+        + ' START_HINT_ALPHA_MIN: START_HINT_ALPHA_MIN, START_HINT_ALPHA_MAX: START_HINT_ALPHA_MAX };')(fake_document);
 }

@@ -125,6 +125,22 @@ test('generate_map: structure matches the tier, all tiers x seeds', () => {
     }
 });
 
+test('generate_map: no carrot on a cell adjacent to the start (owner request 2026-12-27)', () => {
+    for (let t = 0; t < 18; t++) {
+        for (let s = 1; s <= 25; s++) {
+            const map = E.generate_map(t, s);
+            for (let y = 0; y < map.h; y++) {
+                for (let x = 0; x < map.w; x++) {
+                    if (!E.is_carrot_cell(map.cells[y][x])) { continue; }
+                    const d = Math.abs(x - map.start.x) + Math.abs(y - map.start.y);
+                    assertTrue(d > 1, 'tier ' + t + ' seed ' + s + ': carrot at ' + x + ',' + y +
+                        ' next to start ' + map.start.x + ',' + map.start.y);
+                }
+            }
+        }
+    }
+});
+
 test('generate_map: carrots are scattered, not clustered (per-tier averages)', () => {
     for (let t = 8; t < 18; t++) {
         let sumX = 0, sumY = 0, worst = 1, n = 0;
