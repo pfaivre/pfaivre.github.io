@@ -232,13 +232,14 @@ test('menu screens: shop preserves wallet, visible rows, pips, and buy actions',
     assertDeepEqual(menuCalls(f.calls, 'draw_scroll_fade')[0].slice(1), [0, 100, 320, 120, 9, 300]);
 });
 
-test('menu screens: settings preserves toggles, focus rings, and panel scrolling', () => {
+test('menu screens: settings preserves toggles, focus rings, links, and panel scrolling', () => {
     const widgets = [
         { action: 'toggle_sound', focused: true },
         { action: 'toggle_music', focused: false },
-        { action: 'rules' },
-        { action: 'reset' },
-        { action: 'back' }
+        { action: 'rules', link: true, label: 'Guide', x: 20, y: 220, w: 90, h: 24 },
+        { action: 'notes', link: true, label: 'Notes de version', x: 118, y: 220, w: 90, h: 24 },
+        { action: 'reset', danger: true, label: 'Réinitialiser', x: 20, y: 252, w: 188, h: 36 },
+        { action: 'back', label: 'Retour', x: 100, y: 300, w: 120, h: 36 }
     ];
     const f = menuFixture({
         save: menuSave({ settings: { sound: true, music: false } }),
@@ -247,10 +248,10 @@ test('menu screens: settings preserves toggles, focus rings, and panel scrolling
             viewportTop: 100,
             viewportH: 100,
             maxScroll: 50,
-            panel: { x: 20, y: 100, w: 200, h: 150 },
+            panel: { x: 20, y: 100, w: 200, h: 112 },
             rows: [
-                { action: 'toggle_sound', rect: { y: 120 }, label: 'Sound label' },
-                { action: 'toggle_music', rect: { y: 160 }, label: 'Music label' }
+                { action: 'toggle_sound', rect: { x: 20, y: 120, w: 200, h: 40 }, label: 'Sound label' },
+                { action: 'toggle_music', rect: { x: 20, y: 160, w: 200, h: 40 }, label: 'Music label' }
             ]
         },
         scrollOffset: 8,
@@ -261,15 +262,20 @@ test('menu screens: settings preserves toggles, focus rings, and panel scrolling
     assertEqual(menuCalls(f.calls, 'draw_panel')[0][2], 97);
     const checkboxes = menuCalls(f.calls, 'draw_checkbox');
     assertDeepEqual(checkboxes.map(call => call[3]), [true, false]);
-    assertDeepEqual(checkboxes.map(call => call[2]), [117, 157]);
+    // Centered in the 40-tall rows: boxY = (row.y - 3) + round((40 - 14) / 2).
+    assertDeepEqual(checkboxes.map(call => call[2]), [120 - 3 + 13, 160 - 3 + 13]);
+    assertDeepEqual(checkboxes.map(call => call[1]), [40, 40], 'checkbox at panel.x + ux(20)');
     const labels = menuCalls(f.calls, 'draw_text_left').map(call => call[3]);
     assertTrue(labels.includes('Sound label') && labels.includes('Music label'));
     const rings = menuCalls(f.calls, 'strokeRect');
     assertEqual(rings.length, 2);
     assertEqual(rings[0][1], '#ffd166');
     assertEqual(rings[1][1], '#ffffff');
-    const actions = menuCalls(f.calls, 'draw_button').map(call => call[1].action);
-    assertDeepEqual(actions, ['rules', 'reset', 'back']);
+    // Links draw through draw_link, buttons through draw_button.
+    assertDeepEqual(menuCalls(f.calls, 'draw_link').map(call => call[1].action), ['rules', 'notes']);
+    const buttons = menuCalls(f.calls, 'draw_button');
+    assertDeepEqual(buttons.map(call => call[1].action), ['reset', 'back']);
+    assertEqual(buttons[0][1].danger, true, 'the reset button carries the danger style');
     assertDeepEqual(menuCalls(f.calls, 'draw_scroll_fade')[0].slice(1), [0, 100, 320, 100, 8, 50]);
 });
 

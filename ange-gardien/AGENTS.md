@@ -83,6 +83,7 @@ scope; Node tools, tests, and standalone debug pages stay outside `src/`.
 | File | Responsibility |
 | --- | --- |
 | `src/core/levels.mjs` | Pure data tables: `LEVELS`, `VEGETABLES`, `VEGETABLE_BY_ID` — leaf module, zero imports |
+| `src/core/release-notes.mjs` | Pure data: published build versions with brief change notes for the settings release-notes modal (`RELEASE_NOTES` newest first, `RELEASE_NOTES_CAP`) — leaf module, zero imports |
 | `src/core/engine.mjs` | Canonical game rules, run state, placement, scoring, cell constants, RNG, grid helpers |
 | `src/core/run-loop.mjs` | Native run-loop factory with injected engine timer/step dependencies |
 | `src/core/map-generator.mjs` | Seeded, solvable map generation (`generate_map`, `roll_vegetable_levels`) |
@@ -275,6 +276,4 @@ written atomically (tmp file + rename, cleaned up on failure) through the inject
 
 ## Backlog
 
-- [ ] Zoom out the game board so the whole grid fits on small screens while preserving
-  readability and correct camera bounds.
-- [ ] Improve the settings page layout, including margins, colors, and spacing.
+- [ ] Zoom out the game board so the whole grid fits on small screens while preserving readability and correct camera bounds.

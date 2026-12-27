@@ -292,25 +292,40 @@ const AGLayout = (function() {
     }
 
     function settings(w, h, scale) {
-        var pw = Math.min(ux(scale, 360), w - ux(scale, 32));
+        // Responsive margins: the panel is capped at 360 virtual px and never
+        // closer than 16 virtual px to the frame edges, so narrow screens get
+        // a narrower panel instead of clipped content. Rows keep even spacing
+        // and the panel hugs them (no dead space). Below the panel: the Guide
+        // and Notes de version links side by side, then the reset button full
+        // panel width as the LAST content element. Retour stays fixed at the
+        // bottom, outside the scroll region.
+        var margin = ux(scale, 16);
+        var pw = Math.min(ux(scale, 360), w - 2 * margin);
         var px = Math.round((w - pw) / 2);
         var titleH = ux(scale, 56);
-        var panel = rect(px, titleH + ux(scale, 8), pw, ux(scale, 200));
-        var soundY = panel.y + ux(scale, 29);
-        var musicY = soundY + ux(scale, 48);
-        var extraY = soundY + ux(scale, 96);
-        var halfW = Math.round((pw - ux(scale, 8)) / 2);
+        var padY = ux(scale, 12), rowH = ux(scale, 40), rowGap = ux(scale, 8);
+        var panel = rect(px, titleH + ux(scale, 8), pw,
+            padY + rowH + rowGap + rowH + padY);
+        var soundY = panel.y + padY;
+        var musicY = soundY + rowH + rowGap;
         var rows = [
-            { action: 'toggle_sound', label: 'Son', rect: rect(px, soundY, pw, ux(scale, 40)) },
-            { action: 'toggle_music', label: 'Musique', rect: rect(px, musicY, pw, ux(scale, 40)) }
+            { action: 'toggle_sound', label: 'Son', rect: rect(px, soundY, pw, rowH) },
+            { action: 'toggle_music', label: 'Musique', rect: rect(px, musicY, pw, rowH) }
         ];
+        var linksY = panel.y + panel.h + ux(scale, 12);
+        var linkH = ux(scale, 24);
+        var halfW = Math.round((pw - ux(scale, 8)) / 2);
+        var resetY = linksY + linkH + ux(scale, 12);
+        var resetH = ux(scale, 36);
         var back = rect(Math.round((w - ux(scale, 120)) / 2), h - ux(scale, 60), ux(scale, 120), ux(scale, 36));
         return scroll_metrics({
             panel: panel, rows: rows,
-            rules: rect(px, extraY, halfW, ux(scale, 36)),
-            reset: rect(px + halfW + ux(scale, 8), extraY, halfW, ux(scale, 36)),
+            rules: rect(px, linksY, halfW, linkH),
+            notes: rect(px + halfW + ux(scale, 8), linksY, halfW, linkH),
+            reset: rect(px, resetY, pw, resetH),
             back: back
-        }, titleH, back.y - ux(scale, 8) - titleH, ux(scale, 208));
+        }, titleH, back.y - ux(scale, 8) - titleH,
+            resetY + resetH + ux(scale, 12) - titleH);
     }
 
     function guide(W, H, scale, spec, wrap, minLineH) {
@@ -568,9 +583,15 @@ const AGLayout = (function() {
                 });
             }
             if (spec.extra) {
+                // Extra lines wrap like the body text (same width), keeping
+                // their own color and scale on every wrapped segment — the
+                // release-notes modal relies on this for long note lines.
                 spec.extra.forEach(function(ln) {
-                    lines.push({ text: ln.text, color: ln.color, scale: ln.scale || 1,
-                        h: Math.round(M.textH * (ln.scale || 1)) });
+                    var lnScale = ln.scale || 1;
+                    wrap(ln.text, Math.max(1, mw - ux(scale, 40))).forEach(function(segment) {
+                        lines.push({ text: segment, color: ln.color, scale: lnScale,
+                            h: Math.round(M.textH * lnScale) });
+                    });
                 });
             }
             maxH = H - M.margin;

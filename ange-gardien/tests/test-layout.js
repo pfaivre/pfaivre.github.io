@@ -365,10 +365,68 @@ test('layout: level select keeps one full cell row visible on short touch frames
     assertTrue(L.levels(844, 250, 2, 18).tier >= 1, 'short touch frame compacts');
 });
 
-test('layout: settings scroll height includes the panel offset', function() {
+test('layout: settings scroll height reaches the reset button at the end', function() {
     const layout = L.settings(844, 390, 1.5);
-    assertEqual(layout.contentH, layout.panel.y + layout.panel.h - layout.viewportTop);
+    // Content runs from the viewport top to the LAST element (the reset
+    // button) plus its bottom margin; maxScroll derives from it.
+    assertTrue(layout.contentH + layout.viewportTop >= layout.reset.y + layout.reset.h,
+        'the scroll content covers the reset button');
     assertEqual(layout.maxScroll, Math.max(0, layout.contentH - layout.viewportH));
+    // Arrangement: panel, then the two links side by side, then reset last.
+    assertTrue(layout.rules.y >= layout.panel.y + layout.panel.h, 'links below the panel');
+    assertEqual(layout.rules.y, layout.notes.y, 'the two links share a row');
+    assertTrue(layout.notes.x >= layout.rules.x + layout.rules.w, 'notes right of rules');
+    assertTrue(layout.reset.y >= layout.rules.y + layout.rules.h, 'reset below the links');
+    assertEqual(layout.reset.w, layout.panel.w, 'reset spans the full panel width');
+    assertEqual(layout.reset.x, layout.panel.x, 'reset aligned with the panel');
+});
+
+test('layout: settings panel respects responsive margins', function() {
+    // Wide frame: the panel caps at 360 virtual px, centered.
+    const wide = L.settings(844, 390, 1.5);
+    assertEqual(wide.panel.w, Math.round(360 * 1.5), 'panel capped at 360 virtual px');
+    assertEqual(wide.panel.x, Math.round((844 - wide.panel.w) / 2), 'centered on wide frames');
+    // Narrow frame: the panel shrinks to the frame minus two 16px margins.
+    const narrow = L.settings(320, 240, 1);
+    assertEqual(narrow.panel.w, 320 - 32, 'narrow frame shrinks the panel');
+    assertEqual(narrow.panel.x, 16, '16px margin kept on narrow frames');
+    // Rows and reset follow the panel width on every frame, and the panel
+    // hugs its rows (no dead space): pad 12 + row 40 + gap 8 + row 40 + pad 12.
+    [wide, narrow].forEach(function(layout) {
+        const s = layout === wide ? 1.5 : 1;
+        layout.rows.forEach(function(row) {
+            assertEqual(row.rect.w, layout.panel.w, 'rows span the panel');
+            assertTrue(row.rect.x >= layout.panel.x && row.rect.x + row.rect.w <= layout.panel.x + layout.panel.w,
+                'rows inside the panel horizontally');
+        });
+        assertEqual(layout.panel.h, Math.round((12 + 40 + 8 + 40 + 12) * s), 'panel hugs its rows');
+        assertEqual(layout.reset.w, layout.panel.w, 'reset spans the panel');
+    });
+});
+
+test('layout: modal extra lines wrap like the body text, keeping color and scale', function() {
+    // The release-notes modal passes long note lines as extra entries; they
+    // must wrap at the body width instead of overflowing the panel.
+    const scale = 1;
+    const geo = L.modal(400, 600, scale, {
+        title: ['Notes de version'],
+        extra: [
+            { text: 'v45', color: '#8a5a1a', scale: 1 },
+            { text: 'UN MESSAGE BEAUCOUP TROP LONG POUR TENIR SUR UNE SEULE LIGNE DANS LE PANNEAU',
+                color: '#3a2f26', scale: 1 }
+        ],
+        buttons: [{ label: 'Fermer' }]
+    }, layout_wrap(1), text_line_h(1));
+    const texts = geo.lines.map(function(ln) { return ln.text; });
+    // The test wrap helper uppercases; compare case-insensitively.
+    assertEqual(texts[0].toLowerCase(), 'v45', 'the version header stays on one line');
+    assertTrue(texts.length > 2, 'the long note wraps onto several lines: ' + texts.length);
+    assertEqual(geo.lines[1].color, '#3a2f26', 'wrapped segments keep the note color');
+    assertEqual(geo.lines[0].color, '#8a5a1a', 'the header keeps its own color');
+    texts.slice(1).forEach(function(t) {
+        assertTrue(layout_text_width(t, 1) <= geo.w - 40,
+            'every wrapped segment fits the body width: ' + t);
+    });
 });
 
 test('layout: rubber band resists overscroll and stays exact in bounds', function() {

@@ -277,7 +277,7 @@ costs time.
 
 Dismissing an automatic guide persists its own seen flag, so it never reopens automatically.
 The general flag and the cut-grass, katana, mine, and interrupteur flags are independent.
-The settings **Guide** button opens the complete guide manually; dismissing it records only
+The settings **Guide** link opens the complete guide manually; dismissing it records only
 the topic groups actually viewed. Guide scaling is capped by viewport height with an
 integer cap (whole UI pixels only); short wide screens place the scene beside the text.
 The preview scene snaps to whole multiples of the UI pixel scale (128·m·S × 96·m·S for
@@ -361,8 +361,12 @@ outside it.
    result and navigation actions. Onboarding guides open as paged pop-ups on level entry.
 4. **Boutique:** wallet balance and one row per upgrade with its icon, level, price, and
    purchase state.
-5. **Settings and guide:** sound and music toggles, keyboard help, navigation, save-reset
-   confirmation, and a **Guide** button that opens the complete paged guide manually.
+5. **Settings:** sound and music toggles in a panel that respects frame margins and
+   shrinks on narrow screens, keyboard help, **Guide** and **Notes de version** text
+   links, and a red-tinted **Réinitialiser** button as the last content element (with
+   save-reset confirmation); **Retour** returns to the level select. The Guide link opens
+   the complete paged guide manually; the Notes de version link opens a modal listing the
+   last published build versions with brief change notes (newest first, capped at 5).
 
 The win modal shows the score breakdown and stars. The fail modal announces time-out and
 offers level 1 or level select.

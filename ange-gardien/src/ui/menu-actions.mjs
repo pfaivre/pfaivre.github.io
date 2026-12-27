@@ -1,5 +1,6 @@
 export function createMenuActions({
     LEVELS, VEGETABLES, SAVE_KEY,
+    RELEASE_NOTES, RELEASE_NOTES_CAP,
     validate_save, fresh_save, load_json, save_json, remove_raw,
     roll_vegetable_levels, buy_option,
     get_save, set_save, get_modal, get_run, set_selected,
@@ -75,6 +76,25 @@ export function createMenuActions({
         }
         if (action === 'jouer') { audio.click(); AGNavigation.show_screen('levels'); return; }
         if (action === 'rules') { audio.click(); AGGuideFlow.open_guide('all', true); return; }
+        if (action === 'notes') {
+            audio.click();
+            // Release notes modal: one colored header line per version plus
+            // its note lines, capped at RELEASE_NOTES_CAP entries (newest
+            // first). AGLayout.modal wraps the long note lines.
+            var extra = [];
+            (RELEASE_NOTES || []).slice(0, RELEASE_NOTES_CAP || 5).forEach(function(entry) {
+                extra.push({ text: entry.version, color: '#8a5a1a', scale: 1 });
+                entry.notes.forEach(function(note) {
+                    extra.push({ text: note, color: '#3a2f26', scale: 1 });
+                });
+            });
+            AGModalFlow.open_modal({
+                title: 'Notes de version',
+                extra: extra,
+                buttons: [{ label: 'Fermer', fn: null }]
+            });
+            return;
+        }
         if (action === 'settings') { audio.click(); AGNavigation.show_screen('settings'); return; }
         if (action === 'shop') { audio.click(); AGNavigation.show_screen('shop'); return; }
         if (action === 'back') {

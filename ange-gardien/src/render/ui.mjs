@@ -129,7 +129,8 @@ Renderer.prototype.draw_button = function(b) {
     if (wood) {
         this.draw_wood_face(x, y + dy, w, h, hover, b.wood_seed);
     } else {
-        var face = b.accent ? (hover ? '#f7bd63' : '#e8a33d') : (hover ? '#fff6e2' : '#f2ead8');
+        var face = b.danger ? (hover ? '#e06c60' : '#c94f4f')
+            : b.accent ? (hover ? '#f7bd63' : '#e8a33d') : (hover ? '#fff6e2' : '#f2ead8');
         ctx.fillStyle = '#5b4636';
         ctx.fillRect(x, y + dy, w, h);
         ctx.fillStyle = face;
@@ -171,9 +172,44 @@ Renderer.prototype.draw_button = function(b) {
         cx0 += iw + iconGap;
     }
     if (label) {
-        this.draw_text_left(cx0, ty, label, b.disabled ? '#9a94a0' : (b.label_color || '#3a2f26'), scale, b.big);
+        this.draw_text_left(cx0, ty, label, b.disabled ? '#9a94a0'
+            : (b.label_color || (b.danger ? '#fff6e2' : '#3a2f26')), scale, b.big);
     }
     if (b.focused) { // in-canvas focus ring (drawn on top, never clipped)
+        ctx.strokeStyle = '#ffd166';
+        ctx.lineWidth = u2;
+        ctx.strokeRect(x - u3, y - u3, w + u3 * 2, h + u3 * 2);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = u1;
+        ctx.strokeRect(x - u5, y - u5, w + u5 * 2, h + u5 * 2);
+    }
+};
+
+// Text link: no button face — a centered label with an underline on the
+// virtual pixel grid, for secondary actions (the settings Guide and Notes de
+// version links). Same widget contract as draw_button (rect + label + dynamic
+// focused/hover/disabled), so hit-testing, keyboard focus and scrolling are
+// shared. The label shrinks to fit the rect so narrow panels never clip it;
+// the focus ring matches draw_button's double stroke.
+Renderer.prototype.draw_link = function(b) {
+    var ctx = this.ctx;
+    var x = Math.round(b.x), y = Math.round(b.y), w = Math.round(b.w), h = Math.round(b.h);
+    var u1 = this.upx(1), u2 = this.upx(2), u3 = this.upx(3), u5 = this.upx(5);
+    var uiScale = this.uiLayout ? this.uiLayout.scale : 1;
+    var scale = b.scale || Math.max(1, Math.round((b.text_scale || 1) * uiScale));
+    var label = b.label || '';
+    var gh = font_metrics(b.big).gh;
+    scale = this.fit_text_scale(label, Math.max(1, w - u2 * 2), scale, b.big);
+    var color = b.disabled ? '#9a94a0'
+        : b.focused ? '#ffd166'
+        : (b.hover ? '#ffffff' : (b.color || '#eaf6ff'));
+    var tw = this.text_width(label, scale, b.big);
+    var tx = x + Math.round((w - tw) / 2);
+    var ty = y + Math.round((h - gh * scale) / 2);
+    this.draw_text_left(tx, ty, label, color, scale, b.big);
+    ctx.fillStyle = color;
+    ctx.fillRect(tx, ty + gh * scale + u1, tw, u1);
+    if (b.focused) {
         ctx.strokeStyle = '#ffd166';
         ctx.lineWidth = u2;
         ctx.strokeRect(x - u3, y - u3, w + u3 * 2, h + u3 * 2);

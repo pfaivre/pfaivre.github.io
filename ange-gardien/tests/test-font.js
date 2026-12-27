@@ -210,7 +210,7 @@ test('font: every display string literal is covered by the charset (audit)', () 
     // src/generated/sprites-pixel-data.mjs is excluded: generated atlas data, not text.
     const files = ['src/render/animations.mjs', 'src/core/engine.mjs', 'src/core/run-loop.mjs',
         'src/core/version.mjs', 'src/core/storage.mjs',
-        'src/core/levels.mjs',
+        'src/core/levels.mjs', 'src/core/release-notes.mjs',
         'src/core/autotile.mjs', 'src/core/map-generator.mjs', 'src/ui/guide.mjs', 'src/core/save.mjs',
         'src/ui/layout.mjs', 'src/ui/gestures.mjs', 'src/render/renderer.mjs',
         'src/render/camera.mjs', 'src/render/sprites.mjs', 'src/ui/frame.mjs',

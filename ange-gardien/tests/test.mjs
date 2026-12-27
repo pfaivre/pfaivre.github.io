@@ -15,6 +15,7 @@ import assert from 'node:assert/strict';
 import * as versionModule from '../src/core/version.mjs';
 import * as storageModule from '../src/core/storage.mjs';
 import * as levelsModule from '../src/core/levels.mjs';
+import * as releaseNotesModule from '../src/core/release-notes.mjs';
 import * as engineModule from '../src/core/engine.mjs';
 import * as autotileModule from '../src/core/autotile.mjs';
 import * as mapGeneratorModule from '../src/core/map-generator.mjs';
@@ -99,6 +100,7 @@ const E = {
     ...storageModule,
     ...spritesDataModule,
     ...levelsModule,
+    ...releaseNotesModule,
     ...engineModule,
     ...autotileModule,
     ...mapGeneratorModule,
@@ -262,6 +264,7 @@ const CASE_FILES = [
     'test-shop.js',
     'test-save.js',
     'test-guide.js',
+    'test-release-notes.js',
     'test-guide-flow.js',
     'test-modal-flow.js',
     'test-navigation.js',

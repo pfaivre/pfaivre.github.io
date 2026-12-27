@@ -198,20 +198,26 @@ export function createMenuScreens({
             var w = widget_by_action(row.action);
             var ry = row.rect.y - offset;
             var on = row.action === 'toggle_sound' ? save.settings.sound : save.settings.music;
-            r.draw_checkbox(panel.x + ux(44), ry, on, ux(14));
-            r.draw_text_left(panel.x + ux(68), ry - ux(1), row.label, '#3a2f26', ts(1), true);
+            // Checkbox and label centered in the row, even margins.
+            var boxSize = ux(14);
+            var boxY = ry + Math.round((row.rect.h - boxSize) / 2);
+            r.draw_checkbox(panel.x + ux(20), boxY, on, boxSize);
+            r.draw_text_left(panel.x + ux(44), boxY - ux(1), row.label, '#3a2f26', ts(1), true);
             if (w && w.focused) {
                 ctx.strokeStyle = '#ffd166';
                 ctx.lineWidth = Math.max(1, ux(2));
-                ctx.strokeRect(panel.x + ux(36), ry - ux(8), panel.w - ux(72), ux(30));
+                ctx.strokeRect(row.rect.x + ux(4), ry + ux(4), row.rect.w - ux(8), row.rect.h - ux(8));
                 ctx.strokeStyle = '#ffffff';
                 ctx.lineWidth = 1;
-                ctx.strokeRect(panel.x + ux(34), ry - ux(10), panel.w - ux(68), ux(34));
+                ctx.strokeRect(row.rect.x + ux(2), ry + ux(2), row.rect.w - ux(4), row.rect.h - ux(4));
             }
         });
-        ['rules', 'reset'].forEach(function(a) {
+        // Links draw as underlined text, buttons as buttons — the widget
+        // carries which (link flag), so the arrangement lives in the layout.
+        ['rules', 'notes', 'reset'].forEach(function(a) {
             var w = widget_by_action(a);
-            if (w) { r.draw_button(w); }
+            if (!w) { return; }
+            if (w.link) { r.draw_link(w); } else { r.draw_button(w); }
         });
         r.restore_scroll_clip(clipped);
         draw_current_scroll_fade(r, layout);

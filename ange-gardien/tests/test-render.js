@@ -242,6 +242,64 @@ test('render: wood buttons blit their seeded procedural canvas without a sprite 
     assertEqual(fills.length, 0, 'no sprite fallback or cream face');
 });
 
+test('render: draw_button danger tints the face red with a cream label', () => {
+    const fills = [], texts = [];
+    const ctx = { fillStyle: '',
+        fillRect: function() { fills.push([ctx.fillStyle].concat(Array.prototype.slice.call(arguments))); },
+        strokeRect: function() {} };
+    const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return ctx; } });
+    r.atlas = null; r.frames = {};
+    r.draw_text_left = function(x, y, text, color) { texts.push([text, color]); };
+    r.draw_button({ x: 10, y: 20, w: 120, h: 36, label: 'Réinitialiser', danger: true });
+    assertEqual(fills[0][0], '#5b4636', 'brown border first');
+    assertEqual(fills[1][0], '#c94f4f', 'danger face is red-tinted');
+    assertDeepEqual(texts[0], ['Réinitialiser', '#fff6e2'], 'cream label on the red face');
+    // Hover brightens the red.
+    fills.length = 0;
+    r.draw_button({ x: 10, y: 20, w: 120, h: 36, label: 'Réinitialiser', danger: true, hover: true });
+    assertEqual(fills[1][0], '#e06c60', 'hover brightens the danger face');
+    // A plain button keeps the cream face and dark label.
+    fills.length = 0; texts.length = 0;
+    r.draw_button({ x: 10, y: 20, w: 120, h: 36, label: 'Retour' });
+    assertEqual(fills[1][0], '#f2ead8', 'plain face unchanged');
+    assertDeepEqual(texts[0], ['Retour', '#3a2f26'], 'plain label unchanged');
+});
+
+test('render: draw_link draws a centered underlined label and the shared focus ring', () => {
+    const fills = [], strokes = [], texts = [];
+    const ctx = { fillStyle: '', strokeStyle: '', lineWidth: 1,
+        fillRect: function() { fills.push([ctx.fillStyle].concat(Array.prototype.slice.call(arguments))); },
+        strokeRect: function() { strokes.push([ctx.strokeStyle].concat(Array.prototype.slice.call(arguments))); } };
+    const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return ctx; } });
+    r.uiLayout = { scale: 1 };
+    r.text_width = function(text, scale) { return text.length * 6 * (scale || 1); };
+    r.draw_text_left = function(x, y, text, color, scale) { texts.push([x, y, text, color, scale]); };
+    // Scale 1, small font (gh 8): 'Guide' = 5 chars -> tw 30.
+    r.draw_link({ x: 10, y: 20, w: 100, h: 24, label: 'Guide' });
+    assertEqual(texts.length, 1, 'one label draw');
+    assertEqual(texts[0][2], 'Guide');
+    assertEqual(texts[0][3], '#eaf6ff', 'default link color');
+    assertEqual(texts[0][0], 10 + Math.round((100 - 30) / 2), 'label centered horizontally');
+    assertEqual(texts[0][1], 20 + Math.round((24 - 8) / 2), 'label centered vertically');
+    // Underline: one virtual px below the glyphs, same color, label width.
+    assertEqual(fills.length, 1, 'a single underline fillRect');
+    assertDeepEqual(fills[0].slice(1), [texts[0][0], texts[0][1] + 8 + 1, 30, 1],
+        'underline sits under the label');
+    assertEqual(fills[0][0], '#eaf6ff', 'underline matches the label color');
+    assertEqual(strokes.length, 0, 'no focus ring when unfocused');
+    // Focused: gold color + the double focus ring, like draw_button.
+    fills.length = 0; strokes.length = 0; texts.length = 0;
+    r.draw_link({ x: 10, y: 20, w: 100, h: 24, label: 'Guide', focused: true });
+    assertEqual(texts[0][3], '#ffd166', 'focused link turns gold');
+    assertEqual(strokes.length, 2, 'double focus ring');
+    assertEqual(strokes[0][0], '#ffd166');
+    assertEqual(strokes[1][0], '#ffffff');
+    // Hover brightens to white.
+    texts.length = 0;
+    r.draw_link({ x: 10, y: 20, w: 100, h: 24, label: 'Guide', hover: true });
+    assertEqual(texts[0][3], '#ffffff', 'hover brightens the link');
+});
+
 test('render: wood bakes at virtual resolution and upscales by the integer UI scale', () => {
     // Uniform pixel scaling: at UI scale 2 a 76x56 frame-px button bakes a
     // 38x28-texel texture and blits it back at 76x56 — grain and speckles

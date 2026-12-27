@@ -52,7 +52,7 @@ test('gestures: scroll cancellation clamps an active overscroll', function() {
     const layout = G.AGLayout.settings(320, 240, 1);
     const scroll = G.AGGestures.create_scroll(['settings']);
     scroll.begin_drag('settings', 0, 0, 0);
-    scroll.move_drag('settings', layout, -100, 10);
+    scroll.move_drag('settings', layout, -160, 10); // well past maxScroll
     assertTrue(scroll.offset('settings') > layout.maxScroll, 'drag starts overscrolled');
     scroll.cancel('settings', layout);
     assertEqual(scroll.mode(), 'idle');
@@ -61,7 +61,7 @@ test('gestures: scroll cancellation clamps an active overscroll', function() {
 });
 
 test('gestures: scroll fling over-scrolls past the end and springs back', function() {
-    const layout = G.AGLayout.settings(320, 240, 1); // maxScroll = 92
+    const layout = G.AGLayout.settings(320, 240, 1);
     const scroll = G.AGGestures.create_scroll(['settings']);
     scroll.set_target('settings', layout, layout.maxScroll - 40, true, false);
     scroll.begin_drag('settings', 500, 500, 0);

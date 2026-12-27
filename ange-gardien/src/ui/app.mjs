@@ -1,6 +1,7 @@
 import { AG_VERSION } from '../core/version.mjs';
 import { load_json, save_json, remove_raw } from '../core/storage.mjs';
 import { LEVELS, VEGETABLES, VEGETABLE_BY_ID } from '../core/levels.mjs';
+import { RELEASE_NOTES, RELEASE_NOTES_CAP } from '../core/release-notes.mjs';
 import {
     CELL_WALL, CELL_WALL_DOWN, CELL_CUT_GRASS, CELL_CARROT_CUT, CELL_BUSH_CUT,
     CELL_MINE, CELL_TOGGLE,
@@ -321,6 +322,8 @@ import { createAudio } from '../audio/engine.mjs';
         LEVELS: LEVELS,
         VEGETABLES: VEGETABLES,
         SAVE_KEY: SAVE_KEY,
+        RELEASE_NOTES: RELEASE_NOTES,
+        RELEASE_NOTES_CAP: RELEASE_NOTES_CAP,
         validate_save: validate_save,
         fresh_save: fresh_save,
         load_json: load_json,
