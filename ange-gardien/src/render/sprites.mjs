@@ -116,8 +116,8 @@ Renderer.prototype.sprite_flat = function(name, color, dx, dy, dw, dh) {
 // `u`, the caller-units-per-virtual-pixel of their space: 1 on the board
 // (world px, the default) and uiLayout.scale in UI space (frame px per UI
 // pixel). `k` is the backing-px-per-virtual-pixel of the current ctx
-// transform (board: baseScale*zoom with u=1; menus: baseScale with u=S —
-// both equal baseScale*S under the unified scale, see compute_ui_scale).
+// transform (board: baseScale*boardZoom with u=1; menus: baseScale with u=S —
+// both equal baseScale*S while boardZoom == S, see compute_ui_scale).
 // The blur constants are in VIRTUAL px: the halo extent scales with the
 // local pixel grid exactly like every other element (7 world px on the
 // board, 7 UI px on menus — previously the menu halo stayed 7 frame px
@@ -214,15 +214,17 @@ Renderer.prototype.sprite_glow = function(name, dx, dy, dw, dh, u) {
     var bw = Math.round(dw / u), bh = Math.round(dh / u);
     if (bw <= 0 || bh <= 0) { return; }
     // k: backing px per virtual px. Read from the full CTM when available
-    // (m.a * u); otherwise derive it from the unified scale — board CTM is
-    // baseScale*zoom with u=1, menu CTM is baseScale with u=S, both give
-    // baseScale*S (zoom == uiLayout.scale, see compute_ui_scale).
+    // (m.a * u); otherwise derive it from the scales — board calls (game
+    // screen, u=1) use the board zoom, UI calls use the global scale S
+    // (under the unified scale both were baseScale*S, see compute_ui_scale;
+    // they differ now on sub-canonical frames, see Renderer.resize).
     var m = null;
     if (typeof ctx.getTransform === 'function') {
         try { m = ctx.getTransform(); } catch (e) { m = null; }
         if (m && (m.b !== 0 || m.c !== 0 || !(m.a > 0) || !(m.d > 0))) { m = null; }
     }
-    var k = m ? m.a * u : (this.dpr / this.renderScale) * (this.zoom || 1);
+    var k = m ? m.a * u : (this.dpr / this.renderScale) *
+        (this.screen_name === 'game' && u === 1 ? (this.boardZoom || 1) : (this.zoom || 1));
     if (!(k > 0)) { k = 1; }
     if (typeof document === 'undefined' || !document.createElement) {
         this._sprite_glow_direct(name, dx, dy, dw, dh, k);

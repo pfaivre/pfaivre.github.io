@@ -50,9 +50,20 @@ export function createInput({
         return null;
     }
 
+    // Board zoom wheel accumulation (game screen, SPEC §4.6): normalized
+    // pixel deltas accumulate until one detent step completes, so trackpad
+    // trickles and mouse notches both feel like steps. The remainder resets
+    // whenever the wheel is handled anywhere else (modal, menus, other
+    // screens, outside the world viewport) so a stale fraction never fires
+    // a step on the next game entry. Each step moves one detent (camera.mjs
+    // step_board_zoom_detent) — integers plus the range bounds.
+    var wheel_zoom_accum = 0;
+    var WHEEL_ZOOM_STEP_PX = 100;
+
     function wheel(e, state) {
         if (state.input_blocked()) { return; }
         if (state.modal) {
+            wheel_zoom_accum = 0;
             // Scrollable modal content (release notes): the wheel scrolls the
             // content region when the pointer is over it. Modals whose
             // content fits, and wheel events outside the region, stay inert.
@@ -67,7 +78,33 @@ export function createInput({
             state.scroll_modal_by(delta);
             return;
         }
-        if (state.screen === 'game' || state.screen === 'intro') { return; }
+        if (state.screen === 'game' && state.renderer) {
+            // Board zoom: the wheel over the world viewport zooms out/in in
+            // discrete steps anchored at the cursor (wheel down = out).
+            // Over the HUD bar or outside the world viewport it stays inert.
+            var p = fb_coords(e.clientX, e.clientY);
+            var L = state.renderer.uiLayout;
+            if (!point_in_rect(p, { x: L.worldX, y: L.worldY, w: L.worldW, h: L.worldH })) {
+                wheel_zoom_accum = 0;
+                return;
+            }
+            e.preventDefault();
+            var zdelta = e.deltaY;
+            if (e.deltaMode === 1) { zdelta *= 16; }
+            else if (e.deltaMode === 2) { zdelta *= L.worldH; }
+            wheel_zoom_accum += zdelta;
+            while (wheel_zoom_accum >= WHEEL_ZOOM_STEP_PX) {
+                wheel_zoom_accum -= WHEEL_ZOOM_STEP_PX;
+                state.renderer.step_board_zoom_detent(-1, p.x, p.y);
+            }
+            while (wheel_zoom_accum <= -WHEEL_ZOOM_STEP_PX) {
+                wheel_zoom_accum += WHEEL_ZOOM_STEP_PX;
+                state.renderer.step_board_zoom_detent(1, p.x, p.y);
+            }
+            return;
+        }
+        wheel_zoom_accum = 0;
+        if (state.screen === 'intro') { return; }
         var layout = state.current_layout();
         if (!layout || layout.maxScroll === undefined || layout.maxScroll <= 0) { return; }
         var fp = fcoords(e.clientX, e.clientY);

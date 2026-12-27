@@ -23,6 +23,10 @@ function pointerFixture(options) {
         fcoords: (x, y) => {
             calls.push(['fcoords', x, y]);
             return { x, y };
+        },
+        fb_coords: (x, y) => {
+            calls.push(['fb_coords', x, y]);
+            return { x, y }; // identity: canvas origin at (0,0) in these tests
         }
     };
     const scroll = {
@@ -45,6 +49,17 @@ function pointerFixture(options) {
         hover_cell: null,
         elapsed: opts.elapsed === undefined ? 50 : opts.elapsed,
         reduced: !!opts.reduced,
+        // World viewport 500x400 at the canvas origin: the default event
+        // positions land inside; clientY 900 lands outside (over the HUD).
+        uiLayout: { worldX: 0, worldY: 0, worldW: 500, worldH: 400 },
+        boardZoom: opts.boardZoom === undefined ? 1 : opts.boardZoom,
+        camera: { x: 0, y: 0, targetX: 0, targetY: 0, mode: 'follow' },
+        set_board_zoom: (z, ax, ay) => {
+            calls.push(['set_board_zoom', z, ax, ay]);
+            renderer.boardZoom = z;
+        },
+        snap_board_zoom: () => { calls.push(['snap_zoom']); },
+        clamp_camera: () => { calls.push(['clamp_camera']); },
         cancel_pan: () => { calls.push(['cancel_pan']); panning = false; },
         is_panning: () => { calls.push(['is_panning']); return panning; },
         start_pan: (...args) => { calls.push(['start_pan', ...args]); panning = true; },
@@ -393,4 +408,101 @@ test('pointer: app and loaders delegate to the native module', () => {
     assertTrue(sw.includes("'./src/ui/pointer.mjs'"));
     assertTrue(sw.indexOf("'./src/ui/keyboard.mjs'") < sw.indexOf("'./src/ui/pointer.mjs'"));
     assertTrue(sw.indexOf("'./src/ui/pointer.mjs'") < sw.indexOf("'./src/ui/widgets.mjs'"));
+});
+
+test('pointer: two fingers on the board engage pinch-to-zoom and own the gesture', () => {
+    const f = pointerFixture({});
+    f.api.on_pointer_down(f.event({ pointerId: 1, clientX: 100, clientY: 100, timeStamp: 1 }), f.state);
+    f.calls.length = 0;
+    f.api.on_pointer_down(f.event({ pointerId: 2, clientX: 200, clientY: 100, timeStamp: 2 }), f.state);
+    assertEqual(pointerCalls(f.calls, 'cancel_pan').length, 1, 'the new pointer stops active motions');
+    assertEqual(f.renderer.camera.mode, 'manual', 'pinch takes the camera out of follow mode');
+    assertDeepEqual(pointerCalls(f.calls, 'hover'), [['hover', null]], 'hover cleared at pinch start');
+    // Spread the fingers: distance 100 -> 200, midpoint (150,100) -> (200,100).
+    f.calls.length = 0;
+    f.api.on_pointer_move(f.event({ pointerId: 2, clientX: 300, clientY: 100, timeStamp: 3 }), f.state);
+    const zooms = pointerCalls(f.calls, 'set_board_zoom');
+    assertEqual(zooms.length, 1, 'one zoom per move');
+    assertEqual(zooms[0][1], 2, 'zoom scales with the finger distance ratio (startZoom 1)');
+    assertDeepEqual([zooms[0][2], zooms[0][3]], [200, 100], 'zoom anchored at the midpoint');
+    assertEqual(f.renderer.camera.x, -50, 'the midpoint drag pans the camera (50px at zoom 1)');
+    assertEqual(pointerCalls(f.calls, 'clamp_camera').length >= 1, true, 'camera clamped after the gesture step');
+    assertEqual(pointerCalls(f.calls, 'pick').length, 0, 'a pinch never hit-tests');
+    // Either finger lifting ends the pinch; the remaining finger is dropped.
+    f.api.on_pointer_up(f.event({ pointerId: 2, clientX: 300, clientY: 100, timeStamp: 4 }), f.state);
+    assertEqual(pointerCalls(f.calls, 'snap_zoom').length, 1,
+        'pinch release snaps to the nearest detent');
+    f.calls.length = 0;
+    f.api.on_pointer_up(f.event({ pointerId: 1, clientX: 100, clientY: 100, timeStamp: 5 }), f.state);
+    assertEqual(pointerCalls(f.calls, 'pick').length, 0, 'no click-through after a pinch');
+    assertEqual(pointerCalls(f.calls, 'try_place').length, 0, 'no placement after a pinch');
+    assertEqual(pointerCalls(f.calls, 'activate').length, 0, 'no activation after a pinch');
+});
+
+test('pointer: pinch engages only on the game board with both fingers over the world', () => {
+    // Second finger over the HUD (outside the world viewport): no pinch.
+    const hud = pointerFixture({});
+    hud.api.on_pointer_down(hud.event({ pointerId: 1, clientX: 100, clientY: 100 }), hud.state);
+    hud.api.on_pointer_down(hud.event({ pointerId: 2, clientX: 100, clientY: 900 }), hud.state);
+    hud.calls.length = 0;
+    hud.api.on_pointer_move(hud.event({ pointerId: 2, clientX: 300, clientY: 900 }), hud.state);
+    assertEqual(pointerCalls(hud.calls, 'set_board_zoom').length, 0, 'no pinch with a finger off the board');
+    // Menu screen: no pinch.
+    const menu = pointerFixture({ screen: 'levels' });
+    menu.api.on_pointer_down(menu.event({ pointerId: 1, clientX: 100, clientY: 100 }), menu.state);
+    menu.api.on_pointer_down(menu.event({ pointerId: 2, clientX: 200, clientY: 100 }), menu.state);
+    menu.calls.length = 0;
+    menu.api.on_pointer_move(menu.event({ pointerId: 2, clientX: 300, clientY: 100 }), menu.state);
+    assertEqual(pointerCalls(menu.calls, 'set_board_zoom').length, 0, 'no pinch on menu screens');
+    // Modal open: no pinch.
+    const modal = pointerFixture({ modal: {} });
+    modal.api.on_pointer_down(modal.event({ pointerId: 1, clientX: 100, clientY: 100 }), modal.state);
+    modal.api.on_pointer_down(modal.event({ pointerId: 2, clientX: 200, clientY: 100 }), modal.state);
+    modal.calls.length = 0;
+    modal.api.on_pointer_move(modal.event({ pointerId: 2, clientX: 300, clientY: 100 }), modal.state);
+    assertEqual(pointerCalls(modal.calls, 'set_board_zoom').length, 0, 'no pinch under a modal');
+});
+
+test('pointer: a second pointer off the board never steals the running gesture', () => {
+    const f = pointerFixture({});
+    f.api.on_pointer_down(f.event({ pointerId: 1, clientX: 10, clientY: 10, timeStamp: 1 }), f.state);
+    f.api.on_pointer_down(f.event({ pointerId: 2, clientX: 100, clientY: 900, timeStamp: 2 }), f.state);
+    f.calls.length = 0;
+    f.api.on_pointer_move(f.event({ pointerId: 1, clientX: 30, clientY: 10, timeStamp: 3 }), f.state);
+    assertEqual(pointerCalls(f.calls, 'start_pan').length, 1, 'the first finger keeps its gesture');
+    f.calls.length = 0;
+    f.api.on_pointer_move(f.event({ pointerId: 2, clientX: 300, clientY: 900, timeStamp: 4 }), f.state);
+    assertEqual(pointerCalls(f.calls, 'move_pan').length, 0, 'the second finger never drives the pan');
+    assertEqual(pointerCalls(f.calls, 'pick').length, 0, 'the second finger never hit-tests');
+    f.api.on_pointer_up(f.event({ pointerId: 2, clientX: 300, clientY: 900, timeStamp: 5 }), f.state);
+    assertEqual(pointerCalls(f.calls, 'pick').length, 0, 'the second finger lifting never clicks through');
+});
+
+test('pointer: pinch cancellation, extra fingers, and screen changes are owned', () => {
+    const f = pointerFixture({});
+    f.api.on_pointer_down(f.event({ pointerId: 1, clientX: 100, clientY: 100 }), f.state);
+    f.api.on_pointer_down(f.event({ pointerId: 2, clientX: 200, clientY: 100 }), f.state);
+    // Third finger: tracked, never gestures.
+    f.api.on_pointer_down(f.event({ pointerId: 3, clientX: 150, clientY: 150 }), f.state);
+    f.calls.length = 0;
+    f.api.on_pointer_move(f.event({ pointerId: 3, clientX: 400, clientY: 400 }), f.state);
+    assertEqual(pointerCalls(f.calls, 'set_board_zoom').length, 0, 'a third finger never zooms');
+    // Screen change under the gesture drops the pinch.
+    f.state.screen = 'levels';
+    f.api.on_pointer_move(f.event({ pointerId: 2, clientX: 300, clientY: 100 }), f.state);
+    assertEqual(pointerCalls(f.calls, 'set_board_zoom').length, 0, 'a screen change drops the pinch');
+    assertEqual(pointerCalls(f.calls, 'clamp_camera').length >= 1, true, 'camera re-clamped on the drop');
+    assertEqual(pointerCalls(f.calls, 'snap_zoom').length, 0,
+        'no snap on a screen-change drop (navigation resets the zoom)');
+    // pointercancel ends the gesture cleanly.
+    const g = pointerFixture({});
+    g.api.on_pointer_down(g.event({ pointerId: 1, clientX: 100, clientY: 100 }), g.state);
+    g.api.on_pointer_down(g.event({ pointerId: 2, clientX: 200, clientY: 100 }), g.state);
+    g.api.on_pointer_cancel(g.event({ pointerId: 1 }), g.state);
+    assertEqual(pointerCalls(g.calls, 'snap_zoom').length, 1,
+        'pointercancel snaps to the nearest detent');
+    g.calls.length = 0;
+    g.api.on_pointer_move(g.event({ pointerId: 2, clientX: 500, clientY: 100 }), g.state);
+    assertEqual(pointerCalls(g.calls, 'set_board_zoom').length, 0, 'no zoom after pointercancel');
+    assertEqual(pointerCalls(g.calls, 'pick').length, 0, 'no hit-test after pointercancel');
 });

@@ -472,6 +472,7 @@ import { createAudio } from '../audio/engine.mjs';
             input_blocked: input_blocked,
             modal: modal,
             screen: screen,
+            renderer: renderer,
             current_layout: AGWidgetFlow.current_layout,
             scroll_target: AGWidgetFlow.scroll_target,
             set_scroll_target: AGWidgetFlow.set_scroll_target,

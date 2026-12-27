@@ -101,7 +101,7 @@ scope; Node tools, tests, and standalone debug pages stay outside `src/`.
 | `src/ui/layout.mjs` | Responsive widget geometry, scroll metrics, modal fitting, and pure view geometry (`inset_frame`, `canvas_insets`, `reclaim_bottom` — the bottom-inset reclaim policy, `chrome_rects`, canvas↔frame converters, `pick_widget`) |
 | `src/ui/gestures.mjs` | Explicit scroll/pan state machines and motion physics |
 | `src/render/renderer.mjs` | Renderer constructor, frame presentation, board composition, shared constants (`RENDER_W`, `RENDER_H`, `CELL`, etc.), `angle_for_dir`, `ease_in_out`; a live run must be driven through the frame flow's simulation callback — `frame()` without it warns once per run |
-| `src/render/camera.mjs` | Visibility, camera bounds/follow/pan, and screen-to-world conversion (extends `Renderer.prototype`) |
+| `src/render/camera.mjs` | Visibility, camera bounds/follow/pan, screen-to-world conversion, and the board zoom: range (`min_board_zoom`, `max_board_zoom` = S + 1), detents (`board_zoom_detents`), anchor-preserving apply (`apply_board_zoom`, `set_board_zoom`), animated steps/snap (`step_board_zoom_detent`, `snap_board_zoom`, `animate_board_zoom`, `update_zoom_anim`), clamping and reset (extends `Renderer.prototype`) |
 | `src/render/sprites.mjs` | Atlas loading, sprite drawing/tinting, and glow/ground-shadow caches (extends `Renderer.prototype`) |
 | `src/ui/frame.mjs` | Viewport frame wiring: the safe-area probe (`AGFrame.read_safe_insets`), canvas-relative insets, `compute_ui_layout`, and `draw_ui_framed` — the single UI-draw transform choke point every UI-draw path uses (extends `Renderer.prototype`) |
 | `src/render/animations.mjs` | Sprite animation timing and frame selection (`ANIMS`, `anim_frame`, `anim_frames`, `anim_duration`) |
@@ -111,9 +111,9 @@ scope; Node tools, tests, and standalone debug pages stay outside `src/`.
 | `src/core/version.js` | Classic build-version single source for the service-worker cache and module adapter |
 | `src/core/version.mjs` | Native-module adapter exposing the classic version during the migration |
 | `src/generated/sprites-pixel-data.mjs` | Adapter re-exporting `SPRITES_ATLAS` and `SPRITES` from the generated classic script |
-| `src/ui/input.mjs` | Native input factory for event timestamps, coordinate conversion, UI/world hit-testing, and wheel-scroll orchestration |
-| `src/ui/keyboard.mjs` | Native keyboard mapping, modal/game navigation, and cursor movement with explicit event state and action callbacks |
-| `src/ui/pointer.mjs` | Native pointer, pan/scroll drag, hover, cancellation, and context-menu orchestration with owned transient tracking |
+| `src/ui/input.mjs` | Native input factory for event timestamps, coordinate conversion, UI/world hit-testing, wheel-scroll orchestration, and board-zoom wheel steps |
+| `src/ui/keyboard.mjs` | Native keyboard mapping, modal/game navigation, cursor movement, and board zoom keys with explicit event state and action callbacks |
+| `src/ui/pointer.mjs` | Native pointer, pan/scroll drag, pinch-to-zoom (multi-pointer tracking with dropped-finger ownership), hover, cancellation, and context-menu orchestration with owned transient tracking |
 | `src/ui/widgets.mjs` | Native widget factory for geometry, state, lookup, focus, scrollability, and iris anchors |
 | `src/ui/widget-flow.mjs` | Native layout/widget coordinator owning layout and widget caches, text wrapping, scrolling, lookup, and focus reveal |
 | `src/ui/accessibility.mjs` | Native live announcements, level instructions, vegetable labels, and screen-reader board mirror text |
@@ -144,13 +144,28 @@ or `src/render/renderer.mjs`, which are already large.
   for camera limits instead of hardcoding viewport-specific positions. Check small screens.
 - **Uniform pixel scaling** (SPEC §7.1): one global integer scale S per resize —
   `Renderer.zoom` and `uiLayout.scale` are the same value (`compute_ui_scale`). One
-  virtual pixel is S CSS px everywhere. New rasterized elements must snap to this grid:
+  virtual pixel is S CSS px everywhere in UI space. The game world renders at the
+  BOARD zoom `Renderer.boardZoom` (camera.mjs): it defaults to S — the legible
+  zoomed-in view — and the user can zoom on demand (wheel over the world
+  viewport, two-finger pinch on the board, +/- keys; SPEC §4.6) within
+  [min_board_zoom(), max_board_zoom() = S + 1]. Resting zoom snaps to detents
+  (integer levels plus both bounds): wheel notches and key presses step one
+  detent each (animated ~180ms), the pinch is continuous and snaps to the
+  nearest detent on release; reduced motion applies everything instantly.
+  Screen switches and level entries reset it to S (navigation.show_screen);
+  poofs and map rerolls keep it. Between detents it is fractional. Every
+  world-space consumer uses `boardZoom` (draw transform, camera
+  bounds/follow/pan, `screen_to_world`/`pick`, iris anchors, debug
+  `tap_world`, the glow no-CTM fallback); menu/intro bakes keep S. Board
+  floating text draws in frame space at an integer scale derived from
+  `boardZoom` so glyphs stay on the UI grid. New rasterized elements must snap to this grid:
   bake at virtual-pixel resolution and upscale by an integer factor (see `wood_texture`,
   `sprite_glow`); backgrounds bake at the visible world size and draw at S with integer
   offsets (`menu_view_geometry`, `compute_intro_transform`); layout sizes that draw
   sampled content snap to whole multiples of S (guide preview scenes). Do not introduce
   fractional cover scales or fixed-CSS-px raster detail. Named exceptions (SPEC §7.1):
-  guide/intro modals cap their local scale by viewport height (integer, never above S),
+  the fractional board zoom between detents, guide/intro modals cap their
+  local scale by viewport height (integer, never above S),
   and the per-font text shadow stays flat/unscaled.
 - Background caches are per kind (`renderer.bgCache`, initialized in
   `src/render/renderer.mjs`; builders, inputs/keys and dispatch in `src/render/background.mjs`):
@@ -276,4 +291,8 @@ written atomically (tmp file + rename, cleaned up on failure) through the inject
 
 ## Backlog
 
-- [ ] Zoom out the game board so the whole grid fits on small screens while preserving readability and correct camera bounds.
+- [x] Zoom out the game board so the whole grid fits on small screens while preserving readability and correct camera bounds. (on-demand zoom — wheel, pinch, +/- keys; default stays S — SPEC §4.6)
+- [x] Zoom experiment follow-up: resting zoom snaps to detents (integer levels + range bounds) on input end, pinch stays continuous; max zoom raised to S + 1 with the default unchanged. (SPEC §4.6)
+- [ ] New map environments styles
+- [ ] the text and background are not scrolling exactly 1:1 in some places, like the boutique.
+- [ ] Title artwork to replace the basic "Ange Gardien" white text.

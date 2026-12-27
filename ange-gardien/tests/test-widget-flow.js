@@ -106,7 +106,7 @@ function widgetFlowFixture(options) {
         }
     };
     const api = E.createWidgetFlow({
-        AG_VERSION: 'v55', LEVELS: new Array(18), BUYABLES: ['buy'], AGLayout, AGWidgets,
+        AG_VERSION: 'v56', LEVELS: new Array(18), BUYABLES: ['buy'], AGLayout, AGWidgets,
         scroll_gesture: scroll,
         activate: action => { calls.push(['activate', action]); },
         get_screen: () => screen,
@@ -161,7 +161,7 @@ test('widget flow: wrapping, intro metrics, screen layouts, and layout cache are
     const intro = f.api.current_layout();
     assertEqual(intro.kind, 'intro');
     const introCall = widgetFlowCalls(f.calls, 'intro')[0];
-    assertEqual(introCall[4].version, 'beta build v55');
+    assertEqual(introCall[4].version, 'beta build v56');
     assertEqual(introCall[4].title, 'Ange gardien');
     assertDeepEqual(introCall.slice(5), [1, 12, 2]);
     assertEqual(f.api.current_layout(), intro);

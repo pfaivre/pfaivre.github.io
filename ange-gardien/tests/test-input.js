@@ -144,7 +144,7 @@ test('input: pick suppresses cell fallback while a modal is open', () => {
 
 function wheelFixture(options) {
     const opts = options || {};
-    const calls = { rect: 0, blocked: 0, layout: 0, prevent: 0, target: 0, scroll: 0 };
+    const calls = { rect: 0, blocked: 0, layout: 0, prevent: 0, target: 0, scroll: 0, zoom: [] };
     const layout = opts.layout === undefined
         ? { viewportTop: 40, viewportH: 100, maxScroll: 200 }
         : opts.layout;
@@ -153,12 +153,20 @@ function wheelFixture(options) {
             getBoundingClientRect: () => { calls.rect++; return { left: 10, top: 20 }; }
         }),
         get_frame: () => ({ x: 3, y: 4 }),
-        to_frame: (point, frame) => ({ x: point.x - frame.x, y: point.y - frame.y })
+        to_frame: (point, frame) => ({ x: point.x - frame.x, y: point.y - frame.y }),
+        point_in_rect: (p, r) => p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h
     });
+    // Game-screen fake: world viewport 300x200 at the canvas origin; the
+    // default event (clientX 15, clientY 127 -> canvas 5,107) lands inside.
+    const renderer = opts.renderer === undefined ? {
+        uiLayout: { worldX: 0, worldY: 0, worldW: 300, worldH: 200 },
+        step_board_zoom_detent: (dir, x, y) => { calls.zoom.push([dir, x, y]); }
+    } : opts.renderer;
     const state = {
         input_blocked: () => { calls.blocked++; return !!opts.blocked; },
         modal: opts.modal || null,
         screen: opts.screen || 'levels',
+        renderer: renderer,
         current_layout: () => { calls.layout++; return layout; },
         scroll_target: () => { calls.target++; return opts.target === undefined ? 50 : opts.target; },
         set_scroll_target: (screen, target, immediate) => {
@@ -195,12 +203,45 @@ test('input: wheel respects transition, modal, and screen gates', () => {
     blocked.input.wheel(blocked.event(), blocked.state);
     assertEqual(blocked.calls.blocked, 1);
     assertWheelIdle(blocked, 0, 0);
-    [{ modal: {} }, { screen: 'game' }, { screen: 'intro' }].forEach(options => {
+    [{ modal: {} }, { screen: 'intro' }].forEach(options => {
         const f = wheelFixture(options);
         f.input.wheel(f.event(), f.state);
         assertEqual(f.calls.blocked, 1);
         assertWheelIdle(f, 0, 0);
     });
+    // Game screen: the wheel over the world viewport zooms (next test);
+    // outside it (here below the world viewport, over the HUD) it is inert.
+    const g = wheelFixture({ screen: 'game' });
+    g.input.wheel(g.event({ clientY: 270 }), g.state);
+    assertWheelIdle(g, 0, 1);
+    assertEqual(g.calls.zoom.length, 0, 'no zoom step outside the world viewport');
+});
+
+test('input: wheel zooms the board on the game screen in accumulated steps', () => {
+    // One step per 100 normalized px; wheel down zooms out, up zooms in,
+    // anchored at the cursor (canvas px: client - rect origin 10,20).
+    const f = wheelFixture({ screen: 'game' });
+    f.input.wheel(f.event({ deltaY: 40 }), f.state);
+    assertEqual(f.calls.zoom.length, 0, 'small deltas accumulate without stepping');
+    assertEqual(f.calls.prevent, 1, 'the wheel is captured over the world viewport');
+    f.input.wheel(f.event({ deltaY: 70 }), f.state);
+    assertDeepEqual(f.calls.zoom, [[-1, 5, 107]], 'one step out at the cursor');
+    f.input.wheel(f.event({ deltaY: -250 }), f.state);
+    assertDeepEqual(f.calls.zoom, [[-1, 5, 107], [1, 5, 107], [1, 5, 107]],
+        'the accumulated remainder carries across events');
+    // Line-based deltas normalize like the menu scroll (x16).
+    const g = wheelFixture({ screen: 'game' });
+    g.input.wheel(g.event({ deltaY: 7, deltaMode: 1 }), g.state);
+    assertEqual(g.calls.zoom.length, 1, 'line delta mode normalized');
+    // Handling the wheel anywhere else resets the accumulator, so no stale
+    // remainder fires a step on the next game entry.
+    const h = wheelFixture({ screen: 'game' });
+    h.input.wheel(h.event({ deltaY: 60 }), h.state);
+    h.state.screen = 'levels';
+    h.input.wheel(h.event({ deltaY: 60 }), h.state);
+    h.state.screen = 'game';
+    h.input.wheel(h.event({ deltaY: 60 }), h.state);
+    assertEqual(h.calls.zoom.length, 0, 'accumulator resets when handled elsewhere');
 });
 
 test('input: wheel ignores unavailable scroll layouts and points outside the viewport', () => {
