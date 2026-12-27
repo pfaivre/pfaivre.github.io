@@ -134,6 +134,12 @@ const GLOW_SHADOW_COLOR = 'rgba(255, 230, 130, 1.0)';
 const GLOW_SHADOW_BLUR_BASE = 7;   // virtual px
 const GLOW_SHADOW_BLUR_MIN = 3;    // virtual px
 const GLOW_SHADOW_ALPHA = 1.0;
+// Cached-path bake constants: the halo bakes at virtual resolution with a
+// fixed blur, so blur and padding are constants — the cache key carries only
+// (sprite, virtual size) and entries store just the canvas. (The DOM-less
+// fallback below keeps its live, k-scaled shadowBlur.)
+const GLOW_BLUR = Math.max(GLOW_SHADOW_BLUR_MIN, GLOW_SHADOW_BLUR_BASE);
+const GLOW_PAD = GLOW_BLUR * 2 + 2;
 
 // Reference semantics for the direct (DOM-less) fallback: a LIVE shadow on
 // the main ctx. Live shadows ignore the CTM, so shadowBlur there is in
@@ -195,9 +201,9 @@ Renderer.prototype._sprite_glow_direct = function(name, dx, dy, dw, dh, k) {
 // default —, uiLayout.scale in UI space). The bake rasterizes at virtual
 // resolution; the blit upscales by k (backing px per virtual px), an integer
 // on integer-dpr displays, so the halo lands on the same pixel grid as the
-// sprite. The cache key carries no scale: the bake is a pure function of
-// (sprite, virtual size, blur), so board and menu calls with the same
-// virtual size share one entry and resizes never invalidate it.
+// sprite. The cache key carries no scale and no blur (a constant): the bake
+// is a pure function of (sprite, virtual size), so board and menu calls with
+// the same virtual size share one entry and resizes never invalidate it.
 Renderer.prototype.sprite_glow = function(name, dx, dy, dw, dh, u) {
     var f = this.frames && this.frames[name];
     if (!f || !this.atlas) { return; }
@@ -207,8 +213,6 @@ Renderer.prototype.sprite_glow = function(name, dx, dy, dw, dh, u) {
     if (!(u > 0)) { u = 1; }
     var bw = Math.round(dw / u), bh = Math.round(dh / u);
     if (bw <= 0 || bh <= 0) { return; }
-    var blur = Math.max(GLOW_SHADOW_BLUR_MIN, GLOW_SHADOW_BLUR_BASE);
-    var pad = blur * 2 + 2;
     // k: backing px per virtual px. Read from the full CTM when available
     // (m.a * u); otherwise derive it from the unified scale — board CTM is
     // baseScale*zoom with u=1, menu CTM is baseScale with u=S, both give
@@ -224,31 +228,30 @@ Renderer.prototype.sprite_glow = function(name, dx, dy, dw, dh, u) {
         this._sprite_glow_direct(name, dx, dy, dw, dh, k);
         return;
     }
-    var key = name + '|' + bw + 'x' + bh + '|' + blur;
+    var key = name + '|' + bw + 'x' + bh;
     if (!this._glowCache) { this._glowCache = {}; }
-    var entry = this._glowCache[key];
-    if (!entry) {
+    var cv = this._glowCache[key];
+    if (!cv) {
         var src = this._glowSource(name);
-        var cv = document.createElement('canvas');
-        cv.width = bw + pad * 2;
-        cv.height = bh + pad * 2;
+        cv = document.createElement('canvas');
+        cv.width = bw + GLOW_PAD * 2;
+        cv.height = bh + GLOW_PAD * 2;
         var c = cv.getContext('2d');
         c.imageSmoothingEnabled = false;
         c.shadowColor = GLOW_SHADOW_COLOR;
-        c.shadowBlur = blur;
+        c.shadowBlur = GLOW_BLUR;
         c.shadowOffsetX = 0;
         c.shadowOffsetY = 0;
         c.globalAlpha = GLOW_SHADOW_ALPHA;
         if (src) {
             // Ombre castée depuis le canvas autonome complet (silhouette),
             // jamais depuis le sous-rect de l'atlas (rectangle sur WebKit).
-            c.drawImage(src, 0, 0, f.w, f.h, pad, pad, bw, bh);
+            c.drawImage(src, 0, 0, f.w, f.h, GLOW_PAD, GLOW_PAD, bw, bh);
         } else {
-            c.drawImage(this.atlas, f.x, f.y, f.w, f.h, pad, pad, bw, bh);
+            c.drawImage(this.atlas, f.x, f.y, f.w, f.h, GLOW_PAD, GLOW_PAD, bw, bh);
         }
-        entry = { canvas: cv, pad: pad };
         if (Object.keys(this._glowCache).length >= GLOW_CACHE_MAX) { this._glowCache = {}; }
-        this._glowCache[key] = entry;
+        this._glowCache[key] = cv;
     }
     if (m) {
         // Snap the sprite's device position to whole backing px (same target
@@ -259,18 +262,17 @@ Renderer.prototype.sprite_glow = function(name, dx, dy, dw, dh, u) {
         // virtual-pixel grid regardless of fractional CTM translations.
         var sdx = Math.round(m.a * dx + m.e);
         var sdy = Math.round(m.d * dy + m.f);
-        ctx.drawImage(entry.canvas,
-            (sdx - entry.pad * k - m.e) / m.a,
-            (sdy - entry.pad * k - m.f) / m.d,
-            entry.canvas.width * k / m.a,
-            entry.canvas.height * k / m.d);
+        ctx.drawImage(cv,
+            (sdx - GLOW_PAD * k - m.e) / m.a,
+            (sdy - GLOW_PAD * k - m.f) / m.d,
+            cv.width * k / m.a,
+            cv.height * k / m.d);
     } else {
         // Fallback (no getTransform): e = backing px per caller unit.
         var e = k / u;
-        var bx = Math.round(dx * e) - entry.pad * k;
-        var by = Math.round(dy * e) - entry.pad * k;
-        ctx.drawImage(entry.canvas, bx / e, by / e,
-            entry.canvas.width * u, entry.canvas.height * u);
+        var bx = Math.round(dx * e) - GLOW_PAD * k;
+        var by = Math.round(dy * e) - GLOW_PAD * k;
+        ctx.drawImage(cv, bx / e, by / e, cv.width * u, cv.height * u);
     }
 };
 
