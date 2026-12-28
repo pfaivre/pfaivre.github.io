@@ -481,8 +481,9 @@ test('render: UI chrome knocks UI_CORNER_R virtual pixels out of every corner', 
     // The guide frame's final strokeRect is centered on the box edge with
     // lineWidth = border; its outer reach (border / 2) cannot enter the
     // outer corner squares while r * 2 <= border (half-open ranges). This
-    // pins the shipping radius for the guide path: bumping UI_CORNER_R past
-    // 1 fails here instead of silently repainting guide corners.
+    // is a secondary guard for the guide path: the shipping-radius assertion
+    // above fails first if UI_CORNER_R is bumped, so an unsupported radius
+    // never reaches this check silently.
     [1, 2, 3].forEach(scale => {
         const rr = Math.max(1, Math.round(R.UI_CORNER_R * scale));
         const border = Math.max(1, Math.round(2 * scale));
