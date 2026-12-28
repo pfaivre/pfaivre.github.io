@@ -12,6 +12,12 @@
 export const RELEASE_NOTES_CAP = 8;
 
 export const RELEASE_NOTES = [
+    { version: 'v58',
+        notes: [
+            '- Nouveaux décors : automne aux niveaux 7-12, hiver aux niveaux 13-18.',
+            '- En hiver : neige, eau glacée, sans fleurs ni papillons.',
+            '- Coins des boutons, panneaux et cases adoucis d\'un pixel.',
+        ] },
     { version: 'v57',
         notes: [
             '- Nouvel artwork pour le titre.',
