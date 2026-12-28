@@ -19,9 +19,12 @@ const WOOD_TEXTURE_CACHE_MAX = 24;
 // cards, checkboxes, the guide preview frame — leaves its corner pixels
 // unpainted so the background shows through, a small radius on the uniform
 // pixel grid (SPEC §7.1). UI_CORNER_R is in VIRTUAL pixels: one texel of the
-// wood bake, upx(UI_CORNER_R) frame px in the frame-space draws. 1 is the
-// shipping value; 2 still fits the two-virtual-pixel borders. Sprite-drawn
-// chrome (the game's deck slots) and the full-bleed bars stay square.
+// wood bake, upx(UI_CORNER_R) frame px in the frame-space draws. The helpers
+// draw a plain SQUARE r×r corner notch (no staircase), so fills, rings,
+// overlays and the wood bake stay consistent for any radius that fits the
+// two-virtual-pixel border; 1 is the shipping value and the only one pinned
+// by tests. Sprite-drawn chrome (the game's deck slots) and the full-bleed
+// bars stay square.
 var UI_CORNER_R = 1;
 
 // Snap a frame-px rect to the virtual grid (the wood face's dest rect):
@@ -35,23 +38,16 @@ function snap_rect(x, y, w, h, s) {
 // Fill a rect minus its corner pixels: three DISJOINT rects (a full-height
 // middle column and two side bands) whose union leaves the four r×r corner
 // squares unpainted — disjoint so translucent fills (the disabled veil, the
-// hover wash) are never double-painted in an overlap. r is in FRAME px and
-// s is the UI scale, so the virtual radius is r / s: the staircase step
-// blocks (virtual radius > 1, i.e. r > s) are s×s blocks on the virtual
-// grid, never sub-virtual marks. Rects too small to notch fall back to a
-// plain fill. r stays within the two-virtual-pixel border thickness.
-function fill_soft_rect(c, x, y, w, h, r, s) {
-    s = s || 1;
+// hover wash) are never double-painted in an overlap. The notch is a plain
+// square (no staircase), which keeps fills, rings, overlays and the wood
+// bake consistent at any radius. Rects too small to notch fall back to a
+// plain fill. r is in frame px (upx(UI_CORNER_R) at the call sites) and
+// stays within the two-virtual-pixel border thickness.
+function fill_soft_rect(c, x, y, w, h, r) {
     if (r <= 0 || w <= 2 * r || h <= 2 * r) { c.fillRect(x, y, w, h); return; }
     c.fillRect(x + r, y, w - 2 * r, h);
     c.fillRect(x, y + r, r, h - 2 * r);
     c.fillRect(x + w - r, y + r, r, h - 2 * r);
-    if (r > s) {
-        c.fillRect(x + s, y + s, s, s);
-        c.fillRect(x + w - 2 * s, y + s, s, s);
-        c.fillRect(x + s, y + h - 2 * s, s, s);
-        c.fillRect(x + w - 2 * s, y + h - 2 * s, s, s);
-    }
 }
 
 // Ring of thickness t following the softened silhouette, as DISJOINT bands:
@@ -144,8 +140,8 @@ export function bake_wood_texture(c, rng, w, h) {
     fill(w - 2, 2, 1, h - 4, P.frame);
     // Softened corners: clear the four corner texels LAST, so no earlier
     // grain, speckle or knot mark can leak into them on tiny bakes (their
-    // small-dimension ranges can reach the edges). The frame ring one texel
-    // in forms the second step of the round. Tiny textures (w or h
+    // small-dimension ranges can reach the edges). The notch is the same
+    // plain square the frame-space helpers draw. Tiny textures (w or h
     // <= 2 * UI_CORNER_R) keep square corners.
     var notch = (w > 2 * UI_CORNER_R && h > 2 * UI_CORNER_R) ? UI_CORNER_R : 0;
     if (notch > 0) {
@@ -189,7 +185,7 @@ Renderer.prototype.draw_wood_face = function(x, y, w, h, hover, seed) {
     this.ctx.drawImage(this.wood_texture(dw, dh, seed), dx, dy, dw, dh);
     if (hover) {
         this.ctx.fillStyle = 'rgba(255,255,255,0.10)';
-        fill_soft_rect(this.ctx, dx, dy, dw, dh, this.upx(UI_CORNER_R), s);
+        fill_soft_rect(this.ctx, dx, dy, dw, dh, this.upx(UI_CORNER_R));
     }
 };
 
@@ -221,7 +217,7 @@ Renderer.prototype.draw_button = function(b) {
         var face = b.danger ? (hover ? '#bf4646' : '#b03e3e')
             : b.accent ? (hover ? '#f7bd63' : '#e8a33d') : (hover ? '#fff6e2' : '#f2ead8');
         ctx.fillStyle = '#5b4636';
-        fill_soft_rect(ctx, x, y + dy, w, h, uR, s);
+        fill_soft_rect(ctx, x, y + dy, w, h, uR);
         ctx.fillStyle = face;
         ctx.fillRect(x + u2, y + dy + u2, w - u2 * 2, h - u2 * 2);
         ctx.fillStyle = hover ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.5)';
@@ -240,7 +236,7 @@ Renderer.prototype.draw_button = function(b) {
     }
     if (b.disabled) {
         ctx.fillStyle = 'rgba(16,26,38,0.5)';
-        fill_soft_rect(ctx, fx, fy, fw, fh, uR, s);
+        fill_soft_rect(ctx, fx, fy, fw, fh, uR);
     }
     var uiScale = s;
     var scale = b.scale || Math.max(1, Math.round((b.text_scale || 1) * uiScale));
@@ -278,10 +274,9 @@ Renderer.prototype.draw_button = function(b) {
 
 Renderer.prototype.draw_panel = function(x, y, w, h) {
     var ctx = this.ctx;
-    var s = this.uiLayout ? this.uiLayout.scale : 1;
     var u2 = this.upx(2);
     ctx.fillStyle = '#5b4636';
-    fill_soft_rect(ctx, x, y, w, h, this.upx(UI_CORNER_R), s);
+    fill_soft_rect(ctx, x, y, w, h, this.upx(UI_CORNER_R));
     ctx.fillStyle = '#f2ead8';
     ctx.fillRect(x + u2, y + u2, w - u2 * 2, h - u2 * 2);
     ctx.fillStyle = 'rgba(255,255,255,0.55)';
@@ -296,10 +291,8 @@ Renderer.prototype.draw_checkbox = function(x, y, on, size) {
     var inner = size - p2 * 2;
     var dot = Math.max(2, size - p4 * 2);
     ctx.fillStyle = '#5b4636';
-    // The corner radius scales with the box like its border does (p2);
-    // the last argument is the box's own scale factor (size / 14).
-    fill_soft_rect(ctx, x, y, size, size,
-        Math.max(1, Math.round(size * UI_CORNER_R / 14)), size / 14);
+    // The corner radius scales with the box like its border does (p2).
+    fill_soft_rect(ctx, x, y, size, size, Math.max(1, Math.round(size * UI_CORNER_R / 14)));
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(x + p2, y + p2, inner, inner);
     if (on) {
@@ -448,9 +441,8 @@ Renderer.prototype.draw_guide_preview = function(box, scene) {
     // spec — times an integer m times S), so the scale below is an integer
     // multiple of S and every scene pixel lands on the UI pixel grid.
     ctx.fillStyle = '#5b4636';
-    var s = this.uiLayout ? this.uiLayout.scale : 1;
     fill_soft_rect(ctx, box.x - border, box.y - border, box.w + 2 * border, box.h + 2 * border,
-        this.upx(UI_CORNER_R), s);
+        this.upx(UI_CORNER_R));
     if (!scene) { return; }
     // The scene carries its stamped contract (guide.mjs scene()): w/h cells
     // and worldW/worldH px — no fallback dims here.

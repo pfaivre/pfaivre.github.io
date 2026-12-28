@@ -399,6 +399,25 @@ test('render: UI chrome knocks UI_CORNER_R virtual pixels out of every corner', 
         'checkbox border skips the corners');
     assertDeepEqual(fills[3], ['#ffffff', 12, 22, 10, 10], 'checkbox inner unchanged');
     assertDeepEqual(fills[4], ['#2e9e4f', 14, 24, 6, 6], 'checkbox dot unchanged');
+    // Nonstandard sizes stay integer, positive and disjoint (no fractional
+    // or overlapping marks at any size).
+    [7, 21].forEach(size => {
+        const rc2 = raster_ctx(size + 2, size + 2);
+        const r2 = new R.Renderer({ width: 0, height: 0, getContext: function() { return rc2.ctx; } });
+        r2.draw_checkbox(0, 0, true, size);
+        const border = rc2.calls.filter(c => c[0] === 'fill' && c[5] === '#5b4636');
+        assertTrue(border.length > 0, 'size ' + size + ': border drawn');
+        border.forEach(call => {
+            assertTrue([call[1], call[2], call[3], call[4]].every(Number.isInteger),
+                'size ' + size + ': integer geometry ' + JSON.stringify(call));
+            assertTrue(call[3] > 0 && call[4] > 0,
+                'size ' + size + ': positive dims ' + JSON.stringify(call));
+        });
+        const cov = coverage(rc2, '#5b4636');
+        assertTrue(cov.every(v => v <= 1), 'size ' + size + ': border never double-paints');
+        assertEqual(cov[0], 0, 'size ' + size + ': TL corner untouched');
+        assertEqual(cov[(size - 1) * (size + 2) + (size - 1)], 0, 'size ' + size + ': BR corner untouched');
+    });
 
     // Guide preview frame (null scene draws the frame fill only).
     fills.length = 0;
@@ -419,20 +438,36 @@ test('render: UI chrome knocks UI_CORNER_R virtual pixels out of every corner', 
     assertDeepEqual(wash.map(f => f[0]), ['rgba(255,255,255,0.10)', 'rgba(255,255,255,0.10)', 'rgba(255,255,255,0.10)'],
         'wash keeps its translucent color on all three rects');
 
-    // Direct helper legs: staircase steps are s×s virtual blocks, emitted
-    // only when the virtual radius exceeds 1 (r > s).
+    // Direct helper legs: plain square notches at any radius, and the ring
+    // leaves the SAME corner mask as the fill (no staircase anywhere, so
+    // fills, rings, overlays and the wood bake stay consistent).
     const rc = raster_ctx(40, 40);
-    R.fill_soft_rect(rc.ctx, 0, 0, 20, 20, 2, 2); // virtual R=1 at S=2
-    assertEqual(rc.calls.length, 3, 'virtual R=1 at S=2: no step blocks');
+    R.fill_soft_rect(rc.ctx, 0, 0, 20, 20, 1);
+    assertDeepEqual(rc.calls.map(c => c.slice(1, 5)), [[1, 0, 18, 20], [0, 1, 1, 18], [19, 1, 1, 18]],
+        'radius 1: three disjoint bands');
     rc.calls.length = 0;
-    R.fill_soft_rect(rc.ctx, 0, 0, 20, 20, 4, 2); // virtual R=2 at S=2
-    assertDeepEqual(rc.calls.map(c => c.slice(1, 5)), [
-        [4, 0, 12, 20], [0, 4, 4, 12], [16, 4, 4, 12],
-        [2, 2, 2, 2], [16, 2, 2, 2], [2, 16, 2, 2], [16, 16, 2, 2]
-    ], 'virtual R=2 at S=2: three bands + four s×s step blocks');
+    R.fill_soft_rect(rc.ctx, 0, 0, 20, 20, 2);
+    assertDeepEqual(rc.calls.map(c => c.slice(1, 5)), [[2, 0, 16, 20], [0, 2, 2, 16], [18, 2, 2, 16]],
+        'radius 2: square 2x2 notch, three bands, no steps');
     rc.calls.length = 0;
-    R.fill_soft_rect(rc.ctx, 0, 0, 3, 3, 2, 1);
+    R.fill_soft_rect(rc.ctx, 0, 0, 3, 3, 2);
     assertDeepEqual(rc.calls.map(c => c.slice(1, 5)), [[0, 0, 3, 3]], 'tiny rect falls back to a plain fill');
+    // Mask consistency at radius 2: fill covers everything except the corner
+    // squares; the ring covers its t-frame except the same corner squares.
+    rc.calls.length = 0;
+    R.fill_soft_rect(rc.ctx, 0, 0, 20, 20, 2);
+    const fillCov = coverage(rc, null);
+    rc.calls.length = 0;
+    R.fill_soft_ring(rc.ctx, 0, 0, 20, 20, 2, 2);
+    const ringCov = coverage(rc, null);
+    for (let y = 0; y < 20; y++) {
+        for (let x = 0; x < 20; x++) {
+            const inCorner = (x < 2 || x >= 18) && (y < 2 || y >= 18);
+            const inRing = x < 2 || x >= 18 || y < 2 || y >= 18;
+            assertEqual(fillCov[y * 40 + x], inCorner ? 0 : 1, 'fill mask at ' + x + ',' + y);
+            assertEqual(ringCov[y * 40 + x], (inRing && !inCorner) ? 1 : 0, 'ring mask at ' + x + ',' + y);
+        }
+    }
     rc.calls.length = 0;
     R.fill_soft_ring(rc.ctx, 0, 0, 20, 20, 2, 1);
     assertDeepEqual(rc.calls.map(c => c.slice(1, 5)), [
