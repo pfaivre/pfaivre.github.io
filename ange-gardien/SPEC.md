@@ -189,7 +189,7 @@ classic Sonic games:
 |--------|-------------|
 | 1–6 | Meadow (the original look) |
 | 7–12 | Autumn — golden dry grass, orange bushes, walls keep their green moss |
-| 13–18 | Winter — snow field, frosted evergreen bushes, icy water, snow-capped walls |
+| 13–18 | Winter — snow field, snow-dusted bushes (light tones whitened), icy water, snow-capped walls |
 
 A theme recolors the procedural bakes (grass field, island fringe and cliff, pond
 water, water glints) and listed sprite families only (bushes, tufts, flowers, the

@@ -542,7 +542,8 @@ test('themes: the atlas bake remaps listed rects only, caches variants, spares d
     try {
         // Synthetic 8x2 atlas: a bush rect and a carrot rect, BOTH solid
         // #58b368 — the hex the real atlas shares between bushes and carrot
-        // tops. Winter recolors bush-* only; the carrot rect must not move.
+        // tops, and one the AUTUMN bush rule remaps. The unlisted carrot
+        // rect proves the remap is per-rect: same color, untouched there.
         const atlas = pixelCanvas(8, 2);
         fillSolid(atlas, 0, 0, 8, 2, [0x58, 0xb3, 0x68, 0xff]);
         const frames = {
@@ -555,27 +556,27 @@ test('themes: the atlas bake remaps listed rects only, caches variants, spares d
         r._baseAtlas = atlas;
         r.atlas = atlas;
         r._themeAtlases = {};
-        r.set_theme('winter');
+        r.set_theme('autumn');
         const baked = r.atlas;
         assertTrue(baked !== atlas, 'a variant atlas is baked');
-        assertTrue(rectColors(baked, frames['bush-a']).has('#4d8a63'),
-            'bush rect recolored to the winter frost');
+        assertTrue(rectColors(baked, frames['bush-a']).has('#c25e22'),
+            'bush rect recolored to the autumn orange');
         assertTrue(!rectColors(baked, frames['bush-a']).has('#58b368'),
             'bush rect lost the meadow green');
         assertTrue(rectColors(baked, frames['carrot']).has('#58b368'),
             'carrot rect untouched despite the shared hex');
         r.set_theme('meadow');
         assertTrue(r.atlas === atlas, 'meadow restores the base atlas');
-        r.set_theme('winter');
-        assertTrue(r.atlas === baked, 'the winter variant is cached across switches');
+        r.set_theme('autumn');
+        assertTrue(r.atlas === baked, 'the autumn variant is cached across switches');
         // a renderer whose atlas was assigned directly (no load) is left alone
         const r2 = Object.create(E.Renderer.prototype);
         r2.theme = E.THEMES.meadow;
         r2.frames = frames;
         r2.atlas = atlas;
-        r2.set_theme('winter');
+        r2.set_theme('autumn');
         assertTrue(r2.atlas === atlas, 'directly assigned atlas untouched without a base');
-        assertEqual(r2.theme.id, 'winter', 'theme still tracked');
+        assertEqual(r2.theme.id, 'autumn', 'theme still tracked');
     } finally {
         if (previousDocument === undefined) { delete globalThis.document; }
         else { globalThis.document = previousDocument; }

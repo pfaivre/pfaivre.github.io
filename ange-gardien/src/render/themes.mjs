@@ -128,11 +128,12 @@ const WINTER = {
     leafColors: ['#ffffff', '#dcebf5', '#a8c4d8', '#e8f4fc'],
     leafRim: '#8fa8bc',
     recolor: [
-        // Frosted evergreens: the whole bush cools toward mint while keeping
-        // its shading structure (mapping only the light tones to white would
-        // stripe the art — its light bands are horizontal).
-        rule('bush-', { '#2e4a26': '#20362b', '#3f7d46': '#2f5a41',
-            '#58b368': '#4d8a63', '#6cc47a': '#79b48d', '#a5e3ae': '#c2e6d2' }),
+        // Selective frost (owner pick after a side-by-side preview at 4x):
+        // the two lightest tones whiten to mimic snow clumps resting on the
+        // foliage. The .px art has no positional "top band" color, so the
+        // clumps distribute over the bush — at gameplay zoom they read as
+        // loaded snow. Dark/base/outline greens stay meadow.
+        rule('bush-', { '#6cc47a': '#cfe2ee', '#a5e3ae': '#ffffff' }),
         rule('tuft', { '#4a9c38': '#a8c4d8', '#94e183': '#dcebf5',
             '#c6eea9': '#ffffff' }),
         rule('tile-grass-', { '#438935': '#a8c4d8', '#4a9739': '#b4cddd',
