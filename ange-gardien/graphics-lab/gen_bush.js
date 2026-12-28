@@ -19,6 +19,47 @@ const C = {
 };
 const CHARS = { [C.outline]: 'o', [C.dark]: 'D', [C.mid]: 'b', [C.light]: 'B', [C.hi]: 'l' };
 
+// Frost-cap sentinels: the top edge of every leaf's lit (light/highlight)
+// patch becomes CAP_LIGHT/CAP_HI — hexes one blue unit off their parent
+// tone. The meadow applies no recolor rules, so it stays visually identical;
+// the winter bush rule (src/render/themes.mjs) whitens exactly these authored
+// pixels, capping the top of each leaf with snow instead of whitening clumps
+// distributed over the whole bush. Autumn maps the sentinels to their parent
+// tones' destinations, so it stays pixel-exact.
+const CAP_LIGHT = '#6cc47b'; // one blue unit off C.light (#6cc47a)
+const CAP_HI = '#a5e3af';    // one blue unit off C.hi (#a5e3ae)
+const FROST_DEPTH = 1;       // frost rows below each lit top edge
+CHARS[CAP_LIGHT] = 'g';
+CHARS[CAP_HI] = 'f';
+
+function frost_caps(g) {
+    const marked = g.px.map(function(row) {
+        return row.map(function() { return false; });
+    });
+    function isLit(c) {
+        return c === C.light || c === C.hi || c === CAP_LIGHT || c === CAP_HI;
+    }
+    for (let iter = 0; iter < FROST_DEPTH; iter++) {
+        for (let y = 0; y < g.h; y++) {
+            for (let x = 0; x < g.w; x++) {
+                const c = g.px[y][x];
+                if ((c !== C.light && c !== C.hi) || marked[y][x]) { continue; }
+                const above = y > 0 ? g.px[y - 1][x] : null;
+                // Top edge of a lit patch: nothing lit above. Deeper passes
+                // grow one more row below an existing cap.
+                if (isLit(above) && !(iter > 0 && marked[y - 1][x])) { continue; }
+                marked[y][x] = true;
+            }
+        }
+    }
+    for (let y = 0; y < g.h; y++) {
+        for (let x = 0; x < g.w; x++) {
+            if (!marked[y][x]) { continue; }
+            g.px[y][x] = g.px[y][x] === C.light ? CAP_LIGHT : CAP_HI;
+        }
+    }
+}
+
 function clump(g, cx, cy, rx, ry) {
     PD.blob(g, cx, cy + 1, rx, ry, 2.8, C.dark);
     PD.blob(g, cx, cy, rx, ry, 2.8, C.mid);
@@ -56,6 +97,7 @@ function bushA() {
     clump(g, 8.5, 33, 3.5, 2.5); clump(g, 14.5, 33, 3.5, 2.5); clump(g, 11.5, 34, 4, 2);
     roundBase(g);
     PD.outline(g, C.outline);
+    frost_caps(g);
     return g;
 }
 
@@ -82,6 +124,7 @@ function bushB() {
     leaf(g, 7, 34, 3, 2); leaf(g, 12, 34.5, 3.5, 2); leaf(g, 17.5, 34.5, 3, 2);
     roundBase(g);
     PD.outline(g, C.outline);
+    frost_caps(g);
     return g;
 }
 
@@ -105,6 +148,7 @@ function bushC() {
     leaf(g, 9.5, 35, 3, 1.8); leaf(g, 14, 35, 3, 1.8);
     roundBase(g);
     PD.outline(g, C.outline);
+    frost_caps(g);
     return g;
 }
 
@@ -126,6 +170,7 @@ function bushD() {
     leaf(g, 4, 25.5, 2.2, 1.6); leaf(g, 19.5, 26, 2.2, 1.6);
     roundBase(g);
     PD.outline(g, C.outline);
+    frost_caps(g);
     return g;
 }
 

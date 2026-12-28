@@ -86,8 +86,12 @@ const AUTUMN = {
     leafRim: '#4a2417',
     recolor: [
         // Bushes turn orange (roles: outline, dark, base, light, highlight).
+        // The frost-cap sentinels (#6cc47b/#a5e3af, authored by frost_caps()
+        // in graphics-lab/gen_bush.js) follow their parent tones, so autumn
+        // stays pixel-exact.
         rule('bush-', { '#2e4a26': '#4a2417', '#3f7d46': '#8f3f1c',
-            '#58b368': '#c25e22', '#6cc47a': '#d97e2e', '#a5e3ae': '#eba24a' }),
+            '#58b368': '#c25e22', '#6cc47a': '#d97e2e', '#a5e3ae': '#eba24a',
+            '#6cc47b': '#d97e2e', '#a5e3af': '#eba24a' }),
         rule('tuft', { '#4a9c38': '#8f6a24', '#94e183': '#dfae4e',
             '#c6eea9': '#f2cd76' }),
         // Flower petals are already autumnal; only the stems follow the grass.
@@ -128,14 +132,20 @@ const WINTER = {
     leafColors: ['#ffffff', '#dcebf5', '#a8c4d8', '#e8f4fc'],
     leafRim: '#8fa8bc',
     recolor: [
-        // Selective frost over a cooled green (owner pick after 4x preview
-        // rounds): the dark/base/outline tones cool toward teal while the
-        // two lightest tones whiten to mimic snow clumps resting on the
-        // foliage. The .px art has no positional "top band" color, so the
-        // clumps distribute over the bush — at gameplay zoom they read as
-        // loaded snow on a cold evergreen.
+        // Per-leaf frost over a cooled green: frost_caps() in
+        // graphics-lab/gen_bush.js authors sentinel hexes on the top edge of
+        // every leaf's lit patch (#6cc47b on light pixels, #a5e3af on
+        // highlight pixels — one blue unit off the parent tone, so the
+        // rule-less meadow stays visually identical; the .px letters are
+        // assigned by scan order at emit time and carry no meaning here).
+        // The body keeps the cool green ramp; only the authored cap pixels
+        // take the snow tone #e4f0f8 (the winter grass base2), so each leaf
+        // wears a cool-white cap that belongs to the snow field's palette
+        // instead of stark white. Autumn maps the sentinels to their parent
+        // tones' destinations and stays pixel-exact.
         rule('bush-', { '#2e4a26': '#20362b', '#3f7d46': '#2f5a41',
-            '#58b368': '#4d8a63', '#6cc47a': '#cfe2ee', '#a5e3ae': '#ffffff' }),
+            '#58b368': '#4d8a63', '#6cc47a': '#79b48d', '#a5e3ae': '#c2e6d2',
+            '#6cc47b': '#e4f0f8', '#a5e3af': '#e4f0f8' }),
         rule('tuft', { '#4a9c38': '#a8c4d8', '#94e183': '#dcebf5',
             '#c6eea9': '#ffffff' }),
         rule('tile-grass-', { '#438935': '#a8c4d8', '#4a9739': '#b4cddd',

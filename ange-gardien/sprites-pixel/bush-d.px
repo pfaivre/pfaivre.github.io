@@ -2,9 +2,11 @@ palette:
   . = none
   a = #2e4a26
   b = #58b368
-  c = #6cc47a
-  d = #a5e3ae
-  e = #3f7d46
+  c = #6cc47b
+  d = #a5e3af
+  e = #6cc47a
+  f = #3f7d46
+  g = #a5e3ae
 rows:
 ........................
 ........................
@@ -13,32 +15,32 @@ rows:
 ........aaaaaaaa........
 .......abbbbbbbba.......
 .......abcdcccbba.......
-......aabcccccbbaa......
+......aabeeeeebbaa......
 ....aabbbbbbbbbbbbaa....
 ...abdccbcdcccbbccbba...
-...abcccbcccccbbccbba...
-...abcccbcccccbbccbba...
-..abbbbbbcccccbbbbbbba..
+...abeeebeeeeebbeebba...
+...abeeebeeeeebbeebba...
+..abbbbbbeeeeebbbbbbba..
 ..acdccbbbbbbbbbcdccba..
-.abccccbbbcccbbbccccbba.
-.aebbbccbcdcccbbcbbbbea.
-..abbbcdbcccccbbcbbbba..
-.adcbbccbbcccbbbcbbebba.
-abccbbccebbbbbbecbbdccba
-aebbbebbbeeeeeebbbbbbbba
-.aeeeeeebbcccbbbeeeebbea
-.acdccbebcdcccbbebdceeba
-.accbbbbbcccccbbbbbbcbba
-.accbdccbbcccbbbccbbcbba
-.abbbbccebbbbbbecccbbbba
-.abdcbbcbeeeeeecccdccbea
-.abbbbbbbbbbbbbbbbcccba.
-.aebbbebbcdcccbbbbbbbba.
-.aeeeecbbcccccbbcceeeeea
-.aecdccbbcccccbbbcccbea.
-.abccccebcccccbbecccbba.
-.aebccbbcbbbbbcbbbcbbea.
-.aeebbcdcccbcdcccbbbeea.
-..aaebccbcdcccbbcbbeaa..
-....aeeebcccccbbeeea....
-.....aaaeeeeeeeeaaa.....
+.abeeeebbbcccbbbeeeebba.
+.afbbbecbcgeecbbebbbbfa.
+..abbbegbeeeeebbebbbba..
+.adcbbeebbeeebbbebbfbba.
+abeebbeefbbbbbbfebbdccba
+afbbbfbbbffffffbbbbbbbba
+.affffffbbcccbbbffffbbfa
+.acdccbfbcgeecbbfbdcffba
+.aeebbbbbeeeeebbbbbbcbba
+.aeebdccbbeeebbbccbbebba
+.abbbbeefbbbbbbfeecbbbba
+.abdcbbebffffffceegccbfa
+.abbbbbbbbbbbbbbbbeeeba.
+.afbbbfbbcdcccbbbbbbbba.
+.affffcbbeeeeebbccfffffa
+.afcdcebbeeeeebbbeccbfa.
+.abeeeefbeeeeebbfeeebba.
+.afbeebbcbbbbbcbbbebbfa.
+.affbbcdeccbcdeccbbbffa.
+..aafbeebegceebbebbfaa..
+....afffbeeeeebbfffa....
+.....aaaffffffffaaa.....
