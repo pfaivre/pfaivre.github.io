@@ -11,6 +11,7 @@ const renderSrc = ['src/core/levels.mjs', 'src/core/engine.mjs', 'src/ui/layout.
     .map(f => mjsToClassic(read_src(f))).join('\n');
 const R = new Function(renderSrc + '\n;return { Renderer: Renderer, anim_duration: anim_duration, ANIMS: ANIMS,'
     + ' make_rng: make_rng, bake_wood_texture: bake_wood_texture, WOOD_TEXTURE_PALETTE: WOOD_TEXTURE_PALETTE, bake_pond_water: bake_pond_water,'
+    + ' UI_CORNER_R: UI_CORNER_R,'
     + ' gen_glitter_column: gen_glitter_column, gen_ambient_glints: gen_ambient_glints,'
     + ' menu_view_geometry: menu_view_geometry,'
     + ' water_glint_level: water_glint_level, W_GLINT_STEPS: W_GLINT_STEPS,'
@@ -200,9 +201,17 @@ test('render: procedural menu wood is deterministic, seeded and framed', () => {
     assertDeepEqual(a.calls, a2.calls, 'same seed -> identical bake calls');
     assertTrue(JSON.stringify(a.calls) !== JSON.stringify(b.calls), 'different seed -> different grain');
     function at(r, x, y) { return r.pixels[y * 76 + x]; }
-    assertEqual(at(a, 0, 0), R.WOOD_TEXTURE_PALETTE.outer, 'outer corner');
+    // Softened corners (UI_CORNER_R = 1): the four corner texels stay
+    // unpainted, and each outer edge runs right up to the notch.
+    assertEqual(at(a, 0, 0), '', 'corner texel unpainted (softened corner)');
+    assertEqual(at(a, 75, 0), '', 'top-right corner texel unpainted');
+    assertEqual(at(a, 0, 55), '', 'bottom-left corner texel unpainted');
+    assertEqual(at(a, 75, 55), '', 'far corner texel unpainted');
+    assertEqual(at(a, 1, 0), R.WOOD_TEXTURE_PALETTE.outer, 'top edge starts one texel in');
+    assertEqual(at(a, 0, 1), R.WOOD_TEXTURE_PALETTE.outer, 'left edge starts one texel in');
+    assertEqual(at(a, 74, 55), R.WOOD_TEXTURE_PALETTE.outer, 'bottom edge runs up to the notch');
+    assertEqual(at(a, 75, 54), R.WOOD_TEXTURE_PALETTE.outer, 'right edge runs up to the notch');
     assertEqual(at(a, 1, 1), R.WOOD_TEXTURE_PALETTE.frame, 'inner frame corner');
-    assertEqual(at(a, 75, 55), R.WOOD_TEXTURE_PALETTE.outer, 'far outer corner');
     assertEqual(at(a, 74, 54), R.WOOD_TEXTURE_PALETTE.frame, 'far inner frame corner');
     assertEqual(at(a, 3, 2), R.WOOD_TEXTURE_PALETTE.hi, 'top-lit inner bevel');
     const colors = {};
@@ -254,17 +263,97 @@ test('render: draw_button danger tints the face red with a cream label', () => {
     r.draw_text_left = function(x, y, text, color) { texts.push([text, color]); };
     r.draw_button({ x: 10, y: 20, w: 120, h: 36, label: 'Réinitialiser', danger: true });
     assertEqual(fills[0][0], '#5b4636', 'brown border first');
-    assertEqual(fills[1][0], '#b03e3e', 'danger face is red-tinted');
+    // The softened border is three disjoint rects, so the face is fills[3].
+    assertEqual(fills[3][0], '#b03e3e', 'danger face is red-tinted');
     assertDeepEqual(texts[0], ['Réinitialiser', '#fff6e2'], 'cream label on the red face');
     // Hover brightens the red.
     fills.length = 0;
     r.draw_button({ x: 10, y: 20, w: 120, h: 36, label: 'Réinitialiser', danger: true, hover: true });
-    assertEqual(fills[1][0], '#bf4646', 'hover brightens the danger face');
+    assertEqual(fills[3][0], '#bf4646', 'hover brightens the danger face');
     // A plain button keeps the cream face and dark label.
     fills.length = 0; texts.length = 0;
     r.draw_button({ x: 10, y: 20, w: 120, h: 36, label: 'Retour' });
-    assertEqual(fills[1][0], '#f2ead8', 'plain face unchanged');
+    assertEqual(fills[3][0], '#f2ead8', 'plain face unchanged');
     assertDeepEqual(texts[0], ['Retour', '#3a2f26'], 'plain label unchanged');
+});
+
+test('render: UI chrome knocks UI_CORNER_R virtual pixels out of every corner', () => {
+    assertEqual(R.UI_CORNER_R, 1, 'shipping radius is one virtual pixel');
+    const fills = [];
+    const ctx = { fillStyle: '',
+        fillRect: function() { fills.push([ctx.fillStyle].concat(Array.prototype.slice.call(arguments))); },
+        strokeRect: function() {} };
+    const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return ctx; } });
+    r.atlas = null; r.frames = {};
+    const rects = (from, n) => fills.slice(from, from + n).map(f => f.slice(1));
+    const styles = (from, n) => fills.slice(from, from + n).map(f => f[0]);
+    function covers(f, px, py) { return f[1] <= px && px < f[1] + f[3] && f[2] <= py && py < f[2] + f[4]; }
+
+    // Flat button, scale 1: the border is three disjoint rects (middle
+    // column + two side bands) whose union leaves the corners unpainted.
+    r.draw_button({ x: 10, y: 20, w: 120, h: 36 });
+    assertDeepEqual(rects(0, 3), [[11, 20, 118, 36], [10, 21, 1, 34], [129, 21, 1, 34]],
+        'border skips the corner pixels');
+    assertDeepEqual(styles(0, 3), ['#5b4636', '#5b4636', '#5b4636'], 'all three border rects');
+    [[10, 20], [129, 20], [10, 55], [129, 55]].forEach(c => {
+        assertTrue(fills.slice(0, 3).every(f => !covers(f, c[0], c[1])),
+            'corner ' + c + ' left unpainted by the border');
+    });
+    // The disabled veil follows the same silhouette (three rects, not one).
+    fills.length = 0;
+    r.draw_button({ x: 10, y: 20, w: 120, h: 36, disabled: true });
+    assertDeepEqual(rects(5, 3), [[11, 20, 118, 36], [10, 21, 1, 34], [129, 21, 1, 34]],
+        'disabled veil skips the corners too');
+    assertDeepEqual(styles(5, 3), ['rgba(16,26,38,0.5)', 'rgba(16,26,38,0.5)', 'rgba(16,26,38,0.5)'],
+        'veil keeps its translucent color on all three rects');
+    // The selected ring is four bands that also leave the corners unpainted.
+    fills.length = 0;
+    r.draw_button({ x: 10, y: 20, w: 120, h: 36, selected: true });
+    assertDeepEqual(rects(5, 4), [[11, 20, 118, 2], [11, 54, 118, 2], [10, 21, 2, 34], [128, 21, 2, 34]],
+        'selected ring follows the softened silhouette');
+    assertDeepEqual(styles(5, 4), ['#f2c14e', '#f2c14e', '#f2c14e', '#f2c14e'], 'ring color on all bands');
+
+    // Scale 2: the radius is upx(UI_CORNER_R) = 2 frame px, on the virtual grid.
+    fills.length = 0;
+    r.uiLayout = { scale: 2 };
+    r.draw_button({ x: 10, y: 20, w: 120, h: 36 });
+    assertDeepEqual(rects(0, 3), [[12, 20, 116, 36], [10, 22, 2, 32], [128, 22, 2, 32]],
+        'radius scales with the UI scale');
+    r.uiLayout = null;
+
+    // Panel: softened border, face and highlight unchanged.
+    fills.length = 0;
+    r.draw_panel(10, 20, 120, 36);
+    assertDeepEqual(rects(0, 3), [[11, 20, 118, 36], [10, 21, 1, 34], [129, 21, 1, 34]],
+        'panel border skips the corners');
+    assertDeepEqual(fills[3], ['#f2ead8', 12, 22, 116, 32], 'panel face unchanged');
+
+    // Checkbox: the radius scales with the box like its border does.
+    fills.length = 0;
+    r.draw_checkbox(10, 20, true, 14);
+    assertDeepEqual(rects(0, 3), [[11, 20, 12, 14], [10, 21, 1, 12], [23, 21, 1, 12]],
+        'checkbox border skips the corners');
+    assertDeepEqual(fills[3], ['#ffffff', 12, 22, 10, 10], 'checkbox inner unchanged');
+    assertDeepEqual(fills[4], ['#2e9e4f', 14, 24, 6, 6], 'checkbox dot unchanged');
+
+    // Guide preview frame (null scene draws the frame fill only).
+    fills.length = 0;
+    r.draw_guide_preview({ x: 100, y: 100, w: 128, h: 96 }, null);
+    assertDeepEqual(rects(0, 3), [[99, 98, 130, 100], [98, 99, 1, 98], [229, 99, 1, 98]],
+        'guide preview frame skips the corners');
+
+    // Wood hover wash follows the same silhouette as the baked notch.
+    const wash = [];
+    const ctx2 = { fillStyle: '',
+        fillRect: function() { wash.push([ctx2.fillStyle].concat(Array.prototype.slice.call(arguments))); },
+        drawImage: function() {}, strokeRect: function() {} };
+    const r2 = new R.Renderer({ width: 0, height: 0, getContext: function() { return ctx2; } });
+    r2.wood_texture = function() { return { width: 76, height: 56 }; };
+    r2.draw_wood_face(24, 140, 76, 56, true, 7);
+    assertDeepEqual(wash.map(f => f.slice(1)), [[25, 140, 74, 56], [24, 141, 1, 54], [99, 141, 1, 54]],
+        'wood hover wash skips the corners');
+    assertDeepEqual(wash.map(f => f[0]), ['rgba(255,255,255,0.10)', 'rgba(255,255,255,0.10)', 'rgba(255,255,255,0.10)'],
+        'wash keeps its translucent color on all three rects');
 });
 
 test('render: danger face keeps WCAG AA contrast with its label in both states', () => {

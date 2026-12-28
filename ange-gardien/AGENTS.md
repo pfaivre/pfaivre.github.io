@@ -171,6 +171,14 @@ or `src/render/renderer.mjs`, which are already large.
   the fractional board zoom between detents, guide/intro modals cap their
   local scale by viewport height (integer, never above S),
   and the per-font text shadow stays flat/unscaled.
+- **Softened chrome corners** (SPEC §7.1): procedural UI frames (buttons,
+  panels, cards, checkboxes, the guide preview frame) knock `UI_CORNER_R`
+  virtual pixels out of each corner via `fill_soft_rect` / `fill_soft_ring`
+  and the wood-bake notch in `src/render/ui.mjs`. Overlays that follow a
+  frame (disabled veil, hover wash, selected ring) must skip the corners the
+  same way, with DISJOINT rects so translucent fills are never
+  double-painted. Sprite-drawn chrome (the deck slots), the timer/HUD bars
+  and the focus rings stay square. Geometry pinned in `tests/test-render.js`.
 - Background caches are per kind (`renderer.bgCache`, initialized in
   `src/render/renderer.mjs`; builders, inputs/keys and dispatch in `src/render/background.mjs`):
   menu, intro, game-water and island each keep their own key/canvas/clouds/glints, and
@@ -352,5 +360,6 @@ stated only in the code.
 ## Backlog
 
 - [x] New map environments styles (purely cosmetic). Every n levels would have a new style (like in the classic Sonic games). — done: every 6 levels, autumn (7–12) and winter (13–18), meadow kept (1–6).
+- [x] Softened UI corners — done: one-virtual-pixel radius on buttons, panels, cards, checkboxes and the guide preview frame; deck slots, bars and focus rings kept square.
 - [ ] Sounds: add a few variations to the click and arrow effects that are selected randomly when used.
 - [ ] Music: rework the music engine to have an atmosphere reminiscent to the Super NES.

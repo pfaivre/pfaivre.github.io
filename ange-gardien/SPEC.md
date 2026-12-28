@@ -539,6 +539,16 @@ viewport height (integer cap, never above S) so short frames stay readable; and 
 per-font text shadow keeps a flat unscaled offset/blur (1px small font, 2px big font) —
 finer than the glyph grid at S > 1, a deliberate look.
 
+**Softened corners.** Every procedural UI frame — buttons, panels, modal and
+shop cards, checkboxes, the guide preview frame — leaves its four corner
+pixels unpainted so the background shows through: a one-virtual-pixel radius
+on the same grid as everything else (`UI_CORNER_R`, `fill_soft_rect` and
+`fill_soft_ring` in `src/render/ui.mjs`; the wood bake notches its corner
+texels). Overlays that follow a frame (the disabled veil, the hover wash,
+the selected ring) skip the corners the same way, with disjoint rects so
+translucent fills are never double-painted. Sprite-drawn chrome (the game's
+deck slots), the timer and HUD bars, and the focus rings keep square corners.
+
 The board has a subtle alternating-tile shading aid. Tall objects overflow into the tile
 above and occlude objects behind them in row-major order. Placed items, pickups, Toudou,
 and scenery use consistent contact or cast shadows.
