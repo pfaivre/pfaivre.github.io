@@ -6,6 +6,7 @@ import { VEGETABLE_BY_ID } from '../core/levels.mjs';
 import { AGLayout } from '../ui/layout.mjs';
 import { AGGestures } from '../ui/gestures.mjs';
 import { anim_frame, anim_duration, ANIMS } from './animations.mjs';
+import { THEMES, theme_for_tier } from './themes.mjs';
 
 // angle_for_dir is defined here (moved from toudou.js) since it is used by
 // renderer.js, toudou.js and effects.js — renderer.mjs is the foundation
@@ -29,9 +30,11 @@ const TOUCH_MIN_ZOOM = 2;
 // (it loads standalone in tests, like W_BASE) cross-pinned by test-render.js.
 const MENU_SWAY_FRAC = 0.05;
 const W_BASE = '#3f8fd2', W_DEEP = '#3584c8', W_CREST = '#4f9cda', W_CREST_HI = '#5aa8e0';
-// W_BASE is also the #board-canvas CSS background (ange-gardien.css) and is
-// hardcoded in src/render/transition.js capture() (which loads standalone
-// in Node). Cross-pinned by test-render.js: 'capture() fill color matches W_BASE'.
+// W_BASE is also the #board-canvas CSS background default (ange-gardien.css;
+// set_theme in sprites.mjs keeps it on the active theme's water base) and the
+// default opaque fill of transition.mjs capture() (CAPTURE_FILL_DEFAULT
+// literal there, cross-pinned below). Cross-pin test: 'capture() default fill
+// in transition.mjs matches W_BASE'.
 // Sun-glint fade steps, index 0 = hidden (never drawn). Each glint brightens
 // and dims on its OWN clock, one on-palette step at a time — the fade never
 // leaves the palette and no two glints jump in lockstep.
@@ -88,6 +91,10 @@ export function Renderer(canvas) {
     this.atlas = null;
     this.map = null;
     this.run = null;
+    // The environment theme (themes.mjs): purely cosmetic palettes and
+    // per-sprite recolor maps, derived from the map's tier on set_map.
+    // set_theme (sprites.mjs) swaps the atlas and clears derived caches.
+    this.theme = THEMES.meadow;
     this.cell = CELL;
     this.ox = BOARD_OX;
     this.oy = BOARD_OY;
@@ -319,12 +326,35 @@ Renderer.prototype.resize = function() {
     return true;
 };
 
-// set_map additionally calls: resync_pickups, build_decor, build_bg (background.mjs),
-// build_grass_field (grass.mjs/board.mjs), redraw_board (board.mjs),
-// visible_world_w/h and clamp_camera (camera.mjs). Import the full extension
-// set before calling set_map.
+// Screen switches re-scope the environment theme (SPEC §3.4): non-game
+// screens always draw the meadow — a retained themed atlas, grass field or
+// shadow palette must not leak into menus, the title or map-less guides —
+// while the game screen derives from the current map's tier. This is the
+// screen-switch boundary, called by navigation.show_screen after
+// screen_name changes. set_map (below) is a game-screen operation and
+// derives from the new map's tier directly; the atlas swap and cache
+// mechanics live in set_theme (sprites.mjs).
+Renderer.prototype.sync_theme_to_screen = function() {
+    var theme = (this.screen_name === 'game' && this.map)
+        ? theme_for_tier(this.map.tier) : THEMES.meadow;
+    this.set_theme(theme.id);
+};
+
+// set_map additionally calls: set_theme (sprites.mjs — the environment theme
+// derives from the new map's tier), resync_pickups, build_decor, build_bg
+// (background.mjs), build_grass_field (grass.mjs/board.mjs), redraw_board
+// (board.mjs), visible_world_w/h and clamp_camera (camera.mjs). Import the
+// full extension set before calling set_map.
+//
+// set_map is a GAME-SCREEN operation: its production caller (attempt-flow
+// new_attempt) enters through navigation.show_screen('game') first, and
+// navigation re-scopes the theme to the meadow on every screen switch
+// (sync_theme_to_screen above). Calling set_map on a non-game screen is a
+// contract violation — the map-owned presentation state (decor, grass
+// field, board) would build under the wrong screen's theme.
 Renderer.prototype.set_map = function(map, run) {
     this.pan_gesture.cancel();
+    this.set_theme(theme_for_tier(map.tier).id);
     this.map = map;
     this.run = run;
     this.resync_pickups();
@@ -422,7 +452,13 @@ Renderer.prototype.build_decor = function() {
             var r = rng();
             var anim = null;
             if (r < 0.20) { anim = 'ambient_tuft'; }
-            else if (r < 0.23) { anim = rng() < 0.5 ? 'ambient_flower_1' : 'ambient_flower_2'; }
+            else if (r < 0.23) {
+                anim = rng() < 0.5 ? 'ambient_flower_1' : 'ambient_flower_2';
+                // Themes without flowers (winter) skip the cell: the rng
+                // stream diverges from the meadow after a skipped flower
+                // (harmless — decor stays deterministic per theme + seed).
+                if (this.theme.flowers === false) { anim = null; }
+            }
             if (!anim) { continue; }
             this.decor.push({
                 x: x, y: y, anim: anim,
@@ -535,10 +571,13 @@ Renderer.prototype.draw_intro_screen = function(ctx, dt) {
 // `worldW` is the width of the world space the glints live in (the visible
 // menu world on menu screens, the canonical RENDER_W on the board) — the
 // horizontal drift wraps inside it. `glints` is the owning background kind's
-// list (renderer.bgCache) — no shared mutable slot.
-Renderer.prototype.draw_water_glints = function(ctx, worldW, glints) {
+// list (renderer.bgCache) — no shared mutable slot. `steps` is the owning
+// kind's glint fade palette (the island carries its theme's steps); default
+// W_GLINT_STEPS (the meadow water).
+Renderer.prototype.draw_water_glints = function(ctx, worldW, glints, steps) {
     worldW = worldW || RENDER_W;
     glints = glints || [];
+    var STEPS = steps || W_GLINT_STEPS;
     var n = glints.length;
     if (!n || !ctx.fillRect) { return; }
     if (!this._glintLevels || this._glintLevels.length < n) {
@@ -552,7 +591,7 @@ Renderer.prototype.draw_water_glints = function(ctx, worldW, glints) {
         levels[i] = water_glint_level(wt, glints[i].ph);
     }
     for (lvl = 1; lvl <= 4; lvl++) {
-        var style = W_GLINT_STEPS[lvl];
+        var style = STEPS[lvl];
         var styleSet = false;
         for (i = 0; i < n; i++) {
             if (levels[i] !== lvl) { continue; }
@@ -661,7 +700,7 @@ Renderer.prototype.draw = function(dt) {
     this.build_bg();
     var gst = this.bgCache[kind];
     if (gst.canvas) { ctx.drawImage(gst.canvas, 0, 0); }
-    this.draw_water_glints(ctx, RENDER_W, gst.glints);
+    this.draw_water_glints(ctx, RENDER_W, gst.glints, gst.glintSteps);
     // Sky only on the map-less water backdrop: island maps bake no clouds,
     // so guarding the whole helper loses nothing (sun + clouds together).
     if (kind === 'gamewater') { this.draw_sky(ctx, RENDER_W, 0, gst.clouds); }

@@ -7,6 +7,7 @@ import {
     MEADOW_HILL_A, MEADOW_HILL_B, MEADOW_SEED
 } from './grass.mjs';
 import { make_rng } from '../core/engine.mjs';
+import { theme_by_id } from './themes.mjs';
 
 
 const CLOUD_SPRITES = ['cloud-1', 'cloud-2', 'cloud-1-f2', 'cloud-2-f2'];
@@ -62,7 +63,9 @@ function game_water_bg_inputs(r) {
 function island_bg_inputs(r) {
     var map = r.map;
     var seed = (map.seed >>> 0) ^ 0x51ab1e;
-    return { key: ['island', seed, map.w, map.h].join(','), seed: seed, map: map };
+    var theme = r.theme || null;
+    return { key: ['island', seed, map.w, map.h, theme ? theme.id : 'meadow'].join(','),
+        seed: seed, map: map, theme: theme };
 }
 function intro_bg_inputs(r) {
     var t = r.compute_intro_transform();
@@ -94,9 +97,12 @@ Renderer.prototype.intro_bg_density = function() {
 // trough dash 1px below. Rows every 2-5px, each dash jittered ±1px VERTICALLY
 // and runs broken after 2-4 dashes by a wider gap, so no continuous ruled
 // lines form (aligned rows read as a grid). Deterministic per rng. Pure
-// apart from the 2d-context calls.
-export function bake_pond_water(c, rng, x0, y0, w, h) {
-    c.fillStyle = W_BASE;
+// apart from the 2d-context calls. `water` (default: the meadow W_* tones)
+// carries { base, deep, crest, crestHi } — environment themes pass their own
+// (themes.mjs); menu and map-less backdrops keep the meadow water.
+export function bake_pond_water(c, rng, x0, y0, w, h, water) {
+    if (!water) { water = { base: W_BASE, deep: W_DEEP, crest: W_CREST, crestHi: W_CREST_HI }; }
+    c.fillStyle = water.base;
     c.fillRect(x0, y0, w, h);
     for (var y = y0 + 2; y < y0 + h - 2; y += 2 + ((rng() * 4) | 0)) {
         var x = x0 + ((rng() * 10) | 0);
@@ -106,10 +112,10 @@ export function bake_pond_water(c, rng, x0, y0, w, h) {
             if (x + wlen > x0 + w) { break; }
             if (rng() < 0.8) {
                 var yy = y + ((rng() * 3) | 0) - 1;
-                c.fillStyle = rng() < 0.75 ? W_CREST : W_CREST_HI;
+                c.fillStyle = rng() < 0.75 ? water.crest : water.crestHi;
                 c.fillRect(x, yy, wlen, 1);
                 if (rng() < 0.25 && yy + 1 < y0 + h) {
-                    c.fillStyle = W_DEEP;
+                    c.fillStyle = water.deep;
                     c.fillRect(x + 1, yy + 1, wlen - 1, 1);
                 }
             }
@@ -349,8 +355,11 @@ Renderer.prototype.build_island_bg = function() {
     // rebakes the deterministic island.
     if (this.bgCache.island.key === inputs.key) { return; }
     var seed = inputs.seed;
-    var G_DARK = '#356e2c', G_MID = '#4a9c38', G_LIT = '#74cc58';
-    var D_DARK = '#4a3524', D_MID = '#7a5a3a', D_LIT = '#8f6b45', D_HI = '#9a7b58';
+    var theme = theme_by_id(inputs.theme && inputs.theme.id);
+    var G_DARK = theme.island.fringeDark, G_MID = theme.island.fringeMid,
+        G_LIT = theme.island.fringeLit, G_BASE = theme.island.fringeBase;
+    var D_DARK = theme.island.cliffDark, D_MID = theme.island.cliffMid,
+        D_LIT = theme.island.cliffLit, D_HI = theme.island.cliffHi;
     var bg = document.createElement('canvas');
     bg.width = RENDER_W; bg.height = RENDER_H;
     var c = bg.getContext('2d');
@@ -360,7 +369,7 @@ Renderer.prototype.build_island_bg = function() {
     var x, y, i;
 
     var rng = make_rng(seed);
-    bake_pond_water(c, rng, 0, 0, RENDER_W, RENDER_H);
+    bake_pond_water(c, rng, 0, 0, RENDER_W, RENDER_H, theme.water);
 
     var rngB = make_rng(seed ^ 0xbeef);
     function fringeProfile(rngF, len, maxD) {
@@ -374,9 +383,9 @@ Renderer.prototype.build_island_bg = function() {
         return prof;
     }
     function fringePixel(rngF, isTip) {
-        if (isTip) { return rngF() < 0.6 ? '#5cb544' : G_LIT; }
+        if (isTip) { return rngF() < 0.6 ? G_BASE : G_LIT; }
         var q = rngF();
-        return q < 0.7 ? G_MID : (q < 0.9 ? '#5cb544' : G_DARK);
+        return q < 0.7 ? G_MID : (q < 0.9 ? G_BASE : G_DARK);
     }
     var profN = fringeProfile(rngB, bw, 3);
     for (x = 0; x < bw; x++) {
@@ -411,7 +420,7 @@ Renderer.prototype.build_island_bg = function() {
         if (rngB() < 0.35) { c.fillStyle = D_HI;   c.fillRect(xS, cliffTop + 3 + ((rngB() * (depth - 4)) | 0), 1, 1); }
         if (rngB() < 0.25) { c.fillStyle = D_DARK; c.fillRect(xS, cliffTop + 4 + ((rngB() * (depth - 5)) | 0), 1, 1); }
         c.fillStyle = D_DARK; c.fillRect(xS, cliffTop + depth - 1, 1, 1);
-        c.fillStyle = '#d8f3ff'; c.fillRect(xS, cliffTop + depth, 1, 1);
+        c.fillStyle = theme.island.waterline; c.fillRect(xS, cliffTop + depth, 1, 1);
         var dS = profS[x];
         for (var rS = 1; rS <= dS; rS++) {
             c.fillStyle = fringePixel(rngB, rS === dS);
@@ -425,8 +434,10 @@ Renderer.prototype.build_island_bg = function() {
         { x0: bx - 4, y0: by - 4, x1: bx + bw + 4, y1: by + bh + 13 },
         glints);
 
-    // Atomic publish: key, canvas and lists become visible together.
-    this.bgCache.island = { key: inputs.key, canvas: bg, clouds: [], glints: glints };
+    // Atomic publish: key, canvas and lists become visible together. The
+    // glint fade steps ride along: the island's water is the theme's water.
+    this.bgCache.island = { key: inputs.key, canvas: bg, clouds: [], glints: glints,
+        glintSteps: theme.glints };
 };
 
 // Menu screen background: the viewport-sized menuBg blitted at the global
@@ -468,12 +479,14 @@ Renderer.prototype.build_grass_field = function() {
     // or intro screens, map-less game), no field.
     if (this.active_bg_kind() !== 'island') { this.grassField = null; return; }
     var map = this.map;
+    var theme = theme_by_id(this.theme && this.theme.id);
     var gf = document.createElement('canvas');
     gf.width = map.w * CELL;
     gf.height = map.h * CELL;
     var c = gf.getContext('2d');
     c.imageSmoothingEnabled = false;
-    bake_grass_field(c, make_rng((map.seed >>> 0) ^ 0x6a55), 0, 0, gf.width, gf.height);
+    bake_grass_field(c, make_rng((map.seed >>> 0) ^ 0x6a55), 0, 0, gf.width, gf.height,
+        theme.grass);
     this.grassField = gf;
 };
 

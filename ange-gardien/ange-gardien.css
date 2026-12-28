@@ -55,6 +55,10 @@ body.game-page #main-content {
     user-select: none;
     -webkit-touch-callout: none;
 
+    /* Meadow default (#3f8fd2 = W_BASE). Renderer.set_theme (sprites.mjs)
+       keeps this on the active theme's water base: the frame clearRect
+       leaves uncovered bitmap pixels transparent, so this color shows as
+       the solid margin around the world rect. */
     background: #3f8fd2;
     outline-offset: 3px;
 }

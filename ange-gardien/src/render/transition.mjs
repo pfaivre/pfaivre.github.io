@@ -1,4 +1,4 @@
-import { Renderer, W_BASE } from './renderer.mjs';
+import { Renderer } from './renderer.mjs';
 import { AGLayout } from '../ui/layout.mjs';
 import { FONT_CHARSET } from './text.mjs';
 
@@ -51,6 +51,11 @@ const AGTransition = (function() {
     var PARALLAX_FRAC = 0.05;  // = MENU_SWAY_FRAC (renderer.mjs); literal because
     // this module loads standalone in tests (like W_BASE) — cross-pinned by
     // test-render.js so the menu background bleed always covers the max sway
+    var CAPTURE_FILL_DEFAULT = '#3f8fd2'; // = W_BASE (renderer.mjs), the meadow
+    // CSS background; literal because this module loads standalone in tests
+    // (imports stripped) — cross-pinned by test-render.js. capture() falls
+    // back to it when the caller passes no fill; begin_transition passes the
+    // old screen's theme water base explicitly.
     // Snapshot resolution scale for iris/dither "out" phases. The full-canvas
     // snapshot blit is the most expensive per-frame operation during transitions
     // (3.7M pixels on a 2560x1440 canvas). Capturing at a lower resolution and
@@ -288,29 +293,30 @@ const AGTransition = (function() {
 
     // Snapshots the canvas as it currently stands (the old screen's last
     // presented frame) so phase "out" can keep showing it after the switch.
-    // The snapshot is filled with the canvas's CSS background color first
-    // (#3f8fd2, W_BASE — see #board-canvas in ange-gardien.css): the game
-    // screen renders in a fixed 544x384 space and on larger viewports leaves
-    // the surrounding canvas unpainted (transparent, showing the CSS background
-    // through). Without the opaque fill those holes would be captured as
-    // transparent pixels, and the NEW screen would show through them during
-    // the transition instead of the old screen's background.
+    // The snapshot is filled with the canvas's CSS background color first —
+    // passed in by the caller as `fill` (begin_transition passes the OLD
+    // screen's theme water base, which set_theme keeps on the canvas CSS
+    // background; it defaults to CAPTURE_FILL_DEFAULT, the meadow CSS
+    // background (= W_BASE), for standalone Node loads): the game screen renders in a fixed 544x384
+    // space and on larger viewports leaves the surrounding canvas unpainted
+    // (transparent, showing the CSS background through). Without the opaque
+    // fill those holes would be captured as transparent pixels, and the NEW
+    // screen would show through them during the transition instead of the
+    // old screen's background.
     //
     // The snapshot is captured at SNAPSHOT_SCALE resolution (default 0.5) to
     // reduce the per-frame blit cost during the "out" phase. draw_overlay
     // scales it back to full canvas size — with imageSmoothingEnabled=false
     // on both ends, the nearest-neighbor round-trip is visually lossless for
     // the pixel-art game content at integer-ratio scales.
-    function capture(tr, canvas) {
+    function capture(tr, canvas, fill) {
         if (typeof document === 'undefined' || !canvas || !canvas.width) { return; }
         var snap = document.createElement('canvas');
         snap.width = Math.max(1, Math.round(canvas.width * SNAPSHOT_SCALE));
         snap.height = Math.max(1, Math.round(canvas.height * SNAPSHOT_SCALE));
         var cx = snap.getContext('2d');
         cx.imageSmoothingEnabled = false;
-        cx.fillStyle = '#3f8fd2'; // = W_BASE (renderer.mjs) = #board-canvas CSS bg.
-        // Hardcoded because this module loads standalone in Node tests (no
-        // render.js). Cross-pinned by test-render.js: capture fill == W_BASE.
+        cx.fillStyle = fill || CAPTURE_FILL_DEFAULT;
         cx.fillRect(0, 0, snap.width, snap.height);
         cx.drawImage(canvas, 0, 0, canvas.width, canvas.height,
             0, 0, snap.width, snap.height);
@@ -559,6 +565,7 @@ const AGTransition = (function() {
     return { PHASE_MS: PHASE_MS, IRIS_OUT_MS: IRIS_OUT_MS, IRIS_HOLD_MS: IRIS_HOLD_MS,
         IRIS_IN_MS: IRIS_IN_MS,
         SCROLL_MS: SCROLL_MS, PARALLAX_FRAC: PARALLAX_FRAC, SNAPSHOT_SCALE: SNAPSHOT_SCALE,
+        CAPTURE_FILL_DEFAULT: CAPTURE_FILL_DEFAULT,
         BAYER_N: BAYER_N, STEPS: STEPS, CELL_PX: CELL_PX, cell_px_for: cell_px_for,
         CREAM: CREAM, IRIS_COLOR: IRIS_COLOR, BAYER: BAYER, bayer_matrix: bayer_matrix,
         for_pair: for_pair,
@@ -653,7 +660,14 @@ const AGTransition = (function() {
             tr.bgFrom = this.menuBgSway || 0;
             tr.bgDelta = -AGTransition.PARALLAX_FRAC * this.viewW * tr.dir;
         } else {
-            AGTransition.capture(tr, this.canvas);
+            // The opaque fill matches what the CSS background was showing
+            // behind the unpainted margins: the OLD screen's theme water
+            // base. begin_transition runs before sync_theme_to_screen resets
+            // the theme on the switch (navigation.mjs), so this.theme is
+            // still the screen being left.
+            AGTransition.capture(tr, this.canvas,
+                (this.theme && this.theme.water) ? this.theme.water.base
+                    : AGTransition.CAPTURE_FILL_DEFAULT);
         }
         this.transition = tr;
     };

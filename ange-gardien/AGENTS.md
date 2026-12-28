@@ -59,10 +59,10 @@ For browser-level checks, use:
 - `tests/test-render.html` for rendering;
 - `debug/index.html` for the debug-page index and browser harness links;
 - `debug/sprites.html`, `debug/autotile.html`, `debug/audio.html`,
-  `debug/particles.html`, `debug/transitions.html`, `debug/glow.html`, and
-  `debug/font.html` for focused visual debugging (each reports a self-check on
-  its RESULT line). `debug/font.html` tries arbitrary text in proportional vs
-  legacy monospaced rendering and inspects the per-glyph metrics.
+  `debug/particles.html`, `debug/transitions.html`, `debug/glow.html`,
+  `debug/themes.html`, and `debug/font.html` for focused visual debugging
+  (each reports a self-check on its RESULT line). `debug/font.html` tries arbitrary text with the
+  current proportional rendering (both fonts always shown) and inspects the per-glyph metrics.
 
 Append `#debug` to the app URL to expose `window.__AG`, which provides frame stepping,
 tapping, keyboard input, widget inspection, and state inspection helpers.
@@ -94,7 +94,7 @@ scope; Node tools, tests, and standalone debug pages stay outside `src/`.
 | `src/ui/guide.mjs` | Native guide factory with injected level data, cell constants and `CELL`; owns the canonical preview scene geometry — `scene()` stamps `w`/`h` + `worldW`/`worldH` once, consumers read the stamped contract |
 | `src/ui/guide-flow.mjs` | Native guide queue, page layout/navigation, modal lifecycle, and seen-state persistence with explicit shared-state adapters |
 | `src/ui/modal-flow.mjs` | Native generic modal layout (re-derived when the frame or UI scale changes), content scrolling through the shared `AGGestures.create_scroll` physics (dedicated `modal` channel), focus, button activation, iris origins, and keep-open behavior with explicit shared-state adapters |
-| `src/ui/navigation.mjs` | Native screen transitions, Escape back-policy, guide/status cleanup, cache invalidation, and renderer/audio screen resets |
+| `src/ui/navigation.mjs` | Native screen transitions, Escape back-policy, guide/status cleanup, cache invalidation, renderer/audio screen resets, and environment-theme re-scoping (`sync_theme_to_screen`) |
 | `src/ui/attempt-flow.mjs` | Native attempt creation, run-state progression, rewards, loss/win modals, and delayed win delivery with explicit shared-state adapters |
 | `src/ui/frame-flow.mjs` | Native UI dispatch and frame loop owning frame timestamps, scroll/run-loop advancement, auto-launch, guide retries, and delayed wins |
 | `src/ui/menu-actions.mjs` | Native save loading/persistence, seeded starts, sound/music toggles, reset, purchases, and central action dispatch |
@@ -103,12 +103,13 @@ scope; Node tools, tests, and standalone debug pages stay outside `src/`.
 | `src/ui/layout.mjs` | Responsive widget geometry, scroll metrics, modal fitting, and pure view geometry (`inset_frame`, `canvas_insets`, `reclaim_bottom` — the bottom-inset reclaim policy, `chrome_rects`, canvas↔frame converters, `pick_widget`) |
 | `src/ui/intro-layout.mjs` | Title-screen (intro) layout split from `layout.mjs` (`AGIntroLayout`): ui scale, title position, the canonical Jouer button band, sprite fit, word wrap and the full `intro_screen` geometry, reusing the `AGLayout` primitives |
 | `src/ui/gestures.mjs` | Explicit scroll/pan state machines and motion physics |
-| `src/render/renderer.mjs` | Renderer constructor, frame presentation, board composition, shared constants (`RENDER_W`, `RENDER_H`, `CELL`, etc.), `angle_for_dir`, `ease_in_out`; a live run must be driven through the frame flow's simulation callback — `frame()` without it warns once per run |
+| `src/render/renderer.mjs` | Renderer constructor, frame presentation, board composition, shared constants (`RENDER_W`, `RENDER_H`, `CELL`, etc.), `angle_for_dir`, `ease_in_out`, environment-theme resolution (`sync_theme_to_screen` — the single screen/map → theme boundary); a live run must be driven through the frame flow's simulation callback — `frame()` without it warns once per run |
 | `src/render/camera.mjs` | Visibility, camera bounds/follow/pan, screen-to-world conversion, and the board zoom: range (`min_board_zoom`, `max_board_zoom` = S + 1), detents (`board_zoom_detents`), anchor-preserving apply (`apply_board_zoom`, `set_board_zoom`), animated steps/snap (`step_board_zoom_detent`, `snap_board_zoom`, `animate_board_zoom`, `update_zoom_anim`), clamping and reset (extends `Renderer.prototype`) |
-| `src/render/sprites.mjs` | Atlas loading, sprite drawing/tinting, and glow/ground-shadow caches (extends `Renderer.prototype`) |
+| `src/render/sprites.mjs` | Atlas loading, sprite drawing/tinting, glow/ground-shadow caches, and the environment-theme atlas bake (`set_theme`, `_theme_atlas` — extends `Renderer.prototype`) |
 | `src/ui/frame.mjs` | Viewport frame wiring: the safe-area probe (`AGFrame.read_safe_insets`), canvas-relative insets, `compute_ui_layout`, and `draw_ui_framed` — the single UI-draw transform choke point every UI-draw path uses (extends `Renderer.prototype`) |
 | `src/render/animations.mjs` | Sprite animation timing and frame selection (`ANIMS`, `anim_frame`, `anim_frames`, `anim_duration`) |
 | `src/render/grass.mjs` | Procedural grass and meadow field bakers (`bake_grass_field`, `bake_meadow_field`) and color ladders |
+| `src/render/themes.mjs` | Pure data: environment themes (meadow/autumn/winter per 6-level band, SPEC §3.4), `theme_for_tier`, per-sprite-rect recolor rules — leaf module, zero imports |
 | `src/render/` — `background.mjs`, `board.mjs`, `text.mjs`, `ui.mjs`, `particles.mjs`, `toudou.mjs`, `butterfly.mjs`, `effects.mjs` | Focused drawing and effect modules (extend `Renderer.prototype`) |
 | `src/render/transition.mjs` | Screen-transition state machine (dithered fade, iris wipe, parallax menu push), Bayer dither tiles, content-layer capture, `AGTransition`, and the `Renderer.prototype.draw` wrap that composites the frames |
 | `src/core/version.js` | Classic build-version single source for the service-worker cache and module adapter |
@@ -170,6 +171,14 @@ or `src/render/renderer.mjs`, which are already large.
   the fractional board zoom between detents, guide/intro modals cap their
   local scale by viewport height (integer, never above S),
   and the per-font text shadow stays flat/unscaled.
+- **Softened chrome corners** (SPEC §7.1): procedural UI frames (buttons,
+  panels, cards, checkboxes, the guide preview frame) knock `UI_CORNER_R`
+  virtual pixels out of each corner via `fill_soft_rect` / `fill_soft_ring`
+  and the wood-bake notch in `src/render/ui.mjs`. Overlays that follow a
+  frame (disabled veil, hover wash, selected ring) must skip the corners the
+  same way, with DISJOINT rects so translucent fills are never
+  double-painted. Sprite-drawn chrome (the deck slots), the timer/HUD bars
+  and the focus rings stay square. Geometry pinned in `tests/test-render.js`.
 - Background caches are per kind (`renderer.bgCache`, initialized in
   `src/render/renderer.mjs`; builders, inputs/keys and dispatch in `src/render/background.mjs`):
   menu, intro, game-water and island each keep their own key/canvas/clouds/glints, and
@@ -205,6 +214,22 @@ or `src/render/renderer.mjs`, which are already large.
   separators) sit in an explicit per-file allowlist in `tests/test-font.js`.
 - If the save shape changes, update validation and migration in `src/core/save.mjs` and
   test compatible older saves. Do not discard valid progress.
+- Environment themes (SPEC §3.4) are data in `src/render/themes.mjs`. `set_map` derives
+  the theme from `map.tier` directly — it is a game-screen operation whose callers
+  enter through `show_screen('game')` first; `sync_theme_to_screen` (renderer.mjs,
+  called by navigation.show_screen) is the screen-switch boundary: non-game screens
+  always resolve to the meadow. `set_theme` (sprites.mjs, id-only) swaps
+  `renderer.atlas` to a cached per-theme variant baked by per-sprite-rect remaps —
+  never atlas-wide, so a hex shared with a gameplay-critical sprite (the carrot tops
+  share the bush greens) only changes inside listed sprites — and clears the
+  pixel-derived caches. Ambient policies live with their owners (the butterfly gates
+  itself in butterfly.mjs, flowers in build_decor); the cell-shade color is one shared
+  helper (board.mjs `cell_shade_color`) used by both the board and the guide preview.
+  Gameplay-critical sprites must never match a recolor rule (audited in
+  `tests/test-themes.js`, which also pins the tile-grass↔ladder and leaf↔bush color
+  relationships role-exactly). The bake functions take optional palette parameters
+  defaulting to the meadow constants; the golden bake tests pin those defaults
+  byte-identical.
 
 ## Scripts and generated assets
 
@@ -334,6 +359,7 @@ stated only in the code.
 
 ## Backlog
 
-- [ ] New map environments styles (purely cosmetic). Every n levels would have a new style (like in the classic Sonic games).
+- [x] New map environments styles (purely cosmetic). Every n levels would have a new style (like in the classic Sonic games). — done: every 6 levels, autumn (7–12) and winter (13–18), meadow kept (1–6).
+- [x] Softened UI corners — done: one-virtual-pixel radius on buttons, panels, cards, checkboxes and the guide preview frame; deck slots, bars and focus rings kept square.
 - [ ] Sounds: add a few variations to the click and arrow effects that are selected randomly when used.
 - [ ] Music: rework the music engine to have an atmosphere reminiscent to the Super NES.

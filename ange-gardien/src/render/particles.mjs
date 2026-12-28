@@ -82,6 +82,9 @@ Renderer.prototype.dust_puff = function(px, py) {
 const LEAF_COLORS = ['#58b368', '#6cc47a', '#a5e3ae', '#3f7d46'];
 const LEAF_RIM = '#2e4a26';
 Renderer.prototype.leaf_burst = function(px, py, groundY) {
+    // Leaf colors follow the environment theme (themes.mjs): orange leaves in
+    // autumn, snow puffs in winter; the meadow keeps LEAF_COLORS.
+    var colors = (this.theme && this.theme.leafColors) || LEAF_COLORS;
     var n = this.reduced ? 3 : 10;
     for (var i = 0; i < n; i++) {
         this.particles.push({
@@ -93,7 +96,7 @@ Renderer.prototype.leaf_burst = function(px, py, groundY) {
             vmax: 0.045,
             life: 0, max: 1e9,
             size: 2.5 + Math.random() * 1.5,
-            color: LEAF_COLORS[(Math.random() * LEAF_COLORS.length) | 0],
+            color: colors[(Math.random() * colors.length) | 0],
             shape: 'leaf',
             ph: Math.random() * 6.28,
             sway: this.reduced ? 0 : 0.02,
@@ -105,9 +108,14 @@ Renderer.prototype.leaf_burst = function(px, py, groundY) {
     }
 };
 
-const SPLASH_COLORS = [W_BASE, W_GLINT_STEPS[1], W_GLINT_STEPS[2],
-    W_GLINT_STEPS[3], W_GLINT_STEPS[4]];
 Renderer.prototype.splash = function(px, py) {
+    // Splash colors follow the theme's water and glint steps (themes.mjs) —
+    // icy droplets on the winter water; the meadow resolves to the W_*
+    // tones.
+    var theme = this.theme;
+    var steps = (theme && theme.glints) || W_GLINT_STEPS;
+    var colors = [(theme && theme.water) ? theme.water.base : W_BASE,
+        steps[1], steps[2], steps[3], steps[4]];
     var n = this.reduced ? 5 : 26;
     for (var i = 0; i < n; i++) {
         // Fan of ±30° around straight up: a near-vertical jet — droplets rise
@@ -121,17 +129,17 @@ Renderer.prototype.splash = function(px, py) {
             grav: 0.0006, life: 0, max: 350 + Math.random() * 300,
             size: 0.8 + Math.random() * 1.0,
             radd: 0.35,
-            color: SPLASH_COLORS[(Math.random() * SPLASH_COLORS.length) | 0],
+            color: colors[(Math.random() * colors.length) | 0],
             shape: 'circle'
         });
     }
     if (!this.reduced) {
         this.particles.push({ shape: 'ring', x: px, y: py, r: 3, r0: 3, r1: 22,
-            life: 0, max: 420, color: W_GLINT_STEPS[3] });
+            life: 0, max: 420, color: steps[3] });
         // Second ripple, following the first: negative life = 180 ms delay
         // (clamped in update/draw), then expands wider than the first.
         this.particles.push({ shape: 'ring', x: px, y: py, r: 3, r0: 3, r1: 30,
-            life: -180, max: 420, color: W_GLINT_STEPS[4] });
+            life: -180, max: 420, color: steps[4] });
     }
 };
 
@@ -285,7 +293,8 @@ Renderer.prototype.draw_particles = function() {
             var flap = (!p.landed && p.rot)
                 ? Math.round(Math.sin(p.life / 200 + p.ph) * p.rot * 2) : 0;
             var lry = Math.max(1, Math.round(p.size * 0.45) + flap);
-            this._fill_pixel_ellipse(ctx, LEAF_RIM, px, py, lrx + 1, lry + 1);
+            var rim = (this.theme && this.theme.leafRim) || LEAF_RIM;
+            this._fill_pixel_ellipse(ctx, rim, px, py, lrx + 1, lry + 1);
             this._fill_pixel_ellipse(ctx, p.color, px, py, lrx, lry);
             continue;
         }
@@ -327,5 +336,5 @@ Renderer.prototype.draw_particles = function() {
 };
 
 export {
-    LEAF_COLORS, LEAF_RIM, SPLASH_COLORS, SMOKE_COLORS, CONFETTI_COLORS
+    LEAF_COLORS, LEAF_RIM, SMOKE_COLORS, CONFETTI_COLORS
 };

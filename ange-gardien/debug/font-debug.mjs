@@ -4,8 +4,8 @@
 // The page itself is debug/font.html; the rendering boots the real Renderer
 // there and calls back into these helpers for everything measurable.
 //
-// Conventions: widths are in font pixels at the given integer scale; "legacy"
-// means the pre-proportional monospaced build (cell advance, full glyph box).
+// Conventions: widths are in font pixels at the given integer scale, measured
+// with the current proportional formula (the game's only rendering mode).
 
 export function createFontDebug(deps) {
     var FONT_CHARSET = deps.FONT_CHARSET;
@@ -19,7 +19,7 @@ export function createFontDebug(deps) {
         return idx === undefined ? FONT_FALLBACK_INDEX : idx;
     }
 
-    // Current (proportional) width: sum of the per-glyph advances plus the
+    // Proportional width: sum of the per-glyph advances plus the
     // last glyph's ink width — mirrors Renderer.text_width (src/render/text.mjs).
     function proportional_width(text, scale, big) {
         var m = font_metrics(big);
@@ -31,15 +31,6 @@ export function createFontDebug(deps) {
             w += (i < s.length - 1 ? g.advance[idx] : g.ink_w[idx]) * scale;
         }
         return w;
-    }
-
-    // Legacy (monospaced) width: the pre-proportional formula — every glyph
-    // advances by the cell width, the last one contributes the full box.
-    function legacy_width(text, scale, big) {
-        var m = font_metrics(big);
-        var s = String(text);
-        if (!s.length) { return 0; }
-        return (s.length - 1) * m.cw * scale + m.gw * scale;
     }
 
     // Characters of the text that are not in FONT_CHARSET — they render as
@@ -57,8 +48,8 @@ export function createFontDebug(deps) {
         return out;
     }
 
-    // One row per charset glyph for the inspector table: sheet cell position,
-    // emitted metrics, and the legacy advance for comparison.
+    // One row per charset glyph for the inspector table: sheet cell position
+    // and emitted metrics.
     function metrics_rows(big) {
         var m = font_metrics(big);
         var g = FONT_METRICS[m.sheet];
@@ -72,7 +63,6 @@ export function createFontDebug(deps) {
                 ink_x: g.ink_x[i],
                 ink_w: g.ink_w[i],
                 advance: g.advance[i],
-                legacyAdvance: m.cw,
                 gw: m.gw,
                 gh: m.gh
             });
@@ -80,30 +70,21 @@ export function createFontDebug(deps) {
         return rows;
     }
 
-    // The render matrix for the try-it box: one line per font × mode, at the
-    // requested scale, each with its measured width in both modes.
+    // The try-it box lines: one per font (both always displayed), at the
+    // requested scale, each with its measured width.
     function sample_lines(text, scale, opts) {
         opts = opts || {};
-        var modes = opts.modes || ['proportional', 'legacy'];
-        var fonts = opts.fonts || [false, true];
         var lines = [];
+        var fonts = [false, true];
         for (var f = 0; f < fonts.length; f++) {
             var big = fonts[f];
-            for (var k = 0; k < modes.length; k++) {
-                var mode = modes[k];
-                lines.push({
-                    big: big,
-                    mode: mode,
-                    scale: scale,
-                    shadow: !!opts.shadow,
-                    text: String(text),
-                    width: mode === 'legacy'
-                        ? legacy_width(text, scale, big)
-                        : proportional_width(text, scale, big),
-                    legacyWidth: legacy_width(text, scale, big),
-                    proportionalWidth: proportional_width(text, scale, big)
-                });
-            }
+            lines.push({
+                big: big,
+                scale: scale,
+                shadow: !!opts.shadow,
+                text: String(text),
+                width: proportional_width(text, scale, big)
+            });
         }
         return lines;
     }
@@ -111,7 +92,6 @@ export function createFontDebug(deps) {
     return {
         glyph_index: glyph_index,
         proportional_width: proportional_width,
-        legacy_width: legacy_width,
         unsupported_chars: unsupported_chars,
         metrics_rows: metrics_rows,
         sample_lines: sample_lines

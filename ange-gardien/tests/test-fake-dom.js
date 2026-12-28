@@ -89,6 +89,7 @@ function load_render_scope(read_src, mjsToClassic) {
     const renderSrc = ['src/core/levels.mjs', 'src/core/engine.mjs', 'src/ui/layout.mjs', 'src/ui/intro-layout.mjs', 'src/ui/gestures.mjs',
         'src/ui/guide.mjs',
         'src/render/animations.mjs', 'src/render/grass.mjs', 'src/core/autotile.mjs',
+        'src/render/themes.mjs',
         'src/render/renderer.mjs', 'src/render/camera.mjs', 'src/render/sprites.mjs',
         'src/generated/font-metrics-data.mjs',
         'src/render/text.mjs', 'src/render/particles.mjs', 'src/render/effects.mjs',
@@ -109,6 +110,11 @@ function load_render_scope(read_src, mjsToClassic) {
         + ' GRASS_LADDER: GRASS_LADDER,'
         + ' GRASS_BASE: GRASS_BASE, GRASS_SHADE: GRASS_SHADE, GRASS_DEEP: GRASS_DEEP,'
         + ' GRASS_SUN: GRASS_SUN, GRASS_HI: GRASS_HI,'
+        + ' THEMES: THEMES, theme_for_tier: theme_for_tier, theme_by_id: theme_by_id,'
+        + ' recolor_applies_to: recolor_applies_to, THEME_BAND_SIZE: THEME_BAND_SIZE,'
+        + ' THEME_ORDER: THEME_ORDER,'
+        + ' hex_to_rgb: hex_to_rgb, compile_recolor_map: compile_recolor_map,'
+        + ' remap_pixels: remap_pixels, DEFAULT_GRASS_PALETTE: DEFAULT_GRASS_PALETTE,'
         + ' gen_glitter_column: gen_glitter_column, gen_ambient_glints: gen_ambient_glints,'
         + ' menu_view_geometry: menu_view_geometry,'
         + ' water_glint_level: water_glint_level, W_GLINT_STEPS: W_GLINT_STEPS,'

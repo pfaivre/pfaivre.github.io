@@ -2,6 +2,7 @@
 const renderSrc = ['src/core/levels.mjs', 'src/core/engine.mjs', 'src/ui/layout.mjs', 'src/ui/gestures.mjs',
     'src/ui/guide.mjs',
     'src/render/animations.mjs', 'src/render/grass.mjs', 'src/core/autotile.mjs',
+    'src/render/themes.mjs',
     'src/render/renderer.mjs', 'src/render/camera.mjs', 'src/render/sprites.mjs',
     'src/generated/font-metrics-data.mjs',
     'src/render/text.mjs', 'src/render/particles.mjs', 'src/render/effects.mjs',
@@ -10,6 +11,7 @@ const renderSrc = ['src/core/levels.mjs', 'src/core/engine.mjs', 'src/ui/layout.
     .map(f => mjsToClassic(read_src(f))).join('\n');
 const R = new Function(renderSrc + '\n;return { Renderer: Renderer, anim_duration: anim_duration, ANIMS: ANIMS,'
     + ' make_rng: make_rng, bake_wood_texture: bake_wood_texture, WOOD_TEXTURE_PALETTE: WOOD_TEXTURE_PALETTE, bake_pond_water: bake_pond_water,'
+    + ' UI_CORNER_R: UI_CORNER_R, fill_soft_rect: fill_soft_rect, fill_soft_ring: fill_soft_ring,'
     + ' gen_glitter_column: gen_glitter_column, gen_ambient_glints: gen_ambient_glints,'
     + ' menu_view_geometry: menu_view_geometry,'
     + ' water_glint_level: water_glint_level, W_GLINT_STEPS: W_GLINT_STEPS,'
@@ -179,29 +181,71 @@ test('render: draw_text_left (no shadow) also caches and blits once', () => {
     }
 });
 
-function wood_raster(seed) {
-    const calls = [], pixels = new Array(76 * 56).fill('');
-    const c = { fillStyle: '', fillRect: function(x, y, w, h) {
+function wood_raster(seed, w, h) {
+    w = w || 76; h = h || 56;
+    const calls = [], pixels = new Array(w * h).fill('');
+    const c = { fillStyle: '', fillRect: function(x, y, ww, hh) {
         const col = this.fillStyle;
-        calls.push([x, y, w, h, col]);
-        for (let yy = y; yy < y + h; yy++) {
-            for (let xx = x; xx < x + w; xx++) {
-                if (xx >= 0 && xx < 76 && yy >= 0 && yy < 56) { pixels[yy * 76 + xx] = col; }
+        calls.push([x, y, ww, hh, col]);
+        for (let yy = y; yy < y + hh; yy++) {
+            for (let xx = x; xx < x + ww; xx++) {
+                if (xx >= 0 && xx < w && yy >= 0 && yy < h) { pixels[yy * w + xx] = col; }
+            }
+        }
+    }, clearRect: function(x, y, ww, hh) {
+        calls.push([x, y, ww, hh, 'clear']);
+        for (let yy = y; yy < y + hh; yy++) {
+            for (let xx = x; xx < x + ww; xx++) {
+                if (xx >= 0 && xx < w && yy >= 0 && yy < h) { pixels[yy * w + xx] = ''; }
             }
         }
     } };
-    R.bake_wood_texture(c, R.make_rng(seed), 76, 56);
-    return { calls: calls, pixels: pixels };
+    R.bake_wood_texture(c, R.make_rng(seed), w, h);
+    return { calls: calls, pixels: pixels, w: w, h: h };
+}
+
+// Recording fake ctx for silhouette assertions: every fill/clear/stroke is
+// recorded, and coverage() computes per-style per-pixel paint counts so
+// tests can assert the actual painted result (corners untouched, translucent
+// overlays painted exactly once) instead of only call coordinates.
+function raster_ctx(w, h) {
+    const calls = [];
+    const c = { fillStyle: '', strokeStyle: '', lineWidth: 1,
+        fillRect: function(x, y, ww, hh) { calls.push(['fill', x, y, ww, hh, this.fillStyle]); },
+        clearRect: function(x, y, ww, hh) { calls.push(['clear', x, y, ww, hh]); },
+        strokeRect: function(x, y, ww, hh) { calls.push(['stroke', x, y, ww, hh, this.lineWidth]); },
+        drawImage: function() {} };
+    return { ctx: c, calls: calls, w: w, h: h };
+}
+function coverage(rc, style) {
+    const cov = new Array(rc.w * rc.h).fill(0);
+    rc.calls.forEach(call => {
+        if (call[0] !== 'fill' || (style !== null && call[5] !== style)) { return; }
+        for (let yy = Math.max(0, call[2]); yy < Math.min(rc.h, call[2] + call[4]); yy++) {
+            for (let xx = Math.max(0, call[1]); xx < Math.min(rc.w, call[1] + call[3]); xx++) {
+                cov[yy * rc.w + xx]++;
+            }
+        }
+    });
+    return cov;
 }
 
 test('render: procedural menu wood is deterministic, seeded and framed', () => {
     const a = wood_raster(1), a2 = wood_raster(1), b = wood_raster(2);
     assertDeepEqual(a.calls, a2.calls, 'same seed -> identical bake calls');
     assertTrue(JSON.stringify(a.calls) !== JSON.stringify(b.calls), 'different seed -> different grain');
-    function at(r, x, y) { return r.pixels[y * 76 + x]; }
-    assertEqual(at(a, 0, 0), R.WOOD_TEXTURE_PALETTE.outer, 'outer corner');
+    function at(r, x, y) { return r.pixels[y * r.w + x]; }
+    // Softened corners (UI_CORNER_R = 1): the four corner texels stay
+    // unpainted, and each outer edge runs right up to the notch.
+    assertEqual(at(a, 0, 0), '', 'corner texel unpainted (softened corner)');
+    assertEqual(at(a, 75, 0), '', 'top-right corner texel unpainted');
+    assertEqual(at(a, 0, 55), '', 'bottom-left corner texel unpainted');
+    assertEqual(at(a, 75, 55), '', 'far corner texel unpainted');
+    assertEqual(at(a, 1, 0), R.WOOD_TEXTURE_PALETTE.outer, 'top edge starts one texel in');
+    assertEqual(at(a, 0, 1), R.WOOD_TEXTURE_PALETTE.outer, 'left edge starts one texel in');
+    assertEqual(at(a, 74, 55), R.WOOD_TEXTURE_PALETTE.outer, 'bottom edge runs up to the notch');
+    assertEqual(at(a, 75, 54), R.WOOD_TEXTURE_PALETTE.outer, 'right edge runs up to the notch');
     assertEqual(at(a, 1, 1), R.WOOD_TEXTURE_PALETTE.frame, 'inner frame corner');
-    assertEqual(at(a, 75, 55), R.WOOD_TEXTURE_PALETTE.outer, 'far outer corner');
     assertEqual(at(a, 74, 54), R.WOOD_TEXTURE_PALETTE.frame, 'far inner frame corner');
     assertEqual(at(a, 3, 2), R.WOOD_TEXTURE_PALETTE.hi, 'top-lit inner bevel');
     const colors = {};
@@ -213,13 +257,37 @@ test('render: procedural menu wood is deterministic, seeded and framed', () => {
 
 test('render: procedural wood stays inside wide boutique cards', () => {
     const calls = [];
-    const c = { fillStyle: '', fillRect: function(x, y, w, h) { calls.push([x, y, w, h]); } };
+    const c = { fillStyle: '', fillRect: function(x, y, w, h) { calls.push([x, y, w, h]); },
+        clearRect: function(x, y, w, h) { calls.push([x, y, w, h]); } };
     R.bake_wood_texture(c, R.make_rng(100), 496, 46);
     assertDeepEqual(calls[0], [2, 2, 492, 42], 'card face starts inside the frame');
     assertTrue(calls.length > 100, 'wide card receives grain and speckle');
     assertTrue(calls.every(function(call) {
         return call[0] >= 0 && call[1] >= 0 && call[0] + call[2] <= 496 && call[1] + call[3] <= 46;
     }), 'every mark stays inside the 496x46 card');
+});
+
+test('render: wood bake corners stay transparent on tiny textures', () => {
+    // Sizes reachable through the wood path (a >= 16x12 frame-px button at
+    // scale >= 2 bakes <= 8x6 virtual texels): grain/speckle/knot ranges go
+    // negative there and can paint the corners before the notch — the final
+    // clearRect must win on every seed.
+    [[5, 4], [6, 6], [8, 6], [3, 3], [4, 5], [7, 7]].forEach(dim => {
+        for (let seed = 1; seed <= 6; seed++) {
+            const r = wood_raster(seed, dim[0], dim[1]);
+            const at = (x, y) => r.pixels[y * r.w + x];
+            assertEqual(at(0, 0), '', dim + ' seed ' + seed + ': TL corner transparent');
+            assertEqual(at(r.w - 1, 0), '', dim + ' seed ' + seed + ': TR corner transparent');
+            assertEqual(at(0, r.h - 1), '', dim + ' seed ' + seed + ': BL corner transparent');
+            assertEqual(at(r.w - 1, r.h - 1), '', dim + ' seed ' + seed + ': BR corner transparent');
+        }
+    });
+    // Fallback sizes (w or h <= 2 * UI_CORNER_R) never clear — square corners.
+    [[2, 2], [1, 5], [5, 2]].forEach(dim => {
+        const r = wood_raster(1, dim[0], dim[1]);
+        assertTrue(r.calls.every(call => call[4] !== 'clear'),
+            dim + ': fallback bake never clears corners');
+    });
 });
 
 test('render: wood buttons blit their seeded procedural canvas without a sprite atlas', () => {
@@ -253,17 +321,298 @@ test('render: draw_button danger tints the face red with a cream label', () => {
     r.draw_text_left = function(x, y, text, color) { texts.push([text, color]); };
     r.draw_button({ x: 10, y: 20, w: 120, h: 36, label: 'Réinitialiser', danger: true });
     assertEqual(fills[0][0], '#5b4636', 'brown border first');
-    assertEqual(fills[1][0], '#b03e3e', 'danger face is red-tinted');
+    // The softened border is three disjoint rects, so the face is fills[3].
+    assertEqual(fills[3][0], '#b03e3e', 'danger face is red-tinted');
     assertDeepEqual(texts[0], ['Réinitialiser', '#fff6e2'], 'cream label on the red face');
     // Hover brightens the red.
     fills.length = 0;
     r.draw_button({ x: 10, y: 20, w: 120, h: 36, label: 'Réinitialiser', danger: true, hover: true });
-    assertEqual(fills[1][0], '#bf4646', 'hover brightens the danger face');
+    assertEqual(fills[3][0], '#bf4646', 'hover brightens the danger face');
     // A plain button keeps the cream face and dark label.
     fills.length = 0; texts.length = 0;
     r.draw_button({ x: 10, y: 20, w: 120, h: 36, label: 'Retour' });
-    assertEqual(fills[1][0], '#f2ead8', 'plain face unchanged');
+    assertEqual(fills[3][0], '#f2ead8', 'plain face unchanged');
     assertDeepEqual(texts[0], ['Retour', '#3a2f26'], 'plain label unchanged');
+});
+
+test('render: UI chrome knocks UI_CORNER_R virtual pixels out of every corner', () => {
+    assertEqual(R.UI_CORNER_R, 1, 'shipping radius is one virtual pixel');
+    const fills = [];
+    const ctx = { fillStyle: '',
+        fillRect: function() { fills.push([ctx.fillStyle].concat(Array.prototype.slice.call(arguments))); },
+        strokeRect: function() {} };
+    const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return ctx; } });
+    r.atlas = null; r.frames = {};
+    const rects = (from, n) => fills.slice(from, from + n).map(f => f.slice(1));
+    const styles = (from, n) => fills.slice(from, from + n).map(f => f[0]);
+    function covers(f, px, py) { return f[1] <= px && px < f[1] + f[3] && f[2] <= py && py < f[2] + f[4]; }
+
+    // Flat button, scale 1: the border is three disjoint rects (middle
+    // column + two side bands) whose union leaves the corners unpainted.
+    r.draw_button({ x: 10, y: 20, w: 120, h: 36 });
+    assertDeepEqual(rects(0, 3), [[11, 20, 118, 36], [10, 21, 1, 34], [129, 21, 1, 34]],
+        'border skips the corner pixels');
+    assertDeepEqual(styles(0, 3), ['#5b4636', '#5b4636', '#5b4636'], 'all three border rects');
+    assertEqual(fills.length, 5, 'border 3 + face + highlight, no staircase steps at radius 1');
+    [[10, 20], [129, 20], [10, 55], [129, 55]].forEach(c => {
+        assertTrue(fills.slice(0, 3).every(f => !covers(f, c[0], c[1])),
+            'corner ' + c + ' left unpainted by the border');
+    });
+    // The disabled veil follows the same silhouette (three rects, not one).
+    fills.length = 0;
+    r.draw_button({ x: 10, y: 20, w: 120, h: 36, disabled: true });
+    assertDeepEqual(rects(5, 3), [[11, 20, 118, 36], [10, 21, 1, 34], [129, 21, 1, 34]],
+        'disabled veil skips the corners too');
+    assertDeepEqual(styles(5, 3), ['rgba(16,26,38,0.5)', 'rgba(16,26,38,0.5)', 'rgba(16,26,38,0.5)'],
+        'veil keeps its translucent color on all three rects');
+    // The selected ring is disjoint bands + corner strips (8 rects at
+    // scale 1) that also leave the corners unpainted.
+    fills.length = 0;
+    r.draw_button({ x: 10, y: 20, w: 120, h: 36, selected: true });
+    assertDeepEqual(rects(5, 8), [
+        [11, 20, 118, 2], [11, 54, 118, 2], [10, 22, 2, 32], [128, 22, 2, 32],
+        [10, 21, 1, 1], [129, 21, 1, 1], [10, 54, 1, 1], [129, 54, 1, 1]
+    ], 'selected ring: four bands + four corner strips');
+    assertDeepEqual(styles(5, 8), ['#f2c14e', '#f2c14e', '#f2c14e', '#f2c14e',
+        '#f2c14e', '#f2c14e', '#f2c14e', '#f2c14e'], 'ring color on all bands');
+
+    // Scale 2: the radius is upx(UI_CORNER_R) = 2 frame px, on the virtual grid.
+    fills.length = 0;
+    r.uiLayout = { scale: 2 };
+    r.draw_button({ x: 10, y: 20, w: 120, h: 36 });
+    assertDeepEqual(rects(0, 3), [[12, 20, 116, 36], [10, 22, 2, 32], [128, 22, 2, 32]],
+        'radius scales with the UI scale');
+    assertEqual(fills.length, 5, 'scale 2: still no staircase steps at the shipping radius');
+    r.uiLayout = null;
+
+    // Panel: softened border, face and highlight unchanged.
+    fills.length = 0;
+    r.draw_panel(10, 20, 120, 36);
+    assertDeepEqual(rects(0, 3), [[11, 20, 118, 36], [10, 21, 1, 34], [129, 21, 1, 34]],
+        'panel border skips the corners');
+    assertDeepEqual(fills[3], ['#f2ead8', 12, 22, 116, 32], 'panel face unchanged');
+
+    // Checkbox: the radius scales with the box like its border does.
+    fills.length = 0;
+    r.draw_checkbox(10, 20, true, 14);
+    assertDeepEqual(rects(0, 3), [[11, 20, 12, 14], [10, 21, 1, 12], [23, 21, 1, 12]],
+        'checkbox border skips the corners');
+    assertDeepEqual(fills[3], ['#ffffff', 12, 22, 10, 10], 'checkbox inner unchanged');
+    assertDeepEqual(fills[4], ['#2e9e4f', 14, 24, 6, 6], 'checkbox dot unchanged');
+    // Nonstandard sizes stay integer, positive and disjoint (no fractional
+    // or overlapping marks at any size).
+    [7, 21].forEach(size => {
+        const rc2 = raster_ctx(size + 2, size + 2);
+        const r2 = new R.Renderer({ width: 0, height: 0, getContext: function() { return rc2.ctx; } });
+        r2.draw_checkbox(0, 0, true, size);
+        const border = rc2.calls.filter(c => c[0] === 'fill' && c[5] === '#5b4636');
+        assertTrue(border.length > 0, 'size ' + size + ': border drawn');
+        border.forEach(call => {
+            assertTrue([call[1], call[2], call[3], call[4]].every(Number.isInteger),
+                'size ' + size + ': integer geometry ' + JSON.stringify(call));
+            assertTrue(call[3] > 0 && call[4] > 0,
+                'size ' + size + ': positive dims ' + JSON.stringify(call));
+        });
+        const cov = coverage(rc2, '#5b4636');
+        assertTrue(cov.every(v => v <= 1), 'size ' + size + ': border never double-paints');
+        assertEqual(cov[0], 0, 'size ' + size + ': TL corner untouched');
+        assertEqual(cov[(size - 1) * (size + 2) + (size - 1)], 0, 'size ' + size + ': BR corner untouched');
+    });
+
+    // Guide preview frame (null scene draws the frame fill only).
+    fills.length = 0;
+    r.draw_guide_preview({ x: 100, y: 100, w: 128, h: 96 }, null);
+    assertDeepEqual(rects(0, 3), [[99, 98, 130, 100], [98, 99, 1, 98], [229, 99, 1, 98]],
+        'guide preview frame skips the corners');
+
+    // Wood hover wash follows the same silhouette as the baked notch.
+    const wash = [];
+    const ctx2 = { fillStyle: '',
+        fillRect: function() { wash.push([ctx2.fillStyle].concat(Array.prototype.slice.call(arguments))); },
+        drawImage: function() {}, strokeRect: function() {} };
+    const r2 = new R.Renderer({ width: 0, height: 0, getContext: function() { return ctx2; } });
+    r2.wood_texture = function() { return { width: 76, height: 56 }; };
+    r2.draw_wood_face(24, 140, 76, 56, true, 7);
+    assertDeepEqual(wash.map(f => f.slice(1)), [[25, 140, 74, 56], [24, 141, 1, 54], [99, 141, 1, 54]],
+        'wood hover wash skips the corners');
+    assertDeepEqual(wash.map(f => f[0]), ['rgba(255,255,255,0.10)', 'rgba(255,255,255,0.10)', 'rgba(255,255,255,0.10)'],
+        'wash keeps its translucent color on all three rects');
+
+    // Direct helper legs: plain square notches at any radius, and the ring
+    // leaves the SAME corner mask as the fill (no staircase anywhere, so
+    // fills, rings, overlays and the wood bake stay consistent).
+    const rc = raster_ctx(40, 40);
+    R.fill_soft_rect(rc.ctx, 0, 0, 20, 20, 1);
+    assertDeepEqual(rc.calls.map(c => c.slice(1, 5)), [[1, 0, 18, 20], [0, 1, 1, 18], [19, 1, 1, 18]],
+        'radius 1: three disjoint bands');
+    rc.calls.length = 0;
+    R.fill_soft_rect(rc.ctx, 0, 0, 20, 20, 2);
+    assertDeepEqual(rc.calls.map(c => c.slice(1, 5)), [[2, 0, 16, 20], [0, 2, 2, 16], [18, 2, 2, 16]],
+        'radius 2: square 2x2 notch, three bands, no steps');
+    rc.calls.length = 0;
+    R.fill_soft_rect(rc.ctx, 0, 0, 3, 3, 2);
+    assertDeepEqual(rc.calls.map(c => c.slice(1, 5)), [[0, 0, 3, 3]], 'tiny rect falls back to a plain fill');
+    // Mask consistency at radius 2: fill covers everything except the corner
+    // squares; the ring covers its t-frame except the same corner squares.
+    rc.calls.length = 0;
+    R.fill_soft_rect(rc.ctx, 0, 0, 20, 20, 2);
+    const fillCov = coverage(rc, null);
+    rc.calls.length = 0;
+    R.fill_soft_ring(rc.ctx, 0, 0, 20, 20, 2, 2);
+    const ringCov = coverage(rc, null);
+    for (let y = 0; y < 20; y++) {
+        for (let x = 0; x < 20; x++) {
+            const inCorner = (x < 2 || x >= 18) && (y < 2 || y >= 18);
+            const inRing = x < 2 || x >= 18 || y < 2 || y >= 18;
+            assertEqual(fillCov[y * 40 + x], inCorner ? 0 : 1, 'fill mask at ' + x + ',' + y);
+            assertEqual(ringCov[y * 40 + x], (inRing && !inCorner) ? 1 : 0, 'ring mask at ' + x + ',' + y);
+        }
+    }
+    rc.calls.length = 0;
+    R.fill_soft_ring(rc.ctx, 0, 0, 20, 20, 2, 1);
+    assertDeepEqual(rc.calls.map(c => c.slice(1, 5)), [
+        [1, 0, 18, 2], [1, 18, 18, 2], [0, 2, 2, 16], [18, 2, 2, 16],
+        [0, 1, 1, 1], [19, 1, 1, 1], [0, 18, 1, 1], [19, 18, 1, 1]
+    ], 'ring: four disjoint bands + four corner strips');
+    rc.calls.length = 0;
+    R.fill_soft_ring(rc.ctx, 0, 0, 1, 20, 2, 1);
+    assertDeepEqual(rc.calls.map(c => c.slice(1, 5)), [[0, 0, 1, 20]], 'degenerate ring falls back to a solid fill');
+
+    // The guide frame's final strokeRect is centered on the box edge with
+    // lineWidth = border; its outer reach (border / 2) cannot enter the
+    // outer corner squares while r * 2 <= border (half-open ranges). This
+    // is a secondary guard for the guide path: the shipping-radius assertion
+    // above fails first if UI_CORNER_R is bumped, so an unsupported radius
+    // never reaches this check silently.
+    [1, 2, 3].forEach(scale => {
+        const rr = Math.max(1, Math.round(R.UI_CORNER_R * scale));
+        const border = Math.max(1, Math.round(2 * scale));
+        assertTrue(rr * 2 <= border, 'scale ' + scale + ': guide stroke cannot repaint the corners');
+    });
+});
+
+test('render: softened corners hold on the raster — corners untouched, overlays painted once', () => {
+    function buttonRaster(scale, opts) {
+        const rc = raster_ctx(160, 80);
+        const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return rc.ctx; } });
+        r.atlas = null; r.frames = {};
+        if (scale > 1) { r.uiLayout = { scale: scale }; }
+        r.draw_button(Object.assign({ x: 10, y: 20, w: 120, h: 36 }, opts || {}));
+        return rc;
+    }
+    const X = 10, Y = 20, W = 120, H = 36;
+    const inCorner = (xx, yy, rr) =>
+        (xx < X + rr || xx >= X + W - rr) && (yy < Y + rr || yy >= Y + H - rr);
+
+    // Corners untouched at scales 1/2/3 (total coverage 0 in each corner
+    // square), edge just inside the notch painted.
+    [1, 2, 3].forEach(scale => {
+        const rc = buttonRaster(scale);
+        const cov = coverage(rc, null);
+        const rr = Math.max(1, Math.round(R.UI_CORNER_R * scale));
+        [[X, Y], [X + W - rr, Y], [X, Y + H - rr], [X + W - rr, Y + H - rr]].forEach(c => {
+            for (let dy = 0; dy < rr; dy++) {
+                for (let dx = 0; dx < rr; dx++) {
+                    assertEqual(cov[(c[1] + dy) * rc.w + c[0] + dx], 0,
+                        'scale ' + scale + ' corner ' + (c[0] + dx) + ',' + (c[1] + dy) + ' untouched');
+                }
+            }
+        });
+        assertTrue(cov[Y * rc.w + X + rr] > 0, 'scale ' + scale + ': edge inside the notch painted');
+    });
+
+    // The disabled veil paints every non-corner pixel EXACTLY once.
+    [1, 2].forEach(scale => {
+        const rc = buttonRaster(scale, { disabled: true });
+        const cov = coverage(rc, 'rgba(16,26,38,0.5)');
+        const rr = Math.max(1, Math.round(R.UI_CORNER_R * scale));
+        for (let yy = Y; yy < Y + H; yy++) {
+            for (let xx = X; xx < X + W; xx++) {
+                assertEqual(cov[yy * rc.w + xx], inCorner(xx, yy, rr) ? 0 : 1,
+                    'scale ' + scale + ' veil coverage at ' + xx + ',' + yy);
+            }
+        }
+    });
+
+    // The selected ring paints its texels exactly once (disjoint bands).
+    [1, 2].forEach(scale => {
+        const rc = buttonRaster(scale, { selected: true });
+        const cov = coverage(rc, '#f2c14e');
+        const rr = Math.max(1, Math.round(R.UI_CORNER_R * scale));
+        const t = Math.max(1, Math.round(2 * scale));
+        for (let yy = Y; yy < Y + H; yy++) {
+            for (let xx = X; xx < X + W; xx++) {
+                const inRing = xx < X + t || xx >= X + W - t || yy < Y + t || yy >= Y + H - t;
+                assertEqual(cov[yy * rc.w + xx], (inRing && !inCorner(xx, yy, rr)) ? 1 : 0,
+                    'scale ' + scale + ' ring coverage at ' + xx + ',' + yy);
+            }
+        }
+    });
+
+    // Pressed: the whole silhouette shifts by dy = upx(1) = 2 at scale 2.
+    {
+        const rc = buttonRaster(2, { pressed: true });
+        const cov = coverage(rc, null);
+        assertEqual(cov[Y * rc.w + X], 0, 'pressed: old corner position untouched');
+        assertEqual(cov[(Y + 2) * rc.w + X], 0, 'pressed: new corner untouched');
+        assertTrue(cov[(Y + 2) * rc.w + X + 2] > 0, 'pressed: edge inside the notch painted');
+    }
+
+    // Wood overlays follow the SNAPPED face rect on off-grid input.
+    {
+        const rc = raster_ctx(160, 80);
+        const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return rc.ctx; } });
+        r.atlas = null; r.frames = {};
+        r.uiLayout = { scale: 2 };
+        r.wood_texture = function() { return { width: 76, height: 56 }; };
+        // x=17 at scale 2 snaps to 18; the veil must use the snapped rect.
+        r.draw_button({ x: 17, y: 20, w: 76, h: 56, wood: true, wood_seed: 7, disabled: true });
+        const cov = coverage(rc, 'rgba(16,26,38,0.5)');
+        assertEqual(cov[20 * rc.w + 17], 0, 'veil never paints the unsnapped column');
+        assertEqual(cov[20 * rc.w + 18], 0, 'snapped corner untouched');
+        assertEqual(cov[21 * rc.w + 18], 0, 'snapped corner row untouched');
+        assertEqual(cov[20 * rc.w + 20], 1, 'veil paints the snapped edge once');
+        assertEqual(cov[30 * rc.w + 18], 1, 'veil paints the snapped left edge once');
+        assertTrue(cov.every(v => v <= 1), 'veil never double-paints');
+        // The hover wash follows the same snapped rect.
+        rc.calls.length = 0;
+        r.draw_wood_face(17, 20, 76, 56, true, 7);
+        const wash = coverage(rc, 'rgba(255,255,255,0.10)');
+        assertEqual(wash[20 * rc.w + 18], 0, 'wash corner untouched');
+        assertEqual(wash[20 * rc.w + 20], 1, 'wash edge painted once');
+        assertEqual(wash[30 * rc.w + 40], 1, 'wash middle painted once');
+        assertTrue(wash.every(v => v <= 1), 'wash never double-paints');
+    }
+
+    // Tiny selected buttons: ring fills keep positive dimensions.
+    [[5, 20], [1, 20]].forEach(dim => {
+        const rc = buttonRaster(1, { x: 20, y: 20, w: dim[0], h: dim[1], selected: true });
+        rc.calls.forEach(call => {
+            if (call[0] === 'fill' && call[5] === '#f2c14e') {
+                assertTrue(call[3] > 0 && call[4] > 0,
+                    'ring fill positive dims at ' + dim + ': ' + JSON.stringify(call));
+            }
+        });
+    });
+
+    // Guide preview with a real scene: the frame fill skips the corners and
+    // the final strokeRect is emitted centered on the box edge.
+    {
+        const rc = raster_ctx(200, 200);
+        const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return rc.ctx; } });
+        r.atlas = null; r.frames = {};
+        r._guide_grass_field = function() { return null; }; // no document bake in Node
+        const scene = { w: 2, h: 2, worldW: 64, worldH: 64, items: [], ground: [] };
+        r.draw_guide_preview({ x: 20, y: 20, w: 64, h: 64 }, scene);
+        const strokes = rc.calls.filter(c => c[0] === 'stroke');
+        assertEqual(strokes.length, 1, 'one final strokeRect');
+        assertDeepEqual(strokes[0].slice(1, 5), [20, 20, 64, 64], 'stroke centered on the box edge');
+        assertEqual(strokes[0][5], Math.max(1, r.upx(2)), 'stroke lineWidth = border');
+        const frameFills = rc.calls.filter(c => c[0] === 'fill' && c[5] === '#5b4636').slice(0, 3);
+        assertDeepEqual(frameFills.map(c => c.slice(1, 5)), [
+            [19, 18, 66, 68], [18, 19, 1, 66], [85, 19, 1, 66]
+        ], 'guide frame fill skips the corners');
+    }
 });
 
 test('render: danger face keeps WCAG AA contrast with its label in both states', () => {
@@ -296,7 +645,8 @@ test('render: wood bakes at virtual resolution and upscales by the integer UI sc
     globalThis.document = { createElement: function() {
         const cv = { width: 0, height: 0, getContext: function() {
             return { imageSmoothingEnabled: true, fillStyle: '',
-                fillRect: function() { bakes.push(Array.prototype.slice.call(arguments)); } };
+                fillRect: function() { bakes.push(Array.prototype.slice.call(arguments)); },
+                clearRect: function() { bakes.push(Array.prototype.slice.call(arguments)); } };
         } };
         return cv;
     } };
@@ -1713,6 +2063,7 @@ test('render: guide preview uses board grass, shadows, and scene items without h
     r.uiLayout = { scale: 1 };
     r.board = { unused: true };
     r.grassField = { width: 192, height: 96, grass: true };
+    r.map = { seed: 1 }; // island context: the board-grass path needs a map (SPEC 3.4)
     r.atlas = { atlas: true };
     r.frames = {
         'toudou-air-right': { x: 0, y: 0, w: 24, h: 24 },
@@ -1780,6 +2131,7 @@ test('render: guide preview mirrors the thrown toggle and its shadow', () => {
     const r = new R.Renderer({ width: 544, height: 384, getContext: function() { return ctx; } });
     r.uiLayout = { scale: 1 };
     r.grassField = { width: 192, height: 96 };
+    r.map = { seed: 1 }; // island context (SPEC 3.4)
     r.atlas = { atlas: true };
     r.frames = { toggle: { x: 3, y: 4, w: 24, h: 24 } };
     r.sprite = function() {};
@@ -1809,6 +2161,7 @@ test('render: guide cut grass patch uses coherent board autotile edges', () => {
     const r = new R.Renderer({ width: 544, height: 384, getContext: function() { return ctx; } });
     r.uiLayout = { scale: 1 };
     r.grassField = { width: 192, height: 96 };
+    r.map = { seed: 1 }; // island context (SPEC 3.4)
     r.sprite = function(name) { sprites.push(name); };
     r.draw_guide_preview({ x: 0, y: 0, w: 192, h: 96 }, {
         w: 6, h: 3, items: [], ground: [
@@ -1838,6 +2191,7 @@ test('render: guide preview draws the stamped scene dims 1:1 into a matching box
     const r = new R.Renderer({ width: 544, height: 384, getContext: function() { return ctx; } });
     r.uiLayout = { scale: 1 };
     r.grassField = { width: worldW, height: worldH };
+    r.map = { seed: 1 }; // island context (SPEC 3.4)
     r.sprite = function() {};
     r.draw_guide_preview({ x: 0, y: 0, w: worldW, h: worldH },
         { w: E.GUIDE_SCENE_COLS, h: E.GUIDE_SCENE_ROWS, worldW: worldW, worldH: worldH, items: [] });
@@ -2031,14 +2385,18 @@ test('render: simulation_paused is the canonical run-gate policy', () => {
     assertEqual(r.simulation_paused(), false, 'no-op transition_active -> not paused by transition field alone');
 });
 
-test('render: capture() fill color in transition.mjs matches W_BASE (cross-file pin)', () => {
-    // transition.mjs loads standalone in Node (no renderer.mjs), so its capture()
-    // fill color is a hardcoded literal. This test catches drift between the
-    // literal and the canonical W_BASE / CSS background.
+test('render: capture() default fill in transition.mjs matches W_BASE (cross-file pin)', () => {
+    // transition.mjs loads standalone in Node (imports stripped), so its
+    // default capture fill is a literal — same pattern as PARALLAX_FRAC.
+    // begin_transition passes the old screen's theme water base explicitly
+    // (pinned functionally in test-transition.js); this pin catches drift
+    // between the default literal and the canonical W_BASE.
     const src = read_src('src/render/transition.mjs');
-    const m = src.match(/cx\.fillStyle = '(#[0-9a-f]{6})'; \/\/ = W_BASE/);
-    assertTrue(!!m, 'capture() fill literal found with W_BASE cross-reference');
-    assertEqual(m[1], R.W_BASE, 'capture fill == W_BASE (canvas CSS background)');
+    const m = src.match(/CAPTURE_FILL_DEFAULT = '(#[0-9a-f]{6})';/);
+    assertTrue(!!m, 'CAPTURE_FILL_DEFAULT literal found');
+    assertEqual(m[1], R.W_BASE, 'capture default fill == W_BASE (meadow CSS background)');
+    assertTrue(src.indexOf('this.theme.water.base') !== -1,
+        'begin_transition passes the theme water base as the capture fill');
 });
 
 test('render: transition.mjs PARALLAX_FRAC literal matches MENU_SWAY_FRAC (cross-file pin)', () => {
