@@ -9,6 +9,13 @@ import {
 const SHADOW_LEN = 6;
 const SHADOW_COLOR = 'rgba(25, 45, 18, 0.28)';
 
+// The alternating-cell shading aid color: the current theme's (themes.mjs),
+// the meadow literal by default. One policy point shared by the board bake
+// and the guide preview (ui.mjs) so the two can never drift apart.
+Renderer.prototype.cell_shade_color = function() {
+    return (this.theme && this.theme.cellShade) || 'rgba(10,40,5,0.08)';
+};
+
 Renderer.prototype.shadow_band = function(name, flip) {
     if (!this._shadowBands) { this._shadowBands = {}; }
     // The band color follows the environment theme (themes.mjs); the cache
@@ -77,7 +84,7 @@ Renderer.prototype.redraw_board = function() {
     c.clearRect(0, 0, RENDER_W, RENDER_H);
     var self = this;
     // The alternating-cell shading aid follows the environment theme.
-    var cellShade = (this.theme && this.theme.cellShade) || 'rgba(10,40,5,0.08)';
+    var cellShade = this.cell_shade_color();
     if (this.grassField) {
         c.drawImage(this.grassField, 0, 0, m.w * this.cell, m.h * this.cell,
             this.ox, this.oy, m.w * this.cell, m.h * this.cell);

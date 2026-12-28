@@ -245,15 +245,19 @@ test('themes: set_theme switches the theme and clears derived caches only on cha
     assertEqual(r.theme.id, 'meadow', 'the constructor defaults to the meadow');
     r._tintCache = { sentinel: 1 };
     r._groundShadowCache = { sentinel: 1 };
+    r._shadowBands = { sentinel: 1 };
+    r._glowCache = { sentinel: 1 };
     r.set_theme('meadow');
     assertTrue(r._tintCache.sentinel === 1, 'same theme keeps the caches');
     assertTrue(r._groundShadowCache.sentinel === 1, 'same theme keeps the ground cache');
     r.set_theme('autumn');
-    assertEqual(r.theme.id, 'autumn', 'id string form');
+    assertEqual(r.theme.id, 'autumn', 'id form');
     assertTrue(!r._tintCache.sentinel, 'tint cache cleared on change');
     assertTrue(!r._groundShadowCache.sentinel, 'ground shadow cache cleared on change');
-    r.set_theme(E.THEMES.winter);
-    assertEqual(r.theme.id, 'winter', 'theme object form');
+    assertTrue(!r._shadowBands.sentinel, 'shadow band cache cleared on change');
+    assertTrue(!r._glowCache.sentinel, 'glow cache cleared on change');
+    r.set_theme('winter');
+    assertEqual(r.theme.id, 'winter', 'second switch');
     r.set_theme('nope');
     assertEqual(r.theme.id, 'meadow', 'unknown id falls back to the meadow');
 });
@@ -364,15 +368,196 @@ test('themes: winter decor grows no flowers', () => {
         'autumn flags');
 });
 
-test('themes: the butterfly never spawns on a winter map', () => {
+test('themes: screen switches re-scope the theme — menus and title keep the meadow', () => {
     const r = new R.Renderer(recording_canvas());
     r.screen_name = 'game';
+    r.set_map(hand_map(15, 10, () => E.CELL_EMPTY,
+        { tier: 12, start: { x: 7, y: 5, dir: 0 } }), null);
+    assertEqual(r.theme.id, 'winter', 'winter map loaded');
+    r.screen_name = 'levels';
+    r.sync_theme_to_screen();
+    assertEqual(r.theme.id, 'meadow', 'level select resets to the meadow');
+    r.screen_name = 'intro';
+    r.sync_theme_to_screen();
+    assertEqual(r.theme.id, 'meadow', 'title keeps the meadow');
+    r.screen_name = 'game';
+    r.sync_theme_to_screen();
+    assertEqual(r.theme.id, 'winter', 'game re-derives from the retained map');
+    r.map = null;
+    r.sync_theme_to_screen();
+    assertEqual(r.theme.id, 'meadow', 'map-less game screen resolves to the meadow');
+});
+
+test('themes: the butterfly neither spawns nor draws on a winter map', () => {
+    const cv = recording_canvas();
+    const r = new R.Renderer(cv);
+    r.screen_name = 'game';
     r.map = hand_map(15, 10, () => E.CELL_EMPTY, { start: { x: 7, y: 5, dir: 0 } });
-    r.draw = function() {}; // the gate under test is in frame(), not the draw
+    r.draw = function() {}; // isolate the ambient gates from the full draw
     r.theme = E.theme_by_id('winter');
     r.frame(16, function() {});
-    assertEqual(r.butterfly, null, 'winter: no butterfly spawn');
+    assertEqual(r.butterfly, null, 'winter: no spawn');
+    let before = cv.calls.length;
+    r.draw_butterfly();
+    assertEqual(cv.calls.length, before, 'winter: draw_butterfly emits nothing');
     r.theme = E.theme_by_id('meadow');
     r.frame(32, function() {});
     assertTrue(!!r.butterfly, 'meadow: the butterfly spawns');
+    before = cv.calls.length;
+    r.draw_butterfly();
+    assertTrue(cv.calls.length > before, 'meadow: draw_butterfly draws');
+});
+
+test('themes: guide previews use the board grass only in game and the theme cell shade', () => {
+    const scene = { w: 4, h: 3, worldW: 128, worldH: 96, items: [], ground: [] };
+    const box = { x: 0, y: 0, w: 128, h: 96 };
+    const sentinel = recording_canvas();
+    sentinel.width = 128; sentinel.height = 96;
+    // in game: the board's (themed) field is blitted, with the theme's shade
+    const cv = recording_canvas();
+    const r = new R.Renderer(cv);
+    r.grassField = sentinel;
+    r.theme = E.theme_by_id('winter');
+    r.screen_name = 'game';
+    r.draw_guide_preview(box, scene);
+    const inGameBlits = cv.calls.filter(c => c[0] === 'drawImage');
+    assertTrue(inGameBlits.some(c => c[1] === sentinel),
+        'game guide blits the board grass field');
+    const shades = cv.calls.filter(c => c[0] === 'fillRect').map(c => c[5]);
+    assertTrue(shades.indexOf('rgba(40,60,90,0.05)') !== -1,
+        'guide preview uses the winter cell shade, not the meadow literal');
+    // on a menu screen: the meadow fallback bake, never the retained field
+    const cv2 = recording_canvas();
+    const r2 = new R.Renderer(cv2);
+    r2.grassField = sentinel;
+    r2.theme = E.theme_by_id('winter');
+    r2.screen_name = 'levels';
+    r2.draw_guide_preview(box, scene);
+    const menuBlits = cv2.calls.filter(c => c[0] === 'drawImage');
+    assertTrue(menuBlits.length > 0, 'menu guide still draws a grass field');
+    assertTrue(!menuBlits.some(c => c[1] === sentinel),
+        'menu guide never blits the retained themed field');
+});
+
+test('themes: the atlas bake remaps listed rects only, caches variants, spares direct atlases', () => {
+    // Minimal pixel-backed canvas with real drawImage/getImageData/putImageData
+    // — the recording fake has no pixel access, so the production bake
+    // (_theme_atlas) falls back there; this test drives the real path.
+    function pixelCanvas(w, h) {
+        const cv = {
+            _w: w, _h: h, data: new Uint8ClampedArray(w * h * 4),
+            get width() { return this._w; },
+            set width(v) { this._w = v; this.data = new Uint8ClampedArray(v * this._h * 4); },
+            get height() { return this._h; },
+            set height(v) { this._h = v; this.data = new Uint8ClampedArray(this._w * v * 4); },
+            getContext() {
+                const self = this;
+                return {
+                    imageSmoothingEnabled: false,
+                    drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh) {
+                        if (arguments.length === 3) {
+                            dx = sx; dy = sy; sx = 0; sy = 0;
+                            sw = img.width; sh = img.height; dw = sw; dh = sh;
+                        }
+                        for (let y = 0; y < dh; y++) {
+                            for (let x = 0; x < dw; x++) {
+                                const so = ((sy + Math.floor(y * sh / dh)) * img.width
+                                    + sx + Math.floor(x * sw / dw)) * 4;
+                                const d = ((dy + y) * self._w + (dx + x)) * 4;
+                                self.data[d] = img.data[so]; self.data[d + 1] = img.data[so + 1];
+                                self.data[d + 2] = img.data[so + 2]; self.data[d + 3] = img.data[so + 3];
+                            }
+                        }
+                    },
+                    getImageData(x, y, w2, h2) {
+                        const data = new Uint8ClampedArray(w2 * h2 * 4);
+                        for (let yy = 0; yy < h2; yy++) {
+                            for (let xx = 0; xx < w2; xx++) {
+                                const so = ((y + yy) * self._w + (x + xx)) * 4;
+                                const d = (yy * w2 + xx) * 4;
+                                data[d] = self.data[so]; data[d + 1] = self.data[so + 1];
+                                data[d + 2] = self.data[so + 2]; data[d + 3] = self.data[so + 3];
+                            }
+                        }
+                        return { data, width: w2, height: h2 };
+                    },
+                    putImageData(imgData, x, y) {
+                        for (let yy = 0; yy < imgData.height; yy++) {
+                            for (let xx = 0; xx < imgData.width; xx++) {
+                                const so = (yy * imgData.width + xx) * 4;
+                                const d = ((y + yy) * self._w + (x + xx)) * 4;
+                                self.data[d] = imgData.data[so]; self.data[d + 1] = imgData.data[so + 1];
+                                self.data[d + 2] = imgData.data[so + 2]; self.data[d + 3] = imgData.data[so + 3];
+                            }
+                        }
+                    }
+                };
+            }
+        };
+        return cv;
+    }
+    function fillSolid(cv, x, y, w, h, rgba) {
+        for (let yy = y; yy < y + h; yy++) {
+            for (let xx = x; xx < x + w; xx++) {
+                const o = (yy * cv.width + xx) * 4;
+                cv.data[o] = rgba[0]; cv.data[o + 1] = rgba[1];
+                cv.data[o + 2] = rgba[2]; cv.data[o + 3] = rgba[3];
+            }
+        }
+    }
+    function rectColors(cv, f) {
+        const seen = new Set();
+        for (let y = 0; y < f.h; y++) {
+            for (let x = 0; x < f.w; x++) {
+                const o = ((f.y + y) * cv.width + (f.x + x)) * 4;
+                if (cv.data[o + 3] === 0) { continue; }
+                seen.add('#' + [cv.data[o], cv.data[o + 1], cv.data[o + 2]]
+                    .map(v => v.toString(16).padStart(2, '0')).join(''));
+            }
+        }
+        return seen;
+    }
+    const previousDocument = globalThis.document;
+    globalThis.document = { createElement: () => pixelCanvas(1, 1) };
+    try {
+        // Synthetic 8x2 atlas: a bush rect and a carrot rect, BOTH solid
+        // #58b368 — the hex the real atlas shares between bushes and carrot
+        // tops. Winter recolors bush-* only; the carrot rect must not move.
+        const atlas = pixelCanvas(8, 2);
+        fillSolid(atlas, 0, 0, 8, 2, [0x58, 0xb3, 0x68, 0xff]);
+        const frames = {
+            'bush-a': { x: 0, y: 0, w: 4, h: 2 },
+            'carrot': { x: 4, y: 0, w: 4, h: 2 }
+        };
+        const r = Object.create(E.Renderer.prototype);
+        r.theme = E.THEMES.meadow;
+        r.frames = frames;
+        r._baseAtlas = atlas;
+        r.atlas = atlas;
+        r._themeAtlases = {};
+        r.set_theme('winter');
+        const baked = r.atlas;
+        assertTrue(baked !== atlas, 'a variant atlas is baked');
+        assertTrue(rectColors(baked, frames['bush-a']).has('#4d8a63'),
+            'bush rect recolored to the winter frost');
+        assertTrue(!rectColors(baked, frames['bush-a']).has('#58b368'),
+            'bush rect lost the meadow green');
+        assertTrue(rectColors(baked, frames['carrot']).has('#58b368'),
+            'carrot rect untouched despite the shared hex');
+        r.set_theme('meadow');
+        assertTrue(r.atlas === atlas, 'meadow restores the base atlas');
+        r.set_theme('winter');
+        assertTrue(r.atlas === baked, 'the winter variant is cached across switches');
+        // a renderer whose atlas was assigned directly (no load) is left alone
+        const r2 = Object.create(E.Renderer.prototype);
+        r2.theme = E.THEMES.meadow;
+        r2.frames = frames;
+        r2.atlas = atlas;
+        r2.set_theme('winter');
+        assertTrue(r2.atlas === atlas, 'directly assigned atlas untouched without a base');
+        assertEqual(r2.theme.id, 'winter', 'theme still tracked');
+    } finally {
+        if (previousDocument === undefined) { delete globalThis.document; }
+        else { globalThis.document = previousDocument; }
+    }
 });

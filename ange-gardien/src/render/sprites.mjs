@@ -1,6 +1,6 @@
 import { Renderer } from './renderer.mjs';
 import { SPRITES, SPRITES_ATLAS } from '../generated/sprites-pixel-data.mjs';
-import { THEMES, theme_by_id, recolor_applies_to } from './themes.mjs';
+import { THEMES, theme_by_id, theme_for_tier, recolor_applies_to } from './themes.mjs';
 
 export function load_sprites(on_done) {
     var frames = {};
@@ -53,8 +53,9 @@ export function compile_recolor_map(map) {
 }
 
 // In-place RGBA remap: exact hex matches take the destination color, alpha
-// and unmapped/transparent pixels pass through untouched. Pure — exported so
-// the unit tests can pin it on synthetic pixel arrays without a canvas.
+// and unmapped/transparent pixels pass through untouched. Deterministic and
+// in-place — exported so the unit tests can pin it on synthetic pixel arrays
+// without a canvas.
 export function remap_pixels(data, lookup) {
     for (var i = 0; i < data.length; i += 4) {
         if (data[i + 3] === 0) { continue; }
@@ -121,14 +122,16 @@ Renderer.prototype._apply_theme = function() {
     this.atlas = this._theme_atlas(this.theme) || this._baseAtlas;
 };
 
-// Switch the environment theme (themes.mjs): swaps the atlas to the theme's
-// recolored variant and drops every cache baked from atlas pixels or theme
-// colors, so the next use rebakes against the new theme. Called by set_map
-// (renderer.mjs) with the map tier's theme; safe to call with the current
+// Switch the environment theme (themes.mjs) BY ID: swaps the atlas to the
+// theme's recolored variant and drops every cache baked from atlas pixels or
+// theme colors, so the next use rebakes against the new theme. The id is
+// normalized through theme_by_id (unknown -> meadow), so the stored theme is
+// always a canonical THEMES entry — one representation, one cache identity.
+// Called by set_map (renderer.mjs) with the map tier's theme and by
+// sync_theme_to_screen on screen switches; safe to call with the current
 // theme (no cache invalidation then).
-Renderer.prototype.set_theme = function(themeOrId) {
-    var theme = typeof themeOrId === 'string' ? theme_by_id(themeOrId)
-        : (themeOrId || THEMES.meadow);
+Renderer.prototype.set_theme = function(id) {
+    var theme = theme_by_id(id);
     var changed = !this.theme || this.theme.id !== theme.id;
     this.theme = theme;
     this._apply_theme();
@@ -139,6 +142,18 @@ Renderer.prototype.set_theme = function(themeOrId) {
     this._glowSrcCache = {};
     this._glowCache = {};
     this._groundShadowCache = {};
+};
+
+// Screen switches re-scope the environment theme (SPEC §3.4): non-game
+// screens always draw the meadow — a retained winter atlas, grass field or
+// shadow palette must not leak into menus, the title or map-less guides —
+// while the game screen derives from the retained map's tier (set_map
+// re-derives it on every level entry). Called by navigation.show_screen
+// after screen_name changes.
+Renderer.prototype.sync_theme_to_screen = function() {
+    var theme = (this.screen_name === 'game' && this.map)
+        ? theme_for_tier(this.map.tier) : THEMES.meadow;
+    this.set_theme(theme.id);
 };
 
 // Snap an axis-aligned dest rect to the BACKING-pixel grid of the current

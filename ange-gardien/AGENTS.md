@@ -94,7 +94,7 @@ scope; Node tools, tests, and standalone debug pages stay outside `src/`.
 | `src/ui/guide.mjs` | Native guide factory with injected level data, cell constants and `CELL`; owns the canonical preview scene geometry — `scene()` stamps `w`/`h` + `worldW`/`worldH` once, consumers read the stamped contract |
 | `src/ui/guide-flow.mjs` | Native guide queue, page layout/navigation, modal lifecycle, and seen-state persistence with explicit shared-state adapters |
 | `src/ui/modal-flow.mjs` | Native generic modal layout (re-derived when the frame or UI scale changes), content scrolling through the shared `AGGestures.create_scroll` physics (dedicated `modal` channel), focus, button activation, iris origins, and keep-open behavior with explicit shared-state adapters |
-| `src/ui/navigation.mjs` | Native screen transitions, Escape back-policy, guide/status cleanup, cache invalidation, and renderer/audio screen resets |
+| `src/ui/navigation.mjs` | Native screen transitions, Escape back-policy, guide/status cleanup, cache invalidation, renderer/audio screen resets, and environment-theme re-scoping (`sync_theme_to_screen`) |
 | `src/ui/attempt-flow.mjs` | Native attempt creation, run-state progression, rewards, loss/win modals, and delayed win delivery with explicit shared-state adapters |
 | `src/ui/frame-flow.mjs` | Native UI dispatch and frame loop owning frame timestamps, scroll/run-loop advancement, auto-launch, guide retries, and delayed wins |
 | `src/ui/menu-actions.mjs` | Native save loading/persistence, seeded starts, sound/music toggles, reset, purchases, and central action dispatch |
@@ -207,10 +207,15 @@ or `src/render/renderer.mjs`, which are already large.
 - If the save shape changes, update validation and migration in `src/core/save.mjs` and
   test compatible older saves. Do not discard valid progress.
 - Environment themes (SPEC §3.4) are data in `src/render/themes.mjs`. `set_map` derives
-  the theme from `map.tier`; `set_theme` (sprites.mjs) swaps `renderer.atlas` to a
-  cached per-theme variant baked by per-sprite-rect remaps — never atlas-wide, so a hex
-  shared with a gameplay-critical sprite (the carrot tops share the bush greens) only
-  changes inside listed sprites — and clears the pixel-derived caches. Gameplay-critical
+  the theme from `map.tier`; `set_theme` (sprites.mjs, id-only) swaps `renderer.atlas`
+  to a cached per-theme variant baked by per-sprite-rect remaps — never atlas-wide, so
+  a hex shared with a gameplay-critical sprite (the carrot tops share the bush greens)
+  only changes inside listed sprites — and clears the pixel-derived caches.
+  `sync_theme_to_screen` (called by navigation.show_screen) re-scopes the theme on
+  every screen switch: non-game screens always resolve to the meadow. Ambient policies
+  live with their owners (the butterfly gates itself in butterfly.mjs, flowers in
+  build_decor); the cell-shade color is one shared helper (board.mjs
+  `cell_shade_color`) used by both the board and the guide preview. Gameplay-critical
   sprites must never match a recolor rule (audited in `tests/test-themes.js`). The bake
   functions take optional palette parameters defaulting to the meadow constants; the
   golden bake tests pin those defaults byte-identical.

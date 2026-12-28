@@ -331,7 +331,7 @@ Renderer.prototype.resize = function() {
 // full extension set before calling set_map.
 Renderer.prototype.set_map = function(map, run) {
     this.pan_gesture.cancel();
-    this.set_theme(theme_for_tier(map.tier));
+    this.set_theme(theme_for_tier(map.tier).id);
     this.map = map;
     this.run = run;
     this.resync_pickups();
@@ -483,9 +483,7 @@ Renderer.prototype.frame = function(ts, on_simulation) {
     this.elapsed += dt;
     this.update_toudou_anim(dt, this.toudou_dir_name());
     if (this.screen_name === 'intro') { this.update_intro_stroll(dt); }
-    if (this.screen_name === 'game' && this.map && this.theme.butterfly !== false) {
-        this.update_butterfly(dt);
-    }
+    if (this.screen_name === 'game' && this.map) { this.update_butterfly(dt); }
     if (on_simulation) { on_simulation(dt); }
     else if (this.run && this.screen_name === 'game' && !this.simulation_paused()
             && this.sim_warned_run !== this.run) {

@@ -108,12 +108,10 @@ Renderer.prototype.leaf_burst = function(px, py, groundY) {
     }
 };
 
-const SPLASH_COLORS = [W_BASE, W_GLINT_STEPS[1], W_GLINT_STEPS[2],
-    W_GLINT_STEPS[3], W_GLINT_STEPS[4]];
 Renderer.prototype.splash = function(px, py) {
     // Splash colors follow the theme's water and glint steps (themes.mjs) —
-    // icy droplets on the winter water; the meadow resolves to the same
-    // tones as SPLASH_COLORS above.
+    // icy droplets on the winter water; the meadow resolves to the W_*
+    // tones.
     var theme = this.theme;
     var steps = (theme && theme.glints) || W_GLINT_STEPS;
     var colors = [(theme && theme.water) ? theme.water.base : W_BASE,
@@ -338,5 +336,5 @@ Renderer.prototype.draw_particles = function() {
 };
 
 export {
-    LEAF_COLORS, LEAF_RIM, SPLASH_COLORS, SMOKE_COLORS, CONFETTI_COLORS
+    LEAF_COLORS, LEAF_RIM, SMOKE_COLORS, CONFETTI_COLORS
 };

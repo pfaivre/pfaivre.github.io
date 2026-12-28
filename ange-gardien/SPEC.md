@@ -201,8 +201,11 @@ greens, so an atlas-wide swap would recolor them too).
 
 Winter grows no flowers and has no butterfly; bush hits poof snow instead of leaves,
 and the start-direction band (§2.1) turns ice blue to stay distinct from the snow.
-Menus, the title screen and the map-less guide fallback keep the meadow look; in-game
-guide previews follow the board's theme through the shared grass field.
+Screen switches re-scope the theme (navigation → `renderer.sync_theme_to_screen`):
+non-game screens always resolve to the meadow, so a retained themed atlas, grass field
+or shadow palette never leaks into menus, the title or map-less guides; the game screen
+derives from the retained map's tier. In-game guide previews follow the board's theme
+through the shared grass field and the shared cell-shade color.
 
 ## 4. Controls
 

@@ -372,7 +372,11 @@ Renderer.prototype.draw_guide_preview = function(box, scene) {
         ctx.scale(box.w / (cols * cell), box.h / (rows * cell));
     }
     ctx.imageSmoothingEnabled = false;
-    var grass = this.grassField || this._guide_grass_field(cols, rows);
+    // The board's grass field only on the game screen (it carries the map's
+    // theme); menu screens use the meadow fallback bake, so a retained
+    // themed field never leaks into map-less guides (SPEC §3.4).
+    var grass = (this.screen_name === 'game' ? this.grassField : null)
+        || this._guide_grass_field(cols, rows);
     if (grass && ctx.drawImage) {
         var gw = Math.min(grass.width || cols * cell, cols * cell);
         var gh = Math.min(grass.height || rows * cell, rows * cell);
@@ -479,7 +483,9 @@ Renderer.prototype.draw_guide_preview = function(box, scene) {
                     autotile_cell_mask(cols, rows, cells, x, y, 'grass')), x, y, 0, 0, false, 0);
             }
             if ((x + y) % 2 === 1) {
-                ctx.fillStyle = 'rgba(10,40,5,0.08)';
+                // Same shading policy as the board (board.mjs cell_shade_color).
+                ctx.fillStyle = typeof self.cell_shade_color === 'function'
+                    ? self.cell_shade_color() : 'rgba(10,40,5,0.08)';
                 ctx.fillRect(x * cell, y * cell, cell, cell);
             }
             var ground = grounds[cell_key(x, y)];
