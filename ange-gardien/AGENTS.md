@@ -105,10 +105,11 @@ scope; Node tools, tests, and standalone debug pages stay outside `src/`.
 | `src/ui/gestures.mjs` | Explicit scroll/pan state machines and motion physics |
 | `src/render/renderer.mjs` | Renderer constructor, frame presentation, board composition, shared constants (`RENDER_W`, `RENDER_H`, `CELL`, etc.), `angle_for_dir`, `ease_in_out`; a live run must be driven through the frame flow's simulation callback — `frame()` without it warns once per run |
 | `src/render/camera.mjs` | Visibility, camera bounds/follow/pan, screen-to-world conversion, and the board zoom: range (`min_board_zoom`, `max_board_zoom` = S + 1), detents (`board_zoom_detents`), anchor-preserving apply (`apply_board_zoom`, `set_board_zoom`), animated steps/snap (`step_board_zoom_detent`, `snap_board_zoom`, `animate_board_zoom`, `update_zoom_anim`), clamping and reset (extends `Renderer.prototype`) |
-| `src/render/sprites.mjs` | Atlas loading, sprite drawing/tinting, and glow/ground-shadow caches (extends `Renderer.prototype`) |
+| `src/render/sprites.mjs` | Atlas loading, sprite drawing/tinting, glow/ground-shadow caches, and the environment-theme atlas bake (`set_theme`, `_theme_atlas` — extends `Renderer.prototype`) |
 | `src/ui/frame.mjs` | Viewport frame wiring: the safe-area probe (`AGFrame.read_safe_insets`), canvas-relative insets, `compute_ui_layout`, and `draw_ui_framed` — the single UI-draw transform choke point every UI-draw path uses (extends `Renderer.prototype`) |
 | `src/render/animations.mjs` | Sprite animation timing and frame selection (`ANIMS`, `anim_frame`, `anim_frames`, `anim_duration`) |
 | `src/render/grass.mjs` | Procedural grass and meadow field bakers (`bake_grass_field`, `bake_meadow_field`) and color ladders |
+| `src/render/themes.mjs` | Pure data: environment themes (meadow/autumn/winter per 6-level band, SPEC §3.4), `theme_for_tier`, per-sprite-rect recolor rules — leaf module, zero imports |
 | `src/render/` — `background.mjs`, `board.mjs`, `text.mjs`, `ui.mjs`, `particles.mjs`, `toudou.mjs`, `butterfly.mjs`, `effects.mjs` | Focused drawing and effect modules (extend `Renderer.prototype`) |
 | `src/render/transition.mjs` | Screen-transition state machine (dithered fade, iris wipe, parallax menu push), Bayer dither tiles, content-layer capture, `AGTransition`, and the `Renderer.prototype.draw` wrap that composites the frames |
 | `src/core/version.js` | Classic build-version single source for the service-worker cache and module adapter |
@@ -205,6 +206,14 @@ or `src/render/renderer.mjs`, which are already large.
   separators) sit in an explicit per-file allowlist in `tests/test-font.js`.
 - If the save shape changes, update validation and migration in `src/core/save.mjs` and
   test compatible older saves. Do not discard valid progress.
+- Environment themes (SPEC §3.4) are data in `src/render/themes.mjs`. `set_map` derives
+  the theme from `map.tier`; `set_theme` (sprites.mjs) swaps `renderer.atlas` to a
+  cached per-theme variant baked by per-sprite-rect remaps — never atlas-wide, so a hex
+  shared with a gameplay-critical sprite (the carrot tops share the bush greens) only
+  changes inside listed sprites — and clears the pixel-derived caches. Gameplay-critical
+  sprites must never match a recolor rule (audited in `tests/test-themes.js`). The bake
+  functions take optional palette parameters defaulting to the meadow constants; the
+  golden bake tests pin those defaults byte-identical.
 
 ## Scripts and generated assets
 
@@ -334,6 +343,6 @@ stated only in the code.
 
 ## Backlog
 
-- [ ] New map environments styles (purely cosmetic). Every n levels would have a new style (like in the classic Sonic games).
+- [x] New map environments styles (purely cosmetic). Every n levels would have a new style (like in the classic Sonic games). — done: every 6 levels, autumn (7–12) and winter (13–18), meadow kept (1–6).
 - [ ] Sounds: add a few variations to the click and arrow effects that are selected randomly when used.
 - [ ] Music: rework the music engine to have an atmosphere reminiscent to the Super NES.

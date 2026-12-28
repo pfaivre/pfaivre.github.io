@@ -21,6 +21,7 @@ import { AGGestures } from './gestures.mjs';
 // to its prototype as a side effect. Import order ensures all extensions
 // are applied before boot() constructs the first Renderer.
 import { Renderer, arrow_angle_for, CELL } from '../render/renderer.mjs';
+import '../render/themes.mjs';
 import '../render/camera.mjs';
 import '../render/sprites.mjs';
 import '../render/text.mjs';
