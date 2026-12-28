@@ -364,6 +364,22 @@ test('layout: settings Retour matches the boutique — bottom, level-select size
     });
 });
 
+test('layout: a frame too short to host any content region reports a zero scroll range', function() {
+    // SPEC 4.3 modal policy applied to the screens: with the viewport
+    // clamped to zero height, no input may scroll an invisible offset and
+    // focus reveal cannot strand an invisible focus ring.
+    const tinySettings = L.settings(320, 100, 1);
+    assertEqual(tinySettings.viewportH, 0, 'settings viewport clamps to zero on an ultra-short frame');
+    assertTrue(tinySettings.contentH > 0, 'settings content still exists');
+    assertEqual(tinySettings.maxScroll, 0, 'settings reports a zero scroll range');
+    const tinyShop = L.shop(844, 150, 2, E.BUYABLES, '', layout_wrap(2), text_line_h(2));
+    assertEqual(tinyShop.viewportH, 0, 'shop viewport clamps to zero on an ultra-short frame');
+    assertTrue(tinyShop.contentH > 0, 'shop content still exists');
+    assertEqual(tinyShop.maxScroll, 0, 'shop reports a zero scroll range');
+    // Normal frames are unaffected.
+    assertTrue(L.settings(320, 240, 1).maxScroll > 0, 'normal frames still scroll');
+});
+
 test('layout: shop header tiers keep one full card row visible on short frames', function() {
     function ux(scale, n) { return Math.round(n * scale); }
     // Short touch landscape without a status message: the hugging header

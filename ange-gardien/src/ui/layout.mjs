@@ -40,7 +40,12 @@ const AGLayout = (function() {
         layout.viewportTop = top;
         layout.viewportH = Math.max(0, viewportH);
         layout.contentH = Math.max(0, contentH);
-        layout.maxScroll = Math.max(0, layout.contentH - layout.viewportH);
+        // A frame too short to host any content region reports a zero
+        // scroll range (the modal policy, SPEC 4.3): no input scrolls an
+        // invisible offset and focus reveal cannot strand an invisible
+        // focus ring.
+        layout.maxScroll = layout.viewportH > 0
+            ? Math.max(0, layout.contentH - layout.viewportH) : 0;
         return layout;
     }
     function reveal(layout, offset, r) {
@@ -248,7 +253,7 @@ const AGLayout = (function() {
         }, headerH, h - headerH - navH - bottomGap, contentH);
     }
 
-// Fixed bottom Retour shared by the shop and settings: centered, sized
+    // Fixed bottom Retour shared by the shop and settings: centered, sized
     // like the level-select nav buttons (100x32 virtual px), lowered to
     // 12 virtual px above the bottom edge, outside the scroll region
     // (which ends just above it).
