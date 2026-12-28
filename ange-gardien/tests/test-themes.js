@@ -594,6 +594,16 @@ test('themes: the atlas bake remaps listed rects only, caches variants, spares d
         assertTrue(r.atlas === atlas, 'meadow restores the base atlas');
         r.set_theme('autumn');
         assertTrue(r.atlas === baked, 'the autumn variant is cached across switches');
+        // Winter leg: re-fill the bush rect with a frost-sentinel hex and
+        // switch to winter — the bake must remap it to the frost tone while
+        // the carrot rect (no matching rule) keeps its meadow green. This
+        // drives the shared recolor_rect helper through the real _theme_atlas.
+        fillSolid(atlas, 0, 0, 4, 2, [0x6c, 0xc4, 0x7b, 0xff]); // #6cc47b
+        r.set_theme('winter');
+        assertTrue(rectColors(r.atlas, frames['bush-a']).has('#e4f0f8'),
+            'winter: sentinel rect takes the frost tone (grass base2)');
+        assertTrue(rectColors(r.atlas, frames['carrot']).has('#58b368'),
+            'winter: carrot rect untouched (no matching rule)');
         // a renderer whose atlas was assigned directly (no load) is left alone
         const r2 = Object.create(E.Renderer.prototype);
         r2.theme = E.THEMES.meadow;
@@ -640,4 +650,57 @@ test('themes: recolor destinations stay relationally pinned to their palettes', 
         'autumn leaf colors are the bush base/light/highlight/dark destinations');
     assertEqual(autumn.leafRim, m['#2e4a26'],
         'autumn leaf rim is the bush outline destination');
+});
+
+test('themes: frost-cap sentinels keep the meadow near-identical and map relationally', () => {
+    // The frost caps are authored art (graphics-lab/gen_bush.js frost_caps):
+    // sentinel hexes one blue unit off the light/highlight tones, sitting on
+    // the top edge of every leaf's lit patch. This pins the contract the
+    // comments promise: a near-identical meadow (one blue unit on cap pixels
+    // only), a pixel-exact autumn via parent destinations, and winter caps
+    // on the grass base2 snow tone.
+    const PX = new Function(read_src('tools/px_lib.js') + '\n;return PX_LIB;')();
+    const CAP_LIGHT = '#6cc47b', CAP_HI = '#a5e3af';
+    const PARENT = { '#6cc47b': '#6cc47a', '#a5e3af': '#a5e3ae' };
+    const LIT = new Set(['#6cc47a', '#a5e3ae', CAP_LIGHT, CAP_HI]);
+
+    // Relational pins on the rule maps.
+    const autumnMap = E.THEMES.autumn.recolor.find(r => r.prefix === 'bush-').map;
+    assertEqual(autumnMap[CAP_LIGHT], autumnMap['#6cc47a'],
+        'autumn: light sentinel follows its parent tone destination');
+    assertEqual(autumnMap[CAP_HI], autumnMap['#a5e3ae'],
+        'autumn: highlight sentinel follows its parent tone destination');
+    const winterMap = E.THEMES.winter.recolor.find(r => r.prefix === 'bush-').map;
+    assertEqual(winterMap[CAP_LIGHT], E.THEMES.winter.grass.base2,
+        'winter: cap tone is the winter grass base2');
+    assertEqual(winterMap[CAP_HI], E.THEMES.winter.grass.base2,
+        'winter: both sentinels take the same snow tone');
+
+    for (const name of ['bush-a', 'bush-b', 'bush-c', 'bush-d']) {
+        const px = PX.parse_px(name, read_src('sprites-pixel/' + name + '.px'));
+        const colors = PX.px_colors(px);
+        let caps = 0, maxDelta = 0;
+        for (let y = 0; y < px.h; y++) {
+            for (let x = 0; x < px.w; x++) {
+                const c = colors[y][x];
+                if (c !== CAP_LIGHT && c !== CAP_HI) { continue; }
+                caps++;
+                // Top-edge invariant: nothing lit above a cap pixel.
+                const above = y > 0 ? colors[y - 1][x] : null;
+                assertTrue(!LIT.has(above),
+                    name + ': cap at (' + x + ',' + y + ') has no lit pixel above');
+                // Meadow near-identity: substituting the parent tone changes
+                // the pixel by exactly one blue unit (non-cap pixels are
+                // untouched by construction — only caps are substituted).
+                const a = parseInt(c.slice(1), 16), b = parseInt(PARENT[c].slice(1), 16);
+                const d = Math.max(
+                    Math.abs(((a >> 16) & 255) - ((b >> 16) & 255)),
+                    Math.abs(((a >> 8) & 255) - ((b >> 8) & 255)),
+                    Math.abs((a & 255) - (b & 255)));
+                maxDelta = Math.max(maxDelta, d);
+            }
+        }
+        assertTrue(caps > 0, name + ': carries cap pixels');
+        assertEqual(maxDelta, 1, name + ': meadow delta is one blue unit, cap pixels only');
+    }
 });

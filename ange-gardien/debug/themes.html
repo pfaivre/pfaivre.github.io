@@ -71,11 +71,11 @@
   </main>
 
   <script type="module">
-    import { THEMES, THEME_ORDER, THEME_BAND_SIZE, theme_for_tier, recolor_applies_to } from '../src/render/themes.mjs';
+    import { THEMES, THEME_ORDER, THEME_BAND_SIZE, theme_for_tier } from '../src/render/themes.mjs';
     import { bake_grass_field } from '../src/render/grass.mjs';
     import { bake_pond_water } from '../src/render/background.mjs';
     import { make_rng } from '../src/core/engine.mjs';
-    import { compile_recolor_map, remap_pixels } from '../src/render/sprites.mjs';
+    import { recolor_rect } from '../src/render/sprites.mjs';
     import { SPRITES, SPRITES_ATLAS } from '../src/generated/sprites-pixel-data.mjs';
     import { LEVELS } from '../src/core/levels.mjs';
     import { createThemesDebug } from './themes-debug.mjs';
@@ -101,6 +101,7 @@
     });
 
     var STRIP_W = 264, STRIP_H = 40, SPRITE_SCALE = 2, SEED = 0x7e11;
+    var built = []; // { theme, name, canvas } — every canvas the self-check inspects
 
     // Render #rrggbb tokens as a swatch followed by their code.
     function swatchify(text) {
@@ -135,8 +136,10 @@
       return cv;
     }
 
-    // One atlas frame with the theme's recolor rules applied in order —
-    // the same per-rect remap the renderer's _theme_atlas performs.
+    // One atlas frame recolored through recolor_rect — the canonical helper
+    // shared with the renderer's _theme_atlas, so this page cannot drift
+    // from the game's own remap path. Returns the figure and its canvas
+    // (the self-check inspects the pixels).
     function spriteCell(img, name, theme) {
       var f = SPRITES[name];
       var fig = document.createElement('figure');
@@ -149,18 +152,13 @@
       var octx = off.getContext('2d');
       octx.imageSmoothingEnabled = false;
       octx.drawImage(img, f.x, f.y, f.w, f.h, 0, 0, f.w, f.h);
-      theme.recolor.forEach(function(rule) {
-        if (!recolor_applies_to(rule, name)) { return; }
-        var data = octx.getImageData(0, 0, f.w, f.h);
-        remap_pixels(data.data, compile_recolor_map(rule.map));
-        octx.putImageData(data, 0, 0);
-      });
+      recolor_rect(octx, 0, 0, f.w, f.h, name, theme);
       ctx.drawImage(off, 0, 0, f.w, f.h, 0, 0, f.w * SPRITE_SCALE, f.h * SPRITE_SCALE);
       var cap = document.createElement('figcaption');
       cap.textContent = name;
       fig.appendChild(cv);
       fig.appendChild(cap);
-      return fig;
+      return { fig: fig, canvas: cv };
     }
 
     function buildColumn(img, id) {
@@ -175,7 +173,9 @@
         lab.className = 'strip-label';
         lab.textContent = pair[0];
         col.appendChild(lab);
-        col.appendChild(strip(theme, pair[1]));
+        var stripCv = strip(theme, pair[1]);
+        col.appendChild(stripCv);
+        built.push({ theme: id, name: pair[0], canvas: stripCv });
       });
       var lab2 = document.createElement('div');
       lab2.className = 'strip-label';
@@ -185,7 +185,9 @@
       wrap.className = 'sprites';
       TD.PREVIEW_SPRITES.forEach(function(name) {
         if (!SPRITES[name]) { return; }
-        wrap.appendChild(spriteCell(img, name, theme));
+        var cell = spriteCell(img, name, theme);
+        wrap.appendChild(cell.fig);
+        built.push({ theme: id, name: name, canvas: cell.canvas });
       });
       col.appendChild(wrap);
       var table = document.createElement('table');
@@ -205,14 +207,64 @@
       return col;
     }
 
+    // Self-check (the AGENTS.md convention: every debug page reports one on
+    // its RESULT line): inspect the actual pixels of every canvas built.
+    function opaqueCount(cv) {
+      var d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+      var n = 0;
+      for (var i = 3; i < d.length; i += 4) { if (d[i] !== 0) { n++; } }
+      return n;
+    }
+    function hasColor(cv, hex) {
+      var n = parseInt(hex.slice(1), 16);
+      var r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+      var d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+      for (var i = 0; i < d.length; i += 4) {
+        if (d[i] === r && d[i + 1] === g && d[i + 2] === b && d[i + 3] === 255) { return true; }
+      }
+      return false;
+    }
+    function selfCheck() {
+      var checks = 0, failures = [];
+      function check(ok, label) { checks++; if (!ok) { failures.push(label); } }
+      function canvasOf(themeId, name) {
+        for (var i = 0; i < built.length; i++) {
+          if (built[i].theme === themeId && built[i].name === name) { return built[i].canvas; }
+        }
+        return null;
+      }
+      built.forEach(function(e) {
+        check(opaqueCount(e.canvas) > 0, e.theme + '/' + e.name + ' is blank');
+      });
+      ['bush-a', 'bush-b', 'bush-c', 'bush-d'].forEach(function(name) {
+        var winter = canvasOf('winter', name);
+        var meadow = canvasOf('meadow', name);
+        var autumn = canvasOf('autumn', name);
+        check(!!winter && hasColor(winter, '#e4f0f8'),
+          'winter ' + name + ' has no frost tone');
+        check(!!meadow && !hasColor(meadow, '#e4f0f8'),
+          'meadow ' + name + ' is unexpectedly frosted');
+        check(!!meadow && (hasColor(meadow, '#6cc47b') || hasColor(meadow, '#a5e3af')),
+          'meadow ' + name + ' lost its sentinel pixels');
+        check(!!autumn && !hasColor(autumn, '#e4f0f8'),
+          'autumn ' + name + ' is unexpectedly frosted');
+        check(!!autumn && (hasColor(autumn, '#d97e2e') || hasColor(autumn, '#eba24a')),
+          'autumn ' + name + ' lost its parent destinations');
+      });
+      var ok = failures.length === 0;
+      document.getElementById('result').textContent =
+        'RESULT themes=' + THEME_ORDER.length +
+        ' sprites=' + TD.PREVIEW_SPRITES.length +
+        ' levels=' + LEVELS.length +
+        ' checks=' + checks + ' all_ok=' + ok +
+        (ok ? '' : ' FAIL: ' + failures.join('; '));
+    }
+
     var img = new Image();
     img.onload = function() {
       var host = document.getElementById('themes');
       THEME_ORDER.forEach(function(id) { host.appendChild(buildColumn(img, id)); });
-      document.getElementById('result').textContent =
-        'RESULT themes=' + THEME_ORDER.length +
-        ' sprites=' + TD.PREVIEW_SPRITES.length +
-        ' levels=' + LEVELS.length;
+      selfCheck();
     };
     img.onerror = function() {
       document.getElementById('result').textContent = 'JSERROR atlas image failed to load';

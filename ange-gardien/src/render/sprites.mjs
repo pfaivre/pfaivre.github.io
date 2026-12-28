@@ -70,6 +70,20 @@ export function remap_pixels(data, lookup) {
     return data;
 }
 
+// Applies every recolor rule of `theme` matching `name` to the rect
+// (x, y, w, h) of `ctx`, in rule order — the per-rect remap shared by
+// _theme_atlas below and the theme debug page (debug/themes.html), so the
+// two paths cannot drift. Exported for the page and the unit tests.
+export function recolor_rect(ctx, x, y, w, h, name, theme) {
+    for (var r = 0; r < theme.recolor.length; r++) {
+        var rule = theme.recolor[r];
+        if (!recolor_applies_to(rule, name)) { continue; }
+        var imgData = ctx.getImageData(x, y, w, h);
+        remap_pixels(imgData.data, compile_recolor_map(rule.map));
+        ctx.putImageData(imgData, x, y);
+    }
+}
+
 // The atlas variant for a theme: the base image for the meadow (and whenever
 // no bake is possible — no DOM, no 2d pixel access, no frames yet), else a
 // lazily baked, cached recolored copy. Bakes need the loaded frames (the
@@ -97,16 +111,9 @@ Renderer.prototype._theme_atlas = function(theme) {
     c.imageSmoothingEnabled = false;
     c.drawImage(base, 0, 0);
     var frames = this.frames;
-    for (var r = 0; r < theme.recolor.length; r++) {
-        var rule = theme.recolor[r];
-        var lookup = compile_recolor_map(rule.map);
-        for (var name in frames) {
-            if (!recolor_applies_to(rule, name)) { continue; }
-            var f = frames[name];
-            var imgData = c.getImageData(f.x, f.y, f.w, f.h);
-            remap_pixels(imgData.data, lookup);
-            c.putImageData(imgData, f.x, f.y);
-        }
+    for (var name in frames) {
+        var f = frames[name];
+        recolor_rect(c, f.x, f.y, f.w, f.h, name, theme);
     }
     this._themeAtlases[theme.id] = cv;
     return cv;

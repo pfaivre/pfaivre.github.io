@@ -136,8 +136,10 @@ const WINTER = {
         // graphics-lab/gen_bush.js authors sentinel hexes on the top edge of
         // every leaf's lit patch (#6cc47b on light pixels, #a5e3af on
         // highlight pixels — one blue unit off the parent tone, so the
-        // rule-less meadow stays visually identical; the .px letters are
-        // assigned by scan order at emit time and carry no meaning here).
+        // rule-less meadow stays near-identical: only cap pixels differ, by
+        // one blue unit, pinned numerically in tests/test-themes.js; the .px
+        // letters are assigned by scan order at emit time and carry no
+        // meaning here).
         // The body keeps the cool green ramp; only the authored cap pixels
         // take the snow tone #e4f0f8 (the winter grass base2), so each leaf
         // wears a cool-white cap that belongs to the snow field's palette

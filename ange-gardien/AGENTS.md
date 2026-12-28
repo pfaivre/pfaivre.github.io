@@ -59,9 +59,9 @@ For browser-level checks, use:
 - `tests/test-render.html` for rendering;
 - `debug/index.html` for the debug-page index and browser harness links;
 - `debug/sprites.html`, `debug/autotile.html`, `debug/audio.html`,
-  `debug/particles.html`, `debug/transitions.html`, `debug/glow.html`, and
-  `debug/font.html` for focused visual debugging (each reports a self-check on
-  its RESULT line). `debug/font.html` tries arbitrary text in proportional vs
+  `debug/particles.html`, `debug/transitions.html`, `debug/glow.html`,
+  `debug/themes.html`, and `debug/font.html` for focused visual debugging
+  (each reports a self-check on its RESULT line). `debug/font.html` tries arbitrary text in proportional vs
   legacy monospaced rendering and inspects the per-glyph metrics.
 
 Append `#debug` to the app URL to expose `window.__AG`, which provides frame stepping,

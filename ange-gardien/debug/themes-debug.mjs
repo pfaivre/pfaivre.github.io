@@ -1,9 +1,9 @@
 // Theme debug page logic — pure factory, no DOM and no imports: every
 // dependency is injected, so tests/test-debug-themes.js can evaluate this
-// file bare (mjsToClassic + new Function) exactly like the browser page
-// does. The page itself is debug/themes.html; it boots the real bakes and
-// the real atlas there and calls back into these helpers for everything
-// measurable.
+// file bare (mjsToClassic + new Function) with the same injected
+// dependencies the browser page passes. The page itself is debug/themes.html;
+// it boots the real bakes and the real atlas there and calls back into these
+// helpers for everything measurable.
 //
 // Conventions: data_rows values are plain strings; the page renders every
 // #rrggbb token it finds as a color swatch next to its code.

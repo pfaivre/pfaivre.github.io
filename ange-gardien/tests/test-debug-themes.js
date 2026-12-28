@@ -1,7 +1,7 @@
 // Tests for the theme debug page logic (debug/themes.html + debug/themes-debug.mjs).
-// The factory is evaluated bare — mjsToClassic + new Function, the same way the
-// browser page imports it — against the real theme data from E, so the page's
-// measurable logic is pinned without a browser.
+// The factory is evaluated bare (mjsToClassic + new Function) with the same
+// injected dependencies the browser page passes, against the real theme data
+// from E, so the page's measurable logic is pinned without a browser.
 
 const TD = new Function(
     mjsToClassic(read_src('debug/themes-debug.mjs')) +
@@ -76,7 +76,11 @@ test('debug-themes: the page wires the factory to the real modules and the hub',
     assertTrue(html.includes("from '../src/render/background.mjs'"),
         'page imports the real water bake');
     assertTrue(html.includes("from '../src/render/sprites.mjs'"),
-        'page imports the real remap functions');
+        'page imports the real remap module');
+    assertTrue(html.includes('recolor_rect'),
+        'page drives the canonical recolor_rect helper shared with _theme_atlas');
+    assertTrue(html.includes('all_ok'),
+        'page reports a real pixel self-check on its RESULT line');
     assertTrue(html.includes("from '../src/generated/sprites-pixel-data.mjs'"),
         'page imports the real atlas');
     assertTrue(html.includes('id="themes"'), 'columns host present');
