@@ -140,21 +140,16 @@ export function createMenuScreens({
         var offset = clamp_current_scroll();
         var save = get_save();
 
-        if (layout.narrow) {
-            r.draw_text_sh(cx, ux(12), 'Boutique', '#ffffff', ts(1), true);
-            var wtxt2 = 'Pièces : ' + save.coin_wallet;
-            var tw2 = r.text_width(wtxt2, ts(1));
-            var x02 = Math.round(cx - (ux(16) + ux(4) + tw2) / 2);
-            r.sprite('coin-1', x02, ux(34), ux(16), ux(16));
-            r.draw_text_left_sh(x02 + ux(20), ux(36), wtxt2, '#ffd166', ts(1));
-        } else {
-            r.draw_text_sh(cx, ux(16), 'Boutique', '#ffffff', ts(2), true);
-            var wtxt = 'Pièces : ' + save.coin_wallet;
-            var tw = r.text_width(wtxt, ts(1));
-            var x0 = Math.round(cx - (ux(16) + ux(4) + tw) / 2);
-            r.sprite('coin-1', x0, ux(44), ux(16), ux(16));
-            r.draw_text_left_sh(x0 + ux(20), ux(46), wtxt, '#ffd166', ts(1));
-        }
+        // Header geometry comes from the layout: the header tiers compact it
+        // on short frames, and tier 0 reproduces the historical narrow/wide
+        // split (small title on narrow, big title on wide).
+        var hd = layout.header;
+        r.draw_text_sh(cx, hd.titleY, 'Boutique', '#ffffff', hd.titleBig ? ts(2) : ts(1), true);
+        var wtxt = 'Pièces : ' + save.coin_wallet;
+        var tw = r.text_width(wtxt, ts(1));
+        var x0 = Math.round(cx - (ux(16) + ux(4) + tw) / 2);
+        r.sprite('coin-1', x0, hd.walletY, ux(16), ux(16));
+        r.draw_text_left_sh(x0 + ux(20), hd.walletTextY, wtxt, '#ffd166', ts(1));
         layout.statusRows.forEach(function(line) {
             r.draw_text_sh(cx, line.y, line.text, '#eaf6ff', ts(1));
         });

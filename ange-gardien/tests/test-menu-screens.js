@@ -220,6 +220,7 @@ test('menu screens: shop preserves wallet, visible rows, pips, and buy actions',
         widgets,
         layout: {
             narrow: true,
+            header: { tier: 0, titleY: 12, titleBig: false, walletY: 32, walletTextY: 36 },
             viewportTop: 100,
             viewportH: 120,
             maxScroll: 300,

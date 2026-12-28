@@ -251,15 +251,58 @@ const AGLayout = (function() {
     function shop(w, h, scale, items, status, wrap, minLineH) {
         var isNarrow = narrow(w, h, scale);
         var compact = isNarrow || w < ux(scale, 560);
-        var cardX = ux(scale, 8), cardW = w - 2 * cardX;
+        // The cards column is capped at 480 virtual px and centered on wide
+        // frames; narrower frames keep the full-width column.
+        var cardW = Math.min(ux(scale, 480), w - 2 * ux(scale, 8));
+        var cardX = Math.round((w - cardW) / 2);
         var buttonW = ux(scale, 72), buttonH = ux(scale, 32);
         // minLineH is the real height of one text line (glyphs + shadow
         // offset); stacked lines must never overlap, whatever the font metrics.
         var lineH = Math.max(ux(scale, 10), minLineH || 0);
-        var statusY = isNarrow ? ux(scale, 92) : ux(scale, 64);
         var statusLines = status ? wrap(status, Math.max(1, w - ux(scale, 32))) : [];
-        var baseHeaderH = isNarrow ? ux(scale, 104) : ux(scale, 80);
-        var headerH = baseHeaderH + Math.max(0, statusLines.length - 1) * lineH;
+        var statusExtra = Math.max(0, statusLines.length - 1) * lineH;
+        // Retour sits at the bottom like the other pages: fixed, centered,
+        // outside the scroll region, which ends just above it. Sized like
+        // the level-select nav buttons (100x32 virtual px) and lowered to
+        // 12 virtual px above the bottom edge to give the viewport room.
+        var back = rect(Math.round((w - ux(scale, 100)) / 2), h - ux(scale, 44), ux(scale, 100), ux(scale, 32));
+        // Header tiers (levels precedent): the bottom Retour reserves its
+        // slot below the scroll viewport, so on short touch-landscape frames
+        // the tier-0 header can leave less than one full card row visible —
+        // which no scroll position can reveal. Compact the header (smaller
+        // title, tighter wallet/status) until one full base row fits. Tier 0
+        // keeps the historical wide header; the narrow tier 0 also reclaims
+        // the slot the old top Retour left (status moves up, header shrinks
+        // from 104 to 68 virtual px). Tiers carry TEXT-TOP positions; the
+        // coin's y is derived so the 16-virtual-px coin box stays vertically
+        // centered on the 8-virtual-px glyph body of the wallet text (both
+        // draws are top-anchored): walletY = walletTextY - (16 - 8) / 2.
+        // The drawing side reads layout.header to match the active tier.
+        var tiers = isNarrow
+            ? [ { titleY: 12, titleBig: false, walletTextY: 36, statusY: 56, baseH: 68 },
+                { titleY: 8, titleBig: false, walletTextY: 24, statusY: 42, baseH: 54 } ]
+            : [ { titleY: 16, titleBig: true, walletTextY: 46, statusY: 64, baseH: 80 },
+                { titleY: 6, titleBig: false, walletTextY: 24, statusY: 40, baseH: 54 } ];
+        var minRowH = compact ? ux(scale, 72) : ux(scale, 56);
+        // Header height per tier. With a status message the full reserve
+        // applies (baseH + the extra wrapped lines). Without one the header
+        // HUGS the title and wallet — the coin bottom plus a small gap — so
+        // the band between the header and the list is reclaimed instead of
+        // being reserved for a message that is not there. (Messages appear
+        // on purchase feedback and stay until the next game exit.)
+        function tierHeaderH(i) {
+            var Ti = tiers[i];
+            var full = ux(scale, Ti.baseH) + statusExtra;
+            if (statusLines.length) { return full; }
+            var coinBottom = ux(scale, Ti.walletTextY) - ux(scale, 4) + ux(scale, 16);
+            return Math.min(coinBottom + ux(scale, 8), full);
+        }
+        var ti = 0;
+        while (ti < tiers.length - 1 &&
+            back.y - ux(scale, 8) - tierHeaderH(ti) < minRowH) { ti++; }
+        var T = tiers[ti];
+        var headerH = tierHeaderH(ti);
+        var statusY = ux(scale, T.statusY);
         var textX = cardX + ux(scale, 42);
         var textW = Math.max(1, cardW - ux(scale, 42) - (compact ? ux(scale, 16) : buttonW + ux(scale, 16)));
         var rows = [], y = headerH;
@@ -279,16 +322,16 @@ const AGLayout = (function() {
             });
             y += rowH;
         });
-        var back = isNarrow
-            ? rect(Math.round((w - ux(scale, 88)) / 2), ux(scale, 56), ux(scale, 88), ux(scale, 28))
-            : rect(w - ux(scale, 96) - ux(scale, 8), ux(scale, 8), ux(scale, 88), ux(scale, 28));
         var statusRows = statusLines.map(function(text, i) {
             return { text: text, y: statusY + i * lineH };
         });
         return scroll_metrics({
             narrow: isNarrow, compact: compact, cardX: cardX, cardW: cardW,
-            rows: rows, back: back, statusRows: statusRows
-        }, headerH, h - headerH - ux(scale, 8), y - headerH);
+            rows: rows, back: back, statusRows: statusRows,
+            header: { tier: ti, titleY: ux(scale, T.titleY), titleBig: T.titleBig,
+                walletY: ux(scale, T.walletTextY) - ux(scale, 4),
+                walletTextY: ux(scale, T.walletTextY) }
+        }, headerH, back.y - ux(scale, 8) - headerH, y - headerH);
     }
 
     function settings(w, h, scale) {
