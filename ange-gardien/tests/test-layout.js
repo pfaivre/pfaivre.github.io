@@ -338,6 +338,32 @@ test('layout: shop Retour sits at the bottom, level-select size, outside the scr
         'last row stops at the viewport bottom at max scroll');
 });
 
+test('layout: settings Retour matches the boutique — bottom, level-select size, outside the scroll region', function() {
+    function ux(scale, n) { return Math.round(n * scale); }
+    const viewports = [[1920, 1080, 2], [1280, 720, 1], [844, 390, 1.5], [390, 844, 1.5], [320, 568, 2], [320, 240, 1]];
+    viewports.forEach(function(vp) {
+        const w = vp[0], h = vp[1], scale = vp[2];
+        const layout = L.settings(w, h, scale);
+        const back = layout.back, at = w + 'x' + h + '@' + scale;
+        assertEqual(back.w, ux(scale, 100), 'level-select-sized Retour width: ' + at);
+        assertEqual(back.h, ux(scale, 32), 'level-select-sized Retour height: ' + at);
+        assertEqual(back.x, Math.round((w - back.w) / 2), 'Retour centered: ' + at);
+        assertEqual(back.y, h - ux(scale, 44), 'Retour lowered to 12 virtual px above the bottom: ' + at);
+        assertTrue(back.y + back.h <= h, 'Retour inside the frame: ' + at);
+        assertTrue(back.y >= layout.viewportTop, 'Retour below the header: ' + at);
+        // The scroll viewport ends just above the fixed button, so no
+        // content can ever draw under it, at any scroll offset.
+        assertEqual(layout.viewportTop + layout.viewportH, back.y - ux(scale, 8),
+            'scroll viewport ends above Retour: ' + at);
+        // Same geometry as the boutique's Retour on the same frame.
+        const shop = L.shop(w, h, scale, E.BUYABLES, '', layout_wrap(Math.max(1, Math.round(scale))),
+            text_line_h(Math.max(1, Math.round(scale))));
+        assertDeepEqual([back.x, back.y, back.w, back.h],
+            [shop.back.x, shop.back.y, shop.back.w, shop.back.h],
+            'settings Retour identical to the boutique Retour: ' + at);
+    });
+});
+
 test('layout: shop header tiers keep one full card row visible on short frames', function() {
     function ux(scale, n) { return Math.round(n * scale); }
     // Short touch landscape without a status message: the hugging header

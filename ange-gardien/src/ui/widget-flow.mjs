@@ -95,7 +95,23 @@ export function createWidgetFlow({
         var screen = get_screen();
         var layout = current_layout();
         if (!layout || layout.maxScroll === undefined) { return 0; }
-        return scroll_gesture.clamp(screen, layout);
+        var offset = scroll_gesture.clamp(screen, layout);
+        // Draw-path quantization (scroll sync): the draw primitives round
+        // differently — wood faces snap to the virtual pixel grid, text and
+        // buttons round to whole frame px, panels draw at exact
+        // coordinates — so a fractional offset makes them advance in
+        // different step sizes and visibly desync during animated scrolls
+        // (text and background not scrolling 1:1). Snapping the offset to
+        // the virtual grid makes every primitive move in identical steps.
+        // The gesture keeps the raw fractional offset for its physics;
+        // only the draw/build path reads this quantized value. The two rest
+        // positions (0 and maxScroll) return the raw offset so content at
+        // rest draws exactly as before, even when maxScroll is off-grid;
+        // overscroll offsets stay negative/above maxScroll so the rubber
+        // band still draws, in grid steps.
+        if (offset === 0 || offset === layout.maxScroll) { return offset; }
+        var s = ui_s();
+        return Math.round(offset / s) * s;
     }
 
     function scrollable_widget(w) {

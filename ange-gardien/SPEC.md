@@ -241,6 +241,16 @@ clamps overscroll. Wheel input and focus movement on scrollable widgets cancel f
 changing screens resets scroll state. Reduced motion makes target
 changes and snap-back immediate and suppresses fling.
 
+The gesture keeps a raw fractional offset for its physics, but the draw path reads it
+snapped to the virtual pixel grid (whole multiples of the UI scale): the draw primitives
+round differently (wood faces snap to the grid, text and buttons round to whole frame px,
+panels draw at exact coordinates), so an unsnapped offset would make them advance in
+different step sizes and visibly desync — text and background must scroll exactly 1:1
+together. The rest positions (0 and maxScroll) keep the raw offset so content at rest
+draws exactly as before, and overscroll offsets still draw past the edges (the rubber
+band), in grid steps. Widget hit targets are built from the same snapped offset, so what
+is drawn is what is clickable.
+
 Generic modals (win, fail, reset, release notes) draw their content left-aligned below the
 title, 12 virtual px from the panel's side edges. When the content is taller than the region
 between the header and the button row, it scrolls inside that region instead of being
@@ -451,7 +461,9 @@ outside it.
    full-width click targets, the rows' focus ring), then a red-tinted **Réinitialiser**
    button 6 virtual px below with side margins inside the panel as the last element (with
    save-reset confirmation); **Retour** stays fixed at the bottom, outside the scroll
-   region, and returns to the level select. Labels never spill past the panel or a button
+   region, sized like the other pages' nav buttons (100×32 virtual px, 12 px above the
+   bottom edge — identical geometry to the boutique's Retour), and returns to the level
+   select. Labels never spill past the panel or a button
    face: on narrow screens each label drops to the largest integer text scale that fits
    (minimum 1, so glyphs stay on the pixel grid), text and underline shrinking together.
    The Guide link opens the complete paged guide

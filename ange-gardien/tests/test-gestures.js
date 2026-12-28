@@ -41,7 +41,10 @@ test('gestures: focus reveal uses rectangles in target scroll coordinates', func
 test('gestures: setting an unchanged scroll target still cancels fling', function() {
     const layout = G.AGLayout.settings(320, 240, 1);
     const scroll = G.AGGestures.create_scroll(['settings']);
-    scroll.set_target('settings', layout, 40, true, false);
+    // The initial target stays well inside maxScroll so the fling
+    // destination below remains in bounds (the settings viewport grew when
+    // Retour moved to the bottom, shrinking maxScroll).
+    scroll.set_target('settings', layout, 24, true, false);
     scroll.begin_drag('settings', 200, 180, 0);
     scroll.move_drag('settings', layout, 170, 10);
     assertEqual(scroll.end_drag('settings', layout, 20, true, false), 'flinging');
