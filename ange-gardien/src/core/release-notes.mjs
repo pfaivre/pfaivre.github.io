@@ -20,6 +20,7 @@ export const RELEASE_NOTES = [
             '- Boutique : la liste des articles est limitée en largeur et centrée sur grand écran.',
             '- Boutique : le bouton Retour passe en bas, comme sur les autres pages.',
             '- Réglages : le bouton Retour passe en bas, comme sur les autres pages.',
+            '- Texte : espacement proportionnel des lettres, plus compact et lisible.',
         ] },
     { version: 'v56',
         notes: [
