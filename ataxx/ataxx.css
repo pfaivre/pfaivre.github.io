@@ -180,19 +180,24 @@ header .header-back {
 
 /* the board sits in a wrapper that reserves a slim band on top and on the
    left for the coordinate labels (a–g, 7–1), shown only when the AI trace
-   is on (body.trace-on). The wrapper owns the sizing; the board fills the
-   remaining content box. The band is a fixed px custom property so the
-   strips' offsets match the padding exactly, whatever the font sizes (an em
-   value would resolve differently on the strips than on the wrapper) */
+   is on (body.trace-on). The band padding applies only with body.trace-on:
+   when the coordinates are hidden the band collapses so the board stays
+   centered and reclaims the space. The wrapper owns the sizing; the board
+   fills the remaining content box. The band is a fixed px custom property
+   so the strips' offsets match the padding exactly, whatever the font sizes
+   (an em value would resolve differently on the strips than on the wrapper) */
 #board-wrap {
     --coord-band: 22px;
     position: relative;
     width: 100%;
     max-width: 480px;
     margin: 10px auto 0;
+    box-sizing: border-box;
+}
+
+body.trace-on #board-wrap {
     padding-top: var(--coord-band);  /* room for the column labels */
     padding-left: var(--coord-band); /* room for the row labels */
-    box-sizing: border-box;
 }
 
 #board {
