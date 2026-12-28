@@ -479,4 +479,77 @@
                 v[3] + ': generated grid == committed .px');
         }
     });
+
+    test('generators: ui-star « uistar-b » design contract', function() {
+        // The approved 24x24 regular plush star (round-3 redraw). Pins the
+        // design decisions beyond pixel correspondence: native size, mirror
+        // symmetry, rotational symmetry (filled-cell IoU under 72° rotations,
+        // background excluded — it agrees trivially and would inflate the
+        // score; a square pixel grid cannot reach 1 because 72° does not map
+        // pixels to pixels), the approved palettes, the outline seal, and
+        // the flat empty state.
+        const S = new Function(read_src('graphics-lab/pxdraw.js') +
+            read_src('graphics-lab/gen_star.js') +
+            '\n;return { uiStar: uiStar, PD: PXDRAW, STAR: STAR };')();
+        const filled = S.uiStar(true), empty = S.uiStar(false);
+        const OUT = '#5b4636', SLOT = '#e9dfc8';
+        const RAMP = ['#fff8dc', '#ffeda8', '#ffe08a', '#ffd166', '#f5b82e', '#e89b1c'];
+
+        assertEqual(filled.w, 24, 'ui-star native width is 24');
+        assertEqual(filled.h, 24, 'ui-star native height is 24');
+        assertEqual(empty.w, 24, 'ui-star-off native width is 24');
+        assertEqual(empty.h, 24, 'ui-star-off native height is 24');
+
+        // Mirror symmetry: every row reads the same reversed (cell centres
+        // sit at x+0.5, so the axis falls between the two centre columns).
+        for (const g of [filled, empty]) {
+            g.px.forEach(function(row, y) {
+                assertDeepEqual(row, row.slice().reverse(), 'mirror-symmetric row ' + y);
+            });
+        }
+
+        // Rotational symmetry: filled-cell IoU between the mask and its
+        // 72°/144°/216°/288° rotations about the generator's star centre.
+        // The approved design measures 0.94-0.96; 0.90 is the floor.
+        const isFilled = function(g, x, y) {
+            return y >= 0 && y < g.h && x >= 0 && x < g.w && g.px[y][x] !== null;
+        };
+        for (const deg of [72, 144, 216, 288]) {
+            const a = deg * Math.PI / 180;
+            let inter = 0, union = 0;
+            for (let y = 0; y < filled.h; y++) {
+                for (let x = 0; x < filled.w; x++) {
+                    const dx = x + 0.5 - S.STAR.CX, dy = y + 0.5 - S.STAR.CY;
+                    const rx = S.STAR.CX + dx * Math.cos(a) - dy * Math.sin(a);
+                    const ry = S.STAR.CY + dx * Math.sin(a) + dy * Math.cos(a);
+                    const gx = Math.floor(rx), gy = Math.floor(ry);
+                    const rot = gx >= 0 && gx < filled.w && gy >= 0 && gy < filled.h &&
+                        isFilled(filled, gx, gy);
+                    const orig = isFilled(filled, x, y);
+                    if (orig && rot) { inter++; }
+                    if (orig || rot) { union++; }
+                }
+            }
+            assertTrue(union > 0 && inter / union >= 0.90,
+                'rotational IoU at ' + deg + '° >= 0.90 (got ' + (inter / union).toFixed(3) + ')');
+        }
+
+        // Approved palettes: the filled star uses exactly the border plus the
+        // six-step yellow ramp; the empty star is flat (border + one fill).
+        const colorsOf = function(g) {
+            const seen = {};
+            g.px.forEach(function(row) {
+                row.forEach(function(c) { if (c !== null) { seen[c] = true; } });
+            });
+            return Object.keys(seen).sort();
+        };
+        assertDeepEqual(colorsOf(filled), [OUT].concat(RAMP).sort(),
+            'filled palette == border + approved 6-step ramp');
+        assertDeepEqual(colorsOf(empty), [OUT, SLOT].sort(),
+            'empty palette == border + single flat fill');
+
+        // The outline seal: no fill colour touches transparency.
+        assertDeepEqual(S.PD.checkSeal(filled, 'ui-star', OUT), [], 'filled seal');
+        assertDeepEqual(S.PD.checkSeal(empty, 'ui-star-off', OUT), [], 'empty seal');
+    });
 })();

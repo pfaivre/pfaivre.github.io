@@ -11,6 +11,7 @@ Do not edit generated outputs directly.
 | `autotile/wall-*.px` (16 primitives) | `graphics-lab/gen_wall.js`, `mossy` style | `WALL_EMIT=mossy node graphics-lab/gen_wall.js` |
 | `tile-grass-blob*.px`, `tile-cut-blob*.px`, `tile-wall-blob*.px` (47 of each), and `wall-down.px` | `tools/px_pack.js`, `src/core/autotile.js`, and the primitive files above | `node tools/px_pack.js` |
 | `title.px` (title-screen emblem) | `graphics-lab/gen_title.js`, from the committed `font-big.px` (the carrot is drawn in the generator) | `TITLE_EMIT=1 node graphics-lab/gen_title.js` then `node tools/px_pack.js` |
+| `ui-star.px`, `ui-star-off.px` (UI rating stars, 24x24 « uistar-b »), `star.px` (burst particle) | `graphics-lab/gen_star.js` (the star shape is drawn in the generator) | `UISTAR_EMIT=uistar-b node graphics-lab/gen_star.js` (rating pair) or `STAR_EMIT=star-a node graphics-lab/gen_star.js` (particle), then `node tools/px_pack.js` |
 | Other top-level `*.px` files | Their individual `graphics-lab/gen_*.js` owner, or the hand-authored source when no generator exists | See the owning generator; pack with `node tools/px_pack.js` |
 
 `npm run generate:primitives` runs the three primitive commands. `npm run generate:pixels`
