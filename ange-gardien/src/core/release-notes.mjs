@@ -12,10 +12,6 @@
 export const RELEASE_NOTES_CAP = 8;
 
 export const RELEASE_NOTES = [
-    { version: 'v57',
-        notes: [
-            '- Nouvel artwork pour le titre.',
-        ] },
     { version: 'v56',
         notes: [
             '- Zoom du plateau de jeu : molette, pincement ou clavier.',
