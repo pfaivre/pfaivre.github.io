@@ -300,18 +300,23 @@ Ange Gardien releases follow a per-version branch workflow:
    user-facing changes in the PR body, and the release PR compiles the notes
    from the merged feature PRs.
 2. Each version is prepared on a fresh branch created on top of `main` and named
-   after the version (e.g. `staging-v56`). Branches are cheap: create a new one
+   after the version (e.g. `staging-v57`). Branches are cheap: create a new one
    for each version so every release's history stays self-contained.
 3. Each feature developed for the version lives on its own branch and merges
    into the version branch through a pull request.
 4. Every feature pull request must be reviewed by a review agent (e.g. the
    thermos skill) before merging. Address its findings or record explicitly why
    they are waived.
-5. Once all features for the version have merged into the version branch, open a
-   pull request from the version branch to `main` and test the app on a real
-   device. The repository owner is responsible for sign-off: the release PR
-   description carries the tickbox below, and checking it means the app has been
-   tested on a real device and signed off. Merge only once it is checked.
+5. Once all features have merged into the version branch, a review agent
+   (e.g. the thermos skill) passes over the full version delta
+   (`main..<version-branch>`) before the release pull request opens:
+   per-feature reviews miss cross-feature interactions. Findings are fixed
+   on the version branch first.
+6. Open a pull request from the version branch to `main` and test the app on
+   a real device. The repository owner is responsible for sign-off: the
+   release PR description carries the tickbox below, and checking it means
+   the app has been tested on a real device and signed off. Merge only once
+   it is checked.
 
    ```markdown
    - [ ] Tested on a real device and signed off by the repository owner
