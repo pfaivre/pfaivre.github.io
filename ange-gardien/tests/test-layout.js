@@ -2,9 +2,19 @@
 const L = E.AGLayout;
 const IL = E.AGIntroLayout;
 
-function layout_text_width(text, scale) {
-    const s = String(text).toUpperCase();
-    return (s.length - 1) * 6 * scale + 5 * scale;
+// Mirrors Renderer.text_width (src/render/text.mjs) on the generated
+// per-glyph metrics (E.FONT_METRICS): sum of the advances plus the last
+// glyph's ink width — proportional spacing, digits keep their tabular cell.
+function layout_text_width(text, scale, big) {
+    const g = E.FONT_METRICS[big ? 'font-big' : 'font'];
+    const s = String(text);
+    let w = 0;
+    for (let i = 0; i < s.length; i++) {
+        let idx = E.FONT_INDEX[s.charAt(i)];
+        if (idx === undefined) { idx = E.FONT_FALLBACK_INDEX; }
+        w += (i < s.length - 1 ? g.advance[idx] : g.ink_w[idx]) * scale;
+    }
+    return w;
 }
 
 // Height of one small-font text line including the unified shadow offset:
@@ -796,15 +806,13 @@ test('layout: rubber band resists overscroll and stays exact in bounds', functio
 });
 
 // Text measurement stub for AGIntroLayout.intro_screen, mirroring the renderer's
-// font metrics (small: cell 6x8, glyph 5x8, shadow +1; big: cell 10x16,
-// glyph 8x14, shadow +2 — src/render/text.mjs). Widths are
-// length-based, so letter case does not matter. titleSprite mirrors the
-// widget-flow wiring: the emblem's native size from the packed atlas data.
+// font metrics via layout_text_width above (generated per-glyph advances —
+// src/render/text.mjs; line heights: small glyph 8 + shadow 1, big glyph 14 +
+// shadow 2). titleSprite mirrors the widget-flow wiring: the emblem's native
+// size from the packed atlas data.
 function intro_measure_stub() {
     const width = function(text, scale, big) {
-        const s = String(text);
-        return big ? (s.length - 1) * 10 * scale + 8 * scale
-                   : (s.length - 1) * 6 * scale + 5 * scale;
+        return layout_text_width(text, scale, big);
     };
     return {
         width: width,

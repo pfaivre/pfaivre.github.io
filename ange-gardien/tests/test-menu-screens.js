@@ -1,3 +1,17 @@
+// Real small-font width on the generated per-glyph metrics (E.FONT_METRICS,
+// src/render/text.mjs): sum of the advances plus the last glyph's ink width.
+function real_small_width(text, scale) {
+    const g = E.FONT_METRICS['font'];
+    const s = String(text);
+    let w = 0;
+    for (let i = 0; i < s.length; i++) {
+        let idx = E.FONT_INDEX[s.charAt(i)];
+        if (idx === undefined) { idx = E.FONT_FALLBACK_INDEX; }
+        w += (i < s.length - 1 ? g.advance[idx] : g.ink_w[idx]) * scale;
+    }
+    return w;
+}
+
 function menuRecorder(realText) {
     const calls = [];
     const ctx = {
@@ -7,9 +21,9 @@ function menuRecorder(realText) {
         fillRect: (...args) => { calls.push(['fillRect', ctx.fillStyle, ...args]); },
         strokeRect: (...args) => { calls.push(['strokeRect', ctx.strokeStyle, ctx.lineWidth, ...args]); }
     };
-    // Real small-font metrics (cw 6, gw 5, gh 8, shadow offset 1 —
-    // src/render/text.mjs) when realText is set, the recorder fake otherwise.
-    const smallWidth = (text, scale) => (String(text).length - 1) * 6 * scale + 5 * scale;
+    // Real small-font metrics (real_small_width above) when realText is set,
+    // the recorder fake otherwise.
+    const smallWidth = real_small_width;
     const target = {
         calls,
         ctx,
@@ -346,7 +360,7 @@ test('menu screens: settings labels fit inside the panel on narrow touch screens
     });
     f.screens.draw_settings(f.renderer);
     const panel = layout.panel;
-    const smallWidth = (text, s) => (String(text).length - 1) * 6 * s + 5 * s;
+    const smallWidth = real_small_width;
     // Sanity: without fitting, the link label WOULD overflow this panel.
     assertTrue(smallWidth('Notes de version', scale) > panel.w - 40 - 24,
         'the raw link label overflows without fitting');
@@ -359,14 +373,16 @@ test('menu screens: settings labels fit inside the panel on narrow touch screens
             'label fits the panel: ' + text + ' at scale ' + s);
     });
     // The reset button label fits inside its face (the widget carries the
-    // fitted scale when the raw label overflows).
+    // fitted scale when the raw label overflows). The face maxW mirrors
+    // draw_fitted_button (src/ui/menu-screens.mjs): w.w - ux(16).
     const reset = menuCalls(f.calls, 'draw_button')
         .map(call => call[1]).find(w => w.action === 'reset');
     assertTrue(reset, 'reset button drawn');
     const resetScale = reset.scale || scale;
-    assertTrue(smallWidth(reset.label, resetScale) <= reset.w - 16,
+    const faceMaxW = reset.w - 16 * scale;
+    assertTrue(smallWidth(reset.label, resetScale) <= faceMaxW,
         'reset label fits its face at scale ' + resetScale);
-    assertTrue(smallWidth(reset.label, scale) > reset.w - 16,
+    assertTrue(smallWidth(reset.label, scale) > faceMaxW,
         'the raw reset label overflows without fitting');
 });
 

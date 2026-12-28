@@ -59,8 +59,10 @@ For browser-level checks, use:
 - `tests/test-render.html` for rendering;
 - `debug/index.html` for the debug-page index and browser harness links;
 - `debug/sprites.html`, `debug/autotile.html`, `debug/audio.html`,
-  `debug/particles.html`, `debug/transitions.html`, and `debug/glow.html`
-  for focused visual debugging (each reports a self-check on its RESULT line).
+  `debug/particles.html`, `debug/transitions.html`, `debug/glow.html`, and
+  `debug/font.html` for focused visual debugging (each reports a self-check on
+  its RESULT line). `debug/font.html` tries arbitrary text in proportional vs
+  legacy monospaced rendering and inspects the per-glyph metrics.
 
 Append `#debug` to the app URL to expose `window.__AG`, which provides frame stepping,
 tapping, keyboard input, widget inspection, and state inspection helpers.
@@ -315,13 +317,10 @@ Ange Gardien releases follow a per-version branch workflow:
 6. Once all features for the version have merged into the version branch, open a
    pull request from the version branch to `main` — it carries the version bump,
    the compiled release notes and any pending doc updates — and test the app on
-   a real device. The repository owner is responsible for sign-off: the release
-   PR description carries the tickbox below, and checking it means the app has
-   been tested on a real device and signed off. Merge only once it is checked.
-
-   ```markdown
-   - [ ] Tested on a real device and signed off by the repository owner
-   ```
+   a real device. Sign-off happens through GitHub reviews: the release PR must
+   receive an approving review from a repository admin (the owner), which means
+   the app has been tested on a real device and signed off. Merge only once that
+   review is approved.
 
 Hotfixes are out of scope for now: bugs are corrected in regular versions.
 No git tags: this repository delivers several apps and the deployed version is

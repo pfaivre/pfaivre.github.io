@@ -36,6 +36,7 @@
     // The real font contract, from the runtime module itself.
     function FontRenderer() {}
     const T = new Function('Renderer',
+        mjsToClassic(read_src('src/generated/font-metrics-data.mjs')) +
         mjsToClassic(read_src('src/render/text.mjs')) +
         '\n;return { FONT_CHARSET: FONT_CHARSET, FONT_BIG_COLS: FONT_BIG_COLS,' +
         ' FONT_BIG_CELL_W: FONT_BIG_CELL_W, FONT_BIG_CELL_H: FONT_BIG_CELL_H,' +
