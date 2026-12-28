@@ -301,18 +301,23 @@ Ange Gardien releases follow a per-version branch workflow:
    user-facing changes in the PR body, and the release PR compiles the notes
    from the merged feature PRs.
 2. Each version is prepared on a fresh branch created on top of `main` and named
-   after the version (e.g. `staging-v56`). Branches are cheap: create a new one
+   after the version (e.g. `staging-v57`). Branches are cheap: create a new one
    for each version so every release's history stays self-contained.
 3. Each feature developed for the version lives on its own branch and merges
    into the version branch through a pull request.
 4. Every feature pull request must be reviewed by a review agent (e.g. the
    thermos skill) before merging. Address its findings or record explicitly why
-   they are waived.
-5. Once all features for the version have merged into the version branch, open a
-   pull request from the version branch to `main` and test the app on a real
-   device. The repository owner is responsible for sign-off: the release PR
-   description carries the tickbox below, and checking it means the app has been
-   tested on a real device and signed off. Merge only once it is checked.
+   they are waived. Only feature pull requests need this pass: the release pull
+   request is gated by the real-device test and sign-off in point 6 instead.
+5. The version branch also takes direct commits for small fixes and release
+   preparation (review findings, merging `main` back in); features still go
+   through pull requests.
+6. Once all features for the version have merged into the version branch, open a
+   pull request from the version branch to `main` — it carries the version bump,
+   the compiled release notes and any pending doc updates — and test the app on
+   a real device. The repository owner is responsible for sign-off: the release
+   PR description carries the tickbox below, and checking it means the app has
+   been tested on a real device and signed off. Merge only once it is checked.
 
    ```markdown
    - [ ] Tested on a real device and signed off by the repository owner
