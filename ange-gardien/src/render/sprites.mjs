@@ -1,5 +1,6 @@
 import { Renderer } from './renderer.mjs';
 import { SPRITES, SPRITES_ATLAS } from '../generated/sprites-pixel-data.mjs';
+import { theme_by_id, recolor_applies_to } from './themes.mjs';
 
 export function load_sprites(on_done) {
     var frames = {};
@@ -17,9 +18,145 @@ Renderer.prototype.load = function(on_done) {
     var self = this;
     load_sprites(function(frames, atlas) {
         self.frames = frames;
+        self._baseAtlas = atlas;
         self.atlas = atlas;
+        // Theme atlases bake from the frames' atlas rects: drop any bake
+        // attempted before the sprites were loaded, then re-apply the
+        // current theme (a set_map may have run before the load finished).
+        self._themeAtlases = {};
+        self._apply_theme();
         on_done(frames);
     });
+};
+
+// --- Environment theme atlases (themes.mjs) -------------------------------
+// A theme recolors LISTED sprite rects only — never atlas-wide — so a hex
+// shared with a gameplay-critical sprite (the carrot tops share the bush
+// greens) changes only inside the listed sprites. The recolored variant is a
+// full-atlas-size canvas with the SAME frame rects, so every draw path
+// (sprite, cell_sprite, overflow re-blits, shadow silhouettes) keeps working
+// unchanged against this.atlas.
+
+export function hex_to_rgb(hex) {
+    var n = parseInt(hex.slice(1), 16);
+    return [(n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff];
+}
+
+// {'#rrggbb': '#rrggbb'} -> { (r<<16|g<<8|b): [r, g, b] } for remap_pixels.
+export function compile_recolor_map(map) {
+    var lookup = {};
+    for (var src in map) {
+        var s = hex_to_rgb(src);
+        lookup[(s[0] << 16) | (s[1] << 8) | s[2]] = hex_to_rgb(map[src]);
+    }
+    return lookup;
+}
+
+// In-place RGBA remap: exact hex matches take the destination color, alpha
+// and unmapped/transparent pixels pass through untouched. Deterministic and
+// in-place — exported so the unit tests can pin it on synthetic pixel arrays
+// without a canvas.
+export function remap_pixels(data, lookup) {
+    for (var i = 0; i < data.length; i += 4) {
+        if (data[i + 3] === 0) { continue; }
+        var key = (data[i] << 16) | (data[i + 1] << 8) | data[i + 2];
+        var hit = lookup[key];
+        if (hit) {
+            data[i] = hit[0];
+            data[i + 1] = hit[1];
+            data[i + 2] = hit[2];
+        }
+    }
+    return data;
+}
+
+// Applies every recolor rule of `theme` matching `name` to the rect
+// (x, y, w, h) of `ctx`, in rule order — the per-rect remap shared by
+// _theme_atlas below and the theme debug page (debug/themes.html), so the
+// two paths cannot drift. Exported for the page and the unit tests.
+export function recolor_rect(ctx, x, y, w, h, name, theme) {
+    for (var r = 0; r < theme.recolor.length; r++) {
+        var rule = theme.recolor[r];
+        if (!recolor_applies_to(rule, name)) { continue; }
+        var imgData = ctx.getImageData(x, y, w, h);
+        remap_pixels(imgData.data, compile_recolor_map(rule.map));
+        ctx.putImageData(imgData, x, y);
+    }
+}
+
+// The atlas variant for a theme: the base image for the meadow (and whenever
+// no bake is possible — no DOM, no 2d pixel access, no frames yet), else a
+// lazily baked, cached recolored copy. Bakes need the loaded frames (the
+// rects); without them the base is returned and NOT cached, so a later load
+// re-bakes properly.
+Renderer.prototype._theme_atlas = function(theme) {
+    var base = this._baseAtlas || null;
+    if (!base || !theme || theme.id === 'meadow' || !theme.recolor || !theme.recolor.length) {
+        return base;
+    }
+    if (!this.frames || typeof document === 'undefined' || !document.createElement) {
+        return base;
+    }
+    if (!this._themeAtlases) { this._themeAtlases = {}; }
+    var hit = this._themeAtlases[theme.id];
+    if (hit) { return hit; }
+    var cv = document.createElement('canvas');
+    cv.width = base.width;
+    cv.height = base.height;
+    var c = cv.getContext('2d');
+    if (!c || !c.drawImage || typeof c.getImageData !== 'function' ||
+        typeof c.putImageData !== 'function') {
+        return base;
+    }
+    c.imageSmoothingEnabled = false;
+    c.drawImage(base, 0, 0);
+    var frames = this.frames;
+    for (var name in frames) {
+        var f = frames[name];
+        recolor_rect(c, f.x, f.y, f.w, f.h, name, theme);
+    }
+    this._themeAtlases[theme.id] = cv;
+    return cv;
+};
+
+// Re-derive this.atlas for the current theme. The base atlas is captured at
+// load(); code that assigns this.atlas directly (tests, fake DOMs) has no
+// base — the atlas then stays untouched (the meadow needs no variant, and
+// other themes cannot bake without the base image; load() re-applies the
+// theme once the real atlas arrives).
+Renderer.prototype._apply_theme = function() {
+    if (!this._baseAtlas) { return; }
+    this.atlas = this._theme_atlas(this.theme) || this._baseAtlas;
+};
+
+// Switch the environment theme (themes.mjs) BY ID: swaps the atlas to the
+// theme's recolored variant and drops every cache baked from atlas pixels or
+// theme colors, so the next use rebakes against the new theme. The id is
+// normalized through theme_by_id (unknown -> meadow), so the stored theme is
+// always a canonical THEMES entry — one representation, one cache identity.
+// Called by set_map (renderer.mjs) with the map tier's theme and by
+// sync_theme_to_screen on screen switches; safe to call with the current
+// theme (no cache invalidation then).
+Renderer.prototype.set_theme = function(id) {
+    var theme = theme_by_id(id);
+    var changed = !this.theme || this.theme.id !== theme.id;
+    this.theme = theme;
+    this._apply_theme();
+    // The frame clears the whole bitmap (clearRect), so wherever the world
+    // rect does not cover the canvas the CSS background shows through as a
+    // solid margin. Keep that margin on the theme's water base so it matches
+    // the pond (the meadow default lives in ange-gardien.css #board-canvas).
+    // Guarded: test fakes and offscreen canvases may carry no style.
+    if (this.canvas && this.canvas.style) {
+        this.canvas.style.background = theme.water.base;
+    }
+    if (!changed) { return; }
+    this._shadowBands = {};
+    this._shadowSils = {};
+    this._tintCache = {};
+    this._glowSrcCache = {};
+    this._glowCache = {};
+    this._groundShadowCache = {};
 };
 
 // Snap an axis-aligned dest rect to the BACKING-pixel grid of the current
@@ -296,14 +433,22 @@ const GROUND_SHADOW_COLOR_STOPS = [
     [1, 'rgba(25, 45, 18, 0)']
 ];
 
+// The ground-shadow gradient stops: the current theme's (themes.mjs), the
+// meadow constant by default. The blob cache is cleared on set_theme, so a
+// theme switch rebakes against the new stops.
+Renderer.prototype._ground_shadow_stops = function() {
+    return (this.theme && this.theme.groundShadow) || GROUND_SHADOW_COLOR_STOPS;
+};
+
 Renderer.prototype._ground_shadow_direct = function(c, cx, cy, rx, ry, alpha) {
     c.save();
     if (alpha !== undefined && alpha < 1) { c.globalAlpha *= alpha; }
     c.translate(cx, cy);
     c.scale(1, ry / rx);
     var g = c.createRadialGradient(0, 0, 1, 0, 0, rx);
-    for (var i = 0; i < GROUND_SHADOW_COLOR_STOPS.length; i++) {
-        g.addColorStop(GROUND_SHADOW_COLOR_STOPS[i][0], GROUND_SHADOW_COLOR_STOPS[i][1]);
+    var stops = this._ground_shadow_stops();
+    for (var i = 0; i < stops.length; i++) {
+        g.addColorStop(stops[i][0], stops[i][1]);
     }
     c.fillStyle = g;
     c.beginPath();
@@ -325,8 +470,9 @@ Renderer.prototype._ground_shadow_canvas = function(rx, ry) {
     cc.translate(rx, ry);
     cc.scale(1, ry / rx);
     var g = cc.createRadialGradient(0, 0, 1, 0, 0, rx);
-    for (var i = 0; i < GROUND_SHADOW_COLOR_STOPS.length; i++) {
-        g.addColorStop(GROUND_SHADOW_COLOR_STOPS[i][0], GROUND_SHADOW_COLOR_STOPS[i][1]);
+    var stops = this._ground_shadow_stops();
+    for (var i = 0; i < stops.length; i++) {
+        g.addColorStop(stops[i][0], stops[i][1]);
     }
     cc.fillStyle = g;
     cc.beginPath();

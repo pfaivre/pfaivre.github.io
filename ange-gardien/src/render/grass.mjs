@@ -48,22 +48,31 @@ export function emit_tone_row(c, x0, y, w, toneAt) {
     }
 }
 
-export function bake_grass_field_body(c, rng, x0, y0, w, h, sample) {
+// The default palette is the meadow: the module constants below. Theme
+// palettes (themes.mjs) carry the same shape — every named role plus the
+// ladder and its tone->position index.
+const DEFAULT_GRASS_PALETTE = { base: GRASS_BASE, shade: GRASS_SHADE,
+    deep: GRASS_DEEP, sun: GRASS_SUN, hi: GRASS_HI, deep2: GRASS_DEEP2,
+    shade2: GRASS_SHADE2, base2: GRASS_BASE2, sun2: GRASS_SUN2,
+    ladder: GRASS_LADDER, index: GRASS_INDEX };
+
+export function bake_grass_field_body(c, rng, x0, y0, w, h, sample, palette) {
+    if (!palette) { palette = DEFAULT_GRASS_PALETTE; }
     var patchAt = sample;
     var noiseSeed = (rng() * 4294967296) | 0;
     function toneAt(px, py) {
         var v = patchAt(px, py);
         var q = rng();
-        var tone = GRASS_BASE;
-        if (v > 0.55) { tone = q < Math.min(0.75, (v - 0.55) * 1.6) ? GRASS_SUN : GRASS_BASE; }
-        else if (v < -0.55) { tone = q < Math.min(0.75, (-v - 0.55) * 1.6) ? GRASS_SHADE : GRASS_BASE; }
+        var tone = palette.base;
+        if (v > 0.55) { tone = q < Math.min(0.75, (v - 0.55) * 1.6) ? palette.sun : palette.base; }
+        else if (v < -0.55) { tone = q < Math.min(0.75, (-v - 0.55) * 1.6) ? palette.shade : palette.base; }
         var h = grass_hash2(px, py, noiseSeed);
-        var i = GRASS_INDEX[tone];
-        var last = GRASS_LADDER.length - 1;
-        if (h < 0.06) { return GRASS_LADDER[Math.max(0, i - 2)]; }
-        if (h < 0.18) { return GRASS_LADDER[Math.max(0, i - 1)]; }
-        if (h > 0.94) { return GRASS_LADDER[Math.min(last, i + 2)]; }
-        if (h > 0.82) { return GRASS_LADDER[Math.min(last, i + 1)]; }
+        var i = palette.index[tone];
+        var last = palette.ladder.length - 1;
+        if (h < 0.06) { return palette.ladder[Math.max(0, i - 2)]; }
+        if (h < 0.18) { return palette.ladder[Math.max(0, i - 1)]; }
+        if (h > 0.94) { return palette.ladder[Math.min(last, i + 2)]; }
+        if (h > 0.82) { return palette.ladder[Math.min(last, i + 1)]; }
         return tone;
     }
     for (var y = 0; y < h; y++) {
@@ -77,8 +86,8 @@ export function bake_grass_field_body(c, rng, x0, y0, w, h, sample) {
             var sy = gy + ((rng() * 2) | 0);
             if (sx > w - 1 || sy > h - 1) { continue; }
             var vS = patchAt(sx, sy);
-            c.fillStyle = vS > 0.35 ? GRASS_HI
-                : (vS < -0.35 ? GRASS_DEEP : (rng() < 0.5 ? GRASS_SUN : GRASS_SHADE));
+            c.fillStyle = vS > 0.35 ? palette.hi
+                : (vS < -0.35 ? palette.deep : (rng() < 0.5 ? palette.sun : palette.shade));
             c.fillRect(x0 + sx, y0 + sy, 1, 1);
         }
     }
@@ -89,7 +98,7 @@ export function bake_grass_field_body(c, rng, x0, y0, w, h, sample) {
             var cy = gy + ((rng() * 7) | 0);
             var cw = 2 + ((rng() * 3) | 0);
             if (cx > w - cw || cy > h - 1) { continue; }
-            c.fillStyle = patchAt(cx, cy) < -0.35 ? GRASS_DEEP : GRASS_SHADE;
+            c.fillStyle = patchAt(cx, cy) < -0.35 ? palette.deep : palette.shade;
             c.fillRect(x0 + cx, y0 + cy, cw, 1);
         }
     }
@@ -103,10 +112,10 @@ export function bake_grass_field_body(c, rng, x0, y0, w, h, sample) {
             var dark = 0.05 + 0.16 * Math.max(0, -vB);
             var r = rng();
             if (r < light) {
-                c.fillStyle = vB > 0.35 ? GRASS_HI : GRASS_SUN;
+                c.fillStyle = vB > 0.35 ? palette.hi : palette.sun;
                 c.fillRect(x0 + bx, y0 + by, 1, 2 + ((rng() * 2) | 0));
             } else if (r < light + dark) {
-                c.fillStyle = GRASS_DEEP;
+                c.fillStyle = palette.deep;
                 c.fillRect(x0 + bx, y0 + by, 1, 1 + ((rng() * 2) | 0));
             }
         }
@@ -117,7 +126,7 @@ export function bake_grass_field_body(c, rng, x0, y0, w, h, sample) {
             var tx = gx + 1 + ((rng() * 9) | 0);
             var ty = gy + ((rng() * 11) | 0);
             if (tx > w - 2 || ty > h - 3) { continue; }
-            c.fillStyle = patchAt(tx, ty) > 0.35 ? GRASS_HI : GRASS_SUN;
+            c.fillStyle = patchAt(tx, ty) > 0.35 ? palette.hi : palette.sun;
             c.fillRect(x0 + tx, y0 + ty, 1, 3);
             c.fillRect(x0 + tx - 1, y0 + ty + 1, 1, 2);
             c.fillRect(x0 + tx + 1, y0 + ty + 1, 1, 2);
@@ -125,12 +134,12 @@ export function bake_grass_field_body(c, rng, x0, y0, w, h, sample) {
     }
 }
 
-export function bake_grass_field(c, rng, x0, y0, w, h) {
+export function bake_grass_field(c, rng, x0, y0, w, h, palette) {
     var seed = (rng() * 4294967296) | 0;
     bake_grass_field_body(c, rng, x0, y0, w, h, function(px, py) {
         var v = (grass_fbm(px, py, seed) - 0.5) * 3.5;
         return v < -1.2 ? -1.2 : (v > 1.2 ? 1.2 : v);
-    });
+    }, palette);
 }
 
 
@@ -260,7 +269,7 @@ export function bake_meadow_field(c, rng, x0, y0, w, h, density) {
 export {
     GRASS_BASE, GRASS_SHADE, GRASS_DEEP, GRASS_SUN, GRASS_HI,
     GRASS_DEEP2, GRASS_SHADE2, GRASS_BASE2, GRASS_SUN2,
-    GRASS_LADDER, GRASS_INDEX,
+    GRASS_LADDER, GRASS_INDEX, DEFAULT_GRASS_PALETTE,
     MEADOW_HAZE, MEADOW_FAR, MEADOW_MID, MEADOW_MID2, MEADOW_SPECK,
     MEADOW_HILL_A, MEADOW_HILL_B, MEADOW_SEED,
     MEADOW_LADDER, MEADOW_BANDS

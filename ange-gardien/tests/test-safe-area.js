@@ -10,6 +10,7 @@
 const renderSrc = ['src/core/levels.mjs', 'src/core/engine.mjs', 'src/ui/layout.mjs', 'src/ui/intro-layout.mjs', 'src/ui/gestures.mjs',
     'src/ui/guide.mjs',
     'src/render/animations.mjs', 'src/render/grass.mjs', 'src/core/autotile.mjs',
+    'src/render/themes.mjs',
     'src/render/renderer.mjs', 'src/render/camera.mjs', 'src/render/sprites.mjs',
     'src/generated/font-metrics-data.mjs',
     'src/render/text.mjs', 'src/render/particles.mjs', 'src/render/effects.mjs',

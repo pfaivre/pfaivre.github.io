@@ -28,11 +28,12 @@ Carrots and bushes can also grow on cut grass. Cut grass is walkable but never a
 player-placed items, including when it contains a carrot or bush.
 
 The start cell marks Toudou's initial position and facing. During placement, a band of
-white arrow heads marks the way he faces: static, tight against the edge of the
+arrow heads marks the way he faces: static, tight against the edge of the
 first-step cell nearest Toudou, pointing into that cell. Each head's point fills the
 next one's notch, so the band is continuous with no gaps between heads. An opacity wave
-travels along the band in the pointed direction (at rest under reduced motion). White
-keeps the band distinct from the terrain, and no carrot can sit under it: carrots
+travels along the band in the pointed direction (at rest under reduced motion). The band
+keeps a color distinct from the terrain in every environment — white on the meadow and
+autumn, ice blue on the winter snow (§3.4) — and no carrot can sit under it: carrots
 never grow on cells orthogonally adjacent to the start (§3.1). The band hides when
 the run starts (the hop frames show the direction then) and when the player places
 an arrow in that cell. Leaving the grid is a failure, not a separate playable area.
@@ -178,6 +179,35 @@ The vegetable is added to the save only when that run is won. A poof or lost run
 nothing. Once earned, a vegetable is no longer placed when its level is replayed.
 
 Collecting all eight vegetables completes the Jackpotager achievement.
+
+### 3.4 Environment bands
+
+Every 6 levels the map environment changes — purely cosmetic, like the zones of the
+classic Sonic games:
+
+| Levels | Environment |
+|--------|-------------|
+| 1–6 | Meadow (the original look) |
+| 7–12 | Autumn — golden dry grass, orange bushes, walls keep their green moss |
+| 13–18 | Winter — snow field, snow-dusted cool-green bushes, icy water, snow-capped walls |
+
+A theme recolors the procedural bakes (grass field, island fringe and cliff, pond
+water, water glints) and listed sprite families only (bushes, tufts, flowers, the
+grass/cut/wall autotiles, the lowered-wall slab). Gameplay-critical sprites — carrots,
+mines, coins, vegetables, Toudou, arrows, katanas, the halo, UI — never change color,
+so every object stays readable on every terrain; the recolor audit in the tests pins
+this. Recolors apply per sprite rect, never atlas-wide (the carrot tops share the bush
+greens, so an atlas-wide swap would recolor them too).
+
+Winter grows no flowers and has no butterfly; bush hits poof snow instead of leaves,
+and the start-direction band (§2.1) turns ice blue to stay distinct from the snow.
+Screen switches re-scope the theme (navigation → `renderer.sync_theme_to_screen`):
+non-game screens always resolve to the meadow, so a retained themed atlas, grass field
+or shadow palette never leaks into menus, the title or map-less guides; the game screen
+derives from the current map's tier. `set_map` is a game-screen operation — its callers
+enter through `show_screen('game')` first — and derives the theme from the new map's
+tier directly. In-game guide previews follow the board's theme through the shared grass
+field and the shared cell-shade color.
 
 ## 4. Controls
 
@@ -481,6 +511,11 @@ The game uses original, cute pastel pixel art: a chibi rabbit, a meadow island s
 by water, soft outlines, and a shared limited palette. Gameplay takes place in a fixed
 544×384 framebuffer with a 15×10 board of 32×32 tiles. The display scales with nearest
 neighbor sampling so pixels remain sharp.
+
+The map environment changes every 6 levels (§3.4) — meadow, autumn, winter. Themes are
+data-driven (`src/render/themes.mjs`): per-theme palettes drive the procedural bakes,
+and per-sprite-rect recolor maps bake a cached atlas variant per theme (`set_theme` in
+`src/render/sprites.mjs`); the meadow keeps the original atlas untouched.
 
 **Uniform pixel scaling.** The whole game renders on ONE global integer pixel scale S,
 derived from the safe frame on every resize (S = max(min, floor(min(frameW/544,

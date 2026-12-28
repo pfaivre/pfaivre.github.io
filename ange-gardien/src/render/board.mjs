@@ -9,11 +9,22 @@ import {
 const SHADOW_LEN = 6;
 const SHADOW_COLOR = 'rgba(25, 45, 18, 0.28)';
 
+// The alternating-cell shading aid color: the current theme's (themes.mjs),
+// the meadow literal by default. One policy point shared by the board bake
+// and the guide preview (ui.mjs) so the two can never drift apart.
+Renderer.prototype.cell_shade_color = function() {
+    return (this.theme && this.theme.cellShade) || 'rgba(10,40,5,0.08)';
+};
+
 Renderer.prototype.shadow_band = function(name, flip) {
     if (!this._shadowBands) { this._shadowBands = {}; }
+    // The band color follows the environment theme (themes.mjs); the cache
+    // hit check below rebakes when the color changed (set_theme also clears
+    // the cache outright).
+    var color = (this.theme && this.theme.shadowBand) || SHADOW_COLOR;
     var key = name + (flip ? '|mirror' : '');
     var hit = this._shadowBands[key];
-    if (hit && hit.len === SHADOW_LEN && hit.color === SHADOW_COLOR) { return hit; }
+    if (hit && hit.len === SHADOW_LEN && hit.color === color) { return hit; }
     var f = this.frames && this.frames[name];
     if (!f || !this.atlas) { return null; }
     var rTop = f.t === undefined ? 0 : f.t;
@@ -30,7 +41,7 @@ Renderer.prototype.shadow_band = function(name, flip) {
     }
     if (bMin < 0) { return null; }
     if (!this._shadowSils) { this._shadowSils = {}; }
-    var sil = this.tinted_frame(name, SHADOW_COLOR, this._shadowSils, 0);
+    var sil = this.tinted_frame(name, color, this._shadowSils, 0);
     if (!sil) { return null; }
     var Lps = [], bandH = 0;
     for (x = 0; x < f.w; x++) {
@@ -56,7 +67,7 @@ Renderer.prototype.shadow_band = function(name, flip) {
         c.drawImage(sil, sx, rTop, 1, Hp, 0, -Hp, 1, Hp);
         c.restore();
     }
-    var band = { cv: cv, top: bMin + 1, len: SHADOW_LEN, color: SHADOW_COLOR };
+    var band = { cv: cv, top: bMin + 1, len: SHADOW_LEN, color: color };
     this._shadowBands[key] = band;
     return band;
 };
@@ -72,6 +83,8 @@ Renderer.prototype.redraw_board = function() {
     c.imageSmoothingEnabled = false;
     c.clearRect(0, 0, RENDER_W, RENDER_H);
     var self = this;
+    // The alternating-cell shading aid follows the environment theme.
+    var cellShade = this.cell_shade_color();
     if (this.grassField) {
         c.drawImage(this.grassField, 0, 0, m.w * this.cell, m.h * this.cell,
             this.ox, this.oy, m.w * this.cell, m.h * this.cell);
@@ -124,7 +137,7 @@ Renderer.prototype.redraw_board = function() {
     }
     function darken_cell(x, y) {
         if ((x + y) % 2 === 1) {
-            c.fillStyle = 'rgba(10,40,5,0.08)';
+            c.fillStyle = cellShade;
             c.fillRect(self.ox + x * self.cell, self.oy + y * self.cell, self.cell, self.cell);
         }
     }

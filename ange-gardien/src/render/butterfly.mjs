@@ -98,6 +98,13 @@ export function butterfly_start_leg(st, rng, landBounds) {
 }
 
 Renderer.prototype.update_butterfly = function(dt, rng) {
+    // Environment themes without a butterfly (winter, themes.mjs) own the
+    // ambient policy HERE — both update and draw — so no gate can be missed
+    // at a call site: no spawn, state cleared, nothing drawn.
+    if (this.theme && this.theme.butterfly === false) {
+        this.butterfly = null;
+        return;
+    }
     if (this.reduced) { return; }
     rng = rng || Math.random;
     var lb = butterfly_landing_bounds(this);
@@ -131,6 +138,7 @@ Renderer.prototype.update_butterfly = function(dt, rng) {
 };
 
 Renderer.prototype.draw_butterfly = function() {
+    if (this.theme && this.theme.butterfly === false) { return; }
     var st = this.butterfly;
     var standing = this.reduced || !st;
     var x = standing ? BUTTERFLY_HOME_X : st.x;

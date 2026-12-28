@@ -25,6 +25,10 @@ export function createNavigation({
         els.canvas.style.cursor = '';
         invalidate_caches();
         renderer.screen_name = name;
+        // Environment themes (SPEC §3.4) re-scope on every screen switch:
+        // non-game screens draw the meadow, the game screen derives from the
+        // retained map's tier (set_map re-derives on level entry).
+        renderer.sync_theme_to_screen();
         renderer.guide_open = false;
         renderer.compute_ui_layout();
         // Board zoom (SPEC §4.6) resets to the default S on every screen

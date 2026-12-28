@@ -58,6 +58,7 @@ import * as audioModule from '../src/audio/engine.mjs';
 // defines Renderer, then extension modules add methods to its prototype.
 import * as animationsModule from '../src/render/animations.mjs';
 import * as grassModule from '../src/render/grass.mjs';
+import * as themesModule from '../src/render/themes.mjs';
 import * as rendererModule from '../src/render/renderer.mjs';
 import * as cameraModule from '../src/render/camera.mjs';
 import * as spritesModule from '../src/render/sprites.mjs';
@@ -112,6 +113,7 @@ const E = {
     ...gesturesModule,
     ...animationsModule,
     ...grassModule,
+    ...themesModule,
     ...rendererModule,
     ...cameraModule,
     ...spritesModule,
@@ -300,12 +302,14 @@ const CASE_FILES = [
     'test-render.js',
     'test-font.js',
     'test-debug-font.js',
+    'test-debug-themes.js',
     'test-render-fx.js',
     'test-render-shadows.js',
     'test-render-toudou-shadow.js',
     'test-start-hint.js',
     'test-intro.js',
     'test-background.js',
+    'test-themes.js',
     'test-butterfly.js',
     'test-anims.js',
     'test-title.js',

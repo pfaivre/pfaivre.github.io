@@ -2,6 +2,7 @@
 const renderSrc = ['src/core/levels.mjs', 'src/core/engine.mjs', 'src/ui/layout.mjs', 'src/ui/gestures.mjs',
     'src/ui/guide.mjs',
     'src/render/animations.mjs', 'src/render/grass.mjs', 'src/core/autotile.mjs',
+    'src/render/themes.mjs',
     'src/render/renderer.mjs', 'src/render/camera.mjs', 'src/render/sprites.mjs',
     'src/generated/font-metrics-data.mjs',
     'src/render/text.mjs', 'src/render/particles.mjs', 'src/render/effects.mjs',
@@ -1713,6 +1714,7 @@ test('render: guide preview uses board grass, shadows, and scene items without h
     r.uiLayout = { scale: 1 };
     r.board = { unused: true };
     r.grassField = { width: 192, height: 96, grass: true };
+    r.map = { seed: 1 }; // island context: the board-grass path needs a map (SPEC 3.4)
     r.atlas = { atlas: true };
     r.frames = {
         'toudou-air-right': { x: 0, y: 0, w: 24, h: 24 },
@@ -1780,6 +1782,7 @@ test('render: guide preview mirrors the thrown toggle and its shadow', () => {
     const r = new R.Renderer({ width: 544, height: 384, getContext: function() { return ctx; } });
     r.uiLayout = { scale: 1 };
     r.grassField = { width: 192, height: 96 };
+    r.map = { seed: 1 }; // island context (SPEC 3.4)
     r.atlas = { atlas: true };
     r.frames = { toggle: { x: 3, y: 4, w: 24, h: 24 } };
     r.sprite = function() {};
@@ -1809,6 +1812,7 @@ test('render: guide cut grass patch uses coherent board autotile edges', () => {
     const r = new R.Renderer({ width: 544, height: 384, getContext: function() { return ctx; } });
     r.uiLayout = { scale: 1 };
     r.grassField = { width: 192, height: 96 };
+    r.map = { seed: 1 }; // island context (SPEC 3.4)
     r.sprite = function(name) { sprites.push(name); };
     r.draw_guide_preview({ x: 0, y: 0, w: 192, h: 96 }, {
         w: 6, h: 3, items: [], ground: [
@@ -1838,6 +1842,7 @@ test('render: guide preview draws the stamped scene dims 1:1 into a matching box
     const r = new R.Renderer({ width: 544, height: 384, getContext: function() { return ctx; } });
     r.uiLayout = { scale: 1 };
     r.grassField = { width: worldW, height: worldH };
+    r.map = { seed: 1 }; // island context (SPEC 3.4)
     r.sprite = function() {};
     r.draw_guide_preview({ x: 0, y: 0, w: worldW, h: worldH },
         { w: E.GUIDE_SCENE_COLS, h: E.GUIDE_SCENE_ROWS, worldW: worldW, worldH: worldH, items: [] });
@@ -2031,14 +2036,18 @@ test('render: simulation_paused is the canonical run-gate policy', () => {
     assertEqual(r.simulation_paused(), false, 'no-op transition_active -> not paused by transition field alone');
 });
 
-test('render: capture() fill color in transition.mjs matches W_BASE (cross-file pin)', () => {
-    // transition.mjs loads standalone in Node (no renderer.mjs), so its capture()
-    // fill color is a hardcoded literal. This test catches drift between the
-    // literal and the canonical W_BASE / CSS background.
+test('render: capture() default fill in transition.mjs matches W_BASE (cross-file pin)', () => {
+    // transition.mjs loads standalone in Node (imports stripped), so its
+    // default capture fill is a literal — same pattern as PARALLAX_FRAC.
+    // begin_transition passes the old screen's theme water base explicitly
+    // (pinned functionally in test-transition.js); this pin catches drift
+    // between the default literal and the canonical W_BASE.
     const src = read_src('src/render/transition.mjs');
-    const m = src.match(/cx\.fillStyle = '(#[0-9a-f]{6})'; \/\/ = W_BASE/);
-    assertTrue(!!m, 'capture() fill literal found with W_BASE cross-reference');
-    assertEqual(m[1], R.W_BASE, 'capture fill == W_BASE (canvas CSS background)');
+    const m = src.match(/CAPTURE_FILL_DEFAULT = '(#[0-9a-f]{6})';/);
+    assertTrue(!!m, 'CAPTURE_FILL_DEFAULT literal found');
+    assertEqual(m[1], R.W_BASE, 'capture default fill == W_BASE (meadow CSS background)');
+    assertTrue(src.indexOf('this.theme.water.base') !== -1,
+        'begin_transition passes the theme water base as the capture fill');
 });
 
 test('render: transition.mjs PARALLAX_FRAC literal matches MENU_SWAY_FRAC (cross-file pin)', () => {
