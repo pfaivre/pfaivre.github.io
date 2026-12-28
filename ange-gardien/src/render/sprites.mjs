@@ -135,6 +135,14 @@ Renderer.prototype.set_theme = function(id) {
     var changed = !this.theme || this.theme.id !== theme.id;
     this.theme = theme;
     this._apply_theme();
+    // The frame clears the whole bitmap (clearRect), so wherever the world
+    // rect does not cover the canvas the CSS background shows through as a
+    // solid margin. Keep that margin on the theme's water base so it matches
+    // the pond (the meadow default lives in ange-gardien.css #board-canvas).
+    // Guarded: test fakes and offscreen canvases may carry no style.
+    if (this.canvas && this.canvas.style) {
+        this.canvas.style.background = theme.water.base;
+    }
     if (!changed) { return; }
     this._shadowBands = {};
     this._shadowSils = {};

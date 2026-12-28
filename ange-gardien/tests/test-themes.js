@@ -265,6 +265,31 @@ test('themes: set_theme switches the theme and clears derived caches only on cha
     assertEqual(r.theme.id, 'meadow', 'unknown id falls back to the meadow');
 });
 
+test('themes: set_theme keeps the canvas CSS margin on the theme water base', () => {
+    // The frame clearRect leaves bitmap pixels the world rect does not cover
+    // transparent, so the canvas CSS background shows as a solid margin
+    // around the world — it must follow the theme's water, not stay meadow.
+    const canvas = recording_canvas();
+    canvas.style = {};
+    const r = new R.Renderer(canvas);
+    r.set_theme('winter');
+    assertEqual(canvas.style.background, E.THEMES.winter.water.base,
+        'winter margin is the winter water base');
+    r.set_theme('autumn');
+    assertEqual(canvas.style.background, E.THEMES.autumn.water.base,
+        'autumn margin is the autumn water base');
+    r.set_theme('meadow');
+    assertEqual(canvas.style.background, E.THEMES.meadow.water.base,
+        'meadow margin is the meadow water base (the CSS default)');
+    r.set_theme('nope');
+    assertEqual(canvas.style.background, E.THEMES.meadow.water.base,
+        'unknown id falls back to the meadow margin');
+    // A canvas without style (test fakes, offscreen canvases) must not crash.
+    const r2 = new R.Renderer(recording_canvas());
+    r2.set_theme('winter');
+    assertEqual(r2.theme.id, 'winter', 'style-less canvas still switches theme');
+});
+
 test('themes: set_map derives the environment theme from the map tier', () => {
     const r = new R.Renderer(recording_canvas());
     function mapAt(tier) {
