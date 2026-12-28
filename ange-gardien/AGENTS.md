@@ -207,18 +207,21 @@ or `src/render/renderer.mjs`, which are already large.
 - If the save shape changes, update validation and migration in `src/core/save.mjs` and
   test compatible older saves. Do not discard valid progress.
 - Environment themes (SPEC §3.4) are data in `src/render/themes.mjs`. `set_map` derives
-  the theme from `map.tier`; `set_theme` (sprites.mjs, id-only) swaps `renderer.atlas`
-  to a cached per-theme variant baked by per-sprite-rect remaps — never atlas-wide, so
-  a hex shared with a gameplay-critical sprite (the carrot tops share the bush greens)
-  only changes inside listed sprites — and clears the pixel-derived caches.
-  `sync_theme_to_screen` (called by navigation.show_screen) re-scopes the theme on
-  every screen switch: non-game screens always resolve to the meadow. Ambient policies
-  live with their owners (the butterfly gates itself in butterfly.mjs, flowers in
-  build_decor); the cell-shade color is one shared helper (board.mjs
-  `cell_shade_color`) used by both the board and the guide preview. Gameplay-critical
-  sprites must never match a recolor rule (audited in `tests/test-themes.js`). The bake
-  functions take optional palette parameters defaulting to the meadow constants; the
-  golden bake tests pin those defaults byte-identical.
+  the theme from `map.tier` directly — it is a game-screen operation whose callers
+  enter through `show_screen('game')` first; `sync_theme_to_screen` (renderer.mjs,
+  called by navigation.show_screen) is the screen-switch boundary: non-game screens
+  always resolve to the meadow. `set_theme` (sprites.mjs, id-only) swaps
+  `renderer.atlas` to a cached per-theme variant baked by per-sprite-rect remaps —
+  never atlas-wide, so a hex shared with a gameplay-critical sprite (the carrot tops
+  share the bush greens) only changes inside listed sprites — and clears the
+  pixel-derived caches. Ambient policies live with their owners (the butterfly gates
+  itself in butterfly.mjs, flowers in build_decor); the cell-shade color is one shared
+  helper (board.mjs `cell_shade_color`) used by both the board and the guide preview.
+  Gameplay-critical sprites must never match a recolor rule (audited in
+  `tests/test-themes.js`, which also pins the tile-grass↔ladder and leaf↔bush color
+  relationships role-exactly). The bake functions take optional palette parameters
+  defaulting to the meadow constants; the golden bake tests pin those defaults
+  byte-identical.
 
 ## Scripts and generated assets
 

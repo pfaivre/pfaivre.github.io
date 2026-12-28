@@ -389,11 +389,9 @@ test('themes: screen switches re-scope the theme — menus and title keep the me
     r.map = null;
     r.sync_theme_to_screen();
     assertEqual(r.theme.id, 'meadow', 'map-less game screen resolves to the meadow');
-    // set_map itself enforces the invariant for direct renderer callers
-    r.screen_name = 'levels';
-    r.set_map(hand_map(15, 10, () => E.CELL_EMPTY,
-        { tier: 12, start: { x: 7, y: 5, dir: 0 } }), null);
-    assertEqual(r.theme.id, 'meadow', 'set_map on a non-game screen keeps the meadow');
+    // set_map itself is a game-screen operation (renderer.mjs contract): its
+    // callers enter through show_screen('game'), and navigation re-scopes
+    // the theme on every screen switch — derivation is covered above.
 });
 
 test('themes: the butterfly neither spawns nor draws on a winter map', () => {
@@ -588,31 +586,32 @@ test('themes: recolor destinations stay relationally pinned to their palettes', 
     // The hex-validity audit alone would not catch a theme whose grass
     // ladder changed without its tile-grass rule (or autumn leaf colors
     // drifting from the bush destinations) — these relationships are
-    // pinned here.
+    // pinned EXACTLY here: role-by-role maps, not sorted-set comparisons
+    // (a destination swap or a collapsed palette must fail).
     for (const id of ['autumn', 'winter']) {
         const theme = E.THEMES[id];
         const rule = theme.recolor.find(r => r.prefix === 'tile-grass-');
         assertTrue(!!rule, id + ' has a tile-grass rule');
-        // Sources are the meadow blade tones; destinations are the theme's
-        // own deep/deep2/shade/shade2 ladder roles.
-        assertDeepEqual(Object.keys(rule.map).sort(),
-            [E.THEMES.meadow.grass.deep, E.THEMES.meadow.grass.deep2,
-                E.THEMES.meadow.grass.shade, E.THEMES.meadow.grass.shade2].sort(),
-            id + ' tile-grass sources are the meadow blade roles');
-        assertDeepEqual(Object.values(rule.map).sort(),
-            [theme.grass.deep, theme.grass.deep2,
-                theme.grass.shade, theme.grass.shade2].sort(),
-            id + ' tile-grass destinations are the theme ladder roles');
+        // Sources are the meadow blade tones; each maps to the same role in
+        // the theme's own ladder (deep/deep2/shade/shade2).
+        const meadow = E.THEMES.meadow.grass;
+        const expected = {};
+        expected[meadow.deep] = theme.grass.deep;
+        expected[meadow.deep2] = theme.grass.deep2;
+        expected[meadow.shade] = theme.grass.shade;
+        expected[meadow.shade2] = theme.grass.shade2;
+        assertDeepEqual(rule.map, expected,
+            id + ' tile-grass map is role-exact against the ladders');
     }
-    // Autumn leaf particles match the bush recolor destinations (falling
-    // leaves are bush leaves); winter deliberately poofs snow instead.
+    // Autumn leaf particles match the bush recolor destinations exactly,
+    // in role order (base, light, highlight, dark) — falling leaves are
+    // bush leaves. Winter deliberately poofs snow instead.
     const autumn = E.THEMES.autumn;
     const bushRule = autumn.recolor.find(r => r.prefix === 'bush-');
-    const bushDestinations = Object.values(bushRule.map);
-    assertEqual(autumn.leafRim, bushRule.map['#2e4a26'],
+    const m = bushRule.map;
+    assertDeepEqual(autumn.leafColors,
+        [m['#58b368'], m['#6cc47a'], m['#a5e3ae'], m['#3f7d46']],
+        'autumn leaf colors are the bush base/light/highlight/dark destinations');
+    assertEqual(autumn.leafRim, m['#2e4a26'],
         'autumn leaf rim is the bush outline destination');
-    for (const c of autumn.leafColors) {
-        assertTrue(bushDestinations.indexOf(c) !== -1,
-            'autumn leaf color ' + c + ' is a bush destination');
-    }
 });

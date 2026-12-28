@@ -204,8 +204,10 @@ and the start-direction band (§2.1) turns ice blue to stay distinct from the sn
 Screen switches re-scope the theme (navigation → `renderer.sync_theme_to_screen`):
 non-game screens always resolve to the meadow, so a retained themed atlas, grass field
 or shadow palette never leaks into menus, the title or map-less guides; the game screen
-derives from the retained map's tier. In-game guide previews follow the board's theme
-through the shared grass field and the shared cell-shade color.
+derives from the current map's tier. `set_map` is a game-screen operation — its callers
+enter through `show_screen('game')` first — and derives the theme from the new map's
+tier directly. In-game guide previews follow the board's theme through the shared grass
+field and the shared cell-shade color.
 
 ## 4. Controls
 
