@@ -1,4 +1,5 @@
 import { Renderer } from './renderer.mjs';
+import { FONT_METRICS } from '../generated/font-metrics-data.mjs';
 
 
 const FONT_CHARSET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 +!?,.:-\'()/%ÉÈÀÇ★☆●○∞ÂÊÎÔÙÛabcdefghijklmnopqrstuvwxyzàâçéèêëîïôùûü—=;';
@@ -12,6 +13,12 @@ for (var FONT_I = 0; FONT_I < FONT_CHARSET.length; FONT_I++) {
     FONT_INDEX[FONT_CHARSET.charAt(FONT_I)] = FONT_I;
 }
 const FONT_FALLBACK_INDEX = FONT_INDEX['?'];
+
+// Charset index of a character, with the ? fallback for unknown glyphs.
+function glyph_index(ch) {
+    var idx = FONT_INDEX[ch];
+    return idx === undefined ? FONT_FALLBACK_INDEX : idx;
+}
 
 // Both fonts share FONT_CHARSET and the same sheet layout (16 columns);
 // the big font is the dedicated large-text face (backlog 7): cap height 12,
@@ -55,6 +62,7 @@ Renderer.prototype.text_canvas = function(text, color, scale, big, shadowed) {
     if (hit) { return hit; }
 
     var m = font_metrics(big);
+    var g = FONT_METRICS[m.sheet];
     var w = this.text_width(s, scale, big);
     var h = m.gh * scale;
     var pad = 0, off = 0, sh = null;
@@ -91,11 +99,13 @@ Renderer.prototype.text_canvas = function(text, color, scale, big, shadowed) {
                 c.globalAlpha = sh.opacity;
                 var sx = pad + off, sy = pad + off;
                 for (var i = 0; i < s.length; i++) {
-                    var idx = FONT_INDEX[s.charAt(i)];
-                    if (idx === undefined) { idx = FONT_FALLBACK_INDEX; }
-                    c.drawImage(shadowSheet, (idx % m.cols) * m.cw, Math.floor(idx / m.cols) * m.ch,
-                        m.gw, m.gh, sx, sy, m.gw * scale, m.gh * scale);
-                    sx += m.cw * scale;
+                    var idx = glyph_index(s.charAt(i));
+                    if (g.ink_w[idx] > 0) {
+                        c.drawImage(shadowSheet, (idx % m.cols) * m.cw + g.ink_x[idx],
+                            Math.floor(idx / m.cols) * m.ch,
+                            g.ink_w[idx], m.gh, sx, sy, g.ink_w[idx] * scale, m.gh * scale);
+                    }
+                    sx += g.advance[idx] * scale;
                 }
                 c.filter = 'none';
                 c.globalAlpha = 1;
@@ -103,11 +113,13 @@ Renderer.prototype.text_canvas = function(text, color, scale, big, shadowed) {
         }
         var mx = pad, my = pad;
         for (var j = 0; j < s.length; j++) {
-            var idx2 = FONT_INDEX[s.charAt(j)];
-            if (idx2 === undefined) { idx2 = FONT_FALLBACK_INDEX; }
-            c.drawImage(sheet, (idx2 % m.cols) * m.cw, Math.floor(idx2 / m.cols) * m.ch,
-                m.gw, m.gh, mx, my, m.gw * scale, m.gh * scale);
-            mx += m.cw * scale;
+            var idx2 = glyph_index(s.charAt(j));
+            if (g.ink_w[idx2] > 0) {
+                c.drawImage(sheet, (idx2 % m.cols) * m.cw + g.ink_x[idx2],
+                    Math.floor(idx2 / m.cols) * m.ch,
+                    g.ink_w[idx2], m.gh, mx, my, g.ink_w[idx2] * scale, m.gh * scale);
+            }
+            mx += g.advance[idx2] * scale;
         }
     }
 
@@ -151,11 +163,22 @@ Renderer.prototype.float_text_frame_pos = function(t, ty, ts) {
     };
 };
 
+// Horizontal extent of a string at an integer scale: the sum of the
+// per-glyph advances (generated font-metrics-data.mjs) plus the last
+// glyph's ink width — proportional spacing, so narrow glyphs like « i »
+// tighten while digits keep their tabular cell and full-width glyphs are
+// unchanged. Empty string measures 0.
 Renderer.prototype.text_width = function(text, scale, big) {
     scale = scale || 2;
     var m = font_metrics(big);
+    var g = FONT_METRICS[m.sheet];
     var s = String(text);
-    return (s.length - 1) * m.cw * scale + m.gw * scale;
+    var w = 0;
+    for (var i = 0; i < s.length; i++) {
+        var idx = glyph_index(s.charAt(i));
+        w += (i < s.length - 1 ? g.advance[idx] : g.ink_w[idx]) * scale;
+    }
+    return w;
 };
 
 // Vertical advance needed between two stacked shadowed text lines: glyph

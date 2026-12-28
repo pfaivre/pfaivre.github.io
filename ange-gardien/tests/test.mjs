@@ -24,6 +24,7 @@ import * as runLoopModule from '../src/core/run-loop.mjs';
 
 // ---- Runtime modules: generated ----
 import * as spritesDataModule from '../src/generated/sprites-pixel-data.mjs';
+import * as fontMetricsModule from '../src/generated/font-metrics-data.mjs';
 
 // ---- Runtime modules: UI ----
 import * as layoutModule from '../src/ui/layout.mjs';
@@ -100,6 +101,7 @@ const E = {
     ...versionModule,
     ...storageModule,
     ...spritesDataModule,
+    ...fontMetricsModule,
     ...levelsModule,
     ...releaseNotesModule,
     ...engineModule,

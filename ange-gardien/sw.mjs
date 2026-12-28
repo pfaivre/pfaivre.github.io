@@ -16,6 +16,7 @@ const APP_SHELL = [
     './src/core/release-notes.mjs',
     './src/core/storage.mjs',
     './src/generated/sprites-pixel-data.mjs',
+    './src/generated/font-metrics-data.mjs',
     './src/render/animations.mjs',
     './src/core/engine.mjs',
     './src/core/run-loop.mjs',

@@ -7,11 +7,12 @@ const PX = new Function(read_src('tools/px_lib.js') + '\n;return PX_LIB;')();
 
 function FontRenderer() {}
 const T = new Function('Renderer',
+    mjsToClassic(read_src('src/generated/font-metrics-data.mjs')) +
     mjsToClassic(read_src('src/render/text.mjs')) +
     '\n;return { FONT_CHARSET: FONT_CHARSET, FONT_COLS: FONT_COLS, FONT_CELL_W: FONT_CELL_W,' +
     ' FONT_CELL_H: FONT_CELL_H, FONT_GW: FONT_GW, FONT_GH: FONT_GH,' +
     ' FONT_BIG_COLS: FONT_BIG_COLS, FONT_BIG_CELL_W: FONT_BIG_CELL_W, FONT_BIG_CELL_H: FONT_BIG_CELL_H,' +
-    ' FONT_BIG_GW: FONT_BIG_GW, FONT_BIG_GH: FONT_BIG_GH, Renderer: Renderer };')(FontRenderer);
+    ' FONT_BIG_GW: FONT_BIG_GW, FONT_BIG_GH: FONT_BIG_GH, FONT_METRICS: FONT_METRICS, Renderer: Renderer };')(FontRenderer);
 const CS = T.FONT_CHARSET;
 const FONT_PX = PX.parse_px('font.px', read_src('sprites-pixel/font.px'));
 const FONT_BIG_PX = PX.parse_px('font-big.px', read_src('sprites-pixel/font-big.px'));
@@ -192,12 +193,25 @@ test('font: unknown characters still fall back to the ? glyph', () => {
     assertDeepEqual([f.calls[0][1], f.calls[0][2]], q, 'unknown char maps to the ? cell');
 });
 
-test('font: text_width is monospace and case-independent', () => {
+test('font: text_width is proportional — narrow glyphs tighten, digits stay tabular', () => {
     const f = fake_text_renderer();
-    assertEqual(f.r.text_width('aA', 1), f.r.text_width('AA', 1), 'same width for mixed/upper');
-    assertEqual(f.r.text_width('aA', 1), (2 - 1) * T.FONT_CELL_W + T.FONT_GW, 'width formula at scale 1');
+    const g = T.FONT_METRICS['font'];
+    const idx = (ch) => T.FONT_CHARSET.indexOf(ch);
+    // Width = sum of the per-glyph advances + the last glyph's ink width.
+    assertEqual(f.r.text_width('il', 1), g.advance[idx('i')] + g.ink_w[idx('l')], 'width formula at scale 1');
+    assertEqual(f.r.text_width('il', 2), (g.advance[idx('i')] + g.ink_w[idx('l')]) * 2, 'width formula at scale 2');
+    // Narrow glyphs tighten below the monospaced cell; letter case now matters.
+    assertTrue(g.advance[idx('i')] < T.FONT_CELL_W, 'i advances less than the cell');
+    assertTrue(f.r.text_width('il', 1) < f.r.text_width('mm', 1), 'narrow string narrower than wide string');
+    assertTrue(f.r.text_width('i', 1) < f.r.text_width('I', 1), 'lowercase i narrower than uppercase I');
+    // Digits keep the legacy tabular cell: all-digit strings measure exactly
+    // as the monospaced build did (score readouts must not jitter).
+    assertEqual(f.r.text_width('123', 1), (3 - 1) * T.FONT_CELL_W + T.FONT_GW, 'digits keep the monospaced width');
+    // Full-width glyphs are unchanged from the monospaced build.
+    assertEqual(f.r.text_width('aA', 1), (2 - 1) * T.FONT_CELL_W + T.FONT_GW, 'full-width glyphs unchanged');
     assertEqual(f.r.text_width('éèê', 2), (3 - 1) * T.FONT_CELL_W * 2 + T.FONT_GW * 2,
-        'width formula at scale 2 with accents');
+        'full-width accented glyphs unchanged');
+    assertEqual(f.r.text_width('', 1), 0, 'empty string measures 0');
 });
 
 test('font: every display string literal is covered by the charset (audit)', () => {
@@ -345,15 +359,16 @@ test('font-big: draw_text with big=true uses the big sheet cells and tint', () =
         assertDeepEqual(tinted, ['font-big'], 'big text tints the font-big sheet');
         assertEqual(offscreenCalls.length, 2, 'two big glyphs drawn offscreen');
         assertEqual(mainCalls.length, 1, 'one blit on the main ctx');
+        const gm = T.FONT_METRICS['font-big'];
         for (let i = 0; i < 2; i++) {
             const ch = 'aA'[i];
             const idx = CS.indexOf(ch);
-            const wantSx = (idx % T.FONT_BIG_COLS) * T.FONT_BIG_CELL_W;
+            const wantSx = (idx % T.FONT_BIG_COLS) * T.FONT_BIG_CELL_W + gm.ink_x[idx];
             const wantSy = Math.floor(idx / T.FONT_BIG_COLS) * T.FONT_BIG_CELL_H;
             assertDeepEqual([offscreenCalls[i][1], offscreenCalls[i][2]], [wantSx, wantSy],
-                'big glyph ' + ch + ' uses the big sheet cell');
-            assertDeepEqual([offscreenCalls[i][3], offscreenCalls[i][4]], [T.FONT_BIG_GW, T.FONT_BIG_GH],
-                'big glyph source rect uses the big metrics');
+                'big glyph ' + ch + ' uses the big sheet cell (ink-trimmed source)');
+            assertDeepEqual([offscreenCalls[i][3], offscreenCalls[i][4]], [gm.ink_w[idx], T.FONT_BIG_GH],
+                'big glyph source rect uses the trimmed ink width');
         }
         r.draw_text(0, 0, 'a', '#fff', 1);
         assertEqual(tinted[1], 'font', 'small text still tints the font sheet');
@@ -362,12 +377,68 @@ test('font-big: draw_text with big=true uses the big sheet cells and tint', () =
     }
 });
 
-test('font-big: text_width uses the big advance', () => {
+test('font-big: text_width uses the proportional big metrics', () => {
     const f = fake_text_renderer();
-    assertEqual(f.r.text_width('aA', 1, true), (2 - 1) * T.FONT_BIG_CELL_W + T.FONT_BIG_GW,
+    const g = T.FONT_METRICS['font-big'];
+    const idx = (ch) => T.FONT_CHARSET.indexOf(ch);
+    assertEqual(f.r.text_width('aA', 1, true), g.advance[idx('a')] + g.ink_w[idx('A')],
         'big width formula at scale 1');
-    assertEqual(f.r.text_width('aA', 2, true), (2 - 1) * T.FONT_BIG_CELL_W * 2 + T.FONT_BIG_GW * 2,
+    assertEqual(f.r.text_width('aA', 2, true), (g.advance[idx('a')] + g.ink_w[idx('A')]) * 2,
         'big width formula at scale 2');
     assertTrue(f.r.text_width('aA', 1, true) > f.r.text_width('aA', 1),
         'big text is wider than small text at the same scale');
+    assertEqual(f.r.text_width('123', 1, true), (3 - 1) * T.FONT_BIG_CELL_W + T.FONT_BIG_GW,
+        'big digits keep the tabular cell');
+});
+
+test('font: generated metrics match the generator, the sheets and the spacing policy', () => {
+    // The generator, evaluated as a classic script with gen_shared.js loaded
+    // first (the same loading main() uses in Node — the short-circuit idiom
+    // never touches require here, and the entry guard does not fire).
+    const GEN = new Function(read_src('graphics-lab/gen_shared.js') +
+        read_src('graphics-lab/gen_font_metrics.js') +
+        '\n;return { buildMetrics: buildMetrics, serializeMetrics: serializeMetrics,' +
+        ' FONT_CHARSET: FONT_CHARSET, SMALL: SMALL, BIG: BIG };')();
+    // Font contract against src/render/text.mjs.
+    assertEqual(GEN.FONT_CHARSET, T.FONT_CHARSET, 'generator charset matches text.mjs');
+    assertDeepEqual([GEN.SMALL.cols, GEN.SMALL.cw, GEN.SMALL.ch, GEN.SMALL.gw, GEN.SMALL.gh],
+        [T.FONT_COLS, T.FONT_CELL_W, T.FONT_CELL_H, T.FONT_GW, T.FONT_GH], 'small sheet contract');
+    assertDeepEqual([GEN.BIG.cols, GEN.BIG.cw, GEN.BIG.ch, GEN.BIG.gw, GEN.BIG.gh],
+        [T.FONT_BIG_COLS, T.FONT_BIG_CELL_W, T.FONT_BIG_CELL_H, T.FONT_BIG_GW, T.FONT_BIG_GH],
+        'big sheet contract');
+    // Emitted data == generator output, byte-identical serialization.
+    const built = GEN.buildMetrics(FONT_PX, FONT_BIG_PX);
+    assertDeepEqual(built, T.FONT_METRICS, 'emitted data == generator output');
+    assertEqual(GEN.serializeMetrics(built), read_src('src/generated/font-metrics-data.mjs'),
+        'emitted file is byte-identical to a fresh serialization');
+    // Policy pins recomputed from the sheet ink bounds, for both fonts.
+    const fonts = [
+        { g: T.FONT_METRICS['font'], cw: T.FONT_CELL_W, gw: T.FONT_GW, gh: T.FONT_GH, rows_of: glyph_rows },
+        { g: T.FONT_METRICS['font-big'], cw: T.FONT_BIG_CELL_W, gw: T.FONT_BIG_GW, gh: T.FONT_BIG_GH,
+            rows_of: big_glyph_rows }
+    ];
+    for (const f of fonts) {
+        for (let i = 0; i < CS.length; i++) {
+            const ch = CS[i];
+            const rows = f.rows_of(i);
+            let x0 = -1, x1 = -1;
+            for (let x = 0; x < f.gw; x++) {
+                for (let y = 0; y < f.gh; y++) {
+                    if (rows[y][x] === '#') { if (x0 < 0) { x0 = x; } x1 = x; break; }
+                }
+            }
+            if (ch === ' ' || (ch >= '0' && ch <= '9')) {
+                // Legacy monospaced cell: tabular figures, full-box draw.
+                assertEqual(f.g.advance[i], f.cw, 'tabular advance for ' + JSON.stringify(ch));
+                assertEqual(f.g.ink_x[i], 0, 'legacy source offset for ' + JSON.stringify(ch));
+                assertEqual(f.g.ink_w[i], ch === ' ' ? 0 : f.gw, 'legacy source width for ' + JSON.stringify(ch));
+            } else {
+                assertTrue(x0 >= 0, 'glyph ' + JSON.stringify(ch) + ' has ink');
+                assertEqual(f.g.ink_x[i], x0, 'ink offset matches the sheet for ' + JSON.stringify(ch));
+                assertEqual(f.g.ink_w[i], x1 - x0 + 1, 'ink width matches the sheet for ' + JSON.stringify(ch));
+                assertEqual(f.g.advance[i], (x1 - x0 + 1) + (f.cw - f.gw),
+                    'advance = ink + box gap for ' + JSON.stringify(ch));
+            }
+        }
+    }
 });
