@@ -276,6 +276,14 @@ test('transition: capture snapshots at SNAPSHOT_SCALE resolution', function() {
     const tr2 = AGD.create();
     AGD.capture(tr2, H.recording_canvas());
     assertEqual(tr2.snapshot, null, 'zero-size canvas skipped');
+    // An explicit fill — begin_transition passes the old screen's theme
+    // water base — overrides the W_BASE default.
+    const tr3 = AGD.create();
+    const cv3 = H.recording_canvas();
+    cv3.width = 200; cv3.height = 100;
+    AGD.capture(tr3, cv3, '#6fa8d8');
+    assertEqual(tr3.snapshot.calls[0][5], '#6fa8d8',
+        'explicit fill (theme water base) overrides the W_BASE default');
 });
 
 test('transition: tile(r, step) creams exactly step cells of CELL_PX and is cached', function() {
@@ -582,6 +590,25 @@ test('transition: renderer glue wraps draw, begins and ends cleanly', function()
     const callsBefore = r.canvas.calls.length;
     r.draw(16.7);
     assertEqual(r.canvas.calls.length, callsBefore, 'no overlay painted after the end');
+});
+
+test('transition: begin_transition fills the snapshot with the old theme water base', function() {
+    // Leaving a winter level (iris): the snapshot's opaque fill must match
+    // the winter CSS margin — the OLD theme's water base — not the meadow
+    // default. The capture runs before sync_theme_to_screen resets the theme
+    // on the switch (navigation.mjs).
+    const r = new FakeRenderer();
+    r.theme = { water: { base: '#6fa8d8' } };
+    r.begin_transition('iris');
+    assertTrue(!!r.transition.snapshot, 'snapshot captured');
+    assertEqual(r.transition.snapshot.calls[0][0], 'fillRect', 'opaque fill first');
+    assertEqual(r.transition.snapshot.calls[0][5], '#6fa8d8',
+        'snapshot fill is the old theme water base');
+    // A renderer without a theme (plain fakes) keeps the W_BASE default.
+    const r2 = new FakeRenderer();
+    r2.begin_transition('iris');
+    assertEqual(r2.transition.snapshot.calls[0][5], '#3f8fd2',
+        'theme-less renderer keeps the W_BASE default');
 });
 
 test('transition: renderer glue re-request replaces a running transition', function() {

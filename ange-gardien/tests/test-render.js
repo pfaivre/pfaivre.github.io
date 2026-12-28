@@ -2036,14 +2036,18 @@ test('render: simulation_paused is the canonical run-gate policy', () => {
     assertEqual(r.simulation_paused(), false, 'no-op transition_active -> not paused by transition field alone');
 });
 
-test('render: capture() fill color in transition.mjs matches W_BASE (cross-file pin)', () => {
-    // transition.mjs loads standalone in Node (no renderer.mjs), so its capture()
-    // fill color is a hardcoded literal. This test catches drift between the
-    // literal and the canonical W_BASE / CSS background.
+test('render: capture() default fill in transition.mjs matches W_BASE (cross-file pin)', () => {
+    // transition.mjs loads standalone in Node (imports stripped), so its
+    // default capture fill is a literal — same pattern as PARALLAX_FRAC.
+    // begin_transition passes the old screen's theme water base explicitly
+    // (pinned functionally in test-transition.js); this pin catches drift
+    // between the default literal and the canonical W_BASE.
     const src = read_src('src/render/transition.mjs');
-    const m = src.match(/cx\.fillStyle = '(#[0-9a-f]{6})'; \/\/ = W_BASE/);
-    assertTrue(!!m, 'capture() fill literal found with W_BASE cross-reference');
-    assertEqual(m[1], R.W_BASE, 'capture fill == W_BASE (canvas CSS background)');
+    const m = src.match(/CAPTURE_FILL_DEFAULT = '(#[0-9a-f]{6})';/);
+    assertTrue(!!m, 'CAPTURE_FILL_DEFAULT literal found');
+    assertEqual(m[1], R.W_BASE, 'capture default fill == W_BASE (meadow CSS background)');
+    assertTrue(src.indexOf('this.theme.water.base') !== -1,
+        'begin_transition passes the theme water base as the capture fill');
 });
 
 test('render: transition.mjs PARALLAX_FRAC literal matches MENU_SWAY_FRAC (cross-file pin)', () => {

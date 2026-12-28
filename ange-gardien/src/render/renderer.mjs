@@ -30,9 +30,11 @@ const TOUCH_MIN_ZOOM = 2;
 // (it loads standalone in tests, like W_BASE) cross-pinned by test-render.js.
 const MENU_SWAY_FRAC = 0.05;
 const W_BASE = '#3f8fd2', W_DEEP = '#3584c8', W_CREST = '#4f9cda', W_CREST_HI = '#5aa8e0';
-// W_BASE is also the #board-canvas CSS background (ange-gardien.css) and is
-// hardcoded in src/render/transition.js capture() (which loads standalone
-// in Node). Cross-pinned by test-render.js: 'capture() fill color matches W_BASE'.
+// W_BASE is also the #board-canvas CSS background default (ange-gardien.css;
+// set_theme in sprites.mjs keeps it on the active theme's water base) and the
+// default opaque fill of transition.mjs capture() (CAPTURE_FILL_DEFAULT
+// literal there, cross-pinned below). Cross-pin test: 'capture() default fill
+// in transition.mjs matches W_BASE'.
 // Sun-glint fade steps, index 0 = hidden (never drawn). Each glint brightens
 // and dims on its OWN clock, one on-palette step at a time — the fade never
 // leaves the palette and no two glints jump in lockstep.
