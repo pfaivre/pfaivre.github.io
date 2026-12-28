@@ -243,6 +243,8 @@ test('sw shell: APP_SHELL carries the extracted ground module (loader sync pin)'
         'guide.mjs is in the app shell');
     assertTrue(env.api.APP_SHELL.indexOf('./src/ui/layout.mjs') !== -1,
         'layout.mjs is in the app shell');
+    assertTrue(env.api.APP_SHELL.indexOf('./src/ui/intro-layout.mjs') !== -1,
+        'intro-layout.mjs is in the app shell');
     assertTrue(env.api.APP_SHELL.indexOf('./src/ui/gestures.mjs') !== -1,
         'gestures.mjs is in the app shell');
     assertTrue(env.api.APP_SHELL.indexOf('./src/render/transition.mjs') !== -1,

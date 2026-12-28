@@ -46,15 +46,17 @@ function widgetFlowFixture(options) {
             calls.push(['settings', w, h, scale]);
             return { kind: 'settings', maxScroll: 25 };
         },
-        intro_screen_frame: (frame, scale, metrics, texts, measure) => {
-            calls.push(['intro', frame, scale, metrics, texts,
-                measure.width('A', 1, false), measure.lineHeight(1, false),
-                measure.fit('A', 10, 2, false)]);
-            return { kind: 'intro', maxScroll: 0 };
-        },
         to_canvas: (point, frame) => {
             calls.push(['to_canvas', point, frame]);
             return { x: point.x + frame.x, y: point.y + frame.y };
+        }
+    };
+    const AGIntroLayout = {
+        intro_screen_frame: (frame, scale, metrics, texts, measure) => {
+            calls.push(['intro', frame, scale, metrics, texts,
+                measure.width('A', 1, false), measure.lineHeight(1, false),
+                measure.fit('A', 10, 2, false), measure.titleSprite]);
+            return { kind: 'intro', maxScroll: 0 };
         }
     };
     const AGWidgets = {
@@ -106,7 +108,8 @@ function widgetFlowFixture(options) {
         }
     };
     const api = E.createWidgetFlow({
-        AG_VERSION: 'v56', LEVELS: new Array(18), BUYABLES: ['buy'], AGLayout, AGWidgets,
+        AG_VERSION: 'v56', LEVELS: new Array(18), BUYABLES: ['buy'], SPRITES: E.SPRITES,
+        AGLayout, AGIntroLayout, AGWidgets,
         scroll_gesture: scroll,
         activate: action => { calls.push(['activate', action]); },
         get_screen: () => screen,
@@ -162,8 +165,10 @@ test('widget flow: wrapping, intro metrics, screen layouts, and layout cache are
     assertEqual(intro.kind, 'intro');
     const introCall = widgetFlowCalls(f.calls, 'intro')[0];
     assertEqual(introCall[4].version, 'beta build v56');
-    assertEqual(introCall[4].title, 'Ange gardien');
-    assertDeepEqual(introCall.slice(5), [1, 12, 2]);
+    assertEqual(introCall[4].title, undefined, 'no title text: the emblem sprite carries it');
+    assertDeepEqual(introCall[8], { w: E.SPRITES['title'].w, h: E.SPRITES['title'].h },
+        'the emblem native size comes from the packed atlas data');
+    assertDeepEqual(introCall.slice(5, 8), [1, 12, 2]);
     assertEqual(f.api.current_layout(), intro);
     assertEqual(widgetFlowCalls(f.calls, 'intro').length, 1);
     f.setScreen('levels');
@@ -238,6 +243,36 @@ test('widget flow: invalidation recomputes both layout and structural widget cac
     f.api.build_widgets();
     assertEqual(widgetFlowCalls(f.calls, 'levels').length, 2);
     assertEqual(widgetFlowCalls(f.calls, 'build_structural').length, 2);
+});
+
+test('widget flow: the draw-path scroll offset snaps to the virtual pixel grid', () => {
+    // Scroll sync: the draw primitives round differently (wood faces snap
+    // to the virtual grid, text and buttons round to whole frame px,
+    // panels draw at exact coordinates), so a fractional offset makes them
+    // advance in different step sizes and desyncs text from background
+    // during animated scrolls. clamp_current_scroll quantizes the offset
+    // to the UI scale so every primitive moves in identical steps; the
+    // gesture itself keeps the raw fractional offset for its physics.
+    const f = widgetFlowFixture({ clamp: 5 });
+    assertEqual(f.api.clamp_current_scroll(), 6, 'offset 5 at scale 2 snaps to the grid (6)');
+    const g = widgetFlowFixture({ clamp: 4.7 });
+    assertEqual(g.api.clamp_current_scroll(), 4, 'fractional offset snaps down to the grid');
+    const z = widgetFlowFixture({ clamp: 0 });
+    assertEqual(z.api.clamp_current_scroll(), 0, 'zero stays zero');
+    // Rest positions return the raw offset: at an off-grid maxScroll the
+    // content draws exactly as before instead of snapping past the end.
+    const rest = widgetFlowFixture({ screen: 'shop', clamp: 75 });
+    assertEqual(rest.api.clamp_current_scroll(), 75, 'off-grid maxScroll rest position is preserved');
+    // Overscroll still draws (the rubber band stays visible), in grid steps.
+    const over = widgetFlowFixture({ screen: 'shop', clamp: -3 });
+    assertEqual(over.api.clamp_current_scroll(), -2, 'top overscroll draws, snapped to the grid');
+    const overBottom = widgetFlowFixture({ screen: 'shop', clamp: 80 });
+    assertEqual(overBottom.api.clamp_current_scroll(), 80, 'bottom overscroll draws past maxScroll');
+    // build_widgets feeds the quantized offset to the structural cache,
+    // so hit targets and drawn content share the same positions.
+    f.api.build_widgets();
+    assertDeepEqual(widgetFlowCalls(f.calls, 'cache_key').map(call => call[3]), [6]);
+    assertDeepEqual(widgetFlowCalls(f.calls, 'build_structural').map(call => call[3]), [6]);
 });
 
 test('widget flow: app consumers, loaders, offline shell, and documentation delegate', () => {

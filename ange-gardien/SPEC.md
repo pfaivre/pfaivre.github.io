@@ -241,6 +241,16 @@ clamps overscroll. Wheel input and focus movement on scrollable widgets cancel f
 changing screens resets scroll state. Reduced motion makes target
 changes and snap-back immediate and suppresses fling.
 
+The gesture keeps a raw fractional offset for its physics, but the draw path reads it
+snapped to the virtual pixel grid (whole multiples of the UI scale): the draw primitives
+round differently (wood faces snap to the grid, text and buttons round to whole frame px,
+panels draw at exact coordinates), so an unsnapped offset would make them advance in
+different step sizes and visibly desync — text and background must scroll exactly 1:1
+together. The rest positions (0 and maxScroll) keep the raw offset so content at rest
+draws exactly as before, and overscroll offsets still draw past the edges (the rubber
+band), in grid steps. Widget hit targets are built from the same snapped offset, so what
+is drawn is what is clickable.
+
 Generic modals (win, fail, reset, release notes) draw their content left-aligned below the
 title, 12 virtual px from the panel's side edges. When the content is taller than the region
 between the header and the button row, it scrolls inside that region instead of being
@@ -421,7 +431,11 @@ appear on its introduction level or a later level where the mechanic is present.
 The complete game is presented in one canvas, with separate accessible text equivalents
 outside it.
 
-1. **Introduction:** title with a small build-version line under it
+1. **Introduction:** the title emblem (a giant hand-drawn-style carrot
+   lying flat behind the gold « Ange gardien » lettering, tilted slightly
+   clockwise with about half of it overflowing above the text,
+   `sprites-pixel/title.px` baked by `graphics-lab/gen_title.js`) with a
+   small build-version line under it
    (« beta build vNN », the version the service-worker cache name derives
    from), animated meadow and Toudou, **Jouer**, and the homage disclaimer.
 2. **Level select:** 18 level buttons with stars and best scores, total score, coin
@@ -430,7 +444,15 @@ outside it.
    and **Lancer/Stop** and **Niveaux** actions. Win and fail modals show the relevant
    result and navigation actions. Onboarding guides open as paged pop-ups on level entry.
 4. **Boutique:** wallet balance and one row per upgrade with its icon, level, price, and
-   purchase state.
+   purchase state; the cards column is capped at 480 virtual px and centered on wide
+   frames (narrower frames keep the full-width column), and **Retour** stays fixed at
+   the bottom, outside the scroll region, sized like the level-select nav buttons
+   (100×32 virtual px, 12 px above the bottom edge). The narrow header reclaims the
+   slot the old top Retour left; without a status message the header hugs the title
+   and wallet (the list starts one small gap below the coin), and the status reserve
+   exists only while a message is shown. On frames too short to show one full card row
+   above the button, the header compacts (smaller title, tighter wallet/status) until
+   one full row fits. The wallet coin stays vertically centered on the « Pièces » text.
 5. **Settings:** one panel that respects frame margins and shrinks on narrow screens holds
    all the content stacked vertically — the sound and music toggles and the **Guide** /
    **Notes de version** links are 24 virtual px tall with small-font labels and sit 2
@@ -439,7 +461,9 @@ outside it.
    full-width click targets, the rows' focus ring), then a red-tinted **Réinitialiser**
    button 6 virtual px below with side margins inside the panel as the last element (with
    save-reset confirmation); **Retour** stays fixed at the bottom, outside the scroll
-   region, and returns to the level select. Labels never spill past the panel or a button
+   region, sized like the other pages' nav buttons (100×32 virtual px, 12 px above the
+   bottom edge — identical geometry to the boutique's Retour), and returns to the level
+   select. Labels never spill past the panel or a button
    face: on narrow screens each label drops to the largest integer text scale that fits
    (minimum 1, so glyphs stay on the pixel grid), text and underline shrinking together.
    The Guide link opens the complete paged guide
@@ -492,7 +516,13 @@ drifting sky stays visible even on ultrawide screens; the ground line itself
 is visible on every aspect ratio. While a window drag is actively resizing the
 viewport, the meadow bakes at reduced density (sparser blades, coarser dither)
 to keep the drag responsive, and returns to full density on the first quiet
-frame. The **Jouer** button is bottom-aligned, just
+frame. The title emblem draws at an integer scale fitted to the text column
+width, the desired scale, and the free band above Toudou's worst-case halo
+top — the emblem is much taller than plain text, so the band cap keeps it
+from covering him on short frames; when the **Jouer** button cannot take its
+bottom slot (below Toudou) the cap reserves the button's band too, so a
+non-grazing slot exists whenever the viewport allows one. The **Jouer** button
+is bottom-aligned, just
 above the homage disclaimer; on short screens where that would cover Toudou it
 moves up between the title and his halo, and never covers him — when the free
 band cannot fit the button it grazes the title instead, and the title UI scale

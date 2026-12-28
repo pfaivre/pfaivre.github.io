@@ -40,7 +40,12 @@ const AGLayout = (function() {
         layout.viewportTop = top;
         layout.viewportH = Math.max(0, viewportH);
         layout.contentH = Math.max(0, contentH);
-        layout.maxScroll = Math.max(0, layout.contentH - layout.viewportH);
+        // A frame too short to host any content region reports a zero
+        // scroll range (the modal policy, SPEC 4.3): no input scrolls an
+        // invisible offset and focus reveal cannot strand an invisible
+        // focus ring.
+        layout.maxScroll = layout.viewportH > 0
+            ? Math.max(0, layout.contentH - layout.viewportH) : 0;
         return layout;
     }
     function reveal(layout, offset, r) {
@@ -248,18 +253,67 @@ const AGLayout = (function() {
         }, headerH, h - headerH - navH - bottomGap, contentH);
     }
 
+    // Fixed bottom Retour shared by the shop and settings: centered, sized
+    // like the level-select nav buttons (100x32 virtual px), lowered to
+    // 12 virtual px above the bottom edge, outside the scroll region
+    // (which ends just above it).
+    function bottom_back(w, h, scale) {
+        return rect(Math.round((w - ux(scale, 100)) / 2), h - ux(scale, 44), ux(scale, 100), ux(scale, 32));
+    }
+
     function shop(w, h, scale, items, status, wrap, minLineH) {
         var isNarrow = narrow(w, h, scale);
         var compact = isNarrow || w < ux(scale, 560);
-        var cardX = ux(scale, 8), cardW = w - 2 * cardX;
+        // The cards column is capped at 480 virtual px and centered on wide
+        // frames; narrower frames keep the full-width column.
+        var cardW = Math.min(ux(scale, 480), w - 2 * ux(scale, 8));
+        var cardX = Math.round((w - cardW) / 2);
         var buttonW = ux(scale, 72), buttonH = ux(scale, 32);
         // minLineH is the real height of one text line (glyphs + shadow
         // offset); stacked lines must never overlap, whatever the font metrics.
         var lineH = Math.max(ux(scale, 10), minLineH || 0);
-        var statusY = isNarrow ? ux(scale, 92) : ux(scale, 64);
         var statusLines = status ? wrap(status, Math.max(1, w - ux(scale, 32))) : [];
-        var baseHeaderH = isNarrow ? ux(scale, 104) : ux(scale, 80);
-        var headerH = baseHeaderH + Math.max(0, statusLines.length - 1) * lineH;
+        var statusExtra = Math.max(0, statusLines.length - 1) * lineH;
+        // Retour sits at the bottom like the other pages (bottom_back): fixed,
+        // centered, outside the scroll region, which ends just above it.
+        var back = bottom_back(w, h, scale);
+        // Header tiers (levels precedent): the bottom Retour reserves its
+        // slot below the scroll viewport, so on short touch-landscape frames
+        // the tier-0 header can leave less than one full card row visible —
+        // which no scroll position can reveal. Compact the header (smaller
+        // title, tighter wallet/status) until one full base row fits. Tier 0
+        // keeps the historical wide header; the narrow tier 0 also reclaims
+        // the slot the old top Retour left (status moves up, header shrinks
+        // from 104 to 68 virtual px). Tiers carry TEXT-TOP positions; the
+        // coin's y is derived so the 16-virtual-px coin box stays vertically
+        // centered on the 8-virtual-px glyph body of the wallet text (both
+        // draws are top-anchored): walletY = walletTextY - (16 - 8) / 2.
+        // The drawing side reads layout.header to match the active tier.
+        var tiers = isNarrow
+            ? [ { titleY: 12, titleBig: false, walletTextY: 36, statusY: 56, baseH: 68 },
+                { titleY: 8, titleBig: false, walletTextY: 24, statusY: 42, baseH: 54 } ]
+            : [ { titleY: 16, titleBig: true, walletTextY: 46, statusY: 64, baseH: 80 },
+                { titleY: 6, titleBig: false, walletTextY: 24, statusY: 40, baseH: 54 } ];
+        var minRowH = compact ? ux(scale, 72) : ux(scale, 56);
+        // Header height per tier. With a status message the full reserve
+        // applies (baseH + the extra wrapped lines). Without one the header
+        // HUGS the title and wallet — the coin bottom plus a small gap — so
+        // the band between the header and the list is reclaimed instead of
+        // being reserved for a message that is not there. (Messages appear
+        // on purchase feedback and stay until the next game exit.)
+        function tierHeaderH(i) {
+            var Ti = tiers[i];
+            var full = ux(scale, Ti.baseH) + statusExtra;
+            if (statusLines.length) { return full; }
+            var coinBottom = ux(scale, Ti.walletTextY) - ux(scale, 4) + ux(scale, 16);
+            return Math.min(coinBottom + ux(scale, 8), full);
+        }
+        var ti = 0;
+        while (ti < tiers.length - 1 &&
+            back.y - ux(scale, 8) - tierHeaderH(ti) < minRowH) { ti++; }
+        var T = tiers[ti];
+        var headerH = tierHeaderH(ti);
+        var statusY = ux(scale, T.statusY);
         var textX = cardX + ux(scale, 42);
         var textW = Math.max(1, cardW - ux(scale, 42) - (compact ? ux(scale, 16) : buttonW + ux(scale, 16)));
         var rows = [], y = headerH;
@@ -279,16 +333,16 @@ const AGLayout = (function() {
             });
             y += rowH;
         });
-        var back = isNarrow
-            ? rect(Math.round((w - ux(scale, 88)) / 2), ux(scale, 56), ux(scale, 88), ux(scale, 28))
-            : rect(w - ux(scale, 96) - ux(scale, 8), ux(scale, 8), ux(scale, 88), ux(scale, 28));
         var statusRows = statusLines.map(function(text, i) {
             return { text: text, y: statusY + i * lineH };
         });
         return scroll_metrics({
             narrow: isNarrow, compact: compact, cardX: cardX, cardW: cardW,
-            rows: rows, back: back, statusRows: statusRows
-        }, headerH, h - headerH - ux(scale, 8), y - headerH);
+            rows: rows, back: back, statusRows: statusRows,
+            header: { tier: ti, titleY: ux(scale, T.titleY), titleBig: T.titleBig,
+                walletY: ux(scale, T.walletTextY) - ux(scale, 4),
+                walletTextY: ux(scale, T.walletTextY) }
+        }, headerH, back.y - ux(scale, 8) - headerH, y - headerH);
     }
 
     function settings(w, h, scale) {
@@ -324,7 +378,10 @@ const AGLayout = (function() {
             { action: 'toggle_sound', label: 'Son', rect: rect(px, soundY, pw, rowH) },
             { action: 'toggle_music', label: 'Musique', rect: rect(px, musicY, pw, rowH) }
         ];
-        var back = rect(Math.round((w - ux(scale, 120)) / 2), h - ux(scale, 60), ux(scale, 120), ux(scale, 36));
+        // Sized like the other pages' nav buttons and lowered to 12 virtual px
+        // above the bottom edge — the same bottom_back geometry as the
+        // boutique's Retour.
+        var back = bottom_back(w, h, scale);
         return scroll_metrics({
             panel: panel, rows: rows,
             rules: rect(px, rulesY, pw, linkH),
@@ -709,134 +766,6 @@ const AGLayout = (function() {
     // list screens; the title screen only cares about orientation.)
     function portrait(w, h) { return h > w; }
 
-    // Title-screen ui scale: like guide_scale, never let a touch scale make
-    // the title UI taller than a short viewport can host (phone landscape
-    // with browser chrome) — the Jouer button and the texts shrink together
-    // instead of colliding with Toudou or the title. Floored to a whole
-    // number of UI pixels (uniform pixel scaling, phase 3).
-    function intro_scale(h, scale) { return Math.min(scale, Math.max(1, Math.floor(h / 240))); }
-
-    // Title text top on the title screen: near the top edge, except in
-    // portrait where it drops below the sky strip (skyBottomY, viewport px)
-    // so the title never sits in front of the sky.
-    function intro_title_y(scale, isPortrait, skyBottomY) {
-        var y = ux(scale, 20);
-        if (isPortrait) { y = Math.max(y, Math.round(skyBottomY) + ux(scale, 10)); }
-        return y;
-    }
-
-    // Jouer button placement on the title screen. Hard invariants, in
-    // priority order: (1) on-screen and clear of the footer text; (2) never
-    // cover Toudou — his forbidden band runs from his halo top down to the
-    // ground line; (3) clear of the title text, grazed only when 1 and 2
-    // cannot all hold (a grazed title beats a covered character). groundY /
-    // toudouTopY are viewport px (renderer.intro_ui_metrics); titleBottom /
-    // footerTop are the raw text edges — the gaps are applied here, inside.
-    function intro_button(w, h, scale, groundY, toudouTopY, titleBottom, footerTop) {
-        var bw = ux(scale, 160), bh = ux(scale, 40);
-        var gap = ux(scale, 10);
-        var maxY = footerTop - gap - bh;
-        var y;
-        if (maxY >= Math.round(groundY) + gap) {
-            y = maxY; // bottom-aligned just above the footer, below Toudou
-        } else {
-            // Above his halo instead: center in the free band when it fits.
-            var lo = titleBottom + ux(scale, 8);
-            var hi = Math.min(Math.round(toudouTopY) - gap - bh, maxY);
-            if (hi >= lo) { y = Math.round((lo + hi) / 2); }
-            else { y = Math.max(0, Math.min(lo, hi)); } // graze the title, never Toudou
-        }
-        y = Math.max(0, Math.min(y, h - bh));
-        return rect(Math.round((w - bw) / 2), y, bw, bh);
-    }
-
-    // Greedy word wrap over the injected width measure — the same algorithm
-    // ui.js wrap_text() uses, kept here so the title layout needs no wrap
-    // callback (and tests need no wrap mirror).
-    function wrap_lines(text, maxW, scale, measure) {
-        var words = String(text).split(/\s+/);
-        var lines = [], cur = '';
-        for (var i = 0; i < words.length; i++) {
-            var t = cur ? cur + ' ' + words[i] : words[i];
-            if (!cur || measure.width(t, scale) <= maxW) { cur = t; }
-            else { lines.push(cur); cur = words[i]; }
-        }
-        if (cur) { lines.push(cur); }
-        return lines;
-    }
-
-    // Full title-screen geometry over the cover-scaled meadow: viewport-
-    // anchored title and disclaimer plus the Jouer button placed from the
-    // renderer's scene landmarks (metrics = renderer.intro_ui_metrics()).
-    // All text measurement goes through the injected `measure` callbacks
-    // (the AGLayout.shop precedent), so the real wiring is unit-testable in
-    // Node and ui.js keeps only the cache plumbing. `texts` carries the
-    // display strings; the effective (height-capped) ui scale is returned as
-    // `scale` so callers draw with the same scale the geometry used.
-    // In portrait the title drops below the sky strip and the disclaimer
-    // wraps onto several lines at a readable size; in landscape the
-    // disclaimer fits on one line, wrapping only when even the fitted scale
-    // overflows (the full-screen title has no clip rect to hide a bleed).
-    function intro_screen(w, h, scale, metrics, texts, measure) {
-        var s = intro_scale(h, scale);
-        var isPortrait = portrait(w, h);
-        var maxTextW = w - ux(s, 24);
-        var titleScale = measure.fit(texts.title, maxTextW,
-            Math.max(1, Math.round(2 * s)), true);
-        var titleY = intro_title_y(s, isPortrait, metrics.skyBottomY);
-        var titleBottom = titleY + measure.lineHeight(titleScale, true);
-        // Optional build-version line under the title (small font). It extends
-        // the title block downward: the Jouer button takes the block bottom as
-        // its lower bound, so it never covers the version line either.
-        var version = null;
-        var blockBottom = titleBottom;
-        if (texts.version) {
-            var versionScale = measure.fit(texts.version, maxTextW,
-                Math.max(1, Math.round(s)));
-            var versionY = titleBottom + ux(s, 4);
-            version = { cx: Math.round(w / 2), y: versionY,
-                scale: versionScale, text: texts.version };
-            blockBottom = versionY + measure.lineHeight(versionScale);
-        }
-        var footerScale, footerLines;
-        if (isPortrait) {
-            // Never shrink the disclaimer below a readable pixel size (scale
-            // 1 glyphs are 5x8): wrap it onto several lines instead.
-            footerScale = Math.max(Math.max(1, Math.round(s)), 2);
-            footerLines = wrap_lines(texts.footer, maxTextW, footerScale, measure);
-        } else {
-            footerScale = measure.fit(texts.footer, maxTextW,
-                Math.max(1, Math.round(s)));
-            footerLines = [texts.footer];
-            if (measure.width(texts.footer, footerScale) > maxTextW) {
-                // fit bottoms out at scale 1: wrap instead of bleeding off
-                // both viewport edges.
-                footerLines = wrap_lines(texts.footer, maxTextW, footerScale, measure);
-            }
-        }
-        var footerLineH = measure.lineHeight(footerScale);
-        var footerH = footerLines.length * footerLineH;
-        var gap = ux(s, 10);
-        var footerTop = h - ux(s, 14) - footerH;
-        // The disclaimer never covers Toudou either: when the bottom-anchored
-        // slot would cross his band (halo top .. ground line — short/wide
-        // viewports where he stands near the bottom edge), it moves up just
-        // above his halo, under the button, which stacks above it.
-        if (footerTop < metrics.groundY && footerTop + footerH > metrics.toudouTopY) {
-            footerTop = Math.max(0, Math.round(metrics.toudouTopY) - gap - footerH);
-        }
-        return {
-            scale: s,
-            maxTextW: maxTextW,
-            title: { cx: Math.round(w / 2), y: titleY, scale: titleScale, text: texts.title },
-            version: version,
-            footer: { cx: Math.round(w / 2), y: footerTop, scale: footerScale,
-                lines: footerLines, lineH: footerLineH },
-            button: intro_button(w, h, s, metrics.groundY, metrics.toudouTopY,
-                blockBottom, footerTop)
-        };
-    }
-
     function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
     // env() insets are VIEWPORT-relative, but the canvas may not start at the
@@ -955,28 +884,12 @@ const AGLayout = (function() {
         return rects;
     }
 
-    // Title-screen layout in frame space. The meadow art is full-bleed
-    // (canvas space) while the title block lives in the safe frame, so the
-    // metrics the layout avoids (Toudou, the ground line, the sky) are
-    // shifted into frame space HERE — one place, pinned by tests, instead of
-    // a hand-rolled shift in the UI layer.
-    function intro_screen_frame(F, scale, metrics, texts, measure) {
-        var m = {
-            groundY: metrics.groundY - F.y,
-            toudouTopY: metrics.toudouTopY - F.y,
-            skyBottomY: metrics.skyBottomY - F.y
-        };
-        return intro_screen(F.w, F.h, scale, m, texts, measure);
-    }
-
     return {
-        narrow: narrow, portrait: portrait, guide_scale: guide_scale,
+        narrow: narrow, portrait: portrait, ux: ux, rect: rect,
+        guide_scale: guide_scale,
         game: game, levels: levels, shop: shop,
         settings: settings, guide: guide, modal: modal,
         modal_content_hit: modal_content_hit,
-        intro_screen: intro_screen, intro_button: intro_button,
-        intro_title_y: intro_title_y, intro_scale: intro_scale,
-        intro_screen_frame: intro_screen_frame,
         clamp_offset: clamp_offset, reveal: reveal,
         rubber_band: rubber_band, resist_step: resist_step,
         clamp: clamp, canvas_insets: canvas_insets, reclaim_bottom: reclaim_bottom,

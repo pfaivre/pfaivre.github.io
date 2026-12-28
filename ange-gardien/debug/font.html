@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="fr-FR">
+<head>
+  <meta charset="utf-8">
+  <title>Ange gardien — debug fontes (dev)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#acadae">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1f1f1f">
+  <link rel="icon" href="../../favicon.png" type="image/png">
+  <link rel="stylesheet" href="../../index.css">
+  <link rel="stylesheet" href="../../components.css">
+  <link rel="stylesheet" href="../ange-gardien.css">
+  <style>
+    .font-controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 8px 0 12px; }
+    .font-controls label { font: 13px/1.4 monospace; display: flex; gap: 6px; align-items: center; }
+    .font-controls input[type="text"] { flex: 1 1 320px; min-width: 200px; font: 14px/1.4 monospace;
+      padding: 6px 8px; border-radius: 6px; border: 1px solid #888; background: #fff; color: #222; }
+    .font-controls select, .font-controls input[type="color"] { font: 13px monospace; padding: 4px; }
+    #unsupported { flex-basis: 100%; font: 12px/1.5 monospace; color: #ffb84d; min-height: 1em; }
+    .font-line { margin: 10px 0; }
+    .font-line .line-label { font: 12px/1.4 monospace; color: #9db88f; margin-bottom: 4px; }
+    .font-line canvas { image-rendering: pixelated; display: block; background: #22301f;
+      border-radius: 6px; max-width: 100%; }
+    .glyph-table { border-collapse: collapse; font: 12px/1.5 monospace; margin: 8px 0 16px; }
+    .glyph-table th, .glyph-table td { border: 1px solid #5a6b52; padding: 3px 8px; text-align: right; }
+    .glyph-table th { background: #31402c; color: #cfe3c0; }
+    .glyph-table td.ch { text-align: center; font-weight: 700; }
+    .glyph-table canvas { image-rendering: pixelated; display: block; }
+    .glyph-table tr.narrow td.adv { color: #ffd166; font-weight: 700; }
+    details summary { cursor: pointer; font: 13px monospace; margin: 8px 0; }
+    #metrics-raw { font: 11px/1.4 monospace; white-space: pre-wrap; word-break: break-all;
+      background: #222; color: #cfe3c0; padding: 8px 12px; border-radius: 8px; max-height: 320px; overflow: auto; }
+    #result { flex-basis: 100%; font: 12px/1.5 monospace; color: #cfe3c0; background: #222;
+      padding: 8px 12px; border-radius: 8px; white-space: pre-wrap; }
+    .info-label a { color: inherit; }
+  </style>
+</head>
+
+<body>
+  <a class="skip-link" href="#main-content">Aller au contenu principal</a>
+  <header>
+    <a class="header-back" href="index.html" title="Retour à l'index debug" aria-label="Retour à l'index debug">&#8592;</a>
+    <h1>Ange gardien — debug fontes (dev)</h1>
+  </header>
+
+  <main id="main-content" tabindex="-1">
+
+    <div class="section" style="flex-basis: 100%;">
+      <div class="section-head">
+        <h2 class="title">Essai de texte</h2>
+      </div>
+      <p class="info-label">Tapez un texte : chaque ligne le rend avec le vrai renderer du jeu
+        (espace proportionnel, depuis v57) et avec l'ancien rendu monospacé (legacy), pour comparer.
+        Les caractères hors <code>FONT_CHARSET</code> s'affichent en « ? » et sont signalés ci-dessous.
+        Les largeurs sont mesurées avec les deux formules.</p>
+      <div class="font-controls">
+        <input type="text" id="sample-text" value="Il livre illegal ! l'i flanelle — Noël 123"
+          aria-label="Texte à essayer" spellcheck="false">
+        <label>Échelle
+          <select id="scale">
+            <option value="1">1</option>
+            <option value="2" selected>2</option>
+            <option value="3">3</option>
+            <option value="4">4</option>
+          </select>
+        </label>
+        <label>Zoom affichage
+          <select id="zoom">
+            <option value="1">1×</option>
+            <option value="2" selected>2×</option>
+            <option value="3">3×</option>
+            <option value="4">4×</option>
+          </select>
+        </label>
+        <label>Couleur <input type="color" id="color" value="#fff6e2"></label>
+        <label><input type="checkbox" id="opt-small" checked> petite fonte</label>
+        <label><input type="checkbox" id="opt-big" checked> grande fonte</label>
+        <label><input type="checkbox" id="opt-prop" checked> proportionnel</label>
+        <label><input type="checkbox" id="opt-legacy" checked> legacy</label>
+        <label><input type="checkbox" id="opt-shadow" checked> ombre</label>
+      </div>
+      <div id="unsupported"></div>
+      <div id="lines"></div>
+    </div>
+
+    <div class="section" style="flex-basis: 100%;">
+      <div class="section-head">
+        <h2 class="title">Inspecteur de glyphes</h2>
+      </div>
+      <p class="info-label">Chaque caractère de <code>FONT_CHARSET</code>, avec sa cellule dans la
+        planche, ses métriques émises (<code>src/generated/font-metrics-data.mjs</code>) et l'avance
+        legacy. Les avances réduites par le proportionnel sont surlignées. Les métriques sont
+        régénérées par <code>FONT_METRICS_EMIT=1 node graphics-lab/gen_font_metrics.js</code>.</p>
+      <div id="font-summary"></div>
+      <details open>
+        <summary>Petite fonte (font.px)</summary>
+        <div id="table-small"></div>
+      </details>
+      <details open>
+        <summary>Grande fonte (font-big.px)</summary>
+        <div id="table-big"></div>
+      </details>
+      <details>
+        <summary>Métriques brutes (JSON)</summary>
+        <div id="metrics-raw"></div>
+      </details>
+    </div>
+
+    <div id="result">chargement…</div>
+  </main>
+
+  <script type="module">
+    import { SPRITES } from '../src/generated/sprites-pixel-data.mjs';
+    import { FONT_METRICS } from '../src/generated/font-metrics-data.mjs';
+    import {
+      FONT_CHARSET, FONT_INDEX, FONT_FALLBACK_INDEX, font_metrics, text_shadow_style,
+    } from '../src/render/text.mjs';
+    import { Renderer } from '../src/render/renderer.mjs';
+    import '../src/ui/frame.mjs';    // read_insets (the Renderer ctor calls resize)
+    import '../src/render/camera.mjs'; // clamp_camera (resize calls it)
+    import '../src/render/sprites.mjs';
+    import '../src/render/text.mjs';
+    import { createFontDebug } from './font-debug.mjs';
+
+    var FD = createFontDebug({
+      FONT_CHARSET: FONT_CHARSET, FONT_INDEX: FONT_INDEX,
+      FONT_FALLBACK_INDEX: FONT_FALLBACK_INDEX, FONT_METRICS: FONT_METRICS,
+      font_metrics: font_metrics
+    });
+
+    var $ = function(id) { return document.getElementById(id); };
+    var R = null;
+
+    function show_error(e) {
+      $('result').textContent = 'ERREUR ' + (e && e.message ? e.message : e) +
+        ' | ' + ((e && e.stack) || '').split('\n')[1];
+    }
+
+    // ---- try-it lines ------------------------------------------------------
+
+    function line_canvas(line, zoom) {
+      var m = font_metrics(line.big);
+      var pad = 8;
+      var w = Math.max(line.proportionalWidth, line.legacyWidth, 1) + pad * 2;
+      var h = m.gh * line.scale + pad * 2;
+      var cv = document.createElement('canvas');
+      cv.width = w;
+      cv.height = h;
+      cv.style.width = (w * zoom) + 'px';
+      cv.style.height = (h * zoom) + 'px';
+      return cv;
+    }
+
+    function draw_legacy(ctx, text, color, scale, big, shadow, pad) {
+      var m = font_metrics(big);
+      var sheet = R.font_tint(color, big);
+      if (!sheet) { return; }
+      var sh = text_shadow_style(big);
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      if (shadow) {
+        // Approximation de l'ancienne ombre bakée (floue, opacity 0.5) :
+        // ombre canvas par glyphe, même couleur/offset que le style unifié.
+        ctx.shadowColor = 'rgba(0,0,0,0.5)';
+        ctx.shadowBlur = sh.blur;
+        ctx.shadowOffsetX = sh.offset;
+        ctx.shadowOffsetY = sh.offset;
+      }
+      var x = pad;
+      for (var i = 0; i < text.length; i++) {
+        var idx = FD.glyph_index(text.charAt(i));
+        var sx = (idx % m.cols) * m.cw, sy = Math.floor(idx / m.cols) * m.ch;
+        ctx.drawImage(sheet, sx, sy, m.gw, m.gh, x, pad, m.gw * scale, m.gh * scale);
+        x += m.cw * scale;
+      }
+      ctx.restore();
+    }
+
+    function render_lines() {
+      if (!R || !R.atlas) { return; }
+      var text = $('sample-text').value;
+      var scale = parseInt($('scale').value, 10);
+      var zoom = parseInt($('zoom').value, 10);
+      var color = $('color').value;
+      var fonts = [];
+      if ($('opt-small').checked) { fonts.push(false); }
+      if ($('opt-big').checked) { fonts.push(true); }
+      var modes = [];
+      if ($('opt-prop').checked) { modes.push('proportional'); }
+      if ($('opt-legacy').checked) { modes.push('legacy'); }
+      var shadow = $('opt-shadow').checked;
+
+      var bad = FD.unsupported_chars(text);
+      $('unsupported').textContent = bad.length
+        ? 'Hors FONT_CHARSET (rendu en « ? ») : ' + bad.map(function(c) { return JSON.stringify(c); }).join(' ')
+        : '';
+
+      var host = $('lines');
+      host.textContent = '';
+      var lines = FD.sample_lines(text, scale, { fonts: fonts, modes: modes, shadow: shadow });
+      lines.forEach(function(line) {
+        var wrap = document.createElement('div');
+        wrap.className = 'font-line';
+        var label = document.createElement('div');
+        label.className = 'line-label';
+        var fontName = line.big ? 'grande fonte' : 'petite fonte';
+        var modeName = line.mode === 'legacy' ? 'legacy monospacé' : 'proportionnel (v57)';
+        label.textContent = fontName + ' · ' + modeName + ' · échelle ' + line.scale +
+          ' · largeur ' + line.width + ' px (legacy ' + line.legacyWidth +
+          ' px, proportionnel ' + line.proportionalWidth + ' px)';
+        wrap.appendChild(label);
+        var cv = line_canvas(line, zoom);
+        var ctx = cv.getContext('2d');
+        ctx.imageSmoothingEnabled = false;
+        if (line.mode === 'legacy') {
+          draw_legacy(ctx, line.text, color, line.scale, line.big, line.shadow, 8);
+        } else {
+          var saved = R.ctx;
+          R.ctx = ctx;
+          try {
+            if (line.shadow) {
+              R.draw_text_left_sh(8, 8, line.text, color, line.scale, line.big);
+            } else {
+              R.draw_text_left(8, 8, line.text, color, line.scale, line.big);
+            }
+          } finally {
+            R.ctx = saved;
+          }
+        }
+        wrap.appendChild(cv);
+        host.appendChild(wrap);
+      });
+    }
+
+    // ---- glyph inspector ---------------------------------------------------
+
+    function glyph_chip(row, frame, atlas) {
+      var z = 2;
+      var cv = document.createElement('canvas');
+      if (row.ink_w === 0) {
+        cv.width = row.gw * z; cv.height = row.gh * z;
+        var c0 = cv.getContext('2d');
+        c0.strokeStyle = '#5a6b52';
+        c0.strokeRect(0.5, 0.5, cv.width - 1, cv.height - 1);
+        return cv;
+      }
+      cv.width = row.ink_w * z;
+      cv.height = row.gh * z;
+      var ctx = cv.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(atlas,
+        frame.x + row.cellX + row.ink_x, frame.y + row.cellY, row.ink_w, row.gh,
+        0, 0, row.ink_w * z, row.gh * z);
+      return cv;
+    }
+
+    function build_table(big) {
+      var m = font_metrics(big);
+      var frame = SPRITES[m.sheet];
+      var rows = FD.metrics_rows(big);
+      var table = document.createElement('table');
+      table.className = 'glyph-table';
+      var head = document.createElement('tr');
+      ['#', 'caractère', 'glyphe', 'cellule x,y', 'ink_x', 'ink_w', 'avance', 'avance legacy'].forEach(function(h) {
+        var th = document.createElement('th');
+        th.textContent = h;
+        head.appendChild(th);
+      });
+      table.appendChild(head);
+      rows.forEach(function(row) {
+        var tr = document.createElement('tr');
+        if (row.advance < row.legacyAdvance) { tr.className = 'narrow'; }
+        function td(text, cls) {
+          var cell = document.createElement('td');
+          if (cls) { cell.className = cls; }
+          cell.textContent = text;
+          tr.appendChild(cell);
+          return cell;
+        }
+        td(row.index);
+        td(row.ch === ' ' ? '␣' : row.ch, 'ch');
+        var chipCell = document.createElement('td');
+        if (frame && R.atlas) { chipCell.appendChild(glyph_chip(row, frame, R.atlas)); }
+        tr.appendChild(chipCell);
+        td(row.cellX + ',' + row.cellY);
+        td(row.ink_x);
+        td(row.ink_w);
+        td(row.advance, 'adv');
+        td(row.legacyAdvance);
+        table.appendChild(tr);
+      });
+      return table;
+    }
+
+    function build_inspector() {
+      var small = font_metrics(false), big = font_metrics(true);
+      $('font-summary').textContent =
+        'petite fonte : cellule ' + small.cw + '×' + small.ch + ', boîte glyphe ' + small.gw + '×' + small.gh +
+        ', gap ' + (small.cw - small.gw) + ' px — grande fonte : cellule ' + big.cw + '×' + big.ch +
+        ', boîte ' + big.gw + '×' + big.gh + ', gap ' + (big.cw - big.gw) + ' px' +
+        ' — charset ' + FONT_CHARSET.length + ' caractères';
+      $('table-small').textContent = '';
+      $('table-small').appendChild(build_table(false));
+      $('table-big').textContent = '';
+      $('table-big').appendChild(build_table(true));
+      $('metrics-raw').textContent = JSON.stringify(FONT_METRICS, null, 1);
+    }
+
+    // ---- boot --------------------------------------------------------------
+
+    function wire_controls() {
+      ['sample-text', 'scale', 'zoom', 'color', 'opt-small', 'opt-big',
+        'opt-prop', 'opt-legacy', 'opt-shadow'].forEach(function(id) {
+        $(id).addEventListener('input', render_lines);
+        $(id).addEventListener('change', render_lines);
+      });
+    }
+
+    try {
+      wire_controls();
+      var bootCanvas = document.createElement('canvas');
+      bootCanvas.width = 8; bootCanvas.height = 8;
+      R = new Renderer(bootCanvas);
+      R.load(function() {
+        try {
+          build_inspector();
+          render_lines();
+          $('result').textContent = 'prêt — atlas ' + (R.atlas ? R.atlas.width + '×' + R.atlas.height : 'absent') +
+            ', ' + FONT_CHARSET.length + ' caractères, métriques ' +
+            Object.keys(FONT_METRICS).join(' + ');
+        } catch (e2) { show_error(e2); }
+      });
+    } catch (e) { show_error(e); }
+    window.addEventListener('error', function(ev) { show_error(ev.error || ev.message); });
+  </script>
+</body>
+</html>

@@ -59,8 +59,10 @@ For browser-level checks, use:
 - `tests/test-render.html` for rendering;
 - `debug/index.html` for the debug-page index and browser harness links;
 - `debug/sprites.html`, `debug/autotile.html`, `debug/audio.html`,
-  `debug/particles.html`, `debug/transitions.html`, and `debug/glow.html`
-  for focused visual debugging (each reports a self-check on its RESULT line).
+  `debug/particles.html`, `debug/transitions.html`, `debug/glow.html`, and
+  `debug/font.html` for focused visual debugging (each reports a self-check on
+  its RESULT line). `debug/font.html` tries arbitrary text in proportional vs
+  legacy monospaced rendering and inspects the per-glyph metrics.
 
 Append `#debug` to the app URL to expose `window.__AG`, which provides frame stepping,
 tapping, keyboard input, widget inspection, and state inspection helpers.
@@ -99,6 +101,7 @@ scope; Node tools, tests, and standalone debug pages stay outside `src/`.
 | `src/ui/debug-flow.mjs` | Native header-logo slicing and hash-gated `window.__AG` debug harness with explicit DOM, renderer, state, and event adapters |
 | `src/core/save.mjs` | Native save factory for creation, validation, migration, and rewards, with injected game-data dependencies |
 | `src/ui/layout.mjs` | Responsive widget geometry, scroll metrics, modal fitting, and pure view geometry (`inset_frame`, `canvas_insets`, `reclaim_bottom` — the bottom-inset reclaim policy, `chrome_rects`, canvas↔frame converters, `pick_widget`) |
+| `src/ui/intro-layout.mjs` | Title-screen (intro) layout split from `layout.mjs` (`AGIntroLayout`): ui scale, title position, the canonical Jouer button band, sprite fit, word wrap and the full `intro_screen` geometry, reusing the `AGLayout` primitives |
 | `src/ui/gestures.mjs` | Explicit scroll/pan state machines and motion physics |
 | `src/render/renderer.mjs` | Renderer constructor, frame presentation, board composition, shared constants (`RENDER_W`, `RENDER_H`, `CELL`, etc.), `angle_for_dir`, `ease_in_out`; a live run must be driven through the frame flow's simulation callback — `frame()` without it warns once per run |
 | `src/render/camera.mjs` | Visibility, camera bounds/follow/pan, screen-to-world conversion, and the board zoom: range (`min_board_zoom`, `max_board_zoom` = S + 1), detents (`board_zoom_detents`), anchor-preserving apply (`apply_board_zoom`, `set_board_zoom`), animated steps/snap (`step_board_zoom_detent`, `snap_board_zoom`, `animate_board_zoom`, `update_zoom_anim`), clamping and reset (extends `Renderer.prototype`) |
@@ -300,18 +303,26 @@ Ange Gardien releases follow a per-version branch workflow:
    user-facing changes in the PR body, and the release PR compiles the notes
    from the merged feature PRs.
 2. Each version is prepared on a fresh branch created on top of `main` and named
-   after the version (e.g. `staging-v56`). Branches are cheap: create a new one
+   after the version (e.g. `staging-v57`). Branches are cheap: create a new one
    for each version so every release's history stays self-contained.
 3. Each feature developed for the version lives on its own branch and merges
    into the version branch through a pull request.
 4. Every feature pull request must be reviewed by a review agent (e.g. the
    thermos skill) before merging. Address its findings or record explicitly why
-   they are waived.
-5. Once all features for the version have merged into the version branch, open a
-   pull request from the version branch to `main` and test the app on a real
-   device. The repository owner is responsible for sign-off: the release PR
-   description carries the tickbox below, and checking it means the app has been
-   tested on a real device and signed off. Merge only once it is checked.
+   they are waived. Only feature pull requests need this pass: the release pull
+   request is gated by the real-device test and sign-off in point 6 instead.
+5. The version branch also takes direct commits for small fixes and release
+   preparation (review findings, merging `main` back in); features still go
+   through pull requests.
+6. Once all features for the version have merged into the version branch, open a
+   pull request from the version branch to `main` — it carries the version bump,
+   the compiled release notes and any pending doc updates — and test the app on
+   a real device. The repository owner is responsible for sign-off: the release
+   PR description carries the tickbox below, and checking it means the app has
+   been tested on a real device and signed off. Merge only once it is checked.
+   (Sign-off cannot rely on a review approval: GitHub does not let the PR
+   author approve their own pull request, and the release PR is opened from
+   the owner's identity.)
 
    ```markdown
    - [ ] Tested on a real device and signed off by the repository owner
@@ -324,8 +335,5 @@ stated only in the code.
 ## Backlog
 
 - [ ] New map environments styles (purely cosmetic). Every n levels would have a new style (like in the classic Sonic games).
-- [ ] the text and background are not scrolling exactly 1:1 together in some places, like the boutique, let's fix that.
-- [ ] New title artwork to replace the basic "Ange Gardien" white text.
-- [ ] Boutique screen layout: limit the width of the item cards list, list in the settings screen. And place the back button on the bottom, like the other pages.
 - [ ] Sounds: add a few variations to the click and arrow effects that are selected randomly when used.
 - [ ] Music: rework the music engine to have an atmosphere reminiscent to the Super NES.

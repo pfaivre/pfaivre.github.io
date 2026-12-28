@@ -86,15 +86,16 @@ const fake_document = { createElement: function(tag) {
 } };
 
 function load_render_scope(read_src, mjsToClassic) {
-    const renderSrc = ['src/core/levels.mjs', 'src/core/engine.mjs', 'src/ui/layout.mjs', 'src/ui/gestures.mjs',
+    const renderSrc = ['src/core/levels.mjs', 'src/core/engine.mjs', 'src/ui/layout.mjs', 'src/ui/intro-layout.mjs', 'src/ui/gestures.mjs',
         'src/ui/guide.mjs',
         'src/render/animations.mjs', 'src/render/grass.mjs', 'src/core/autotile.mjs',
         'src/render/renderer.mjs', 'src/render/camera.mjs', 'src/render/sprites.mjs',
+        'src/generated/font-metrics-data.mjs',
         'src/render/text.mjs', 'src/render/particles.mjs', 'src/render/effects.mjs',
         'src/render/toudou.mjs', 'src/render/butterfly.mjs', 'src/render/board.mjs',
         'src/render/background.mjs', 'src/render/ui.mjs', 'src/ui/frame.mjs']
         .map(f => mjsToClassic(read_src(f))).join('\n');
-    return new Function('document', renderSrc + '\n;return { Renderer: Renderer, AGLayout: AGLayout, anim_duration: anim_duration, ANIMS: ANIMS,'
+    return new Function('document', renderSrc + '\n;return { Renderer: Renderer, AGLayout: AGLayout, AGIntroLayout: AGIntroLayout, anim_duration: anim_duration, ANIMS: ANIMS,'
         + ' anim_frame: anim_frame, anim_frame_phase: anim_frame_phase,'
         + ' make_rng: make_rng, bake_pond_water: bake_pond_water,'
         + ' bake_canonical_water_bg: bake_canonical_water_bg,'

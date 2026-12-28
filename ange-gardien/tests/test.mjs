@@ -24,9 +24,11 @@ import * as runLoopModule from '../src/core/run-loop.mjs';
 
 // ---- Runtime modules: generated ----
 import * as spritesDataModule from '../src/generated/sprites-pixel-data.mjs';
+import * as fontMetricsModule from '../src/generated/font-metrics-data.mjs';
 
 // ---- Runtime modules: UI ----
 import * as layoutModule from '../src/ui/layout.mjs';
+import * as introLayoutModule from '../src/ui/intro-layout.mjs';
 import * as gesturesModule from '../src/ui/gestures.mjs';
 import * as frameModule from '../src/ui/frame.mjs';
 import * as guideModule from '../src/ui/guide.mjs';
@@ -99,12 +101,14 @@ const E = {
     ...versionModule,
     ...storageModule,
     ...spritesDataModule,
+    ...fontMetricsModule,
     ...levelsModule,
     ...releaseNotesModule,
     ...engineModule,
     ...autotileModule,
     ...mapGeneratorModule,
     ...layoutModule,
+    AGIntroLayout: introLayoutModule.AGIntroLayout,
     ...gesturesModule,
     ...animationsModule,
     ...grassModule,
@@ -295,6 +299,7 @@ const CASE_FILES = [
     'test-transition.js',
     'test-render.js',
     'test-font.js',
+    'test-debug-font.js',
     'test-render-fx.js',
     'test-render-shadows.js',
     'test-render-toudou-shadow.js',
@@ -303,6 +308,7 @@ const CASE_FILES = [
     'test-background.js',
     'test-butterfly.js',
     'test-anims.js',
+    'test-title.js',
     'test-start.js',
     'test-png.js',
     'test-icons.js',

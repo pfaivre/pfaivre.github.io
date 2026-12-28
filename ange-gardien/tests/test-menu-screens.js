@@ -1,3 +1,17 @@
+// Real small-font width on the generated per-glyph metrics (E.FONT_METRICS,
+// src/render/text.mjs): sum of the advances plus the last glyph's ink width.
+function real_small_width(text, scale) {
+    const g = E.FONT_METRICS['font'];
+    const s = String(text);
+    let w = 0;
+    for (let i = 0; i < s.length; i++) {
+        let idx = E.FONT_INDEX[s.charAt(i)];
+        if (idx === undefined) { idx = E.FONT_FALLBACK_INDEX; }
+        w += (i < s.length - 1 ? g.advance[idx] : g.ink_w[idx]) * scale;
+    }
+    return w;
+}
+
 function menuRecorder(realText) {
     const calls = [];
     const ctx = {
@@ -7,9 +21,9 @@ function menuRecorder(realText) {
         fillRect: (...args) => { calls.push(['fillRect', ctx.fillStyle, ...args]); },
         strokeRect: (...args) => { calls.push(['strokeRect', ctx.strokeStyle, ctx.lineWidth, ...args]); }
     };
-    // Real small-font metrics (cw 6, gw 5, gh 8, shadow offset 1 —
-    // src/render/text.mjs) when realText is set, the recorder fake otherwise.
-    const smallWidth = (text, scale) => (String(text).length - 1) * 6 * scale + 5 * scale;
+    // Real small-font metrics (real_small_width above) when realText is set,
+    // the recorder fake otherwise.
+    const smallWidth = real_small_width;
     const target = {
         calls,
         ctx,
@@ -84,9 +98,9 @@ function menuSave(overrides) {
     }, overrides);
 }
 
-test('menu screens: intro preserves title, optional version, play button, and footer', () => {
+test('menu screens: intro draws the title emblem, optional version, play button, and footer', () => {
     const layout = {
-        title: { cx: 160, y: 40, text: 'Ange gardien', scale: 2 },
+        title: { cx: 160, y: 40, scale: 2, w: 240, h: 96 },
         version: { cx: 160, y: 70, text: 'beta build v56', scale: 1 },
         footer: { cx: 160, y: 300, lineH: 12, scale: 1, lines: ['Line one', 'Line two'] }
     };
@@ -96,9 +110,12 @@ test('menu screens: intro preserves title, optional version, play button, and fo
         layout
     });
     f.screens.draw_intro(f.renderer);
+    // The emblem sprite, centered on the layout's cx at its fitted draw rect.
+    assertDeepEqual(menuCalls(f.calls, 'sprite'),
+        [['sprite', 'title', 40, 40, 240, 96]]);
     const texts = menuCalls(f.calls, 'draw_text_sh');
-    assertDeepEqual(texts.map(call => call[3]), ['Ange gardien', 'beta build v56', 'Line one', 'Line two']);
-    assertEqual(texts[3][2], 312);
+    assertDeepEqual(texts.map(call => call[3]), ['beta build v56', 'Line one', 'Line two']);
+    assertEqual(texts[2][2], 312);
     assertEqual(menuCalls(f.calls, 'draw_button').length, 1);
     assertEqual(menuCalls(f.calls, 'draw_button')[0][1].action, 'jouer');
 
@@ -112,7 +129,9 @@ test('menu screens: intro preserves title, optional version, play button, and fo
         }
     });
     withoutOptionals.screens.draw_intro(withoutOptionals.renderer);
-    assertDeepEqual(menuCalls(withoutOptionals.calls, 'draw_text_sh').map(call => call[3]), ['Ange gardien']);
+    assertDeepEqual(menuCalls(withoutOptionals.calls, 'sprite'),
+        [['sprite', 'title', 40, 40, 240, 96]]);
+    assertDeepEqual(menuCalls(withoutOptionals.calls, 'draw_text_sh'), []);
     assertEqual(menuCalls(withoutOptionals.calls, 'draw_button').length, 0);
 });
 
@@ -215,6 +234,7 @@ test('menu screens: shop preserves wallet, visible rows, pips, and buy actions',
         widgets,
         layout: {
             narrow: true,
+            header: { tier: 0, titleY: 12, titleBig: false, walletY: 32, walletTextY: 36 },
             viewportTop: 100,
             viewportH: 120,
             maxScroll: 300,
@@ -340,7 +360,7 @@ test('menu screens: settings labels fit inside the panel on narrow touch screens
     });
     f.screens.draw_settings(f.renderer);
     const panel = layout.panel;
-    const smallWidth = (text, s) => (String(text).length - 1) * 6 * s + 5 * s;
+    const smallWidth = real_small_width;
     // Sanity: without fitting, the link label WOULD overflow this panel.
     assertTrue(smallWidth('Notes de version', scale) > panel.w - 40 - 24,
         'the raw link label overflows without fitting');
@@ -353,14 +373,16 @@ test('menu screens: settings labels fit inside the panel on narrow touch screens
             'label fits the panel: ' + text + ' at scale ' + s);
     });
     // The reset button label fits inside its face (the widget carries the
-    // fitted scale when the raw label overflows).
+    // fitted scale when the raw label overflows). The face maxW mirrors
+    // draw_fitted_button (src/ui/menu-screens.mjs): w.w - ux(16).
     const reset = menuCalls(f.calls, 'draw_button')
         .map(call => call[1]).find(w => w.action === 'reset');
     assertTrue(reset, 'reset button drawn');
     const resetScale = reset.scale || scale;
-    assertTrue(smallWidth(reset.label, resetScale) <= reset.w - 16,
+    const faceMaxW = reset.w - 16 * scale;
+    assertTrue(smallWidth(reset.label, resetScale) <= faceMaxW,
         'reset label fits its face at scale ' + resetScale);
-    assertTrue(smallWidth(reset.label, scale) > reset.w - 16,
+    assertTrue(smallWidth(reset.label, scale) > faceMaxW,
         'the raw reset label overflows without fitting');
 });
 

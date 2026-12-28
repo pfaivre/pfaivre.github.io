@@ -1,5 +1,5 @@
 export function createWidgetFlow({
-    AG_VERSION, LEVELS, BUYABLES, AGLayout, AGWidgets, scroll_gesture, activate,
+    AG_VERSION, LEVELS, BUYABLES, SPRITES, AGLayout, AGIntroLayout, AGWidgets, scroll_gesture, activate,
     get_screen, get_modal, get_save, get_run, get_renderer, get_elements,
     get_focus_action, set_focus_action, get_hover_action, get_pressed_action,
     get_pressed_at, frame, fw, fh, ui_s, ts
@@ -8,8 +8,10 @@ export function createWidgetFlow({
     var widgets_cache_key = null;
     var layout_cache_key = null;
     var layout_cache = null;
-    var INTRO_TEXTS = { title: 'Ange gardien',
-        footer: 'Hommage non officiel au jeu Ange gardien de Prizee',
+    // The title itself is the emblem sprite (sprites-pixel/title.px, baked by
+    // graphics-lab/gen_title.js) — no display string for it here; its native
+    // size comes from the packed atlas data below.
+    var INTRO_TEXTS = { footer: 'Hommage non officiel au jeu Ange gardien de Prizee',
         version: (typeof AG_VERSION !== 'undefined') ? 'beta build ' + AG_VERSION : null };
 
     function wrap_text(text, max_w, text_scale) {
@@ -46,13 +48,15 @@ export function createWidgetFlow({
 
     function intro_layout() {
         var renderer = get_renderer();
-        return AGLayout.intro_screen_frame(frame(), ui_s(), renderer.intro_ui_metrics(),
+        var titleFrame = SPRITES && SPRITES['title'];
+        return AGIntroLayout.intro_screen_frame(frame(), ui_s(), renderer.intro_ui_metrics(),
             INTRO_TEXTS, {
                 width: function(text, scale, big) { return renderer.text_width(text, scale, big); },
                 lineHeight: function(scale, big) { return renderer.text_line_height(scale, big); },
                 fit: function(text, maxW, desired, big) {
                     return renderer.fit_text_scale(text, maxW, desired, big);
-                }
+                },
+                titleSprite: titleFrame ? { w: titleFrame.w, h: titleFrame.h } : null
             });
     }
 
@@ -91,7 +95,23 @@ export function createWidgetFlow({
         var screen = get_screen();
         var layout = current_layout();
         if (!layout || layout.maxScroll === undefined) { return 0; }
-        return scroll_gesture.clamp(screen, layout);
+        var offset = scroll_gesture.clamp(screen, layout);
+        // Draw-path quantization (scroll sync): the draw primitives round
+        // differently — wood faces snap to the virtual pixel grid, text and
+        // buttons round to whole frame px, panels draw at exact
+        // coordinates — so a fractional offset makes them advance in
+        // different step sizes and visibly desync during animated scrolls
+        // (text and background not scrolling 1:1). Snapping the offset to
+        // the virtual grid makes every primitive move in identical steps.
+        // The gesture keeps the raw fractional offset for its physics;
+        // only the draw/build path reads this quantized value. The two rest
+        // positions (0 and maxScroll) return the raw offset so content at
+        // rest draws exactly as before, even when maxScroll is off-grid;
+        // overscroll offsets stay negative/above maxScroll so the rubber
+        // band still draws, in grid steps.
+        if (offset === 0 || offset === layout.maxScroll) { return offset; }
+        var s = ui_s();
+        return Math.round(offset / s) * s;
     }
 
     function scrollable_widget(w) {
