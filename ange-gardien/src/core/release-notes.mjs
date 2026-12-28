@@ -15,7 +15,6 @@ export const RELEASE_NOTES = [
     { version: 'v57',
         notes: [
             '- Nouvel artwork pour le titre.',
-            '- Niveaux : nouvelles étoiles, plus douces et plus lisibles.',
             '- Listes (niveaux, boutique, réglages) : défilement synchronisé au pixel près.',
             '- Boutique : la liste des articles est limitée en largeur et centrée sur grand écran.',
             '- Boutique : le bouton Retour passe en bas, comme sur les autres pages.',
