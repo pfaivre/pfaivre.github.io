@@ -290,6 +290,38 @@ stay in sync with their sources. Every output is
 written atomically (tmp file + rename, cleaned up on failure) through the injectable
 `io` object, so a crashed run never leaves a half-regenerated `sprites-pixel/` behind.
 
+## Release workflow
+
+Ange Gardien releases follow a per-version branch workflow:
+
+1. Each release increments the version exactly once (e.g. `v57`). The bump to
+   `src/core/version.mjs` and the `RELEASE_NOTES` entry happen in the
+   version-branch-to-`main` pull request. Feature PRs do not touch
+   `src/core/version.mjs` or `src/core/release-notes.mjs`: they describe their
+   user-facing changes in the PR body, and the release PR compiles the notes
+   from the merged feature PRs.
+2. Each version is prepared on a fresh branch created on top of `main` and named
+   after the version (e.g. `staging-v56`). Branches are cheap: create a new one
+   for each version so every release's history stays self-contained.
+3. Each feature developed for the version lives on its own branch and merges
+   into the version branch through a pull request.
+4. Every feature pull request must be reviewed by a review agent (e.g. the
+   thermos skill) before merging. Address its findings or record explicitly why
+   they are waived.
+5. Once all features for the version have merged into the version branch, open a
+   pull request from the version branch to `main` and test the app on a real
+   device. The repository owner is responsible for sign-off: the release PR
+   description carries the tickbox below, and checking it means the app has been
+   tested on a real device and signed off. Merge only once it is checked.
+
+   ```markdown
+   - [ ] Tested on a real device and signed off by the repository owner
+   ```
+
+Hotfixes are out of scope for now: bugs are corrected in regular versions.
+No git tags: this repository delivers several apps and the deployed version is
+stated only in the code.
+
 ## Backlog
 
 - [ ] New map environments styles (purely cosmetic). Every n levels would have a new style (like in the classic Sonic games).

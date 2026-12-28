@@ -12,12 +12,6 @@
 export const RELEASE_NOTES_CAP = 8;
 
 export const RELEASE_NOTES = [
-    { version: 'v57',
-        notes: [
-            '- Nouvel artwork pour le titre.',
-            '- Boutique : la liste des articles est limitée en largeur et centrée sur grand écran.',
-            '- Boutique : le bouton Retour passe en bas, comme sur les autres pages.',
-        ] },
     { version: 'v56',
         notes: [
             '- Zoom du plateau de jeu : molette, pincement ou clavier.',
