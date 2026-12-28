@@ -172,5 +172,8 @@ export function theme_for_tier(tier) {
 }
 
 export function theme_by_id(id) {
-    return THEMES[id] || MEADOW;
+    // Own-property check: inherited names ('constructor', '__proto__',
+    // 'toString') must fall back to the meadow like any unknown id, so the
+    // stored theme is always a canonical THEMES entry.
+    return Object.prototype.hasOwnProperty.call(THEMES, id) ? THEMES[id] : MEADOW;
 }

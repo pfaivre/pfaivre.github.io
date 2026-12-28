@@ -36,6 +36,9 @@ test('themes: missing or out-of-range tiers degrade gracefully', () => {
     assertEqual(E.theme_for_tier(18).id, 'winter', 'past-the-end tier clamps to the last band');
     assertEqual(E.theme_for_tier(100).id, 'winter', 'far-future tier clamps to the last band');
     assertEqual(E.theme_by_id('nope').id, 'meadow', 'unknown id falls back to the meadow');
+    assertEqual(E.theme_by_id('constructor').id, 'meadow', 'inherited names fall back');
+    assertEqual(E.theme_by_id('__proto__').id, 'meadow', '__proto__ falls back');
+    assertEqual(E.theme_by_id('toString').id, 'meadow', 'toString falls back');
     assertEqual(E.theme_by_id('autumn').id, 'autumn', 'known id resolves');
 });
 
@@ -386,6 +389,11 @@ test('themes: screen switches re-scope the theme — menus and title keep the me
     r.map = null;
     r.sync_theme_to_screen();
     assertEqual(r.theme.id, 'meadow', 'map-less game screen resolves to the meadow');
+    // set_map itself enforces the invariant for direct renderer callers
+    r.screen_name = 'levels';
+    r.set_map(hand_map(15, 10, () => E.CELL_EMPTY,
+        { tier: 12, start: { x: 7, y: 5, dir: 0 } }), null);
+    assertEqual(r.theme.id, 'meadow', 'set_map on a non-game screen keeps the meadow');
 });
 
 test('themes: the butterfly neither spawns nor draws on a winter map', () => {
@@ -413,12 +421,14 @@ test('themes: guide previews use the board grass only in game and the theme cell
     const box = { x: 0, y: 0, w: 128, h: 96 };
     const sentinel = recording_canvas();
     sentinel.width = 128; sentinel.height = 96;
-    // in game: the board's (themed) field is blitted, with the theme's shade
+    // in game (with a map): the board's (themed) field is blitted, with the
+    // theme's shade
     const cv = recording_canvas();
     const r = new R.Renderer(cv);
     r.grassField = sentinel;
     r.theme = E.theme_by_id('winter');
     r.screen_name = 'game';
+    r.map = hand_map(4, 3, () => E.CELL_EMPTY, { start: { x: 1, y: 1, dir: 0 } });
     r.draw_guide_preview(box, scene);
     const inGameBlits = cv.calls.filter(c => c[0] === 'drawImage');
     assertTrue(inGameBlits.some(c => c[1] === sentinel),
@@ -432,11 +442,23 @@ test('themes: guide previews use the board grass only in game and the theme cell
     r2.grassField = sentinel;
     r2.theme = E.theme_by_id('winter');
     r2.screen_name = 'levels';
+    r2.map = hand_map(4, 3, () => E.CELL_EMPTY, { start: { x: 1, y: 1, dir: 0 } });
     r2.draw_guide_preview(box, scene);
     const menuBlits = cv2.calls.filter(c => c[0] === 'drawImage');
     assertTrue(menuBlits.length > 0, 'menu guide still draws a grass field');
     assertTrue(!menuBlits.some(c => c[1] === sentinel),
         'menu guide never blits the retained themed field');
+    // map-less game screen: same fallback — the field needs an island context
+    const cv3 = recording_canvas();
+    const r3 = new R.Renderer(cv3);
+    r3.grassField = sentinel;
+    r3.theme = E.theme_by_id('winter');
+    r3.screen_name = 'game';
+    r3.draw_guide_preview(box, scene);
+    const maplessBlits = cv3.calls.filter(c => c[0] === 'drawImage');
+    assertTrue(maplessBlits.length > 0, 'map-less game guide still draws a grass field');
+    assertTrue(!maplessBlits.some(c => c[1] === sentinel),
+        'map-less game guide never blits the retained themed field');
 });
 
 test('themes: the atlas bake remaps listed rects only, caches variants, spares direct atlases', () => {
@@ -559,5 +581,38 @@ test('themes: the atlas bake remaps listed rects only, caches variants, spares d
     } finally {
         if (previousDocument === undefined) { delete globalThis.document; }
         else { globalThis.document = previousDocument; }
+    }
+});
+
+test('themes: recolor destinations stay relationally pinned to their palettes', () => {
+    // The hex-validity audit alone would not catch a theme whose grass
+    // ladder changed without its tile-grass rule (or autumn leaf colors
+    // drifting from the bush destinations) — these relationships are
+    // pinned here.
+    for (const id of ['autumn', 'winter']) {
+        const theme = E.THEMES[id];
+        const rule = theme.recolor.find(r => r.prefix === 'tile-grass-');
+        assertTrue(!!rule, id + ' has a tile-grass rule');
+        // Sources are the meadow blade tones; destinations are the theme's
+        // own deep/deep2/shade/shade2 ladder roles.
+        assertDeepEqual(Object.keys(rule.map).sort(),
+            [E.THEMES.meadow.grass.deep, E.THEMES.meadow.grass.deep2,
+                E.THEMES.meadow.grass.shade, E.THEMES.meadow.grass.shade2].sort(),
+            id + ' tile-grass sources are the meadow blade roles');
+        assertDeepEqual(Object.values(rule.map).sort(),
+            [theme.grass.deep, theme.grass.deep2,
+                theme.grass.shade, theme.grass.shade2].sort(),
+            id + ' tile-grass destinations are the theme ladder roles');
+    }
+    // Autumn leaf particles match the bush recolor destinations (falling
+    // leaves are bush leaves); winter deliberately poofs snow instead.
+    const autumn = E.THEMES.autumn;
+    const bushRule = autumn.recolor.find(r => r.prefix === 'bush-');
+    const bushDestinations = Object.values(bushRule.map);
+    assertEqual(autumn.leafRim, bushRule.map['#2e4a26'],
+        'autumn leaf rim is the bush outline destination');
+    for (const c of autumn.leafColors) {
+        assertTrue(bushDestinations.indexOf(c) !== -1,
+            'autumn leaf color ' + c + ' is a bush destination');
     }
 });

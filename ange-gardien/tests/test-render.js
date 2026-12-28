@@ -1714,6 +1714,7 @@ test('render: guide preview uses board grass, shadows, and scene items without h
     r.uiLayout = { scale: 1 };
     r.board = { unused: true };
     r.grassField = { width: 192, height: 96, grass: true };
+    r.map = { seed: 1 }; // island context: the board-grass path needs a map (SPEC 3.4)
     r.atlas = { atlas: true };
     r.frames = {
         'toudou-air-right': { x: 0, y: 0, w: 24, h: 24 },
@@ -1781,6 +1782,7 @@ test('render: guide preview mirrors the thrown toggle and its shadow', () => {
     const r = new R.Renderer({ width: 544, height: 384, getContext: function() { return ctx; } });
     r.uiLayout = { scale: 1 };
     r.grassField = { width: 192, height: 96 };
+    r.map = { seed: 1 }; // island context (SPEC 3.4)
     r.atlas = { atlas: true };
     r.frames = { toggle: { x: 3, y: 4, w: 24, h: 24 } };
     r.sprite = function() {};
@@ -1810,6 +1812,7 @@ test('render: guide cut grass patch uses coherent board autotile edges', () => {
     const r = new R.Renderer({ width: 544, height: 384, getContext: function() { return ctx; } });
     r.uiLayout = { scale: 1 };
     r.grassField = { width: 192, height: 96 };
+    r.map = { seed: 1 }; // island context (SPEC 3.4)
     r.sprite = function(name) { sprites.push(name); };
     r.draw_guide_preview({ x: 0, y: 0, w: 192, h: 96 }, {
         w: 6, h: 3, items: [], ground: [
@@ -1839,6 +1842,7 @@ test('render: guide preview draws the stamped scene dims 1:1 into a matching box
     const r = new R.Renderer({ width: 544, height: 384, getContext: function() { return ctx; } });
     r.uiLayout = { scale: 1 };
     r.grassField = { width: worldW, height: worldH };
+    r.map = { seed: 1 }; // island context (SPEC 3.4)
     r.sprite = function() {};
     r.draw_guide_preview({ x: 0, y: 0, w: worldW, h: worldH },
         { w: E.GUIDE_SCENE_COLS, h: E.GUIDE_SCENE_ROWS, worldW: worldW, worldH: worldH, items: [] });

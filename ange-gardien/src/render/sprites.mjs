@@ -1,6 +1,6 @@
 import { Renderer } from './renderer.mjs';
 import { SPRITES, SPRITES_ATLAS } from '../generated/sprites-pixel-data.mjs';
-import { THEMES, theme_by_id, theme_for_tier, recolor_applies_to } from './themes.mjs';
+import { theme_by_id, recolor_applies_to } from './themes.mjs';
 
 export function load_sprites(on_done) {
     var frames = {};
@@ -142,18 +142,6 @@ Renderer.prototype.set_theme = function(id) {
     this._glowSrcCache = {};
     this._glowCache = {};
     this._groundShadowCache = {};
-};
-
-// Screen switches re-scope the environment theme (SPEC §3.4): non-game
-// screens always draw the meadow — a retained winter atlas, grass field or
-// shadow palette must not leak into menus, the title or map-less guides —
-// while the game screen derives from the retained map's tier (set_map
-// re-derives it on every level entry). Called by navigation.show_screen
-// after screen_name changes.
-Renderer.prototype.sync_theme_to_screen = function() {
-    var theme = (this.screen_name === 'game' && this.map)
-        ? theme_for_tier(this.map.tier) : THEMES.meadow;
-    this.set_theme(theme.id);
 };
 
 // Snap an axis-aligned dest rect to the BACKING-pixel grid of the current

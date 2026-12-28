@@ -372,10 +372,10 @@ Renderer.prototype.draw_guide_preview = function(box, scene) {
         ctx.scale(box.w / (cols * cell), box.h / (rows * cell));
     }
     ctx.imageSmoothingEnabled = false;
-    // The board's grass field only on the game screen (it carries the map's
-    // theme); menu screens use the meadow fallback bake, so a retained
-    // themed field never leaks into map-less guides (SPEC §3.4).
-    var grass = (this.screen_name === 'game' ? this.grassField : null)
+    // The board's grass field only in an island context (game screen WITH a
+    // map); menu and map-less screens use the meadow fallback bake, so a
+    // retained themed field never leaks into map-less guides (SPEC §3.4).
+    var grass = (this.screen_name === 'game' && this.map ? this.grassField : null)
         || this._guide_grass_field(cols, rows);
     if (grass && ctx.drawImage) {
         var gw = Math.min(grass.width || cols * cell, cols * cell);

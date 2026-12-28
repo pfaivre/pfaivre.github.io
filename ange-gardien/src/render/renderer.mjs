@@ -324,16 +324,31 @@ Renderer.prototype.resize = function() {
     return true;
 };
 
-// set_map additionally calls: set_theme (sprites.mjs — the environment theme
-// derives from the map's tier), resync_pickups, build_decor, build_bg
-// (background.mjs), build_grass_field (grass.mjs/board.mjs), redraw_board
-// (board.mjs), visible_world_w/h and clamp_camera (camera.mjs). Import the
-// full extension set before calling set_map.
+// Screen/map theme resolution has ONE owner: this boundary (SPEC §3.4).
+// Non-game screens always draw the meadow — a retained themed atlas, grass
+// field or shadow palette must not leak into menus, the title or map-less
+// guides — while the game screen derives from the current map's tier.
+// Called by navigation.show_screen after screen_name changes, and by
+// set_map after the new map is assigned, so every derivation (including
+// direct renderer callers) flows through here. The atlas swap and cache
+// mechanics live in set_theme (sprites.mjs).
+Renderer.prototype.sync_theme_to_screen = function() {
+    var theme = (this.screen_name === 'game' && this.map)
+        ? theme_for_tier(this.map.tier) : THEMES.meadow;
+    this.set_theme(theme.id);
+};
+
+// set_map additionally calls: sync_theme_to_screen (above — the environment
+// theme derives from the map's tier through the screen-aware boundary),
+// resync_pickups, build_decor, build_bg (background.mjs), build_grass_field
+// (grass.mjs/board.mjs), redraw_board (board.mjs), visible_world_w/h and
+// clamp_camera (camera.mjs). Import the full extension set before calling
+// set_map.
 Renderer.prototype.set_map = function(map, run) {
     this.pan_gesture.cancel();
-    this.set_theme(theme_for_tier(map.tier).id);
     this.map = map;
     this.run = run;
+    this.sync_theme_to_screen();
     this.resync_pickups();
     this.build_decor();
     this.build_bg();
