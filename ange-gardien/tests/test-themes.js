@@ -654,15 +654,30 @@ test('themes: recolor destinations stay relationally pinned to their palettes', 
 
 test('themes: frost-cap sentinels keep the meadow near-identical and map relationally', () => {
     // The frost caps are authored art (graphics-lab/gen_bush.js frost_caps):
-    // sentinel hexes one blue unit off the light/highlight tones, sitting on
-    // the top edge of every leaf's lit patch. This pins the contract the
-    // comments promise: a near-identical meadow (one blue unit on cap pixels
-    // only), a pixel-exact autumn via parent destinations, and winter caps
-    // on the grass base2 snow tone.
+    // sentinel hexes one blue unit off the light/highlight tones on the top
+    // edge of every leaf's lit patch. This pins the full contract in BOTH
+    // directions: the parent-normalized grids are golden-hashed (the approved
+    // pre-frost art — every pixel, cap or not), the expected cap mask is
+    // recomputed independently from the normalized grids and must equal the
+    // actual sentinel set exactly (completeness AND validity), and each
+    // cap's role must match its parent tone. The meadow delta is pinned
+    // numerically (one blue unit, cap pixels only) and the rule maps
+    // relationally (autumn parent destinations, winter grass base2).
     const PX = new Function(read_src('tools/px_lib.js') + '\n;return PX_LIB;')();
     const CAP_LIGHT = '#6cc47b', CAP_HI = '#a5e3af';
     const PARENT = { '#6cc47b': '#6cc47a', '#a5e3af': '#a5e3ae' };
-    const LIT = new Set(['#6cc47a', '#a5e3ae', CAP_LIGHT, CAP_HI]);
+    // FNV-1a over the parent-normalized color grids — the approved pre-frost
+    // art. Any change to any pixel (cap or not) moves the hash.
+    const GOLDEN = { 'bush-a': 0x1d972213, 'bush-b': 0x484a63ff,
+        'bush-c': 0x07d38c79, 'bush-d': 0x2414cf5d };
+    function fnv1a(str) {
+        let h = 0x811c9dc5;
+        for (let i = 0; i < str.length; i++) {
+            h ^= str.charCodeAt(i);
+            h = Math.imul(h, 0x01000193) >>> 0;
+        }
+        return h >>> 0;
+    }
 
     // Relational pins on the rule maps.
     const autumnMap = E.THEMES.autumn.recolor.find(r => r.prefix === 'bush-').map;
@@ -679,19 +694,36 @@ test('themes: frost-cap sentinels keep the meadow near-identical and map relatio
     for (const name of ['bush-a', 'bush-b', 'bush-c', 'bush-d']) {
         const px = PX.parse_px(name, read_src('sprites-pixel/' + name + '.px'));
         const colors = PX.px_colors(px);
-        let caps = 0, maxDelta = 0;
+        // Parent-normalize: sentinels back to their parent tones — this
+        // recovers the approved pre-frost art exactly.
+        const norm = colors.map(row => row.map(c => (c && PARENT[c]) ? PARENT[c] : c));
+        const joined = norm.map(row => row.map(c => (c === null ? '.' : c.slice(1))).join('')).join('');
+        assertEqual(fnv1a(joined), GOLDEN[name], name + ': pre-frost art golden hash');
+
+        // Expected cap mask, recomputed independently from the normalized
+        // grid with the authoring rule (top edge of each lit patch).
+        const expected = new Set();
+        for (let y = 0; y < px.h; y++) {
+            for (let x = 0; x < px.w; x++) {
+                const c = norm[y][x];
+                if (c !== '#6cc47a' && c !== '#a5e3ae') { continue; }
+                const above = y > 0 ? norm[y - 1][x] : null;
+                if (above === '#6cc47a' || above === '#a5e3ae') { continue; }
+                expected.add(x + ',' + y);
+            }
+        }
+        // The actual sentinel set must equal the expected mask exactly —
+        // both directions (no missing caps, no extra caps) — and each cap's
+        // role must match its parent tone.
+        const actual = new Set();
+        let maxDelta = 0;
         for (let y = 0; y < px.h; y++) {
             for (let x = 0; x < px.w; x++) {
                 const c = colors[y][x];
                 if (c !== CAP_LIGHT && c !== CAP_HI) { continue; }
-                caps++;
-                // Top-edge invariant: nothing lit above a cap pixel.
-                const above = y > 0 ? colors[y - 1][x] : null;
-                assertTrue(!LIT.has(above),
-                    name + ': cap at (' + x + ',' + y + ') has no lit pixel above');
-                // Meadow near-identity: substituting the parent tone changes
-                // the pixel by exactly one blue unit (non-cap pixels are
-                // untouched by construction — only caps are substituted).
+                actual.add(x + ',' + y);
+                assertEqual(c, norm[y][x] === '#6cc47a' ? CAP_LIGHT : CAP_HI,
+                    name + ': cap role at (' + x + ',' + y + ') matches its parent tone');
                 const a = parseInt(c.slice(1), 16), b = parseInt(PARENT[c].slice(1), 16);
                 const d = Math.max(
                     Math.abs(((a >> 16) & 255) - ((b >> 16) & 255)),
@@ -700,7 +732,9 @@ test('themes: frost-cap sentinels keep the meadow near-identical and map relatio
                 maxDelta = Math.max(maxDelta, d);
             }
         }
-        assertTrue(caps > 0, name + ': carries cap pixels');
+        assertDeepEqual([...actual].sort(), [...expected].sort(),
+            name + ': cap mask matches the authoring rule exactly (both directions)');
+        assertTrue(actual.size > 0, name + ': carries cap pixels');
         assertEqual(maxDelta, 1, name + ': meadow delta is one blue unit, cap pixels only');
     }
 });
