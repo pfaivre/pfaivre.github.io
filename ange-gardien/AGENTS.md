@@ -325,6 +325,5 @@ stated only in the code.
 ## Backlog
 
 - [ ] New map environments styles (purely cosmetic). Every n levels would have a new style (like in the classic Sonic games).
-- [ ] the text and background are not scrolling exactly 1:1 together in some places, like the boutique, let's fix that.
 - [ ] Sounds: add a few variations to the click and arrow effects that are selected randomly when used.
 - [ ] Music: rework the music engine to have an atmosphere reminiscent to the Super NES.

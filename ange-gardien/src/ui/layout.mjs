@@ -248,6 +248,14 @@ const AGLayout = (function() {
         }, headerH, h - headerH - navH - bottomGap, contentH);
     }
 
+// Fixed bottom Retour shared by the shop and settings: centered, sized
+    // like the level-select nav buttons (100x32 virtual px), lowered to
+    // 12 virtual px above the bottom edge, outside the scroll region
+    // (which ends just above it).
+    function bottom_back(w, h, scale) {
+        return rect(Math.round((w - ux(scale, 100)) / 2), h - ux(scale, 44), ux(scale, 100), ux(scale, 32));
+    }
+
     function shop(w, h, scale, items, status, wrap, minLineH) {
         var isNarrow = narrow(w, h, scale);
         var compact = isNarrow || w < ux(scale, 560);
@@ -261,11 +269,9 @@ const AGLayout = (function() {
         var lineH = Math.max(ux(scale, 10), minLineH || 0);
         var statusLines = status ? wrap(status, Math.max(1, w - ux(scale, 32))) : [];
         var statusExtra = Math.max(0, statusLines.length - 1) * lineH;
-        // Retour sits at the bottom like the other pages: fixed, centered,
-        // outside the scroll region, which ends just above it. Sized like
-        // the level-select nav buttons (100x32 virtual px) and lowered to
-        // 12 virtual px above the bottom edge to give the viewport room.
-        var back = rect(Math.round((w - ux(scale, 100)) / 2), h - ux(scale, 44), ux(scale, 100), ux(scale, 32));
+        // Retour sits at the bottom like the other pages (bottom_back): fixed,
+        // centered, outside the scroll region, which ends just above it.
+        var back = bottom_back(w, h, scale);
         // Header tiers (levels precedent): the bottom Retour reserves its
         // slot below the scroll viewport, so on short touch-landscape frames
         // the tier-0 header can leave less than one full card row visible —
@@ -367,7 +373,10 @@ const AGLayout = (function() {
             { action: 'toggle_sound', label: 'Son', rect: rect(px, soundY, pw, rowH) },
             { action: 'toggle_music', label: 'Musique', rect: rect(px, musicY, pw, rowH) }
         ];
-        var back = rect(Math.round((w - ux(scale, 120)) / 2), h - ux(scale, 60), ux(scale, 120), ux(scale, 36));
+        // Sized like the other pages' nav buttons and lowered to 12 virtual px
+        // above the bottom edge — the same bottom_back geometry as the
+        // boutique's Retour.
+        var back = bottom_back(w, h, scale);
         return scroll_metrics({
             panel: panel, rows: rows,
             rules: rect(px, rulesY, pw, linkH),
