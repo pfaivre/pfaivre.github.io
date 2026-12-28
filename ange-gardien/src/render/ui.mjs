@@ -22,9 +22,13 @@ const WOOD_TEXTURE_CACHE_MAX = 24;
 // wood bake, upx(UI_CORNER_R) frame px in the frame-space draws. The helpers
 // draw a plain SQUARE r×r corner notch (no staircase), so fills, rings,
 // overlays and the wood bake stay consistent for any radius that fits the
-// two-virtual-pixel border; 1 is the shipping value and the only one pinned
-// by tests. Sprite-drawn chrome (the game's deck slots) and the full-bleed
-// bars stay square.
+// two-virtual-pixel border. One exception: the guide preview's final
+// centered strokeRect repaints the inner half of a corner square when
+// r * 2 > border, so the guide frame requires r * 2 <= border — true at the
+// shipping radius 1 and enforced by the test pin (bumping UI_CORNER_R fails
+// the suite before any guide corner is repainted). 1 is the shipping value
+// and the only one pinned by tests. Sprite-drawn chrome (the game's deck
+// slots) and the full-bleed bars stay square.
 var UI_CORNER_R = 1;
 
 // Snap a frame-px rect to the virtual grid (the wood face's dest rect):
