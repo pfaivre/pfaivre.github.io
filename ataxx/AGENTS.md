@@ -190,11 +190,14 @@ there is no separate version module and no release-notes file):
    why they are waived.
 5. Once all features for the version have merged into the version branch, open
    a pull request from the version branch to `main` — it carries the `CACHE`
-   bump and any pending doc updates — and test the app on a real device.
-   Sign-off happens through GitHub reviews: the release PR must receive an
-   approving review from a repository admin (the owner), which means the app
-   has been tested on a real device and signed off. Merge only once that
-   review is approved.
+   bump and any pending doc updates — and test the app on a real device. The
+   repository owner is responsible for sign-off: the release PR description
+   carries the tickbox below, and checking it means the app has been tested on
+   a real device and signed off. Merge only once it is checked.
+
+   ```markdown
+   - [ ] Tested on a real device and signed off by the repository owner
+   ```
 
 Hotfixes are out of scope for now: bugs are corrected in regular versions.
 No git tags: this repository delivers several apps and the deployed version is
