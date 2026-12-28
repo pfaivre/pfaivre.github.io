@@ -659,10 +659,11 @@ test('themes: frost-cap sentinels keep the meadow near-identical and map relatio
     // directions: the parent-normalized grids are golden-hashed (the approved
     // pre-frost art — every pixel, cap or not), the expected cap mask is
     // recomputed independently from the normalized grids and must equal the
-    // actual sentinel set exactly (completeness AND validity), and each
-    // cap's role must match its parent tone. The meadow delta is pinned
-    // numerically (one blue unit, cap pixels only) and the rule maps
-    // relationally (autumn parent destinations, winter grass base2).
+    // actual sentinel set exactly (completeness AND validity), with role
+    // correctness carried by the golden hash (a swapped role moves it).
+    // The meadow delta is pinned numerically (one blue unit, cap pixels
+    // only) and the rule maps relationally (autumn parent destinations,
+    // winter grass base2).
     const PX = new Function(read_src('tools/px_lib.js') + '\n;return PX_LIB;')();
     const CAP_LIGHT = '#6cc47b', CAP_HI = '#a5e3af';
     const PARENT = { '#6cc47b': '#6cc47a', '#a5e3af': '#a5e3ae' };
@@ -713,8 +714,12 @@ test('themes: frost-cap sentinels keep the meadow near-identical and map relatio
             }
         }
         // The actual sentinel set must equal the expected mask exactly —
-        // both directions (no missing caps, no extra caps) — and each cap's
-        // role must match its parent tone.
+        // both directions (no missing caps, no extra caps). Role correctness
+        // (CAP_LIGHT on former light pixels, CAP_HI on former highlight
+        // pixels) is covered by the golden hash: a swapped role changes the
+        // normalized grid and moves the hash. A per-pixel role assertion
+        // derived from the normalized grid would be tautological (the
+        // normalization maps each sentinel through its own parent entry).
         const actual = new Set();
         let maxDelta = 0;
         for (let y = 0; y < px.h; y++) {
@@ -722,8 +727,6 @@ test('themes: frost-cap sentinels keep the meadow near-identical and map relatio
                 const c = colors[y][x];
                 if (c !== CAP_LIGHT && c !== CAP_HI) { continue; }
                 actual.add(x + ',' + y);
-                assertEqual(c, norm[y][x] === '#6cc47a' ? CAP_LIGHT : CAP_HI,
-                    name + ': cap role at (' + x + ',' + y + ') matches its parent tone');
                 const a = parseInt(c.slice(1), 16), b = parseInt(PARENT[c].slice(1), 16);
                 const d = Math.max(
                     Math.abs(((a >> 16) & 255) - ((b >> 16) & 255)),
