@@ -14,6 +14,12 @@ import {
 } from './rummikub-ui.mjs';
 import { log_state_dump } from './rummikub-dump.mjs';
 
+// AI turn pacing, in milliseconds: pause showing "X réfléchit…" before the
+// opponent plays, then pause after its move summary so the player has time
+// to read each message. Single tuning constants, like the drag gaps.
+export var AI_THINKING_DELAY_MS = 1500;
+export var AI_SUMMARY_DELAY_MS = 2000;
+
 // After the human's turn (validate or draw), each AI opponent plays in
 // turn. Input is locked (auto_playing) while they play, and the rack keeps
 // showing the human's tiles, dimmed (ai_view).
@@ -36,7 +42,7 @@ async function maybe_run_ai_turns() {
         opp.thinking = true;
         set_status(opp.name + ' réfléchit…', 'hint');
         render();
-        await sleep(1000); // let the player read the "thinking" message
+        await sleep(AI_THINKING_DELAY_MS);
         if (state.over || state.game_id !== gid) {
             break; // a new game was started meanwhile: abandon this loop
         }
@@ -54,7 +60,7 @@ async function maybe_run_ai_turns() {
             set_status(null);
         }
         render();
-        await sleep(1200); // leave time to read the move summary before the next opponent
+        await sleep(AI_SUMMARY_DELAY_MS); // reading time before the next opponent
     }
     if (state.game_id !== gid) {
         return; // a new game was started meanwhile; it owns the UI now
