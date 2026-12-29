@@ -99,7 +99,10 @@ function draw_seasonal_button_details(c, fx, fy, fw, fh, theme, upx, seed) {
         var waveAmp = upx(2);
         var innerW = fw - 2 * corner;
         var snowTop = fy - overhang;
-        // First pass: compute each column's snow bottom Y (the wavy edge).
+        var cornerRadius = upx(3); // rounded top corners: 3px staircase
+        // First pass: compute each column's snow top Y (rounded corners)
+        // and bottom Y (wavy edge).
+        var colTops = [];
         var colBottoms = [];
         for (var col = 0; col < innerW; col += u1) {
             var t = col / innerW;
@@ -107,6 +110,14 @@ function draw_seasonal_button_details(c, fx, fy, fw, fh, theme, upx, seed) {
                      + Math.sin(t * Math.PI * 7 + seed * 2.3) * 0.3;
             var colH = capBase + Math.round(wave * waveAmp);
             if (colH < upx(3)) colH = upx(3);
+            // Rounded top corners: edge columns start lower (staircase).
+            var edgeDist = Math.min(col, innerW - u1 - col);
+            var topOffset = 0;
+            if (edgeDist < cornerRadius) {
+                topOffset = cornerRadius - edgeDist;
+            }
+            var colTop = snowTop + topOffset;
+            colTops.push(colTop);
             colBottoms.push(snowTop + colH + overhang);
         }
         // Cast shadow: follows the snow's wavy bottom curve, column by
@@ -124,14 +135,17 @@ function draw_seasonal_button_details(c, fx, fy, fw, fh, theme, upx, seed) {
             c.fillStyle = 'rgba(0,0,0,0.05)';
             c.fillRect(colX2, bottom + 3 * u1, u1, u1);
         }
-        // Snow cap drawn column-by-column for a wavy bottom edge.
+        // Snow cap drawn column-by-column: rounded top corners + wavy
+        // bottom edge. Each column starts at its own top Y.
         for (var col3 = 0; col3 < innerW; col3 += u1) {
             var colX3 = fx + corner + col3;
+            var colTop = colTops[col3 / u1];
             var colBottom = colBottoms[col3 / u1];
-            var colH3 = colBottom - snowTop;
+            var colH3 = colBottom - colTop;
+            if (colH3 <= 0) continue;
             // Snow body.
             c.fillStyle = '#e4f0f8';
-            c.fillRect(colX3, snowTop, u1, colH3);
+            c.fillRect(colX3, colTop, u1, colH3);
             // Self-shadow for volume: 3-tone gradient at the bottom.
             c.fillStyle = '#dcebf5';
             c.fillRect(colX3, colBottom - 3 * u1, u1, u1);
@@ -139,20 +153,10 @@ function draw_seasonal_button_details(c, fx, fy, fw, fh, theme, upx, seed) {
             c.fillRect(colX3, colBottom - 2 * u1, u1, u1);
             c.fillStyle = '#a8c4d8';
             c.fillRect(colX3, colBottom - u1, u1, u1);
+            // Bright highlight on the top row of each column.
+            c.fillStyle = '#ffffff';
+            c.fillRect(colX3, colTop, u1, u1);
         }
-        // Bright highlight along the very top of the snow.
-        c.fillStyle = '#ffffff';
-        c.fillRect(fx + corner, snowTop, innerW, u1);
-        // Corner pieces: rounded snow corners (2-step staircase instead of
-        // a single square block) so the snow cap reads as softer/rounder.
-        c.fillStyle = '#e4f0f8';
-        var cornerR = upx(2);
-        // Left corner: 2-step rounded shape.
-        c.fillRect(fx, fy + u1, cornerR, capBase - u1);
-        c.fillRect(fx + u1, fy, cornerR - u1, u1);
-        // Right corner: mirrored.
-        c.fillRect(fx + fw - cornerR, fy + u1, cornerR, capBase - u1);
-        c.fillRect(fx + fw - cornerR, fy, cornerR - u1, u1);
         // Snow drips.
         c.fillStyle = '#dcebf5';
         var dripW = upx(2), dripH = upx(3);
