@@ -13,7 +13,7 @@ import {
     CELL_COUNT, EMPTY, DIFFICULTIES,
     PHASE_PLAYING, PHASE_WON,
     grid, given, phase, selected,
-    hints_enabled, hint_cell, hint_value,
+    hints_enabled, validity_enabled, highlights_enabled, hint_cell, hint_value,
     set_selected,
     row_of, col_of, peer_indices,
     find_conflicts,
@@ -94,8 +94,9 @@ function update_board() {
         var is_given = given[i];
         var is_selected = (i === selected);
         var has_conflict = conflict_set.has(i);
-        var is_peer = selected >= 0 && !is_selected && peers.indexOf(i) !== -1;
-        var is_same_value = selected >= 0 && v !== EMPTY &&
+        var is_peer = highlights_enabled && selected >= 0 && !is_selected &&
+            peers.indexOf(i) !== -1;
+        var is_same_value = highlights_enabled && selected >= 0 && v !== EMPTY &&
             grid[selected] === v && !is_selected;
         var is_hint_ghost = (i === hint_cell && v === EMPTY);
         var is_player_filled = !is_given && v !== EMPTY;
@@ -154,15 +155,16 @@ function render_number_pad() {
         number_buttons.push(erase_btn);
     }
 
-    // Update disabled state: a digit is disabled when all 9 instances are
-    // placed, or when no editable cell is selected.
+    // Update disabled state: with validity checking on, a digit is disabled
+    // once all 9 instances are placed; with it off the player enters freely.
+    // Buttons also stay disabled when no editable cell is selected.
     var counts = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     for (var i = 0; i < CELL_COUNT; i++) {
         if (grid[i] !== EMPTY) counts[grid[i]]++;
     }
     for (var n = 1; n <= 9; n++) {
         var btn = number_buttons[n - 1];
-        btn.disabled = counts[n] >= 9 || selected < 0 || given[selected];
+        btn.disabled = (validity_enabled && counts[n] >= 9) || selected < 0 || given[selected];
     }
 }
 
@@ -208,7 +210,7 @@ function maybe_play_win_animation() {
     }
 }
 
-function reset_win_animation() {
+export function reset_win_animation() {
     win_animation_played = false;
     if (typeof document === 'undefined') return;
     if (!board_el) board_el = document.getElementById('board');
@@ -301,7 +303,8 @@ function on_erase_click() {
 
 function handle_cell_select(idx) {
     clear_hint();
-    set_selected(idx);
+    // Activating the already-selected cell again toggles the selection off.
+    set_selected(idx === selected ? -1 : idx);
     if (typeof document !== 'undefined') {
         var btn = cell_buttons[idx];
         if (btn) btn.focus();
@@ -314,7 +317,6 @@ function do_place(idx, value) {
         var r = row_of(idx);
         var c = col_of(idx);
         announce('Ligne ' + (r + 1) + ', colonne ' + (c + 1) + ' : ' + value);
-        advance_selection(idx);
     }
     render_board();
 }
@@ -324,17 +326,6 @@ function do_erase(idx) {
         announce('Case effacée.');
     }
     render_board();
-}
-
-function advance_selection(from_idx) {
-    // Move selection to the next empty, non-given cell (row-major, wrapping).
-    for (var step = 1; step <= CELL_COUNT; step++) {
-        var idx = (from_idx + step) % CELL_COUNT;
-        if (!given[idx] && grid[idx] === EMPTY) {
-            set_selected(idx);
-            return;
-        }
-    }
 }
 
 function deselect() {
@@ -400,9 +391,11 @@ function on_start_new_game() {
     var diff = selected_diff ? selected_diff.value : 'medium';
     var hints_cb = document.getElementById('opt-hints');
     var validity_cb = document.getElementById('opt-validity');
+    var highlights_cb = document.getElementById('opt-highlights');
     var options = {
         hints_enabled: hints_cb ? hints_cb.checked : true,
-        validity_enabled: validity_cb ? validity_cb.checked : true
+        validity_enabled: validity_cb ? validity_cb.checked : true,
+        highlights_enabled: highlights_cb ? highlights_cb.checked : true
     };
     close_modal();
     reset_win_animation();
@@ -517,9 +510,17 @@ function boot() {
 }
 
 if (typeof document !== 'undefined' && !globalThis.__SUDOKU_NO_BOOT__) {
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', boot);
-    } else {
+    // Deferred module scripts evaluate while readyState is 'interactive',
+    // before DOMContentLoaded — never 'loading'. Booting immediately would
+    // run inside the tour module's own evaluation (circular import: the tour
+    // imports this module, so this body runs while the tour's var
+    // initializers have not executed yet), crashing on first start.
+    // Defer to DOMContentLoaded, which fires after every module has been
+    // evaluated; boot at once only when the document is already complete
+    // (late dynamic import).
+    if (document.readyState === 'complete') {
         boot();
+    } else {
+        document.addEventListener('DOMContentLoaded', boot);
     }
 }

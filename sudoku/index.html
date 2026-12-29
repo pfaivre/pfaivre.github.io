@@ -51,12 +51,6 @@
 
       <div id="kbd-help" class="sr-only">Clavier : les flèches déplacent la sélection entre les cases ; les chiffres 1 à 9 placent une valeur ; Retour arrière ou 0 efface la case.</div>
 
-      <div class="info-label">
-        Remplissez la grille avec les chiffres 1 à 9 : chaque ligne, chaque colonne et chaque
-        bloc de 3×3 doit contenir tous les chiffres une seule fois. Cliquez sur une case puis
-        sur un chiffre, ou utilisez le clavier.
-      </div>
-
       <section id="sudoku-tour-panel" class="sudoku-tour-panel hidden" aria-labelledby="sudoku-tour-title" aria-describedby="sudoku-tour-text" tabindex="-1">
         <div class="sudoku-tour-meta">
           <span id="sudoku-tour-progress" class="sudoku-tour-progress"></span>
@@ -140,6 +134,10 @@
         <label class="modal-checkbox">
           <input type="checkbox" id="opt-validity" checked>
           Vérification de validité (détection des conflits)
+        </label>
+        <label class="modal-checkbox">
+          <input type="checkbox" id="opt-highlights" checked>
+          Surligner les cases liées et les mêmes chiffres
         </label>
       </div>
 

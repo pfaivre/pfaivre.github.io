@@ -1,6 +1,22 @@
 /* Sudoku — app-specific styles.
    Loaded after ../index.css and ../components.css. */
 
+/* iOS Safari zooms the page on a double-tap; rapid taps on the board or the
+   pad must not trigger it. touch-action: manipulation keeps panning and
+   pinch-zoom (unlike user-scalable=no in the viewport, which WCAG 1.4.4
+   discourages) and only disables the double-tap-zoom gesture. Set on body
+   so it covers every element, and repeated on the interactive ones in case
+   a future rule sets touch-action on an ancestor. */
+body {
+    touch-action: manipulation;
+}
+
+.sudoku-cell,
+.number-button,
+.control-button {
+    touch-action: manipulation;
+}
+
 /* ---------- board layout ---------- */
 
 #board-wrap {
@@ -15,7 +31,13 @@
     grid-template-rows: repeat(9, 1fr);
     gap: 0;
     width: min(92vw, 480px);
-    height: min(92vw, 480px);
+    /* Clamp to the container: between the 480px breakpoint and the width
+       where 92vw fits the section padding, min(92vw, 480px) is wider than
+       the content box and the board would overflow. The height follows the
+       width via aspect-ratio so the board stays square when clamped. */
+    max-width: 100%;
+    aspect-ratio: 1;
+    height: auto;
     border: 3px solid var(--text-primary, #2c313c);
     border-radius: 8px;
     overflow: hidden;
@@ -158,6 +180,7 @@
     grid-template-columns: repeat(5, 1fr);
     gap: 8px;
     width: min(92vw, 480px);
+    max-width: 100%;
     margin: 12px auto;
 }
 
@@ -228,17 +251,6 @@
     margin-top: 12px;
 }
 
-/* ---------- info label ---------- */
-
-.info-label {
-    text-align: center;
-    font-size: 0.9rem;
-    color: var(--text-secondary, #5a5e6a);
-    max-width: 480px;
-    margin: 8px auto;
-    line-height: 1.5;
-}
-
 /* ---------- guided tour ---------- */
 
 .sudoku-tour-panel {
@@ -290,12 +302,85 @@
 }
 
 .sudoku-tour-spotlight {
-    outline: 3px solid #d4a017;
+    --spotlight: #d4a017;
+    --spotlight-dim: rgba(212, 160, 23, 0.4);
+    --spotlight-glow: rgba(212, 160, 23, 0.45);
+    outline: 3px solid var(--spotlight);
     outline-offset: 2px;
+    box-shadow: inset 0 0 14px var(--spotlight-glow), 0 0 16px var(--spotlight-glow);
+    animation: spotlight-pulse 1.8s ease-in-out infinite;
+}
+
+/* The ring pulsates between the full color and a dimmed version; the inset
+   glow stays constant so the highlight never fully disappears. */
+@keyframes spotlight-pulse {
+    0%, 100% { outline-color: var(--spotlight); }
+    50% { outline-color: var(--spotlight-dim); }
+}
+
+/* Control buttons keep their 3D bottom shadow under the glows. */
+.control-button.sudoku-tour-spotlight {
+    box-shadow: inset 0 0 14px var(--spotlight-glow), 0 0 16px var(--spotlight-glow),
+        0 4px 0 rgba(var(--ink-color), 0.35);
+}
+
+/* On grid cells the ring must be drawn inside the cell: an outset outline
+   is clipped by #board's overflow and painted over by later siblings, and
+   the rule must outrank the cell state outlines (.selected, .peer,
+   .conflict.selected, :focus-visible). */
+#board .sudoku-cell.sudoku-tour-spotlight {
+    outline: 3px solid var(--spotlight);
+    outline-offset: -3px;
+    /* Paint above neighbouring cells so the outer glow is not covered by
+       their backgrounds (grid items honour z-index without position). */
+    z-index: 1;
 }
 
 #game-section.sudoku-tour-active .sudoku-cell {
     cursor: default;
+}
+
+/* ---------- modal ---------- */
+
+.modal-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: rgba(0, 0, 0, 0.45);
+}
+
+.modal-overlay.hidden {
+    display: none;
+}
+
+.modal {
+    min-width: 260px;
+    max-width: 90vw;
+    padding: 8px 16px 16px;
+    border-radius: 12px;
+    background-color: rgb(var(--section-background-color));
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+}
+
+.modal-section {
+    margin: 12px 0 0;
+}
+
+.modal-label {
+    margin-bottom: 4px;
+    font-size: 11px;
+    font-weight: 700;
+    opacity: 0.8;
+}
+
+.modal-buttons {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 16px;
 }
 
 /* ---------- modal options ---------- */
@@ -404,7 +489,7 @@
     }
 
     .sudoku-cell.player-filled {
-        color: #6b9bd1;
+        color: #84b0e0;
     }
 
     .sudoku-cell.empty:not(.given) {
@@ -417,7 +502,7 @@
     }
 
     .sudoku-cell.peer:not(.selected) {
-        outline-color: #6b9bd1;
+        outline-color: #4d6f95;
     }
 
     .sudoku-cell.same-value:not(.selected) {
@@ -429,14 +514,19 @@
         background: #3a1f1f;
     }
 
+    .sudoku-cell.conflict.selected {
+        background: #3a1f1f;
+        outline-color: #e0655a;
+    }
+
     .sudoku-cell.hint-ghost {
         color: #6b9bd1;
     }
 
     .number-button {
         background: #2a2a2a;
-        border-color: #4a4a4a;
-        color: #6b9bd1;
+        border-color: #5a5a5a;
+        color: #84b0e0;
     }
 
     .number-button:hover:not(:disabled) {
@@ -463,6 +553,30 @@
         background-color: #2a2a2a;
         border-color: #6b9bd1;
     }
+
+    /* Brighter spotlight gold for dark backgrounds. */
+    .sudoku-tour-spotlight {
+        --spotlight: #f5b82e;
+        --spotlight-dim: rgba(245, 184, 46, 0.45);
+        --spotlight-glow: rgba(245, 184, 46, 0.55);
+    }
+
+    /* Dark variant of the win flash: the base keyframes resolve to
+       white/light green, which clash with the dark board. */
+    @keyframes win-cell-pop {
+        0% {
+            transform: scale(1);
+            background-color: #1f1f1f;
+        }
+        40% {
+            transform: scale(1.15);
+            background-color: #2e5c34;
+        }
+        100% {
+            transform: scale(1);
+            background-color: #1f1f1f;
+        }
+    }
 }
 
 /* ---------- reduced motion ---------- */
@@ -478,6 +592,10 @@
     }
 
     .sudoku-cell.win-cell {
+        animation: none;
+    }
+
+    .sudoku-tour-spotlight {
         animation: none;
     }
 }
@@ -510,13 +628,81 @@
 /* ---------- small screens ---------- */
 
 @media (max-width: 480px) {
-    #number-pad {
-        grid-template-columns: repeat(5, 1fr);
-        gap: 6px;
-    }
-
     .number-button {
         min-height: 44px;
         font-size: 1.2rem;
+    }
+
+    /* Fixed bottom stack, same pattern as Rummikub: the number pad sits
+       directly above the controls, both pinned to the bottom edge (z-index
+       below the new-game modal at 200). The status line stays in the
+       scrolling flow, right below the grid. The pad's offset equals the
+       controls' height (8px padding + 40px button + 8px padding, plus the
+       safe area) so the two bars stack without overlap — keep these numbers
+       in sync if the controls' metrics change. The shadow goes on the pad,
+       the top of the stack. */
+    #controls {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 90;
+        margin: 0;
+        height: calc(56px + env(safe-area-inset-bottom));
+        padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+        background-color: rgb(var(--section-background-color));
+        border-top: 1px solid rgba(var(--ink-color), 0.15);
+    }
+
+    #number-pad {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: calc(56px + env(safe-area-inset-bottom));
+        z-index: 90;
+        width: auto;
+        margin: 0;
+        padding: 8px 10px;
+        grid-template-columns: repeat(5, 1fr);
+        gap: 6px;
+        background-color: rgb(var(--section-background-color));
+        border-top: 1px solid rgba(var(--ink-color), 0.15);
+        box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.18);
+    }
+
+    /* The fixed pad spans the full viewport width, so an outset spotlight
+       ring would be clipped at the sides (and hidden behind the controls at
+       the bottom) — draw it inside the pad instead. The combined shadow
+       keeps the pad's own drop shadow under the spotlight glows (the ID
+       rule would otherwise override them). */
+    #number-pad.sudoku-tour-spotlight {
+        outline-offset: -3px;
+        box-shadow: inset 0 0 14px var(--spotlight-glow), 0 0 16px var(--spotlight-glow),
+            0 -2px 10px rgba(0, 0, 0, 0.18);
+    }
+
+    /* keep the end of the page (status) clear of the fixed stack:
+       controls 56px + pad 110px (8 + 44 + 6 + 44 + 8) + 16px breathing */
+    #main-content {
+        padding-bottom: calc(182px + env(safe-area-inset-bottom));
+        /* Let the single flex line fill the height so the section can use
+           the free space below (see #game-section below). Unlike center/
+           flex-end, stretch never clips overflowing content: with no free
+           space it does nothing and the page scrolls normally. */
+        align-content: stretch;
+    }
+
+    /* On tall phones, keep the board next to the fixed keypad: the section
+       fills the height above the fixed stack and everything below the
+       section head is pushed to the bottom. The auto margin absorbs the
+       free space only when there is some — on short screens it collapses
+       and the page scrolls normally. */
+    #game-section {
+        display: flex;
+        flex-direction: column;
+    }
+
+    #game-section .section-head {
+        margin-bottom: auto;
     }
 }

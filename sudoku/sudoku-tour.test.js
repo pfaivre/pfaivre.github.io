@@ -64,6 +64,8 @@ function load_tour(storage) {
         'get hint_cell() { return hint_cell; },' +
         'get hint_value() { return hint_value; },' +
         'get save_suspended() { return save_suspended; },' +
+        'get highlights_enabled() { return highlights_enabled; },' +
+        'set highlights_enabled(v) { highlights_enabled = v; },' +
         'get sudoku_tour_active() { return sudoku_tour_active; },' +
         'get sudoku_tour_action_complete() { return sudoku_tour_action_complete; },' +
         'get sudoku_tour_completed() { return sudoku_tour_completed; },' +
@@ -137,16 +139,19 @@ test('tour: restore brings back the original game state', () => {
     const originalPuzzle = M.puzzle.slice();
     const originalGrid = M.grid.slice();
     const originalDifficulty = M.difficulty;
+    M.highlights_enabled = false;
 
     M.sudoku_tour_begin();
     M.sudoku_tour_install_step(0);
-    // Demo state is installed.
+    // Demo state is installed; the tour forces highlights on for the demo.
     assert.notDeepStrictEqual(M.puzzle, originalPuzzle);
+    assert.strictEqual(M.highlights_enabled, true);
 
     M.sudoku_tour_restore();
     assert.deepStrictEqual(M.puzzle, originalPuzzle);
     assert.deepStrictEqual(M.grid, originalGrid);
     assert.strictEqual(M.difficulty, originalDifficulty);
+    assert.strictEqual(M.highlights_enabled, false);
     assert.strictEqual(M.sudoku_tour_active, false);
     assert.strictEqual(M.save_suspended, false);
 });

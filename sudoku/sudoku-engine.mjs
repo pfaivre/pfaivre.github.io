@@ -90,6 +90,8 @@ export var difficulty = 'medium';
 export var hints_enabled = true;
 // Whether validity checking (conflict detection) is enabled.
 export var validity_enabled = true;
+// Whether peer and same-value highlights are shown.
+export var highlights_enabled = true;
 // Ghost hint: cell index (-1 = none) and proposed value (0 = none).
 // The ghost is a visual preview only — it does not modify the grid.
 export var hint_cell = -1;
@@ -108,6 +110,7 @@ export function set_selected(v) { selected = v; }
 export function set_difficulty(v) { difficulty = v; }
 export function set_hints_enabled(v) { hints_enabled = v; }
 export function set_validity_enabled(v) { validity_enabled = v; }
+export function set_highlights_enabled(v) { highlights_enabled = v; }
 export function set_hint_cell(v) { hint_cell = v; }
 export function set_hint_value(v) { hint_value = v; }
 export function set_save_suspended(v) { save_suspended = v; }
@@ -493,6 +496,7 @@ export function new_game(diff, options) {
     difficulty = diff;
     hints_enabled = !options || options.hints_enabled !== false;
     validity_enabled = !options || options.validity_enabled !== false;
+    highlights_enabled = !options || options.highlights_enabled !== false;
     hint_cell = -1;
     hint_value = 0;
     persist_game();
@@ -584,7 +588,8 @@ function serialize() {
         phase: phase,
         difficulty: difficulty,
         hints_enabled: hints_enabled,
-        validity_enabled: validity_enabled
+        validity_enabled: validity_enabled,
+        highlights_enabled: highlights_enabled
     };
 }
 
@@ -657,6 +662,7 @@ export function restore_game() {
     difficulty = data.difficulty;
     hints_enabled = data.hints_enabled !== false;
     validity_enabled = data.validity_enabled !== false;
+    highlights_enabled = data.highlights_enabled !== false;
     selected = -1;
     hint_cell = -1;
     hint_value = 0;

@@ -15,14 +15,14 @@ import { save_raw, load_raw } from '../storage.mjs';
 import {
     EMPTY, PHASE_PLAYING, PHASE_WON,
     puzzle, solution, grid, given, history, phase, selected, difficulty,
-    hints_enabled, validity_enabled, hint_cell, hint_value, save_suspended,
+    hints_enabled, validity_enabled, highlights_enabled, hint_cell, hint_value, save_suspended,
     set_puzzle, set_solution, set_grid, set_given, set_history,
     set_phase, set_selected, set_difficulty,
-    set_hints_enabled, set_validity_enabled,
+    set_hints_enabled, set_validity_enabled, set_highlights_enabled,
     set_hint_cell, set_hint_value, set_save_suspended,
     place_value, undo, clear_hint, request_hint
 } from './sudoku-engine.mjs';
-import { render_board } from './sudoku-ui.mjs';
+import { render_board, reset_win_animation } from './sudoku-ui.mjs';
 
 export var SUDOKU_TOUR_STORAGE_KEY = 'sudoku-guided-tour-seen';
 
@@ -265,6 +265,7 @@ export function sudoku_tour_begin() {
         difficulty: difficulty,
         hints_enabled: hints_enabled,
         validity_enabled: validity_enabled,
+        highlights_enabled: highlights_enabled,
         hint_cell: hint_cell,
         hint_value: hint_value,
         save_suspended: save_suspended
@@ -294,6 +295,7 @@ export function sudoku_tour_install_step(index) {
     set_hint_value(0);
     set_hints_enabled(true);
     set_validity_enabled(true);
+    set_highlights_enabled(true);
 
     // Pre-place any demo moves specified by the step.
     if (spec.pre_place) {
@@ -304,6 +306,7 @@ export function sudoku_tour_install_step(index) {
 
     // Re-render via the UI module's render function.
     if (typeof document !== 'undefined') {
+        reset_win_animation();
         render_board();
     }
     sudoku_tour_apply_highlight();
@@ -323,6 +326,7 @@ export function sudoku_tour_restore() {
     set_difficulty(saved.difficulty);
     set_hints_enabled(saved.hints_enabled);
     set_validity_enabled(saved.validity_enabled);
+    set_highlights_enabled(saved.highlights_enabled);
     set_hint_cell(saved.hint_cell);
     set_hint_value(saved.hint_value);
     set_save_suspended(saved.save_suspended);
@@ -405,6 +409,7 @@ export function on_sudoku_tour_next() {
             sudoku_tour_install_step(sudoku_tour_step_index + 1);
             return;
         }
+        render_board();
         sudoku_tour_apply_highlight();
         sudoku_tour_render_panel();
     } catch (error) {
@@ -413,6 +418,7 @@ export function on_sudoku_tour_next() {
             document.getElementById('status').textContent =
                 'La démonstration n’a pas pu jouer cette action.';
         }
+        render_board();
         sudoku_tour_apply_highlight();
         sudoku_tour_render_panel();
     }

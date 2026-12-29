@@ -130,24 +130,30 @@ closest match is returned.
 ### 4.1 Pointer and touch
 
 - **Click/tap a cell** to select it. The selected cell is highlighted with an
-  accent-colored outline.
+  accent-colored outline. Clicking/tapping the already-selected cell again
+  deselects it.
 - **Click/tap a digit** on the number pad (1–9) to place it in the selected cell.
 - **Click/tap the erase button** (⌫) on the number pad to clear the selected cell.
 - **Click/tap a given cell** selects it but does not allow editing.
 
-The number pad shows digits 1–9 plus an erase button. Digits that have been
-placed 9 times (all instances on the board) are disabled.
+Double-tap zoom is disabled on the page (`touch-action: manipulation`);
+panning and pinch-zoom remain available.
+
+The number pad shows digits 1–9 plus an erase button. While validity checking
+is enabled, digits that have been placed 9 times (all instances on the board)
+are disabled; with validity checking off, entry is unrestricted.
 
 ### 4.2 Keyboard
 
 - **Arrow keys:** move the selection between cells (up/down/left/right).
 - **1–9:** place the corresponding digit in the selected cell.
 - **Backspace / Delete / 0:** erase the selected cell.
-- **Enter / Space:** select the focused cell.
+- **Enter / Space:** select the focused cell, or deselect it if it is already
+  selected.
 - **Escape:** close the new-game modal.
 
-When a digit is placed via keyboard or number pad, the selection automatically
-advances to the next empty, non-given cell in row-major order.
+When a digit is placed via keyboard or number pad, the selection stays on the
+same cell.
 
 ### 4.3 Cell highlighting
 
@@ -160,6 +166,10 @@ The board provides visual aids:
   darker blue background and bold text.
 - **Conflict cells:** red background and red text.
 - **Given cells:** bold dark text on a subtle gray background.
+
+Peer and same-value highlighting can be turned off in the new-game modal
+(« Surligner les cases liées et les mêmes chiffres »); the selected-cell and
+conflict styling is unaffected.
 
 ## 5. Game features
 
@@ -181,6 +191,10 @@ history). Hints are unlimited across all difficulty tiers.
 The **Nouvelle partie** button opens a modal with three difficulty options
 (Facile, Moyen, Difficile). Selecting a difficulty and confirming generates a
 new puzzle at that tier. The current game is discarded without confirmation.
+The modal also offers three option checkboxes, all enabled by default:
+hints (« Activer les indices »), validity checking (« Vérification de
+validité »), and peer/same-value highlights (« Surligner les cases liées et
+les mêmes chiffres »).
 
 ### 5.4 Status and announcements
 
@@ -193,7 +207,8 @@ new puzzle at that tier. The current game is discarded without confirmation.
 
 The current game is saved to `localStorage` after every move and on new game.
 The save includes: puzzle, solution, current grid, given-cell mask, undo
-history, game phase, difficulty, hints enabled, and validity checking enabled.
+history, game phase, difficulty, hints enabled, validity checking enabled, and
+highlights enabled.
 On page load, a valid save is restored automatically. Won games are retained
 (the completed board survives reload). Invalid or corrupt save data is
 discarded and a fresh game is started.
@@ -214,6 +229,13 @@ so demo moves are never saved.
 Tour steps: objectif → grille → selection → placement → conflits → indices →
 annuler → gagne.
 
+The step's target elements carry a gold spotlight ring that pulsates gently,
+with an inset glow and an outer halo of the same color (a brighter gold in
+dark mode). On grid cells the ring is drawn inside the cell and the cell is
+lifted above its neighbours so the glow is never clipped or covered; the fixed
+keypad's ring is likewise drawn inside on mobile, where the pad spans the full
+viewport width.
+
 ## 6. Screens and user interface
 
 The game presents a single screen:
@@ -221,7 +243,6 @@ The game presents a single screen:
 1. **Header:** back link to the home page, app icon, and title « Sudoku ».
 2. **Game section:**
    - **Section head:** « Nouvelle partie » button and title.
-   - **Info label:** brief rule explanation in French.
    - **Board:** 9×9 grid with 3×3 box separators (thick borders) and cell
      separators (thin borders).
    - **Number pad:** digits 1–9 and an erase button in a 5-column grid.
@@ -257,12 +278,21 @@ background, light text, adjusted accent and conflict colors.
 ### 7.3 Reduced motion
 
 A `prefers-reduced-motion: reduce` media query disables transitions and
-transform effects on cells and buttons.
+transform effects on cells and buttons, and stops the spotlight pulse.
 
 ### 7.4 Responsive layout
 
-The board scales to `min(92vw, 480px)`. The number pad uses a 5-column grid on
-all screen sizes. Touch targets are at least 44px on small screens.
+The board scales to `min(92vw, 480px)`, clamped to the container width so it
+never overflows on narrow desktop windows, and stays square via `aspect-ratio`.
+The number pad uses a 5-column grid on all screen sizes. Touch targets are at
+least 44px on small screens. On screens up to 480px wide, the number pad and
+the « Annuler »/« Indice » controls leave the flow and form a fixed bottom
+stack (number pad directly above the controls, safe-area aware), with matching
+bottom padding on the page content so nothing hides behind it; the status line
+stays in the scrolling flow, right below the grid. On tall phones the board is
+pushed down to sit just above the fixed stack (the section head stays at the
+top); on short screens the auto margin collapses and the page scrolls
+normally.
 
 ## 8. Accessibility and platforms
 
@@ -277,7 +307,7 @@ all screen sizes. Touch targets are at least 44px on small screens.
 - Dark mode and forced-colors (high contrast) modes are supported.
 - The layout adapts to desktop and mobile screens with safe-area insets.
 - The installable PWA launches standalone and caches its application shell
-  for offline play (service worker: `sudoku-v2`).
+  for offline play (service worker: `sudoku-v3`).
 
 ## 9. Scope exclusions
 
