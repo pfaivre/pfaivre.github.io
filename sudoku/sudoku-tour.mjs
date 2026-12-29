@@ -13,15 +13,14 @@
 
 import { save_raw, load_raw } from '../storage.mjs';
 import {
-    CELL_COUNT, EMPTY, PHASE_PLAYING, PHASE_WON,
+    EMPTY, PHASE_PLAYING, PHASE_WON,
     puzzle, solution, grid, given, history, phase, selected, difficulty,
     hints_enabled, validity_enabled, hint_cell, hint_value, save_suspended,
     set_puzzle, set_solution, set_grid, set_given, set_history,
     set_phase, set_selected, set_difficulty,
     set_hints_enabled, set_validity_enabled,
     set_hint_cell, set_hint_value, set_save_suspended,
-    place_value, undo, clear_hint, request_hint,
-    row_of, col_of
+    place_value, undo, clear_hint, request_hint
 } from './sudoku-engine.mjs';
 import { render_board } from './sudoku-ui.mjs';
 
@@ -56,10 +55,11 @@ var DEMO_PUZZLE = [
 // Cell indices for demo actions (row * 9 + col).
 // Cell (0,2) = index 2: empty in puzzle, solution is 4.
 // Cell (0,3) = index 3: empty in puzzle, solution is 6.
-// Cell (1,1) = index 10: empty in puzzle, solution is 7.
 var DEMO_CELL_A = 2;   // row 0, col 2 — solution: 4
 var DEMO_CELL_B = 3;   // row 0, col 3 — solution: 6
-var DEMO_CELL_C = 10;  // row 1, col 1 — solution: 7
+
+var DEMO_ALMOST_COMPLETE = DEMO_SOLUTION.slice();
+DEMO_ALMOST_COMPLETE[DEMO_CELL_A] = 0;
 
 export var SUDOKU_TOUR_STEPS = [
     {
@@ -175,13 +175,18 @@ export var SUDOKU_TOUR_STEPS = [
     {
         id: 'gagne',
         title: 'Complétez la grille',
-        text: 'La partie est gagnée quand toutes les cases sont remplies sans conflit. Les cases s\'animent alors en vague diagonale. Cliquez sur « Terminer » pour retrouver votre partie.',
+        text: 'La partie est gagnée quand toutes les cases sont remplies sans conflit. Les cases s\'animent alors en vague diagonale. Placez le dernier chiffre pour voir l\'animation, puis cliquez sur « Terminer » pour retrouver votre partie.',
         setup: function() {
-            return { puzzle: DEMO_PUZZLE, solution: DEMO_SOLUTION };
+            return { puzzle: DEMO_ALMOST_COMPLETE, solution: DEMO_SOLUTION };
         },
         highlights: [{ id: 'board' }],
+        action: function() {
+            if (!place_value(DEMO_CELL_A, 4)) {
+                throw new Error('Placement final impossible.');
+            }
+        },
         verify: function() {
-            return phase === PHASE_PLAYING;
+            return phase === PHASE_WON;
         }
     }
 ];
@@ -250,11 +255,11 @@ export function sudoku_tour_render_panel() {
 export function sudoku_tour_begin() {
     if (sudoku_tour_active || !puzzle) return false;
     sudoku_tour_saved = {
-        puzzle: puzzle,
-        solution: solution,
-        grid: grid,
-        given: given,
-        history: history,
+        puzzle: puzzle ? puzzle.slice() : null,
+        solution: solution ? solution.slice() : null,
+        grid: grid ? grid.slice() : null,
+        given: given ? given.slice() : null,
+        history: history ? history.slice() : null,
         phase: phase,
         selected: selected,
         difficulty: difficulty,
@@ -284,6 +289,7 @@ export function sudoku_tour_install_step(index) {
     set_history([]);
     set_phase(PHASE_PLAYING);
     set_selected(spec.selected !== undefined ? spec.selected : -1);
+    set_difficulty('easy');
     set_hint_cell(-1);
     set_hint_value(0);
     set_hints_enabled(true);
@@ -336,8 +342,8 @@ export function sudoku_tour_mark_seen() {
 
 export function sudoku_tour_open() {
     if (sudoku_tour_active || !sudoku_tour_begin()) return;
-    sudoku_tour_mark_seen();
     if (typeof document === 'undefined') return;
+    sudoku_tour_mark_seen();
     sudoku_tour_last_focus = document.activeElement;
     document.getElementById('game-section').classList.add('sudoku-tour-active');
     document.getElementById('sudoku-tour-panel').classList.remove('hidden');

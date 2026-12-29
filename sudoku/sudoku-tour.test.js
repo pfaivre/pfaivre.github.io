@@ -258,6 +258,21 @@ test('tour: next on undo step reverts the pre-placed move', () => {
     assert.strictEqual(M.grid[DEMO_CELL_B], 0);
 });
 
+test('tour: next on gagne step triggers win', () => {
+    const M = load_tour(make_storage());
+    M.new_game('easy');
+    M.sudoku_tour_begin();
+    M.sudoku_tour_install_step(7);
+    // Only one cell is empty in the almost-complete puzzle.
+    assert.strictEqual(M.grid[DEMO_CELL_A], 0);
+    assert.strictEqual(M.phase, M.PHASE_PLAYING);
+    M.on_sudoku_tour_next();
+    assert.strictEqual(M.grid[DEMO_CELL_A], 4);
+    assert.strictEqual(M.phase, M.PHASE_WON);
+    // Last step: completing the action marks the tour as completed.
+    assert.strictEqual(M.sudoku_tour_completed, true);
+});
+
 test('tour: previous goes back one step', () => {
     const M = load_tour(make_storage());
     M.new_game('easy');
