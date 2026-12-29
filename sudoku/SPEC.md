@@ -262,7 +262,7 @@ all screen sizes. Touch targets are at least 44px on small screens.
 - Dark mode and forced-colors (high contrast) modes are supported.
 - The layout adapts to desktop and mobile screens with safe-area insets.
 - The installable PWA launches standalone and caches its application shell
-  for offline play (service worker: `sudoku-v1`).
+  for offline play (service worker: `sudoku-v2`).
 
 ## 9. Scope exclusions
 

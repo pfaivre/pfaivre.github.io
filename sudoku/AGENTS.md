@@ -83,7 +83,7 @@ and boots on `DOMContentLoaded`, guarded by `typeof document !== 'undefined' &&
 | `sudoku-engine.mjs` | Rules, 81-element numeric board (0–9, 0 = empty), puzzle generation (diagonal-box seeding + backtracking solver + uniqueness-checked digging with technique-based rating), conflict detection (toggleable), undo history, ghost hint preview, persistence. Owns `puzzle`/`solution`/`grid`/`given`/`history`/`phase`/`selected`/`difficulty`/`hints_enabled`/`validity_enabled`/`hint_cell`/`hint_value` + their setters. Re-exports logic-solver symbols. Pure and DOM-free. |
 | `sudoku-ui.mjs` | DOM rendering (board, number pad, status), click/keyboard input, new-game modal, controls, boot (on `DOMContentLoaded`). Owns `cell_buttons`/`conflict_set`/`pending_announcement`/`number_buttons` + setters. Loaded last. |
 | `sudoku.css` | Board grid, cells, number pad, status, modal, accessibility styles, dark mode, reduced motion, forced colors. |
-| `sw.js` | Versioned offline cache (`sudoku-v1`) and network-first fetch handler. |
+| `sw.js` | Versioned offline cache (`sudoku-v2`) and network-first fetch handler. |
 | `manifest.webmanifest` | Standalone PWA metadata and icon declarations. |
 | `SPEC.md` | Product specification: rules, generation algorithm, difficulty rating, controls, accessibility. |
 | `icons/` | `sudoku.svg`, `icon-180.png`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`. |
@@ -153,7 +153,7 @@ phase, difficulty). Saved on every move and new game; won games are retained.
 
 ## Service worker
 
-`sw.js` uses `sudoku-v1` and precaches the game HTML/CSS/manifest, all three
+`sw.js` uses `sudoku-v2` and precaches the game HTML/CSS/manifest, all three
 runtime modules, `SPEC.md`, all icons, and shared root assets (`../index.css`,
 `../components.css`, `../storage.mjs`). The test file is not precached.
 
@@ -179,6 +179,6 @@ referenced.
 
 Sudoku releases follow the same per-version branch workflow as Ataxx (see
 [ataxx/AGENTS.md](../ataxx/AGENTS.md) for the full description): the version is
-the service-worker cache name in `sw.js` (`sudoku-v1` → `sudoku-v2` → …).
+the service-worker cache name in `sw.js` (`sudoku-v2` → `sudoku-v3` → …).
 Feature PRs do not touch `sw.js`'s `CACHE`; the bump happens in the
 version-branch-to-`main` release PR.
