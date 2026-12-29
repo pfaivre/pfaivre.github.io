@@ -60,9 +60,11 @@ For browser-level checks, use:
 - `debug/index.html` for the debug-page index and browser harness links;
 - `debug/sprites.html`, `debug/autotile.html`, `debug/audio.html`,
   `debug/particles.html`, `debug/transitions.html`, `debug/glow.html`,
-  `debug/themes.html`, and `debug/font.html` for focused visual debugging
+  `debug/themes.html`, `debug/levels.html`, and `debug/font.html` for focused visual debugging
   (each reports a self-check on its RESULT line). `debug/font.html` tries arbitrary text with the
   current proportional rendering (both fonts always shown) and inspects the per-glyph metrics.
+  `debug/levels.html` is an interactive level generator: pick a tier, seed, and optional vegetable,
+  then inspect the map, solution path, arrow budget, and constraint checks.
 
 Append `#debug` to the app URL to expose `window.__AG`, which provides frame stepping,
 tapping, keyboard input, widget inspection, and state inspection helpers.
