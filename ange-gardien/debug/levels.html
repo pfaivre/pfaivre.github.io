@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="fr-FR">
+<head>
+  <meta charset="utf-8">
+  <title>Ange gardien — debug niveaux (dev)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#acadae">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1f1f1f">
+  <link rel="icon" href="../../favicon.png" type="image/png">
+  <link rel="stylesheet" href="../../index.css">
+  <link rel="stylesheet" href="../../components.css">
+  <link rel="stylesheet" href="../ange-gardien.css">
+  <style>
+    .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-bottom: 12px; }
+    .controls label { font: 12px/1.4 monospace; display: flex; flex-direction: column; gap: 4px; }
+    .controls select, .controls input { font: 13px/1.4 monospace; padding: 4px 8px; border-radius: 6px;
+      border: 1px solid rgba(127,127,127,0.35); background: rgba(127,127,127,0.08);
+      color: rgb(var(--ink-color)); }
+    .controls button { font: 700 13px/1.4 monospace; padding: 6px 14px; border-radius: 6px;
+      border: none; cursor: pointer; background: rgb(var(--button-background-color));
+      color: rgb(var(--ink-color)); box-shadow: 0 3px 0 rgba(var(--ink-color),0.2); }
+    .controls button:hover { background: rgb(var(--button-hover-background-color)); }
+    .map-wrap { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+    #map-canvas { image-rendering: pixelated; border-radius: 8px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.2); }
+    #info { font: 12px/1.7 monospace; min-width: 280px; flex: 1; }
+    #info table { border-collapse: collapse; width: 100%; }
+    #info td { border-top: 1px solid rgba(127,127,127,0.2); padding: 2px 6px; vertical-align: top; }
+    #info td.k { opacity: 0.7; white-space: nowrap; }
+    #info .warn { color: #e8a33d; font-weight: 700; }
+    #info .ok { color: #6cc47b; }
+    .dir-bar { display: inline-block; height: 10px; border-radius: 2px; vertical-align: middle; margin-right: 4px; }
+    #result { flex-basis: 100%; font: 12px/1.5 monospace; color: #cfe3c0; background: #222;
+      padding: 8px 12px; border-radius: 8px; white-space: pre-wrap; margin-top: 12px; }
+    .seed-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; margin-top: 8px; }
+    .seed-cell { font: 11px/1.5 monospace; padding: 6px 8px; border-radius: 6px;
+      background: rgba(127,127,127,0.08); cursor: pointer; }
+    .seed-cell:hover { background: rgba(127,127,127,0.16); }
+    .seed-cell .n { font-weight: 700; }
+    .seed-cell .d { opacity: 0.7; }
+  </style>
+</head>
+
+<body>
+  <a class="skip-link" href="#main-content">Aller au contenu principal</a>
+  <header>
+    <a class="header-back" href="index.html" title="Retour à l'index debug" aria-label="Retour à l'index debug">&#8592;</a>
+    <h1>Ange gardien — debug niveaux (dev)</h1>
+  </header>
+
+  <main id="main-content" tabindex="-1">
+
+    <div class="section" style="flex-basis: 100%;">
+      <div class="section-head">
+        <h2 class="title">Générateur de niveaux</h2>
+      </div>
+      <p class="info-label">Génère une carte pour un tier et une graine donnés. Affiche la carte,
+        la solution, le budget de flèches et les contraintes vérifiées.</p>
+
+      <div class="controls">
+        <label>Tier
+          <select id="tier"></select>
+        </label>
+        <label>Graine
+          <input id="seed" type="number" value="1" min="1" style="width: 100px;">
+        </label>
+        <label>Légume
+          <select id="veg">
+            <option value="">— aucun —</option>
+          </select>
+        </label>
+        <button id="gen">Générer</button>
+        <button id="random">Aléatoire</button>
+        <button id="batch">10 graines</button>
+      </div>
+
+      <div class="map-wrap">
+        <canvas id="map-canvas" width="450" height="300"></canvas>
+        <div id="info"></div>
+      </div>
+
+      <div id="batch-results"></div>
+    </div>
+
+    <div id="result"></div>
+  </main>
+
+  <script type="module">
+    import { generate_map } from '../src/core/map-generator.mjs';
+    import { LEVELS, VEGETABLES } from '../src/core/levels.mjs';
+    import { theme_for_tier, THEME_BAND_SIZE } from '../src/render/themes.mjs';
+    import {
+      CELL_EMPTY, CELL_WALL, CELL_BUSH, CELL_CARROT, CELL_START, CELL_MINE,
+      CELL_CUT_GRASS, CELL_WALL_DOWN, CELL_TOGGLE, CELL_VEGETABLE,
+      CELL_CARROT_CUT, CELL_BUSH_CUT,
+      is_carrot_cell, is_bush_cell
+    } from '../src/core/engine.mjs';
+
+    window.onerror = function(msg, src, line) {
+      document.getElementById('result').textContent = 'JSERROR ' + msg +
+        ' @' + (src || '').split('/').pop() + ':' + line;
+    };
+
+    var DIR_NAMES = ['→', '↓', '←', '↑'];
+    var DIR_COLORS = ['#e8a33d', '#6cc47b', '#6cb4e3', '#e37e7e'];
+
+    // ---- Cell rendering ----
+    var CELL_STYLE = {};
+    CELL_STYLE[CELL_EMPTY]      = { bg: '#3a4a36', label: '' };
+    CELL_STYLE[CELL_WALL]       = { bg: '#5b4636', label: '█' };
+    CELL_STYLE[CELL_BUSH]       = { bg: '#2c5a2c', label: '♣', fg: '#6cc47b' };
+    CELL_STYLE[CELL_CARROT]     = { bg: '#3a4a36', label: '●', fg: '#e88c3a' };
+    CELL_STYLE[CELL_START]      = { bg: '#2c4a6c', label: '▶', fg: '#6cb4e3' };
+    CELL_STYLE[CELL_MINE]       = { bg: '#4a2c2c', label: '✸', fg: '#e37e7e' };
+    CELL_STYLE[CELL_CUT_GRASS]  = { bg: '#4a5a3a', label: '·', fg: '#a5e3af' };
+    CELL_STYLE[CELL_WALL_DOWN]  = { bg: '#3a3028', label: '▒', fg: '#8a7a6a' };
+    CELL_STYLE[CELL_TOGGLE]     = { bg: '#4a2c5a', label: 'T', fg: '#c77ee3' };
+    CELL_STYLE[CELL_VEGETABLE]  = { bg: '#2c4a2c', label: 'V', fg: '#a5e3af' };
+    CELL_STYLE[CELL_CARROT_CUT] = { bg: '#3a4a36', label: '○', fg: '#e88c3a' };
+    CELL_STYLE[CELL_BUSH_CUT]   = { bg: '#2c3a2c', label: '·', fg: '#4a7a4a' };
+
+    var CELL = 30; // px per cell
+
+    function drawMap(map) {
+      var cv = document.getElementById('map-canvas');
+      cv.width = map.w * CELL;
+      cv.height = map.h * CELL;
+      var ctx = cv.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+
+      // Draw cells
+      for (var y = 0; y < map.h; y++) {
+        for (var x = 0; x < map.w; x++) {
+          var c = map.cells[y][x];
+          var style = CELL_STYLE[c] || { bg: '#ff00ff', label: '?' };
+          ctx.fillStyle = style.bg;
+          ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
+          if (style.label) {
+            ctx.fillStyle = style.fg || '#fff';
+            ctx.font = '700 ' + Math.floor(CELL * 0.5) + 'px monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(style.label, x * CELL + CELL / 2, y * CELL + CELL / 2);
+          }
+          // Coin indicator
+          if (map.coins[y][x] > 0) {
+            ctx.fillStyle = '#f2c14e';
+            ctx.beginPath();
+            ctx.arc(x * CELL + CELL - 6, y * CELL + 6, 4, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+
+      // Draw solution arrows
+      if (map.solution && map.solution.arrows) {
+        map.solution.arrows.forEach(function(a) {
+          ctx.fillStyle = DIR_COLORS[a.dir];
+          ctx.globalAlpha = 0.85;
+          ctx.beginPath();
+          var cx = a.x * CELL + CELL / 2;
+          var cy = a.y * CELL + CELL / 2;
+          var r = CELL * 0.3;
+          // Triangle pointing in the arrow direction
+          var angles = [0, Math.PI / 2, Math.PI, -Math.PI / 2];
+          var ang = angles[a.dir];
+          ctx.moveTo(cx + Math.cos(ang) * r, cy + Math.sin(ang) * r);
+          ctx.lineTo(cx + Math.cos(ang + 2.5) * r, cy + Math.sin(ang + 2.5) * r);
+          ctx.lineTo(cx + Math.cos(ang - 2.5) * r, cy + Math.sin(ang - 2.5) * r);
+          ctx.closePath();
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        });
+      }
+
+      // Draw solution katanas
+      if (map.solution && map.solution.katanas) {
+        map.solution.katanas.forEach(function(k) {
+          ctx.strokeStyle = '#e8e8e8';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(k.x * CELL + 6, k.y * CELL + CELL - 6);
+          ctx.lineTo(k.x * CELL + CELL - 6, k.y * CELL + 6);
+          ctx.stroke();
+        });
+      }
+
+      // Grid lines
+      ctx.strokeStyle = 'rgba(0,0,0,0.15)';
+      ctx.lineWidth = 1;
+      for (var gx = 0; gx <= map.w; gx++) {
+        ctx.beginPath(); ctx.moveTo(gx * CELL, 0); ctx.lineTo(gx * CELL, map.h * CELL); ctx.stroke();
+      }
+      for (var gy = 0; gy <= map.h; gy++) {
+        ctx.beginPath(); ctx.moveTo(0, gy * CELL); ctx.lineTo(map.w * CELL, gy * CELL); ctx.stroke();
+      }
+    }
+
+    // ---- Info panel ----
+    function renderInfo(map, genMs) {
+      var C = map.counts;
+      var theme = theme_for_tier(map.tier);
+      var solArrows = map.solution.arrows.length;
+      var budgetTotal = map.budget.reduce(function(a, b) { return a + b; }, 0);
+      var isFallback = solArrows === 0 && map.solution.katanas.length === 0;
+
+      var html = '<table>';
+      function row(k, v, cls) {
+        html += '<tr><td class="k">' + k + '</td><td' + (cls ? ' class="' + cls + '"' : '') + '>' + v + '</td></tr>';
+      }
+
+      row('Tier', map.tier + ' (niveaux ' + (map.tier * THEME_BAND_SIZE + 1) + '–' + ((map.tier + 1) * THEME_BAND_SIZE) + ')');
+      row('Thème', theme.id);
+      row('Graine', map.seed);
+      row('Dimensions', map.w + '×' + map.h);
+      row('Temps gén.', genMs.toFixed(1) + ' ms');
+      row('Fallback', isFallback ? '<span class="warn">OUI</span>' : '<span class="ok">non</span>');
+      html += '<tr><td colspan="2" style="border-top: 2px solid rgba(127,127,127,0.3);"></td></tr>';
+      row('Carottes', C.carrots + ' (solution: ' + map.carrots_total + ')');
+      row('Buissons', C.bushes);
+      row('Murs ↑', C.walls_up);
+      row('Murs ↓', C.walls_down);
+      row('Mines', C.mines);
+      row('Katanas', C.katanas + ' (stock: ' + map.katana_stock + ', solution: ' + map.solution.katanas.length + ')');
+      row('Herbe coupée', C.cut_grass);
+      if (map.toggle) {
+        row('Toggle', '(' + map.toggle.x + ',' + map.toggle.y + ') — solution: ' + (map.solution.toggles > 0 ? '<span class="ok">déclenché</span>' : '<span class="warn">NON déclenché</span>'));
+      }
+      if (map.vegetable) {
+        row('Légume', map.vegetable.id + ' — ' + (map.solution.vegetable_collected ? '<span class="ok">collecté</span>' : '<span class="warn">NON collecté</span>'));
+      }
+      html += '<tr><td colspan="2" style="border-top: 2px solid rgba(127,127,127,0.3);"></td></tr>';
+      row('Flèches solution', solArrows);
+      row('Budget total', budgetTotal + ' (+' + (budgetTotal - solArrows) + ' spare)');
+      for (var d = 0; d < 4; d++) {
+        var bar = '<span class="dir-bar" style="width:' + (map.budget[d] * 12) + 'px;background:' + DIR_COLORS[d] + '"></span>';
+        row('  ' + DIR_NAMES[d], bar + map.budget[d]);
+      }
+      row('Waypoints', map.solution.waypoints + '/' + map.solution.waypoint_total);
+      row('Steps', map.solution.steps);
+      html += '</table>';
+      document.getElementById('info').innerHTML = html;
+    }
+
+    // ---- Generation ----
+    var lastGenMs = 0;
+
+    function doGenerate() {
+      var tier = parseInt(document.getElementById('tier').value, 10);
+      var seed = parseInt(document.getElementById('seed').value, 10) || 1;
+      var veg = document.getElementById('veg').value || null;
+
+      var t0 = performance.now();
+      var map = generate_map(tier, seed, veg);
+      lastGenMs = performance.now() - t0;
+      map.seed = seed;
+
+      drawMap(map);
+      renderInfo(map, lastGenMs);
+      return map;
+    }
+
+    function doBatch() {
+      var tier = parseInt(document.getElementById('tier').value, 10);
+      var baseSeed = parseInt(document.getElementById('seed').value, 10) || 1;
+      var veg = document.getElementById('veg').value || null;
+      var host = document.getElementById('batch-results');
+      host.innerHTML = '<div class="seed-grid" id="seed-grid"></div>';
+      var grid = document.getElementById('seed-grid');
+
+      var maps = [];
+      for (var i = 0; i < 10; i++) {
+        var seed = baseSeed + i;
+        var t0 = performance.now();
+        var map = generate_map(tier, seed, veg);
+        var ms = performance.now() - t0;
+        map.seed = seed;
+        maps.push({ map: map, ms: ms });
+
+        var cell = document.createElement('div');
+        cell.className = 'seed-cell';
+        var solN = map.solution.arrows.length;
+        var budN = map.budget.reduce(function(a, b) { return a + b; }, 0);
+        var isFb = solN === 0 && map.solution.katanas.length === 0;
+        cell.innerHTML = '<div class="n">seed ' + seed + '</div>' +
+          '<div class="d">' + solN + ' flèches, budget ' + budN +
+          (isFb ? ' <span class="warn">FALLBACK</span>' : '') +
+          ' · ' + ms.toFixed(1) + 'ms</div>';
+        cell.addEventListener('click', (function(m, ms2) {
+          return function() {
+            document.getElementById('seed').value = m.seed;
+            drawMap(m);
+            renderInfo(m, ms2);
+          };
+        })(map, ms));
+        grid.appendChild(cell);
+      }
+
+      // Self-check across batch
+      var checks = 0, failures = [];
+      maps.forEach(function(e) {
+        var m = e.map;
+        checks++;
+        if (m.toggle && m.solution.toggles === 0) { failures.push('seed ' + m.seed + ': toggle not triggered'); }
+        checks++;
+        if (m.solution.katanas.length > 0 && m.katana_stock < m.solution.katanas.length) {
+          failures.push('seed ' + m.seed + ': katana stock < solution');
+        }
+        checks++;
+        var total = m.budget.reduce(function(a, b) { return a + b; }, 0);
+        if (total < m.solution.arrows.length) { failures.push('seed ' + m.seed + ': budget < solution arrows'); }
+      });
+      var ok = failures.length === 0;
+      document.getElementById('result').textContent =
+        'RESULT batch=' + maps.length + ' checks=' + checks + ' all_ok=' + ok +
+        (ok ? '' : ' FAIL: ' + failures.join('; '));
+    }
+
+    // ---- Init ----
+    var tierSel = document.getElementById('tier');
+    for (var t = 0; t < LEVELS.length; t++) {
+      var L = LEVELS[t];
+      var theme = theme_for_tier(t);
+      var opt = document.createElement('option');
+      opt.value = t;
+      opt.textContent = 'Tier ' + t + ' — niv. ' + (t * THEME_BAND_SIZE + 1) + '–' + ((t + 1) * THEME_BAND_SIZE) +
+        ' (' + theme.id + ')';
+      tierSel.appendChild(opt);
+    }
+
+    var vegSel = document.getElementById('veg');
+    if (typeof VEGETABLES !== 'undefined' && VEGETABLES) {
+      VEGETABLES.forEach(function(v) {
+        var id = typeof v === 'string' ? v : v.id;
+        var opt = document.createElement('option');
+        opt.value = id;
+        opt.textContent = id;
+        vegSel.appendChild(opt);
+      });
+    }
+
+    document.getElementById('gen').addEventListener('click', function() {
+      var map = doGenerate();
+      // Self-check
+      var checks = 0, failures = [];
+      checks++; if (map.toggle && map.solution.toggles === 0) { failures.push('toggle not triggered'); }
+      checks++; if (map.solution.katanas.length > 0 && map.katana_stock < map.solution.katanas.length) { failures.push('katana stock too low'); }
+      checks++; if (map.vegetable && !map.solution.vegetable_collected) { failures.push('vegetable not collected'); }
+      checks++; var total = map.budget.reduce(function(a, b) { return a + b; }, 0);
+      if (total < map.solution.arrows.length) { failures.push('budget < solution'); }
+      var ok = failures.length === 0;
+      document.getElementById('result').textContent =
+        'RESULT tier=' + map.tier + ' seed=' + map.seed +
+        ' arrows=' + map.solution.arrows.length +
+        ' budget=' + total +
+        ' checks=' + checks + ' all_ok=' + ok +
+        (ok ? '' : ' FAIL: ' + failures.join('; '));
+    });
+
+    document.getElementById('random').addEventListener('click', function() {
+      document.getElementById('seed').value = Math.floor(Math.random() * 100000) + 1;
+      document.getElementById('gen').click();
+    });
+
+    document.getElementById('batch').addEventListener('click', doBatch);
+
+    // Initial generation
+    document.getElementById('gen').click();
+  </script>
+</body>
+</html>
