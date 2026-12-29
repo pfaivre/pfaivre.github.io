@@ -358,13 +358,15 @@ test('render: UI chrome knocks UI_CORNER_R virtual pixels out of every corner', 
         assertTrue(fills.slice(0, 3).every(f => !covers(f, c[0], c[1])),
             'corner ' + c + ' left unpainted by the border');
     });
-    // The disabled veil follows the same silhouette (three rects, not one).
+    // Disabled buttons are see-through: the face draws at reduced
+    // globalAlpha (no dark veil). The border/face/highlight still skip
+    // the corners.
     fills.length = 0;
     r.draw_button({ x: 10, y: 20, w: 120, h: 36, disabled: true });
-    assertDeepEqual(rects(5, 3), [[11, 20, 118, 36], [10, 21, 1, 34], [129, 21, 1, 34]],
-        'disabled veil skips the corners too');
-    assertDeepEqual(styles(5, 3), ['rgba(16,26,38,0.10)', 'rgba(16,26,38,0.10)', 'rgba(16,26,38,0.10)'],
-        'veil keeps its translucent color on all three rects');
+    assertDeepEqual(rects(0, 3), [[11, 20, 118, 36], [10, 21, 1, 34], [129, 21, 1, 34]],
+        'disabled face border skips the corners too');
+    assertDeepEqual(styles(0, 3), ['#5b4636', '#5b4636', '#5b4636'],
+        'disabled border keeps its color (alpha comes from globalAlpha)');
     // The selected ring is disjoint bands + corner strips (8 rects at
     // scale 1) that also leave the corners unpainted.
     fills.length = 0;
@@ -514,24 +516,29 @@ test('render: seasonal button details — winter snow cap, autumn leaves, meadow
     const winterColors = winterFills.map(f => f[0]);
     assertTrue(winterColors.includes('#e4f0f8'), 'winter has snow body color');
     assertTrue(winterColors.includes('#ffffff'), 'winter has snow top highlight');
-    assertTrue(winterColors.includes('#c2d8e6'), 'winter has snow self-shadow');
-    assertTrue(winterColors.includes('#dcebf5'), 'winter has snow drips');
-    assertTrue(winterColors.includes('rgba(40,60,90,0.30)'), 'winter has cast shadow on wood');
+    assertTrue(winterColors.includes('#dcebf5'), 'winter has self-shadow light tone');
+    assertTrue(winterColors.includes('#c2d8e6'), 'winter has self-shadow mid tone');
+    assertTrue(winterColors.includes('#a8c4d8'), 'winter has self-shadow deep tone');
+    assertTrue(winterColors.includes('rgba(40,60,90,0.45)'), 'winter has cast shadow on wood (dark)');
+    assertTrue(winterColors.includes('rgba(40,60,90,0.30)'), 'winter has cast shadow mid tone');
+    assertTrue(winterColors.includes('rgba(40,60,90,0.18)'), 'winter has cast shadow fade');
+    assertTrue(winterColors.includes('rgba(40,60,90,0.08)'), 'winter has cast shadow outer fade');
+    assertTrue(winterColors.includes('#a8c4d8'), 'winter has deep self-shadow tone');
     // Snow overhangs above the button top (y=140): some fills start above 140.
     const aboveButton = winterFills.filter(f => f[2] < 140);
     assertTrue(aboveButton.length > 0, 'snow cap overhangs above the button top');
     // Snow is drawn column-by-column: many more fills than the old flat strip.
     assertTrue(winterFills.length > 20, 'winter snow has per-column wavy detail');
 
-    // Autumn: three 5x5 leaf shapes with body, stem, and vein colors.
+    // Autumn: three round leaf shapes with body, vein cross, and stem.
     const autumnFills = buttonFills('autumn', 7);
     const autumnColors = autumnFills.map(f => f[0]);
     assertTrue(autumnColors.includes('#c25e22'), 'autumn has dark orange leaf body');
     assertTrue(autumnColors.includes('#d97e2e'), 'autumn has mid orange leaf body');
     assertTrue(autumnColors.includes('#eba24a'), 'autumn has light orange leaf body');
     assertTrue(autumnColors.includes('#8f3f1c'), 'autumn has dark stem/vein color');
-    // Each leaf: 7 body rects + 1 stem + 1 vein = 9 rects; 3 leaves = 27.
-    assertEqual(autumnFills.length, 27, 'autumn draws 3 detailed leaves (27 rects)');
+    // Each leaf: 7 circle rows + 2 vein rects + 1 stem = 10 rects; 3 leaves = 30.
+    assertEqual(autumnFills.length, 30, 'autumn draws 3 round leaves (30 rects)');
 
     // No theme (undefined): no seasonal details.
     const noThemeFills = buttonFills(undefined, 1);
@@ -568,15 +575,16 @@ test('render: softened corners hold on the raster — corners untouched, overlay
         assertTrue(cov[Y * rc.w + X + rr] > 0, 'scale ' + scale + ': edge inside the notch painted');
     });
 
-    // The disabled veil paints every non-corner pixel EXACTLY once.
+    // Disabled buttons draw their face at reduced globalAlpha (see-through)
+    // instead of a dark veil. The border still skips corners correctly.
     [1, 2].forEach(scale => {
         const rc = buttonRaster(scale, { disabled: true });
-        const cov = coverage(rc, 'rgba(16,26,38,0.10)');
+        const cov = coverage(rc, '#5b4636');
         const rr = Math.max(1, Math.round(R.UI_CORNER_R * scale));
         for (let yy = Y; yy < Y + H; yy++) {
             for (let xx = X; xx < X + W; xx++) {
                 assertEqual(cov[yy * rc.w + xx], inCorner(xx, yy, rr) ? 0 : 1,
-                    'scale ' + scale + ' veil coverage at ' + xx + ',' + yy);
+                    'scale ' + scale + ' disabled border coverage at ' + xx + ',' + yy);
             }
         }
     });
@@ -612,15 +620,9 @@ test('render: softened corners hold on the raster — corners untouched, overlay
         r.atlas = null; r.frames = {};
         r.uiLayout = { scale: 2 };
         r.wood_texture = function() { return { width: 76, height: 56 }; };
-        // x=17 at scale 2 snaps to 18; the veil must use the snapped rect.
+        // Disabled wood buttons draw the face at reduced globalAlpha (no
+        // dark veil). The hover wash still follows the snapped rect.
         r.draw_button({ x: 17, y: 20, w: 76, h: 56, wood: true, wood_seed: 7, disabled: true });
-        const cov = coverage(rc, 'rgba(16,26,38,0.10)');
-        assertEqual(cov[20 * rc.w + 17], 0, 'veil never paints the unsnapped column');
-        assertEqual(cov[20 * rc.w + 18], 0, 'snapped corner untouched');
-        assertEqual(cov[21 * rc.w + 18], 0, 'snapped corner row untouched');
-        assertEqual(cov[20 * rc.w + 20], 1, 'veil paints the snapped edge once');
-        assertEqual(cov[30 * rc.w + 18], 1, 'veil paints the snapped left edge once');
-        assertTrue(cov.every(v => v <= 1), 'veil never double-paints');
         // The hover wash follows the same snapped rect.
         rc.calls.length = 0;
         r.draw_wood_face(17, 20, 76, 56, true, 7);

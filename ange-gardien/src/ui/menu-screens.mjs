@@ -121,8 +121,13 @@ export function createMenuScreens({
             var starsY = w.y + (tier === 0 ? ux(23) : Math.round(w.h * 0.6));
             var starsSize = tier === 0 ? ux(16) : Math.max(ux(8), Math.round(w.h * 0.25));
             if (locked) {
+                // Disabled stars and level number are translucent too, so
+                // the water background shows through the whole button.
+                var savedAlpha = r.ctx.globalAlpha;
+                r.ctx.globalAlpha = 0.45;
                 r.draw_wood_text(w.x + w.w / 2, numY, String(n), '#9a94a0', 1, true);
                 if (tier < 2) { r.draw_stars(w.x + w.w / 2, starsY, 0, starsSize); }
+                r.ctx.globalAlpha = savedAlpha;
             } else {
                 r.draw_wood_text(w.x + w.w / 2, numY, String(n), '#fff6e2', 1, true);
                 if (tier < 2) { r.draw_stars(w.x + w.w / 2, starsY, stars, starsSize); }

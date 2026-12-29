@@ -85,10 +85,10 @@ function fill_soft_ring(c, x, y, w, h, t, r) {
 // Seasonal details for level-select buttons (v59): additive decorations drawn
 // on top of the wood face, keyed by the level's environment theme. No color
 // tinting — the wood grain stays untouched. Winter gets a generous snow cap
-// that overhangs the button top by 1-2px, with a wavy bottom edge, self-
-// shadow on the snow and a cast shadow on the wood below. Autumn gets three
-// larger leaf shapes (5x5 virtual px) scattered on the face. Meadow gets
-// nothing. All geometry is in frame px, snapped to the virtual grid via upx().
+// that overhangs the button top, with a wavy bottom edge, a multi-tone self-
+// shadow for volume, and a cast shadow on the wood below. Autumn gets three
+// round leaves with randomly-oriented stems. Meadow gets nothing.
+// All geometry is in frame px, snapped to the virtual grid via upx().
 function draw_seasonal_button_details(c, fx, fy, fw, fh, theme, upx, seed) {
     if (theme === 'winter') {
         var u1 = upx(1);
@@ -99,9 +99,17 @@ function draw_seasonal_button_details(c, fx, fy, fw, fh, theme, upx, seed) {
         var waveAmp = upx(2);        // wavy bottom varies by ±2px
         var innerW = fw - 2 * corner;
         var snowTop = fy - overhang;
-        // Cast shadow on the wood, just below the snow cap's lowest point.
+        // Cast shadow on the wood below the snow: 4px tall gradient (dark
+        // nearest the snow, fading out) so it reads as a real shadow.
+        var shadowY = fy + capBase + waveAmp;
+        c.fillStyle = 'rgba(40,60,90,0.45)';
+        c.fillRect(fx + corner, shadowY, innerW, u1);
         c.fillStyle = 'rgba(40,60,90,0.30)';
-        c.fillRect(fx + corner, fy + capBase + waveAmp, innerW, upx(2));
+        c.fillRect(fx + corner, shadowY + u1, innerW, u1);
+        c.fillStyle = 'rgba(40,60,90,0.18)';
+        c.fillRect(fx + corner, shadowY + 2 * u1, innerW, u1);
+        c.fillStyle = 'rgba(40,60,90,0.08)';
+        c.fillRect(fx + corner, shadowY + 3 * u1, innerW, u1);
         // Snow cap drawn column-by-column for a wavy bottom edge.
         for (var col = 0; col < innerW; col += u1) {
             var t = col / innerW;
@@ -110,10 +118,18 @@ function draw_seasonal_button_details(c, fx, fy, fw, fh, theme, upx, seed) {
             var colH = capBase + Math.round(wave * waveAmp);
             if (colH < upx(3)) colH = upx(3);
             var colX = fx + corner + col;
+            var colBottom = snowTop + colH + overhang;
+            // Snow body.
             c.fillStyle = '#e4f0f8';
             c.fillRect(colX, snowTop, u1, colH + overhang);
+            // Self-shadow for volume: 3-tone gradient at the bottom of each
+            // column — mid tone, then darker, then darkest at the very edge.
+            c.fillStyle = '#dcebf5';
+            c.fillRect(colX, colBottom - 3 * u1, u1, u1);
             c.fillStyle = '#c2d8e6';
-            c.fillRect(colX, snowTop + colH + overhang - u1, u1, u1);
+            c.fillRect(colX, colBottom - 2 * u1, u1, u1);
+            c.fillStyle = '#a8c4d8';
+            c.fillRect(colX, colBottom - u1, u1, u1);
         }
         // Bright highlight along the very top of the snow.
         c.fillStyle = '#ffffff';
@@ -130,32 +146,45 @@ function draw_seasonal_button_details(c, fx, fy, fw, fh, theme, upx, seed) {
         c.fillRect(drip1X, fy + capBase + waveAmp, dripW, dripH);
         c.fillRect(drip2X, fy + capBase + waveAmp, dripW, dripH);
     } else if (theme === 'autumn') {
-        // Three large leaf accents (7x7 virtual px) with body, stem, vein.
+        // Three round leaf accents (7x7 virtual px circles) with stems
+        // pointing in seed-random directions (down/right/up/left) so each
+        // leaf looks rotated. Rounder than the previous diamond shape.
         var leafColors = ['#c25e22', '#d97e2e', '#eba24a'];
         var leafDark = ['#8f3f1c', '#a05a1e', '#c97e2e'];
         var rngA = make_rng((seed || 0) ^ 0xA07);
         var u1a = upx(1);
         var leafSize = upx(7);
         var margin = upx(6);
+        // 7x7 circle: rows of width 5,7,7,7,7,7,5 (only corners cut, very round).
+        var circleRows = [5, 7, 7, 7, 7, 7, 5];
+        var circleOffsets = [1, 0, 0, 0, 0, 0, 1];
         for (var i = 0; i < 3; i++) {
             var lx = fx + margin + Math.floor(rngA() * (fw - 2 * margin - leafSize));
             var ly = fy + margin + Math.floor(rngA() * (fh - 2 * margin - leafSize));
             var body = leafColors[i % leafColors.length];
             var dark = leafDark[i % leafDark.length];
-            // Leaf body: 7x7 diamond (rows of width 1,3,5,7,5,3,1).
+            // Stem direction: 0=down, 1=right, 2=up, 3=left (seed-random).
+            var dir = Math.floor(rngA() * 4);
+            // Leaf body: filled circle.
             c.fillStyle = body;
-            c.fillRect(lx + upx(3), ly, u1a, u1a);
-            c.fillRect(lx + upx(2), ly + u1a, upx(3), u1a);
-            c.fillRect(lx + upx(1), ly + upx(2), upx(5), u1a);
-            c.fillRect(lx, ly + upx(3), leafSize, u1a);
-            c.fillRect(lx + upx(1), ly + upx(4), upx(5), u1a);
-            c.fillRect(lx + upx(2), ly + upx(5), upx(3), u1a);
-            c.fillRect(lx + upx(3), ly + upx(6), u1a, u1a);
-            // Stem: 1px dark line extending 2px below.
+            for (var row = 0; row < 7; row++) {
+                c.fillRect(lx + upx(circleOffsets[row]), ly + upx(row),
+                    upx(circleRows[row]), u1a);
+            }
+            // Center vein: 1px darker cross through the middle.
             c.fillStyle = dark;
-            c.fillRect(lx + upx(3), ly + leafSize, u1a, upx(2));
-            // Vein: 1px darker line down the center.
-            c.fillRect(lx + upx(3), ly + u1a, u1a, upx(5));
+            c.fillRect(lx + upx(3), ly + upx(1), u1a, upx(5));
+            c.fillRect(lx + upx(1), ly + upx(3), upx(5), u1a);
+            // Stem: 3px line extending from the circle in the chosen direction.
+            if (dir === 0) {        // down
+                c.fillRect(lx + upx(3), ly + leafSize, u1a, upx(3));
+            } else if (dir === 1) { // right
+                c.fillRect(lx + leafSize, ly + upx(3), upx(3), u1a);
+            } else if (dir === 2) { // up
+                c.fillRect(lx + upx(3), ly - upx(3), u1a, upx(3));
+            } else {                // left
+                c.fillRect(lx - upx(3), ly + upx(3), upx(3), u1a);
+            }
         }
     }
 }
@@ -285,6 +314,12 @@ Renderer.prototype.draw_button = function(b) {
     var dy = b.pressed ? u1 : 0;
     var hover = b.hover && !b.disabled;
     var wood = b.wood && w >= 16 && h >= 12;
+    // Disabled buttons are see-through: the face (wood + seasonal details)
+    // draws at reduced globalAlpha so the background shows through, instead
+    // of an opaque face dimmed by a dark veil. The label keeps full opacity
+    // with a gray color so it stays readable.
+    var savedAlpha = ctx.globalAlpha;
+    if (b.disabled) { ctx.globalAlpha = 0.35; }
     // The rect the overlays must follow: wood faces snap to the virtual
     // grid (draw_wood_face re-snaps idempotently), flat faces draw at whole
     // frame px like their border.
@@ -317,16 +352,15 @@ Renderer.prototype.draw_button = function(b) {
             ctx.fillRect(x + u2, y + dy + u5, w - u2 * 2, u1);
         }
     }
+    // Restore full opacity after the face — the selected ring, label and
+    // focus ring always draw opaque.
+    if (b.disabled) { ctx.globalAlpha = savedAlpha; }
     if (b.selected) {
         // The ring follows the softened silhouette: disjoint bands that
         // leave the corner squares unpainted (a stroked rect would fill
         // them back).
         ctx.fillStyle = '#f2c14e';
         fill_soft_ring(ctx, fx, fy, fw, fh, u2, uR);
-    }
-    if (b.disabled) {
-        ctx.fillStyle = 'rgba(16,26,38,0.10)';
-        fill_soft_rect(ctx, fx, fy, fw, fh, uR);
     }
     var uiScale = s;
     var scale = b.scale || Math.max(1, Math.round((b.text_scale || 1) * uiScale));
