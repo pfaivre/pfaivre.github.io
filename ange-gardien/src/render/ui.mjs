@@ -111,19 +111,20 @@ function draw_seasonal_button_details(c, fx, fy, fw, fh, theme, upx, seed) {
         c.fillRect(drip1X, fy + capH, dripW, dripH);
         c.fillRect(drip2X, fy + capH, dripW, dripH);
     } else if (theme === 'autumn') {
-        // Three small leaf accents: tiny diamonds in autumn leaf colors,
-        // scattered on the face at seed-derived positions.
+        // Three leaf accents in autumn leaf colors, scattered on the face
+        // at seed-derived positions. Each leaf is a 3x3 virtual-px diamond
+        // (large enough to read at scale 1, still on the pixel grid).
         var leafColors = ['#c25e22', '#d97e2e', '#eba24a'];
         var rngA = make_rng((seed || 0) ^ 0xA07);
-        var u1a = upx(1), u2a = upx(2);
-        var margin = upx(6);
+        var u1a = upx(1), u3a = upx(3);
+        var margin = upx(8);
         for (var i = 0; i < 3; i++) {
-            var lx = fx + margin + Math.floor(rngA() * (fw - 2 * margin - u2a));
-            var ly = fy + margin + Math.floor(rngA() * (fh - 2 * margin - u2a));
+            var lx = fx + margin + Math.floor(rngA() * (fw - 2 * margin - u3a));
+            var ly = fy + margin + Math.floor(rngA() * (fh - 2 * margin - u3a));
             c.fillStyle = leafColors[i % leafColors.length];
-            // Diamond: a 2x2 virtual-px cross.
-            c.fillRect(lx, ly + u1a, u2a, u1a);
-            c.fillRect(lx + u1a, ly, u1a, u2a);
+            // Diamond: 3x3 virtual-px cross (center row + center column).
+            c.fillRect(lx, ly + u1a, u3a, u1a);
+            c.fillRect(lx + u1a, ly, u1a, u3a);
         }
     }
 }
