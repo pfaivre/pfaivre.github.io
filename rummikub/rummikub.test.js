@@ -2879,3 +2879,31 @@ test('drag: hovering a table tile highlights its whole group', () => {
         }
     }
 });
+
+test('hint status: valid pending pose with no further move suggests validating', () => {
+    setup({ rack: [T(1, 0, 1), T(2, 0, 2), T(3, 0, 3)], table: [], initial_done: true });
+    R.create_meld(R.getState().rack.slice()); // valid pending pose (run 1-2-3)
+    assert.equal(R.has_pending_changes(), true);
+    assert.equal(R.can_validate_now().ok, true);
+    assert.equal(R.hint_status_message(null), R.NO_FURTHER_MOVE_MESSAGE);
+    assert.match(R.hint_status_message(null), /Pas d'autre pose possible/);
+});
+
+test('auto-play: the no-move message matches the situation', () => {
+    // No pending changes: the draw advice stays.
+    setup({ rack: [T(1, 0, 1)], table: [] });
+    assert.equal(R.has_pending_changes(), false);
+    assert.equal(R.auto_no_move_message(), 'Aucune tuile jouable pour le moment : piochez.');
+
+    // Valid pending pose: same message as the hint button.
+    setup({ rack: [T(1, 0, 1), T(2, 0, 2), T(3, 0, 3)], table: [], initial_done: true });
+    R.create_meld(R.getState().rack.slice());
+    assert.equal(R.auto_no_move_message(), R.NO_FURTHER_MOVE_MESSAGE);
+
+    // Invalid pending pose (table tile back in the rack): draw advice stays.
+    setup({ rack: [T('d', 0, 4)], table: [[T('a', 0, 1), T('b', 0, 2), T('c', 0, 3)]], initial_done: true });
+    R.move_tiles_to_rack([R.getState().table[0][0]]);
+    assert.equal(R.has_pending_changes(), true);
+    assert.equal(R.can_validate_now().ok, false);
+    assert.equal(R.auto_no_move_message(), 'Aucune tuile jouable pour le moment : piochez.');
+});

@@ -504,12 +504,16 @@ export function hint_message(h) {
     return 'Indice : ' + labels + where + '.';
 }
 
+// When the pending pose is valid but no further move exists — shared by
+// hint_status_message and the auto-play loop so both buttons agree.
+export var NO_FURTHER_MOVE_MESSAGE = 'Pas d\'autre pose possible. Vous pouvez valider le tour.';
+
 export function hint_status_message(h) {
     var pending = has_pending_changes();
     var check = pending ? can_validate_now() : null;
     if (pending && check.ok) {
         return h ? hint_message(h) + ' Puis validez le tour.' :
-            'Votre pose est valide : validez le tour.';
+            NO_FURTHER_MOVE_MESSAGE;
     }
     if (h) {
         return hint_message(h);

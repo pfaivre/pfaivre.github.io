@@ -11,8 +11,7 @@ import { version_number } from './rummikub-version.mjs';
 export var RELEASE_NOTES = [
     { version: 'v13',
         notes: [
-            'Nouveau lien Nouveautés dans l\'en-tête : les notes de chaque version s\'affichent dans une fenêtre dédiée.',
-            'Notes de version utilisables au clavier : défilement du contenu et fermeture avec Échap.',
+            'Ajout des notes de versions.',
             'Glisser-déposer tactile amélioré : zone de dépôt lumineuse qui pulse, groupe surligné au survol.',
             'Visite guidée : surbrillance dorée avec halo lumineux et pulsation.'
         ] },

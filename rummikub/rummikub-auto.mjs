@@ -3,12 +3,14 @@
 
 import { settings, hint_mode } from './rummikub-rules.mjs';
 import {
-    state, snapshot, save_game, container_of, normalize_meld, set_defer_normalize
+    state, snapshot, save_game, container_of, normalize_meld, set_defer_normalize,
+    has_pending_changes, can_validate_now
 } from './rummikub-engine.mjs';
 import { find_hint, apply_plan_step } from './rummikub-hint.mjs';
 import { AI_LEVELS, ai_play_turn } from './rummikub-ai.mjs';
 import {
-    render, set_status, auto_playing, set_auto_playing, set_ai_view, set_hint
+    render, set_status, auto_playing, set_auto_playing, set_ai_view, set_hint,
+    NO_FURTHER_MOVE_MESSAGE
 } from './rummikub-ui.mjs';
 import { log_state_dump } from './rummikub-dump.mjs';
 
@@ -34,7 +36,7 @@ async function maybe_run_ai_turns() {
         opp.thinking = true;
         set_status(opp.name + ' réfléchit…', 'hint');
         render();
-        await sleep(700);
+        await sleep(1000); // let the player read the "thinking" message
         if (state.over || state.game_id !== gid) {
             break; // a new game was started meanwhile: abandon this loop
         }
@@ -52,7 +54,7 @@ async function maybe_run_ai_turns() {
             set_status(null);
         }
         render();
-        await sleep(650);
+        await sleep(1200); // leave time to read the move summary before the next opponent
     }
     if (state.game_id !== gid) {
         return; // a new game was started meanwhile; it owns the UI now
@@ -148,9 +150,17 @@ async function on_auto() {
     if (played_any) {
         set_status('Coups joués : validez le tour, ou annulez pour revenir en arrière.', 'hint');
     } else {
-        set_status('Aucune tuile jouable pour le moment : piochez.', 'hint');
+        set_status(auto_no_move_message(), 'hint');
     }
     render();
+}
+
+// Status message when auto-play found nothing to play: a valid pending pose
+// gets the same "no further move" message as the hint button; anything else
+// keeps the draw advice.
+export function auto_no_move_message() {
+    return has_pending_changes() && can_validate_now().ok ?
+        NO_FURTHER_MOVE_MESSAGE : 'Aucune tuile jouable pour le moment : piochez.';
 }
 
 // Async functions are exported here (not inline) so the test loader's
