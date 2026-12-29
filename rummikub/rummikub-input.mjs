@@ -156,11 +156,6 @@ export function on_tile_pointer_down(event, tile) {
 export function start_drag_ghost(event) {
     var ghost = document.createElement('div');
     ghost.id = 'drag-ghost';
-    // touch/pen: bigger tiles (CSS #drag-ghost.touch) — the ghost floats
-    // above the finger and must stay readable under the thumb
-    if (event.pointerType !== 'mouse') {
-        ghost.classList.add('touch');
-    }
     // purely visual drag clone: keep it out of the accessibility tree (its
     // ghost tiles would otherwise be announced as extra tiles)
     ghost.setAttribute('aria-hidden', 'true');
@@ -231,7 +226,7 @@ export function drop_target_at(x, y) {
             var tile = tile_by_id[el.tileId];
             var c = container_of(tile);
             return c.zone === 'table' ?
-                { type: 'before-tile', tile: tile } :
+                { type: 'before-tile', tile: tile, meld: state.table[c.meld] } :
                 { type: 'rack' };
         }
         if (el.meldIndex != null) {
@@ -265,20 +260,25 @@ export function highlight_drop_target(target) {
         if (tile_elements[target.tile.id]) {
             tile_elements[target.tile.id].classList.add('drop-before');
         }
+        // the whole group holding the tile is highlighted too, so the drop
+        // zone reads as a group and not only as an insert bar
+        highlight_meld(target.meld);
     } else if (target.type === 'meld-end') {
-        var meld_el = null;
-        for (var k in meld_elements) {
-            if (meld_elements[k] && state.table[k] === target.meld) {
-                meld_el = meld_elements[k];
-            }
-        }
-        if (meld_el) {
-            meld_el.classList.add('drop-target');
-        }
+        highlight_meld(target.meld);
     } else if (target.type === 'rack') {
         document.getElementById('rack').classList.add('drop-target');
     } else if (target.type === 'new-meld') {
         document.getElementById('table').classList.add('drop-target');
+    }
+}
+
+// Highlight the DOM element of a table meld (array identity, like the engine).
+function highlight_meld(meld) {
+    for (var k in meld_elements) {
+        if (meld_elements[k] && state.table[k] === meld) {
+            meld_elements[k].classList.add('drop-target');
+            return;
+        }
     }
 }
 

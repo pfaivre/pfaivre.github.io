@@ -97,9 +97,10 @@ AI turns are animated tile by tile so the player can follow what happened.
 - **Click/tap a table tile** to insert the selection before it.
 - **Click/tap the rack** to move the selection back to the rack.
 - **Drag and drop** tiles between the rack and the table, or between melds.
-  On touch, the dragged tiles float above the finger, enlarged, and the
-  highlighted drop target is what lies behind them — not below the finger;
-  the target ring pulsates to draw the eye.
+  On touch, the dragged tiles float above the finger, and the highlighted
+  drop target is what lies behind them — not below the finger; hovering a
+  tile inside a group highlights the whole group, and the target ring
+  pulsates to draw the eye.
 - **Nouveau groupe** creates a new meld from the current selection.
 - Action buttons: **Valider**, **Piocher**, **Annuler le tour**, **Indice**,
   **Jouer le coup**, **Nouvelle partie**, **Guide** (the **Nouveautés** link

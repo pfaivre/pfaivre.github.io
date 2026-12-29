@@ -2797,23 +2797,18 @@ test('drag: drop point follows the hovering ghost on touch, the pointer on mouse
         const body = globalThis.document.body;
 
         // Touch drag: the ghost floats above the finger (top = 300 - 24 gap
-        // - 60 height = 216, left = 100 - 120/2 = 40) and gets the .touch
-        // class for bigger tiles.
+        // - 60 height = 216, left = 100 - 120/2 = 40).
         R.on_tile_pointer_down({ button: 0, clientX: 100, clientY: 300, pointerType: 'touch' }, tile);
         R.start_drag_ghost({ clientX: 100, clientY: 300, pointerType: 'touch' });
-        const touchGhost = body.children[0];
-        assert.equal(touchGhost.classList.contains('touch'), true, 'touch ghost gets the .touch class');
         const p = R.drop_point({ clientX: 100, clientY: 300, pointerType: 'touch' });
         assert.equal(p.x, 100, 'ghost center stays horizontally on the contact point');
         assert.equal(p.y, 246, 'drop point is the ghost center, well above the finger (300)');
         R.cleanup_drag();
         R.on_pointer_cancel();
 
-        // Mouse drag: no .touch class, and the drop point is the pointer.
+        // Mouse drag: the drop point is the pointer itself.
         R.on_tile_pointer_down({ button: 0, clientX: 50, clientY: 200, pointerType: 'mouse' }, tile);
         R.start_drag_ghost({ clientX: 50, clientY: 200, pointerType: 'mouse' });
-        const mouseGhost = body.children[1];
-        assert.equal(mouseGhost.classList.contains('touch'), false, 'mouse ghost has no .touch class');
         const m = R.drop_point({ clientX: 50, clientY: 200, pointerType: 'mouse' });
         assert.deepEqual(m, { x: 50, y: 200 }, 'mouse drop point is the pointer itself');
         R.cleanup_drag();
@@ -2828,6 +2823,59 @@ test('drag: drop point follows the hovering ghost on touch, the pointer on mouse
             delete globalThis.window;
         } else {
             globalThis.window = previousWindow;
+        }
+    }
+});
+
+test('drag: hovering a table tile highlights its whole group', () => {
+    const previousDocument = globalThis.document;
+    function makeEl() {
+        const classes = new Set();
+        return {
+            classList: {
+                add: (c) => classes.add(c),
+                remove: (c) => classes.delete(c),
+                contains: (c) => classes.has(c),
+            },
+        };
+    }
+    const tileEl = makeEl();
+    const meldEl = makeEl();
+    const hoverEl = { tileId: 'a', parentElement: null };
+    globalThis.document = {
+        querySelectorAll: () => [tileEl, meldEl],
+        getElementById: () => null,
+        elementFromPoint: () => hoverEl,
+    };
+    try {
+        const meld = [T('a', 0, 1), T('b', 0, 2), T('c', 0, 3)];
+        setup({ rack: [T('d', 0, 4)], table: [meld] });
+        R.set_tile_elements({ a: tileEl });
+        R.set_meld_elements({ 0: meldEl });
+        const tileA = R.getState().table[0][0];
+        R.set_tile_by_id({ a: tileA });
+
+        // the target found under the hovering point carries the group array
+        const target = R.drop_target_at(10, 10);
+        assert.equal(target.type, 'before-tile');
+        assert.equal(target.tile, tileA);
+        assert.equal(target.meld, R.getState().table[0], 'the target carries the group array');
+
+        R.highlight_drop_target(target);
+        assert.equal(tileEl.classList.contains('drop-before'), true, 'insert bar on the tile');
+        assert.equal(meldEl.classList.contains('drop-target'), true, 'the whole group is highlighted');
+
+        R.clear_drop_highlights();
+        assert.equal(tileEl.classList.contains('drop-before'), false);
+        assert.equal(meldEl.classList.contains('drop-target'), false, 'highlights clear');
+    } finally {
+        R.set_tile_elements({});
+        R.set_meld_elements({});
+        R.set_tile_by_id({});
+        if (previousDocument === undefined) {
+            delete globalThis.document;
+        } else {
+            globalThis.document = previousDocument;
         }
     }
 });

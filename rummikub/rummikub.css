@@ -312,7 +312,7 @@ body,
     flex-wrap: nowrap;
     gap: 4px;
     min-height: 40px;
-    padding: 4px;
+    padding: 5px;
     border: 1px solid rgba(var(--ink-color), 0.25);
     border-radius: 6px;
     background-color: rgba(var(--ink-color), 0.05);
@@ -496,15 +496,6 @@ body,
     gap: 4px;
     pointer-events: none;
     opacity: 0.9;
-}
-
-/* Touch drag: the ghost floats above the finger — bigger tiles stay readable
-   under the thumb. Layout sizes (not a transform), so the ghost positioning
-   math in move_drag_ghost keeps using the real dimensions. */
-#drag-ghost.touch .ghost-tile {
-    width: 44px;
-    height: 56px;
-    font-size: 22px;
 }
 
 #history {

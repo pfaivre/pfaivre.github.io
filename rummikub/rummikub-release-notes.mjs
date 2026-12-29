@@ -13,7 +13,7 @@ export var RELEASE_NOTES = [
         notes: [
             'Nouveau lien Nouveautés dans l\'en-tête : les notes de chaque version s\'affichent dans une fenêtre dédiée.',
             'Notes de version utilisables au clavier : défilement du contenu et fermeture avec Échap.',
-            'Glisser-déposer tactile amélioré : tuiles agrandies et zone de dépôt lumineuse qui pulse.',
+            'Glisser-déposer tactile amélioré : zone de dépôt lumineuse qui pulse, groupe surligné au survol.',
             'Visite guidée : surbrillance dorée avec halo lumineux et pulsation.'
         ] },
     { version: 'v12',
