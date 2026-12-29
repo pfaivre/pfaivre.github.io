@@ -12,11 +12,12 @@
 import {
     CELL_COUNT, EMPTY, DIFFICULTIES,
     PHASE_PLAYING, PHASE_WON,
-    grid, given, phase, selected,
-    set_selected,
+    grid, given, phase, selected, difficulty,
+    hints_enabled, validity_enabled, hint_cell, hint_value,
+    set_selected, set_hint_cell, set_hint_value,
     row_of, col_of, peer_indices,
     find_conflicts,
-    new_game, place_value, undo, erase_cell, hint,
+    new_game, place_value, undo, erase_cell, hint, clear_hint,
     restore_game
 } from './sudoku-engine.mjs';
 
@@ -25,6 +26,8 @@ export var cell_buttons = [];
 export var conflict_set = new Set();
 export var pending_announcement = '';
 export var number_buttons = [];
+export var hint_button = null;
+export var win_animation_played = false;
 
 export function set_cell_buttons(v) { cell_buttons = v; }
 export function set_conflict_set(v) { conflict_set = v; }
@@ -47,6 +50,8 @@ export function render_board() {
     update_board();
     render_number_pad();
     render_status();
+    render_controls();
+    maybe_play_win_animation();
 }
 
 function build_board(board_el) {
@@ -83,22 +88,27 @@ function update_board() {
         var is_peer = selected >= 0 && !is_selected && peers.indexOf(i) !== -1;
         var is_same_value = selected >= 0 && v !== EMPTY &&
             grid[selected] === v && !is_selected;
+        var is_hint_ghost = (i === hint_cell && v === EMPTY);
+        var is_player_filled = !is_given && v !== EMPTY;
 
-        btn.textContent = v === EMPTY ? '' : String(v);
+        btn.textContent = v === EMPTY ? (is_hint_ghost ? String(hint_value) : '') : String(v);
         btn.className = 'sudoku-cell';
         var r = row_of(i);
         var c = col_of(i);
         if (c % 3 === 0 && c !== 0) btn.classList.add('box-left');
         if (r % 3 === 0 && r !== 0) btn.classList.add('box-top');
         if (is_given) btn.classList.add('given');
+        if (is_player_filled) btn.classList.add('player-filled');
         if (is_selected) btn.classList.add('selected');
         if (has_conflict) btn.classList.add('conflict');
         if (is_peer) btn.classList.add('peer');
         if (is_same_value) btn.classList.add('same-value');
         if (v === EMPTY) btn.classList.add('empty');
+        if (is_hint_ghost) btn.classList.add('hint-ghost');
 
         var label = 'Ligne ' + (r + 1) + ', colonne ' + (c + 1);
         if (v !== EMPTY) label += ', ' + v;
+        else if (is_hint_ghost) label += ', indice ' + hint_value;
         if (is_given) label += ' (donné)';
         if (has_conflict) label += ' (conflit)';
         btn.setAttribute('aria-label', label);
@@ -172,6 +182,33 @@ function render_status() {
     }
 }
 
+function render_controls() {
+    if (typeof document === 'undefined') return;
+    if (!hint_button) {
+        hint_button = document.getElementById('btn-hint');
+    }
+    if (hint_button) {
+        hint_button.classList.toggle('hidden', !hints_enabled);
+    }
+}
+
+function maybe_play_win_animation() {
+    if (typeof document === 'undefined') return;
+    if (phase !== PHASE_WON || win_animation_played) return;
+    win_animation_played = true;
+    var board_el = document.getElementById('board');
+    if (!board_el) return;
+    board_el.classList.add('win-animation');
+    // Stagger cells in a diagonal wave from top-left to bottom-right.
+    for (var i = 0; i < cell_buttons.length; i++) {
+        var r = row_of(i);
+        var c = col_of(i);
+        var delay = (r + c) * 40;
+        cell_buttons[i].style.animationDelay = delay + 'ms';
+        cell_buttons[i].classList.add('win-cell');
+    }
+}
+
 function announce(msg) {
     pending_announcement = msg;
     if (typeof document === 'undefined') return;
@@ -241,6 +278,7 @@ function on_erase_click() {
 }
 
 function handle_cell_select(idx) {
+    clear_hint();
     set_selected(idx);
     if (typeof document !== 'undefined') {
         var btn = cell_buttons[idx];
@@ -287,12 +325,12 @@ function on_undo_click() {
 }
 
 function on_hint_click() {
-    var idx = hint();
-    if (idx >= 0) {
-        var r = row_of(idx);
-        var c = col_of(idx);
-        announce('Indice : ligne ' + (r + 1) + ', colonne ' + (c + 1) + ' = ' + grid[idx]);
-        set_selected(idx);
+    var result = hint();
+    if (result) {
+        var r = row_of(result.index);
+        var c = col_of(result.index);
+        announce('Indice : ligne ' + (r + 1) + ', colonne ' + (c + 1) + ' = ' + result.value);
+        set_selected(result.index);
     }
     render_board();
 }
@@ -329,8 +367,21 @@ function on_start_new_game() {
     if (typeof document === 'undefined') return;
     var selected_diff = document.querySelector('input[name="game-difficulty"]:checked');
     var diff = selected_diff ? selected_diff.value : 'medium';
+    var hints_cb = document.getElementById('opt-hints');
+    var validity_cb = document.getElementById('opt-validity');
+    var options = {
+        hints_enabled: hints_cb ? hints_cb.checked : true,
+        validity_enabled: validity_cb ? validity_cb.checked : true
+    };
     close_modal();
-    new_game(diff);
+    win_animation_played = false;
+    var board_el = document.getElementById('board');
+    if (board_el) board_el.classList.remove('win-animation');
+    for (var i = 0; i < cell_buttons.length; i++) {
+        cell_buttons[i].classList.remove('win-cell');
+        cell_buttons[i].style.animationDelay = '';
+    }
+    new_game(diff, options);
     render_board();
     announce('Nouvelle partie : ' + DIFFICULTIES[diff].name);
 }
@@ -353,8 +404,8 @@ function boot() {
     var btn_undo = document.getElementById('btn-undo');
     if (btn_undo) btn_undo.addEventListener('click', on_undo_click);
 
-    var btn_hint = document.getElementById('btn-hint');
-    if (btn_hint) btn_hint.addEventListener('click', on_hint_click);
+    hint_button = document.getElementById('btn-hint');
+    if (hint_button) hint_button.addEventListener('click', on_hint_click);
 
     var btn_cancel = document.getElementById('btn-cancel-new-game');
     if (btn_cancel) btn_cancel.addEventListener('click', close_modal);
@@ -370,9 +421,34 @@ function boot() {
         });
     }
 
-    // Escape closes modal.
+    // Deselect when clicking outside the grid and number pad.
+    document.addEventListener('click', function(e) {
+        if (is_modal_open()) return;
+        var board_el = document.getElementById('board');
+        var pad_el = document.getElementById('number-pad');
+        var controls_el = document.getElementById('controls');
+        var target = e.target;
+        if (board_el && board_el.contains(target)) return;
+        if (pad_el && pad_el.contains(target)) return;
+        if (controls_el && controls_el.contains(target)) return;
+        if (selected >= 0) {
+            clear_hint();
+            set_selected(-1);
+            render_board();
+        }
+    });
+
+    // Escape closes modal or deselects.
     document.addEventListener('keydown', function(e) {
-        if (e.key === 'Escape') close_modal();
+        if (e.key === 'Escape') {
+            if (is_modal_open()) {
+                close_modal();
+            } else if (selected >= 0) {
+                clear_hint();
+                set_selected(-1);
+                render_board();
+            }
+        }
     });
 
     // Global keyboard: digits 1-9 place in selected cell when focus is not
