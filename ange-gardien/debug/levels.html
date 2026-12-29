@@ -1,0 +1,607 @@
+<!doctype html>
+<html lang="fr-FR">
+<head>
+  <meta charset="utf-8">
+  <title>Ange gardien — debug niveaux (dev)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#acadae">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1f1f1f">
+  <link rel="icon" href="../../favicon.png" type="image/png">
+  <link rel="stylesheet" href="../../index.css">
+  <link rel="stylesheet" href="../../components.css">
+  <link rel="stylesheet" href="../ange-gardien.css">
+  <style>
+    .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-bottom: 12px; }
+    .controls label { font: 12px/1.4 monospace; display: flex; flex-direction: column; gap: 4px; }
+    .controls select, .controls input { font: 13px/1.4 monospace; padding: 4px 8px; border-radius: 6px;
+      border: 1px solid rgba(127,127,127,0.35); background: rgba(127,127,127,0.08);
+      color: rgb(var(--ink-color)); }
+    .controls button { font: 700 13px/1.4 monospace; padding: 6px 14px; border-radius: 6px;
+      border: none; cursor: pointer; background: rgb(var(--button-background-color));
+      color: rgb(var(--ink-color)); box-shadow: 0 3px 0 rgba(var(--ink-color),0.2); }
+    .controls button:hover { background: rgb(var(--button-hover-background-color)); }
+    .controls label.check { flex-direction: row; align-items: center; gap: 6px; cursor: pointer; }
+    .map-wrap { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+    #map-canvas { image-rendering: pixelated; border-radius: 8px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+      max-width: 100%; height: auto; min-width: 0; }
+    #info { font: 12px/1.7 monospace; min-width: 280px; flex: 0 1 auto; }
+    #info table { border-collapse: collapse; width: auto; }
+    #info td { border-top: 1px solid rgba(127,127,127,0.2); padding: 2px 18px 2px 6px;
+      vertical-align: top; text-align: left; }
+    #info td.k { opacity: 0.7; white-space: nowrap; }
+    #info .warn { color: #e8a33d; font-weight: 700; }
+    #info .ok { color: #6cc47b; }
+    .dir-bar { display: inline-block; height: 10px; border-radius: 2px; vertical-align: middle; margin-right: 4px; }
+    #result { flex-basis: 100%; font: 12px/1.5 monospace; color: #cfe3c0; background: #222;
+      padding: 8px 12px; border-radius: 8px; white-space: pre-wrap; margin-top: 12px; }
+    .seed-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; margin-top: 8px; }
+    .seed-cell { font: 11px/1.5 monospace; padding: 6px 8px; border-radius: 6px;
+      background: rgba(127,127,127,0.08); cursor: pointer; }
+    .seed-cell:hover { background: rgba(127,127,127,0.16); }
+    .seed-cell .n { font-weight: 700; }
+    .seed-cell .d { opacity: 0.7; }
+  </style>
+</head>
+
+<body>
+  <a class="skip-link" href="#main-content">Aller au contenu principal</a>
+  <header>
+    <a class="header-back" href="index.html" title="Retour à l'index debug" aria-label="Retour à l'index debug">&#8592;</a>
+    <h1>Ange gardien — debug niveaux (dev)</h1>
+  </header>
+
+  <main id="main-content" tabindex="-1">
+
+    <div class="section" style="flex-basis: 100%;">
+      <div class="section-head">
+        <h2 class="title">Générateur de niveaux</h2>
+      </div>
+      <p class="info-label">Génère une carte pour un tier et une graine donnés. Affiche la carte
+        avec les vrais sprites du jeu, la solution en calque (flèches, katanas, chemin rejoué,
+        mines armées), le budget de flèches et les contraintes vérifiées.</p>
+
+      <div class="controls">
+        <label>Tier
+          <select id="tier"></select>
+        </label>
+        <label>Graine
+          <input id="seed" type="number" value="1" min="0" style="width: 100px;">
+        </label>
+        <label>Légume
+          <select id="veg">
+            <option value="">— aucun —</option>
+          </select>
+        </label>
+        <button id="gen">Générer</button>
+        <button id="random">Aléatoire</button>
+        <button id="batch">10 graines</button>
+        <button id="copy">Copier le lien</button>
+        <label class="check"><input type="checkbox" id="overlay" checked> Solution (calque)</label>
+      </div>
+
+      <div class="map-wrap">
+        <canvas id="map-canvas" width="450" height="300"></canvas>
+        <div id="info"></div>
+      </div>
+
+      <div id="batch-results"></div>
+    </div>
+
+    <div id="result"></div>
+  </main>
+
+  <script type="module">
+    import { generate_map } from '../src/core/map-generator.mjs';
+    import { LEVELS, VEGETABLES } from '../src/core/levels.mjs';
+    import { theme_for_tier, THEME_BAND_SIZE } from '../src/render/themes.mjs';
+    import { SPRITES, SPRITES_ATLAS } from '../src/generated/sprites-pixel-data.mjs';
+    import { autotile_kind, autotile_cell_mask, autotile_sprite_name } from '../src/core/autotile.mjs';
+    import { arrow_angle_for } from '../src/render/renderer.mjs';
+    import { bake_grass_field } from '../src/render/grass.mjs';
+    import { start_hint_cell, start_hint_segments } from '../src/render/toudou.mjs';
+    import {
+      CELL_EMPTY, CELL_WALL, CELL_BUSH, CELL_CARROT, CELL_START, CELL_MINE,
+      CELL_CUT_GRASS, CELL_WALL_DOWN, CELL_TOGGLE, CELL_VEGETABLE,
+      CELL_CARROT_CUT, CELL_BUSH_CUT,
+      is_carrot_cell, is_bush_cell,
+      bush_sprite_index, BUSH_SPRITES, carrot_flipped,
+      make_rng,
+      new_run, place_arrow, place_katana, launch_run, step_run
+    } from '../src/core/engine.mjs';
+
+    window.onerror = function(msg, src, line) {
+      document.getElementById('result').textContent = 'JSERROR ' + msg +
+        ' @' + (src || '').split('/').pop() + ':' + line;
+    };
+
+    // Engine direction convention (engine.mjs DIR_NAMES/DX/DY): 0=up, 1=right, 2=down, 3=left.
+    var DIR_NAMES = ['↑', '→', '↓', '←'];
+    var DIR_COLORS = ['#e8a33d', '#6cc47b', '#6cb4e3', '#e37e7e'];
+
+    // ---- Real game graphics (mirrors src/render/board.mjs draw_board) ----
+    // The base layer draws what the player sees: grass autotiles under every
+    // cell, the checkerboard shade, cut/wall autotiles and the cell objects
+    // (walls, bushes, carrots, mines, toggle, start, vegetable, coins), all
+    // blitted from the real sprite atlas. The overlay layer draws everything
+    // invisible in the actual game: the intended solution (arrows, katanas),
+    // the replayed path and the mines the solution arms.
+    var CELL = 32; // native cell size (engine CELL)
+    var SCALE = 2; // CSS upscale, nearest-neighbor (image-rendering: pixelated)
+    var atlasImg = new Image();
+    var atlasReady = false;
+    var pendingMap = null;
+    atlasImg.onload = function() {
+      atlasReady = true;
+      if (pendingMap) { var m = pendingMap; pendingMap = null; drawMap(m); }
+    };
+    atlasImg.src = SPRITES_ATLAS;
+
+    // Same vertical placement rule as board.mjs sprite_top_y: sprites taller
+    // than a cell are bottom-aligned to the cell bottom (minus lift), the
+    // rest are centered (minus lift).
+    function spriteTopY(f, cpY, lift) {
+      return f.h > CELL ? cpY + CELL / 2 - f.h - lift : cpY - f.h / 2 - lift;
+    }
+
+    function drawSprite(ctx, name, cx, cy, opts) {
+      var f = SPRITES[name];
+      if (!f || !atlasReady) { return; }
+      opts = opts || {};
+      var lift = opts.lift || 0;
+      ctx.save();
+      ctx.translate(cx + (opts.dxOff || 0), cy);
+      if (opts.rot) { ctx.rotate(opts.rot * Math.PI / 180); }
+      if (opts.flip) { ctx.scale(-1, 1); }
+      // opts.center mirrors Renderer.sprite_rot (per-frame entities like
+      // arrows and the chevron band): anchored at the frame center.
+      // Otherwise the board.mjs cell_sprite rule applies (spriteTopY).
+      var dyTop = opts.center ? -f.h / 2 : spriteTopY(f, cy, lift) - cy;
+      ctx.drawImage(atlasImg, f.x, f.y, f.w, f.h, -f.w / 2, dyTop, f.w, f.h);
+      ctx.restore();
+    }
+
+    function drawMap(map) {
+      var cv = document.getElementById('map-canvas');
+      cv.width = map.w * CELL;
+      cv.height = map.h * CELL;
+      // CSS caps the width at 100% with height auto, so the canvas scales
+      // down proportionally on small screens (pixelated rendering kept).
+      cv.style.width = (map.w * CELL * SCALE) + 'px';
+      var ctx = cv.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      if (!atlasReady) { pendingMap = map; return; } // redrawn once the atlas loads
+
+      var theme = theme_for_tier(map.tier);
+      var w = map.w, h = map.h, cells = map.cells;
+      var showOverlay = document.getElementById('overlay').checked;
+
+      // Baked grass field under the cells — the same bake the game uses for
+      // the island background (background.mjs build_grass_field, same seed
+      // formula and theme palette). The grass autotile blobs drawn below are
+      // detail pieces over this field, not an opaque ground by themselves.
+      var field = document.createElement('canvas');
+      field.width = cv.width;
+      field.height = cv.height;
+      var fctx = field.getContext('2d');
+      fctx.imageSmoothingEnabled = false;
+      bake_grass_field(fctx, make_rng((map.seed >>> 0) ^ 0x6a55), 0, 0,
+        field.width, field.height, theme.grass);
+      ctx.drawImage(field, 0, 0);
+
+      // Base layer — what the player sees.
+      for (var y = 0; y < h; y++) {
+        for (var x = 0; x < w; x++) {
+          var t = cells[y][x];
+          var cx = x * CELL + CELL / 2, cy = y * CELL + CELL / 2;
+          var kind = autotile_kind(t);
+          drawSprite(ctx, autotile_sprite_name('grass',
+            autotile_cell_mask(w, h, cells, x, y, 'grass')), cx, cy);
+          if ((x + y) % 2 === 1) {
+            ctx.fillStyle = theme.cellShade;
+            ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
+          }
+          if (kind === 'cut') {
+            drawSprite(ctx, autotile_sprite_name('cut',
+              autotile_cell_mask(w, h, cells, x, y)), cx, cy);
+          }
+          if (kind === 'wall') {
+            drawSprite(ctx, autotile_sprite_name('wall',
+              autotile_cell_mask(w, h, cells, x, y)), cx, cy);
+          }
+          // Cell objects (board.mjs cell_object_at), without FX state.
+          if (t === CELL_WALL_DOWN) {
+            drawSprite(ctx, 'wall-down', cx, cy);
+          } else if (t === CELL_TOGGLE) {
+            drawSprite(ctx, 'toggle', cx, cy);
+          } else if (is_bush_cell(t)) {
+            drawSprite(ctx, BUSH_SPRITES[bush_sprite_index(map.seed, x, y)], cx, cy,
+              { lift: CELL / 4 });
+          } else if (t === CELL_MINE) {
+            drawSprite(ctx, 'mine', cx, cy);
+          } else if (t === CELL_START) {
+            drawSprite(ctx, 'start', cx, cy);
+          }
+          if (is_carrot_cell(t)) {
+            drawSprite(ctx, 'carrot', cx, cy, { flip: !!carrot_flipped(map.seed, x, y) });
+          }
+          if (t === CELL_VEGETABLE && map.vegetable) {
+            drawSprite(ctx, 'veg-' + map.vegetable.id, cx, cy);
+          }
+          if (map.coins[y][x] > 0) {
+            drawSprite(ctx, 'coin-' + map.coins[y][x], cx, cy, { lift: 6 });
+          }
+        }
+      }
+      // Start direction: Toudou on the start pad, plus the chevron band the
+      // game shows during placement — via the real toudou.mjs helpers
+      // (start_hint_cell / start_hint_segments), which anchor the band on
+      // the shared edge of the FIRST-STEP cell, not hand-placed offsets.
+      if (map.start) {
+        var scx = map.start.x * CELL + CELL / 2, scy = map.start.y * CELL + CELL / 2;
+        drawSprite(ctx, 'toudou-idle', scx, scy, { center: true });
+        var hintArrows = cells.map(function(row) {
+          return row.map(function() { return -1; });
+        });
+        var hint = start_hint_cell({ state: 'placing', dir: map.start.dir,
+          x: map.start.x, y: map.start.y, arrows: hintArrows }, map);
+        if (hint) {
+          var segs = start_hint_segments(hint,
+            { x: hint.x * CELL + CELL / 2, y: hint.y * CELL + CELL / 2 }, CELL);
+          segs.forEach(function(s) {
+            drawSprite(ctx, 'start-chevron', s.x, s.y, { rot: s.rot, center: true });
+          });
+        }
+      }
+
+      // Overlay layer — everything invisible in the actual game.
+      if (showOverlay && map.solution) {
+        var replay = replay_solution(map);
+        ctx.globalAlpha = 0.9;
+        if (replay.path.length > 1) {
+          // Semi-transparent purple: stays visible on snow/ice (winter
+          // levels) where a white path would disappear, and on grass.
+          ctx.strokeStyle = 'rgba(155,89,182,0.7)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          replay.path.forEach(function(p, i) {
+            var px = p.x * CELL + CELL / 2, py = p.y * CELL + CELL / 2;
+            if (i === 0) { ctx.moveTo(px, py); } else { ctx.lineTo(px, py); }
+          });
+          ctx.stroke();
+        }
+        Object.keys(replay.run.mine_state || {}).forEach(function(k) {
+          var parts = k.split(',');
+          drawSprite(ctx, 'mine-armed',
+            +parts[0] * CELL + CELL / 2, +parts[1] * CELL + CELL / 2, { center: true });
+        });
+        map.solution.arrows.forEach(function(a) {
+          // arrow_angle_for (renderer.mjs), the same rotation the game uses
+          // for placed arrows — the arrow sprite natively points up.
+          drawSprite(ctx, 'arrow', a.x * CELL + CELL / 2, a.y * CELL + CELL / 2,
+            { rot: arrow_angle_for(a.dir), center: true });
+        });
+        map.solution.katanas.forEach(function(k) {
+          drawSprite(ctx, 'katana', k.x * CELL + CELL / 2, k.y * CELL + CELL / 2,
+            { center: true });
+        });
+        ctx.globalAlpha = 1;
+      }
+
+      // Grid lines (debug aid).
+      ctx.strokeStyle = 'rgba(0,0,0,0.12)';
+      ctx.lineWidth = 1;
+      for (var gx = 0; gx <= w; gx++) {
+        ctx.beginPath(); ctx.moveTo(gx * CELL, 0); ctx.lineTo(gx * CELL, h * CELL); ctx.stroke();
+      }
+      for (var gy = 0; gy <= h; gy++) {
+        ctx.beginPath(); ctx.moveTo(0, gy * CELL); ctx.lineTo(w * CELL, gy * CELL); ctx.stroke();
+      }
+    }
+
+    // ---- Info panel ----
+    function renderInfo(map, genMs) {
+      var C = map.counts;
+      var theme = theme_for_tier(map.tier);
+      var solArrows = map.solution.arrows.length;
+      var budgetTotal = map.budget.reduce(function(a, b) { return a + b; }, 0);
+      var isFallback = solArrows === 0 && map.solution.katanas.length === 0;
+
+      var html = '<table>';
+      function row(k, v, cls) {
+        html += '<tr><td class="k">' + k + '</td><td' + (cls ? ' class="' + cls + '"' : '') + '>' + v + '</td></tr>';
+      }
+
+      // map.tier is the 0-based LEVELS index: the level number is tier + 1.
+      // Theme bands group THEME_BAND_SIZE consecutive levels (themes.mjs).
+      var band = Math.floor(map.tier / THEME_BAND_SIZE);
+      var bandFirst = band * THEME_BAND_SIZE + 1;
+      var bandLast = Math.min((band + 1) * THEME_BAND_SIZE, LEVELS.length);
+      row('Tier', map.tier + ' (niveau ' + (map.tier + 1) + '/' + LEVELS.length + ')');
+      row('Thème', theme.id + ' (niveaux ' + bandFirst + '–' + bandLast + ')');
+      row('Graine', map.seed);
+      row('Dimensions', map.w + '×' + map.h);
+      row('Temps gén.', genMs.toFixed(1) + ' ms');
+      row('Fallback', isFallback ? '<span class="warn">OUI</span>' : '<span class="ok">non</span>');
+      html += '<tr><td colspan="2" style="border-top: 2px solid rgba(127,127,127,0.3);"></td></tr>';
+      row('Carottes', C.carrots + ' (solution: ' + map.carrots_total + ')');
+      row('Buissons', C.bushes);
+      row('Murs ↑', C.walls_up);
+      row('Murs ↓', C.walls_down);
+      row('Mines', C.mines);
+      row('Katanas', C.katanas + ' (stock: ' + map.katana_stock + ', solution: ' + map.solution.katanas.length + ')');
+      row('Herbe coupée', C.cut_grass);
+      // Always shown, even on levels without a toggle: the row reads
+      // "— aucun —" there instead of disappearing.
+      row('Toggle', map.toggle
+        ? '(' + map.toggle.x + ',' + map.toggle.y + ') — solution: ' +
+          (map.solution.toggles > 0 ? '<span class="ok">déclenché</span>' : '<span class="warn">NON déclenché</span>')
+        : '<span style="opacity:0.6">— aucun —</span>');
+      if (map.vegetable) {
+        row('Légume', map.vegetable.id + ' — ' + (map.solution.vegetable_collected ? '<span class="ok">collecté</span>' : '<span class="warn">NON collecté</span>'));
+      }
+      html += '<tr><td colspan="2" style="border-top: 2px solid rgba(127,127,127,0.3);"></td></tr>';
+      row('Flèches solution', solArrows);
+      row('Budget total', budgetTotal + ' (+' + (budgetTotal - solArrows) + ' spare)');
+      for (var d = 0; d < 4; d++) {
+        var bar = '<span class="dir-bar" style="width:' + (map.budget[d] * 12) + 'px;background:' + DIR_COLORS[d] + '"></span>';
+        row('  ' + DIR_NAMES[d], bar + map.budget[d]);
+      }
+      row('Waypoints', map.solution.waypoints + '/' + map.solution.waypoint_total);
+      row('Steps', map.solution.steps);
+      html += '</table>';
+      document.getElementById('info').innerHTML = html;
+    }
+
+    // ---- Generation ----
+    var lastGenMs = 0;
+    var lastMap = null; // last displayed map, for overlay-toggle redraws
+
+    // Explicit isNaN check (parseInt(...) || 1 would turn seed 0 into 1) and
+    // uint32 normalization, so seeds differing by 2^32 share one identity.
+    function parseSeed(value) {
+      var n = parseInt(value, 10);
+      return isNaN(n) ? 1 : (n >>> 0);
+    }
+
+    // Shareable permalink: #t=<tier>&s=<seed>&v=<vegId> encodes everything
+    // needed to reproduce the exact level (the generator is deterministic).
+    function updateHash(map, vegId) {
+      var params = 't=' + map.tier + '&s=' + (map.seed >>> 0);
+      if (vegId) { params += '&v=' + vegId; }
+      try { history.replaceState(null, '', '#' + params); }
+      catch (e) { location.hash = params; }
+    }
+
+    function doGenerate() {
+      var tier = parseInt(document.getElementById('tier').value, 10);
+      var seed = parseSeed(document.getElementById('seed').value);
+      var veg = document.getElementById('veg').value || null;
+      document.getElementById('seed').value = seed; // display the normalized seed
+
+      var t0 = performance.now();
+      var map = generate_map(tier, seed, veg);
+      lastGenMs = performance.now() - t0;
+      map.seed = seed;
+      lastMap = map;
+      updateHash(map, veg);
+
+      drawMap(map);
+      renderInfo(map, lastGenMs);
+      return map;
+    }
+
+    // ---- Self-check: replay the solution through the real engine ----
+    // The replay runs on a copy of the map: a run mutates map.cells (toggle
+    // flips, katana cuts), which would corrupt the map being displayed.
+    function replay_solution(map) {
+      var copy = {};
+      for (var k in map) { copy[k] = map[k]; }
+      copy.cells = map.cells.map(function(row) { return row.slice(); });
+      copy.coins = map.coins.map(function(row) { return row.slice(); });
+      var run = new_run(copy);
+      var placed = true;
+      map.solution.arrows.forEach(function(a) {
+        if (!place_arrow(run, a.x, a.y, a.dir)) { placed = false; }
+      });
+      map.solution.katanas.forEach(function(k) {
+        if (!place_katana(run, k.x, k.y)) { placed = false; }
+      });
+      if (placed) { launch_run(run); }
+      var cap = map.w * map.h * 4 + 16; // same step bound as the generator's simulate_solution
+      var steps = 0;
+      var path = [{ x: run.x, y: run.y }];
+      while (run.state === 'running' && steps < cap) {
+        var evs = step_run(run);
+        for (var i = 0; i < evs.length; i++) {
+          if (evs[i].kind === 'move') { path.push({ x: evs[i].x, y: evs[i].y }); }
+        }
+        steps++;
+      }
+      return { run: run, placed: placed, steps: steps, path: path };
+    }
+
+    // Returns { checks, failures, skips, replay }. Checks that do not apply to
+    // the map (no toggle, no vegetable, no solution katanas) are listed in
+    // skips, never silently dropped.
+    function check_map(map) {
+      var failures = [], skips = [];
+      var checks = 0;
+      if (map.toggle) {
+        checks++;
+        if (map.solution.toggles === 0) { failures.push('toggle not triggered'); }
+      } else { skips.push('toggle'); }
+      if (map.solution.katanas.length > 0) {
+        checks++;
+        if (map.katana_stock < map.solution.katanas.length) { failures.push('katana stock < solution'); }
+      } else { skips.push('katana'); }
+      var solPerDir = [0, 0, 0, 0];
+      map.solution.arrows.forEach(function(a) { solPerDir[a.dir]++; });
+      for (var d = 0; d < 4; d++) {
+        checks++;
+        if (map.budget[d] < solPerDir[d]) {
+          failures.push('budget ' + DIR_NAMES[d] + ' ' + map.budget[d] + ' < solution ' + solPerDir[d]);
+        }
+      }
+      var replay = replay_solution(map);
+      checks++;
+      if (!replay.placed) {
+        failures.push('solution not placeable (budget/stock)');
+      } else if (replay.run.state !== 'won') {
+        failures.push('replay ended ' + replay.run.state +
+          (replay.run.reason ? '/' + replay.run.reason : '') +
+          (replay.run.state === 'running' ? ' (step cap)' : ''));
+      }
+      // The run ends on the last carrot: vegetable_taken at that point means
+      // the vegetable was collected before the last carrot.
+      if (map.vegetable) {
+        checks++;
+        if (!replay.placed || !replay.run.vegetable_taken) {
+          failures.push('vegetable not collected before last carrot');
+        }
+      } else { skips.push('vegetable'); }
+      return { checks: checks, failures: failures, skips: skips, replay: replay };
+    }
+
+    function doBatch() {
+      var tier = parseInt(document.getElementById('tier').value, 10);
+      var baseSeed = parseSeed(document.getElementById('seed').value);
+      var veg = document.getElementById('veg').value || null;
+      var host = document.getElementById('batch-results');
+      host.innerHTML = '<div class="seed-grid" id="seed-grid"></div>';
+      var grid = document.getElementById('seed-grid');
+
+      var maps = [];
+      for (var i = 0; i < 10; i++) {
+        var seed = (baseSeed + i) >>> 0;
+        var t0 = performance.now();
+        var map = generate_map(tier, seed, veg);
+        var ms = performance.now() - t0;
+        map.seed = seed;
+        maps.push({ map: map, ms: ms });
+
+        var cell = document.createElement('div');
+        cell.className = 'seed-cell';
+        var solN = map.solution.arrows.length;
+        var budN = map.budget.reduce(function(a, b) { return a + b; }, 0);
+        var isFb = solN === 0 && map.solution.katanas.length === 0;
+        cell.innerHTML = '<div class="n">seed ' + seed + '</div>' +
+          '<div class="d">' + solN + ' flèches, budget ' + budN +
+          (isFb ? ' <span class="warn">FALLBACK</span>' : '') +
+          ' · ' + ms.toFixed(1) + 'ms</div>';
+        cell.addEventListener('click', (function(m, ms2) {
+          return function() {
+            document.getElementById('seed').value = m.seed;
+            lastMap = m;
+            updateHash(m, document.getElementById('veg').value || null);
+            drawMap(m);
+            renderInfo(m, ms2);
+          };
+        })(map, ms));
+        grid.appendChild(cell);
+      }
+
+      // Self-check across batch: same checks as the single generation,
+      // including the solution replay and the vegetable check.
+      var checks = 0, failures = [], skipCounts = {};
+      maps.forEach(function(e) {
+        var m = e.map;
+        var res = check_map(m);
+        checks += res.checks;
+        res.failures.forEach(function(f) { failures.push('seed ' + m.seed + ': ' + f); });
+        res.skips.forEach(function(s) { skipCounts[s] = (skipCounts[s] || 0) + 1; });
+      });
+      var skipped = Object.keys(skipCounts).reduce(function(a, k) { return a + skipCounts[k]; }, 0);
+      var ok = failures.length === 0;
+      document.getElementById('result').textContent =
+        'RESULT batch=' + maps.length + ' checks=' + checks + ' skipped=' + skipped +
+        ' all_ok=' + ok +
+        (skipped ? ' skip:[' + Object.keys(skipCounts).map(function(k) { return k + '×' + skipCounts[k]; }).join(',') + ']' : '') +
+        (ok ? '' : ' FAIL: ' + failures.join('; '));
+    }
+
+    // ---- Init ----
+    var tierSel = document.getElementById('tier');
+    for (var t = 0; t < LEVELS.length; t++) {
+      var L = LEVELS[t];
+      var theme = theme_for_tier(t);
+      // One tier = one level; the theme name and band come from theme_for_tier.
+      var band = Math.floor(t / THEME_BAND_SIZE);
+      var bandFirst = band * THEME_BAND_SIZE + 1;
+      var bandLast = Math.min((band + 1) * THEME_BAND_SIZE, LEVELS.length);
+      var opt = document.createElement('option');
+      opt.value = t;
+      opt.textContent = 'Tier ' + t + ' — niv. ' + (t + 1) + ' (' + theme.id + ' ' + bandFirst + '–' + bandLast + ')';
+      tierSel.appendChild(opt);
+    }
+
+    var vegSel = document.getElementById('veg');
+    if (typeof VEGETABLES !== 'undefined' && VEGETABLES) {
+      VEGETABLES.forEach(function(v) {
+        var id = typeof v === 'string' ? v : v.id;
+        var opt = document.createElement('option');
+        opt.value = id;
+        opt.textContent = id;
+        vegSel.appendChild(opt);
+      });
+    }
+
+    document.getElementById('gen').addEventListener('click', function() {
+      var map = doGenerate();
+      // Self-check: constraint checks + full solution replay through the engine.
+      var res = check_map(map);
+      var ok = res.failures.length === 0;
+      var total = map.budget.reduce(function(a, b) { return a + b; }, 0);
+      document.getElementById('result').textContent =
+        'RESULT tier=' + map.tier + ' seed=' + map.seed +
+        ' arrows=' + map.solution.arrows.length +
+        ' budget=' + total +
+        ' checks=' + res.checks + ' skipped=' + res.skips.length +
+        ' replay=' + res.replay.run.state + ' steps=' + res.replay.steps +
+        ' all_ok=' + ok +
+        (res.skips.length ? ' skip:[' + res.skips.join(',') + ']' : '') +
+        (ok ? '' : ' FAIL: ' + res.failures.join('; '));
+    });
+
+    document.getElementById('random').addEventListener('click', function() {
+      document.getElementById('seed').value = Math.floor(Math.random() * 100000) + 1;
+      document.getElementById('gen').click();
+    });
+
+    document.getElementById('batch').addEventListener('click', doBatch);
+
+    document.getElementById('overlay').addEventListener('change', function() {
+      if (lastMap) { drawMap(lastMap); }
+    });
+
+    document.getElementById('copy').addEventListener('click', function() {
+      var url = location.href;
+      function done(ok) {
+        document.getElementById('result').textContent =
+          (ok ? 'Lien copié : ' : 'Copie impossible — copiez l\'URL manuellement : ') + url;
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(function() { done(true); },
+          function() { done(false); });
+      } else { done(false); }
+    });
+
+    // Restore a shared permalink: #t=<tier>&s=<seed>&v=<vegId>. Older
+    // #s=<seed>-only links still work (tier/veg keep their defaults).
+    var hash = location.hash || '';
+    var tm = /[#&]t=(\d+)/.exec(hash);
+    var sm = /[#&]s=(\d+)/.exec(hash);
+    var vm = /[#&]v=([a-z-]+)/.exec(hash);
+    if (tm) {
+      var t0 = parseInt(tm[1], 10);
+      if (t0 >= 0 && t0 < LEVELS.length) { tierSel.value = String(t0); }
+    }
+    if (sm) { document.getElementById('seed').value = parseSeed(sm[1]); }
+    if (vm) { vegSel.value = vm[1]; } // unknown id -> the select falls back to ''
+
+    // Initial generation
+    document.getElementById('gen').click();
+  </script>
+</body>
+</html>

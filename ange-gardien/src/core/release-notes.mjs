@@ -12,6 +12,17 @@
 export const RELEASE_NOTES_CAP = 8;
 
 export const RELEASE_NOTES = [
+    { version: 'v59',
+        notes: [
+            '- Boutons de niveaux : détails saisonniers (neige en hiver, feuilles en automne).',
+            '- Boutons verrouillés et étoiles vides semi-transparents.',
+            '- Splash quand Toudou tombe à l\'eau côté sud.',
+            '- Interrupteurs requis dans la solution.',
+            '- Budget de flèches ajusté au plus court chemin.',
+            '- Premiers niveaux : trajets plus courts et plus simples.',
+            '- Guide, fin de niveau et réglages : textes sans ombre.',
+            '- Boutique : correctifs d\'affichage (message, icône pièce).',
+        ] },
     { version: 'v58',
         notes: [
             '- Nouveaux décors : automne aux niveaux 7-12, hiver aux niveaux 13-18.',

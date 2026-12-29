@@ -21,7 +21,7 @@ import { AGGestures } from './gestures.mjs';
 // to its prototype as a side effect. Import order ensures all extensions
 // are applied before boot() constructs the first Renderer.
 import { Renderer, arrow_angle_for, CELL } from '../render/renderer.mjs';
-import '../render/themes.mjs';
+import { theme_for_tier } from '../render/themes.mjs';
 import '../render/camera.mjs';
 import '../render/sprites.mjs';
 import '../render/text.mjs';
@@ -286,7 +286,8 @@ import { createAudio } from '../audio/engine.mjs';
         ux: ux,
         ts: ts,
         scroll_offset: AGWidgetFlow.scroll_offset,
-        clamp_current_scroll: AGWidgetFlow.clamp_current_scroll
+        clamp_current_scroll: AGWidgetFlow.clamp_current_scroll,
+        theme_for_tier: theme_for_tier
     });
     var AGOverlayScreens = createOverlayScreens({
         guide_title: AGGuide.TITLE,

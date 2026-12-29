@@ -9,8 +9,8 @@ export function createOverlayScreens({
         r.draw_panel(modal.x, modal.y, modal.w, modal.h);
         var titleScale = r.fit_text_scale(guide_title, modal.headerW, modal.titleScale, true);
         var subtitleScale = r.fit_text_scale(page.title, modal.headerW, modal.subtitleScale, true);
-        r.draw_text_sh(cx, modal.titleY, guide_title, '#3a2f26', titleScale, true);
-        r.draw_text_sh(cx, modal.subtitleY, page.title, '#8a5a1a', subtitleScale, true);
+        r.draw_text(cx, modal.titleY, guide_title, '#3a2f26', titleScale, true);
+        r.draw_text(cx, modal.subtitleY, page.title, '#8a5a1a', subtitleScale, true);
         if (modal.preview) { r.draw_guide_preview(modal.preview, modal.scene); }
         modal.lines.forEach(function(line) {
             r.draw_text_left(modal.textX, line.y, line.text, '#3a2f26', modal.textScale);
@@ -36,7 +36,7 @@ export function createOverlayScreens({
         r.dim(0.55);
         r.draw_panel(modal.x, modal.y, modal.w, modal.h);
         modal.titleLines.forEach(function(t, i) {
-            r.draw_text_sh(cx, modal.titleY0 + i * modal.titleLineH, t,
+            r.draw_text(cx, modal.titleY0 + i * modal.titleLineH, t,
                 '#3a2f26', ts(1), true);
         });
         // Content lines are left-aligned at textX and scroll vertically
@@ -55,7 +55,7 @@ export function createOverlayScreens({
             : false;
         modal.lines.forEach(function(ln) {
             var ly = ln.y - offset;
-            if (ln.stars !== undefined) { r.draw_stars(cx, ly, ln.stars, ln.size); }
+            if (ln.stars !== undefined) { r.draw_stars(cx, ly, ln.stars, ln.size, 0.4); }
             else { r.draw_text_left(modal.textX, ly, ln.text, ln.color, ts(ln.scale)); }
         });
         r.restore_scroll_clip(clipped);

@@ -33,6 +33,38 @@ function roll_counts(L, rng) {
     };
 }
 
+// ---- Tier-scaled complexity (SPEC §3.1) ----
+// Early tiers get short, simple routes; the last tier keeps today's full
+// values. Exported so tests can pin the floors without duplicating formulas.
+
+// Arrow floor: cap ramps from 2 (tier 0) to 5 (last tier); the floor is the
+// cap clamped by the carrot count, with a minimum of 2.
+export function arrow_floor(carrots, tierIndex) {
+    var cap = 2 + Math.floor(tierIndex * 3 / (LEVELS.length - 1));
+    return Math.max(2, Math.min(carrots, cap));
+}
+
+// Waypoint coverage floor: a quarter of the waypoints at tier 0 (minimum 1),
+// a third at the last tier — matching the old max(2, ceil(total/3)) there.
+export function waypoint_floor(total, tierIndex) {
+    if (total <= 0) { return 0; }
+    var frac = 0.25 + 0.08 * tierIndex / (LEVELS.length - 1);
+    return Math.max(1, Math.ceil(total * frac));
+}
+
+// Route-length term: replaces the flat floor(w*h*0.25) — 6% of the grid at
+// tier 0, 25% (today's value) at the last tier.
+export function route_length_term(w, h, tierIndex) {
+    return Math.floor(w * h * (0.06 + 0.19 * tierIndex / (LEVELS.length - 1)));
+}
+
+// Waypoint count: 2-4 at tier 0, 5-7 at the last tier (today's 5 + rand(3)).
+// Consumes exactly one rand_int(rng, 3) like the old formula, so the random
+// stream is unchanged.
+export function waypoint_count(tierIndex, rng) {
+    return 2 + Math.round(tierIndex * 3 / (LEVELS.length - 1)) + rand_int(rng, 3);
+}
+
 
 function build_candidate(L, tierIndex, subSeed, vegetableId) {
     var rng = make_rng(subSeed);
@@ -64,7 +96,7 @@ function build_candidate(L, tierIndex, subSeed, vegetableId) {
     }
 
     var waypoints = [];
-    var wpCount = 5 + rand_int(rng, 3);
+    var wpCount = waypoint_count(tierIndex, rng);
     var empties = [];
     for (y = 0; y < h; y++) {
         for (x = 0; x < w; x++) {
@@ -124,7 +156,7 @@ function build_candidate(L, tierIndex, subSeed, vegetableId) {
     }
     var reserve = C.walls_up + C.walls_down + C.bushes + C.mines + C.cut_grass + 8;
     var target = Math.min(w * h - 1 - reserve,
-        C.carrots * 2 + 6 + rand_int(rng, 6) + Math.floor(w * h * 0.25));
+        C.carrots * 2 + 6 + rand_int(rng, 6) + route_length_term(w, h, tierIndex));
     var visitedCells = {};
     visitedCells[sx + ',' + sy] = 1;
     var routeCells = [{ x: sx, y: sy }];
@@ -517,22 +549,17 @@ function build_candidate(L, tierIndex, subSeed, vegetableId) {
             }
         }
     }
-    // feature checklist: the expected path must take into account at least one
-    // of each object type present on the map
-    if (C.bushes > 0 && !katanaCutBush && !bushAdj){ return null; }
-    if (C.walls_up + C.walls_down > 0 && !wallAdj){ return null; }
-    if (C.mines > 0 && minesArming === 0){ return null; }
+    // placement checklist: every rolled object type that must appear on the
+    // route actually got placed. The route-FEATURE checklist (wall/bush
+    // adjacency, mine arming, waypoint coverage, load-bearing toggle) runs on
+    // the REPLAYED route right after the map literal below: the
+    // construction-time counts can overstate coverage (a waypoint whose BFS
+    // segment was truncated before arrival was still counted here).
     if (C.katanas > 0 && solKatanas.length === 0){ return null; }
     if (C.walls_down > 0 && !toggleCell){ return null; } // toggle must be on the route
     if (vegetableId && !vegetableCell){ return null; }
-    // the expected path must be complex: enough turns (arrows) to zigzag, and
-    // enough of the waypoints actually visited to cover the map
-    if (solArrows.length < Math.max(3, Math.min(C.carrots, 5))){ return null; }
-    if (wpReached < Math.max(2, Math.ceil(waypoints.length / 3))){ return null; }
-
-    var budget = [0, 0, 0, 0];
-    for (i = 0; i < solArrows.length; i++) { budget[solArrows[i].dir]++; }
-    budget[rand_int(rng, 4)] += 1;
+    // the expected path must be complex enough for its tier (SPEC §3.1)
+    if (solArrows.length < arrow_floor(C.carrots, tierIndex)){ return null; }
 
     var map = {
         tier: tierIndex,
@@ -543,7 +570,7 @@ function build_candidate(L, tierIndex, subSeed, vegetableId) {
         arrows: fresh_grid(w, h, -1),
         katanas: fresh_grid(w, h, false),
         start: { x: sx, y: sy, dir: sd },
-        budget: budget,
+        budget: [0, 0, 0, 0],
         katana_stock: Math.min(C.katanas, solKatanas.length + rand_int(rng, 2)),
         time: L.time,
         carrots_total: C.carrots,
@@ -565,36 +592,251 @@ function build_candidate(L, tierIndex, subSeed, vegetableId) {
             steps: steps
         }
     };
-    return { map: map, wa: wa, wk: wk };
+
+    // Route-feature checklist on the REPLAYED original route, measured with
+    // the same simulator verify_map and the post-simplification metadata
+    // use. The map literal's initial solution metadata fields are
+    // placeholders — they are overwritten from the final replay after
+    // simplification below.
+    var baseProfile = simulate_solution(map, wa, wk, waypoints);
+    if (!baseProfile.success) { return null; }
+    if (C.bushes > 0 && !baseProfile.bushAdj && baseProfile.katanaCut === 0) { return null; }
+    if (C.walls_up + C.walls_down > 0 && !baseProfile.wallAdj) { return null; }
+    if (C.mines > 0 && baseProfile.minesArmed === 0) { return null; }
+    if (map.toggle && !baseProfile.enteredExRaised) { return null; }
+    if (baseProfile.wpReached < waypoint_floor(waypoints.length, tierIndex)) { return null; }
+
+    // Simplify the solution: greedily remove unnecessary arrows, then compute
+    // the budget from the simplified count + 1 spare in a random direction.
+    // Preserve the minimum complexity threshold.
+    var minArrows = arrow_floor(C.carrots, tierIndex);
+    var simplified = simplify_solution(map, wk, solArrows, minArrows, waypoints);
+    // Rebuild the arrow grid from the simplified solution.
+    for (var sy2 = 0; sy2 < h; sy2++) {
+        for (var sx2 = 0; sx2 < w; sx2++) { wa[sy2][sx2] = -1; }
+    }
+    for (i = 0; i < simplified.length; i++) {
+        wa[simplified[i].y][simplified[i].x] = simplified[i].dir;
+    }
+    // Replay the simplified route once and rebuild the solution from what
+    // the replay actually did:
+    // - dead placements (arrows/katanas the simplified route never steps
+    //   on — they can survive at the minArrows floor) are dropped, so the
+    //   recorded solution and the arrow budget match real consumption;
+    // - every metadata field (wall_adj, bush_adj, mines, waypoints, steps,
+    //   toggles, vegetable_collected) is recomputed from the FINAL route.
+    //   The construction-time values described the original route and could
+    //   claim features the simplified route no longer exercises.
+    var profile = simulate_solution(map, wa, wk, waypoints);
+    var consumedA = {}, consumedK = {};
+    for (i = 0; i < profile.consumedArrows.length; i++) {
+        consumedA[profile.consumedArrows[i].x + ',' + profile.consumedArrows[i].y] = 1;
+    }
+    for (i = 0; i < profile.consumedKatanas.length; i++) {
+        consumedK[profile.consumedKatanas[i].x + ',' + profile.consumedKatanas[i].y] = 1;
+    }
+    var finalArrows = [], finalKatanas = [];
+    for (i = 0; i < simplified.length; i++) {
+        if (consumedA[simplified[i].x + ',' + simplified[i].y]) { finalArrows.push(simplified[i]); }
+    }
+    for (i = 0; i < solKatanas.length; i++) {
+        if (consumedK[solKatanas[i].x + ',' + solKatanas[i].y]) { finalKatanas.push(solKatanas[i]); }
+    }
+    // The complexity floor applies to the FINAL recorded solution: if dead
+    // placements dropped the arrow count below minArrows, reject the
+    // candidate rather than ship a simpler puzzle than the tier promises.
+    if (finalArrows.length < minArrows) { return null; }
+    // Rebuild both placement grids from the filtered lists.
+    for (sy2 = 0; sy2 < h; sy2++) {
+        for (sx2 = 0; sx2 < w; sx2++) { wa[sy2][sx2] = -1; wk[sy2][sx2] = false; }
+    }
+    for (i = 0; i < finalArrows.length; i++) {
+        wa[finalArrows[i].y][finalArrows[i].x] = finalArrows[i].dir;
+    }
+    for (i = 0; i < finalKatanas.length; i++) {
+        wk[finalKatanas[i].y][finalKatanas[i].x] = true;
+    }
+    map.solution.arrows = finalArrows;
+    map.solution.katanas = finalKatanas;
+    map.solution.wall_adj = profile.wallAdj;
+    map.solution.bush_adj = profile.bushAdj;
+    map.solution.mines = profile.minesArmed;
+    map.solution.toggles = profile.toggles;
+    map.solution.vegetable_collected = profile.vegCollected;
+    map.solution.waypoints = profile.wpReached;
+    map.solution.steps = profile.steps;
+    for (i = 0; i < finalArrows.length; i++) { map.budget[finalArrows[i].dir]++; }
+    map.budget[rand_int(rng, 4)] += 1;
+
+    return { map: map, wa: wa, wk: wk, waypoints: waypoints };
 }
 
-function verify_map(map, wa, wk) {
-    var cells2 = [];
-    for (var y = 0; y < map.h; y++) { cells2.push(map.cells[y].slice()); }
-    var world = make_world(map, wa, wk);
-    world.cells = cells2;
+// Pure simulation: no side effects on map. Returns a profile object.
+// Copies ALL mutable state (cells, coins, arrows, katanas) because
+// advance_core consumes coins, arrows, katanas, and modifies cells
+// (bush cutting, toggle flipping) during simulation. Besides success,
+// the profile describes the REPLAYED route (adjacency vs the pristine
+// terrain, mines armed, waypoints reached, steps, whether the route
+// entered a formerly-raised wall, and which arrow/katana placements
+// were actually consumed) so callers can recompute solution metadata
+// from the final route instead of trusting construction-time values.
+// waypoints is optional; without it wpReached stays 0.
+function simulate_solution(map, wa, wk, waypoints) {
+    var cells2 = [], coins2 = [], arrows2 = [], katanas2 = [];
+    for (var y = 0; y < map.h; y++) {
+        cells2.push(map.cells[y].slice());
+        coins2.push(map.coins[y].slice());
+        arrows2.push(wa[y].slice());
+        katanas2.push(wk[y].slice());
+    }
+    var world = {
+        w: map.w, h: map.h,
+        cells: cells2, coins: coins2,
+        arrows: arrows2, katanas: katanas2,
+        vegetable: map.vegetable || null
+    };
     var st = {
         x: map.start.x, y: map.start.y, dir: map.start.dir,
         visited: {}, carrots_left: map.carrots_total, mine_state: {}
     };
     st.visited[skey(st.x, st.y, st.dir)] = 1;
     arm_mines_around(st, map);
-    var toggles = 0, katanaUsed = 0, katanaCut = 0;
+    var toggles = 0, katanaUsed = 0, katanaCut = 0, vegCollected = false;
+    var wallAdj = false, bushAdj = false, enteredExRaised = false, steps = 0;
+    var wpSeen = {}, wpReached = 0;
+    // Record one route cell: feature adjacency is measured against the
+    // PRISTINE terrain (map.cells), never the mutating simulation grid.
+    function noteCell(cx, cy) {
+        for (var dd = 0; dd < 4; dd++) {
+            var ax = cx + DX[dd], ay = cy + DY[dd];
+            if (!in_grid(map.w, map.h, ax, ay)) { continue; }
+            var tc = map.cells[ay][ax];
+            if (tc === CELL_WALL || tc === CELL_WALL_DOWN) { wallAdj = true; }
+            if (is_bush_cell(tc)) { bushAdj = true; }
+        }
+        // Entering a pristine RAISED wall cell is only possible after the
+        // toggle flip lowered it — the proxy for a load-bearing flip.
+        if (map.cells[cy][cx] === CELL_WALL) { enteredExRaised = true; }
+        if (waypoints) {
+            for (var wi = 0; wi < waypoints.length; wi++) {
+                var wp = waypoints[wi];
+                var wkey = wp.x + ',' + wp.y;
+                if (wp.x === cx && wp.y === cy && !wpSeen[wkey]) {
+                    wpSeen[wkey] = 1; wpReached++;
+                }
+            }
+        }
+    }
+    noteCell(st.x, st.y);
+    var result = { success: false };
+    function finish() {
+        result.toggles = toggles;
+        result.vegCollected = vegCollected;
+        result.katanaUsed = katanaUsed;
+        result.katanaCut = katanaCut;
+        result.wallAdj = wallAdj;
+        result.bushAdj = bushAdj;
+        result.minesArmed = Object.keys(st.mine_state).length;
+        result.wpReached = wpReached;
+        result.steps = steps;
+        result.enteredExRaised = enteredExRaised;
+        // Consumed placements = grid diffs: arrows/katanas the replay used.
+        result.consumedArrows = [];
+        result.consumedKatanas = [];
+        for (var yy = 0; yy < map.h; yy++) {
+            for (var xx = 0; xx < map.w; xx++) {
+                if (wa[yy][xx] >= 0 && arrows2[yy][xx] < 0) {
+                    result.consumedArrows.push({ x: xx, y: yy, dir: wa[yy][xx] });
+                }
+                if (wk[yy][xx] && !katanas2[yy][xx]) {
+                    result.consumedKatanas.push({ x: xx, y: yy });
+                }
+            }
+        }
+        return result;
+    }
     var cap = map.w * map.h * 4 + 16;
     for (var i = 0; i < cap; i++) {
         var ev = advance_core(st, world);
         if (ev.toggle) { toggles++; }
-        if (ev.vegetable) { map.solution.vegetable_collected = true; }
+        if (ev.vegetable) { vegCollected = true; }
         if (ev.katana) { katanaUsed++; katanaCut += ev.katana.cut.length; }
-        if (ev.kind === 'move' && ev.carrot && st.carrots_left === 0) {
-            map.solution.toggles = toggles;
-            if (map.vegetable && !map.solution.vegetable_collected) { return false; }
-            if (map.solution.katanas.length > 0 && (katanaUsed === 0 || katanaCut === 0)) { return false; }
-            return true;
+        if (ev.kind === 'move' || ev.kind === 'bounce') { steps++; }
+        if (ev.kind === 'move') {
+            noteCell(ev.x, ev.y);
+            if (ev.carrot && st.carrots_left === 0) {
+                var ok = true;
+                if (map.vegetable && !vegCollected) { ok = false; }
+                if (map.solution.katanas.length > 0 && (katanaUsed === 0 || katanaCut === 0)) { ok = false; }
+                if (map.toggle && toggles === 0) { ok = false; }
+                result.success = ok;
+                return finish();
+            }
         }
-        if (ev.kind !== 'move' && ev.kind !== 'bounce') { return false; }
+        if (ev.kind !== 'move' && ev.kind !== 'bounce') {
+            return finish();
+        }
     }
-    return false;
+    return finish();
+}
+
+function verify_map(map, wa, wk, waypoints) {
+    var result = simulate_solution(map, wa, wk, waypoints);
+    if (!result.success) { return false; }
+    // The toggle flip must be load-bearing for the intended route: the
+    // route has to enter at least one cell that was a RAISED wall before
+    // the flip (only reachable once the toggle lowered it). Construction
+    // places such a wall on the route after the toggle, but simplification
+    // can route around it — rejecting those candidates keeps "the solution
+    // requires the interrupteur" true for the final route, not just for
+    // the pre-simplification one.
+    if (map.toggle && !result.enteredExRaised) { return false; }
+    map.solution.toggles = result.toggles;
+    map.solution.vegetable_collected = result.vegCollected;
+    return true;
+}
+
+// Greedily try removing each solution arrow. A removal is accepted only if
+// the replay still succeeds AND keeps every route feature the construction
+// checklist guarantees (SPEC §3.1): wall/bush adjacency, mine arming,
+// waypoint coverage, and a load-bearing toggle flip. Without these floors,
+// simplification could silently produce a route that no longer exercises
+// the tier's objects. Pure function: returns the simplified arrows array
+// without mutating inputs. Stops at minArrows to preserve the minimum
+// puzzle complexity.
+function simplify_solution(map, wk, solArrows, minArrows, waypoints) {
+    var arrows = solArrows.slice();
+    var C = map.counts;
+    var needWall = (C.walls_up + C.walls_down) > 0;
+    var needBush = C.bushes > 0;
+    var needMines = C.mines > 0;
+    var wpFloor = waypoint_floor(map.solution.waypoint_total, map.tier);
+    function featuresKept(r) {
+        if (!r.success) { return false; }
+        if (needWall && !r.wallAdj) { return false; }
+        if (needBush && !r.bushAdj && r.katanaCut === 0) { return false; }
+        if (needMines && r.minesArmed === 0) { return false; }
+        if (wpFloor > 0 && r.wpReached < wpFloor) { return false; }
+        if (map.toggle && !r.enteredExRaised) { return false; }
+        return true;
+    }
+    var improved = true;
+    while (improved && arrows.length > minArrows) {
+        improved = false;
+        for (var i = 0; i < arrows.length && arrows.length > minArrows; i++) {
+            var testArrows = arrows.slice(0, i).concat(arrows.slice(i + 1));
+            var testWa = fresh_grid(map.w, map.h, -1);
+            for (var j = 0; j < testArrows.length; j++) {
+                testWa[testArrows[j].y][testArrows[j].x] = testArrows[j].dir;
+            }
+            if (featuresKept(simulate_solution(map, testWa, wk, waypoints))) {
+                arrows = testArrows;
+                improved = true;
+                break;
+            }
+        }
+    }
+    return arrows;
 }
 
 // Deterministic fallback (a straight corridor): should never be reached,
@@ -638,26 +880,33 @@ function build_fallback(tierIndex, seed, vegetableId) {
     put(CELL_WALL_DOWN, C.walls_down);
     put(CELL_CUT_GRASS, C.cut_grass);
     put(CELL_MINE, C.mines);
+    var toggleCell = null;
     if (C.walls_down > 0) {
         for (i = 1; i < w - 1; i++) {
-            if (cells[1][i] === CELL_EMPTY) { cells[1][i] = CELL_TOGGLE; break; }
+            if (cells[1][i] === CELL_EMPTY) { cells[1][i] = CELL_TOGGLE; toggleCell = { x: i, y: 1 }; break; }
         }
     }
+    // One spare arrow for the straight corridor (SPEC: the budget covers the
+    // intended route plus at most one spare), not one per direction. The
+    // corridor route itself needs no arrows.
+    var budget = [0, 0, 0, 0];
+    budget[rand_int(rng, 4)] = 1;
     return {
         tier: tierIndex, seed: seed,
         w: w, h: h, cells: cells, coins: coins,
         arrows: fresh_grid(w, h, -1),
         katanas: fresh_grid(w, h, false),
         start: { x: 0, y: 1, dir: 1 },
-        budget: [1, 1, 1, 1],
+        budget: budget,
         katana_stock: C.katanas,
         time: L.time,
         carrots_total: C.carrots,
         counts: C,
-        toggle: null,
+        toggle: toggleCell,
         vegetable: vegetable,
         solution: { arrows: [], katanas: [], wall_adj: false, bush_adj: false, mines: 0,
-                    toggle: null, toggles: 0, vegetable: vegetable, vegetable_collected: !!vegetable,
+                    toggle: toggleCell, toggles: toggleCell ? 1 : 0, vegetable: vegetable,
+                    vegetable_collected: !!vegetable,
                     waypoints: 0, waypoint_total: 0, steps: w - 1 }
     };
 }
@@ -667,7 +916,7 @@ export function generate_map(tierIndex, seed, vegetableId) {
     for (var attempt = 0; attempt < 200; attempt++) {
         var sub = (Math.imul(seed >>> 0, 2654435761) + attempt * 97 + 11) >>> 0;
         var cand = build_candidate(L, tierIndex, sub, vegetableId || null);
-        if (cand && verify_map(cand.map, cand.wa, cand.wk)) {
+        if (cand && verify_map(cand.map, cand.wa, cand.wk, cand.waypoints)) {
             cand.map.seed = seed;
             return cand.map;
         }

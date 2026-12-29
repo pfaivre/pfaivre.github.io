@@ -506,7 +506,12 @@ test('render: M12 slice 4 off_grid wiring — plunge starts, poof defers, splash
     assertEqual(r2.toudou.anim, 'toudou_idle', 'south edge: no dizzy anymore');
     assertTrue(r2.shakeT === 0, 'south edge: no shake');
     r2.update_fx_anims(R.PLUNGE_HOP_MS + 10);
-    assertEqual(r2.particles.length, 0, 'south edge: no splash (no water)');
+    const southDroplets = r2.particles.filter((p) => p.shape === 'circle');
+    const southRings = r2.particles.filter((p) => p.shape === 'ring');
+    assertEqual(southDroplets.length, 26, 'south edge: splash droplets at the deck waterline');
+    assertEqual(southRings.length, 2, 'south edge: two ripples at the deck waterline');
+    assertTrue(southDroplets.every((p) => Math.abs(p.y - (R.RENDER_H - 16)) < 20),
+        'south splash droplets originate at the deck edge (DECK_TOP_Y)');
 });
 
 test('render: M12 slice 4 splash — small droplets in the pond palette, ring expands; reduced motion variant', () => {
@@ -762,10 +767,17 @@ test('render: a relaunch during a plunge cancels the old sequence (no stale poof
         { kind: 'poof', reason: 'sortie', x: 7, y: 0 }]);
     assertTrue(!!r.plunge && r.pendingPoof === true, 'plunge playing, poof deferred');
     r.bush_fx(2, 2, 'bush-a');
+    // Leftover splash droplets/ripples from the drowned attempt must not
+    // leak into the new run (v59 fix: launch clears the particle array).
+    r.particles.push({ shape: 'circle', x: 1, y: 1, vx: 0, vy: 0, grav: 0,
+        life: 0, max: 500, size: 1, color: '#ffffff' });
+    r.particles.push({ shape: 'ring', x: 1, y: 1, r: 3, r0: 3, r1: 22,
+        life: 0, max: 420, color: '#ffffff' });
     r.apply_events([{ kind: 'launch' }]);
     assertTrue(!r.plunge, 'the old plunge is cancelled on launch');
     assertTrue(r.pendingPoof === false, 'the deferred poof is cancelled too');
     assertEqual(r.bushFx.length, 0, 'the old attempt\'s shakes are dropped');
+    assertEqual(r.particles.length, 0, 'leftover splash particles are dropped too');
     assertTrue(r.toudouHidden === false, 'not hidden');
     r.update_fx_anims(R.PLUNGE_HOP_MS + R.PLUNGE_SINK_MS + R.PLUNGE_BEAT_MS + 500);
     assertEqual(calls.smoke, 0, 'no stale poof burst in the new run');
@@ -835,8 +847,11 @@ test('render: reduced-motion plunge fires the splash WITH the impact (no 200 ms 
     r2.reduced = true;
     r2.cell_px = function(x, y) { return { x: x * 32 + 16, y: y * 32 + 16 }; };
     r2.start_plunge(2, 7, 9);
-    assertEqual(r2.particles.length, 0, 'south edge: no splash');
-    assertTrue(r2.plunge.splashed === false, 'south: never splashed');
+    assertTrue(r2.plunge.splashed === true, 'south: splash fired immediately (reduced motion)');
+    const southDroplets = r2.particles.filter((p) => p.shape === 'circle');
+    assertEqual(southDroplets.length, 5, 'south edge: reduced splash droplets at the deck waterline');
+    assertTrue(southDroplets.every((p) => Math.abs(p.y - (R.RENDER_H - 16)) < 20),
+        'south reduced splash at the deck edge (DECK_TOP_Y)');
 });
 
 test('render: the shake re-marks the board dirty when its integer offset changes (baked shake)', () => {

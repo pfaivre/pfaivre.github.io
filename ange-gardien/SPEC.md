@@ -123,7 +123,12 @@ completes the game and grants its completion bonus.
 
 Each level is a difficulty tier with a fixed time limit and ranges for its object counts.
 Counts are rolled randomly for each map. All levels have the same grid size; difficulty
-comes from object density, object combinations, arrow budgets, and available time.
+comes from object density, object combinations, arrow budgets, available time, and route
+complexity. Route complexity is tier-scaled: early tiers get short, simple routes (2
+arrows and minimal waypoint coverage at tier 1), ramping up to full-length winding
+routes (up to 5 arrows and a third of the waypoints) by the last tier. The every-coin
+star is therefore sometimes unattainable early on; boutique upgrades (Aimant, Flèche +,
+Sablier) are what make it reachable later.
 
 Every attempt uses a reproducible seeded map. A poof retries the same map. **Nouvelle
 carte** rerolls the current level and starts a fresh attempt.
@@ -134,7 +139,8 @@ Maps are solvable by construction. Their intended route:
 - collects the vegetable before the last carrot on vegetable levels;
 - accounts for wall toggles, mines, and required katana cuts;
 - includes the object types introduced by the tier;
-- turns often enough and distributes carrots across the grid rather than aligning them;
+- turns often enough for its tier (2 arrows at tier 1, up to 5 at tier 18) and distributes
+  carrots across the grid rather than aligning them;
 - never places a carrot on a cell orthogonally adjacent to the start (none next to Toudou).
 
 The arrow budget covers the intended route plus at most one spare arrow. Katana stock

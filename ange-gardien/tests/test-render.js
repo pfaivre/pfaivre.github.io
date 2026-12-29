@@ -358,13 +358,44 @@ test('render: UI chrome knocks UI_CORNER_R virtual pixels out of every corner', 
         assertTrue(fills.slice(0, 3).every(f => !covers(f, c[0], c[1])),
             'corner ' + c + ' left unpainted by the border');
     });
-    // The disabled veil follows the same silhouette (three rects, not one).
+    // Disabled buttons are see-through: the face renders at FULL opacity
+    // into the shared scratch canvas (border/face/highlight still skip the
+    // corners there) and composites ONCE on the main context at reduced
+    // alpha — drawing each overlapping layer at reduced alpha would
+    // double-composite them (interior ≈ 0.58 instead of 0.35).
     fills.length = 0;
-    r.draw_button({ x: 10, y: 20, w: 120, h: 36, disabled: true });
-    assertDeepEqual(rects(5, 3), [[11, 20, 118, 36], [10, 21, 1, 34], [129, 21, 1, 34]],
-        'disabled veil skips the corners too');
-    assertDeepEqual(styles(5, 3), ['rgba(16,26,38,0.5)', 'rgba(16,26,38,0.5)', 'rgba(16,26,38,0.5)'],
-        'veil keeps its translucent color on all three rects');
+    const scratchFills = [], mainBlits = [];
+    const origDocChrome = globalThis.document;
+    globalThis.document = { createElement: function() {
+        return { width: 0, height: 0, getContext: function() {
+            return { fillStyle: '', imageSmoothingEnabled: true, globalAlpha: 1,
+                fillRect: function() { scratchFills.push([this.fillStyle].concat(Array.prototype.slice.call(arguments))); },
+                clearRect: function() {}, drawImage: function() {} };
+        } };
+    } };
+    ctx.globalAlpha = 1;
+    ctx.drawImage = function() {
+        mainBlits.push({ alpha: ctx.globalAlpha, args: Array.prototype.slice.call(arguments) });
+    };
+    try {
+        r.draw_button({ x: 10, y: 20, w: 120, h: 36, disabled: true });
+    } finally {
+        globalThis.document = origDocChrome;
+    }
+    const sRects = scratchFills.map(f => f.slice(1));
+    const sStyles = scratchFills.map(f => f[0]);
+    // Scratch origin is (0, 0): same geometry as the enabled face, shifted.
+    assertDeepEqual(sRects.slice(0, 3), [[1, 0, 118, 36], [0, 1, 1, 34], [119, 1, 1, 34]],
+        'disabled face border skips the corners on the scratch too');
+    assertDeepEqual(sStyles.slice(0, 3), ['#5b4636', '#5b4636', '#5b4636'],
+        'disabled border keeps its color on the scratch');
+    assertEqual(scratchFills.length, 5, 'scratch: border 3 + face + highlight');
+    assertEqual(fills.length, 0, 'no face fills leak onto the main context');
+    assertEqual(mainBlits.length, 1, 'exactly one composite blit on the main context');
+    assertEqual(mainBlits[0].alpha, 0.35, 'composite at DISABLED_BUTTON_ALPHA (0.35)');
+    assertDeepEqual(mainBlits[0].args.slice(5), [10, 20, 120, 36],
+        'composite blits the scratch 1:1 at the button position');
+    assertEqual(ctx.globalAlpha, 1, 'globalAlpha restored after the composite');
     // The selected ring is disjoint bands + corner strips (8 rects at
     // scale 1) that also leave the corners unpainted.
     fills.length = 0;
@@ -491,6 +522,176 @@ test('render: UI chrome knocks UI_CORNER_R virtual pixels out of every corner', 
     });
 });
 
+test('render: seasonal button details — winter snow cap, autumn leaves, meadow none (v59)', () => {
+    function buttonFills(theme, seed) {
+        const fills = [];
+        const ctx = { fillStyle: '',
+            fillRect: function() { fills.push([ctx.fillStyle].concat(Array.prototype.slice.call(arguments))); },
+            drawImage: function() {}, strokeRect: function() {},
+            save: function() {}, restore: function() {},
+            translate: function() {}, rotate: function() {} };
+        const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return ctx; } });
+        r.atlas = null; r.frames = {};
+        r.uiLayout = { scale: 1 };
+        r.wood_texture = function() { return { width: 76, height: 56 }; };
+        r.draw_button({ x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: seed || 7, theme: theme });
+        return fills;
+    }
+
+    // Meadow: no seasonal details — only the wood blit (drawImage, not fillRect).
+    const meadowFills = buttonFills('meadow', 1);
+    assertEqual(meadowFills.length, 0, 'meadow button has no seasonal fillRect calls');
+
+    // Winter: snow cap with overhang, wavy bottom, self-shadow, cast shadow.
+    const winterFills = buttonFills('winter', 13);
+    const winterColors = winterFills.map(f => f[0]);
+    assertTrue(winterColors.includes('#e4f0f8'), 'winter has snow body color');
+    assertTrue(winterColors.includes('#ffffff'), 'winter has snow top highlight');
+    assertTrue(winterColors.includes('#dcebf5'), 'winter has self-shadow light tone');
+    assertTrue(winterColors.includes('#c2d8e6'), 'winter has self-shadow mid tone');
+    assertTrue(winterColors.includes('#a8c4d8'), 'winter has self-shadow deep tone');
+    // Cast shadow: transparent black (not grey-blue), follows snow curve.
+    assertTrue(winterColors.includes('rgba(0,0,0,0.40)'), 'winter has cast shadow (dark, transparent black)');
+    assertTrue(winterColors.includes('rgba(0,0,0,0.25)'), 'winter has cast shadow mid tone');
+    assertTrue(winterColors.includes('rgba(0,0,0,0.12)'), 'winter has cast shadow fade');
+    assertTrue(winterColors.includes('rgba(0,0,0,0.05)'), 'winter has cast shadow outer fade');
+    // Snow overhangs above the button top (y=140): some fills start above 140.
+    const aboveButton = winterFills.filter(f => f[2] < 140);
+    assertTrue(aboveButton.length > 0, 'snow cap overhangs above the button top');
+    // Snow is drawn column-by-column: many more fills than the old flat strip.
+    assertTrue(winterFills.length > 20, 'winter snow has per-column wavy detail');
+
+    // Autumn: three pointy-oval leaves rotated over 360°, with seam + stem.
+    // Each leaf draws ~47 individual pixel rects (nearest-neighbor rotation).
+    const autumnFills = buttonFills('autumn', 7);
+    const autumnColors = autumnFills.map(f => f[0]);
+    assertTrue(autumnColors.includes('#c25e22'), 'autumn has dark orange leaf body');
+    assertTrue(autumnColors.includes('#d97e2e'), 'autumn has mid orange leaf body');
+    assertTrue(autumnColors.includes('#eba24a'), 'autumn has light orange leaf body');
+    assertTrue(autumnColors.includes('#8f3f1c'), 'autumn has dark seam/stem color');
+    // Each leaf draws ~47 pixel rects (40 body + 6 seam + 1 stem, minus
+    // out-of-bounds after rotation); 3 leaves = ~141 rects total.
+    assertTrue(autumnFills.length > 100, 'autumn draws per-pixel rotated leaves (' + autumnFills.length + ' rects)');
+
+    // No theme (undefined): no seasonal details.
+    const noThemeFills = buttonFills(undefined, 1);
+    assertEqual(noThemeFills.length, 0, 'button without theme has no seasonal details');
+});
+
+test('render: seasonal details stay on the virtual pixel grid at every UI scale (v59 fix)', () => {
+    function seasonalFills(theme, seed, scale, wV, hV) {
+        const fills = [];
+        const ctx = { fillStyle: '',
+            fillRect: function() { fills.push([ctx.fillStyle].concat(Array.prototype.slice.call(arguments))); },
+            drawImage: function() {}, strokeRect: function() {},
+            save: function() {}, restore: function() {},
+            translate: function() {}, rotate: function() {} };
+        const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return ctx; } });
+        r.atlas = null; r.frames = {};
+        r.uiLayout = { scale: scale };
+        r.wood_texture = function() { return { width: 76, height: 56 }; };
+        // On-grid origin and size (whole virtual pixels at this scale).
+        r.draw_button({ x: 24 * scale, y: 140 * scale, w: wV * scale, h: hV * scale,
+            wood: true, wood_seed: seed, theme: theme });
+        return fills;
+    }
+    [2, 3].forEach(scale => {
+        ['winter', 'autumn'].forEach(theme => {
+            const fills = seasonalFills(theme, 13, scale, 76, 56);
+            assertTrue(fills.length > 0, theme + ' scale ' + scale + ': details drawn');
+            fills.forEach(f => {
+                // f = [style, x, y, w, h] — every coordinate and size must be
+                // a whole multiple of the scale (one virtual pixel), otherwise
+                // the detail sits half a virtual pixel off the grid.
+                assertEqual(f[1] % scale, 0, theme + ' scale ' + scale + ': x on grid (' + f[1] + ')');
+                assertEqual(f[2] % scale, 0, theme + ' scale ' + scale + ': y on grid (' + f[2] + ')');
+                assertEqual(f[3] % scale, 0, theme + ' scale ' + scale + ': w on grid (' + f[3] + ')');
+                assertEqual(f[4] % scale, 0, theme + ' scale ' + scale + ': h on grid (' + f[4] + ')');
+            });
+        });
+    });
+    // Small-button guard: a button narrower than margin*2 + leaf size gets
+    // NO leaves rather than leaves spilling into neighboring UI.
+    const tinyAutumn = seasonalFills('autumn', 7, 1, 20, 20);
+    assertEqual(tinyAutumn.length, 0, 'autumn button too small for leaves gets none');
+    // Winter side overhang stays bounded on tiny buttons (1 vpX each side).
+    const tinyWinter = seasonalFills('winter', 13, 1, 4, 12);
+    tinyWinter.forEach(f => {
+        assertTrue(f[1] >= 24 - 1, 'tiny winter: no ink left of the overhang (' + f[1] + ')');
+    });
+});
+
+test('render: disabled wood button composites via offscreen canvas at reduced alpha (v59)', () => {
+    const mainCalls = [];
+    const offscreenCanvases = [];
+    const mainCtx = {
+        fillStyle: '', globalAlpha: 1, imageSmoothingEnabled: true,
+        fillRect: function() { mainCalls.push(['fillRect', this.fillStyle]); },
+        drawImage: function() {
+            mainCalls.push(['drawImage', this.globalAlpha].concat(Array.prototype.slice.call(arguments, 1)));
+        },
+        strokeRect: function() {}, save: function() {}, restore: function() {},
+        translate: function() {}, rotate: function() {}
+    };
+
+    const origCreateElement = document.createElement;
+    document.createElement = function(tag) {
+        if (tag !== 'canvas') { return origCreateElement.call(document, tag); }
+        const offCalls = [];
+        const offCtx = {
+            fillStyle: '', globalAlpha: 1, imageSmoothingEnabled: true,
+            fillRect: function() { offCalls.push(['fillRect', this.fillStyle]); },
+            clearRect: function() { offCalls.push(['clearRect'].concat(Array.prototype.slice.call(arguments))); },
+            drawImage: function() { offCalls.push(['drawImage'].concat(Array.prototype.slice.call(arguments))); },
+            strokeRect: function() {}, save: function() {}, restore: function() {},
+            translate: function() {}, rotate: function() {}
+        };
+        const canvas = { width: 0, height: 0, getContext: function() { return offCtx; } };
+        offscreenCanvases.push({ canvas, ctx: offCtx, calls: offCalls });
+        return canvas;
+    };
+
+    try {
+        const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return mainCtx; } });
+        r.atlas = null; r.frames = {};
+        r.uiLayout = { scale: 1 };
+        r.wood_texture = function() { return { width: 76, height: 56 }; };
+
+        // Disabled wood button with winter theme.
+        r.draw_button({ x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter', disabled: true });
+
+        // One offscreen canvas created.
+        assertEqual(offscreenCanvases.length, 1, 'one offscreen canvas created for disabled wood button');
+
+        // Offscreen canvas has the right dimensions (button + padTop for snow overhang).
+        const off = offscreenCanvases[0];
+        assertTrue(off.canvas.width >= 76, 'offscreen width covers button width');
+        assertTrue(off.canvas.height > 56, 'offscreen height includes padTop for snow overhang');
+
+        // Offscreen context received draw calls (wood face + seasonal details).
+        assertTrue(off.calls.length > 0, 'offscreen context received draw calls');
+
+        // Main context received exactly one drawImage (the composite).
+        const drawImages = mainCalls.filter(c => c[0] === 'drawImage');
+        assertEqual(drawImages.length, 1, 'exactly one drawImage composite on main context');
+
+        // The composite was done at reduced alpha (0.35).
+        assertEqual(drawImages[0][1], 0.35, 'composite drawImage at 0.35 globalAlpha');
+
+        // globalAlpha restored to 1 after the composite.
+        assertEqual(mainCtx.globalAlpha, 1, 'globalAlpha restored after disabled wood button');
+
+        // this.ctx restored (subsequent draws go to main context, not offscreen).
+        mainCalls.length = 0;
+        r.draw_button({ x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 1 });
+        const drawImagesAfter = mainCalls.filter(c => c[0] === 'drawImage');
+        assertTrue(drawImagesAfter.length > 0, 'subsequent button draws to main context (this.ctx restored)');
+        assertEqual(offscreenCanvases.length, 1, 'no new offscreen canvas for enabled button');
+    } finally {
+        document.createElement = origCreateElement;
+    }
+});
+
 test('render: softened corners hold on the raster — corners untouched, overlays painted once', () => {
     function buttonRaster(scale, opts) {
         const rc = raster_ctx(160, 80);
@@ -521,17 +722,47 @@ test('render: softened corners hold on the raster — corners untouched, overlay
         assertTrue(cov[Y * rc.w + X + rr] > 0, 'scale ' + scale + ': edge inside the notch painted');
     });
 
-    // The disabled veil paints every non-corner pixel EXACTLY once.
+    // Disabled buttons composite via the shared scratch: the face renders
+    // at FULL opacity there (border still skips corners) and blits ONCE on
+    // the main context at 0.35 — drawing each overlapping layer at reduced
+    // alpha would double-composite them.
     [1, 2].forEach(scale => {
-        const rc = buttonRaster(scale, { disabled: true });
-        const cov = coverage(rc, 'rgba(16,26,38,0.5)');
+        const mainRc = raster_ctx(160, 80);
+        const scratchRc = raster_ctx(160, 80);
+        mainRc.ctx.globalAlpha = 1;
+        const blits = [];
+        mainRc.ctx.drawImage = function() {
+            blits.push({ alpha: mainRc.ctx.globalAlpha, args: Array.prototype.slice.call(arguments) });
+        };
+        const origDoc = globalThis.document;
+        globalThis.document = { createElement: function() {
+            return { width: 0, height: 0, getContext: function() { return scratchRc.ctx; } };
+        } };
+        const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return mainRc.ctx; } });
+        r.atlas = null; r.frames = {};
+        if (scale > 1) { r.uiLayout = { scale: scale }; }
+        try {
+            r.draw_button({ x: 10, y: 20, w: 120, h: 36, disabled: true });
+        } finally {
+            globalThis.document = origDoc;
+        }
+        // Scratch origin is (0, 0): same corner mask as the enabled face.
+        const cov = coverage(scratchRc, '#5b4636');
         const rr = Math.max(1, Math.round(R.UI_CORNER_R * scale));
-        for (let yy = Y; yy < Y + H; yy++) {
-            for (let xx = X; xx < X + W; xx++) {
-                assertEqual(cov[yy * rc.w + xx], inCorner(xx, yy, rr) ? 0 : 1,
-                    'scale ' + scale + ' veil coverage at ' + xx + ',' + yy);
+        for (let yy = 0; yy < H; yy++) {
+            for (let xx = 0; xx < W; xx++) {
+                const inCornerS = (xx < rr || xx >= W - rr) && (yy < rr || yy >= H - rr);
+                assertEqual(cov[yy * scratchRc.w + xx], inCornerS ? 0 : 1,
+                    'scale ' + scale + ' disabled border coverage on scratch at ' + xx + ',' + yy);
             }
         }
+        assertEqual(coverage(mainRc, '#5b4636').every(v => v === 0), true,
+            'scale ' + scale + ': no border fills on the main context');
+        assertEqual(blits.length, 1, 'scale ' + scale + ': exactly one composite blit');
+        assertEqual(blits[0].alpha, 0.35, 'scale ' + scale + ': composite at 0.35');
+        assertDeepEqual(blits[0].args.slice(5), [X, Y, W, H],
+            'scale ' + scale + ': composite blits the scratch 1:1 at the button position');
+        assertEqual(mainRc.ctx.globalAlpha, 1, 'scale ' + scale + ': globalAlpha restored');
     });
 
     // The selected ring paints its texels exactly once (disjoint bands).
@@ -565,15 +796,22 @@ test('render: softened corners hold on the raster — corners untouched, overlay
         r.atlas = null; r.frames = {};
         r.uiLayout = { scale: 2 };
         r.wood_texture = function() { return { width: 76, height: 56 }; };
-        // x=17 at scale 2 snaps to 18; the veil must use the snapped rect.
-        r.draw_button({ x: 17, y: 20, w: 76, h: 56, wood: true, wood_seed: 7, disabled: true });
-        const cov = coverage(rc, 'rgba(16,26,38,0.5)');
-        assertEqual(cov[20 * rc.w + 17], 0, 'veil never paints the unsnapped column');
-        assertEqual(cov[20 * rc.w + 18], 0, 'snapped corner untouched');
-        assertEqual(cov[21 * rc.w + 18], 0, 'snapped corner row untouched');
-        assertEqual(cov[20 * rc.w + 20], 1, 'veil paints the snapped edge once');
-        assertEqual(cov[30 * rc.w + 18], 1, 'veil paints the snapped left edge once');
-        assertTrue(cov.every(v => v <= 1), 'veil never double-paints');
+        // Disabled wood buttons composite via the scratch (full-opacity
+        // face + seasonal details, one blit at reduced alpha — no dark
+        // veil). The hover wash still follows the snapped rect.
+        const origDoc = globalThis.document;
+        globalThis.document = { createElement: function() {
+            return { width: 0, height: 0, getContext: function() {
+                return { fillStyle: '', imageSmoothingEnabled: true, globalAlpha: 1,
+                    fillRect: function() {}, clearRect: function() {}, drawImage: function() {} };
+            } };
+        } };
+        rc.ctx.globalAlpha = 1;
+        try {
+            r.draw_button({ x: 17, y: 20, w: 76, h: 56, wood: true, wood_seed: 7, disabled: true });
+        } finally {
+            globalThis.document = origDoc;
+        }
         // The hover wash follows the same snapped rect.
         rc.calls.length = 0;
         r.draw_wood_face(17, 20, 76, 56, true, 7);
@@ -692,8 +930,8 @@ test('render: button icon + label center as a group on both axes (boutique buy b
     const origDocument = globalThis.document;
     globalThis.document = { createElement: function() {
         return { width: 0, height: 0, getContext: function() {
-            return { imageSmoothingEnabled: true, filter: 'none', globalAlpha: 1,
-                drawImage: function() {} };
+            return { imageSmoothingEnabled: true, filter: 'none', globalAlpha: 1, fillStyle: '',
+                drawImage: function() {}, fillRect: function() {}, clearRect: function() {} };
         } };
     } };
     const GH = R.FONT_GH, GW = R.FONT_GW;
@@ -714,9 +952,22 @@ test('render: button icon + label center as a group on both axes (boutique buy b
         assertTrue(Math.abs(groupCx - 476) <= 0.5, 'icon+label group horizontally centered');
 
         translates.length = 0; draws.length = 0;
+        const blitAlphas = [];
+        const origDrawImage = ctx.drawImage;
+        ctx.drawImage = function() {
+            blitAlphas.push(ctx.globalAlpha);
+            return origDrawImage.apply(this, arguments);
+        };
         r.draw_button({ x: 440, y: 105, w: 72, h: 32, label: 'Possédé', disabled: true });
-        // No icon: draws[0] is the text blit; same vertical line as with icon.
-        assertEqual(draws[0][2], textTop, 'icon and no-icon labels share the same centered line');
+        ctx.drawImage = origDrawImage;
+        // draws[0] = face composite (9-arg) at 0.35, draws[1] = label blit
+        // (3-arg) at DISABLED_LABEL_ALPHA — same centered line as with icon.
+        assertEqual(draws[0].length, 9, 'disabled face composites as one 9-arg blit');
+        assertEqual(blitAlphas[0], 0.35, 'face composite at DISABLED_BUTTON_ALPHA (0.35)');
+        assertEqual(draws[1].length, 3, 'label is a single 3-arg canvas blit');
+        assertEqual(blitAlphas[1], 0.45, 'disabled label at DISABLED_LABEL_ALPHA (0.45)');
+        assertEqual(draws[1][2], textTop, 'icon and no-icon labels share the same centered line');
+        assertEqual(ctx.globalAlpha, 1, 'globalAlpha restored after the disabled button');
     } finally {
         globalThis.document = origDocument;
     }
