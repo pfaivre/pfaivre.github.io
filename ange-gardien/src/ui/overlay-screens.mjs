@@ -36,7 +36,7 @@ export function createOverlayScreens({
         r.dim(0.55);
         r.draw_panel(modal.x, modal.y, modal.w, modal.h);
         modal.titleLines.forEach(function(t, i) {
-            r.draw_text_sh(cx, modal.titleY0 + i * modal.titleLineH, t,
+            r.draw_text(cx, modal.titleY0 + i * modal.titleLineH, t,
                 '#3a2f26', ts(1), true);
         });
         // Content lines are left-aligned at textX and scroll vertically

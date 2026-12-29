@@ -393,10 +393,12 @@ Renderer.prototype.draw_button = function(b) {
             } finally {
                 this.ctx = savedCtx;
             }
+            var savedSmoothing = ctx.imageSmoothingEnabled;
             ctx.imageSmoothingEnabled = false;
             with_alpha(ctx, DISABLED_BUTTON_ALPHA, function() {
                 ctx.drawImage(off, fx, fy - padTop);
             });
+            ctx.imageSmoothingEnabled = savedSmoothing;
         } else {
             this.draw_wood_face(fx, fy, fw, fh, hover, b.wood_seed);
             // Seasonal details (v59): snow caps for winter, leaves for
@@ -443,10 +445,9 @@ Renderer.prototype.draw_button = function(b) {
     var tw = label ? this.text_width(label, scale, b.big) : 0;
     var f = b.icon && this.frames && this.atlas ? this.frames[b.icon] : null;
     // Icons scale with the UI scale (like text) so they match the rest of
-    // the interface at any zoom level. b.icon_scale overrides if needed.
-    var iconScale = b.icon_scale !== undefined ? b.icon_scale : uiScale;
-    var iw = f ? Math.max(1, Math.round(f.w * iconScale)) : 0;
-    var ih = f ? Math.max(1, Math.round(f.h * iconScale)) : 0;
+    // the interface at any zoom level.
+    var iw = f ? Math.max(1, Math.round(f.w * uiScale)) : 0;
+    var ih = f ? Math.max(1, Math.round(f.h * uiScale)) : 0;
     var iconGap = this.upx(4);
     var total = (f && label) ? iw + iconGap + tw : (f ? iw : tw);
     var cx0 = x + Math.round((w - total) / 2);

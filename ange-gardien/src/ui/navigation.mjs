@@ -14,6 +14,10 @@ export function createNavigation({
             }
         }
         var els = get_elements();
+        // Clear status when leaving game or entering shop, so stale
+        // announcements (guide pages, purchase feedback) don't leak into
+        // unrelated screens. Game entry and same-screen changes preserve
+        // status for accessibility continuity.
         if (name === 'shop' || (screen === 'game' && name !== 'game')) {
             els.status.textContent = '';
         }

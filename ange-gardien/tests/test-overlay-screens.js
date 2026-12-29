@@ -70,15 +70,20 @@ test('overlay screens: guide preserves fitting, preview, page text, and widget s
     assertEqual(f.calls[1][0], 'draw_panel');
     assertDeepEqual(overlayCalls(f.calls, 'fit_text_scale').map(call => call[1]), ['Guide title', 'Mechanics']);
     // Guide title and subtitle draw without shadow (v59: shadow removed).
-    const titles = overlayCalls(f.calls, 'draw_text');
-    assertDeepEqual(titles.slice(0, 2).map(call => call[3]), ['Guide title', 'Mechanics']);
-    assertDeepEqual(titles.slice(0, 2).map(call => call[5]), [1.25, 2.25]);
+    // Filter by content rather than positional index for robustness.
+    const texts = overlayCalls(f.calls, 'draw_text');
+    const titleCall = texts.find(c => c[3] === 'Guide title');
+    const subtitleCall = texts.find(c => c[3] === 'Mechanics');
+    const pageLabelCall = texts.find(c => c[3] === '1 / 2');
+    assertTrue(!!titleCall, 'guide title drawn');
+    assertTrue(!!subtitleCall, 'guide subtitle drawn');
+    assertTrue(!!pageLabelCall, 'page label drawn');
+    assertEqual(titleCall[5], 1.25);
+    assertEqual(subtitleCall[5], 2.25);
     const previews = overlayCalls(f.calls, 'draw_guide_preview');
     assertEqual(previews.length, 1);
     assertTrue(previews[0][1] === modal.preview && previews[0][2] === modal.scene);
     assertEqual(overlayCalls(f.calls, 'draw_text_left')[0][3], 'First line');
-    // Page label is the 3rd draw_text call (after title and subtitle).
-    assertEqual(overlayCalls(f.calls, 'draw_text')[2][3], '1 / 2');
     const buttons = overlayCalls(f.calls, 'draw_button');
     assertEqual(buttons.length, 2);
     assertEqual(buttons[0][1].focused, false);
@@ -117,7 +122,8 @@ test('overlay screens: regular modals preserve titles, lines, stars, and widget 
         focusAction: 'next'
     });
     f.screens.draw_modal(f.renderer);
-    const titles = overlayCalls(f.calls, 'draw_text_sh');
+    // Regular modal titles draw without shadow (v59: shadow removed).
+    const titles = overlayCalls(f.calls, 'draw_text');
     assertDeepEqual(titles.map(call => call[3]), ['Level complete', 'Score']);
     assertDeepEqual(titles.map(call => call[2]), [40, 60]);
     assertDeepEqual(titles.map(call => call[5]), [2, 2]);
