@@ -298,6 +298,49 @@
     cursor: default;
 }
 
+/* ---------- modal ---------- */
+
+.modal-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: rgba(0, 0, 0, 0.45);
+}
+
+.modal-overlay.hidden {
+    display: none;
+}
+
+.modal {
+    min-width: 260px;
+    max-width: 90vw;
+    padding: 8px 16px 16px;
+    border-radius: 12px;
+    background-color: rgb(var(--section-background-color));
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+}
+
+.modal-section {
+    margin: 12px 0 0;
+}
+
+.modal-label {
+    margin-bottom: 4px;
+    font-size: 11px;
+    font-weight: 700;
+    opacity: 0.8;
+}
+
+.modal-buttons {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 16px;
+}
+
 /* ---------- modal options ---------- */
 
 .modal-checkbox {

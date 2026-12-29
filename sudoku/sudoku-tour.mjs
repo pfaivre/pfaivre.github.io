@@ -405,6 +405,7 @@ export function on_sudoku_tour_next() {
             sudoku_tour_install_step(sudoku_tour_step_index + 1);
             return;
         }
+        render_board();
         sudoku_tour_apply_highlight();
         sudoku_tour_render_panel();
     } catch (error) {
@@ -413,6 +414,7 @@ export function on_sudoku_tour_next() {
             document.getElementById('status').textContent =
                 'La démonstration n’a pas pu jouer cette action.';
         }
+        render_board();
         sudoku_tour_apply_highlight();
         sudoku_tour_render_panel();
     }

@@ -90,7 +90,7 @@ and boots on `DOMContentLoaded`, guarded by `typeof document !== 'undefined' &&
 | `sudoku-tour.mjs` | 8-step interactive guided tour with demo puzzle, highlights, simulated actions, fake-game save/restore, first-run seen persistence. Imports game state and setters from the engine, `render_board` from the UI. |
 | `sudoku-ui.mjs` | DOM rendering (board, number pad, status), click/keyboard input, new-game modal, controls, guided tour wiring, boot (on `DOMContentLoaded`). Owns `cell_buttons`/`conflict_set`/`pending_announcement`/`number_buttons` + setters. Loaded last. |
 | `sudoku.css` | Board grid, cells, number pad, status, modal, tour panel, accessibility styles, dark mode, reduced motion, forced colors. |
-| `sw.js` | Versioned offline cache (`sudoku-v2`) and network-first fetch handler. |
+| `sw.js` | Versioned offline cache (`sudoku-v3`) and network-first fetch handler. |
 | `manifest.webmanifest` | Standalone PWA metadata and icon declarations. |
 | `SPEC.md` | Product specification: rules, generation algorithm, difficulty rating, controls, accessibility. |
 | `icons/` | `sudoku.svg`, `icon-180.png`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`. |
@@ -161,7 +161,7 @@ phase, difficulty). Saved on every move and new game; won games are retained.
 
 ## Service worker
 
-`sw.js` uses `sudoku-v2` and precaches the game HTML/CSS/manifest, all four
+`sw.js` uses `sudoku-v3` and precaches the game HTML/CSS/manifest, all four
 runtime modules, `SPEC.md`, all icons, and shared root assets (`../index.css`,
 `../components.css`, `../storage.mjs`). The test files are not precached.
 
@@ -187,6 +187,6 @@ referenced.
 
 Sudoku releases follow the same per-version branch workflow as Ataxx (see
 [ataxx/AGENTS.md](../ataxx/AGENTS.md) for the full description): the version is
-the service-worker cache name in `sw.js` (`sudoku-v2` → `sudoku-v3` → …).
+the service-worker cache name in `sw.js` (`sudoku-v3` → `sudoku-v4` → …).
 Feature PRs do not touch `sw.js`'s `CACHE`; the bump happens in the
 version-branch-to-`main` release PR.
