@@ -49,8 +49,10 @@ On their turn, a player may freely rearrange the table (split melds, merge
 melds, move tiles between melds) and play tiles from their rack, as long as
 every meld on the table is valid when they validate.
 
-- **Valider** commits the turn. If the table is invalid or the initial-meld
-  requirement is not met, the validation fails with an explanatory message.
+- **Valider** commits the turn. At least one rack tile must have been played
+  onto the table — rearranging the table alone cannot end a turn. If the
+  table is invalid or the initial-meld requirement is not met, the
+  validation fails with an explanatory message.
 - **Piocher** draws a tile from the pool and ends the turn. Drawing is only
   available when no tiles are pending (moved but not yet validated).
 - **Annuler le tour** reverts all pending changes back to the turn-start
@@ -58,10 +60,12 @@ every meld on the table is valid when they validate.
 
 ### 2.5 Winning
 
-A player wins immediately by emptying their rack. When the pool runs out,
-the game ends and the player with the fewest remaining tiles wins; ties are
-possible. In solo training, the game ends when the pool is empty and the
-result depends on how many tiles remain on the rack.
+A player wins by emptying their rack on a validated turn: moving the last
+tile does not end the game until **Valider** is pressed. The game also ends
+when a draw is attempted from an empty pool (drawing the last tile does not
+end it): in AI games the player with the fewest remaining tiles wins, ties
+possible; in solo training an empty-pool draw always ends the game as a
+loss.
 
 ## 3. Game modes
 
@@ -102,7 +106,9 @@ AI turns are animated tile by tile so the player can follow what happened.
 - **Tab** moves focus between tiles and buttons.
 - **Enter / Space** selects a tile, deselects it, or moves the selection to
   the targeted tile; activates focused buttons.
-- **Escape** closes any open modal.
+- **Escape** closes the open modal; when the guided tour is active and no
+  modal is open, it closes the tour instead. A modal always owns Escape
+  while it is open — the tour never closes underneath a dialog.
 
 ### 4.3 Helper features
 
@@ -181,27 +187,36 @@ automatically on first visit (tracked via `rummikub-guided-tour-seen`) and
 can be reopened anytime via the **Guide** button.
 
 The tour temporarily replaces the game state with a fake demo game, walks
-through selecting tiles, creating melds, the initial-meld rule, drawing,
-validation, hints, and winning, then restores the player's real game.
-Persistence is suspended during the tour so demo moves are never saved.
+through the goal, runs and sets, the initial-meld rule, validation,
+drawing, table reorganization, jokers, and winning, then restores the
+player's real game. Persistence is suspended during the tour so demo moves
+are never saved.
 
-Tour steps: objectif → rack → table → selection → groupe → initial →
-piocher → valider → gagne.
+Tour steps: objectif → suite → brelan → premiere-pose → validation →
+pioche → reorganisation → joker → gagne.
 
 ### 5.8 Release notes
 
-The local save remembers the last app version whose release notes the player
-has seen (storage key `rummikub-version-seen`). When the running version
-(`RUMMIKUB_VERSION` in `rummikub-version.mjs`, kept in sync with the
-service-worker cache name in `sw.js`) is newer than the recorded version, a
-**Nouveautés** button appears in the section header.
+The app remembers the last version whose release notes the player has seen
+(storage key `rummikub-version-seen`, separate from the game save so it
+survives game resets). The running version is `RUMMIKUB_VERSION`, derived
+from the newest entry of `RELEASE_NOTES` in `rummikub-release-notes.mjs`
+and kept in sync with the service-worker cache name in `sw.js`: a release
+prepends a notes entry and bumps the cache name together. When the running
+version is newer than the recorded one, a **Nouveautés** button appears in
+the section header.
 
-Clicking **Nouveautés** opens a modal listing the release notes for every
-version newer than the last seen one, newest first, capped at 8 entries.
-Each version is shown as a colored heading followed by its bullet-point
-change notes. Opening the modal records the newest shown version as seen,
-so the button hides on the next load. The modal can be closed with the
-**Fermer** button, by clicking the backdrop, or with Escape.
+Clicking **Nouveautés** opens a modal listing the release notes of every
+version newer than the last seen one, newest first, with no cap — older
+unseen versions stay reachable. Each version is shown as a colored heading
+followed by its bullet-point change notes. Opening the modal records the
+newest shown version as seen; closing it hides the button for the rest of
+the session (and it stays hidden on later loads). If another tab already
+recorded the version, clicking the button opens nothing and hides it. The
+modal can be closed with the **Fermer** button, by clicking the backdrop,
+or with Escape; its scrollable content is keyboard-focusable so long notes
+can be scrolled without a mouse, and closing always returns focus to a
+visible control.
 
 ## 6. Screens and user interface
 
@@ -283,7 +298,7 @@ colors replace custom backgrounds.
 - Dark mode and forced-colors (high contrast) modes are supported.
 - The layout adapts to desktop and mobile screens with safe-area insets.
 - The installable PWA launches standalone and caches its application shell
-  for offline play (service worker: `rummikub-v12`).
+  for offline play (service worker: `rummikub-v13`).
 
 ## 9. Scope exclusions
 

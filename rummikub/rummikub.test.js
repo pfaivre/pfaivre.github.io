@@ -2339,7 +2339,6 @@ test('version: RUMMIKUB_VERSION matches the sw.js CACHE name', () => {
 test('release notes: RELEASE_NOTES is newest-first and well-formed', () => {
     assert.ok(Array.isArray(R.RELEASE_NOTES));
     assert.ok(R.RELEASE_NOTES.length > 0, 'at least one entry');
-    assert.ok(R.RELEASE_NOTES_CAP > 0);
     let previous = Infinity;
     for (const entry of R.RELEASE_NOTES) {
         assert.ok(/^v\d+$/.test(entry.version), entry.version + ' is a vN string');
@@ -2398,25 +2397,40 @@ test('version seen: uses the dedicated rummikub-version-seen key', () => {
 
 test('release notes: filter_release_notes returns entries newer than seen version', () => {
     // Nothing seen: all entries are returned.
-    let shown = R.filter_release_notes('');
+    let shown = R.filter_release_notes(R.RELEASE_NOTES, '');
     assert.equal(shown.length, R.RELEASE_NOTES.length);
     assert.equal(shown[0].version, R.RELEASE_NOTES[0].version);
 
     // Newest version seen: nothing is returned.
-    shown = R.filter_release_notes(R.RELEASE_NOTES[0].version);
+    shown = R.filter_release_notes(R.RELEASE_NOTES, R.RELEASE_NOTES[0].version);
     assert.equal(shown.length, 0);
 
     // A future version seen: nothing is returned either.
-    shown = R.filter_release_notes('v999');
+    shown = R.filter_release_notes(R.RELEASE_NOTES, 'v999');
     assert.equal(shown.length, 0);
 });
 
-test('release notes: filter_release_notes respects RELEASE_NOTES_CAP', () => {
-    const shown = R.filter_release_notes('');
-    assert.ok(shown.length <= R.RELEASE_NOTES_CAP);
+test('release notes: filter_release_notes returns every newer entry, even beyond eight', () => {
+    // Ten synthetic versions, newest first. The old eight-entry cap dropped
+    // the oldest unseen notes permanently (the high-water mark jumped past
+    // them); every unseen version must stay reachable.
+    const notes = [];
+    for (let v = 10; v >= 1; v--) {
+        notes.push({ version: 'v' + v, notes: ['note ' + v] });
+    }
+    let shown = R.filter_release_notes(notes, '');
+    assert.equal(shown.length, 10, 'no cap: all ten unseen entries are returned');
+    assert.equal(shown[0].version, 'v10', 'newest first');
+    assert.equal(shown[9].version, 'v1');
+
+    shown = R.filter_release_notes(notes, 'v4');
+    assert.deepEqual(shown.map(e => e.version), ['v10', 'v9', 'v8', 'v7', 'v6', 'v5']);
+
+    shown = R.filter_release_notes(notes, 'v10');
+    assert.equal(shown.length, 0);
 });
 
-test('release notes modal: build_release_notes_content renders filtered entries as DOM', () => {
+test('release notes modal: build_release_notes_content renders entries as DOM', () => {
     const previousDocument = globalThis.document;
     const elements = {};
     function makeElement(tag) {
@@ -2436,18 +2450,23 @@ test('release notes modal: build_release_notes_content renders filtered entries 
         createElement: (tag) => makeElement(tag),
     };
     try {
-        const shown = R.build_release_notes_content('');
-        assert.equal(shown.length, R.RELEASE_NOTES.length);
+        const shown = [
+            { version: 'v13', notes: ['nouveau A', 'nouveau B'] },
+            { version: 'v12', notes: ['ancien'] },
+        ];
+        R.build_release_notes_content(shown);
 
         const content = elements['release-notes-content'];
-        assert.equal(content.children.length, shown.length, 'one section per entry');
+        assert.equal(content.children.length, 2, 'one section per entry');
         const firstSection = content.children[0];
         assert.equal(firstSection.className, 'release-notes-entry');
         assert.equal(firstSection.children[0].className, 'release-notes-version');
-        assert.equal(firstSection.children[0].textContent, shown[0].version);
+        assert.equal(firstSection.children[0].textContent, 'v13');
         assert.equal(firstSection.children[1].className, 'release-notes-list');
+        assert.equal(firstSection.children[1].children.length, 2);
         // Note text is used verbatim — no prefix stripping.
-        assert.equal(firstSection.children[1].children[0].textContent, shown[0].notes[0]);
+        assert.equal(firstSection.children[1].children[0].textContent, 'nouveau A');
+        assert.equal(content.children[1].children[0].textContent, 'v12');
     } finally {
         if (previousDocument === undefined) {
             delete globalThis.document;
@@ -2457,16 +2476,22 @@ test('release notes modal: build_release_notes_content renders filtered entries 
     }
 });
 
-test('modal: modal_focusables takes an overlay and filters disabled elements', () => {
+test('modal: modal_focusables filters disabled and hidden elements, keeps tabindex regions', () => {
+    const hiddenClass = { contains: (c) => c === 'hidden' };
+    const visibleClass = { contains: () => false };
     const overlay = {
-        querySelectorAll: () => [
-            { disabled: false },
-            { disabled: true },
-            { disabled: false },
-        ],
+        querySelectorAll: (selector) => {
+            assert.match(selector, /\[tabindex="0"\]/, 'explicitly focusable regions are queried');
+            return [
+                { disabled: false, classList: visibleClass },
+                { disabled: true, classList: visibleClass },
+                { disabled: false, classList: hiddenClass },
+                { disabled: false, classList: visibleClass, tabIndex: 0 },
+            ];
+        },
     };
     const items = R.modal_focusables(overlay);
-    assert.equal(items.length, 2, 'disabled elements are excluded');
+    assert.equal(items.length, 2, 'disabled and hidden elements are excluded');
 });
 
 test('browser scripts: version and release-notes modules load before their importers and belong to the offline shell', () => {
@@ -2474,15 +2499,17 @@ test('browser scripts: version and release-notes modules load before their impor
     const path = require('path');
     const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
     const sw = fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8');
-    // rummikub-modal.mjs imports from version and release-notes, so those
-    // must load first. rummikub-ui.mjs imports from modal, so modal must
-    // load before ui.
+    // rummikub-release-notes.mjs imports rummikub-version.mjs (version
+    // first). rummikub-modal.mjs imports both, rummikub-board-tour.mjs
+    // imports modal (any_modal_open), and rummikub-ui.mjs imports modal and
+    // release-notes — so each loads before its importers.
     const files = [
         'rummikub-version.mjs',
         'rummikub-release-notes.mjs',
         'rummikub-rules.mjs',
         'rummikub-engine.mjs',
         'rummikub-modal.mjs',
+        'rummikub-board-tour.mjs',
         'rummikub-ui.mjs',
     ];
     let htmlPrevious = -1;
@@ -2495,4 +2522,238 @@ test('browser scripts: version and release-notes modules load before their impor
         htmlPrevious = htmlIndex;
         swPrevious = swIndex;
     });
+});
+
+// ---------- Modal lifecycle (centralized) ----------
+
+// DOM stub for the modal lifecycle tests: classList backed by a Set, focus
+// recording, parent chains for the hidden check, and the element shape
+// make_tile_element expects (attributes/listeners/tabIndex).
+function makeModalDom() {
+    const focused = [];
+    function makeEl(id, hidden) {
+        const classes = new Set(hidden ? ['hidden'] : []);
+        const el = {
+            id,
+            attributes: {},
+            children: [],
+            listeners: {},
+            className: '',
+            textContent: '',
+            title: '',
+            tabIndex: 0,
+            disabled: false,
+            parentElement: null,
+            classList: {
+                add: (c) => classes.add(c),
+                remove: (c) => classes.delete(c),
+                contains: (c) => classes.has(c),
+                toggle: (c, force) => { if (force) { classes.add(c); } else { classes.delete(c); } },
+            },
+            setAttribute(name, value) { this.attributes[name] = String(value); },
+            getAttribute(name) { return this.attributes[name] === undefined ? null : this.attributes[name]; },
+            addEventListener(type, listener) { this.listeners[type] = listener; },
+            appendChild(child) { this.children.push(child); },
+            focus: () => { focused.push(el); },
+            querySelector: () => null,
+            querySelectorAll: () => [],
+        };
+        return el;
+    }
+    const elements = {
+        'release-notes-modal': makeEl('release-notes-modal', true),
+        'release-notes-content': makeEl('release-notes-content', false),
+        'btn-release-notes': makeEl('btn-release-notes', false),
+        'new-game-modal': makeEl('new-game-modal', true),
+        'main-content': makeEl('main-content', false),
+    };
+    // both overlays have a .modal card as the default focus target
+    elements['release-notes-modal'].querySelector = () => makeEl('card', false);
+    elements['new-game-modal'].querySelector = () => makeEl('card', false);
+    const documentStub = {
+        body: makeEl('body', false),
+        activeElement: elements['btn-release-notes'],
+        getElementById: (id) => elements[id] || null,
+        createElement: (tag) => makeEl(tag, false),
+        contains: () => true,
+    };
+    return { documentStub, elements, focused, makeEl };
+}
+
+// Swap in a stub document (and optional storage map) for the duration of fn.
+function withModalDom(fn, store) {
+    const previousDocument = globalThis.document;
+    const previousStorage = globalThis.localStorage;
+    const dom = makeModalDom();
+    globalThis.document = dom.documentStub;
+    if (store) {
+        globalThis.localStorage = {
+            getItem: (k) => (k in store ? store[k] : null),
+            setItem: (k, v) => { store[k] = String(v); },
+            removeItem: (k) => { delete store[k]; },
+        };
+    }
+    try {
+        fn(dom);
+    } finally {
+        if (previousDocument === undefined) {
+            delete globalThis.document;
+        } else {
+            globalThis.document = previousDocument;
+        }
+        globalThis.localStorage = previousStorage;
+    }
+}
+
+test('modal: is_hidden detects the .hidden class on the element or an ancestor', () => {
+    withModalDom((dom) => {
+        const parent = dom.makeEl('parent', true);
+        const child = dom.makeEl('child', false);
+        child.parentElement = parent;
+        assert.equal(R.is_hidden(child), true, 'a hidden ancestor hides the child');
+        assert.equal(R.is_hidden(parent), true);
+        assert.equal(R.is_hidden(dom.makeEl('visible', false)), false);
+        assert.equal(R.is_hidden(null), false);
+    });
+});
+
+test('modal: close restores focus to the opener when it is still visible', () => {
+    withModalDom((dom) => {
+        const opener = dom.makeEl('btn-new-game', false);
+        dom.documentStub.activeElement = opener;
+        const overlay = dom.elements['new-game-modal'];
+        R.open_modal(overlay);
+        assert.equal(overlay.classList.contains('hidden'), false, 'overlay shown');
+        R.close_modal(overlay);
+        assert.equal(overlay.classList.contains('hidden'), true, 'overlay hidden');
+        assert.equal(dom.focused[dom.focused.length - 1], opener, 'focus returns to the visible opener');
+    });
+});
+
+test('release notes modal: open records the seen version, close hides the opener and refocuses visibly', () => {
+    const store = {};
+    withModalDom((dom) => {
+        // Nothing seen yet: every entry is newer than ''.
+        const shown = R.open_release_notes_modal();
+        assert.equal(shown.length, R.RELEASE_NOTES.length);
+        assert.equal(store['rummikub-version-seen'], R.RELEASE_NOTES[0].version,
+            'the newest shown version is recorded as seen');
+        assert.equal(dom.elements['release-notes-modal'].classList.contains('hidden'), false, 'modal open');
+        assert.equal(dom.focused[dom.focused.length - 1], dom.elements['release-notes-content'],
+            'focus moves to the scrollable content');
+
+        R.close_release_notes_modal();
+        assert.equal(dom.elements['release-notes-modal'].classList.contains('hidden'), true, 'modal closed');
+        assert.equal(dom.elements['btn-release-notes'].classList.contains('hidden'), true,
+            'the opener hides once the notes have been seen');
+        assert.equal(dom.focused[dom.focused.length - 1], dom.elements['main-content'],
+            'focus falls back to the main content, never to the hidden opener');
+    }, store);
+});
+
+test('release notes modal: nothing new stays closed and records the current version', () => {
+    // e.g. another tab already recorded the current version as seen.
+    const store = { 'rummikub-version-seen': 'v999' };
+    withModalDom((dom) => {
+        const shown = R.open_release_notes_modal();
+        assert.equal(shown.length, 0, 'no entries newer than the seen version');
+        assert.equal(dom.elements['release-notes-modal'].classList.contains('hidden'), true, 'modal stays closed');
+        assert.equal(dom.focused.length, 0, 'no focus move');
+        assert.equal(store['rummikub-version-seen'], R.RUMMIKUB_VERSION,
+            'the seen version is brought up to date');
+    }, store);
+});
+
+test('modal: Escape closes the open modal and consumes the event', () => {
+    withModalDom((dom) => {
+        let prevented = 0;
+        let stopped = 0;
+        const event = {
+            key: 'Escape',
+            preventDefault: () => { prevented++; },
+            stopImmediatePropagation: () => { stopped++; },
+        };
+        // No modal open: the handler leaves the event to other listeners
+        // (the guided tour may still handle Escape).
+        R.on_modal_keydown(event);
+        assert.equal(prevented, 0);
+        assert.equal(stopped, 0);
+
+        R.open_release_notes_modal();
+        R.on_modal_keydown(event);
+        assert.equal(prevented, 1, 'Escape is consumed');
+        assert.equal(stopped, 1, 'propagation stops so the tour never sees it');
+        assert.equal(dom.elements['release-notes-modal'].classList.contains('hidden'), true, 'modal closed');
+        assert.equal(dom.elements['btn-release-notes'].classList.contains('hidden'), true,
+            'the release-notes close wrapper ran (opener hidden)');
+    });
+});
+
+test('modal: Tab cycles focus inside the open modal', () => {
+    withModalDom((dom) => {
+        const content = dom.elements['release-notes-content'];
+        const closeButton = dom.makeEl('btn-close-release-notes', false);
+        dom.elements['release-notes-modal'].querySelectorAll = () => [content, closeButton];
+        R.open_release_notes_modal(); // focus lands on the content (first item)
+        let prevented = 0;
+        const tab = (shiftKey) => ({ key: 'Tab', shiftKey, preventDefault: () => { prevented++; } });
+
+        // Tab on the last item wraps to the first.
+        dom.documentStub.activeElement = closeButton;
+        R.on_modal_keydown(tab(false));
+        assert.equal(prevented, 1);
+        assert.equal(dom.focused[dom.focused.length - 1], content, 'Tab wraps last to first');
+
+        // Shift+Tab on the first item wraps to the last.
+        dom.documentStub.activeElement = content;
+        R.on_modal_keydown(tab(true));
+        assert.equal(dom.focused[dom.focused.length - 1], closeButton, 'Shift+Tab wraps first to last');
+
+        // Other keys are ignored.
+        const beforeEnter = prevented;
+        R.on_modal_keydown({ key: 'Enter', preventDefault: () => { prevented++; } });
+        assert.equal(prevented, beforeEnter, 'unrelated keys are not consumed');
+
+        R.close_release_notes_modal();
+    });
+});
+
+test('guided tour: Escape yields while a modal is open', () => {
+    withModalDom((dom) => {
+        setup({ rack: [T(1, 0, 1)], table: [] });
+        const tile = R.getState().rack[0];
+        assert.equal(R.board_tour_begin(), true);
+        try {
+            assert.equal(R.any_modal_open(), false, 'no modal before opening the notes');
+
+            R.open_release_notes_modal();
+            assert.equal(R.any_modal_open(), true, 'the notes modal is open over the tour');
+
+            // In the browser the modal's capture-phase listener consumes
+            // Escape first; even if the tour's bubble listener saw the
+            // event, it must yield while a modal is open.
+            let prevented = 0;
+            let stopped = 0;
+            R.on_board_tour_keydown({
+                key: 'Escape',
+                preventDefault: () => { prevented++; },
+                stopImmediatePropagation: () => { stopped++; },
+            });
+            assert.equal(prevented, 0, 'the tour does not consume Escape under a modal');
+            assert.equal(stopped, 0);
+            assert.equal(R.make_tile_element(tile).tabIndex, -1, 'the tour is still active underneath');
+        } finally {
+            R.close_release_notes_modal();
+            R.board_tour_restore();
+        }
+    });
+});
+
+test('release notes modal: the scrollable content is keyboard-focusable', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    const m = /<div id="release-notes-content"[^>]*>/.exec(html);
+    assert.ok(m, 'the content div exists');
+    assert.match(m[0], /tabindex="0"/, 'the scrollable content can take keyboard focus');
 });

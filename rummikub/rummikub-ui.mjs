@@ -7,7 +7,7 @@ import {
 } from './rummikub-rules.mjs';
 import {
     state, selected, new_game, tile_full_label, container_of, can_validate_now,
-    validate_turn, has_pending_changes, load_saved_game, load_last_version_seen
+    validate_turn, has_pending_changes, load_saved_game
 } from './rummikub-engine.mjs';
 import { find_hint } from './rummikub-hint.mjs';
 import { AI_LEVELS } from './rummikub-ai.mjs';
@@ -26,7 +26,8 @@ import {
 } from './rummikub-modal.mjs';
 import { maybe_open_board_tour } from './rummikub-board-tour.mjs';
 import { maybe_run_ai_turns, on_auto } from './rummikub-auto.mjs';
-import { RUMMIKUB_VERSION, is_newer_version } from './rummikub-version.mjs';
+import { is_newer_version, load_last_version_seen } from './rummikub-version.mjs';
+import { RUMMIKUB_VERSION } from './rummikub-release-notes.mjs';
 
 /* ---------- UI ---------- */
 
@@ -549,25 +550,7 @@ if (typeof document !== 'undefined' && !globalThis.__RUMMIKUB_NO_BOOT__) {
     bind_button('btn-new-game', open_new_game_modal);
     bind_button('btn-start-new-game', on_start_new_game);
     bind_button('btn-cancel-new-game', close_new_game_modal);
-    // close the pop-up by clicking the backdrop or pressing Escape
-    document.getElementById('new-game-modal').addEventListener('click', function(event) {
-        if (event.target === this) {
-            close_new_game_modal();
-        }
-    });
-    document.addEventListener('keydown', function(event) {
-        if (event.key === 'Escape') {
-            var ng_overlay = document.getElementById('new-game-modal');
-            if (ng_overlay && !ng_overlay.classList.contains('hidden')) {
-                close_new_game_modal();
-                return;
-            }
-            var rn_overlay = document.getElementById('release-notes-modal');
-            if (rn_overlay && !rn_overlay.classList.contains('hidden')) {
-                close_release_notes_modal();
-            }
-        }
-    });
+    // backdrop clicks and Escape are handled centrally in rummikub-modal.mjs
     bind_button('btn-hint', on_hint);
     bind_button('btn-auto', on_auto);
     var mode_radios = document.querySelectorAll('input[name="game-mode"]');
@@ -580,21 +563,20 @@ if (typeof document !== 'undefined' && !globalThis.__RUMMIKUB_NO_BOOT__) {
 
     // Release notes: show the "Nouveautés" button when the running version
     // is newer than the last one the player saw notes for.
-    var last_version_seen = load_last_version_seen();
     var notes_button = document.getElementById('btn-release-notes');
-    if (is_newer_version(RUMMIKUB_VERSION, last_version_seen)) {
+    if (is_newer_version(RUMMIKUB_VERSION, load_last_version_seen())) {
         notes_button.classList.remove('hidden');
     }
     bind_button('btn-release-notes', function() {
-        open_release_notes_modal(load_last_version_seen());
-        notes_button.classList.add('hidden');
-    });
-    bind_button('btn-close-release-notes', close_release_notes_modal);
-    document.getElementById('release-notes-modal').addEventListener('click', function(event) {
-        if (event.target === this) {
-            close_release_notes_modal();
+        // Re-read the seen version at click time: another tab may have
+        // recorded it since boot. With nothing new the modal stays closed
+        // and the button hides itself.
+        var shown = open_release_notes_modal();
+        if (shown.length === 0) {
+            notes_button.classList.add('hidden');
         }
     });
+    bind_button('btn-close-release-notes', close_release_notes_modal);
 
     // resume the saved game when there is one, else deal a fresh one
     // (animated tile by tile)

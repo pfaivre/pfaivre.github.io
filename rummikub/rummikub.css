@@ -712,6 +712,14 @@ body,
     max-height: 60vh;
     overflow-y: auto;
     margin-top: 12px;
+    border-radius: 4px;
+}
+
+/* the content is focusable (tabindex="0") so keyboard users can scroll it:
+   give it a visible focus indicator like the other controls */
+.release-notes-content:focus-visible {
+    outline: 2px solid rgba(var(--ink-color), 0.75);
+    outline-offset: 2px;
 }
 
 .release-notes-entry {
@@ -833,6 +841,31 @@ body,
         width: 30px;
         height: 40px;
         font-size: 16px;
+    }
+
+    /* Section head: with three action buttons the shared auto/1fr grid
+       squeezes the title into the actions on narrow screens. Stack instead:
+       the actions take a full row (wrapping when needed) and the title sits
+       below, allowed to wrap rather than ellipsize. min-width: 0 keeps grid
+       children from overflowing their tracks. */
+    #game-section .section-head {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    #game-section .section-head > * {
+        min-width: 0;
+    }
+
+    #game-section .section-actions {
+        grid-column: 1;
+        grid-row: 1;
+    }
+
+    #game-section .section-head .title {
+        grid-column: 1;
+        grid-row: 2;
+        justify-self: start;
+        white-space: normal;
     }
 
     /* The game card becomes a flex column so the rack sits directly under
