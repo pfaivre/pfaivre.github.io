@@ -7,7 +7,7 @@ import {
 } from './rummikub-rules.mjs';
 import {
     state, selected, new_game, tile_full_label, container_of, can_validate_now,
-    validate_turn, has_pending_changes, load_saved_game
+    validate_turn, has_pending_changes, load_saved_game, load_last_version_seen
 } from './rummikub-engine.mjs';
 import { find_hint } from './rummikub-hint.mjs';
 import { AI_LEVELS } from './rummikub-ai.mjs';
@@ -22,10 +22,11 @@ import {
 } from './rummikub-input.mjs';
 import {
     update_ai_options_visibility, open_new_game_modal, close_new_game_modal,
-    on_start_new_game
+    on_start_new_game, open_release_notes_modal, close_release_notes_modal
 } from './rummikub-modal.mjs';
 import { maybe_open_board_tour } from './rummikub-board-tour.mjs';
 import { maybe_run_ai_turns, on_auto } from './rummikub-auto.mjs';
+import { RUMMIKUB_VERSION, is_newer_version } from './rummikub-version.mjs';
 
 /* ---------- UI ---------- */
 
@@ -557,6 +558,7 @@ if (typeof document !== 'undefined' && !globalThis.__RUMMIKUB_NO_BOOT__) {
     document.addEventListener('keydown', function(event) {
         if (event.key === 'Escape') {
             close_new_game_modal();
+            close_release_notes_modal();
         }
     });
     bind_button('btn-hint', on_hint);
@@ -568,6 +570,25 @@ if (typeof document !== 'undefined' && !globalThis.__RUMMIKUB_NO_BOOT__) {
     document.addEventListener('pointermove', on_pointer_move);
     document.addEventListener('pointerup', on_pointer_up);
     document.addEventListener('pointercancel', on_pointer_cancel);
+
+    // Release notes: show the "Nouveautés" button when the running version
+    // is newer than the last one the player saw notes for.
+    var last_version_seen = load_last_version_seen();
+    var notes_button = document.getElementById('btn-release-notes');
+    if (is_newer_version(RUMMIKUB_VERSION, last_version_seen)) {
+        notes_button.classList.remove('hidden');
+    }
+    bind_button('btn-release-notes', function() {
+        open_release_notes_modal(load_last_version_seen());
+        notes_button.classList.add('hidden');
+    });
+    bind_button('btn-close-release-notes', close_release_notes_modal);
+    document.getElementById('release-notes-modal').addEventListener('click', function(event) {
+        if (event.target === this) {
+            close_release_notes_modal();
+        }
+    });
+
     // resume the saved game when there is one, else deal a fresh one
     // (animated tile by tile)
     if (load_saved_game()) {

@@ -7,7 +7,7 @@ import {
     set_next_tile_id, build_pool, shuffle, tile_points,
     tile_label, validate_table
 } from './rummikub-rules.mjs';
-import { save_json, load_json, remove_raw } from '../storage.mjs';
+import { save_json, load_json, save_raw, load_raw, remove_raw } from '../storage.mjs';
 
 /* ---------- Game state ---------- */
 
@@ -603,9 +603,21 @@ export function has_pending_changes() {
    intermediate state is never written. */
 
 export var RUMMIKUB_STORAGE_KEY = 'rummikub-game';
+export var RUMMIKUB_VERSION_KEY = 'rummikub-version-seen';
 // true while run_as() has an opponent's rack swapped into state
 export var save_suspended = false;
 export function set_save_suspended(v) { save_suspended = v; }
+
+// The last app version the player has seen release notes for. Stored
+// separately from the game save so it survives a lost/drawn game wiping
+// the game entry. Returns '' when never recorded.
+export function load_last_version_seen() {
+    return load_raw(RUMMIKUB_VERSION_KEY) || '';
+}
+
+export function save_last_version_seen(version) {
+    save_raw(RUMMIKUB_VERSION_KEY, version);
+}
 
 // rummikub-dump.mjs registers its log_state_dump here at load time. The dump
 // module imports this one, so this module must not import it back (that would

@@ -17,6 +17,8 @@ var APP_SHELL = [
     './',
     './index.html',
     './rummikub.css',
+    './rummikub-version.mjs',
+    './rummikub-release-notes.mjs',
     './rummikub-rules.mjs',
     './rummikub-engine.mjs',
     './rummikub-remeld.mjs',

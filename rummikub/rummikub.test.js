@@ -2305,3 +2305,192 @@ test('tile elements: locked games and tours expose disabled controls and refresh
         }
     }
 });
+
+// ---------- Version and release notes ----------
+
+test('version: version_number parses the numeric part of a version string', () => {
+    assert.equal(R.version_number('v12'), 12);
+    assert.equal(R.version_number('v1'), 1);
+    assert.equal(R.version_number('v123'), 123);
+    assert.equal(R.version_number(''), 0);
+    assert.equal(R.version_number(null), 0);
+    assert.equal(R.version_number(undefined), 0);
+    assert.equal(R.version_number('abc'), 0);
+    assert.equal(R.version_number('12'), 0);
+});
+
+test('version: is_newer_version compares version numbers', () => {
+    assert.equal(R.is_newer_version('v13', 'v12'), true);
+    assert.equal(R.is_newer_version('v12', 'v12'), false);
+    assert.equal(R.is_newer_version('v12', 'v13'), false);
+    assert.equal(R.is_newer_version('v12', ''), true, 'never-seen counts as older');
+    assert.equal(R.is_newer_version('v1', ''), true);
+});
+
+test('version: RUMMIKUB_VERSION matches the sw.js CACHE name', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const sw = fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8');
+    const m = /var CACHE = 'rummikub-(v\d+)'/.exec(sw);
+    assert.ok(m, 'sw.js declares a rummikub-vN cache');
+    assert.equal(R.RUMMIKUB_VERSION, m[1], 'version module and SW cache stay in sync');
+});
+
+test('release notes: RELEASE_NOTES is newest-first and well-formed', () => {
+    assert.ok(Array.isArray(R.RELEASE_NOTES));
+    assert.ok(R.RELEASE_NOTES.length > 0, 'at least one entry');
+    assert.ok(R.RELEASE_NOTES_CAP > 0);
+    let previous = Infinity;
+    for (const entry of R.RELEASE_NOTES) {
+        assert.ok(/^v\d+$/.test(entry.version), entry.version + ' is a vN string');
+        const num = R.version_number(entry.version);
+        assert.ok(num < previous, 'newest first: ' + previous + ' then ' + entry.version);
+        previous = num;
+        assert.ok(Array.isArray(entry.notes) && entry.notes.length > 0, entry.version + ' has notes');
+        for (const note of entry.notes) {
+            assert.equal(typeof note, 'string');
+            assert.ok(note.startsWith('- '), 'note starts with "- ": ' + note);
+        }
+    }
+});
+
+test('release notes: newest entry matches RUMMIKUB_VERSION', () => {
+    assert.equal(R.RELEASE_NOTES[0].version, R.RUMMIKUB_VERSION,
+        'the newest release-notes entry is the current version');
+});
+
+test('version seen: load returns empty string when never recorded', () => {
+    const store = {};
+    globalThis.localStorage = {
+        getItem: (k) => (k in store ? store[k] : null),
+        setItem: (k, v) => { store[k] = String(v); },
+        removeItem: (k) => { delete store[k]; },
+    };
+    try {
+        assert.equal(R.load_last_version_seen(), '');
+    } finally {
+        globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+    }
+});
+
+test('version seen: save then load round-trips the version string', () => {
+    const store = {};
+    globalThis.localStorage = {
+        getItem: (k) => (k in store ? store[k] : null),
+        setItem: (k, v) => { store[k] = String(v); },
+        removeItem: (k) => { delete store[k]; },
+    };
+    try {
+        R.save_last_version_seen('v12');
+        assert.equal(R.load_last_version_seen(), 'v12');
+        R.save_last_version_seen('v13');
+        assert.equal(R.load_last_version_seen(), 'v13');
+        assert.equal(store['rummikub-version-seen'], 'v13');
+    } finally {
+        globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+    }
+});
+
+test('version seen: uses the dedicated rummikub-version-seen key', () => {
+    assert.equal(R.RUMMIKUB_VERSION_KEY, 'rummikub-version-seen');
+});
+
+test('release notes modal: build_release_notes_content filters by seen version', () => {
+    const previousDocument = globalThis.document;
+    const elements = {};
+    function makeElement(tag) {
+        return {
+            tagName: tag,
+            children: [],
+            className: '',
+            textContent: '',
+            appendChild(child) { this.children.push(child); },
+        };
+    }
+    globalThis.document = {
+        getElementById: (id) => {
+            if (!elements[id]) { elements[id] = makeElement('div'); }
+            return elements[id];
+        },
+        createElement: (tag) => makeElement(tag),
+    };
+    try {
+        // When nothing has been seen, all entries are shown.
+        let shown = R.build_release_notes_content('');
+        assert.equal(shown.length, R.RELEASE_NOTES.length);
+        assert.equal(shown[0].version, R.RELEASE_NOTES[0].version);
+
+        // When the newest version has been seen, nothing is shown.
+        shown = R.build_release_notes_content(R.RELEASE_NOTES[0].version);
+        assert.equal(shown.length, 0);
+
+        // Content element was populated with sections.
+        const content = elements['release-notes-content'];
+        assert.ok(content.children.length > 0, 'content has child sections');
+        const firstSection = content.children[0];
+        assert.equal(firstSection.className, 'release-notes-entry');
+        assert.equal(firstSection.children[0].className, 'release-notes-version');
+        assert.equal(firstSection.children[1].className, 'release-notes-list');
+    } finally {
+        if (previousDocument === undefined) {
+            delete globalThis.document;
+        } else {
+            globalThis.document = previousDocument;
+        }
+    }
+});
+
+test('release notes modal: note text strips the leading "- " marker', () => {
+    const previousDocument = globalThis.document;
+    const elements = {};
+    function makeElement(tag) {
+        return {
+            tagName: tag,
+            children: [],
+            className: '',
+            textContent: '',
+            appendChild(child) { this.children.push(child); },
+        };
+    }
+    globalThis.document = {
+        getElementById: (id) => {
+            if (!elements[id]) { elements[id] = makeElement('div'); }
+            return elements[id];
+        },
+        createElement: (tag) => makeElement(tag),
+    };
+    try {
+        R.build_release_notes_content('');
+        const content = elements['release-notes-content'];
+        const firstSection = content.children[0];
+        const list = firstSection.children[1];
+        const firstItem = list.children[0];
+        assert.ok(!firstItem.textContent.startsWith('- '),
+            'leading "- " is stripped: ' + firstItem.textContent);
+        assert.ok(firstItem.textContent.length > 0);
+    } finally {
+        if (previousDocument === undefined) {
+            delete globalThis.document;
+        } else {
+            globalThis.document = previousDocument;
+        }
+    }
+});
+
+test('browser scripts: version and release-notes modules load before the engine and belong to the offline shell', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    const sw = fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8');
+    const files = ['rummikub-version.mjs', 'rummikub-release-notes.mjs', 'rummikub-rules.mjs', 'rummikub-engine.mjs'];
+    let htmlPrevious = -1;
+    let swPrevious = -1;
+    files.forEach(file => {
+        const htmlIndex = html.indexOf('<script type="module" src="' + file + '">');
+        const swIndex = sw.indexOf("'./" + file + "'");
+        assert.ok(htmlIndex > htmlPrevious, file + ' follows its browser dependencies');
+        assert.ok(swIndex > swPrevious, file + ' follows its offline-shell dependencies');
+        htmlPrevious = htmlIndex;
+        swPrevious = swIndex;
+    });
+});
