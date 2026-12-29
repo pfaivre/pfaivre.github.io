@@ -124,10 +124,13 @@ export function createMenuScreens({
                 // Disabled stars and level number are translucent too, so
                 // the water background shows through the whole button.
                 var savedAlpha = r.ctx.globalAlpha;
-                r.ctx.globalAlpha = 0.45;
-                r.draw_wood_text(w.x + w.w / 2, numY, String(n), '#9a94a0', 1, true);
-                if (tier < 2) { r.draw_stars(w.x + w.w / 2, starsY, 0, starsSize, 0.5); }
-                r.ctx.globalAlpha = savedAlpha;
+                try {
+                    r.ctx.globalAlpha = 0.45;
+                    r.draw_wood_text(w.x + w.w / 2, numY, String(n), '#9a94a0', 1, true);
+                    if (tier < 2) { r.draw_stars(w.x + w.w / 2, starsY, 0, starsSize, 0.5); }
+                } finally {
+                    r.ctx.globalAlpha = savedAlpha;
+                }
             } else {
                 r.draw_wood_text(w.x + w.w / 2, numY, String(n), '#fff6e2', 1, true);
                 // Empty stars are partly transparent on all buttons.

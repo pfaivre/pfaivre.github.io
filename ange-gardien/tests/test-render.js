@@ -549,6 +549,76 @@ test('render: seasonal button details — winter snow cap, autumn leaves, meadow
     assertEqual(noThemeFills.length, 0, 'button without theme has no seasonal details');
 });
 
+test('render: disabled wood button composites via offscreen canvas at reduced alpha (v59)', () => {
+    const mainCalls = [];
+    const offscreenCanvases = [];
+    const mainCtx = {
+        fillStyle: '', globalAlpha: 1, imageSmoothingEnabled: true,
+        fillRect: function() { mainCalls.push(['fillRect', this.fillStyle]); },
+        drawImage: function() {
+            mainCalls.push(['drawImage', this.globalAlpha].concat(Array.prototype.slice.call(arguments, 1)));
+        },
+        strokeRect: function() {}, save: function() {}, restore: function() {},
+        translate: function() {}, rotate: function() {}
+    };
+
+    const origCreateElement = document.createElement;
+    document.createElement = function(tag) {
+        if (tag !== 'canvas') { return origCreateElement.call(document, tag); }
+        const offCalls = [];
+        const offCtx = {
+            fillStyle: '', globalAlpha: 1, imageSmoothingEnabled: true,
+            fillRect: function() { offCalls.push(['fillRect', this.fillStyle]); },
+            drawImage: function() { offCalls.push(['drawImage'].concat(Array.prototype.slice.call(arguments))); },
+            strokeRect: function() {}, save: function() {}, restore: function() {},
+            translate: function() {}, rotate: function() {}
+        };
+        const canvas = { width: 0, height: 0, getContext: function() { return offCtx; } };
+        offscreenCanvases.push({ canvas, ctx: offCtx, calls: offCalls });
+        return canvas;
+    };
+
+    try {
+        const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return mainCtx; } });
+        r.atlas = null; r.frames = {};
+        r.uiLayout = { scale: 1 };
+        r.wood_texture = function() { return { width: 76, height: 56 }; };
+
+        // Disabled wood button with winter theme.
+        r.draw_button({ x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter', disabled: true });
+
+        // One offscreen canvas created.
+        assertEqual(offscreenCanvases.length, 1, 'one offscreen canvas created for disabled wood button');
+
+        // Offscreen canvas has the right dimensions (button + padTop for snow overhang).
+        const off = offscreenCanvases[0];
+        assertTrue(off.canvas.width >= 76, 'offscreen width covers button width');
+        assertTrue(off.canvas.height > 56, 'offscreen height includes padTop for snow overhang');
+
+        // Offscreen context received draw calls (wood face + seasonal details).
+        assertTrue(off.calls.length > 0, 'offscreen context received draw calls');
+
+        // Main context received exactly one drawImage (the composite).
+        const drawImages = mainCalls.filter(c => c[0] === 'drawImage');
+        assertEqual(drawImages.length, 1, 'exactly one drawImage composite on main context');
+
+        // The composite was done at reduced alpha (0.35).
+        assertEqual(drawImages[0][1], 0.35, 'composite drawImage at 0.35 globalAlpha');
+
+        // globalAlpha restored to 1 after the composite.
+        assertEqual(mainCtx.globalAlpha, 1, 'globalAlpha restored after disabled wood button');
+
+        // this.ctx restored (subsequent draws go to main context, not offscreen).
+        mainCalls.length = 0;
+        r.draw_button({ x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 1 });
+        const drawImagesAfter = mainCalls.filter(c => c[0] === 'drawImage');
+        assertTrue(drawImagesAfter.length > 0, 'subsequent button draws to main context (this.ctx restored)');
+        assertEqual(offscreenCanvases.length, 1, 'no new offscreen canvas for enabled button');
+    } finally {
+        document.createElement = origCreateElement;
+    }
+});
+
 test('render: softened corners hold on the raster — corners untouched, overlays painted once', () => {
     function buttonRaster(scale, opts) {
         const rc = raster_ctx(160, 80);
