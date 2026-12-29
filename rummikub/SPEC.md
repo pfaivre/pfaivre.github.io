@@ -97,9 +97,13 @@ AI turns are animated tile by tile so the player can follow what happened.
 - **Click/tap a table tile** to insert the selection before it.
 - **Click/tap the rack** to move the selection back to the rack.
 - **Drag and drop** tiles between the rack and the table, or between melds.
+  On touch, the dragged tiles float above the finger, enlarged, and the
+  highlighted drop target is what lies behind them — not below the finger;
+  the target ring pulsates to draw the eye.
 - **Nouveau groupe** creates a new meld from the current selection.
 - Action buttons: **Valider**, **Piocher**, **Annuler le tour**, **Indice**,
-  **Jouer le coup**, **Nouvelle partie**, **Guide**, **Nouveautés**.
+  **Jouer le coup**, **Nouvelle partie**, **Guide** (the **Nouveautés** link
+  lives in the header bar, §5.8).
 
 ### 4.2 Keyboard
 
@@ -193,7 +197,8 @@ player's real game. Persistence is suspended during the tour so demo moves
 are never saved.
 
 Tour steps: objectif → suite → brelan → premiere-pose → validation →
-pioche → reorganisation → joker → gagne.
+pioche → reorganisation → joker → gagne. The elements of the current step
+carry a pulsing gold spotlight (glow + pulse).
 
 ### 5.8 Release notes
 
@@ -202,30 +207,30 @@ The app remembers the last version whose release notes the player has seen
 survives game resets). The running version is `RUMMIKUB_VERSION`, derived
 from the newest entry of `RELEASE_NOTES` in `rummikub-release-notes.mjs`
 and kept in sync with the service-worker cache name in `sw.js`: a release
-prepends a notes entry and bumps the cache name together. When the running
-version is newer than the recorded one, a **Nouveautés** button appears in
-the section header.
+prepends a notes entry and bumps the cache name together. A **Nouveautés** link sits at the top right of the header bar, always
+present: bright orange while the running version is newer than the recorded
+one, neutral once the news have been consulted.
 
-Clicking **Nouveautés** opens a modal listing the release notes of every
-version newer than the last seen one, newest first, with no cap — older
-unseen versions stay reachable. Each version is shown as a colored heading
-followed by its bullet-point change notes. Opening the modal records the
-newest shown version as seen; closing it hides the button for the rest of
-the session (and it stays hidden on later loads). If another tab already
-recorded the version, clicking the button opens nothing and hides it. The
-modal can be closed with the **Fermer** button, by clicking the backdrop,
-or with Escape; its scrollable content is keyboard-focusable so long notes
-can be scrolled without a mouse, and closing always returns focus to a
-visible control.
+Clicking the link opens a modal listing the release notes of every version
+newer than the last seen one, newest first, with no cap — older unseen
+versions stay reachable. When nothing is newer, the latest notes are shown
+so the link always opens something meaningful. Each version is shown as a
+colored heading followed by its bullet-point change notes. Opening the
+modal records the newest shown version as seen; closing it turns the link
+neutral. The modal can be closed with the **Fermer** button, by clicking
+the backdrop, or with Escape; its scrollable content is keyboard-focusable
+so long notes can be scrolled without a mouse, and closing always returns
+focus to a visible control.
 
 ## 6. Screens and user interface
 
 The game presents a single screen:
 
-1. **Header:** back link to the home page, app icon, and title « Rummikub ».
+1. **Header:** back link to the home page, app icon, title « Rummikub »,
+   and the **Nouveautés** link at the top right (§5.8).
 2. **Game section:**
-   - **Section head:** **Nouvelle partie**, **Guide**, and (when a newer
-     version exists) **Nouveautés** buttons, plus the mode title.
+   - **Section head:** **Nouvelle partie** and **Guide** buttons, plus the
+     mode title.
    - **Info label:** brief interaction help in French.
    - **Guided-tour panel** (hidden unless the tour is active): progress
      indicator, step title and text, **Précédent**/**Suivant**/**Fermer**

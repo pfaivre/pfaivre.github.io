@@ -561,20 +561,17 @@ if (typeof document !== 'undefined' && !globalThis.__RUMMIKUB_NO_BOOT__) {
     document.addEventListener('pointerup', on_pointer_up);
     document.addEventListener('pointercancel', on_pointer_cancel);
 
-    // Release notes: show the "Nouveautés" button when the running version
-    // is newer than the last one the player saw notes for.
-    var notes_button = document.getElementById('btn-release-notes');
-    if (is_newer_version(RUMMIKUB_VERSION, load_last_version_seen())) {
-        notes_button.classList.remove('hidden');
-    }
-    bind_button('btn-release-notes', function() {
-        // Re-read the seen version at click time: another tab may have
-        // recorded it since boot. With nothing new the modal stays closed
-        // and the button hides itself.
-        var shown = open_release_notes_modal();
-        if (shown.length === 0) {
-            notes_button.classList.add('hidden');
-        }
+    // Release notes: the header link is always present — bright orange while
+    // the running version is newer than the last one the player saw notes
+    // for, neutral once they have been consulted (closing turns it neutral).
+    var notes_link = document.getElementById('btn-release-notes');
+    notes_link.classList.toggle('has-news',
+        is_newer_version(RUMMIKUB_VERSION, load_last_version_seen()));
+    notes_link.addEventListener('click', function(event) {
+        // a link that opens a dialog, not a navigation
+        event.preventDefault();
+        tap_feedback();
+        open_release_notes_modal();
     });
     bind_button('btn-close-release-notes', close_release_notes_modal);
 

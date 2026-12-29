@@ -129,7 +129,7 @@ export function on_new_meld() {
 
 /* ---------- Drag & drop ---------- */
 
-export var drag = null;            // { tiles, startX, startY, active, ghost, target }
+export var drag = null;            // { tiles, startX, startY, active, ghost, ghost_x, ghost_y, target }
 export var suppress_next_click = false;
 export var DRAG_THRESHOLD_PX = 6;
 // gap kept between the fingertip and the bottom of the drag ghost on touch
@@ -147,6 +147,8 @@ export function on_tile_pointer_down(event, tile) {
         startY: event.clientY,
         active: false,
         ghost: null,
+        ghost_x: 0,
+        ghost_y: 0,
         target: null
     };
 }
@@ -154,6 +156,11 @@ export function on_tile_pointer_down(event, tile) {
 export function start_drag_ghost(event) {
     var ghost = document.createElement('div');
     ghost.id = 'drag-ghost';
+    // touch/pen: bigger tiles (CSS #drag-ghost.touch) — the ghost floats
+    // above the finger and must stay readable under the thumb
+    if (event.pointerType !== 'mouse') {
+        ghost.classList.add('touch');
+    }
     // purely visual drag clone: keep it out of the accessibility tree (its
     // ghost tiles would otherwise be announced as extra tiles)
     ghost.setAttribute('aria-hidden', 'true');
@@ -182,6 +189,8 @@ export function move_drag_ghost(event) {
     if (event.pointerType === 'mouse') {
         drag.ghost.style.left = (event.clientX + 10) + 'px';
         drag.ghost.style.top = (event.clientY + 10) + 'px';
+        drag.ghost_x = event.clientX + 10;
+        drag.ghost_y = event.clientY + 10;
         return;
     }
     // touch/pen: the finger covers the area around the contact point, so the
@@ -195,6 +204,22 @@ export function move_drag_ghost(event) {
         event.clientY - DRAG_GHOST_FINGER_GAP_PX - h);
     drag.ghost.style.left = x + 'px';
     drag.ghost.style.top = y + 'px';
+    drag.ghost_x = x;
+    drag.ghost_y = y;
+}
+
+// Point used to find the drop target: the pointer for a mouse; on touch the
+// finger covers the contact point and the ghost floats above it, so target
+// what is behind the hovering tiles (the ghost's center) instead of what is
+// below the finger.
+export function drop_point(event) {
+    if (event.pointerType !== 'mouse' && drag && drag.ghost) {
+        return {
+            x: drag.ghost_x + drag.ghost.offsetWidth / 2,
+            y: drag.ghost_y + drag.ghost.offsetHeight / 2
+        };
+    }
+    return { x: event.clientX, y: event.clientY };
 }
 
 // Drop target under the pointer: { type: 'before-tile', tile } |
@@ -270,7 +295,8 @@ export function on_pointer_move(event) {
         start_drag_ghost(event);
     }
     move_drag_ghost(event);
-    drag.target = drop_target_at(event.clientX, event.clientY);
+    var point = drop_point(event);
+    drag.target = drop_target_at(point.x, point.y);
     highlight_drop_target(drag.target);
 }
 
@@ -311,7 +337,10 @@ export function on_pointer_up(event) {
         return;
     }
     if (drag.active) {
-        drag.target = drop_target_at(event.clientX, event.clientY);
+        // same point rule as during the move, so the applied target matches
+        // the highlighted one (ghost center on touch, pointer on mouse)
+        var point = drop_point(event);
+        drag.target = drop_target_at(point.x, point.y);
         apply_drop();
         cleanup_drag();
         suppress_next_click = true;

@@ -2630,9 +2630,11 @@ test('modal: close restores focus to the opener when it is still visible', () =>
     });
 });
 
-test('release notes modal: open records the seen version, close hides the opener and refocuses visibly', () => {
+test('release notes modal: open records the seen version, close turns the link neutral and refocuses it', () => {
     const store = {};
     withModalDom((dom) => {
+        const link = dom.elements['btn-release-notes'];
+        link.classList.add('has-news'); // unseen news: the link is orange
         // Nothing seen yet: every entry is newer than ''.
         const shown = R.open_release_notes_modal();
         assert.equal(shown.length, R.RELEASE_NOTES.length);
@@ -2644,23 +2646,26 @@ test('release notes modal: open records the seen version, close hides the opener
 
         R.close_release_notes_modal();
         assert.equal(dom.elements['release-notes-modal'].classList.contains('hidden'), true, 'modal closed');
-        assert.equal(dom.elements['btn-release-notes'].classList.contains('hidden'), true,
-            'the opener hides once the notes have been seen');
-        assert.equal(dom.focused[dom.focused.length - 1], dom.elements['main-content'],
-            'focus falls back to the main content, never to the hidden opener');
+        assert.equal(link.classList.contains('has-news'), false, 'the link turns neutral once consulted');
+        assert.equal(link.classList.contains('hidden'), false, 'the link is never hidden');
+        assert.equal(dom.focused[dom.focused.length - 1], link,
+            'focus returns to the still-visible link');
     }, store);
 });
 
-test('release notes modal: nothing new stays closed and records the current version', () => {
-    // e.g. another tab already recorded the current version as seen.
+test('release notes modal: nothing new still opens the latest notes', () => {
+    // The header link is a permanent entry point: with nothing newer, the
+    // latest notes are shown rather than an empty dialog.
     const store = { 'rummikub-version-seen': 'v999' };
     withModalDom((dom) => {
         const shown = R.open_release_notes_modal();
-        assert.equal(shown.length, 0, 'no entries newer than the seen version');
-        assert.equal(dom.elements['release-notes-modal'].classList.contains('hidden'), true, 'modal stays closed');
-        assert.equal(dom.focused.length, 0, 'no focus move');
-        assert.equal(store['rummikub-version-seen'], R.RUMMIKUB_VERSION,
+        assert.equal(shown.length, 1, 'only the latest entry is shown');
+        assert.equal(shown[0].version, R.RELEASE_NOTES[0].version);
+        assert.equal(dom.elements['release-notes-modal'].classList.contains('hidden'), false, 'modal opens');
+        assert.equal(dom.elements['release-notes-content'].children.length, 1, 'one entry rendered');
+        assert.equal(store['rummikub-version-seen'], R.RELEASE_NOTES[0].version,
             'the seen version is brought up to date');
+        R.close_release_notes_modal();
     }, store);
 });
 
@@ -2679,13 +2684,14 @@ test('modal: Escape closes the open modal and consumes the event', () => {
         assert.equal(prevented, 0);
         assert.equal(stopped, 0);
 
+        dom.elements['btn-release-notes'].classList.add('has-news');
         R.open_release_notes_modal();
         R.on_modal_keydown(event);
         assert.equal(prevented, 1, 'Escape is consumed');
         assert.equal(stopped, 1, 'propagation stops so the tour never sees it');
         assert.equal(dom.elements['release-notes-modal'].classList.contains('hidden'), true, 'modal closed');
-        assert.equal(dom.elements['btn-release-notes'].classList.contains('hidden'), true,
-            'the release-notes close wrapper ran (opener hidden)');
+        assert.equal(dom.elements['btn-release-notes'].classList.contains('has-news'), false,
+            'the release-notes close wrapper ran (link turned neutral)');
     });
 });
 
@@ -2756,4 +2762,72 @@ test('release notes modal: the scrollable content is keyboard-focusable', () => 
     const m = /<div id="release-notes-content"[^>]*>/.exec(html);
     assert.ok(m, 'the content div exists');
     assert.match(m[0], /tabindex="0"/, 'the scrollable content can take keyboard focus');
+});
+
+test('drag: drop point follows the hovering ghost on touch, the pointer on mouse', () => {
+    const previousDocument = globalThis.document;
+    const previousWindow = globalThis.window;
+    function makeEl() {
+        const classes = new Set();
+        return {
+            style: {},
+            children: [],
+            classList: {
+                add: (c) => classes.add(c),
+                remove: (c) => classes.delete(c),
+                contains: (c) => classes.has(c),
+            },
+            setAttribute: () => {},
+            appendChild(child) { this.children.push(child); },
+            remove: () => {},
+            offsetWidth: 120,
+            offsetHeight: 60,
+        };
+    }
+    globalThis.document = {
+        body: makeEl(),
+        createElement: () => makeEl(),
+        querySelectorAll: () => [],
+    };
+    globalThis.window = { innerWidth: 400 };
+    try {
+        setup({ rack: [T(1, 0, 1), T(2, 0, 2)], table: [] });
+        R.set_tile_elements({}); // isolate from element caches of earlier tests
+        const tile = R.getState().rack[0];
+        const body = globalThis.document.body;
+
+        // Touch drag: the ghost floats above the finger (top = 300 - 24 gap
+        // - 60 height = 216, left = 100 - 120/2 = 40) and gets the .touch
+        // class for bigger tiles.
+        R.on_tile_pointer_down({ button: 0, clientX: 100, clientY: 300, pointerType: 'touch' }, tile);
+        R.start_drag_ghost({ clientX: 100, clientY: 300, pointerType: 'touch' });
+        const touchGhost = body.children[0];
+        assert.equal(touchGhost.classList.contains('touch'), true, 'touch ghost gets the .touch class');
+        const p = R.drop_point({ clientX: 100, clientY: 300, pointerType: 'touch' });
+        assert.equal(p.x, 100, 'ghost center stays horizontally on the contact point');
+        assert.equal(p.y, 246, 'drop point is the ghost center, well above the finger (300)');
+        R.cleanup_drag();
+        R.on_pointer_cancel();
+
+        // Mouse drag: no .touch class, and the drop point is the pointer.
+        R.on_tile_pointer_down({ button: 0, clientX: 50, clientY: 200, pointerType: 'mouse' }, tile);
+        R.start_drag_ghost({ clientX: 50, clientY: 200, pointerType: 'mouse' });
+        const mouseGhost = body.children[1];
+        assert.equal(mouseGhost.classList.contains('touch'), false, 'mouse ghost has no .touch class');
+        const m = R.drop_point({ clientX: 50, clientY: 200, pointerType: 'mouse' });
+        assert.deepEqual(m, { x: 50, y: 200 }, 'mouse drop point is the pointer itself');
+        R.cleanup_drag();
+        R.on_pointer_cancel();
+    } finally {
+        if (previousDocument === undefined) {
+            delete globalThis.document;
+        } else {
+            globalThis.document = previousDocument;
+        }
+        if (previousWindow === undefined) {
+            delete globalThis.window;
+        } else {
+            globalThis.window = previousWindow;
+        }
+    }
 });

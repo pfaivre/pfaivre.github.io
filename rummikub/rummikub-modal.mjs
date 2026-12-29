@@ -8,7 +8,7 @@ import { new_game, set_defer_normalize } from './rummikub-engine.mjs';
 import { AI_LEVELS } from './rummikub-ai.mjs';
 import { animate_initial_deal } from './rummikub-anim.mjs';
 import { load_last_version_seen, save_last_version_seen } from './rummikub-version.mjs';
-import { RUMMIKUB_VERSION, RELEASE_NOTES, filter_release_notes } from './rummikub-release-notes.mjs';
+import { RELEASE_NOTES, filter_release_notes } from './rummikub-release-notes.mjs';
 import {
     render, set_status, set_hint, set_auto_playing, set_ai_view,
     set_tile_elements, set_tile_by_id, set_last_history_length
@@ -233,18 +233,19 @@ export function build_release_notes_content(shown) {
     }
 }
 
-// Open the release-notes modal and return the entries shown. When there is
-// nothing new (e.g. another tab already recorded the version since boot),
-// the modal stays closed and the seen version is brought up to date.
+// Open the release-notes modal and return the entries shown. The header
+// link is a permanent entry point: when nothing is newer, the latest notes
+// are shown rather than opening an empty dialog.
 export function open_release_notes_modal() {
     var shown = filter_release_notes(RELEASE_NOTES, load_last_version_seen());
+    if (shown.length === 0 && RELEASE_NOTES.length > 0) {
+        shown = [RELEASE_NOTES[0]];
+    }
     if (shown.length === 0) {
-        save_last_version_seen(RUMMIKUB_VERSION);
-        return shown;
+        return shown; // no release notes at all: nothing to show
     }
     build_release_notes_content(shown);
-    // Record the newest version shown as seen, so the button stays hidden
-    // on the next load.
+    // Record the newest version shown as seen, so the link turns neutral.
     save_last_version_seen(shown[0].version);
     // Focus the scrollable content (tabindex="0") rather than the card, so
     // keyboard users can scroll long notes immediately.
@@ -254,9 +255,8 @@ export function open_release_notes_modal() {
 }
 
 export function close_release_notes_modal() {
-    // The notes have been seen: hide the opener for the rest of the session
-    // BEFORE close_modal restores focus, so focus never lands on a hidden
-    // button (close_modal then falls back to the main content).
-    document.getElementById('btn-release-notes').classList.add('hidden');
+    // The news have been consulted: the header link stays but turns neutral
+    // (it is never hidden, so close_modal can restore focus to it).
+    document.getElementById('btn-release-notes').classList.remove('has-news');
     close_modal(document.getElementById('release-notes-modal'));
 }
