@@ -9,8 +9,8 @@ export function createOverlayScreens({
         r.draw_panel(modal.x, modal.y, modal.w, modal.h);
         var titleScale = r.fit_text_scale(guide_title, modal.headerW, modal.titleScale, true);
         var subtitleScale = r.fit_text_scale(page.title, modal.headerW, modal.subtitleScale, true);
-        r.draw_text_sh(cx, modal.titleY, guide_title, '#3a2f26', titleScale, true);
-        r.draw_text_sh(cx, modal.subtitleY, page.title, '#8a5a1a', subtitleScale, true);
+        r.draw_text(cx, modal.titleY, guide_title, '#3a2f26', titleScale, true);
+        r.draw_text(cx, modal.subtitleY, page.title, '#8a5a1a', subtitleScale, true);
         if (modal.preview) { r.draw_guide_preview(modal.preview, modal.scene); }
         modal.lines.forEach(function(line) {
             r.draw_text_left(modal.textX, line.y, line.text, '#3a2f26', modal.textScale);

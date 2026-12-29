@@ -69,14 +69,16 @@ test('overlay screens: guide preserves fitting, preview, page text, and widget s
     assertEqual(f.calls[0][1], 0.55);
     assertEqual(f.calls[1][0], 'draw_panel');
     assertDeepEqual(overlayCalls(f.calls, 'fit_text_scale').map(call => call[1]), ['Guide title', 'Mechanics']);
-    const titles = overlayCalls(f.calls, 'draw_text_sh');
-    assertDeepEqual(titles.map(call => call[3]), ['Guide title', 'Mechanics']);
-    assertDeepEqual(titles.map(call => call[5]), [1.25, 2.25]);
+    // Guide title and subtitle draw without shadow (v59: shadow removed).
+    const titles = overlayCalls(f.calls, 'draw_text');
+    assertDeepEqual(titles.slice(0, 2).map(call => call[3]), ['Guide title', 'Mechanics']);
+    assertDeepEqual(titles.slice(0, 2).map(call => call[5]), [1.25, 2.25]);
     const previews = overlayCalls(f.calls, 'draw_guide_preview');
     assertEqual(previews.length, 1);
     assertTrue(previews[0][1] === modal.preview && previews[0][2] === modal.scene);
     assertEqual(overlayCalls(f.calls, 'draw_text_left')[0][3], 'First line');
-    assertEqual(overlayCalls(f.calls, 'draw_text')[0][3], '1 / 2');
+    // Page label is the 3rd draw_text call (after title and subtitle).
+    assertEqual(overlayCalls(f.calls, 'draw_text')[2][3], '1 / 2');
     const buttons = overlayCalls(f.calls, 'draw_button');
     assertEqual(buttons.length, 2);
     assertEqual(buttons[0][1].focused, false);

@@ -14,7 +14,7 @@ export function createNavigation({
             }
         }
         var els = get_elements();
-        if (screen === 'game' && name !== 'game') {
+        if (name === 'shop' || (screen === 'game' && name !== 'game')) {
             els.status.textContent = '';
         }
         if (name !== 'game') { clear_guides(); }
