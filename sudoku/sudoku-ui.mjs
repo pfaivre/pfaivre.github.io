@@ -208,7 +208,7 @@ function maybe_play_win_animation() {
     }
 }
 
-function reset_win_animation() {
+export function reset_win_animation() {
     win_animation_played = false;
     if (typeof document === 'undefined') return;
     if (!board_el) board_el = document.getElementById('board');

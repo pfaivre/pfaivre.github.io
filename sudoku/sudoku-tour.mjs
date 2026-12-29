@@ -22,7 +22,7 @@ import {
     set_hint_cell, set_hint_value, set_save_suspended,
     place_value, undo, clear_hint, request_hint
 } from './sudoku-engine.mjs';
-import { render_board } from './sudoku-ui.mjs';
+import { render_board, reset_win_animation } from './sudoku-ui.mjs';
 
 export var SUDOKU_TOUR_STORAGE_KEY = 'sudoku-guided-tour-seen';
 
@@ -304,6 +304,7 @@ export function sudoku_tour_install_step(index) {
 
     // Re-render via the UI module's render function.
     if (typeof document !== 'undefined') {
+        reset_win_animation();
         render_board();
     }
     sudoku_tour_apply_highlight();
