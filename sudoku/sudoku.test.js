@@ -66,6 +66,7 @@ const M = new Function('localStorage',
     'get difficulty() { return difficulty; },' +
     'get hints_enabled() { return hints_enabled; },' +
     'get validity_enabled() { return validity_enabled; },' +
+    'get highlights_enabled() { return highlights_enabled; },' +
     'get hint_cell() { return hint_cell; },' +
     'get hint_value() { return hint_value; },' +
     'set puzzle(v) { puzzle = v; },' +
@@ -78,6 +79,7 @@ const M = new Function('localStorage',
     'set difficulty(v) { difficulty = v; },' +
     'set hints_enabled(v) { hints_enabled = v; },' +
     'set validity_enabled(v) { validity_enabled = v; },' +
+    'set highlights_enabled(v) { highlights_enabled = v; },' +
     'set hint_cell(v) { hint_cell = v; },' +
     'set hint_value(v) { hint_value = v; }' +
     '};')(localStorage_stub);
@@ -121,6 +123,7 @@ function reset_engine() {
     M.difficulty = 'medium';
     M.hints_enabled = true;
     M.validity_enabled = true;
+    M.highlights_enabled = true;
     M.hint_cell = -1;
     M.hint_value = 0;
     localStorage_stub.removeItem(M.GAME_STORAGE_KEY);
@@ -772,6 +775,41 @@ test('persistence: round-trips hints_enabled and validity_enabled', () => {
     assert.strictEqual(M.restore_game(), true);
     assert.strictEqual(M.hints_enabled, false);
     assert.strictEqual(M.validity_enabled, false);
+});
+
+test('new_game: highlights option defaults on and persists when disabled', () => {
+    reset_engine();
+    M.new_game('easy');
+    assert.strictEqual(M.highlights_enabled, true);
+    M.new_game('easy', { highlights_enabled: false });
+    assert.strictEqual(M.highlights_enabled, false);
+    // Simulate reload.
+    M.puzzle = null;
+    M.solution = null;
+    M.grid = null;
+    M.given = null;
+    M.history = [];
+    M.phase = 'playing';
+    M.highlights_enabled = true;
+    assert.strictEqual(M.restore_game(), true);
+    assert.strictEqual(M.highlights_enabled, false);
+});
+
+test('restore: defaults highlights to enabled when the save predates the option', () => {
+    reset_engine();
+    M.new_game('easy', { highlights_enabled: false });
+    const save = JSON.parse(localStorage_stub.getItem(M.GAME_STORAGE_KEY));
+    delete save.highlights_enabled;
+    localStorage_stub.setItem(M.GAME_STORAGE_KEY, JSON.stringify(save));
+    // Simulate reload.
+    M.puzzle = null;
+    M.solution = null;
+    M.grid = null;
+    M.given = null;
+    M.history = [];
+    M.phase = 'playing';
+    assert.strictEqual(M.restore_game(), true);
+    assert.strictEqual(M.highlights_enabled, true);
 });
 
 /* ---------- persistence ---------- */

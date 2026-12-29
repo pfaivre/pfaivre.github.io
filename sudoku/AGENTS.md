@@ -7,7 +7,8 @@ Read [SPEC.md](SPEC.md) for the product specification.
 Sudoku is a French-language, installable/offline-capable static PWA implementing
 classic 9×9 Sudoku with three difficulty levels (easy/medium/hard). Features
 include puzzle generation with unique solutions, technique-based difficulty
-rating (human-style logical solver), conflict detection, undo,
+rating (human-style logical solver), conflict detection, toggleable peer and
+same-value highlights, undo,
 ghost hints, persistent games, keyboard/touch controls, a number pad with
 remaining-count tracking, and an 8-step interactive guided tour.
 
@@ -44,16 +45,16 @@ graph provides. Every top-level declaration is exported through a getter or
 setter (reassigned bindings like `grid` or `phase` read live). A `localStorage`
 stub is injected for persistence tests.
 
-The 82 engine tests cover: coordinate helpers (row/col/box/peer indices), placement
+The 84 engine tests cover: coordinate helpers (row/col/box/peer indices), placement
 validation, solution validation, conflict detection, the backtracking solver
 (MRV heuristic), solution counting, candidate computation (bitmask), the
 human-style logical solver (naked/hidden singles, locked candidates, naked/
 hidden pairs, X-Wing), technique-based difficulty rating, puzzle generation
 (tier matching, uniqueness, subset property), game lifecycle (new game, place,
-undo, erase, hint ghost), game options (hints/validity toggles), and
+undo, erase, hint ghost), game options (hints/validity/highlights toggles), and
 persistence round-trips.
 
-The 21 tour tests cover: step definitions, state save/restore, step installation,
+The 22 tour tests cover: step definitions, state save/restore, step installation,
 navigation (next/previous), action execution, completion detection, first-run
 detection, and persistence suspension during the tour.
 
@@ -86,7 +87,7 @@ and boots on `DOMContentLoaded`, guarded by `typeof document !== 'undefined' &&
 | --- | --- |
 | `index.html` | Game DOM, PWA metadata, ordered module scripts, SW registration. |
 | `sudoku-logic-solver.mjs` | Human-style logical solver for difficulty rating. Technique constants (`TECHNIQUE_*`), candidate computation (9-bit masks), 6 technique functions (naked/hidden singles, locked candidates, naked/hidden pairs, X-Wing), `logical_solve()`, `rate_difficulty()`. Imports coordinate helpers from the engine. Pure and DOM-free. |
-| `sudoku-engine.mjs` | Rules, 81-element numeric board (0–9, 0 = empty), puzzle generation (diagonal-box seeding + backtracking solver + uniqueness-checked digging with technique-based rating), conflict detection (toggleable), undo history, ghost hint preview, persistence. Owns `puzzle`/`solution`/`grid`/`given`/`history`/`phase`/`selected`/`difficulty`/`hints_enabled`/`validity_enabled`/`hint_cell`/`hint_value`/`save_suspended` + their setters. Re-exports logic-solver symbols. Pure and DOM-free. |
+| `sudoku-engine.mjs` | Rules, 81-element numeric board (0–9, 0 = empty), puzzle generation (diagonal-box seeding + backtracking solver + uniqueness-checked digging with technique-based rating), conflict detection (toggleable), undo history, ghost hint preview, persistence. Owns `puzzle`/`solution`/`grid`/`given`/`history`/`phase`/`selected`/`difficulty`/`hints_enabled`/`validity_enabled`/`highlights_enabled`/`hint_cell`/`hint_value`/`save_suspended` + their setters. Re-exports logic-solver symbols. Pure and DOM-free. |
 | `sudoku-tour.mjs` | 8-step interactive guided tour with demo puzzle, highlights, simulated actions, fake-game save/restore, first-run seen persistence. Imports game state and setters from the engine, `render_board` from the UI. |
 | `sudoku-ui.mjs` | DOM rendering (board, number pad, status), click/keyboard input, new-game modal, controls, guided tour wiring, boot (on `DOMContentLoaded`). Owns `cell_buttons`/`conflict_set`/`pending_announcement`/`number_buttons` + setters. Loaded last. |
 | `sudoku.css` | Board grid, cells, number pad, status, modal, tour panel, accessibility styles, dark mode, reduced motion, forced colors. |
@@ -140,7 +141,7 @@ conservative trade-off that may over-rate difficulty but never under-rates.
 | Hard | 4–99 (pairs+) | 22–32 | Requires X-Wing or backtracking |
 
 Persistence key: `sudoku-game` (JSON: puzzle, solution, grid, given, history,
-phase, difficulty). Saved on every move and new game; won games are retained.
+phase, difficulty, options). Saved on every move and new game; won games are retained.
 
 ## Development conventions
 
@@ -155,9 +156,9 @@ phase, difficulty). Saved on every move and new game; won games are retained.
 - **Language**: UI text and documentation are French; identifiers and most
   comments are English.
 - **Accessibility**: arrow-key board navigation, digit keys 1–9 to place
-  values, Backspace/Delete/0 to erase, Enter/Space to select, ARIA grid roles,
-  live regions for announcements, reduced motion, forced-colors rules, dark
-  mode.
+  values, Backspace/Delete/0 to erase, Enter/Space to toggle selection, ARIA
+  grid roles, live regions for announcements, reduced motion, forced-colors
+  rules, dark mode.
 
 ## Service worker
 
