@@ -9,21 +9,15 @@
  * state go through the engine's exported setters.
  */
 
-import { save_json, load_json, remove_raw } from '../storage.mjs';
 import {
-    GRID_SIZE, CELL_COUNT, EMPTY, DIFFICULTIES,
+    CELL_COUNT, EMPTY, DIFFICULTIES,
     PHASE_PLAYING, PHASE_WON,
-    puzzle, solution, grid, given, history, phase, selected, difficulty,
-    game_counter,
-    set_puzzle, set_solution, set_grid, set_given, set_history,
-    set_phase, set_selected, set_difficulty, set_save_suspended,
-    row_of, col_of, box_of,
-    row_indices, col_indices, box_indices, peer_indices,
-    is_valid_placement, is_valid_solution, find_conflicts, is_complete,
-    count_solutions, solve_board, generate_solution, generate_puzzle, shuffle,
+    grid, given, phase, selected,
+    set_selected,
+    row_of, col_of, peer_indices,
+    find_conflicts,
     new_game, place_value, undo, erase_cell, hint,
-    persist_game, clear_saved_game, restore_game,
-    GAME_STORAGE_KEY
+    restore_game
 } from './sudoku-engine.mjs';
 
 // --- Render-state (owned here) ---
@@ -79,14 +73,14 @@ function build_board(board_el) {
 }
 
 function update_board() {
+    var peers = selected >= 0 ? peer_indices(selected) : [];
     for (var i = 0; i < CELL_COUNT; i++) {
         var btn = cell_buttons[i];
         var v = grid[i];
         var is_given = given[i];
         var is_selected = (i === selected);
         var has_conflict = conflict_set.has(i);
-        var is_peer = selected >= 0 && !is_selected &&
-            peer_indices(selected).indexOf(i) !== -1;
+        var is_peer = selected >= 0 && !is_selected && peers.indexOf(i) !== -1;
         var is_same_value = selected >= 0 && v !== EMPTY &&
             grid[selected] === v && !is_selected;
 
@@ -141,26 +135,15 @@ function render_number_pad() {
         number_buttons.push(erase_btn);
     }
 
-    // Update disabled state based on remaining counts.
+    // Update disabled state: a digit is disabled when all 9 instances are
+    // placed, or when no editable cell is selected.
     var counts = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     for (var i = 0; i < CELL_COUNT; i++) {
         if (grid[i] !== EMPTY) counts[grid[i]]++;
     }
     for (var n = 1; n <= 9; n++) {
         var btn = number_buttons[n - 1];
-        var remaining = 9 - counts[n];
-        btn.disabled = remaining <= 0 || selected < 0 || given[selected];
-        var badge = btn.querySelector('.count-badge');
-        if (remaining <= 0) {
-            if (!badge) {
-                badge = document.createElement('span');
-                badge.className = 'count-badge';
-                btn.appendChild(badge);
-            }
-            badge.textContent = '';
-        } else if (badge) {
-            badge.remove();
-        }
+        btn.disabled = counts[n] >= 9 || selected < 0 || given[selected];
     }
 }
 
@@ -271,7 +254,6 @@ function do_place(idx, value) {
         var r = row_of(idx);
         var c = col_of(idx);
         announce('Ligne ' + (r + 1) + ', colonne ' + (c + 1) + ' : ' + value);
-        // Auto-advance to next empty cell in the same row.
         advance_selection(idx);
     }
     render_board();
@@ -285,7 +267,7 @@ function do_erase(idx) {
 }
 
 function advance_selection(from_idx) {
-    // Move selection to the next empty, non-given cell (row-major order).
+    // Move selection to the next empty, non-given cell (row-major, wrapping).
     for (var step = 1; step <= CELL_COUNT; step++) {
         var idx = (from_idx + step) % CELL_COUNT;
         if (!given[idx] && grid[idx] === EMPTY) {
@@ -320,6 +302,12 @@ function on_new_game_click() {
 }
 
 /* ---------- modal ---------- */
+
+function is_modal_open() {
+    if (typeof document === 'undefined') return false;
+    var modal = document.getElementById('new-game-modal');
+    return modal && !modal.classList.contains('hidden');
+}
 
 function open_modal() {
     if (typeof document === 'undefined') return;
@@ -387,10 +375,12 @@ function boot() {
         if (e.key === 'Escape') close_modal();
     });
 
-    // Global keyboard: digits 1-9 place in selected cell.
+    // Global keyboard: digits 1-9 place in selected cell when focus is not
+    // on a cell (the cell-level handler covers that case). Inert while the
+    // new-game modal is open.
     document.addEventListener('keydown', function(e) {
+        if (is_modal_open()) return;
         if (selected >= 0 && !given[selected] && e.key >= '1' && e.key <= '9') {
-            // Only handle if focus is not already on a cell (cell handler covers that).
             var active = document.activeElement;
             if (active && active.classList && active.classList.contains('sudoku-cell')) return;
             do_place(selected, parseInt(e.key, 10));

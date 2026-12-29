@@ -22,7 +22,7 @@ From the repository root, one command runs every app's test suite:
 node --test '**/*.test.js' ange-gardien/tests/test.mjs
 ```
 
-(1033 tests across 9 suites. Do not use bare `node --test` — its default discovery
+(1032 tests across 9 suites. Do not use bare `node --test` — its default discovery
 picks up ange-gardien's `test-*.js` case files, which are loaded by `test.mjs`
 and not meant to run standalone.)
 

@@ -42,9 +42,10 @@ const localStorage_stub = make_localStorage_stub();
 
 const M = new Function('localStorage',
     readSource('../storage.mjs') + '\n' +
+    readSource('sudoku-logic-solver.mjs') + '\n' +
     readSource('sudoku-engine.mjs') + '\n' +
     'return {' +
-    'GRID_SIZE, CELL_COUNT, EMPTY, DIFFICULTIES, PHASE_PLAYING, PHASE_WON,' +
+    'CELL_COUNT, EMPTY, DIFFICULTIES, PHASE_PLAYING, PHASE_WON,' +
     'TECHNIQUE_NONE, TECHNIQUE_NAKED_SINGLE, TECHNIQUE_HIDDEN_SINGLE,' +
     'TECHNIQUE_LOCKED_CANDIDATES, TECHNIQUE_NAKED_PAIR, TECHNIQUE_HIDDEN_PAIR,' +
     'TECHNIQUE_X_WING, TECHNIQUE_BACKTRACKING,' +
@@ -63,7 +64,6 @@ const M = new Function('localStorage',
     'get phase() { return phase; },' +
     'get selected() { return selected; },' +
     'get difficulty() { return difficulty; },' +
-    'get game_counter() { return game_counter; },' +
     'set puzzle(v) { puzzle = v; },' +
     'set solution(v) { solution = v; },' +
     'set grid(v) { grid = v; },' +
@@ -71,8 +71,7 @@ const M = new Function('localStorage',
     'set history(v) { history = v; },' +
     'set phase(v) { phase = v; },' +
     'set selected(v) { selected = v; },' +
-    'set difficulty(v) { difficulty = v; },' +
-    'set save_suspended(v) { save_suspended = v; }' +
+    'set difficulty(v) { difficulty = v; }' +
     '};')(localStorage_stub);
 
 /* ---------- helpers ---------- */
@@ -112,7 +111,6 @@ function reset_engine() {
     M.phase = 'playing';
     M.selected = -1;
     M.difficulty = 'medium';
-    M.save_suspended = false;
     localStorage_stub.removeItem(M.GAME_STORAGE_KEY);
 }
 
@@ -497,13 +495,6 @@ test('new_game: initializes all state correctly', () => {
     assert.strictEqual(M.phase, 'playing');
     assert.strictEqual(M.selected, -1);
     assert.strictEqual(M.difficulty, 'easy');
-});
-
-test('new_game: increments game_counter', () => {
-    reset_engine();
-    const before = M.game_counter;
-    M.new_game('medium');
-    assert.strictEqual(M.game_counter, before + 1);
 });
 
 test('new_game: given cells match puzzle non-empty cells', () => {
