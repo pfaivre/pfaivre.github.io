@@ -139,7 +139,7 @@
     }
     40% {
         transform: scale(1.15);
-        background-color: var(--success-bg, #d4edda);
+        background-color: #d4edda;
     }
     100% {
         transform: scale(1);

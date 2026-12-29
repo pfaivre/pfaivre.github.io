@@ -528,10 +528,13 @@ export function erase_cell(index) {
     return place_value(index, EMPTY);
 }
 
-// Request a hint: returns { index, value } for a random empty cell without
-// modifying the grid. The caller displays it as a ghost preview.
+// Request a hint: sets the ghost hint state (hint_cell, hint_value) and
+// returns { index, value } for a random empty cell without modifying the
+// grid. The caller displays it as a ghost preview.
 // Returns null if hints are disabled, no solution, or no empty cells.
-export function hint() {
+// The side effect on hint_cell/hint_value is intentional: the engine owns
+// the ghost state, and the UI reads it via live bindings for rendering.
+export function request_hint() {
     if (phase !== PHASE_PLAYING || !solution || !hints_enabled) return null;
     var empty_cells = [];
     for (var i = 0; i < CELL_COUNT; i++) {

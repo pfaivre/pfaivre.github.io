@@ -12,12 +12,12 @@
 import {
     CELL_COUNT, EMPTY, DIFFICULTIES,
     PHASE_PLAYING, PHASE_WON,
-    grid, given, phase, selected, difficulty,
-    hints_enabled, validity_enabled, hint_cell, hint_value,
-    set_selected, set_hint_cell, set_hint_value,
+    grid, given, phase, selected,
+    hints_enabled, hint_cell, hint_value,
+    set_selected,
     row_of, col_of, peer_indices,
     find_conflicts,
-    new_game, place_value, undo, erase_cell, hint, clear_hint,
+    new_game, place_value, undo, erase_cell, request_hint, clear_hint,
     restore_game
 } from './sudoku-engine.mjs';
 
@@ -26,8 +26,13 @@ export var cell_buttons = [];
 export var conflict_set = new Set();
 export var pending_announcement = '';
 export var number_buttons = [];
-export var hint_button = null;
 export var win_animation_played = false;
+
+// Cached DOM elements (populated during boot, never change).
+var board_el = null;
+var pad_el = null;
+var controls_el = null;
+var hint_button = null;
 
 export function set_cell_buttons(v) { cell_buttons = v; }
 export function set_conflict_set(v) { conflict_set = v; }
@@ -38,7 +43,7 @@ export function set_number_buttons(v) { number_buttons = v; }
 
 export function render_board() {
     if (typeof document === 'undefined') return;
-    var board_el = document.getElementById('board');
+    if (!board_el) board_el = document.getElementById('board');
     if (!board_el || !grid) return;
 
     conflict_set = find_conflicts(grid);
@@ -50,12 +55,11 @@ export function render_board() {
     update_board();
     render_number_pad();
     render_status();
-    render_controls();
     maybe_play_win_animation();
 }
 
-function build_board(board_el) {
-    board_el.innerHTML = '';
+function build_board(el) {
+    el.innerHTML = '';
     cell_buttons = [];
     for (var i = 0; i < CELL_COUNT; i++) {
         var btn = document.createElement('button');
@@ -72,7 +76,7 @@ function build_board(board_el) {
         if (r % 3 === 0 && r !== 0) btn.classList.add('box-top');
         btn.addEventListener('click', on_cell_click);
         btn.addEventListener('keydown', on_cell_keydown);
-        board_el.appendChild(btn);
+        el.appendChild(btn);
         cell_buttons.push(btn);
     }
 }
@@ -118,7 +122,7 @@ function update_board() {
 
 function render_number_pad() {
     if (typeof document === 'undefined') return;
-    var pad_el = document.getElementById('number-pad');
+    if (!pad_el) pad_el = document.getElementById('number-pad');
     if (!pad_el) return;
 
     if (number_buttons.length === 0) {
@@ -182,21 +186,11 @@ function render_status() {
     }
 }
 
-function render_controls() {
-    if (typeof document === 'undefined') return;
-    if (!hint_button) {
-        hint_button = document.getElementById('btn-hint');
-    }
-    if (hint_button) {
-        hint_button.classList.toggle('hidden', !hints_enabled);
-    }
-}
-
 function maybe_play_win_animation() {
     if (typeof document === 'undefined') return;
     if (phase !== PHASE_WON || win_animation_played) return;
     win_animation_played = true;
-    var board_el = document.getElementById('board');
+    if (!board_el) board_el = document.getElementById('board');
     if (!board_el) return;
     board_el.classList.add('win-animation');
     // Stagger cells in a diagonal wave from top-left to bottom-right.
@@ -206,6 +200,25 @@ function maybe_play_win_animation() {
         var delay = (r + c) * 40;
         cell_buttons[i].style.animationDelay = delay + 'ms';
         cell_buttons[i].classList.add('win-cell');
+    }
+}
+
+function reset_win_animation() {
+    win_animation_played = false;
+    if (typeof document === 'undefined') return;
+    if (!board_el) board_el = document.getElementById('board');
+    if (board_el) board_el.classList.remove('win-animation');
+    for (var i = 0; i < cell_buttons.length; i++) {
+        cell_buttons[i].classList.remove('win-cell');
+        cell_buttons[i].style.animationDelay = '';
+    }
+}
+
+function update_hint_button() {
+    if (typeof document === 'undefined') return;
+    if (!hint_button) hint_button = document.getElementById('btn-hint');
+    if (hint_button) {
+        hint_button.classList.toggle('hidden', !hints_enabled);
     }
 }
 
@@ -315,6 +328,12 @@ function advance_selection(from_idx) {
     }
 }
 
+function deselect() {
+    clear_hint();
+    set_selected(-1);
+    render_board();
+}
+
 /* ---------- controls ---------- */
 
 function on_undo_click() {
@@ -325,7 +344,7 @@ function on_undo_click() {
 }
 
 function on_hint_click() {
-    var result = hint();
+    var result = request_hint();
     if (result) {
         var r = row_of(result.index);
         var c = col_of(result.index);
@@ -374,14 +393,9 @@ function on_start_new_game() {
         validity_enabled: validity_cb ? validity_cb.checked : true
     };
     close_modal();
-    win_animation_played = false;
-    var board_el = document.getElementById('board');
-    if (board_el) board_el.classList.remove('win-animation');
-    for (var i = 0; i < cell_buttons.length; i++) {
-        cell_buttons[i].classList.remove('win-cell');
-        cell_buttons[i].style.animationDelay = '';
-    }
+    reset_win_animation();
     new_game(diff, options);
+    update_hint_button();
     render_board();
     announce('Nouvelle partie : ' + DIFFICULTIES[diff].name);
 }
@@ -392,9 +406,19 @@ function boot() {
     if (typeof document === 'undefined') return;
     if (globalThis.__SUDOKU_NO_BOOT__) return;
 
+    // Cache static DOM elements.
+    board_el = document.getElementById('board');
+    pad_el = document.getElementById('number-pad');
+    controls_el = document.getElementById('controls');
+    hint_button = document.getElementById('btn-hint');
+
     // Try to restore a saved game; otherwise start fresh.
-    if (!restore_game()) {
+    var restored = restore_game();
+    if (!restored) {
         new_game('medium');
+    } else if (phase === PHASE_WON) {
+        // Don't replay the win animation for an already-won restored game.
+        win_animation_played = true;
     }
 
     // Wire up controls.
@@ -404,7 +428,6 @@ function boot() {
     var btn_undo = document.getElementById('btn-undo');
     if (btn_undo) btn_undo.addEventListener('click', on_undo_click);
 
-    hint_button = document.getElementById('btn-hint');
     if (hint_button) hint_button.addEventListener('click', on_hint_click);
 
     var btn_cancel = document.getElementById('btn-cancel-new-game');
@@ -421,20 +444,15 @@ function boot() {
         });
     }
 
-    // Deselect when clicking outside the grid and number pad.
+    // Deselect when clicking outside the grid, number pad, and controls.
     document.addEventListener('click', function(e) {
         if (is_modal_open()) return;
-        var board_el = document.getElementById('board');
-        var pad_el = document.getElementById('number-pad');
-        var controls_el = document.getElementById('controls');
         var target = e.target;
         if (board_el && board_el.contains(target)) return;
         if (pad_el && pad_el.contains(target)) return;
         if (controls_el && controls_el.contains(target)) return;
         if (selected >= 0) {
-            clear_hint();
-            set_selected(-1);
-            render_board();
+            deselect();
         }
     });
 
@@ -444,9 +462,7 @@ function boot() {
             if (is_modal_open()) {
                 close_modal();
             } else if (selected >= 0) {
-                clear_hint();
-                set_selected(-1);
-                render_board();
+                deselect();
             }
         }
     });
@@ -464,6 +480,7 @@ function boot() {
         }
     });
 
+    update_hint_button();
     render_board();
 }
 

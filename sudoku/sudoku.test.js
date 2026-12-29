@@ -54,7 +54,7 @@ const M = new Function('localStorage',
     'count_solutions, solve_board, generate_solution, generate_puzzle, shuffle,' +
     'compute_candidates, compute_all_candidates, popcount9,' +
     'logical_solve, rate_difficulty,' +
-    'new_game, place_value, undo, erase_cell, hint, clear_hint,' +
+    'new_game, place_value, undo, erase_cell, request_hint, clear_hint,' +
     'persist_game, clear_saved_game, restore_game, GAME_STORAGE_KEY,' +
     'get puzzle() { return puzzle; },' +
     'get solution() { return solution; },' +
@@ -662,13 +662,13 @@ test('erase_cell: fails on given cell', () => {
     assert.strictEqual(M.grid[0], 5);
 });
 
-/* ---------- hint (ghost preview) ---------- */
+/* ---------- request_hint (ghost preview) ---------- */
 
-test('hint: returns { index, value } for an empty cell without modifying grid', () => {
+test('request_hint: returns { index, value } for an empty cell without modifying grid', () => {
     reset_engine();
     load_puzzle(SIMPLE_PUZZLE);
     const gridBefore = M.grid.slice();
-    const result = M.hint();
+    const result = M.request_hint();
     assert.ok(result !== null);
     assert.ok(result.index >= 0);
     assert.strictEqual(result.value, VALID_SOLUTION[result.index]);
@@ -679,30 +679,30 @@ test('hint: returns { index, value } for an empty cell without modifying grid', 
     assert.strictEqual(M.hint_value, result.value);
 });
 
-test('hint: returns null when no empty cells remain', () => {
+test('request_hint: returns null when no empty cells remain', () => {
     reset_engine();
     load_puzzle(VALID_SOLUTION);
-    assert.strictEqual(M.hint(), null);
+    assert.strictEqual(M.request_hint(), null);
 });
 
-test('hint: returns null when phase is won', () => {
+test('request_hint: returns null when phase is won', () => {
     reset_engine();
     load_puzzle(SIMPLE_PUZZLE);
     M.phase = 'won';
-    assert.strictEqual(M.hint(), null);
+    assert.strictEqual(M.request_hint(), null);
 });
 
-test('hint: returns null when hints are disabled', () => {
+test('request_hint: returns null when hints are disabled', () => {
     reset_engine();
     load_puzzle(SIMPLE_PUZZLE);
     M.hints_enabled = false;
-    assert.strictEqual(M.hint(), null);
+    assert.strictEqual(M.request_hint(), null);
 });
 
 test('clear_hint: resets ghost state', () => {
     reset_engine();
     load_puzzle(SIMPLE_PUZZLE);
-    M.hint();
+    M.request_hint();
     assert.ok(M.hint_cell >= 0);
     M.clear_hint();
     assert.strictEqual(M.hint_cell, -1);
@@ -712,7 +712,7 @@ test('clear_hint: resets ghost state', () => {
 test('place_value: clears the ghost hint', () => {
     reset_engine();
     load_puzzle(SIMPLE_PUZZLE);
-    M.hint();
+    M.request_hint();
     assert.ok(M.hint_cell >= 0);
     // Place a value somewhere — should clear the ghost.
     M.place_value(2, 4);
@@ -724,7 +724,7 @@ test('undo: clears the ghost hint', () => {
     reset_engine();
     load_puzzle(SIMPLE_PUZZLE);
     M.place_value(2, 4);
-    M.hint();
+    M.request_hint();
     assert.ok(M.hint_cell >= 0);
     M.undo();
     assert.strictEqual(M.hint_cell, -1);
