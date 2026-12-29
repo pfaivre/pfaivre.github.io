@@ -143,10 +143,16 @@ function draw_seasonal_button_details(c, fx, fy, fw, fh, theme, upx, seed) {
         // Bright highlight along the very top of the snow.
         c.fillStyle = '#ffffff';
         c.fillRect(fx + corner, snowTop, innerW, u1);
-        // Corner pieces.
+        // Corner pieces: rounded snow corners (2-step staircase instead of
+        // a single square block) so the snow cap reads as softer/rounder.
         c.fillStyle = '#e4f0f8';
-        c.fillRect(fx, fy, corner, capBase);
-        c.fillRect(fx + fw - corner, fy, corner, capBase);
+        var cornerR = upx(2);
+        // Left corner: 2-step rounded shape.
+        c.fillRect(fx, fy + u1, cornerR, capBase - u1);
+        c.fillRect(fx + u1, fy, cornerR - u1, u1);
+        // Right corner: mirrored.
+        c.fillRect(fx + fw - cornerR, fy + u1, cornerR, capBase - u1);
+        c.fillRect(fx + fw - cornerR, fy, cornerR - u1, u1);
         // Snow drips.
         c.fillStyle = '#dcebf5';
         var dripW = upx(2), dripH = upx(3);
@@ -328,12 +334,13 @@ Renderer.prototype.draw_button = function(b) {
     var dy = b.pressed ? u1 : 0;
     var hover = b.hover && !b.disabled;
     var wood = b.wood && w >= 16 && h >= 12;
-    // Disabled buttons are see-through: the face (wood + seasonal details)
-    // draws at reduced globalAlpha so the background shows through, instead
-    // of an opaque face dimmed by a dark veil. The label keeps full opacity
-    // with a gray color so it stays readable.
+    // Disabled buttons are see-through. Wood buttons use offscreen
+    // compositing (draw face + seasonal at full opacity offscreen, then
+    // composite at 0.35 alpha) so the snow doesn't show wood through it.
+    // Flat-face buttons use a simple globalAlpha reduction.
+    // The label keeps full opacity with a gray color so it stays readable.
     var savedAlpha = ctx.globalAlpha;
-    if (b.disabled) { ctx.globalAlpha = 0.35; }
+    if (b.disabled && !wood) { ctx.globalAlpha = 0.35; }
     // The rect the overlays must follow: wood faces snap to the virtual
     // grid (draw_wood_face re-snaps idempotently), flat faces draw at whole
     // frame px like their border.
@@ -341,14 +348,41 @@ Renderer.prototype.draw_button = function(b) {
     if (wood) {
         var R = snap_rect(x, y + dy, w, h, s);
         fx = R[0]; fy = R[1]; fw = R[2]; fh = R[3];
-        this.draw_wood_face(fx, fy, fw, fh, hover, b.wood_seed);
-        // Seasonal details for level-select buttons (v59): snow caps for
-        // winter levels, leaf accents for autumn levels. Drawn on top of
-        // the wood face, before overlays, so the disabled veil still dims
-        // them uniformly.
-        if (b.theme && b.theme !== 'meadow') {
-            draw_seasonal_button_details(ctx, fx, fy, fw, fh, b.theme,
-                this.upx.bind(this), b.wood_seed);
+        if (b.disabled) {
+            // Uniform see-through for disabled wood buttons: draw the wood
+            // face + seasonal details at FULL opacity to an offscreen
+            // canvas, then composite the whole thing at reduced alpha.
+            // This prevents the wood grain from showing through the snow
+            // cap (which happened when wood and snow each drew at 0.35
+            // alpha independently — their transparencies stacked).
+            var padTop = this.upx(6); // room for snow overhang above
+            var off = document.createElement('canvas');
+            off.width = Math.ceil(fw);
+            off.height = Math.ceil(fh + padTop);
+            var offCtx = off.getContext('2d');
+            offCtx.imageSmoothingEnabled = false;
+            var savedCtx = this.ctx;
+            this.ctx = offCtx;
+            this.draw_wood_face(0, padTop, fw, fh, false, b.wood_seed);
+            if (b.theme && b.theme !== 'meadow') {
+                draw_seasonal_button_details(offCtx, 0, padTop, fw, fh, b.theme,
+                    this.upx.bind(this), b.wood_seed);
+            }
+            this.ctx = savedCtx;
+            ctx.globalAlpha = 0.35;
+            ctx.imageSmoothingEnabled = false;
+            ctx.drawImage(off, fx, fy - padTop);
+            ctx.globalAlpha = savedAlpha;
+        } else {
+            this.draw_wood_face(fx, fy, fw, fh, hover, b.wood_seed);
+            // Seasonal details for level-select buttons (v59): snow caps for
+            // winter levels, leaf accents for autumn levels. Drawn on top of
+            // the wood face, before overlays, so the disabled veil still dims
+            // them uniformly.
+            if (b.theme && b.theme !== 'meadow') {
+                draw_seasonal_button_details(ctx, fx, fy, fw, fh, b.theme,
+                    this.upx.bind(this), b.wood_seed);
+            }
         }
     } else {
         // Danger face keeps WCAG AA contrast with the cream label in both
@@ -367,8 +401,9 @@ Renderer.prototype.draw_button = function(b) {
         }
     }
     // Restore full opacity after the face — the selected ring, label and
-    // focus ring always draw opaque.
-    if (b.disabled) { ctx.globalAlpha = savedAlpha; }
+    // focus ring always draw opaque. (Wood+disabled already restored its
+    // own alpha after the offscreen composite.)
+    if (b.disabled && !wood) { ctx.globalAlpha = savedAlpha; }
     if (b.selected) {
         // The ring follows the softened silhouette: disjoint bands that
         // leave the corner squares unpainted (a stroked rect would fill
@@ -470,14 +505,22 @@ Renderer.prototype.draw_chrome = function(layout) {
 };
 
 // Stars row (0-3) centered on cx, top at y; level cells and modals.
-Renderer.prototype.draw_stars = function(cx, y, n, size) {
+Renderer.prototype.draw_stars = function(cx, y, n, size, emptyAlpha) {
     var gap = Math.max(1, Math.round(size / 8));
     var total = 3 * size + 2 * gap;
     var x0 = Math.round(cx - total / 2);
+    var ctx = this.ctx;
+    var savedAlpha = ctx.globalAlpha;
     for (var i = 0; i < 3; i++) {
-        var name = i < n ? 'ui-star' : 'ui-star-off';
+        var filled = i < n;
+        var name = filled ? 'ui-star' : 'ui-star-off';
         var x = x0 + i * (size + gap);
+        // Empty stars draw partly transparent (unless emptyAlpha is 1).
+        if (!filled && emptyAlpha !== undefined && emptyAlpha < 1) {
+            ctx.globalAlpha = savedAlpha * emptyAlpha;
+        }
         this.sprite(name, x, y, size, size);
+        ctx.globalAlpha = savedAlpha;
     }
 };
 

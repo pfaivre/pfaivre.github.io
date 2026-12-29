@@ -126,11 +126,12 @@ export function createMenuScreens({
                 var savedAlpha = r.ctx.globalAlpha;
                 r.ctx.globalAlpha = 0.45;
                 r.draw_wood_text(w.x + w.w / 2, numY, String(n), '#9a94a0', 1, true);
-                if (tier < 2) { r.draw_stars(w.x + w.w / 2, starsY, 0, starsSize); }
+                if (tier < 2) { r.draw_stars(w.x + w.w / 2, starsY, 0, starsSize, 0.5); }
                 r.ctx.globalAlpha = savedAlpha;
             } else {
                 r.draw_wood_text(w.x + w.w / 2, numY, String(n), '#fff6e2', 1, true);
-                if (tier < 2) { r.draw_stars(w.x + w.w / 2, starsY, stars, starsSize); }
+                // Empty stars are partly transparent on all buttons.
+                if (tier < 2) { r.draw_stars(w.x + w.w / 2, starsY, stars, starsSize, 0.4); }
                 if (best && tier === 0) {
                     r.draw_wood_text(w.x + w.w / 2, w.y + ux(43), String(best), '#f2ead8', 1);
                 }
