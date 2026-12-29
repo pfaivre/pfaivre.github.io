@@ -20,12 +20,14 @@
       border: none; cursor: pointer; background: rgb(var(--button-background-color));
       color: rgb(var(--ink-color)); box-shadow: 0 3px 0 rgba(var(--ink-color),0.2); }
     .controls button:hover { background: rgb(var(--button-hover-background-color)); }
+    .controls label.check { flex-direction: row; align-items: center; gap: 6px; cursor: pointer; }
     .map-wrap { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
     #map-canvas { image-rendering: pixelated; border-radius: 8px;
       box-shadow: 0 4px 12px rgba(0,0,0,0.2); }
-    #info { font: 12px/1.7 monospace; min-width: 280px; flex: 1; }
-    #info table { border-collapse: collapse; width: 100%; }
-    #info td { border-top: 1px solid rgba(127,127,127,0.2); padding: 2px 6px; vertical-align: top; }
+    #info { font: 12px/1.7 monospace; min-width: 280px; flex: 0 1 auto; }
+    #info table { border-collapse: collapse; width: auto; }
+    #info td { border-top: 1px solid rgba(127,127,127,0.2); padding: 2px 18px 2px 6px;
+      vertical-align: top; text-align: left; }
     #info td.k { opacity: 0.7; white-space: nowrap; }
     #info .warn { color: #e8a33d; font-weight: 700; }
     #info .ok { color: #6cc47b; }
@@ -54,8 +56,9 @@
       <div class="section-head">
         <h2 class="title">Générateur de niveaux</h2>
       </div>
-      <p class="info-label">Génère une carte pour un tier et une graine donnés. Affiche la carte,
-        la solution, le budget de flèches et les contraintes vérifiées.</p>
+      <p class="info-label">Génère une carte pour un tier et une graine donnés. Affiche la carte
+        avec les vrais sprites du jeu, la solution en calque (flèches, katanas, chemin rejoué,
+        mines armées), le budget de flèches et les contraintes vérifiées.</p>
 
       <div class="controls">
         <label>Tier
@@ -72,6 +75,7 @@
         <button id="gen">Générer</button>
         <button id="random">Aléatoire</button>
         <button id="batch">10 graines</button>
+        <label class="check"><input type="checkbox" id="overlay" checked> Solution (calque)</label>
       </div>
 
       <div class="map-wrap">
@@ -89,11 +93,15 @@
     import { generate_map } from '../src/core/map-generator.mjs';
     import { LEVELS, VEGETABLES } from '../src/core/levels.mjs';
     import { theme_for_tier, THEME_BAND_SIZE } from '../src/render/themes.mjs';
+    import { SPRITES, SPRITES_ATLAS } from '../src/generated/sprites-pixel-data.mjs';
+    import { autotile_kind, autotile_cell_mask, autotile_sprite_name } from '../src/core/autotile.mjs';
+    import { angle_for_dir } from '../src/render/renderer.mjs';
     import {
       CELL_EMPTY, CELL_WALL, CELL_BUSH, CELL_CARROT, CELL_START, CELL_MINE,
       CELL_CUT_GRASS, CELL_WALL_DOWN, CELL_TOGGLE, CELL_VEGETABLE,
       CELL_CARROT_CUT, CELL_BUSH_CUT,
       is_carrot_cell, is_bush_cell,
+      bush_sprite_index, BUSH_SPRITES, carrot_flipped,
       DX, DY,
       new_run, place_arrow, place_katana, launch_run, step_run
     } from '../src/core/engine.mjs';
@@ -107,97 +115,152 @@
     var DIR_NAMES = ['↑', '→', '↓', '←'];
     var DIR_COLORS = ['#e8a33d', '#6cc47b', '#6cb4e3', '#e37e7e'];
 
-    // ---- Cell rendering ----
-    var CELL_STYLE = {};
-    CELL_STYLE[CELL_EMPTY]      = { bg: '#3a4a36', label: '' };
-    CELL_STYLE[CELL_WALL]       = { bg: '#5b4636', label: '█' };
-    CELL_STYLE[CELL_BUSH]       = { bg: '#2c5a2c', label: '♣', fg: '#6cc47b' };
-    CELL_STYLE[CELL_CARROT]     = { bg: '#3a4a36', label: '●', fg: '#e88c3a' };
-    CELL_STYLE[CELL_START]      = { bg: '#2c4a6c', label: '', fg: '#6cb4e3' }; // label drawn from map.start.dir in drawMap
-    CELL_STYLE[CELL_MINE]       = { bg: '#4a2c2c', label: '✸', fg: '#e37e7e' };
-    CELL_STYLE[CELL_CUT_GRASS]  = { bg: '#4a5a3a', label: '·', fg: '#a5e3af' };
-    CELL_STYLE[CELL_WALL_DOWN]  = { bg: '#3a3028', label: '▒', fg: '#8a7a6a' };
-    CELL_STYLE[CELL_TOGGLE]     = { bg: '#4a2c5a', label: 'T', fg: '#c77ee3' };
-    CELL_STYLE[CELL_VEGETABLE]  = { bg: '#2c4a2c', label: 'V', fg: '#a5e3af' };
-    CELL_STYLE[CELL_CARROT_CUT] = { bg: '#3a4a36', label: '○', fg: '#e88c3a' };
-    CELL_STYLE[CELL_BUSH_CUT]   = { bg: '#2c3a2c', label: '·', fg: '#4a7a4a' };
+    // ---- Real game graphics (mirrors src/render/board.mjs draw_board) ----
+    // The base layer draws what the player sees: grass autotiles under every
+    // cell, the checkerboard shade, cut/wall autotiles and the cell objects
+    // (walls, bushes, carrots, mines, toggle, start, vegetable, coins), all
+    // blitted from the real sprite atlas. The overlay layer draws everything
+    // invisible in the actual game: the intended solution (arrows, katanas),
+    // the replayed path and the mines the solution arms.
+    var CELL = 32; // native cell size (engine CELL)
+    var SCALE = 2; // CSS upscale, nearest-neighbor (image-rendering: pixelated)
+    var atlasImg = new Image();
+    var atlasReady = false;
+    var pendingMap = null;
+    atlasImg.onload = function() {
+      atlasReady = true;
+      if (pendingMap) { var m = pendingMap; pendingMap = null; drawMap(m); }
+    };
+    atlasImg.src = SPRITES_ATLAS;
 
-    var CELL = 30; // px per cell
+    // Same vertical placement rule as board.mjs sprite_top_y: sprites taller
+    // than a cell are bottom-aligned to the cell bottom (minus lift), the
+    // rest are centered (minus lift).
+    function spriteTopY(f, cpY, lift) {
+      return f.h > CELL ? cpY + CELL / 2 - f.h - lift : cpY - f.h / 2 - lift;
+    }
+
+    function drawSprite(ctx, name, cx, cy, opts) {
+      var f = SPRITES[name];
+      if (!f || !atlasReady) { return; }
+      opts = opts || {};
+      var lift = opts.lift || 0;
+      ctx.save();
+      ctx.translate(cx + (opts.dxOff || 0), cy);
+      if (opts.rot) { ctx.rotate(opts.rot * Math.PI / 180); }
+      if (opts.flip) { ctx.scale(-1, 1); }
+      ctx.drawImage(atlasImg, f.x, f.y, f.w, f.h,
+        -f.w / 2, spriteTopY(f, cy, lift) - cy, f.w, f.h);
+      ctx.restore();
+    }
 
     function drawMap(map) {
       var cv = document.getElementById('map-canvas');
       cv.width = map.w * CELL;
       cv.height = map.h * CELL;
+      cv.style.width = (map.w * CELL * SCALE) + 'px';
+      cv.style.height = (map.h * CELL * SCALE) + 'px';
       var ctx = cv.getContext('2d');
       ctx.imageSmoothingEnabled = false;
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      if (!atlasReady) { pendingMap = map; return; } // redrawn once the atlas loads
 
-      // Draw cells
-      for (var y = 0; y < map.h; y++) {
-        for (var x = 0; x < map.w; x++) {
-          var c = map.cells[y][x];
-          var style = CELL_STYLE[c] || { bg: '#ff00ff', label: '?' };
-          // Start icon shows the real start direction (engine convention).
-          var label = (c === CELL_START && map.start) ? DIR_NAMES[map.start.dir] : style.label;
-          ctx.fillStyle = style.bg;
-          ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
-          if (label) {
-            ctx.fillStyle = style.fg || '#fff';
-            ctx.font = '700 ' + Math.floor(CELL * 0.5) + 'px monospace';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(label, x * CELL + CELL / 2, y * CELL + CELL / 2);
+      var theme = theme_for_tier(map.tier);
+      var w = map.w, h = map.h, cells = map.cells;
+      var showOverlay = document.getElementById('overlay').checked;
+
+      // Base layer — what the player sees.
+      for (var y = 0; y < h; y++) {
+        for (var x = 0; x < w; x++) {
+          var t = cells[y][x];
+          var cx = x * CELL + CELL / 2, cy = y * CELL + CELL / 2;
+          var kind = autotile_kind(t);
+          drawSprite(ctx, autotile_sprite_name('grass',
+            autotile_cell_mask(w, h, cells, x, y, 'grass')), cx, cy);
+          if ((x + y) % 2 === 1) {
+            ctx.fillStyle = theme.cellShade;
+            ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
           }
-          // Coin indicator
+          if (kind === 'cut') {
+            drawSprite(ctx, autotile_sprite_name('cut',
+              autotile_cell_mask(w, h, cells, x, y)), cx, cy);
+          }
+          if (kind === 'wall') {
+            drawSprite(ctx, autotile_sprite_name('wall',
+              autotile_cell_mask(w, h, cells, x, y)), cx, cy);
+          }
+          // Cell objects (board.mjs cell_object_at), without FX state.
+          if (t === CELL_WALL_DOWN) {
+            drawSprite(ctx, 'wall-down', cx, cy);
+          } else if (t === CELL_TOGGLE) {
+            drawSprite(ctx, 'toggle', cx, cy);
+          } else if (is_bush_cell(t)) {
+            drawSprite(ctx, BUSH_SPRITES[bush_sprite_index(map.seed, x, y)], cx, cy,
+              { lift: CELL / 4 });
+          } else if (t === CELL_MINE) {
+            drawSprite(ctx, 'mine', cx, cy);
+          } else if (t === CELL_START) {
+            drawSprite(ctx, 'start', cx, cy);
+          }
+          if (is_carrot_cell(t)) {
+            drawSprite(ctx, 'carrot', cx, cy, { flip: !!carrot_flipped(map.seed, x, y) });
+          }
+          if (t === CELL_VEGETABLE && map.vegetable) {
+            drawSprite(ctx, 'veg-' + map.vegetable.id, cx, cy);
+          }
           if (map.coins[y][x] > 0) {
-            ctx.fillStyle = '#f2c14e';
-            ctx.beginPath();
-            ctx.arc(x * CELL + CELL - 6, y * CELL + 6, 4, 0, Math.PI * 2);
-            ctx.fill();
+            drawSprite(ctx, 'coin-' + map.coins[y][x], cx, cy, { lift: 6 });
           }
         }
       }
-
-      // Draw solution arrows
-      if (map.solution && map.solution.arrows) {
-        map.solution.arrows.forEach(function(a) {
-          ctx.fillStyle = DIR_COLORS[a.dir];
-          ctx.globalAlpha = 0.85;
-          ctx.beginPath();
-          var cx = a.x * CELL + CELL / 2;
-          var cy = a.y * CELL + CELL / 2;
-          var r = CELL * 0.3;
-          // Triangle pointing in the arrow direction, straight from the engine
-          // DX/DY convention (canvas angle 0 points right, PI/2 points down).
-          var ang = Math.atan2(DY[a.dir], DX[a.dir]);
-          ctx.moveTo(cx + Math.cos(ang) * r, cy + Math.sin(ang) * r);
-          ctx.lineTo(cx + Math.cos(ang + 2.5) * r, cy + Math.sin(ang + 2.5) * r);
-          ctx.lineTo(cx + Math.cos(ang - 2.5) * r, cy + Math.sin(ang - 2.5) * r);
-          ctx.closePath();
-          ctx.fill();
-          ctx.globalAlpha = 1;
-        });
+      // Start direction: Toudou on the start pad plus the chevron the game
+      // shows during placement (toudou.mjs), rotated to map.start.dir.
+      if (map.start) {
+        var scx = map.start.x * CELL + CELL / 2, scy = map.start.y * CELL + CELL / 2;
+        drawSprite(ctx, 'toudou-idle', scx, scy);
+        drawSprite(ctx, 'start-chevron',
+          scx + DX[map.start.dir] * CELL * 0.35,
+          scy + DY[map.start.dir] * CELL * 0.35,
+          { rot: angle_for_dir(map.start.dir) });
       }
 
-      // Draw solution katanas
-      if (map.solution && map.solution.katanas) {
-        map.solution.katanas.forEach(function(k) {
-          ctx.strokeStyle = '#e8e8e8';
+      // Overlay layer — everything invisible in the actual game.
+      if (showOverlay && map.solution) {
+        var replay = replay_solution(map);
+        ctx.globalAlpha = 0.9;
+        if (replay.path.length > 1) {
+          ctx.strokeStyle = 'rgba(255,255,255,0.55)';
           ctx.lineWidth = 2;
           ctx.beginPath();
-          ctx.moveTo(k.x * CELL + 6, k.y * CELL + CELL - 6);
-          ctx.lineTo(k.x * CELL + CELL - 6, k.y * CELL + 6);
+          replay.path.forEach(function(p, i) {
+            var px = p.x * CELL + CELL / 2, py = p.y * CELL + CELL / 2;
+            if (i === 0) { ctx.moveTo(px, py); } else { ctx.lineTo(px, py); }
+          });
           ctx.stroke();
+        }
+        Object.keys(replay.run.mine_state || {}).forEach(function(k) {
+          var parts = k.split(',');
+          drawSprite(ctx, 'mine-armed',
+            +parts[0] * CELL + CELL / 2, +parts[1] * CELL + CELL / 2);
         });
+        map.solution.arrows.forEach(function(a) {
+          drawSprite(ctx, 'arrow', a.x * CELL + CELL / 2, a.y * CELL + CELL / 2,
+            { rot: angle_for_dir(a.dir) });
+        });
+        map.solution.katanas.forEach(function(k) {
+          drawSprite(ctx, 'katana', k.x * CELL + CELL / 2, k.y * CELL + CELL / 2);
+        });
+        ctx.globalAlpha = 1;
       }
 
-      // Grid lines
-      ctx.strokeStyle = 'rgba(0,0,0,0.15)';
+      // Grid lines (debug aid).
+      ctx.strokeStyle = 'rgba(0,0,0,0.12)';
       ctx.lineWidth = 1;
-      for (var gx = 0; gx <= map.w; gx++) {
-        ctx.beginPath(); ctx.moveTo(gx * CELL, 0); ctx.lineTo(gx * CELL, map.h * CELL); ctx.stroke();
+      for (var gx = 0; gx <= w; gx++) {
+        ctx.beginPath(); ctx.moveTo(gx * CELL, 0); ctx.lineTo(gx * CELL, h * CELL); ctx.stroke();
       }
-      for (var gy = 0; gy <= map.h; gy++) {
-        ctx.beginPath(); ctx.moveTo(0, gy * CELL); ctx.lineTo(map.w * CELL, gy * CELL); ctx.stroke();
+      for (var gy = 0; gy <= h; gy++) {
+        ctx.beginPath(); ctx.moveTo(0, gy * CELL); ctx.lineTo(w * CELL, gy * CELL); ctx.stroke();
       }
     }
 
@@ -233,9 +296,12 @@
       row('Mines', C.mines);
       row('Katanas', C.katanas + ' (stock: ' + map.katana_stock + ', solution: ' + map.solution.katanas.length + ')');
       row('Herbe coupée', C.cut_grass);
-      if (map.toggle) {
-        row('Toggle', '(' + map.toggle.x + ',' + map.toggle.y + ') — solution: ' + (map.solution.toggles > 0 ? '<span class="ok">déclenché</span>' : '<span class="warn">NON déclenché</span>'));
-      }
+      // Always shown, even on levels without a toggle: the row reads
+      // "— aucun —" there instead of disappearing.
+      row('Toggle', map.toggle
+        ? '(' + map.toggle.x + ',' + map.toggle.y + ') — solution: ' +
+          (map.solution.toggles > 0 ? '<span class="ok">déclenché</span>' : '<span class="warn">NON déclenché</span>')
+        : '<span style="opacity:0.6">— aucun —</span>');
       if (map.vegetable) {
         row('Légume', map.vegetable.id + ' — ' + (map.solution.vegetable_collected ? '<span class="ok">collecté</span>' : '<span class="warn">NON collecté</span>'));
       }
@@ -254,6 +320,7 @@
 
     // ---- Generation ----
     var lastGenMs = 0;
+    var lastMap = null; // last displayed map, for overlay-toggle redraws
 
     // Explicit isNaN check (parseInt(...) || 1 would turn seed 0 into 1) and
     // uint32 normalization, so seeds differing by 2^32 share one identity.
@@ -272,6 +339,7 @@
       var map = generate_map(tier, seed, veg);
       lastGenMs = performance.now() - t0;
       map.seed = seed;
+      lastMap = map;
 
       drawMap(map);
       renderInfo(map, lastGenMs);
@@ -297,8 +365,15 @@
       if (placed) { launch_run(run); }
       var cap = map.w * map.h * 4 + 16; // same step bound as the generator's simulate_solution
       var steps = 0;
-      while (run.state === 'running' && steps < cap) { step_run(run); steps++; }
-      return { run: run, placed: placed, steps: steps };
+      var path = [{ x: run.x, y: run.y }];
+      while (run.state === 'running' && steps < cap) {
+        var evs = step_run(run);
+        for (var i = 0; i < evs.length; i++) {
+          if (evs[i].kind === 'move') { path.push({ x: evs[i].x, y: evs[i].y }); }
+        }
+        steps++;
+      }
+      return { run: run, placed: placed, steps: steps, path: path };
     }
 
     // Returns { checks, failures, skips, replay }. Checks that do not apply to
@@ -372,6 +447,7 @@
         cell.addEventListener('click', (function(m, ms2) {
           return function() {
             document.getElementById('seed').value = m.seed;
+            lastMap = m;
             drawMap(m);
             renderInfo(m, ms2);
           };
@@ -447,6 +523,10 @@
     });
 
     document.getElementById('batch').addEventListener('click', doBatch);
+
+    document.getElementById('overlay').addEventListener('change', function() {
+      if (lastMap) { drawMap(lastMap); }
+    });
 
     // Pin the initial seed from the URL hash (#s=<seed>), same pattern as the
     // sibling pages (e.g. tests/test-render.html reads /[#&]t=(\d+)/).
