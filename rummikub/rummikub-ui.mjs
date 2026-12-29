@@ -521,6 +521,10 @@ export function hint_status_message(h) {
     if (pending) {
         return check.reason;
     }
+    if (state.pool.length === 0) {
+        // the draw button reads "Fin de partie" when the pool is empty
+        return 'Aucune tuile jouable pour le moment : pioche vide, utilisez « Fin de partie ».';
+    }
     return 'Aucune tuile jouable pour le moment : piochez.';
 }
 
@@ -532,6 +536,20 @@ export function on_hint() {
     hint = find_hint(hint_mode, AI_LEVELS.hard);
     set_status(hint_status_message(hint), 'hint');
     render();
+}
+
+// Release-notes header button state: orange with a dot badge and a
+// "non lues" label while the running version is newer than the seen one,
+// neutral otherwise. Single place that owns the link state, called at boot
+// and whenever the notes modal closes.
+export function update_notes_link() {
+    var link = document.getElementById('btn-release-notes');
+    if (!link) {
+        return;
+    }
+    var unseen = is_newer_version(RUMMIKUB_VERSION, load_last_version_seen());
+    link.classList.toggle('has-news', unseen);
+    link.setAttribute('aria-label', unseen ? 'Nouveautés, non lues' : 'Nouveautés');
 }
 
 if (typeof document !== 'undefined' && !globalThis.__RUMMIKUB_NO_BOOT__) {
@@ -565,18 +583,10 @@ if (typeof document !== 'undefined' && !globalThis.__RUMMIKUB_NO_BOOT__) {
     document.addEventListener('pointerup', on_pointer_up);
     document.addEventListener('pointercancel', on_pointer_cancel);
 
-    // Release notes: the header link is always present — bright orange while
-    // the running version is newer than the last one the player saw notes
-    // for, neutral once they have been consulted (closing turns it neutral).
-    var notes_link = document.getElementById('btn-release-notes');
-    notes_link.classList.toggle('has-news',
-        is_newer_version(RUMMIKUB_VERSION, load_last_version_seen()));
-    notes_link.addEventListener('click', function(event) {
-        // a link that opens a dialog, not a navigation
-        event.preventDefault();
-        tap_feedback();
-        open_release_notes_modal();
-    });
+    // Release notes: the header button is always present — orange with a
+    // "non lues" label while there are unseen news, neutral once consulted.
+    update_notes_link();
+    bind_button('btn-release-notes', open_release_notes_modal);
     bind_button('btn-close-release-notes', close_release_notes_modal);
 
     // resume the saved game when there is one, else deal a fresh one
@@ -589,5 +599,10 @@ if (typeof document !== 'undefined' && !globalThis.__RUMMIKUB_NO_BOOT__) {
         if (!maybe_open_board_tour()) {
             animate_initial_deal();
         }
+    }
+    // a reload during an AI round left the save marked as pending: the
+    // persisted position is the pre-round one, so re-run the round from it
+    if (state && state.ai_round_pending) {
+        maybe_run_ai_turns();
     }
 }

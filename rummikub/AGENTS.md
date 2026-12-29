@@ -154,7 +154,10 @@ evaluate every module.
   (last app version whose release notes were seen), `rummikub-dumps` (optional
   50-entry debug ring buffer). Saves occur on new games and committed turns, not
   every pending tile move. Unvalidated rearrangements are intentionally lost on
-  reload; won games are retained, lost/drawn games clear the save.
+  reload; won games are retained, lost/drawn games clear the save. The game
+  payload carries an `ai_round_pending` flag: set when an AI round starts and
+  cleared by the round's final save, so a reload mid-round restores the
+  pre-round position and boot re-runs the round from it.
 - **CSS layering**: shared base → shared components → app overrides. Preserve
   existing accessibility and responsive media queries.
 - **Accessibility**: keyboard operation, ARIA live regions, dialog focus

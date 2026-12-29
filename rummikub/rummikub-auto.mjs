@@ -3,14 +3,13 @@
 
 import { settings, hint_mode } from './rummikub-rules.mjs';
 import {
-    state, snapshot, save_game, container_of, normalize_meld, set_defer_normalize,
-    has_pending_changes, can_validate_now
+    state, snapshot, save_game, container_of, normalize_meld, set_defer_normalize
 } from './rummikub-engine.mjs';
 import { find_hint, apply_plan_step } from './rummikub-hint.mjs';
 import { AI_LEVELS, ai_play_turn } from './rummikub-ai.mjs';
 import {
     render, set_status, auto_playing, set_auto_playing, set_ai_view, set_hint,
-    NO_FURTHER_MOVE_MESSAGE
+    hint_status_message
 } from './rummikub-ui.mjs';
 import { log_state_dump } from './rummikub-dump.mjs';
 
@@ -30,6 +29,13 @@ async function maybe_run_ai_turns() {
     if (!state.opponents || state.opponents.length === 0) {
         return;
     }
+    // Mark the round in the save before the first await: saves are suspended
+    // while opponents play (run_as), so the persisted position stays the
+    // pre-round one and a reload mid-round can simply re-run the round from
+    // there (boot checks the flag). The flag travels with the save, so the
+    // final save below clears it atomically with the committed position.
+    state.ai_round_pending = true;
+    save_game();
     set_auto_playing(true);
     set_ai_view({ human_rack: state.rack.slice() });
     var gid = state.game_id;
@@ -67,6 +73,7 @@ async function maybe_run_ai_turns() {
     }
     // fresh turn baseline for the human: the AI committed table changes
     state.turn_start = snapshot();
+    state.ai_round_pending = false;
     save_game(); // persist the position once the AI turns are done
     set_ai_view(null);
     set_auto_playing(false);
@@ -156,17 +163,11 @@ async function on_auto() {
     if (played_any) {
         set_status('Coups joués : validez le tour, ou annulez pour revenir en arrière.', 'hint');
     } else {
-        set_status(auto_no_move_message(), 'hint');
+        // same canonical message as a hint that found nothing, so both
+        // buttons always agree (valid pose, invalid pose, empty pool, draw)
+        set_status(hint_status_message(null), 'hint');
     }
     render();
-}
-
-// Status message when auto-play found nothing to play: a valid pending pose
-// gets the same "no further move" message as the hint button; anything else
-// keeps the draw advice.
-export function auto_no_move_message() {
-    return has_pending_changes() && can_validate_now().ok ?
-        NO_FURTHER_MOVE_MESSAGE : 'Aucune tuile jouable pour le moment : piochez.';
 }
 
 // Async functions are exported here (not inline) so the test loader's

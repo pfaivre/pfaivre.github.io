@@ -2653,23 +2653,22 @@ test('release notes modal: open records the seen version, close turns the link n
     }, store);
 });
 
-test('release notes modal: nothing new still opens the latest notes', () => {
-    // The header link is a permanent entry point: with nothing newer, the
-    // latest notes are shown rather than an empty dialog.
+test('release notes modal: fallback notes are display-only and never move the seen marker back', () => {
+    // A newer tab recorded a newer version: the fallback must not overwrite it.
     const store = { 'rummikub-version-seen': 'v999' };
     withModalDom((dom) => {
         const shown = R.open_release_notes_modal();
-        assert.equal(shown.length, 1, 'only the latest entry is shown');
+        assert.equal(shown.length, 1, 'the latest entry is displayed');
         assert.equal(shown[0].version, R.RELEASE_NOTES[0].version);
         assert.equal(dom.elements['release-notes-modal'].classList.contains('hidden'), false, 'modal opens');
         assert.equal(dom.elements['release-notes-content'].children.length, 1, 'one entry rendered');
-        assert.equal(store['rummikub-version-seen'], R.RELEASE_NOTES[0].version,
-            'the seen version is brought up to date');
+        assert.equal(store['rummikub-version-seen'], 'v999', 'the seen marker is never moved backwards');
         R.close_release_notes_modal();
     }, store);
 });
 
 test('modal: Escape closes the open modal and consumes the event', () => {
+    const store = {};
     withModalDom((dom) => {
         let prevented = 0;
         let stopped = 0;
@@ -2692,7 +2691,7 @@ test('modal: Escape closes the open modal and consumes the event', () => {
         assert.equal(dom.elements['release-notes-modal'].classList.contains('hidden'), true, 'modal closed');
         assert.equal(dom.elements['btn-release-notes'].classList.contains('has-news'), false,
             'the release-notes close wrapper ran (link turned neutral)');
-    });
+    }, store);
 });
 
 test('modal: Tab cycles focus inside the open modal', () => {
@@ -2782,6 +2781,14 @@ test('drag: drop point follows the hovering ghost on touch, the pointer on mouse
             remove: () => {},
             offsetWidth: 120,
             offsetHeight: 60,
+            getBoundingClientRect: function() {
+                return {
+                    left: parseFloat(this.style.left) || 0,
+                    top: parseFloat(this.style.top) || 0,
+                    width: this.offsetWidth,
+                    height: this.offsetHeight,
+                };
+            },
         };
     }
     globalThis.document = {
@@ -2811,6 +2818,17 @@ test('drag: drop point follows the hovering ghost on touch, the pointer on mouse
         R.start_drag_ghost({ clientX: 50, clientY: 200, pointerType: 'mouse' });
         const m = R.drop_point({ clientX: 50, clientY: 200, pointerType: 'mouse' });
         assert.deepEqual(m, { x: 50, y: 200 }, 'mouse drop point is the pointer itself');
+        R.cleanup_drag();
+        R.on_pointer_cancel();
+
+        // pointer-up at a position the last move never reached: the ghost is
+        // repositioned first, so the drop point follows the final position.
+        R.on_tile_pointer_down({ button: 0, clientX: 100, clientY: 300, pointerType: 'touch' }, tile);
+        R.start_drag_ghost({ clientX: 100, clientY: 300, pointerType: 'touch' });
+        R.move_drag_ghost({ clientX: 200, clientY: 320, pointerType: 'touch' });
+        const p2 = R.drop_point({ clientX: 200, clientY: 320, pointerType: 'touch' });
+        // ghost at left = 200 - 120/2 = 140, top = 320 - 40 gap - 60 = 220
+        assert.deepEqual(p2, { x: 200, y: 250 }, 'drop point follows the final pointer position');
         R.cleanup_drag();
         R.on_pointer_cancel();
     } finally {
@@ -2889,21 +2907,64 @@ test('hint status: valid pending pose with no further move suggests validating',
     assert.match(R.hint_status_message(null), /Pas d'autre pose possible/);
 });
 
-test('auto-play: the no-move message matches the situation', () => {
-    // No pending changes: the draw advice stays.
-    setup({ rack: [T(1, 0, 1)], table: [] });
-    assert.equal(R.has_pending_changes(), false);
-    assert.equal(R.auto_no_move_message(), 'Aucune tuile jouable pour le moment : piochez.');
+test('status messages: no-move advice matches the situation (shared by hint and auto-play)', () => {
+    // No pending changes, non-empty pool: draw advice.
+    setup({ rack: [T(1, 0, 1)], table: [], pool: [T('p', 0, 9)] });
+    assert.equal(R.hint_status_message(null), 'Aucune tuile jouable pour le moment : piochez.');
 
-    // Valid pending pose: same message as the hint button.
+    // No pending changes, empty pool: the draw button reads "Fin de partie".
+    setup({ rack: [T(1, 0, 1)], table: [], pool: [] });
+    assert.match(R.hint_status_message(null), /Fin de partie/);
+
+    // Valid pending pose: the shared no-further-move message.
     setup({ rack: [T(1, 0, 1), T(2, 0, 2), T(3, 0, 3)], table: [], initial_done: true });
     R.create_meld(R.getState().rack.slice());
-    assert.equal(R.auto_no_move_message(), R.NO_FURTHER_MOVE_MESSAGE);
+    assert.equal(R.hint_status_message(null), R.NO_FURTHER_MOVE_MESSAGE);
 
-    // Invalid pending pose (table tile back in the rack): draw advice stays.
+    // Invalid pending pose: the validation reason, not draw advice.
     setup({ rack: [T('d', 0, 4)], table: [[T('a', 0, 1), T('b', 0, 2), T('c', 0, 3)]], initial_done: true });
     R.move_tiles_to_rack([R.getState().table[0][0]]);
-    assert.equal(R.has_pending_changes(), true);
-    assert.equal(R.can_validate_now().ok, false);
-    assert.equal(R.auto_no_move_message(), 'Aucune tuile jouable pour le moment : piochez.');
+    assert.equal(R.hint_status_message(null), R.can_validate_now().reason);
+});
+
+test('release notes header button: state and label follow the seen version', () => {
+    const store = {};
+    withModalDom((dom) => {
+        const link = dom.elements['btn-release-notes'];
+        R.update_notes_link();
+        assert.equal(link.classList.contains('has-news'), true, 'unseen news: orange state');
+        assert.equal(link.getAttribute('aria-label'), 'Nouveautés, non lues');
+        store['rummikub-version-seen'] = R.RUMMIKUB_VERSION;
+        R.update_notes_link();
+        assert.equal(link.classList.contains('has-news'), false, 'consulted: neutral');
+        assert.equal(link.getAttribute('aria-label'), 'Nouveautés');
+    }, store);
+});
+
+test('persistence: the AI-round pending flag round-trips through the save', () => {
+    const store = {};
+    const previousStorage = globalThis.localStorage;
+    globalThis.localStorage = {
+        getItem: (k) => (k in store ? store[k] : null),
+        setItem: (k, v) => { store[k] = String(v); },
+        removeItem: (k) => { delete store[k]; },
+    };
+    try {
+        R.new_game();
+        R.getState().ai_round_pending = true;
+        R.save_game();
+        R.getState().ai_round_pending = false; // simulate the reload wiping live state
+        assert.equal(R.load_saved_game(), true);
+        assert.equal(R.getState().ai_round_pending, true,
+            'a reload mid-AI-round knows the round must resume');
+    } finally {
+        globalThis.localStorage = previousStorage;
+    }
+});
+
+test('persistence: a non-boolean AI-round flag invalidates the save', () => {
+    R.new_game();
+    const payload = R.save_payload();
+    payload.game.ai_round_pending = 'yes';
+    assert.equal(R.restore_saved_payload(payload), false);
 });

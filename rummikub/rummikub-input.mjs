@@ -129,7 +129,7 @@ export function on_new_meld() {
 
 /* ---------- Drag & drop ---------- */
 
-export var drag = null;            // { tiles, startX, startY, active, ghost, ghost_x, ghost_y, target }
+export var drag = null;            // { tiles, startX, startY, active, ghost, target }
 export var suppress_next_click = false;
 export var DRAG_THRESHOLD_PX = 6;
 // gap kept between the fingertip and the bottom of the drag ghost on touch
@@ -147,8 +147,6 @@ export function on_tile_pointer_down(event, tile) {
         startY: event.clientY,
         active: false,
         ghost: null,
-        ghost_x: 0,
-        ghost_y: 0,
         target: null
     };
 }
@@ -184,8 +182,6 @@ export function move_drag_ghost(event) {
     if (event.pointerType === 'mouse') {
         drag.ghost.style.left = (event.clientX + 10) + 'px';
         drag.ghost.style.top = (event.clientY + 10) + 'px';
-        drag.ghost_x = event.clientX + 10;
-        drag.ghost_y = event.clientY + 10;
         return;
     }
     // touch/pen: the finger covers the area around the contact point, so the
@@ -199,20 +195,17 @@ export function move_drag_ghost(event) {
         event.clientY - DRAG_GHOST_FINGER_GAP_PX - h);
     drag.ghost.style.left = x + 'px';
     drag.ghost.style.top = y + 'px';
-    drag.ghost_x = x;
-    drag.ghost_y = y;
 }
 
 // Point used to find the drop target: the pointer for a mouse; on touch the
 // finger covers the contact point and the ghost floats above it, so target
-// what is behind the hovering tiles (the ghost's center) instead of what is
-// below the finger.
+// what is behind the hovering tiles. The ghost is measured with
+// getBoundingClientRect, which shares its coordinate space with
+// elementFromPoint and clientX/Y (style left/top can be offset on iOS).
 export function drop_point(event) {
     if (event.pointerType !== 'mouse' && drag && drag.ghost) {
-        return {
-            x: drag.ghost_x + drag.ghost.offsetWidth / 2,
-            y: drag.ghost_y + drag.ghost.offsetHeight / 2
-        };
+        var r = drag.ghost.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
     }
     return { x: event.clientX, y: event.clientY };
 }
@@ -337,8 +330,10 @@ export function on_pointer_up(event) {
         return;
     }
     if (drag.active) {
-        // same point rule as during the move, so the applied target matches
-        // the highlighted one (ghost center on touch, pointer on mouse)
+        // reposition the ghost at the final pointer position first, so the
+        // applied target matches the highlighted one even when pointer-up
+        // lands somewhere the last move never reached
+        move_drag_ghost(event);
         var point = drop_point(event);
         drag.target = drop_target_at(point.x, point.y);
         apply_drop();

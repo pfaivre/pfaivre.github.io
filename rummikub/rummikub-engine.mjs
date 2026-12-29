@@ -143,7 +143,10 @@ export function new_game() {
         winner: null,   // name of the winner in AI mode (null = draw)
         opponents: [],  // AI mode: [{ name, rack, initial_done, thinking }]
         game_id: ++game_counter,
-        history: []
+        history: [],
+        // true while an AI round is in progress: the save then holds the
+        // pre-round position and a reload re-runs the round (see auto.mjs)
+        ai_round_pending: false
     };
     for (var i = 0; i < n_opp; i++) {
         state.opponents.push({
@@ -654,7 +657,8 @@ export function save_payload() {
             winner: state.winner,
             opponents: state.opponents,
             game_id: state.game_id,
-            history: state.history
+            history: state.history,
+            ai_round_pending: state.ai_round_pending === true
         }
     };
 }
@@ -698,6 +702,7 @@ export function restore_saved_payload(data) {
         (g.win_by !== null && g.win_by !== 'rack' && g.win_by !== 'points') ||
         (g.winner !== null && typeof g.winner !== 'string') ||
         !Number.isInteger(g.game_id) || g.game_id < 0 ||
+        (g.ai_round_pending !== undefined && typeof g.ai_round_pending !== 'boolean') ||
         !Array.isArray(g.opponents) || !Array.isArray(g.history)) {
         return false;
     }
@@ -802,7 +807,8 @@ export function restore_saved_payload(data) {
             return { name: opp.name, rack: opp.rack, initial_done: opp.initial_done, thinking: false };
         }),
         game_id: g.game_id,
-        history: g.history
+        history: g.history,
+        ai_round_pending: g.ai_round_pending === true
     };
     selected = [];
     return true;
