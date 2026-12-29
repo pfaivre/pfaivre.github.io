@@ -97,7 +97,9 @@ function draw_seasonal_button_details(c, fx, fy, fw, fh, theme, upx, seed) {
         var overhang = upx(3);
         var capBase = upx(6);
         var waveAmp = upx(2);
-        var innerW = fw - 2 * corner;
+        var snowPad = u1; // extend 1px beyond each side to cover button side borders
+        var innerW = fw - 2 * corner + 2 * snowPad;
+        var snowX = fx + corner - snowPad;
         var snowTop = fy - overhang;
         var cornerRadius = upx(3); // rounded top corners: 3px staircase
         // First pass: compute each column's snow top Y (rounded corners)
@@ -124,7 +126,7 @@ function draw_seasonal_button_details(c, fx, fy, fw, fh, theme, upx, seed) {
         // column. Transparent black (not grey-blue), 4px gradient fading
         // downward from each column's snow bottom.
         for (var col2 = 0; col2 < innerW; col2 += u1) {
-            var colX2 = fx + corner + col2;
+            var colX2 = snowX + col2;
             var bottom = colBottoms[col2 / u1];
             c.fillStyle = 'rgba(0,0,0,0.40)';
             c.fillRect(colX2, bottom, u1, u1);
@@ -138,7 +140,7 @@ function draw_seasonal_button_details(c, fx, fy, fw, fh, theme, upx, seed) {
         // Snow cap drawn column-by-column: rounded top corners + wavy
         // bottom edge. Each column starts at its own top Y.
         for (var col3 = 0; col3 < innerW; col3 += u1) {
-            var colX3 = fx + corner + col3;
+            var colX3 = snowX + col3;
             var colTop = colTops[col3 / u1];
             var colBottom = colBottoms[col3 / u1];
             var colH3 = colBottom - colTop;
@@ -160,8 +162,8 @@ function draw_seasonal_button_details(c, fx, fy, fw, fh, theme, upx, seed) {
         // Snow drips.
         c.fillStyle = '#dcebf5';
         var dripW = upx(2), dripH = upx(3);
-        var drip1X = fx + corner + Math.floor(rng() * (innerW - dripW));
-        var drip2X = fx + corner + Math.floor(rng() * (innerW - dripW));
+        var drip1X = snowX + Math.floor(rng() * (innerW - dripW));
+        var drip2X = snowX + Math.floor(rng() * (innerW - dripW));
         c.fillRect(drip1X, fy + capBase + waveAmp, dripW, dripH);
         c.fillRect(drip2X, fy + capBase + waveAmp, dripW, dripH);
     } else if (theme === 'autumn') {
