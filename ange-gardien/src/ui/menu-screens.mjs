@@ -1,6 +1,7 @@
 export function createMenuScreens({
     VEGETABLES, option_level, get_save, get_widgets, widget_by_action,
-    current_layout, fw, ux, ts, scroll_offset, clamp_current_scroll
+    current_layout, fw, ux, ts, scroll_offset, clamp_current_scroll,
+    theme_for_tier
 }) {
     function draw_intro(r) {
         var layout = current_layout();
@@ -106,7 +107,13 @@ export function createMenuScreens({
             var locked = n > save.unlocked_level;
             var stars = save.stars[n] || 0;
             var best = save.best[n];
-            r.draw_button({ x: w.x, y: w.y, w: w.w, h: w.h, disabled: locked, focused: w.focused, pressed: w.pressed, hover: w.hover, wood: true, wood_seed: n });
+            // Seasonal button details (v59): each level's button carries
+            // additive decorations keyed by its environment theme — snow
+            // caps for winter levels (13-18), leaf accents for autumn
+            // (7-12), nothing for meadow (1-6). theme_for_tier takes the
+            // 0-based level index and maps it through THEME_BAND_SIZE.
+            var levelTheme = theme_for_tier(n - 1).id;
+            r.draw_button({ x: w.x, y: w.y, w: w.w, h: w.h, disabled: locked, focused: w.focused, pressed: w.pressed, hover: w.hover, wood: true, wood_seed: n, theme: levelTheme });
             // Compact tiers (short frames) drop the best-score line and use
             // cell-height-proportional offsets so the number and stars stay
             // inside the smaller cell; tier 0 keeps the historical layout.

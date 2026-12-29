@@ -76,7 +76,8 @@ function menuFixture(options) {
         ux: value => Math.round(value * scale),
         ts: value => Math.max(1, Math.round(value * scale)),
         scroll_offset: () => scrollOffset,
-        clamp_current_scroll: () => clampedOffset
+        clamp_current_scroll: () => clampedOffset,
+        theme_for_tier: E.theme_for_tier
     });
     return { screens, renderer, calls: renderer.calls };
 }
@@ -198,6 +199,35 @@ test('menu screens: wide levels preserve jackpot text and the completion star', 
     assertTrue(texts.includes('Jackpotager : 0/' + E.VEGETABLES.length + ' légumes'));
     assertTrue(menuCalls(f.calls, 'sprite').some(call => call[1] === 'ui-star'));
     assertEqual(menuCalls(f.calls, 'sprite_flat').length, E.VEGETABLES.length);
+});
+
+test('menu screens: level buttons carry their environment theme (v59 seasonal details)', () => {
+    const widgets = [
+        { action: 'level_1', x: 10, y: 110, w: 40, h: 60, data: { n: 1 } },
+        { action: 'level_6', x: 60, y: 110, w: 40, h: 60, data: { n: 6 } },
+        { action: 'level_7', x: 110, y: 110, w: 40, h: 60, data: { n: 7 } },
+        { action: 'level_12', x: 160, y: 110, w: 40, h: 60, data: { n: 12 } },
+        { action: 'level_13', x: 210, y: 110, w: 40, h: 60, data: { n: 13 } },
+        { action: 'level_18', x: 260, y: 110, w: 40, h: 60, data: { n: 18 } }
+    ];
+    const save = menuSave({ unlocked_level: 18 });
+    const f = menuFixture({
+        save,
+        widgets,
+        layout: { narrow: false, viewportTop: 100, viewportH: 200, maxScroll: 0 }
+    });
+    f.screens.draw_levels(f.renderer);
+    const levelButtons = menuCalls(f.calls, 'draw_button').filter(call => call[1].wood_seed !== undefined);
+    assertEqual(levelButtons.length, 6);
+    // Meadow: levels 1-6
+    assertEqual(levelButtons[0][1].theme, 'meadow', 'level 1 is meadow');
+    assertEqual(levelButtons[1][1].theme, 'meadow', 'level 6 is meadow');
+    // Autumn: levels 7-12
+    assertEqual(levelButtons[2][1].theme, 'autumn', 'level 7 is autumn');
+    assertEqual(levelButtons[3][1].theme, 'autumn', 'level 12 is autumn');
+    // Winter: levels 13-18
+    assertEqual(levelButtons[4][1].theme, 'winter', 'level 13 is winter');
+    assertEqual(levelButtons[5][1].theme, 'winter', 'level 18 is winter');
 });
 
 function shopRow(item, y, index) {

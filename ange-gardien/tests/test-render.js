@@ -363,7 +363,7 @@ test('render: UI chrome knocks UI_CORNER_R virtual pixels out of every corner', 
     r.draw_button({ x: 10, y: 20, w: 120, h: 36, disabled: true });
     assertDeepEqual(rects(5, 3), [[11, 20, 118, 36], [10, 21, 1, 34], [129, 21, 1, 34]],
         'disabled veil skips the corners too');
-    assertDeepEqual(styles(5, 3), ['rgba(16,26,38,0.5)', 'rgba(16,26,38,0.5)', 'rgba(16,26,38,0.5)'],
+    assertDeepEqual(styles(5, 3), ['rgba(16,26,38,0.25)', 'rgba(16,26,38,0.25)', 'rgba(16,26,38,0.25)'],
         'veil keeps its translucent color on all three rects');
     // The selected ring is disjoint bands + corner strips (8 rects at
     // scale 1) that also leave the corners unpainted.
@@ -491,6 +491,49 @@ test('render: UI chrome knocks UI_CORNER_R virtual pixels out of every corner', 
     });
 });
 
+test('render: seasonal button details — winter snow cap, autumn leaves, meadow none (v59)', () => {
+    function buttonFills(theme, seed) {
+        const fills = [];
+        const ctx = { fillStyle: '',
+            fillRect: function() { fills.push([ctx.fillStyle].concat(Array.prototype.slice.call(arguments))); },
+            drawImage: function() {}, strokeRect: function() {} };
+        const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return ctx; } });
+        r.atlas = null; r.frames = {};
+        r.uiLayout = { scale: 1 };
+        r.wood_texture = function() { return { width: 76, height: 56 }; };
+        r.draw_button({ x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: seed || 7, theme: theme });
+        return fills;
+    }
+
+    // Meadow: no seasonal details — only the wood blit (drawImage, not fillRect).
+    const meadowFills = buttonFills('meadow', 1);
+    assertEqual(meadowFills.length, 0, 'meadow button has no seasonal fillRect calls');
+
+    // Winter: snow cap (#e4f0f8), highlight (#ffffff), drips (#dcebf5).
+    const winterFills = buttonFills('winter', 13);
+    const winterColors = winterFills.map(f => f[0]);
+    assertTrue(winterColors.includes('#e4f0f8'), 'winter has snow cap base color');
+    assertTrue(winterColors.includes('#ffffff'), 'winter has snow cap highlight');
+    assertTrue(winterColors.includes('#dcebf5'), 'winter has snow drips');
+    // Snow cap is at the top of the button (y=140), 3px tall at scale 1.
+    const capFill = winterFills.find(f => f[0] === '#e4f0f8');
+    assertEqual(capFill[2], 140, 'snow cap starts at button top');
+    assertTrue(capFill[4] <= 3, 'snow cap is at most 3px tall at scale 1');
+
+    // Autumn: three leaf accents in autumn leaf colors.
+    const autumnFills = buttonFills('autumn', 7);
+    const autumnColors = autumnFills.map(f => f[0]);
+    assertTrue(autumnColors.includes('#c25e22'), 'autumn has dark orange leaf');
+    assertTrue(autumnColors.includes('#d97e2e'), 'autumn has mid orange leaf');
+    assertTrue(autumnColors.includes('#eba24a'), 'autumn has light orange leaf');
+    // Each leaf is a 2-rect diamond, so 3 leaves = 6 fillRect calls.
+    assertEqual(autumnFills.length, 6, 'autumn draws 3 leaf diamonds (6 rects)');
+
+    // No theme (undefined): no seasonal details.
+    const noThemeFills = buttonFills(undefined, 1);
+    assertEqual(noThemeFills.length, 0, 'button without theme has no seasonal details');
+});
+
 test('render: softened corners hold on the raster — corners untouched, overlays painted once', () => {
     function buttonRaster(scale, opts) {
         const rc = raster_ctx(160, 80);
@@ -524,7 +567,7 @@ test('render: softened corners hold on the raster — corners untouched, overlay
     // The disabled veil paints every non-corner pixel EXACTLY once.
     [1, 2].forEach(scale => {
         const rc = buttonRaster(scale, { disabled: true });
-        const cov = coverage(rc, 'rgba(16,26,38,0.5)');
+        const cov = coverage(rc, 'rgba(16,26,38,0.25)');
         const rr = Math.max(1, Math.round(R.UI_CORNER_R * scale));
         for (let yy = Y; yy < Y + H; yy++) {
             for (let xx = X; xx < X + W; xx++) {
@@ -567,7 +610,7 @@ test('render: softened corners hold on the raster — corners untouched, overlay
         r.wood_texture = function() { return { width: 76, height: 56 }; };
         // x=17 at scale 2 snaps to 18; the veil must use the snapped rect.
         r.draw_button({ x: 17, y: 20, w: 76, h: 56, wood: true, wood_seed: 7, disabled: true });
-        const cov = coverage(rc, 'rgba(16,26,38,0.5)');
+        const cov = coverage(rc, 'rgba(16,26,38,0.25)');
         assertEqual(cov[20 * rc.w + 17], 0, 'veil never paints the unsnapped column');
         assertEqual(cov[20 * rc.w + 18], 0, 'snapped corner untouched');
         assertEqual(cov[21 * rc.w + 18], 0, 'snapped corner row untouched');

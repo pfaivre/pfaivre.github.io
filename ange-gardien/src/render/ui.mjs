@@ -82,6 +82,52 @@ function fill_soft_ring(c, x, y, w, h, t, r) {
     }
 }
 
+// Seasonal details for level-select buttons (v59): additive decorations drawn
+// on top of the wood face, keyed by the level's environment theme. No color
+// tinting — the wood grain stays untouched. Winter gets a snow cap along the
+// top edge (following the softened corners) with two small drips; autumn gets
+// three small leaf accents scattered on the face; meadow gets nothing.
+// All geometry is in frame px, snapped to the virtual grid via upx().
+function draw_seasonal_button_details(c, fx, fy, fw, fh, theme, upx, seed) {
+    if (theme === 'winter') {
+        var u1 = upx(1);
+        var capH = upx(3);
+        var corner = upx(UI_CORNER_R);
+        // Snow cap: cool-white strip along the top edge, notched at corners.
+        c.fillStyle = '#e4f0f8';
+        c.fillRect(fx + corner, fy, fw - 2 * corner, capH);
+        c.fillRect(fx, fy + corner, corner, capH - corner);
+        c.fillRect(fx + fw - corner, fy + corner, corner, capH - corner);
+        // Bright highlight on the very top row.
+        c.fillStyle = '#ffffff';
+        c.fillRect(fx + corner, fy, fw - 2 * corner, u1);
+        // Two small drips hanging below the cap, positioned by seed so each
+        // level's button looks slightly different.
+        var rng = make_rng((seed || 0) ^ 0x5EED);
+        c.fillStyle = '#dcebf5';
+        var dripW = upx(2), dripH = upx(2);
+        var drip1X = fx + corner + Math.floor(rng() * (fw - 2 * corner - dripW));
+        var drip2X = fx + corner + Math.floor(rng() * (fw - 2 * corner - dripW));
+        c.fillRect(drip1X, fy + capH, dripW, dripH);
+        c.fillRect(drip2X, fy + capH, dripW, dripH);
+    } else if (theme === 'autumn') {
+        // Three small leaf accents: tiny diamonds in autumn leaf colors,
+        // scattered on the face at seed-derived positions.
+        var leafColors = ['#c25e22', '#d97e2e', '#eba24a'];
+        var rngA = make_rng((seed || 0) ^ 0xA07);
+        var u1a = upx(1), u2a = upx(2);
+        var margin = upx(6);
+        for (var i = 0; i < 3; i++) {
+            var lx = fx + margin + Math.floor(rngA() * (fw - 2 * margin - u2a));
+            var ly = fy + margin + Math.floor(rngA() * (fh - 2 * margin - u2a));
+            c.fillStyle = leafColors[i % leafColors.length];
+            // Diamond: a 2x2 virtual-px cross.
+            c.fillRect(lx, ly + u1a, u2a, u1a);
+            c.fillRect(lx + u1a, ly, u1a, u2a);
+        }
+    }
+}
+
 export function bake_wood_texture(c, rng, w, h) {
     var P = WOOD_TEXTURE_PALETTE;
     function fill(x, y, ww, hh, col) {
@@ -215,6 +261,14 @@ Renderer.prototype.draw_button = function(b) {
         var R = snap_rect(x, y + dy, w, h, s);
         fx = R[0]; fy = R[1]; fw = R[2]; fh = R[3];
         this.draw_wood_face(fx, fy, fw, fh, hover, b.wood_seed);
+        // Seasonal details for level-select buttons (v59): snow caps for
+        // winter levels, leaf accents for autumn levels. Drawn on top of
+        // the wood face, before overlays, so the disabled veil still dims
+        // them uniformly.
+        if (b.theme && b.theme !== 'meadow') {
+            draw_seasonal_button_details(ctx, fx, fy, fw, fh, b.theme,
+                this.upx.bind(this), b.wood_seed);
+        }
     } else {
         // Danger face keeps WCAG AA contrast with the cream label in both
         // states: #fff6e2 on #b03e3e is 5.4:1, on hover #bf4646 4.7:1.
@@ -239,7 +293,7 @@ Renderer.prototype.draw_button = function(b) {
         fill_soft_ring(ctx, fx, fy, fw, fh, u2, uR);
     }
     if (b.disabled) {
-        ctx.fillStyle = 'rgba(16,26,38,0.5)';
+        ctx.fillStyle = 'rgba(16,26,38,0.25)';
         fill_soft_rect(ctx, fx, fy, fw, fh, uR);
     }
     var uiScale = s;
