@@ -498,7 +498,9 @@ test('render: seasonal button details — winter snow cap, autumn leaves, meadow
         const fills = [];
         const ctx = { fillStyle: '',
             fillRect: function() { fills.push([ctx.fillStyle].concat(Array.prototype.slice.call(arguments))); },
-            drawImage: function() {}, strokeRect: function() {} };
+            drawImage: function() {}, strokeRect: function() {},
+            save: function() {}, restore: function() {},
+            translate: function() {}, rotate: function() {} };
         const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return ctx; } });
         r.atlas = null; r.frames = {};
         r.uiLayout = { scale: 1 };
@@ -519,26 +521,28 @@ test('render: seasonal button details — winter snow cap, autumn leaves, meadow
     assertTrue(winterColors.includes('#dcebf5'), 'winter has self-shadow light tone');
     assertTrue(winterColors.includes('#c2d8e6'), 'winter has self-shadow mid tone');
     assertTrue(winterColors.includes('#a8c4d8'), 'winter has self-shadow deep tone');
-    assertTrue(winterColors.includes('rgba(40,60,90,0.45)'), 'winter has cast shadow on wood (dark)');
-    assertTrue(winterColors.includes('rgba(40,60,90,0.30)'), 'winter has cast shadow mid tone');
-    assertTrue(winterColors.includes('rgba(40,60,90,0.18)'), 'winter has cast shadow fade');
-    assertTrue(winterColors.includes('rgba(40,60,90,0.08)'), 'winter has cast shadow outer fade');
-    assertTrue(winterColors.includes('#a8c4d8'), 'winter has deep self-shadow tone');
+    // Cast shadow: transparent black (not grey-blue), follows snow curve.
+    assertTrue(winterColors.includes('rgba(0,0,0,0.40)'), 'winter has cast shadow (dark, transparent black)');
+    assertTrue(winterColors.includes('rgba(0,0,0,0.25)'), 'winter has cast shadow mid tone');
+    assertTrue(winterColors.includes('rgba(0,0,0,0.12)'), 'winter has cast shadow fade');
+    assertTrue(winterColors.includes('rgba(0,0,0,0.05)'), 'winter has cast shadow outer fade');
     // Snow overhangs above the button top (y=140): some fills start above 140.
     const aboveButton = winterFills.filter(f => f[2] < 140);
     assertTrue(aboveButton.length > 0, 'snow cap overhangs above the button top');
     // Snow is drawn column-by-column: many more fills than the old flat strip.
     assertTrue(winterFills.length > 20, 'winter snow has per-column wavy detail');
 
-    // Autumn: three round leaf shapes with body, vein cross, and stem.
+    // Autumn: three pointy-oval leaves rotated over 360°, with seam + stem.
+    // Each leaf draws ~47 individual pixel rects (nearest-neighbor rotation).
     const autumnFills = buttonFills('autumn', 7);
     const autumnColors = autumnFills.map(f => f[0]);
     assertTrue(autumnColors.includes('#c25e22'), 'autumn has dark orange leaf body');
     assertTrue(autumnColors.includes('#d97e2e'), 'autumn has mid orange leaf body');
     assertTrue(autumnColors.includes('#eba24a'), 'autumn has light orange leaf body');
-    assertTrue(autumnColors.includes('#8f3f1c'), 'autumn has dark stem/vein color');
-    // Each leaf: 7 circle rows + 2 vein rects + 1 stem = 10 rects; 3 leaves = 30.
-    assertEqual(autumnFills.length, 30, 'autumn draws 3 round leaves (30 rects)');
+    assertTrue(autumnColors.includes('#8f3f1c'), 'autumn has dark seam/stem color');
+    // Each leaf draws ~47 pixel rects (40 body + 6 seam + 1 stem, minus
+    // out-of-bounds after rotation); 3 leaves = ~141 rects total.
+    assertTrue(autumnFills.length > 100, 'autumn draws per-pixel rotated leaves (' + autumnFills.length + ' rects)');
 
     // No theme (undefined): no seasonal details.
     const noThemeFills = buttonFills(undefined, 1);
