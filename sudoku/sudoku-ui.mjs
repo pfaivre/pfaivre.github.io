@@ -20,6 +20,11 @@ import {
     new_game, place_value, undo, erase_cell, request_hint, clear_hint,
     restore_game
 } from './sudoku-engine.mjs';
+import {
+    sudoku_tour_active,
+    sudoku_tour_open, sudoku_tour_close, sudoku_tour_maybe_open,
+    on_sudoku_tour_next, on_sudoku_tour_previous
+} from './sudoku-tour.mjs';
 
 // --- Render-state (owned here) ---
 export var cell_buttons = [];
@@ -232,11 +237,13 @@ function announce(msg) {
 /* ---------- input handlers ---------- */
 
 function on_cell_click(e) {
+    if (sudoku_tour_active) return;
     var idx = parseInt(e.currentTarget.dataset.index, 10);
     handle_cell_select(idx);
 }
 
 function on_cell_keydown(e) {
+    if (sudoku_tour_active) return;
     var idx = parseInt(e.currentTarget.dataset.index, 10);
     var r = row_of(idx);
     var c = col_of(idx);
@@ -278,6 +285,7 @@ function on_cell_keydown(e) {
 }
 
 function on_number_click(e) {
+    if (sudoku_tour_active) return;
     var val = parseInt(e.currentTarget.dataset.value, 10);
     if (selected >= 0 && !given[selected]) {
         do_place(selected, val);
@@ -285,6 +293,7 @@ function on_number_click(e) {
 }
 
 function on_erase_click() {
+    if (sudoku_tour_active) return;
     if (selected >= 0 && !given[selected]) {
         do_erase(selected);
     }
@@ -337,6 +346,7 @@ function deselect() {
 /* ---------- controls ---------- */
 
 function on_undo_click() {
+    if (sudoku_tour_active) return;
     if (undo()) {
         announce('Coup annulé.');
     }
@@ -344,6 +354,7 @@ function on_undo_click() {
 }
 
 function on_hint_click() {
+    if (sudoku_tour_active) return;
     var result = request_hint();
     if (result) {
         var r = row_of(result.index);
@@ -355,6 +366,7 @@ function on_hint_click() {
 }
 
 function on_new_game_click() {
+    if (sudoku_tour_active) return;
     open_modal();
 }
 
@@ -436,6 +448,19 @@ function boot() {
     var btn_start = document.getElementById('btn-start-new-game');
     if (btn_start) btn_start.addEventListener('click', on_start_new_game);
 
+    // Wire up guided tour.
+    var btn_tour = document.getElementById('btn-sudoku-tour');
+    if (btn_tour) btn_tour.addEventListener('click', sudoku_tour_open);
+
+    var btn_tour_exit = document.getElementById('btn-sudoku-tour-exit');
+    if (btn_tour_exit) btn_tour_exit.addEventListener('click', sudoku_tour_close);
+
+    var btn_tour_prev = document.getElementById('btn-sudoku-tour-previous');
+    if (btn_tour_prev) btn_tour_prev.addEventListener('click', on_sudoku_tour_previous);
+
+    var btn_tour_next = document.getElementById('btn-sudoku-tour-next');
+    if (btn_tour_next) btn_tour_next.addEventListener('click', on_sudoku_tour_next);
+
     // Close modal on overlay click.
     var modal = document.getElementById('new-game-modal');
     if (modal) {
@@ -446,7 +471,7 @@ function boot() {
 
     // Deselect when clicking outside the grid, number pad, and controls.
     document.addEventListener('click', function(e) {
-        if (is_modal_open()) return;
+        if (is_modal_open() || sudoku_tour_active) return;
         var target = e.target;
         if (board_el && board_el.contains(target)) return;
         if (pad_el && pad_el.contains(target)) return;
@@ -456,10 +481,14 @@ function boot() {
         }
     });
 
-    // Escape closes modal or deselects.
+    // Escape closes modal, tour, or deselects.
     document.addEventListener('keydown', function(e) {
         if (e.key === 'Escape') {
-            if (is_modal_open()) {
+            if (sudoku_tour_active) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                sudoku_tour_close();
+            } else if (is_modal_open()) {
                 close_modal();
             } else if (selected >= 0) {
                 deselect();
@@ -469,9 +498,9 @@ function boot() {
 
     // Global keyboard: digits 1-9 place in selected cell when focus is not
     // on a cell (the cell-level handler covers that case). Inert while the
-    // new-game modal is open.
+    // new-game modal or guided tour is open.
     document.addEventListener('keydown', function(e) {
-        if (is_modal_open()) return;
+        if (is_modal_open() || sudoku_tour_active) return;
         if (selected >= 0 && !given[selected] && e.key >= '1' && e.key <= '9') {
             var active = document.activeElement;
             if (active && active.classList && active.classList.contains('sudoku-cell')) return;
@@ -482,6 +511,9 @@ function boot() {
 
     update_hint_button();
     render_board();
+
+    // Auto-open the guided tour on first visit.
+    sudoku_tour_maybe_open();
 }
 
 if (typeof document !== 'undefined' && !globalThis.__SUDOKU_NO_BOOT__) {

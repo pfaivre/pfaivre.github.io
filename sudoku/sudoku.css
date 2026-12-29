@@ -239,6 +239,65 @@
     line-height: 1.5;
 }
 
+/* ---------- guided tour ---------- */
+
+.sudoku-tour-panel {
+    margin: 12px 0;
+    padding: 12px 14px;
+    border: 2px solid var(--accent, #2e6da4);
+    border-radius: 10px;
+    background-color: var(--surface, #ffffff);
+    box-shadow: 0 4px 14px rgba(var(--ink-color, 0, 0, 0), 0.12);
+    text-align: left;
+}
+
+.sudoku-tour-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.sudoku-tour-progress {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    opacity: 0.75;
+}
+
+#sudoku-tour-title {
+    margin: 6px 0 4px;
+    font-size: 17px;
+}
+
+#sudoku-tour-text {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+.sudoku-tour-actions {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+.sudoku-tour-actions .control-button,
+.sudoku-tour-meta .control-button {
+    min-height: 44px;
+}
+
+.sudoku-tour-spotlight {
+    outline: 3px solid #d4a017;
+    outline-offset: 2px;
+}
+
+#game-section.sudoku-tour-active .sudoku-cell {
+    cursor: default;
+}
+
 /* ---------- modal options ---------- */
 
 .modal-checkbox {
@@ -398,6 +457,11 @@
         border-color: #6b9bd1;
         box-shadow: 0 0 0 2px rgba(107, 155, 209, 0.35);
         background-color: rgba(107, 155, 209, 0.12);
+    }
+
+    .sudoku-tour-panel {
+        background-color: #2a2a2a;
+        border-color: #6b9bd1;
     }
 }
 

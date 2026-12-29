@@ -94,6 +94,8 @@ export var validity_enabled = true;
 // The ghost is a visual preview only — it does not modify the grid.
 export var hint_cell = -1;
 export var hint_value = 0;
+// Save suspension flag (used by the guided tour to avoid persisting demo state).
+export var save_suspended = false;
 
 // Setters (ES module imports are read-only; cross-module writes go through these).
 export function set_puzzle(v) { puzzle = v; }
@@ -108,6 +110,7 @@ export function set_hints_enabled(v) { hints_enabled = v; }
 export function set_validity_enabled(v) { validity_enabled = v; }
 export function set_hint_cell(v) { hint_cell = v; }
 export function set_hint_value(v) { hint_value = v; }
+export function set_save_suspended(v) { save_suspended = v; }
 
 /* ---------- pure helpers ---------- */
 
@@ -562,6 +565,7 @@ export function request_hint() {
 export var GAME_STORAGE_KEY = 'sudoku-game';
 
 export function persist_game() {
+    if (save_suspended) return;
     if (!puzzle) return;
     save_json(GAME_STORAGE_KEY, serialize());
 }
