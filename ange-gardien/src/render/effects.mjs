@@ -1,4 +1,4 @@
-import { Renderer, angle_for_dir } from './renderer.mjs';
+import { Renderer, angle_for_dir, DECK_TOP_Y } from './renderer.mjs';
 import { anim_frame, anim_duration, ANIMS } from './animations.mjs';
 import { bush_sprite_index, BUSH_SPRITES, carrot_flipped, CELL_WALL, CELL_WALL_DOWN } from '../core/engine.mjs';
 
@@ -354,8 +354,8 @@ Renderer.prototype.start_plunge = function(dir, gx, gy) {
         iy: c.y + dys[dir] * (south ? 64 : 36)
     };
     this.toudou.poof = null;
-    if (this.reduced && !south) {
-        this.splash(this.plunge.ix, this.plunge.iy);
+    if (this.reduced) {
+        this.splash(this.plunge.ix, south ? DECK_TOP_Y : this.plunge.iy);
         this.plunge.splashed = true;
     }
     return true;
@@ -368,7 +368,7 @@ Renderer.prototype.update_plunge = function(dt) {
     pl.t += dt;
     if (wasAir && pl.t >= PLUNGE_HOP_MS && !pl.splashed) {
         pl.splashed = true;
-        if (!pl.south) { this.splash(pl.ix, pl.iy); }
+        this.splash(pl.ix, pl.south ? DECK_TOP_Y : pl.iy);
     }
     if (pl.t >= PLUNGE_HOP_MS + PLUNGE_SINK_MS + PLUNGE_BEAT_MS) {
         this.plunge = null;
