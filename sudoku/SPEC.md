@@ -193,11 +193,26 @@ new puzzle at that tier. The current game is discarded without confirmation.
 
 The current game is saved to `localStorage` after every move and on new game.
 The save includes: puzzle, solution, current grid, given-cell mask, undo
-history, game phase, and difficulty. On page load, a valid save is restored
-automatically. Won games are retained (the completed board survives reload).
-Invalid or corrupt save data is discarded and a fresh game is started.
+history, game phase, difficulty, hints enabled, and validity checking enabled.
+On page load, a valid save is restored automatically. Won games are retained
+(the completed board survives reload). Invalid or corrupt save data is
+discarded and a fresh game is started.
 
 Storage key: `sudoku-game`.
+
+### 5.6 Guided tour
+
+An 8-step interactive guided tour introduces the game mechanics. It opens
+automatically on first visit (tracked via `sudoku-guided-tour-seen` in
+localStorage) and can be reopened anytime via the **Guide** button.
+
+The tour temporarily replaces the game state with a demo puzzle, walks through
+selecting cells, placing digits, conflict detection, ghost hints, and undo,
+then restores the player's real game. Persistence is suspended during the tour
+so demo moves are never saved.
+
+Tour steps: objectif → grille → selection → placement → conflits → indices →
+annuler → gagne.
 
 ## 6. Screens and user interface
 
@@ -270,7 +285,6 @@ Version 1 does not include:
 
 - Pencil marks / notes (candidate tracking per cell)
 - Multiple puzzle variants (X-Sudoku, Killer Sudoku, etc.)
-- A guided tour / onboarding
 - Timer or move counter
 - Score or achievements
 - Cloud save or cross-device sync

@@ -24,6 +24,7 @@
   <script type="module" src="../storage.mjs"></script>
   <script type="module" src="sudoku-logic-solver.mjs"></script>
   <script type="module" src="sudoku-engine.mjs"></script>
+  <script type="module" src="sudoku-tour.mjs"></script>
   <script type="module" src="sudoku-ui.mjs"></script>
 </head>
 
@@ -43,6 +44,7 @@
       <div class="section-head">
         <div class="section-actions">
           <button id="btn-new-game" class="control-button subtle" type="button" title="Recommencer une partie">Nouvelle partie</button>
+          <button id="btn-sudoku-tour" class="control-button subtle" type="button" title="Découvrir les règles avec une démonstration guidée">Guide</button>
         </div>
         <h2 class="title" id="game-title">Sudoku</h2>
       </div>
@@ -54,6 +56,21 @@
         bloc de 3×3 doit contenir tous les chiffres une seule fois. Cliquez sur une case puis
         sur un chiffre, ou utilisez le clavier.
       </div>
+
+      <section id="sudoku-tour-panel" class="sudoku-tour-panel hidden" aria-labelledby="sudoku-tour-title" aria-describedby="sudoku-tour-text" tabindex="-1">
+        <div class="sudoku-tour-meta">
+          <span id="sudoku-tour-progress" class="sudoku-tour-progress"></span>
+          <button id="btn-sudoku-tour-exit" class="control-button subtle" type="button">Fermer</button>
+        </div>
+        <div class="sudoku-tour-copy" aria-live="polite" aria-atomic="true">
+          <h2 id="sudoku-tour-title"></h2>
+          <p id="sudoku-tour-text"></p>
+        </div>
+        <div class="sudoku-tour-actions">
+          <button id="btn-sudoku-tour-previous" class="control-button subtle" type="button">Précédent</button>
+          <button id="btn-sudoku-tour-next" class="control-button primary" type="button">Suivant</button>
+        </div>
+      </section>
 
       <div id="board-wrap">
         <div id="board" role="grid" aria-label="Grille de Sudoku 9 par 9" aria-describedby="kbd-help"></div>
