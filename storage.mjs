@@ -1,5 +1,5 @@
 // storage.mjs — shared localStorage helpers for the game apps (ataxx,
-// mastermind, rummikub). Each app keeps its own validator and its own key;
+// mastermind, rummikub, sudoku). Each app keeps its own validator and its own key;
 // this owns the optional-storage guard, the try/catch around every access,
 // and the "restore or return false/null" shape, so storage being missing,
 // blocked, full, or holding corrupt data never throws — the app just plays

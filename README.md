@@ -9,6 +9,7 @@ A collection of independent static sites and games, published with GitHub Pages 
 - [Ataxx](ataxx/) — a strategy board game.
 - [Mastermind](mastermind/) — a code-breaking game and solver.
 - [Rummikub](rummikub/) — a tile-based game.
+- [Sudoku](sudoku/) — a number-placement puzzle game.
 - [Digital clocks](digital-clocks/) — world clocks.
 - [Shiftwork clocks](shiftwork-clocks/) — clocks for shift work.
 
@@ -33,7 +34,7 @@ Then open <http://127.0.0.1:8000/>. Each project is available under its own dire
 - `components.css`, `components.mjs`, `clocks.css`, `storage.mjs`, and `fx.mjs` —
   shared root assets used by multiple apps.
 
-App-owned icons live with their app: in `icons/` for Ataxx, Mastermind, Rummikub, and
+App-owned icons live with their app: in `icons/` for Ataxx, Mastermind, Rummikub, Sudoku, and
 Ange Gardien, and at the app root for the two clock apps.
 
 ## Development

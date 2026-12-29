@@ -22,7 +22,7 @@ From the repository root, one command runs every app's test suite:
 node --test '**/*.test.js' ange-gardien/tests/test.mjs
 ```
 
-(902 tests across 8 suites. Do not use bare `node --test` — its default discovery
+(1032 tests across 9 suites. Do not use bare `node --test` — its default discovery
 picks up ange-gardien's `test-*.js` case files, which are loaded by `test.mjs`
 and not meant to run standalone.)
 
@@ -37,6 +37,8 @@ Read the guidance inside a project before changing it:
 - Mastermind: [app guide](mastermind/AGENTS.md).
 - Rummikub: [app guide](rummikub/AGENTS.md).
 - Shiftwork Clocks: [app guide](shiftwork-clocks/AGENTS.md).
+- Sudoku: [app guide](sudoku/AGENTS.md) and
+  [product specification](sudoku/SPEC.md).
 
 ## Shared root files
 
