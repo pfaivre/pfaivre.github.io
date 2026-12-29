@@ -362,10 +362,14 @@ export function shuffle(arr) {
     return arr;
 }
 
-// Dig holes progressively from a solution, rating periodically.
+// Dig holes progressively from a solution, rating at every step.
 // Returns { match, puzzle, score } where match is true if the rating
 // entered the target range, and score measures how close the best
 // fallback was (lower is better).
+//
+// Note: some solutions cannot produce puzzles in certain technique ranges
+// at any clue count (the rating jumps discontinuously, e.g. from 2 to 99).
+// Rating at every dig ensures we never skip a transient in-range state.
 function dig_and_rate(sol, config) {
     var puz = sol.slice();
     var indices = [];
@@ -374,7 +378,6 @@ function dig_and_rate(sol, config) {
 
     var best_puz = null;
     var best_score = -1;
-    var dig_count = 0;
     var clues = CELL_COUNT;
 
     for (var k = 0; k < CELL_COUNT; k++) {
@@ -387,11 +390,13 @@ function dig_and_rate(sol, config) {
             continue;
         }
 
-        dig_count++;
         clues--;
 
-        // Rate periodically once we're in the interesting clue range.
-        if (dig_count % 2 === 0 && clues <= config.max_clues + 5) {
+        // Rate at every dig once we're in the interesting clue range.
+        // Rating every dig (not every N) catches narrow transition zones
+        // where the rating passes through the target range between two
+        // adjacent clue counts.
+        if (clues <= config.max_clues + 5) {
             var rating = rate_difficulty(puz);
 
             if (rating >= config.min_technique && rating <= config.max_technique) {
@@ -438,11 +443,16 @@ function dig_and_rate(sol, config) {
 // Tries multiple random solutions, digging progressively on each and
 // rating with the logical solver. Returns the first puzzle whose rating
 // falls within the target tier's technique range, or the closest match.
+//
+// Some solutions cannot produce puzzles in certain technique ranges at
+// any clue count (the difficulty rating jumps discontinuously as clues
+// are removed). Trying more solutions increases the chance of finding
+// one that can hit the target range.
 // Returns { puzzle, solution }.
 export function generate_puzzle(diff) {
     if (!DIFFICULTIES[diff]) diff = 'medium';
     var config = DIFFICULTIES[diff];
-    var max_solutions = 8;
+    var max_solutions = 16;
     var best_puz = null;
     var best_sol = null;
     var best_score = -1;
