@@ -23,7 +23,8 @@
     .controls label.check { flex-direction: row; align-items: center; gap: 6px; cursor: pointer; }
     .map-wrap { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
     #map-canvas { image-rendering: pixelated; border-radius: 8px;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.2); }
+      box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+      max-width: 100%; height: auto; min-width: 0; }
     #info { font: 12px/1.7 monospace; min-width: 280px; flex: 0 1 auto; }
     #info table { border-collapse: collapse; width: auto; }
     #info td { border-top: 1px solid rgba(127,127,127,0.2); padding: 2px 18px 2px 6px;
@@ -75,6 +76,7 @@
         <button id="gen">Générer</button>
         <button id="random">Aléatoire</button>
         <button id="batch">10 graines</button>
+        <button id="copy">Copier le lien</button>
         <label class="check"><input type="checkbox" id="overlay" checked> Solution (calque)</label>
       </div>
 
@@ -95,14 +97,16 @@
     import { theme_for_tier, THEME_BAND_SIZE } from '../src/render/themes.mjs';
     import { SPRITES, SPRITES_ATLAS } from '../src/generated/sprites-pixel-data.mjs';
     import { autotile_kind, autotile_cell_mask, autotile_sprite_name } from '../src/core/autotile.mjs';
-    import { angle_for_dir } from '../src/render/renderer.mjs';
+    import { arrow_angle_for } from '../src/render/renderer.mjs';
+    import { bake_grass_field } from '../src/render/grass.mjs';
+    import { start_hint_cell, start_hint_segments } from '../src/render/toudou.mjs';
     import {
       CELL_EMPTY, CELL_WALL, CELL_BUSH, CELL_CARROT, CELL_START, CELL_MINE,
       CELL_CUT_GRASS, CELL_WALL_DOWN, CELL_TOGGLE, CELL_VEGETABLE,
       CELL_CARROT_CUT, CELL_BUSH_CUT,
       is_carrot_cell, is_bush_cell,
       bush_sprite_index, BUSH_SPRITES, carrot_flipped,
-      DX, DY,
+      make_rng,
       new_run, place_arrow, place_katana, launch_run, step_run
     } from '../src/core/engine.mjs';
 
@@ -149,8 +153,11 @@
       ctx.translate(cx + (opts.dxOff || 0), cy);
       if (opts.rot) { ctx.rotate(opts.rot * Math.PI / 180); }
       if (opts.flip) { ctx.scale(-1, 1); }
-      ctx.drawImage(atlasImg, f.x, f.y, f.w, f.h,
-        -f.w / 2, spriteTopY(f, cy, lift) - cy, f.w, f.h);
+      // opts.center mirrors Renderer.sprite_rot (per-frame entities like
+      // arrows and the chevron band): anchored at the frame center.
+      // Otherwise the board.mjs cell_sprite rule applies (spriteTopY).
+      var dyTop = opts.center ? -f.h / 2 : spriteTopY(f, cy, lift) - cy;
+      ctx.drawImage(atlasImg, f.x, f.y, f.w, f.h, -f.w / 2, dyTop, f.w, f.h);
       ctx.restore();
     }
 
@@ -158,8 +165,9 @@
       var cv = document.getElementById('map-canvas');
       cv.width = map.w * CELL;
       cv.height = map.h * CELL;
+      // CSS caps the width at 100% with height auto, so the canvas scales
+      // down proportionally on small screens (pixelated rendering kept).
       cv.style.width = (map.w * CELL * SCALE) + 'px';
-      cv.style.height = (map.h * CELL * SCALE) + 'px';
       var ctx = cv.getContext('2d');
       ctx.imageSmoothingEnabled = false;
       ctx.clearRect(0, 0, cv.width, cv.height);
@@ -168,6 +176,19 @@
       var theme = theme_for_tier(map.tier);
       var w = map.w, h = map.h, cells = map.cells;
       var showOverlay = document.getElementById('overlay').checked;
+
+      // Baked grass field under the cells — the same bake the game uses for
+      // the island background (background.mjs build_grass_field, same seed
+      // formula and theme palette). The grass autotile blobs drawn below are
+      // detail pieces over this field, not an opaque ground by themselves.
+      var field = document.createElement('canvas');
+      field.width = cv.width;
+      field.height = cv.height;
+      var fctx = field.getContext('2d');
+      fctx.imageSmoothingEnabled = false;
+      bake_grass_field(fctx, make_rng((map.seed >>> 0) ^ 0x6a55), 0, 0,
+        field.width, field.height, theme.grass);
+      ctx.drawImage(field, 0, 0);
 
       // Base layer — what the player sees.
       for (var y = 0; y < h; y++) {
@@ -213,15 +234,25 @@
           }
         }
       }
-      // Start direction: Toudou on the start pad plus the chevron the game
-      // shows during placement (toudou.mjs), rotated to map.start.dir.
+      // Start direction: Toudou on the start pad, plus the chevron band the
+      // game shows during placement — via the real toudou.mjs helpers
+      // (start_hint_cell / start_hint_segments), which anchor the band on
+      // the shared edge of the FIRST-STEP cell, not hand-placed offsets.
       if (map.start) {
         var scx = map.start.x * CELL + CELL / 2, scy = map.start.y * CELL + CELL / 2;
-        drawSprite(ctx, 'toudou-idle', scx, scy);
-        drawSprite(ctx, 'start-chevron',
-          scx + DX[map.start.dir] * CELL * 0.35,
-          scy + DY[map.start.dir] * CELL * 0.35,
-          { rot: angle_for_dir(map.start.dir) });
+        drawSprite(ctx, 'toudou-idle', scx, scy, { center: true });
+        var hintArrows = cells.map(function(row) {
+          return row.map(function() { return -1; });
+        });
+        var hint = start_hint_cell({ state: 'placing', dir: map.start.dir,
+          x: map.start.x, y: map.start.y, arrows: hintArrows }, map);
+        if (hint) {
+          var segs = start_hint_segments(hint,
+            { x: hint.x * CELL + CELL / 2, y: hint.y * CELL + CELL / 2 }, CELL);
+          segs.forEach(function(s) {
+            drawSprite(ctx, 'start-chevron', s.x, s.y, { rot: s.rot, center: true });
+          });
+        }
       }
 
       // Overlay layer — everything invisible in the actual game.
@@ -241,14 +272,17 @@
         Object.keys(replay.run.mine_state || {}).forEach(function(k) {
           var parts = k.split(',');
           drawSprite(ctx, 'mine-armed',
-            +parts[0] * CELL + CELL / 2, +parts[1] * CELL + CELL / 2);
+            +parts[0] * CELL + CELL / 2, +parts[1] * CELL + CELL / 2, { center: true });
         });
         map.solution.arrows.forEach(function(a) {
+          // arrow_angle_for (renderer.mjs), the same rotation the game uses
+          // for placed arrows — the arrow sprite natively points up.
           drawSprite(ctx, 'arrow', a.x * CELL + CELL / 2, a.y * CELL + CELL / 2,
-            { rot: angle_for_dir(a.dir) });
+            { rot: arrow_angle_for(a.dir), center: true });
         });
         map.solution.katanas.forEach(function(k) {
-          drawSprite(ctx, 'katana', k.x * CELL + CELL / 2, k.y * CELL + CELL / 2);
+          drawSprite(ctx, 'katana', k.x * CELL + CELL / 2, k.y * CELL + CELL / 2,
+            { center: true });
         });
         ctx.globalAlpha = 1;
       }
@@ -329,6 +363,15 @@
       return isNaN(n) ? 1 : (n >>> 0);
     }
 
+    // Shareable permalink: #t=<tier>&s=<seed>&v=<vegId> encodes everything
+    // needed to reproduce the exact level (the generator is deterministic).
+    function updateHash(map, vegId) {
+      var params = 't=' + map.tier + '&s=' + (map.seed >>> 0);
+      if (vegId) { params += '&v=' + vegId; }
+      try { history.replaceState(null, '', '#' + params); }
+      catch (e) { location.hash = params; }
+    }
+
     function doGenerate() {
       var tier = parseInt(document.getElementById('tier').value, 10);
       var seed = parseSeed(document.getElementById('seed').value);
@@ -340,6 +383,7 @@
       lastGenMs = performance.now() - t0;
       map.seed = seed;
       lastMap = map;
+      updateHash(map, veg);
 
       drawMap(map);
       renderInfo(map, lastGenMs);
@@ -448,6 +492,7 @@
           return function() {
             document.getElementById('seed').value = m.seed;
             lastMap = m;
+            updateHash(m, document.getElementById('veg').value || null);
             drawMap(m);
             renderInfo(m, ms2);
           };
@@ -528,10 +573,30 @@
       if (lastMap) { drawMap(lastMap); }
     });
 
-    // Pin the initial seed from the URL hash (#s=<seed>), same pattern as the
-    // sibling pages (e.g. tests/test-render.html reads /[#&]t=(\d+)/).
-    var sm = /[#&]s=(\d+)/.exec(location.hash || '');
+    document.getElementById('copy').addEventListener('click', function() {
+      var url = location.href;
+      function done(ok) {
+        document.getElementById('result').textContent =
+          (ok ? 'Lien copié : ' : 'Copie impossible — copiez l\'URL manuellement : ') + url;
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(function() { done(true); },
+          function() { done(false); });
+      } else { done(false); }
+    });
+
+    // Restore a shared permalink: #t=<tier>&s=<seed>&v=<vegId>. Older
+    // #s=<seed>-only links still work (tier/veg keep their defaults).
+    var hash = location.hash || '';
+    var tm = /[#&]t=(\d+)/.exec(hash);
+    var sm = /[#&]s=(\d+)/.exec(hash);
+    var vm = /[#&]v=([a-z-]+)/.exec(hash);
+    if (tm) {
+      var t0 = parseInt(tm[1], 10);
+      if (t0 >= 0 && t0 < LEVELS.length) { tierSel.value = String(t0); }
+    }
     if (sm) { document.getElementById('seed').value = parseSeed(sm[1]); }
+    if (vm) { vegSel.value = vm[1]; } // unknown id -> the select falls back to ''
 
     // Initial generation
     document.getElementById('gen').click();
