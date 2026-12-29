@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#f7fafd"/><stop offset="0.55" stop-color="#eaeff7"/><stop offset="1" stop-color="#dbe4f1"/>
+  </linearGradient>
+  <radialGradient id="blobBlue"><stop offset="0" stop-color="#2e6da4" stop-opacity="0.14"/><stop offset="1" stop-color="#2e6da4" stop-opacity="0"/></radialGradient>
+  <radialGradient id="blobGold"><stop offset="0" stop-color="#d68910" stop-opacity="0.12"/><stop offset="1" stop-color="#d68910" stop-opacity="0"/></radialGradient>
+  <linearGradient id="boardBg" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#f0f2f6"/>
+  </linearGradient>
+  <filter id="soft6" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="6"/></filter>
+</defs>
+<rect width="512" height="512" fill="url(#bg)"/>
+<circle cx="44" cy="48" r="160" fill="url(#blobBlue)"/>
+<circle cx="468" cy="464" r="160" fill="url(#blobGold)"/>
+<!-- drop shadow -->
+<rect x="81" y="85" width="350" height="350" rx="26" fill="#1c2029" opacity="0.18" filter="url(#soft6)"/>
+<!-- board background -->
+<rect x="81" y="81" width="350" height="350" rx="26" fill="url(#boardBg)" stroke="#2c313c" stroke-width="6"/>
+<!-- 3x3 box separators (thick) -->
+<line x1="197.67" y1="81" x2="197.67" y2="431" stroke="#2c313c" stroke-width="5"/>
+<line x1="314.33" y1="81" x2="314.33" y2="431" stroke="#2c313c" stroke-width="5"/>
+<line x1="81" y1="197.67" x2="431" y2="197.67" stroke="#2c313c" stroke-width="5"/>
+<line x1="81" y1="314.33" x2="431" y2="314.33" stroke="#2c313c" stroke-width="5"/>
+<!-- thin cell separators -->
+<g stroke="#c0c4cc" stroke-width="1.5">
+  <line x1="120.11" y1="81" x2="120.11" y2="431"/>
+  <line x1="158.89" y1="81" x2="158.89" y2="431"/>
+  <line x1="236.44" y1="81" x2="236.44" y2="431"/>
+  <line x1="275.22" y1="81" x2="275.22" y2="431"/>
+  <line x1="352.89" y1="81" x2="352.89" y2="431"/>
+  <line x1="391.67" y1="81" x2="391.67" y2="431"/>
+  <line x1="81" y1="120.11" x2="431" y2="120.11"/>
+  <line x1="81" y1="158.89" x2="431" y2="158.89"/>
+  <line x1="81" y1="236.44" x2="431" y2="236.44"/>
+  <line x1="81" y1="275.22" x2="431" y2="275.22"/>
+  <line x1="81" y1="352.89" x2="431" y2="352.89"/>
+  <line x1="81" y1="391.67" x2="431" y2="391.67"/>
+</g>
+<!-- digits: a sparse, elegant placement -->
+<g font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="52" text-anchor="middle" dominant-baseline="central">
+  <!-- given digits (dark) -->
+  <text x="158.89" y="120.11" fill="#1a1d24">5</text>
+  <text x="275.22" y="120.11" fill="#1a1d24">3</text>
+  <text x="391.67" y="158.89" fill="#1a1d24">7</text>
+  <text x="120.11" y="197.67" fill="#1a1d24">6</text>
+  <text x="236.44" y="236.44" fill="#1a1d24">9</text>
+  <text x="352.89" y="275.22" fill="#1a1d24">1</text>
+  <text x="158.89" y="314.33" fill="#1a1d24">8</text>
+  <text x="275.22" y="352.89" fill="#1a1d24">4</text>
+  <text x="391.67" y="391.67" fill="#1a1d24">2</text>
+  <!-- player-filled digits (blue) -->
+  <text x="236.44" y="120.11" fill="#2e6da4">4</text>
+  <text x="158.89" y="236.44" fill="#2e6da4">2</text>
+  <text x="352.89" y="197.67" fill="#2e6da4">8</text>
+  <text x="120.11" y="352.89" fill="#2e6da4">3</text>
+  <text x="275.22" y="275.22" fill="#2e6da4">6</text>
+  <text x="391.67" y="236.44" fill="#2e6da4">5</text>
+</g>
+</svg>

@@ -1,0 +1,315 @@
+/* Sudoku — app-specific styles.
+   Loaded after ../index.css and ../components.css. */
+
+/* ---------- board layout ---------- */
+
+#board-wrap {
+    display: flex;
+    justify-content: center;
+    margin: 16px 0;
+}
+
+#board {
+    display: grid;
+    grid-template-columns: repeat(9, 1fr);
+    grid-template-rows: repeat(9, 1fr);
+    gap: 0;
+    width: min(92vw, 480px);
+    height: min(92vw, 480px);
+    border: 3px solid var(--text-primary, #2c313c);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--surface, #ffffff);
+    touch-action: manipulation;
+}
+
+/* ---------- cells ---------- */
+
+.sudoku-cell {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    border-right: 1px solid var(--border-light, #d0d4dc);
+    border-bottom: 1px solid var(--border-light, #d0d4dc);
+    background: var(--surface, #ffffff);
+    color: var(--text-primary, #2c313c);
+    font-size: clamp(1rem, 4vw, 1.5rem);
+    font-weight: 500;
+    font-family: inherit;
+    cursor: pointer;
+    padding: 0;
+    margin: 0;
+    aspect-ratio: 1;
+    transition: background-color 0.1s ease;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+}
+
+.sudoku-cell:nth-child(9n) {
+    border-right: none;
+}
+
+.sudoku-cell:nth-child(n+73) {
+    border-bottom: none;
+}
+
+/* 3x3 box borders */
+.sudoku-cell.box-left {
+    border-left: 2px solid var(--text-primary, #2c313c);
+}
+
+.sudoku-cell.box-top {
+    border-top: 2px solid var(--text-primary, #2c313c);
+}
+
+/* Given cells (part of the puzzle) */
+.sudoku-cell.given {
+    font-weight: 700;
+    color: var(--text-primary, #1a1d24);
+    cursor: default;
+    background: var(--surface-subtle, #f0f2f6);
+}
+
+/* Empty editable cells */
+.sudoku-cell.empty:not(.given) {
+    color: var(--accent, #2e6da4);
+}
+
+/* Selected cell */
+.sudoku-cell.selected {
+    background: var(--accent-bg, #d4e4f5);
+    outline: 2px solid var(--accent, #2e6da4);
+    outline-offset: -2px;
+}
+
+/* Peer cells (same row/col/box as selected) */
+.sudoku-cell.peer:not(.selected) {
+    background: var(--peer-bg, #eef4fb);
+}
+
+/* Same-value highlighting */
+.sudoku-cell.same-value:not(.selected) {
+    background: var(--same-value-bg, #d4e4f5);
+    font-weight: 700;
+}
+
+/* Conflict cells */
+.sudoku-cell.conflict {
+    color: var(--error, #c0392b);
+    background: var(--error-bg, #fdeae8);
+    font-weight: 700;
+}
+
+.sudoku-cell.conflict.selected {
+    background: var(--error-bg, #fdeae8);
+    outline-color: var(--error, #c0392b);
+}
+
+/* Focus visible */
+.sudoku-cell:focus-visible {
+    outline: 3px solid var(--accent, #2e6da4);
+    outline-offset: -3px;
+    z-index: 1;
+}
+
+/* ---------- number pad ---------- */
+
+#number-pad {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 8px;
+    width: min(92vw, 480px);
+    margin: 12px auto;
+}
+
+.number-button {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 48px;
+    border: 2px solid var(--border, #c0c4cc);
+    border-radius: 8px;
+    background: var(--surface, #ffffff);
+    color: var(--accent, #2e6da4);
+    font-size: 1.4rem;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background-color 0.1s ease, border-color 0.1s ease;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+}
+
+.number-button:hover:not(:disabled) {
+    background: var(--accent-bg, #d4e4f5);
+    border-color: var(--accent, #2e6da4);
+}
+
+.number-button:active:not(:disabled) {
+    transform: scale(0.95);
+}
+
+.number-button:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+
+.number-button.erase {
+    color: var(--text-secondary, #5a5e6a);
+    font-size: 1.2rem;
+}
+
+.number-button .count-badge {
+    position: absolute;
+    top: 2px;
+    right: 4px;
+    font-size: 0.65rem;
+    font-weight: 400;
+    color: var(--text-secondary, #8a8e9a);
+}
+
+/* ---------- status ---------- */
+
+#status {
+    text-align: center;
+    min-height: 1.5em;
+    margin: 8px 0;
+    font-size: 0.95rem;
+    color: var(--text-secondary, #5a5e6a);
+}
+
+#status.status-won {
+    color: var(--success, #27ae60);
+    font-weight: 700;
+    font-size: 1.1rem;
+}
+
+#status.status-conflict {
+    color: var(--error, #c0392b);
+}
+
+/* ---------- controls ---------- */
+
+#controls {
+    display: flex;
+    justify-content: center;
+    gap: 12px;
+    margin-top: 12px;
+}
+
+/* ---------- info label ---------- */
+
+.info-label {
+    text-align: center;
+    font-size: 0.9rem;
+    color: var(--text-secondary, #5a5e6a);
+    max-width: 480px;
+    margin: 8px auto;
+    line-height: 1.5;
+}
+
+/* ---------- dark mode ---------- */
+
+@media (prefers-color-scheme: dark) {
+    #board {
+        border-color: #8a8e9a;
+        background: #1f1f1f;
+    }
+
+    .sudoku-cell {
+        background: #1f1f1f;
+        color: #e0e0e0;
+        border-color: #3a3a3a;
+    }
+
+    .sudoku-cell.box-left {
+        border-left-color: #8a8e9a;
+    }
+
+    .sudoku-cell.box-top {
+        border-top-color: #8a8e9a;
+    }
+
+    .sudoku-cell.given {
+        background: #2a2a2a;
+        color: #ffffff;
+    }
+
+    .sudoku-cell.empty:not(.given) {
+        color: #6b9bd1;
+    }
+
+    .sudoku-cell.selected {
+        background: #1f3a5c;
+        outline-color: #6b9bd1;
+    }
+
+    .sudoku-cell.peer:not(.selected) {
+        background: #252d38;
+    }
+
+    .sudoku-cell.same-value:not(.selected) {
+        background: #1f3a5c;
+    }
+
+    .sudoku-cell.conflict {
+        color: #e0655a;
+        background: #3a1f1f;
+    }
+
+    .number-button {
+        background: #2a2a2a;
+        border-color: #4a4a4a;
+        color: #6b9bd1;
+    }
+
+    .number-button:hover:not(:disabled) {
+        background: #1f3a5c;
+        border-color: #6b9bd1;
+    }
+}
+
+/* ---------- reduced motion ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+    .sudoku-cell,
+    .number-button {
+        transition: none;
+    }
+
+    .number-button:active:not(:disabled) {
+        transform: none;
+    }
+}
+
+/* ---------- forced colors ---------- */
+
+@media (forced-colors: active) {
+    .sudoku-cell.selected {
+        outline: 3px solid Highlight;
+    }
+
+    .sudoku-cell.conflict {
+        color: Mark;
+    }
+
+    .sudoku-cell.given {
+        font-weight: 700;
+    }
+}
+
+/* ---------- small screens ---------- */
+
+@media (max-width: 480px) {
+    #number-pad {
+        grid-template-columns: repeat(5, 1fr);
+        gap: 6px;
+    }
+
+    .number-button {
+        min-height: 44px;
+        font-size: 1.2rem;
+    }
+}

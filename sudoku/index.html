@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="fr-FR">
+
+<head>
+  <title>Sudoku</title>
+  <meta charset="utf-8">
+  <!-- viewport-fit=cover lets env(safe-area-inset-*) apply in standalone (home-screen) mode -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- Installable as a home-screen app (PWA): manifest + iOS standalone tags -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#acadae">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1f1f1f">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Sudoku">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" href="icons/sudoku.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../index.css">
+  <link rel="stylesheet" href="../components.css">
+  <link rel="stylesheet" href="sudoku.css">
+  <!-- ES modules: deferred by default — fetched while the HTML parses,
+       executed in document order once the DOM is ready. -->
+  <script type="module" src="../storage.mjs"></script>
+  <script type="module" src="sudoku-engine.mjs"></script>
+  <script type="module" src="sudoku-ui.mjs"></script>
+</head>
+
+<body>
+  <a class="skip-link" href="#main-content">Aller au contenu principal</a>
+  <header>
+    <a class="header-back" href="../index.html" title="Retour à la page d'accueil" aria-label="Retour à la page d'accueil">&#8592;</a>
+    <div class="header-logo">
+      <img class="front" src="icons/sudoku.svg" alt="" />
+      <img class="backdrop-glow" src="icons/sudoku.svg" alt="" />
+    </div>
+    <h1>Sudoku</h1>
+  </header>
+
+  <main id="main-content" tabindex="-1">
+    <section class="section" id="game-section" aria-labelledby="game-title">
+      <div class="section-head">
+        <div class="section-actions">
+          <button id="btn-new-game" class="control-button subtle" type="button" title="Recommencer une partie">Nouvelle partie</button>
+        </div>
+        <h2 class="title" id="game-title">Sudoku</h2>
+      </div>
+
+      <div id="kbd-help" class="sr-only">Clavier : les flèches déplacent la sélection entre les cases ; les chiffres 1 à 9 placent une valeur ; Retour arrière ou 0 efface la case.</div>
+
+      <div class="info-label">
+        Remplissez la grille avec les chiffres 1 à 9 : chaque ligne, chaque colonne et chaque
+        bloc de 3×3 doit contenir tous les chiffres une seule fois. Cliquez sur une case puis
+        sur un chiffre, ou utilisez le clavier.
+      </div>
+
+      <div id="board-wrap">
+        <div id="board" role="grid" aria-label="Grille de Sudoku 9 par 9" aria-describedby="kbd-help"></div>
+      </div>
+
+      <div id="number-pad" role="group" aria-label="Clavier de chiffres"></div>
+
+      <div id="status" role="status" aria-live="polite" aria-atomic="true" tabindex="-1"></div>
+      <div id="move-echo" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+      <div id="controls">
+        <button id="btn-undo" class="control-button subtle" type="button" title="Annuler le dernier coup">Annuler</button>
+        <button id="btn-hint" class="control-button subtle" type="button" title="Révéler une case">Indice</button>
+      </div>
+    </section>
+  </main>
+
+  <div id="new-game-modal" class="modal-overlay hidden">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="new-game-title" tabindex="-1">
+      <h2 class="title" id="new-game-title">Nouvelle partie</h2>
+
+      <div class="modal-section">
+        <div class="modal-label" id="difficulty-label">Difficulté</div>
+        <div class="anim-options" role="radiogroup" aria-labelledby="difficulty-label">
+          <label class="anim-option">
+            <input type="radio" name="game-difficulty" value="easy" class="sr-only">
+            <span class="anim-card">
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <rect x="4" y="14" width="4" height="6" rx="1" fill="currentColor"/>
+                <rect x="10" y="8" width="4" height="12" rx="1" fill="currentColor" opacity="0.18"/>
+                <rect x="16" y="2" width="4" height="18" rx="1" fill="currentColor" opacity="0.18"/>
+              </svg>
+              <span class="anim-name">Facile</span>
+            </span>
+          </label>
+          <label class="anim-option">
+            <input type="radio" name="game-difficulty" value="medium" class="sr-only" checked>
+            <span class="anim-card">
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <rect x="4" y="14" width="4" height="6" rx="1" fill="currentColor"/>
+                <rect x="10" y="8" width="4" height="12" rx="1" fill="currentColor"/>
+                <rect x="16" y="2" width="4" height="18" rx="1" fill="currentColor" opacity="0.18"/>
+              </svg>
+              <span class="anim-name">Moyen</span>
+            </span>
+          </label>
+          <label class="anim-option">
+            <input type="radio" name="game-difficulty" value="hard" class="sr-only">
+            <span class="anim-card">
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <rect x="4" y="14" width="4" height="6" rx="1" fill="currentColor"/>
+                <rect x="10" y="8" width="4" height="12" rx="1" fill="currentColor"/>
+                <rect x="16" y="2" width="4" height="18" rx="1" fill="currentColor"/>
+              </svg>
+              <span class="anim-name">Difficile</span>
+            </span>
+          </label>
+        </div>
+      </div>
+
+      <div class="modal-buttons">
+        <button id="btn-cancel-new-game" class="control-button subtle" type="button">Annuler</button>
+        <button id="btn-start-new-game" class="control-button primary" type="button">Commencer</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Register the offline service worker; catch any registration failure
+    // (e.g. SW disabled or an unsupported origin) so it never breaks the page.
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', function() {
+        navigator.serviceWorker.register('sw.js').catch(function() {});
+      });
+    }
+  </script>
+</body>
+
+</html>
