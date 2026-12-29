@@ -86,6 +86,16 @@ export var phase = PHASE_PLAYING;
 export var selected = -1;
 // Difficulty of the current game.
 export var difficulty = 'medium';
+// Whether hints are enabled for this game.
+export var hints_enabled = true;
+// Whether validity checking (conflict detection) is enabled.
+export var validity_enabled = true;
+// Ghost hint: cell index (-1 = none) and proposed value (0 = none).
+// The ghost is a visual preview only — it does not modify the grid.
+export var hint_cell = -1;
+export var hint_value = 0;
+// Save suspension flag (used by the guided tour to avoid persisting demo state).
+export var save_suspended = false;
 
 // Setters (ES module imports are read-only; cross-module writes go through these).
 export function set_puzzle(v) { puzzle = v; }
@@ -96,6 +106,11 @@ export function set_history(v) { history = v; }
 export function set_phase(v) { phase = v; }
 export function set_selected(v) { selected = v; }
 export function set_difficulty(v) { difficulty = v; }
+export function set_hints_enabled(v) { hints_enabled = v; }
+export function set_validity_enabled(v) { validity_enabled = v; }
+export function set_hint_cell(v) { hint_cell = v; }
+export function set_hint_value(v) { hint_value = v; }
+export function set_save_suspended(v) { save_suspended = v; }
 
 /* ---------- pure helpers ---------- */
 
@@ -189,8 +204,10 @@ export function is_valid_solution(board) {
 
 // Find all cells on `board` that conflict with a peer (duplicate value
 // in row/col/box). Returns a Set of conflicting indices.
+// Returns an empty Set when validity checking is disabled.
 export function find_conflicts(board) {
     var conflicts = new Set();
+    if (!validity_enabled) return conflicts;
     for (var i = 0; i < CELL_COUNT; i++) {
         var v = board[i];
         if (v === EMPTY) continue;
@@ -348,10 +365,14 @@ export function shuffle(arr) {
     return arr;
 }
 
-// Dig holes progressively from a solution, rating periodically.
+// Dig holes progressively from a solution, rating at every step.
 // Returns { match, puzzle, score } where match is true if the rating
 // entered the target range, and score measures how close the best
 // fallback was (lower is better).
+//
+// Note: some solutions cannot produce puzzles in certain technique ranges
+// at any clue count (the rating jumps discontinuously, e.g. from 2 to 99).
+// Rating at every dig ensures we never skip a transient in-range state.
 function dig_and_rate(sol, config) {
     var puz = sol.slice();
     var indices = [];
@@ -360,7 +381,6 @@ function dig_and_rate(sol, config) {
 
     var best_puz = null;
     var best_score = -1;
-    var dig_count = 0;
     var clues = CELL_COUNT;
 
     for (var k = 0; k < CELL_COUNT; k++) {
@@ -373,11 +393,13 @@ function dig_and_rate(sol, config) {
             continue;
         }
 
-        dig_count++;
         clues--;
 
-        // Rate periodically once we're in the interesting clue range.
-        if (dig_count % 2 === 0 && clues <= config.max_clues + 5) {
+        // Rate at every dig once we're in the interesting clue range.
+        // Rating every dig (not every N) catches narrow transition zones
+        // where the rating passes through the target range between two
+        // adjacent clue counts.
+        if (clues <= config.max_clues + 5) {
             var rating = rate_difficulty(puz);
 
             if (rating >= config.min_technique && rating <= config.max_technique) {
@@ -424,11 +446,16 @@ function dig_and_rate(sol, config) {
 // Tries multiple random solutions, digging progressively on each and
 // rating with the logical solver. Returns the first puzzle whose rating
 // falls within the target tier's technique range, or the closest match.
+//
+// Some solutions cannot produce puzzles in certain technique ranges at
+// any clue count (the difficulty rating jumps discontinuously as clues
+// are removed). Trying more solutions increases the chance of finding
+// one that can hit the target range.
 // Returns { puzzle, solution }.
 export function generate_puzzle(diff) {
     if (!DIFFICULTIES[diff]) diff = 'medium';
     var config = DIFFICULTIES[diff];
-    var max_solutions = 8;
+    var max_solutions = 16;
     var best_puz = null;
     var best_sol = null;
     var best_score = -1;
@@ -453,7 +480,7 @@ export function generate_puzzle(diff) {
 
 /* ---------- game lifecycle ---------- */
 
-export function new_game(diff) {
+export function new_game(diff, options) {
     if (!DIFFICULTIES[diff]) diff = 'medium';
     var gen = generate_puzzle(diff);
     puzzle = gen.puzzle;
@@ -464,7 +491,17 @@ export function new_game(diff) {
     phase = PHASE_PLAYING;
     selected = -1;
     difficulty = diff;
+    hints_enabled = !options || options.hints_enabled !== false;
+    validity_enabled = !options || options.validity_enabled !== false;
+    hint_cell = -1;
+    hint_value = 0;
     persist_game();
+}
+
+// Clear the ghost hint preview.
+export function clear_hint() {
+    hint_cell = -1;
+    hint_value = 0;
 }
 
 // Place a value at a cell. Returns true if the move was accepted.
@@ -475,6 +512,7 @@ export function place_value(index, value) {
     if (value < 0 || value > 9) return false;
     if (grid[index] === value) return false;
 
+    clear_hint();
     var prev = grid[index];
     grid[index] = value;
     history.push({ index: index, prev: prev, next: value });
@@ -490,6 +528,7 @@ export function place_value(index, value) {
 // Undo the last move. Returns true if a move was undone.
 export function undo() {
     if (history.length === 0) return false;
+    clear_hint();
     var move = history.pop();
     grid[move.index] = move.prev;
     if (phase === PHASE_WON) phase = PHASE_PLAYING;
@@ -502,18 +541,23 @@ export function erase_cell(index) {
     return place_value(index, EMPTY);
 }
 
-// Get a hint: reveal the correct value for a random empty cell.
-// Returns the index that was filled, or -1 if no empty cell exists.
-export function hint() {
-    if (phase !== PHASE_PLAYING || !solution) return -1;
+// Request a hint: sets the ghost hint state (hint_cell, hint_value) and
+// returns { index, value } for a random empty cell without modifying the
+// grid. The caller displays it as a ghost preview.
+// Returns null if hints are disabled, no solution, or no empty cells.
+// The side effect on hint_cell/hint_value is intentional: the engine owns
+// the ghost state, and the UI reads it via live bindings for rendering.
+export function request_hint() {
+    if (phase !== PHASE_PLAYING || !solution || !hints_enabled) return null;
     var empty_cells = [];
     for (var i = 0; i < CELL_COUNT; i++) {
         if (!given[i] && grid[i] === EMPTY) empty_cells.push(i);
     }
-    if (empty_cells.length === 0) return -1;
+    if (empty_cells.length === 0) return null;
     var idx = empty_cells[Math.floor(Math.random() * empty_cells.length)];
-    place_value(idx, solution[idx]);
-    return idx;
+    hint_cell = idx;
+    hint_value = solution[idx];
+    return { index: idx, value: solution[idx] };
 }
 
 /* ---------- persistence ---------- */
@@ -521,6 +565,7 @@ export function hint() {
 export var GAME_STORAGE_KEY = 'sudoku-game';
 
 export function persist_game() {
+    if (save_suspended) return;
     if (!puzzle) return;
     save_json(GAME_STORAGE_KEY, serialize());
 }
@@ -537,7 +582,9 @@ function serialize() {
         given: given,
         history: history,
         phase: phase,
-        difficulty: difficulty
+        difficulty: difficulty,
+        hints_enabled: hints_enabled,
+        validity_enabled: validity_enabled
     };
 }
 
@@ -608,6 +655,10 @@ export function restore_game() {
     history = data.history;
     phase = data.phase;
     difficulty = data.difficulty;
+    hints_enabled = data.hints_enabled !== false;
+    validity_enabled = data.validity_enabled !== false;
     selected = -1;
+    hint_cell = -1;
+    hint_value = 0;
     return true;
 }

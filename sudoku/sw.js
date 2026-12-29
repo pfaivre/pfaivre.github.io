@@ -9,7 +9,7 @@
  * are dropped on activate.
  */
 
-var CACHE = 'sudoku-v1';
+var CACHE = 'sudoku-v2';
 
 var APP_SHELL = [
     './',
@@ -17,6 +17,7 @@ var APP_SHELL = [
     './sudoku.css',
     './sudoku-engine.mjs',
     './sudoku-logic-solver.mjs',
+    './sudoku-tour.mjs',
     './sudoku-ui.mjs',
     './manifest.webmanifest',
     './SPEC.md',
