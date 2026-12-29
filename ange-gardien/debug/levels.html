@@ -260,7 +260,9 @@
         var replay = replay_solution(map);
         ctx.globalAlpha = 0.9;
         if (replay.path.length > 1) {
-          ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+          // Semi-transparent purple: stays visible on snow/ice (winter
+          // levels) where a white path would disappear, and on grass.
+          ctx.strokeStyle = 'rgba(155,89,182,0.7)';
           ctx.lineWidth = 2;
           ctx.beginPath();
           replay.path.forEach(function(p, i) {
