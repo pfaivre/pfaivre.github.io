@@ -2305,3 +2305,666 @@ test('tile elements: locked games and tours expose disabled controls and refresh
         }
     }
 });
+
+// ---------- Version and release notes ----------
+
+test('version: version_number parses the numeric part of a version string', () => {
+    assert.equal(R.version_number('v12'), 12);
+    assert.equal(R.version_number('v1'), 1);
+    assert.equal(R.version_number('v123'), 123);
+    assert.equal(R.version_number(''), 0);
+    assert.equal(R.version_number(null), 0);
+    assert.equal(R.version_number(undefined), 0);
+    assert.equal(R.version_number('abc'), 0);
+    assert.equal(R.version_number('12'), 0);
+});
+
+test('version: is_newer_version compares version numbers', () => {
+    assert.equal(R.is_newer_version('v13', 'v12'), true);
+    assert.equal(R.is_newer_version('v12', 'v12'), false);
+    assert.equal(R.is_newer_version('v12', 'v13'), false);
+    assert.equal(R.is_newer_version('v12', ''), true, 'never-seen counts as older');
+    assert.equal(R.is_newer_version('v1', ''), true);
+});
+
+test('version: RUMMIKUB_VERSION matches the sw.js CACHE name', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const sw = fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8');
+    const m = /var CACHE = 'rummikub-(v\d+)'/.exec(sw);
+    assert.ok(m, 'sw.js declares a rummikub-vN cache');
+    assert.equal(R.RUMMIKUB_VERSION, m[1], 'version module and SW cache stay in sync');
+});
+
+test('release notes: RELEASE_NOTES is newest-first and well-formed', () => {
+    assert.ok(Array.isArray(R.RELEASE_NOTES));
+    assert.ok(R.RELEASE_NOTES.length > 0, 'at least one entry');
+    let previous = Infinity;
+    for (const entry of R.RELEASE_NOTES) {
+        assert.ok(/^v\d+$/.test(entry.version), entry.version + ' is a vN string');
+        const num = R.version_number(entry.version);
+        assert.ok(num < previous, 'newest first: ' + previous + ' then ' + entry.version);
+        previous = num;
+        assert.ok(Array.isArray(entry.notes) && entry.notes.length > 0, entry.version + ' has notes');
+        for (const note of entry.notes) {
+            assert.equal(typeof note, 'string');
+            assert.ok(note.length > 0, 'note is non-empty');
+            assert.ok(!note.startsWith('- '), 'note has no list marker prefix: ' + note);
+        }
+    }
+});
+
+test('release notes: newest entry matches RUMMIKUB_VERSION', () => {
+    assert.equal(R.RELEASE_NOTES[0].version, R.RUMMIKUB_VERSION,
+        'the newest release-notes entry is the current version');
+});
+
+test('version seen: load returns empty string when never recorded', () => {
+    const store = {};
+    globalThis.localStorage = {
+        getItem: (k) => (k in store ? store[k] : null),
+        setItem: (k, v) => { store[k] = String(v); },
+        removeItem: (k) => { delete store[k]; },
+    };
+    try {
+        assert.equal(R.load_last_version_seen(), '');
+    } finally {
+        globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+    }
+});
+
+test('version seen: save then load round-trips the version string', () => {
+    const store = {};
+    globalThis.localStorage = {
+        getItem: (k) => (k in store ? store[k] : null),
+        setItem: (k, v) => { store[k] = String(v); },
+        removeItem: (k) => { delete store[k]; },
+    };
+    try {
+        R.save_last_version_seen('v12');
+        assert.equal(R.load_last_version_seen(), 'v12');
+        R.save_last_version_seen('v13');
+        assert.equal(R.load_last_version_seen(), 'v13');
+        assert.equal(store['rummikub-version-seen'], 'v13');
+    } finally {
+        globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+    }
+});
+
+test('version seen: uses the dedicated rummikub-version-seen key', () => {
+    assert.equal(R.RUMMIKUB_VERSION_KEY, 'rummikub-version-seen');
+});
+
+test('release notes: filter_release_notes returns entries newer than seen version', () => {
+    // Nothing seen: all entries are returned.
+    let shown = R.filter_release_notes(R.RELEASE_NOTES, '');
+    assert.equal(shown.length, R.RELEASE_NOTES.length);
+    assert.equal(shown[0].version, R.RELEASE_NOTES[0].version);
+
+    // Newest version seen: nothing is returned.
+    shown = R.filter_release_notes(R.RELEASE_NOTES, R.RELEASE_NOTES[0].version);
+    assert.equal(shown.length, 0);
+
+    // A future version seen: nothing is returned either.
+    shown = R.filter_release_notes(R.RELEASE_NOTES, 'v999');
+    assert.equal(shown.length, 0);
+});
+
+test('release notes: filter_release_notes returns every newer entry, even beyond eight', () => {
+    // Ten synthetic versions, newest first. The old eight-entry cap dropped
+    // the oldest unseen notes permanently (the high-water mark jumped past
+    // them); every unseen version must stay reachable.
+    const notes = [];
+    for (let v = 10; v >= 1; v--) {
+        notes.push({ version: 'v' + v, notes: ['note ' + v] });
+    }
+    let shown = R.filter_release_notes(notes, '');
+    assert.equal(shown.length, 10, 'no cap: all ten unseen entries are returned');
+    assert.equal(shown[0].version, 'v10', 'newest first');
+    assert.equal(shown[9].version, 'v1');
+
+    shown = R.filter_release_notes(notes, 'v4');
+    assert.deepEqual(shown.map(e => e.version), ['v10', 'v9', 'v8', 'v7', 'v6', 'v5']);
+
+    shown = R.filter_release_notes(notes, 'v10');
+    assert.equal(shown.length, 0);
+});
+
+test('release notes modal: build_release_notes_content renders entries as DOM', () => {
+    const previousDocument = globalThis.document;
+    const elements = {};
+    function makeElement(tag) {
+        return {
+            tagName: tag,
+            children: [],
+            className: '',
+            textContent: '',
+            appendChild(child) { this.children.push(child); },
+        };
+    }
+    globalThis.document = {
+        getElementById: (id) => {
+            if (!elements[id]) { elements[id] = makeElement('div'); }
+            return elements[id];
+        },
+        createElement: (tag) => makeElement(tag),
+    };
+    try {
+        const shown = [
+            { version: 'v13', notes: ['nouveau A', 'nouveau B'] },
+            { version: 'v12', notes: ['ancien'] },
+        ];
+        R.build_release_notes_content(shown);
+
+        const content = elements['release-notes-content'];
+        assert.equal(content.children.length, 2, 'one section per entry');
+        const firstSection = content.children[0];
+        assert.equal(firstSection.className, 'release-notes-entry');
+        assert.equal(firstSection.children[0].className, 'release-notes-version');
+        assert.equal(firstSection.children[0].textContent, 'v13');
+        assert.equal(firstSection.children[1].className, 'release-notes-list');
+        assert.equal(firstSection.children[1].children.length, 2);
+        // Note text is used verbatim — no prefix stripping.
+        assert.equal(firstSection.children[1].children[0].textContent, 'nouveau A');
+        assert.equal(content.children[1].children[0].textContent, 'v12');
+    } finally {
+        if (previousDocument === undefined) {
+            delete globalThis.document;
+        } else {
+            globalThis.document = previousDocument;
+        }
+    }
+});
+
+test('modal: modal_focusables filters disabled and hidden elements, keeps tabindex regions', () => {
+    const hiddenClass = { contains: (c) => c === 'hidden' };
+    const visibleClass = { contains: () => false };
+    const overlay = {
+        querySelectorAll: (selector) => {
+            assert.match(selector, /\[tabindex="0"\]/, 'explicitly focusable regions are queried');
+            return [
+                { disabled: false, classList: visibleClass },
+                { disabled: true, classList: visibleClass },
+                { disabled: false, classList: hiddenClass },
+                { disabled: false, classList: visibleClass, tabIndex: 0 },
+            ];
+        },
+    };
+    const items = R.modal_focusables(overlay);
+    assert.equal(items.length, 2, 'disabled and hidden elements are excluded');
+});
+
+test('browser scripts: version and release-notes modules load before their importers and belong to the offline shell', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    const sw = fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8');
+    // rummikub-release-notes.mjs imports rummikub-version.mjs (version
+    // first). rummikub-modal.mjs imports both, rummikub-board-tour.mjs
+    // imports modal (any_modal_open), and rummikub-ui.mjs imports modal and
+    // release-notes — so each loads before its importers.
+    const files = [
+        'rummikub-version.mjs',
+        'rummikub-release-notes.mjs',
+        'rummikub-rules.mjs',
+        'rummikub-engine.mjs',
+        'rummikub-modal.mjs',
+        'rummikub-board-tour.mjs',
+        'rummikub-ui.mjs',
+    ];
+    let htmlPrevious = -1;
+    let swPrevious = -1;
+    files.forEach(file => {
+        const htmlIndex = html.indexOf('<script type="module" src="' + file + '">');
+        const swIndex = sw.indexOf("'./" + file + "'");
+        assert.ok(htmlIndex > htmlPrevious, file + ' follows its browser dependencies');
+        assert.ok(swIndex > swPrevious, file + ' follows its offline-shell dependencies');
+        htmlPrevious = htmlIndex;
+        swPrevious = swIndex;
+    });
+});
+
+// ---------- Modal lifecycle (centralized) ----------
+
+// DOM stub for the modal lifecycle tests: classList backed by a Set, focus
+// recording, parent chains for the hidden check, and the element shape
+// make_tile_element expects (attributes/listeners/tabIndex).
+function makeModalDom() {
+    const focused = [];
+    function makeEl(id, hidden) {
+        const classes = new Set(hidden ? ['hidden'] : []);
+        const el = {
+            id,
+            attributes: {},
+            children: [],
+            listeners: {},
+            className: '',
+            textContent: '',
+            title: '',
+            tabIndex: 0,
+            disabled: false,
+            parentElement: null,
+            classList: {
+                add: (c) => classes.add(c),
+                remove: (c) => classes.delete(c),
+                contains: (c) => classes.has(c),
+                toggle: (c, force) => { if (force) { classes.add(c); } else { classes.delete(c); } },
+            },
+            setAttribute(name, value) { this.attributes[name] = String(value); },
+            getAttribute(name) { return this.attributes[name] === undefined ? null : this.attributes[name]; },
+            addEventListener(type, listener) { this.listeners[type] = listener; },
+            appendChild(child) { this.children.push(child); },
+            focus: () => { focused.push(el); },
+            querySelector: () => null,
+            querySelectorAll: () => [],
+        };
+        return el;
+    }
+    const elements = {
+        'release-notes-modal': makeEl('release-notes-modal', true),
+        'release-notes-content': makeEl('release-notes-content', false),
+        'btn-release-notes': makeEl('btn-release-notes', false),
+        'new-game-modal': makeEl('new-game-modal', true),
+        'main-content': makeEl('main-content', false),
+    };
+    // both overlays have a .modal card as the default focus target
+    elements['release-notes-modal'].querySelector = () => makeEl('card', false);
+    elements['new-game-modal'].querySelector = () => makeEl('card', false);
+    const documentStub = {
+        body: makeEl('body', false),
+        activeElement: elements['btn-release-notes'],
+        getElementById: (id) => elements[id] || null,
+        createElement: (tag) => makeEl(tag, false),
+        contains: () => true,
+    };
+    return { documentStub, elements, focused, makeEl };
+}
+
+// Swap in a stub document (and optional storage map) for the duration of fn.
+function withModalDom(fn, store) {
+    const previousDocument = globalThis.document;
+    const previousStorage = globalThis.localStorage;
+    const dom = makeModalDom();
+    globalThis.document = dom.documentStub;
+    if (store) {
+        globalThis.localStorage = {
+            getItem: (k) => (k in store ? store[k] : null),
+            setItem: (k, v) => { store[k] = String(v); },
+            removeItem: (k) => { delete store[k]; },
+        };
+    }
+    try {
+        fn(dom);
+    } finally {
+        if (previousDocument === undefined) {
+            delete globalThis.document;
+        } else {
+            globalThis.document = previousDocument;
+        }
+        globalThis.localStorage = previousStorage;
+    }
+}
+
+test('modal: is_hidden detects the .hidden class on the element or an ancestor', () => {
+    withModalDom((dom) => {
+        const parent = dom.makeEl('parent', true);
+        const child = dom.makeEl('child', false);
+        child.parentElement = parent;
+        assert.equal(R.is_hidden(child), true, 'a hidden ancestor hides the child');
+        assert.equal(R.is_hidden(parent), true);
+        assert.equal(R.is_hidden(dom.makeEl('visible', false)), false);
+        assert.equal(R.is_hidden(null), false);
+    });
+});
+
+test('modal: close restores focus to the opener when it is still visible', () => {
+    withModalDom((dom) => {
+        const opener = dom.makeEl('btn-new-game', false);
+        dom.documentStub.activeElement = opener;
+        const overlay = dom.elements['new-game-modal'];
+        R.open_modal(overlay);
+        assert.equal(overlay.classList.contains('hidden'), false, 'overlay shown');
+        R.close_modal(overlay);
+        assert.equal(overlay.classList.contains('hidden'), true, 'overlay hidden');
+        assert.equal(dom.focused[dom.focused.length - 1], opener, 'focus returns to the visible opener');
+    });
+});
+
+test('release notes modal: open records the seen version, close turns the link neutral and refocuses it', () => {
+    const store = {};
+    withModalDom((dom) => {
+        const link = dom.elements['btn-release-notes'];
+        link.classList.add('has-news'); // unseen news: the link is orange
+        // Nothing seen yet: every entry is newer than ''.
+        const shown = R.open_release_notes_modal();
+        assert.equal(shown.length, R.RELEASE_NOTES.length);
+        assert.equal(store['rummikub-version-seen'], R.RELEASE_NOTES[0].version,
+            'the newest shown version is recorded as seen');
+        assert.equal(dom.elements['release-notes-modal'].classList.contains('hidden'), false, 'modal open');
+        assert.equal(dom.focused[dom.focused.length - 1], dom.elements['release-notes-content'],
+            'focus moves to the scrollable content');
+
+        R.close_release_notes_modal();
+        assert.equal(dom.elements['release-notes-modal'].classList.contains('hidden'), true, 'modal closed');
+        assert.equal(link.classList.contains('has-news'), false, 'the link turns neutral once consulted');
+        assert.equal(link.classList.contains('hidden'), false, 'the link is never hidden');
+        assert.equal(dom.focused[dom.focused.length - 1], link,
+            'focus returns to the still-visible link');
+    }, store);
+});
+
+test('release notes modal: fallback notes are display-only and never move the seen marker back', () => {
+    // A newer tab recorded a newer version: the fallback must not overwrite it.
+    const store = { 'rummikub-version-seen': 'v999' };
+    withModalDom((dom) => {
+        const shown = R.open_release_notes_modal();
+        assert.equal(shown.length, 1, 'the latest entry is displayed');
+        assert.equal(shown[0].version, R.RELEASE_NOTES[0].version);
+        assert.equal(dom.elements['release-notes-modal'].classList.contains('hidden'), false, 'modal opens');
+        assert.equal(dom.elements['release-notes-content'].children.length, 1, 'one entry rendered');
+        assert.equal(store['rummikub-version-seen'], 'v999', 'the seen marker is never moved backwards');
+        R.close_release_notes_modal();
+    }, store);
+});
+
+test('modal: Escape closes the open modal and consumes the event', () => {
+    const store = {};
+    withModalDom((dom) => {
+        let prevented = 0;
+        let stopped = 0;
+        const event = {
+            key: 'Escape',
+            preventDefault: () => { prevented++; },
+            stopImmediatePropagation: () => { stopped++; },
+        };
+        // No modal open: the handler leaves the event to other listeners
+        // (the guided tour may still handle Escape).
+        R.on_modal_keydown(event);
+        assert.equal(prevented, 0);
+        assert.equal(stopped, 0);
+
+        dom.elements['btn-release-notes'].classList.add('has-news');
+        R.open_release_notes_modal();
+        R.on_modal_keydown(event);
+        assert.equal(prevented, 1, 'Escape is consumed');
+        assert.equal(stopped, 1, 'propagation stops so the tour never sees it');
+        assert.equal(dom.elements['release-notes-modal'].classList.contains('hidden'), true, 'modal closed');
+        assert.equal(dom.elements['btn-release-notes'].classList.contains('has-news'), false,
+            'the release-notes close wrapper ran (link turned neutral)');
+    }, store);
+});
+
+test('modal: Tab cycles focus inside the open modal', () => {
+    withModalDom((dom) => {
+        const content = dom.elements['release-notes-content'];
+        const closeButton = dom.makeEl('btn-close-release-notes', false);
+        dom.elements['release-notes-modal'].querySelectorAll = () => [content, closeButton];
+        R.open_release_notes_modal(); // focus lands on the content (first item)
+        let prevented = 0;
+        const tab = (shiftKey) => ({ key: 'Tab', shiftKey, preventDefault: () => { prevented++; } });
+
+        // Tab on the last item wraps to the first.
+        dom.documentStub.activeElement = closeButton;
+        R.on_modal_keydown(tab(false));
+        assert.equal(prevented, 1);
+        assert.equal(dom.focused[dom.focused.length - 1], content, 'Tab wraps last to first');
+
+        // Shift+Tab on the first item wraps to the last.
+        dom.documentStub.activeElement = content;
+        R.on_modal_keydown(tab(true));
+        assert.equal(dom.focused[dom.focused.length - 1], closeButton, 'Shift+Tab wraps first to last');
+
+        // Other keys are ignored.
+        const beforeEnter = prevented;
+        R.on_modal_keydown({ key: 'Enter', preventDefault: () => { prevented++; } });
+        assert.equal(prevented, beforeEnter, 'unrelated keys are not consumed');
+
+        R.close_release_notes_modal();
+    });
+});
+
+test('guided tour: Escape yields while a modal is open', () => {
+    withModalDom((dom) => {
+        setup({ rack: [T(1, 0, 1)], table: [] });
+        const tile = R.getState().rack[0];
+        assert.equal(R.board_tour_begin(), true);
+        try {
+            assert.equal(R.any_modal_open(), false, 'no modal before opening the notes');
+
+            R.open_release_notes_modal();
+            assert.equal(R.any_modal_open(), true, 'the notes modal is open over the tour');
+
+            // In the browser the modal's capture-phase listener consumes
+            // Escape first; even if the tour's bubble listener saw the
+            // event, it must yield while a modal is open.
+            let prevented = 0;
+            let stopped = 0;
+            R.on_board_tour_keydown({
+                key: 'Escape',
+                preventDefault: () => { prevented++; },
+                stopImmediatePropagation: () => { stopped++; },
+            });
+            assert.equal(prevented, 0, 'the tour does not consume Escape under a modal');
+            assert.equal(stopped, 0);
+            assert.equal(R.make_tile_element(tile).tabIndex, -1, 'the tour is still active underneath');
+        } finally {
+            R.close_release_notes_modal();
+            R.board_tour_restore();
+        }
+    });
+});
+
+test('release notes modal: the scrollable content is keyboard-focusable', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    const m = /<div id="release-notes-content"[^>]*>/.exec(html);
+    assert.ok(m, 'the content div exists');
+    assert.match(m[0], /tabindex="0"/, 'the scrollable content can take keyboard focus');
+});
+
+test('drag: drop point follows the hovering ghost on touch, the pointer on mouse', () => {
+    const previousDocument = globalThis.document;
+    const previousWindow = globalThis.window;
+    function makeEl() {
+        const classes = new Set();
+        return {
+            style: {},
+            children: [],
+            classList: {
+                add: (c) => classes.add(c),
+                remove: (c) => classes.delete(c),
+                contains: (c) => classes.has(c),
+            },
+            setAttribute: () => {},
+            appendChild(child) { this.children.push(child); },
+            remove: () => {},
+            offsetWidth: 120,
+            offsetHeight: 60,
+            getBoundingClientRect: function() {
+                return {
+                    left: parseFloat(this.style.left) || 0,
+                    top: parseFloat(this.style.top) || 0,
+                    width: this.offsetWidth,
+                    height: this.offsetHeight,
+                };
+            },
+        };
+    }
+    globalThis.document = {
+        body: makeEl(),
+        createElement: () => makeEl(),
+        querySelectorAll: () => [],
+    };
+    globalThis.window = { innerWidth: 400 };
+    try {
+        setup({ rack: [T(1, 0, 1), T(2, 0, 2)], table: [] });
+        R.set_tile_elements({}); // isolate from element caches of earlier tests
+        const tile = R.getState().rack[0];
+        const body = globalThis.document.body;
+
+        // Touch drag: the ghost floats above the finger (top = 300 - 40 gap
+        // - 60 height = 200, left = 100 - 120/2 = 40).
+        R.on_tile_pointer_down({ button: 0, clientX: 100, clientY: 300, pointerType: 'touch' }, tile);
+        R.start_drag_ghost({ clientX: 100, clientY: 300, pointerType: 'touch' });
+        const p = R.drop_point({ clientX: 100, clientY: 300, pointerType: 'touch' });
+        assert.equal(p.x, 100, 'ghost center stays horizontally on the contact point');
+        assert.equal(p.y, 230, 'drop point is the ghost center, well above the finger (300)');
+        R.cleanup_drag();
+        R.on_pointer_cancel();
+
+        // Mouse drag: the drop point is the pointer itself.
+        R.on_tile_pointer_down({ button: 0, clientX: 50, clientY: 200, pointerType: 'mouse' }, tile);
+        R.start_drag_ghost({ clientX: 50, clientY: 200, pointerType: 'mouse' });
+        const m = R.drop_point({ clientX: 50, clientY: 200, pointerType: 'mouse' });
+        assert.deepEqual(m, { x: 50, y: 200 }, 'mouse drop point is the pointer itself');
+        R.cleanup_drag();
+        R.on_pointer_cancel();
+
+        // pointer-up at a position the last move never reached: the ghost is
+        // repositioned first, so the drop point follows the final position.
+        R.on_tile_pointer_down({ button: 0, clientX: 100, clientY: 300, pointerType: 'touch' }, tile);
+        R.start_drag_ghost({ clientX: 100, clientY: 300, pointerType: 'touch' });
+        R.move_drag_ghost({ clientX: 200, clientY: 320, pointerType: 'touch' });
+        const p2 = R.drop_point({ clientX: 200, clientY: 320, pointerType: 'touch' });
+        // ghost at left = 200 - 120/2 = 140, top = 320 - 40 gap - 60 = 220
+        assert.deepEqual(p2, { x: 200, y: 250 }, 'drop point follows the final pointer position');
+        R.cleanup_drag();
+        R.on_pointer_cancel();
+    } finally {
+        if (previousDocument === undefined) {
+            delete globalThis.document;
+        } else {
+            globalThis.document = previousDocument;
+        }
+        if (previousWindow === undefined) {
+            delete globalThis.window;
+        } else {
+            globalThis.window = previousWindow;
+        }
+    }
+});
+
+test('drag: hovering a table tile highlights its whole group', () => {
+    const previousDocument = globalThis.document;
+    function makeEl() {
+        const classes = new Set();
+        return {
+            classList: {
+                add: (c) => classes.add(c),
+                remove: (c) => classes.delete(c),
+                contains: (c) => classes.has(c),
+            },
+        };
+    }
+    const tileEl = makeEl();
+    const meldEl = makeEl();
+    const hoverEl = { tileId: 'a', parentElement: null };
+    globalThis.document = {
+        querySelectorAll: () => [tileEl, meldEl],
+        getElementById: () => null,
+        elementFromPoint: () => hoverEl,
+    };
+    try {
+        const meld = [T('a', 0, 1), T('b', 0, 2), T('c', 0, 3)];
+        setup({ rack: [T('d', 0, 4)], table: [meld] });
+        R.set_tile_elements({ a: tileEl });
+        R.set_meld_elements({ 0: meldEl });
+        const tileA = R.getState().table[0][0];
+        R.set_tile_by_id({ a: tileA });
+
+        // the target found under the hovering point carries the group array
+        const target = R.drop_target_at(10, 10);
+        assert.equal(target.type, 'before-tile');
+        assert.equal(target.tile, tileA);
+        assert.equal(target.meld, R.getState().table[0], 'the target carries the group array');
+
+        R.highlight_drop_target(target);
+        assert.equal(tileEl.classList.contains('drop-before'), true, 'insert bar on the tile');
+        assert.equal(meldEl.classList.contains('drop-target'), true, 'the whole group is highlighted');
+
+        R.clear_drop_highlights();
+        assert.equal(tileEl.classList.contains('drop-before'), false);
+        assert.equal(meldEl.classList.contains('drop-target'), false, 'highlights clear');
+    } finally {
+        R.set_tile_elements({});
+        R.set_meld_elements({});
+        R.set_tile_by_id({});
+        if (previousDocument === undefined) {
+            delete globalThis.document;
+        } else {
+            globalThis.document = previousDocument;
+        }
+    }
+});
+
+test('hint status: valid pending pose with no further move suggests validating', () => {
+    setup({ rack: [T(1, 0, 1), T(2, 0, 2), T(3, 0, 3)], table: [], initial_done: true });
+    R.create_meld(R.getState().rack.slice()); // valid pending pose (run 1-2-3)
+    assert.equal(R.has_pending_changes(), true);
+    assert.equal(R.can_validate_now().ok, true);
+    assert.equal(R.hint_status_message(null), R.NO_FURTHER_MOVE_MESSAGE);
+    assert.match(R.hint_status_message(null), /Pas d'autre pose possible/);
+});
+
+test('status messages: no-move advice matches the situation (shared by hint and auto-play)', () => {
+    // No pending changes, non-empty pool: draw advice.
+    setup({ rack: [T(1, 0, 1)], table: [], pool: [T('p', 0, 9)] });
+    assert.equal(R.hint_status_message(null), 'Aucune tuile jouable pour le moment : piochez.');
+
+    // No pending changes, empty pool: the draw button reads "Fin de partie".
+    setup({ rack: [T(1, 0, 1)], table: [], pool: [] });
+    assert.match(R.hint_status_message(null), /Fin de partie/);
+
+    // Valid pending pose: the shared no-further-move message.
+    setup({ rack: [T(1, 0, 1), T(2, 0, 2), T(3, 0, 3)], table: [], initial_done: true });
+    R.create_meld(R.getState().rack.slice());
+    assert.equal(R.hint_status_message(null), R.NO_FURTHER_MOVE_MESSAGE);
+
+    // Invalid pending pose: the validation reason, not draw advice.
+    setup({ rack: [T('d', 0, 4)], table: [[T('a', 0, 1), T('b', 0, 2), T('c', 0, 3)]], initial_done: true });
+    R.move_tiles_to_rack([R.getState().table[0][0]]);
+    assert.equal(R.hint_status_message(null), R.can_validate_now().reason);
+});
+
+test('release notes header button: state and label follow the seen version', () => {
+    const store = {};
+    withModalDom((dom) => {
+        const link = dom.elements['btn-release-notes'];
+        R.update_notes_link();
+        assert.equal(link.classList.contains('has-news'), true, 'unseen news: orange state');
+        assert.equal(link.getAttribute('aria-label'), 'Nouveautés, non lues');
+        store['rummikub-version-seen'] = R.RUMMIKUB_VERSION;
+        R.update_notes_link();
+        assert.equal(link.classList.contains('has-news'), false, 'consulted: neutral');
+        assert.equal(link.getAttribute('aria-label'), 'Nouveautés');
+    }, store);
+});
+
+test('persistence: the AI-round pending flag round-trips through the save', () => {
+    const store = {};
+    const previousStorage = globalThis.localStorage;
+    globalThis.localStorage = {
+        getItem: (k) => (k in store ? store[k] : null),
+        setItem: (k, v) => { store[k] = String(v); },
+        removeItem: (k) => { delete store[k]; },
+    };
+    try {
+        R.new_game();
+        R.getState().ai_round_pending = true;
+        R.save_game();
+        R.getState().ai_round_pending = false; // simulate the reload wiping live state
+        assert.equal(R.load_saved_game(), true);
+        assert.equal(R.getState().ai_round_pending, true,
+            'a reload mid-AI-round knows the round must resume');
+    } finally {
+        globalThis.localStorage = previousStorage;
+    }
+});
+
+test('persistence: a non-boolean AI-round flag invalidates the save', () => {
+    R.new_game();
+    const payload = R.save_payload();
+    payload.game.ai_round_pending = 'yes';
+    assert.equal(R.restore_saved_payload(payload), false);
+});

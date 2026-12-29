@@ -30,6 +30,10 @@
       <img class="backdrop-glow" src="icons/rummikub.svg" alt="" />
     </div>
     <h1>Rummikub</h1>
+    <!-- Release notes button, styled as a plain text link (top right):
+         bright orange while there are unseen news, neutral once consulted.
+         Opens the notes dialog. -->
+    <button id="btn-release-notes" class="header-notes-link" type="button" aria-haspopup="dialog" title="Découvrir les nouveautés de cette version">Nouveautés</button>
   </header>
 
   <main id="main-content" tabindex="-1">
@@ -110,6 +114,18 @@
     </section>
   </main>
 
+  <div id="release-notes-modal" class="modal-overlay hidden">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="release-notes-title" tabindex="-1">
+      <h2 class="title" id="release-notes-title">Notes de version</h2>
+      <!-- tabindex="0": the scrollable notes are keyboard-focusable so users
+           can scroll long content; included in the modal focus trap -->
+      <div id="release-notes-content" class="release-notes-content" tabindex="0"></div>
+      <div class="modal-buttons">
+        <button id="btn-close-release-notes" class="control-button primary" type="button">Fermer</button>
+      </div>
+    </div>
+  </div>
+
   <div id="new-game-modal" class="modal-overlay hidden">
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="new-game-title" tabindex="-1">
       <h2 class="title" id="new-game-title">Nouvelle partie</h2>
@@ -168,6 +184,8 @@
   </div>
 
   <script type="module" src="../storage.mjs"></script>
+  <script type="module" src="rummikub-version.mjs"></script>
+  <script type="module" src="rummikub-release-notes.mjs"></script>
   <script type="module" src="rummikub-rules.mjs"></script>
   <script type="module" src="rummikub-engine.mjs"></script>
   <script type="module" src="rummikub-remeld.mjs"></script>

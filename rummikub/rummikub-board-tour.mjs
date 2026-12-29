@@ -17,6 +17,7 @@ import {
     meld_elements, set_meld_elements, last_history_length, set_last_history_length,
     pending_announcement, set_pending_announcement, last_echo, set_last_echo
 } from './rummikub-ui.mjs';
+import { any_modal_open } from './rummikub-modal.mjs';
 
 export var BOARD_TOUR_STORAGE_KEY = 'rummikub-guided-tour-seen';
 
@@ -577,6 +578,21 @@ export function on_board_tour_previous() {
     board_tour_install_step(board_tour_action_complete ? board_tour_step_index : board_tour_step_index - 1);
 }
 
+// Escape closes the tour — unless a modal is open: modals own Escape while
+// open (their capture-phase handler consumes the event before this bubble
+// listener runs), and the tour must never close underneath a dialog.
+export function on_board_tour_keydown(event) {
+    if (event.key !== 'Escape' || !board_tour_active || board_tour_busy) {
+        return;
+    }
+    if (any_modal_open()) {
+        return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    close_board_tour();
+}
+
 if (typeof document !== 'undefined' && !globalThis.__RUMMIKUB_NO_BOOT__) {
     document.getElementById('btn-guided-tour').addEventListener('click', function() {
         tap_feedback();
@@ -585,13 +601,7 @@ if (typeof document !== 'undefined' && !globalThis.__RUMMIKUB_NO_BOOT__) {
     document.getElementById('btn-board-tour-exit').addEventListener('click', close_board_tour);
     document.getElementById('btn-board-tour-previous').addEventListener('click', on_board_tour_previous);
     document.getElementById('btn-board-tour-next').addEventListener('click', on_board_tour_next);
-    document.addEventListener('keydown', function(event) {
-        if (event.key === 'Escape' && board_tour_active && !board_tour_busy) {
-            event.preventDefault();
-            event.stopImmediatePropagation();
-            close_board_tour();
-        }
-    });
+    document.addEventListener('keydown', on_board_tour_keydown);
 }
 
 // Async functions are exported here (not inline) so the test loader's

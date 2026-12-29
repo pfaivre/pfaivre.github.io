@@ -8,9 +8,16 @@ import {
 import { find_hint, apply_plan_step } from './rummikub-hint.mjs';
 import { AI_LEVELS, ai_play_turn } from './rummikub-ai.mjs';
 import {
-    render, set_status, auto_playing, set_auto_playing, set_ai_view, set_hint
+    render, set_status, auto_playing, set_auto_playing, set_ai_view, set_hint,
+    hint_status_message
 } from './rummikub-ui.mjs';
 import { log_state_dump } from './rummikub-dump.mjs';
+
+// AI turn pacing, in milliseconds: pause showing "X réfléchit…" before the
+// opponent plays, then pause after its move summary so the player has time
+// to read each message. Single tuning constants, like the drag gaps.
+export var AI_THINKING_DELAY_MS = 1500;
+export var AI_SUMMARY_DELAY_MS = 2000;
 
 // After the human's turn (validate or draw), each AI opponent plays in
 // turn. Input is locked (auto_playing) while they play, and the rack keeps
@@ -22,6 +29,13 @@ async function maybe_run_ai_turns() {
     if (!state.opponents || state.opponents.length === 0) {
         return;
     }
+    // Mark the round in the save before the first await: saves are suspended
+    // while opponents play (run_as), so the persisted position stays the
+    // pre-round one and a reload mid-round can simply re-run the round from
+    // there (boot checks the flag). The flag travels with the save, so the
+    // final save below clears it atomically with the committed position.
+    state.ai_round_pending = true;
+    save_game();
     set_auto_playing(true);
     set_ai_view({ human_rack: state.rack.slice() });
     var gid = state.game_id;
@@ -34,7 +48,7 @@ async function maybe_run_ai_turns() {
         opp.thinking = true;
         set_status(opp.name + ' réfléchit…', 'hint');
         render();
-        await sleep(700);
+        await sleep(AI_THINKING_DELAY_MS);
         if (state.over || state.game_id !== gid) {
             break; // a new game was started meanwhile: abandon this loop
         }
@@ -52,13 +66,14 @@ async function maybe_run_ai_turns() {
             set_status(null);
         }
         render();
-        await sleep(650);
+        await sleep(AI_SUMMARY_DELAY_MS); // reading time before the next opponent
     }
     if (state.game_id !== gid) {
         return; // a new game was started meanwhile; it owns the UI now
     }
     // fresh turn baseline for the human: the AI committed table changes
     state.turn_start = snapshot();
+    state.ai_round_pending = false;
     save_game(); // persist the position once the AI turns are done
     set_ai_view(null);
     set_auto_playing(false);
@@ -148,7 +163,9 @@ async function on_auto() {
     if (played_any) {
         set_status('Coups joués : validez le tour, ou annulez pour revenir en arrière.', 'hint');
     } else {
-        set_status('Aucune tuile jouable pour le moment : piochez.', 'hint');
+        // same canonical message as a hint that found nothing, so both
+        // buttons always agree (valid pose, invalid pose, empty pool, draw)
+        set_status(hint_status_message(null), 'hint');
     }
     render();
 }

@@ -22,10 +22,12 @@ import {
 } from './rummikub-input.mjs';
 import {
     update_ai_options_visibility, open_new_game_modal, close_new_game_modal,
-    on_start_new_game
+    on_start_new_game, open_release_notes_modal, close_release_notes_modal
 } from './rummikub-modal.mjs';
 import { maybe_open_board_tour } from './rummikub-board-tour.mjs';
 import { maybe_run_ai_turns, on_auto } from './rummikub-auto.mjs';
+import { is_newer_version, load_last_version_seen } from './rummikub-version.mjs';
+import { RUMMIKUB_VERSION } from './rummikub-release-notes.mjs';
 
 /* ---------- UI ---------- */
 
@@ -502,18 +504,26 @@ export function hint_message(h) {
     return 'Indice : ' + labels + where + '.';
 }
 
+// When the pending pose is valid but no further move exists — shared by
+// hint_status_message and the auto-play loop so both buttons agree.
+export var NO_FURTHER_MOVE_MESSAGE = 'Pas d\'autre pose possible. Vous pouvez valider le tour.';
+
 export function hint_status_message(h) {
     var pending = has_pending_changes();
     var check = pending ? can_validate_now() : null;
     if (pending && check.ok) {
         return h ? hint_message(h) + ' Puis validez le tour.' :
-            'Votre pose est valide : validez le tour.';
+            NO_FURTHER_MOVE_MESSAGE;
     }
     if (h) {
         return hint_message(h);
     }
     if (pending) {
         return check.reason;
+    }
+    if (state.pool.length === 0) {
+        // the draw button reads "Fin de partie" when the pool is empty
+        return 'Aucune tuile jouable pour le moment : pioche vide, utilisez « Fin de partie ».';
     }
     return 'Aucune tuile jouable pour le moment : piochez.';
 }
@@ -526,6 +536,20 @@ export function on_hint() {
     hint = find_hint(hint_mode, AI_LEVELS.hard);
     set_status(hint_status_message(hint), 'hint');
     render();
+}
+
+// Release-notes header button state: orange with a dot badge and a
+// "non lues" label while the running version is newer than the seen one,
+// neutral otherwise. Single place that owns the link state, called at boot
+// and whenever the notes modal closes.
+export function update_notes_link() {
+    var link = document.getElementById('btn-release-notes');
+    if (!link) {
+        return;
+    }
+    var unseen = is_newer_version(RUMMIKUB_VERSION, load_last_version_seen());
+    link.classList.toggle('has-news', unseen);
+    link.setAttribute('aria-label', unseen ? 'Nouveautés, non lues' : 'Nouveautés');
 }
 
 if (typeof document !== 'undefined' && !globalThis.__RUMMIKUB_NO_BOOT__) {
@@ -548,17 +572,7 @@ if (typeof document !== 'undefined' && !globalThis.__RUMMIKUB_NO_BOOT__) {
     bind_button('btn-new-game', open_new_game_modal);
     bind_button('btn-start-new-game', on_start_new_game);
     bind_button('btn-cancel-new-game', close_new_game_modal);
-    // close the pop-up by clicking the backdrop or pressing Escape
-    document.getElementById('new-game-modal').addEventListener('click', function(event) {
-        if (event.target === this) {
-            close_new_game_modal();
-        }
-    });
-    document.addEventListener('keydown', function(event) {
-        if (event.key === 'Escape') {
-            close_new_game_modal();
-        }
-    });
+    // backdrop clicks and Escape are handled centrally in rummikub-modal.mjs
     bind_button('btn-hint', on_hint);
     bind_button('btn-auto', on_auto);
     var mode_radios = document.querySelectorAll('input[name="game-mode"]');
@@ -568,6 +582,13 @@ if (typeof document !== 'undefined' && !globalThis.__RUMMIKUB_NO_BOOT__) {
     document.addEventListener('pointermove', on_pointer_move);
     document.addEventListener('pointerup', on_pointer_up);
     document.addEventListener('pointercancel', on_pointer_cancel);
+
+    // Release notes: the header button is always present — orange with a
+    // "non lues" label while there are unseen news, neutral once consulted.
+    update_notes_link();
+    bind_button('btn-release-notes', open_release_notes_modal);
+    bind_button('btn-close-release-notes', close_release_notes_modal);
+
     // resume the saved game when there is one, else deal a fresh one
     // (animated tile by tile)
     if (load_saved_game()) {
@@ -578,5 +599,10 @@ if (typeof document !== 'undefined' && !globalThis.__RUMMIKUB_NO_BOOT__) {
         if (!maybe_open_board_tour()) {
             animate_initial_deal();
         }
+    }
+    // a reload during an AI round left the save marked as pending: the
+    // persisted position is the pre-round one, so re-run the round from it
+    if (state && state.ai_round_pending) {
+        maybe_run_ai_turns();
     }
 }

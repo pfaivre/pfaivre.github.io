@@ -11,12 +11,14 @@
  * changes and old caches are dropped on activate.
  */
 
-var CACHE = 'rummikub-v12';
+var CACHE = 'rummikub-v13';
 
 var APP_SHELL = [
     './',
     './index.html',
     './rummikub.css',
+    './rummikub-version.mjs',
+    './rummikub-release-notes.mjs',
     './rummikub-rules.mjs',
     './rummikub-engine.mjs',
     './rummikub-remeld.mjs',

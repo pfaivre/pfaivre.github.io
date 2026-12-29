@@ -2,6 +2,7 @@
 
 This guide applies to the Rummikub app in this directory. See the
 [repository guide](../AGENTS.md) for cross-project conventions and shared root files.
+Read [SPEC.md](SPEC.md) for the product specification.
 
 Rummikub is a French-language, installable/offline-capable PWA with two modes:
 solo training against the draw pile, or against 1–3 AI opponents with
@@ -47,7 +48,7 @@ for which files load, and in which order), strips the ES module syntax with the
 through imports. Every top-level declaration is exported for the tests, so a new
 function is testable without touching any list.
 
-The 108 tests cover rules, turns, solver/AI, persistence, dumps, guided tour,
+The suite covers rules, turns, solver/AI, persistence, dumps, guided tour,
 transaction identity, script order, offline-shell membership, and small DOM stubs.
 Regression fixtures preserve real game positions (e.g. turn 73's missed multi-meld
 move, turn 64's table-only turn-skip bug).
@@ -59,6 +60,7 @@ them with ordered `<script type="module" src="...">` tags:
 
 ```text
 ../storage.mjs
+→ rummikub-version.mjs → rummikub-release-notes.mjs
 → rummikub-rules.mjs → rummikub-engine.mjs → rummikub-remeld.mjs
 → rummikub-hint.mjs → rummikub-ai.mjs → rummikub-anim.mjs
 → rummikub-input.mjs → rummikub-modal.mjs → rummikub-board-tour.mjs
@@ -98,7 +100,9 @@ modules stay headless-safe for Node.
 
 | File | Responsibility |
 | --- | --- |
-| `index.html` | Complete French UI: table, rack, controls, history, new-game dialog, guided-tour panel. Loads shared CSS and the ES modules in dependency order, registers SW. |
+| `index.html` | Complete French UI: table, rack, controls, history, new-game dialog, release-notes dialog, guided-tour panel. Loads shared CSS and the ES modules in dependency order, registers SW. |
+| `rummikub-version.mjs` | Version-comparison helpers (`version_number`, `is_newer_version`) and last-version-seen persistence (`RUMMIKUB_VERSION_KEY`, `load_last_version_seen`, `save_last_version_seen`). Imports `../storage.mjs`; DOM-free. |
+| `rummikub-release-notes.mjs` | Release notes data (`RELEASE_NOTES`, newest first, no cap), the current version derived from the newest entry (`RUMMIKUB_VERSION`), and the pure `filter_release_notes(notes, seen_version)`. Imports `rummikub-version.mjs`; DOM-free. |
 | `rummikub-rules.mjs` | Rules documentation, constants, default settings, tile/pool creation, shuffling, scoring, run/set/table validation. Pure and DOM-free. No imports. |
 | `rummikub-engine.mjs` | Game state, new games, tile movement, meld creation/splitting, turn validation, draw/undo, game endings, history, snapshots, validated localStorage persistence. Owns the shared `state`/`selected` and their setters. No DOM or move search. |
 | `rummikub-remeld.mjs` | Budgeted stage-4 multi-meld reorganization: frees donor meld tiles and backtracks through valid repartitioning. |
@@ -106,15 +110,16 @@ modules stay headless-safe for Node.
 | `rummikub-ai.mjs` | `AI_LEVELS` search profiles and complete AI-turn behavior: playing, validating, drawing, winning. |
 | `rummikub-anim.mjs` | FLIP tile movement, dealing/win animations, shake/turn feedback, reduced-motion detection, optional haptics. |
 | `rummikub-input.mjs` | Tile selection, click behavior, draw/undo/new-meld handlers, pointer dragging, drop targeting, drag cleanup. |
-| `rummikub-modal.mjs` | New-game settings dialog, AI-option visibility, focus restoration/trapping, new-game initialization. |
+| `rummikub-modal.mjs` | Shared modal lifecycle (open/close, focus trap and restoration, Escape and backdrop handling — Escape is captured before the tour's listener so a modal always owns it) plus the new-game dialog, release-notes rendering, AI-option visibility, new-game initialization. |
 | `rummikub-board-tour.mjs` | Nine scripted tour steps (`objectif` through `gagne`), highlights, simulated actions, fake-game save/restore, first-run seen persistence. |
 | `rummikub-auto.mjs` | Sequences AI opponents and implements animated auto-play; leaves auto-played moves pending for validation or undo. Uses `game_id` checks to abandon stale async loops. |
 | `rummikub-dump.mjs` | Compact `rummikub/1` and JSON state dump/load support, browser console debugging APIs, optional `?dumplog` per-turn logging. Registers the engine's save-commit log hook. |
-| `rummikub-ui.mjs` | Shared UI state (+ setters), tile/meld rendering, element reuse, status and screen-reader announcements, validate/hint handlers, event binding, application boot. Loaded last. |
-| `rummikub.css` | All app-specific layout, tiles, board, history, tour, responsive, dark-mode, animation, high-contrast styling. |
-| `rummikub.test.js` | 108 `node:test` cases, with the inline `mjsToClassic` module loader. |
-| `sw.js` | Offline application shell (`rummikub-v12`) and network-first caching. |
+| `rummikub-ui.mjs` | Shared UI state (+ setters), tile/meld rendering, element reuse, status and screen-reader announcements, validate/hint handlers, event binding, release-notes header link state, application boot. Loaded last. |
+| `rummikub.css` | All app-specific layout, tiles, board, history, tour, modal, release-notes, responsive, dark-mode, animation, high-contrast styling. |
+| `rummikub.test.js` | `node:test` cases, with the inline `mjsToClassic` module loader. |
+| `sw.js` | Offline application shell (`rummikub-v13`) and network-first caching. |
 | `manifest.webmanifest` | PWA name, French locale, standalone display, start URL/scope, theme colors, PNG icons. |
+| `SPEC.md` | Product specification: rules, controls, AI, persistence, accessibility. |
 | `icons/` | `rummikub.svg`, `icon-180.png`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`. |
 
 Browser files must remain **headless-safe**: DOM/window work is guarded with
@@ -145,10 +150,14 @@ evaluate every module.
 - **Async safety**: AI/auto-play work uses `game_id`/`game_counter` to prevent an
   old game from mutating a newer one.
 - **Persistence**: keys are `rummikub-game` (validated game/settings payload),
-  `rummikub-guided-tour-seen` (tour completion flag), `rummikub-dumps` (optional
+  `rummikub-guided-tour-seen` (tour completion flag), `rummikub-version-seen`
+  (last app version whose release notes were seen), `rummikub-dumps` (optional
   50-entry debug ring buffer). Saves occur on new games and committed turns, not
   every pending tile move. Unvalidated rearrangements are intentionally lost on
-  reload; won games are retained, lost/drawn games clear the save.
+  reload; won games are retained, lost/drawn games clear the save. The game
+  payload carries an `ai_round_pending` flag: set when an AI round starts and
+  cleared by the round's final save, so a reload mid-round restores the
+  pre-round position and boot re-runs the round from it.
 - **CSS layering**: shared base → shared components → app overrides. Preserve
   existing accessibility and responsive media queries.
 - **Accessibility**: keyboard operation, ARIA live regions, dialog focus
@@ -157,8 +166,8 @@ evaluate every module.
 
 ## Service worker
 
-`sw.js` uses `var CACHE = 'rummikub-v12'`. `APP_SHELL` has 24 entries: app
-HTML/CSS/manifest/icons, all 12 app runtime modules, and the three shared runtime
+`sw.js` uses `var CACHE = 'rummikub-v13'`. `APP_SHELL` has 26 entries: app
+HTML/CSS/manifest/icons, all 14 app runtime modules, and the three shared runtime
 dependencies (`../index.css`, `../components.css`, `../storage.mjs`). Test-only
 `rummikub.test.js` is excluded.
 
@@ -181,6 +190,54 @@ and `sw.js` (`APP_SHELL` + `CACHE` bump).
 | `index.html` | Target of the header back link only. |
 
 Root `components.js`, `fx.js`, `clocks.css`, and `favicon.png` are not referenced.
+
+## Release workflow
+
+Rummikub releases follow the same per-version branch workflow as Sudoku and Ataxx
+(see [ataxx/AGENTS.md](../ataxx/AGENTS.md) for the full description): the version
+is the service-worker cache name in `sw.js` (`rummikub-v13` → `rummikub-v14` → …).
+`RUMMIKUB_VERSION` is derived from the newest `RELEASE_NOTES` entry in
+`rummikub-release-notes.mjs`, so a release prepends its compiled notes entry and
+bumps `CACHE` in `sw.js` — that pair is the version bump and the two cannot
+drift apart (a test polices the cache-name sync, since a classic-script service
+worker cannot import the module).
+
+Cache-versioning policy: a pull request that changes `APP_SHELL` and targets
+`main` directly must carry the coordinated bump (`CACHE` + a prepended
+`RELEASE_NOTES` entry) in the same PR — the release-notes feature PR did exactly
+that for v13. Feature PRs that target a version branch leave `CACHE` untouched;
+the version-branch-to-`main` release PR carries the bump.
+
+1. Each release increments the version exactly once (e.g. `rummikub-v13` →
+   `rummikub-v14`). The `CACHE` bump in `sw.js` and the prepended `RELEASE_NOTES`
+   entry happen together, in the version-branch-to-`main` pull request (or in
+   any PR that targets `main` and changes `APP_SHELL`). Feature PRs describe
+   their user-facing changes in the PR body, and the release PR compiles the
+   notes from the merged feature PRs.
+2. Each version is prepared on a fresh branch created on top of `main` and named
+   after the version (e.g. `staging-v13`). Branches are cheap: create a new one
+   for each version so every release's history stays self-contained.
+3. Each feature developed for the version lives on its own branch and merges into
+   the version branch through a pull request.
+4. Every feature pull request must be reviewed by a review agent (e.g. the
+   thermos skill) before merging. Address its findings or record explicitly why
+   they are waived.
+5. Once all features for the version have merged into the version branch, open a
+   pull request from the version branch to `main` — it carries the `CACHE` bump
+   and the compiled release notes (prepended to `RELEASE_NOTES`, which derives
+   `RUMMIKUB_VERSION`), plus any pending doc updates — and test the app on a
+   real device. The repository owner is
+   responsible for sign-off: the release PR description carries the tickbox
+   below, and checking it means the app has been tested on a real device and
+   signed off. Merge only once it is checked.
+
+   ```markdown
+   - [ ] Tested on a real device and signed off by the repository owner
+   ```
+
+Hotfixes are out of scope for now: bugs are corrected in regular versions.
+No git tags: this repository delivers several apps and the deployed version is
+stated only in the code.
 
 ## Known limitations
 

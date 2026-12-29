@@ -133,7 +133,7 @@ export var drag = null;            // { tiles, startX, startY, active, ghost, ta
 export var suppress_next_click = false;
 export var DRAG_THRESHOLD_PX = 6;
 // gap kept between the fingertip and the bottom of the drag ghost on touch
-export var DRAG_GHOST_FINGER_GAP_PX = 24;
+export var DRAG_GHOST_FINGER_GAP_PX = 40;
 export var DRAG_GHOST_VIEWPORT_MARGIN_PX = 8;
 
 export function on_tile_pointer_down(event, tile) {
@@ -197,6 +197,19 @@ export function move_drag_ghost(event) {
     drag.ghost.style.top = y + 'px';
 }
 
+// Point used to find the drop target: the pointer for a mouse; on touch the
+// finger covers the contact point and the ghost floats above it, so target
+// what is behind the hovering tiles. The ghost is measured with
+// getBoundingClientRect, which shares its coordinate space with
+// elementFromPoint and clientX/Y (style left/top can be offset on iOS).
+export function drop_point(event) {
+    if (event.pointerType !== 'mouse' && drag && drag.ghost) {
+        var r = drag.ghost.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    }
+    return { x: event.clientX, y: event.clientY };
+}
+
 // Drop target under the pointer: { type: 'before-tile', tile } |
 // { type: 'meld-end', meld } | { type: 'rack' } | { type: 'new-meld' }
 export function drop_target_at(x, y) {
@@ -206,7 +219,7 @@ export function drop_target_at(x, y) {
             var tile = tile_by_id[el.tileId];
             var c = container_of(tile);
             return c.zone === 'table' ?
-                { type: 'before-tile', tile: tile } :
+                { type: 'before-tile', tile: tile, meld: state.table[c.meld] } :
                 { type: 'rack' };
         }
         if (el.meldIndex != null) {
@@ -240,20 +253,25 @@ export function highlight_drop_target(target) {
         if (tile_elements[target.tile.id]) {
             tile_elements[target.tile.id].classList.add('drop-before');
         }
+        // the whole group holding the tile is highlighted too, so the drop
+        // zone reads as a group and not only as an insert bar
+        highlight_meld(target.meld);
     } else if (target.type === 'meld-end') {
-        var meld_el = null;
-        for (var k in meld_elements) {
-            if (meld_elements[k] && state.table[k] === target.meld) {
-                meld_el = meld_elements[k];
-            }
-        }
-        if (meld_el) {
-            meld_el.classList.add('drop-target');
-        }
+        highlight_meld(target.meld);
     } else if (target.type === 'rack') {
         document.getElementById('rack').classList.add('drop-target');
     } else if (target.type === 'new-meld') {
         document.getElementById('table').classList.add('drop-target');
+    }
+}
+
+// Highlight the DOM element of a table meld (array identity, like the engine).
+function highlight_meld(meld) {
+    for (var k in meld_elements) {
+        if (meld_elements[k] && state.table[k] === meld) {
+            meld_elements[k].classList.add('drop-target');
+            return;
+        }
     }
 }
 
@@ -270,7 +288,8 @@ export function on_pointer_move(event) {
         start_drag_ghost(event);
     }
     move_drag_ghost(event);
-    drag.target = drop_target_at(event.clientX, event.clientY);
+    var point = drop_point(event);
+    drag.target = drop_target_at(point.x, point.y);
     highlight_drop_target(drag.target);
 }
 
@@ -311,7 +330,12 @@ export function on_pointer_up(event) {
         return;
     }
     if (drag.active) {
-        drag.target = drop_target_at(event.clientX, event.clientY);
+        // reposition the ghost at the final pointer position first, so the
+        // applied target matches the highlighted one even when pointer-up
+        // lands somewhere the last move never reached
+        move_drag_ghost(event);
+        var point = drop_point(event);
+        drag.target = drop_target_at(point.x, point.y);
         apply_drop();
         cleanup_drag();
         suppress_next_click = true;

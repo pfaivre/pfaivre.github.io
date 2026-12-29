@@ -6,6 +6,39 @@ header .header-back {
     padding: 0 12px;
 }
 
+/* Release notes button, styled as a plain text link at the top right of the
+   header bar: bright orange while there are unseen news, neutral once they
+   have been consulted. Native button chrome is stripped so it reads as a
+   link; the element stays a <button> for keyboard/screen-reader semantics. */
+.header-notes-link {
+    margin-left: auto;
+    padding: 0 10px;
+    border: none;
+    background: none;
+    line-height: var(--header-size);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.8);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+
+.header-notes-link.has-news {
+    color: #ff9800;
+}
+
+.header-notes-link:hover {
+    opacity: 0.85;
+}
+
+.header-notes-link:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+    border-radius: 4px;
+}
+
 /* 44px touch target for the subtle buttons of the game card (components.css
    keeps the shared 32px default for the other apps) */
 #game-section .control-button.subtle {
@@ -118,13 +151,31 @@ header .header-back {
     min-height: 44px;
 }
 
+/* Tour spotlight: the Sudoku tour's glow + pulse — a solid gold ring at
+   compliant contrast with a decorative outer glow that pulsates (the ring
+   itself never dims). The glow uses filter: drop-shadow so it never fights
+   the element's own box-shadow (button states, variants, dark mode). */
 .board-tour-spotlight {
-    outline: 3px solid #d4a017;
+    --spotlight: #b8860b;
+    --spotlight-glow: rgba(184, 134, 11, 0.55);
+    outline: 3px solid var(--spotlight);
     outline-offset: 3px;
+    filter: drop-shadow(0 0 6px var(--spotlight-glow));
 }
 
 .meld.board-tour-spotlight {
-    border-color: #d4a017;
+    border-color: var(--spotlight);
+}
+
+@keyframes spotlight-pulse {
+    0%, 100% { filter: drop-shadow(0 0 6px var(--spotlight-glow)); }
+    50% { filter: drop-shadow(0 0 14px var(--spotlight-glow)); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .board-tour-spotlight {
+        animation: spotlight-pulse 1.8s ease-in-out infinite;
+    }
 }
 
 #game-section.board-tour-active .tile {
@@ -261,7 +312,7 @@ body,
     flex-wrap: nowrap;
     gap: 4px;
     min-height: 40px;
-    padding: 4px;
+    padding: 5px;
     border: 1px solid rgba(var(--ink-color), 0.25);
     border-radius: 6px;
     background-color: rgba(var(--ink-color), 0.05);
@@ -410,9 +461,26 @@ body,
 #table.drop-target,
 #rack.drop-target,
 .rack-row.drop-target {
-    background-color: rgba(63, 166, 74, 0.18);
-    outline: 2px dashed rgba(63, 166, 74, 0.6);
+    background-color: rgba(46, 125, 50, 0.20);
+    outline: 3px solid #2e7d32;
     outline-offset: 2px;
+}
+
+/* Only the decorative fill pulsates; the outline stays solid at compliant
+   contrast throughout the cycle. */
+@keyframes drop-target-pulse {
+    0%, 100% { background-color: rgba(46, 125, 50, 0.20); }
+    50% { background-color: rgba(46, 125, 50, 0.38); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .meld.drop-target,
+    .table-row.drop-target,
+    #table.drop-target,
+    #rack.drop-target,
+    .rack-row.drop-target {
+        animation: drop-target-pulse 1.2s ease-in-out infinite;
+    }
 }
 
 #drag-ghost {
@@ -707,6 +775,51 @@ body,
     margin-top: 16px;
 }
 
+/* Release notes modal */
+.release-notes-content {
+    max-height: 60vh;
+    overflow-y: auto;
+    margin-top: 12px;
+    border-radius: 4px;
+}
+
+/* the content is focusable (tabindex="0") so keyboard users can scroll it:
+   give it a visible focus indicator like the other controls */
+.release-notes-content:focus-visible {
+    outline: 2px solid rgba(var(--ink-color), 0.75);
+    outline-offset: 2px;
+}
+
+.release-notes-entry {
+    margin-bottom: 16px;
+}
+
+.release-notes-entry:last-child {
+    margin-bottom: 0;
+}
+
+.release-notes-version {
+    margin: 0 0 6px;
+    font-size: 14px;
+    font-weight: 700;
+    color: #8a5a1a;
+}
+
+.release-notes-list {
+    margin: 0;
+    padding-left: 20px;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.release-notes-list li {
+    margin-bottom: 4px;
+}
+
+.release-notes-list li:last-child {
+    margin-bottom: 0;
+}
+
 /* Hint highlight on playable rack tiles and the target meld */
 .tile.hint {
     outline: 3px solid #3fa64a;
@@ -785,6 +898,28 @@ body,
     #status.lost {
         color: #ff8a80;
     }
+
+    .release-notes-version {
+        color: #ffb74d;
+    }
+
+    /* Brighter gold/green for dark backgrounds (spotlight, drop target). */
+    .header-notes-link.has-news {
+        color: #ffb74d;
+    }
+
+    .board-tour-spotlight {
+        --spotlight: #f5b82e;
+        --spotlight-glow: rgba(245, 184, 46, 0.55);
+    }
+
+    .meld.drop-target,
+    .table-row.drop-target,
+    #table.drop-target,
+    #rack.drop-target,
+    .rack-row.drop-target {
+        outline-color: #66bb6a;
+    }
 }
 
 @media screen and (max-width: 480px) {
@@ -792,6 +927,31 @@ body,
         width: 30px;
         height: 40px;
         font-size: 16px;
+    }
+
+    /* Section head: with three action buttons the shared auto/1fr grid
+       squeezes the title into the actions on narrow screens. Stack instead:
+       the actions take a full row (wrapping when needed) and the title sits
+       below, allowed to wrap rather than ellipsize. min-width: 0 keeps grid
+       children from overflowing their tracks. */
+    #game-section .section-head {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    #game-section .section-head > * {
+        min-width: 0;
+    }
+
+    #game-section .section-actions {
+        grid-column: 1;
+        grid-row: 1;
+    }
+
+    #game-section .section-head .title {
+        grid-column: 1;
+        grid-row: 2;
+        justify-self: start;
+        white-space: normal;
     }
 
     /* The game card becomes a flex column so the rack sits directly under
@@ -930,6 +1090,18 @@ a:focus-visible,
     #rack.drop-target,
     .rack-row.drop-target {
         outline-color: CanvasText;
+        animation: none;
+    }
+
+    /* the spotlight keeps a solid system-color ring, without glow or pulse */
+    .board-tour-spotlight {
+        outline-color: CanvasText;
+        filter: none;
+        animation: none;
+    }
+
+    .meld.board-tour-spotlight {
+        border-color: CanvasText;
     }
 
     /* the pop-up must stay distinguishable from the page behind it: forced
