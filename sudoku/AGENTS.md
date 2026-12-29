@@ -5,7 +5,8 @@ This guide applies to the Sudoku app in this directory. See the
 
 Sudoku is a French-language, installable/offline-capable static PWA implementing
 classic 9×9 Sudoku with three difficulty levels (easy/medium/hard). Features
-include puzzle generation with unique solutions, conflict detection, undo,
+include puzzle generation with unique solutions, technique-based difficulty
+rating (human-style logical solver), conflict detection, undo,
 hints, persistent games, keyboard/touch controls, and a number pad with
 remaining-count tracking.
 
@@ -42,11 +43,13 @@ graph provides. Every top-level declaration is exported through a getter or
 setter (reassigned bindings like `grid` or `phase` read live). A `localStorage`
 stub is injected for persistence tests.
 
-The 63 tests cover: coordinate helpers (row/col/box/peer indices), placement
+The 75 tests cover: coordinate helpers (row/col/box/peer indices), placement
 validation, solution validation, conflict detection, the backtracking solver
-(MRV heuristic), solution counting, puzzle generation (clue counts, uniqueness,
-subset property), game lifecycle (new game, place, undo, erase, hint), and
-persistence round-trips.
+(MRV heuristic), solution counting, candidate computation (bitmask), the
+human-style logical solver (naked/hidden singles, locked candidates, naked/
+hidden pairs, X-Wing), technique-based difficulty rating, puzzle generation
+(tier matching, uniqueness, subset property), game lifecycle (new game, place,
+undo, erase, hint), and persistence round-trips.
 
 **Test-loader constraints**: declare only one name per top-level
 `var`/`let`/`const` statement (the name scraper reads the first name only), and
@@ -76,7 +79,7 @@ Dependency direction: storage → pure engine → UI boot. The engine is headles
 | `manifest.webmanifest` | Standalone PWA metadata and icon declarations. |
 | `icons/` | `sudoku.svg`, `icon-180.png`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`. |
 | `icons/generate-icons.py` | Python/PIL script that renders the PNG icons from the SVG design. Run `python3 generate-icons.py` from `icons/` to regenerate. Requires `pillow` (`pip install pillow`). |
-| `sudoku.test.js` | 63 `node:test` cases with the inline `mjsToClassic` module loader. |
+| `sudoku.test.js` | 75 `node:test` cases with the inline `mjsToClassic` module loader. |
 
 ### Engine details
 
@@ -87,23 +90,35 @@ clues (non-editable cells).
 **Puzzle generation** (`generate_puzzle`):
 1. `generate_solution()` — fill the three diagonal 3×3 boxes with shuffled
    digits, then solve the rest with backtracking (MRV heuristic).
-2. Dig holes: shuffle all 81 indices, try removing each cell one at a time.
-   After each removal, `count_solutions(puz, 2)` verifies the puzzle still has
-   a unique solution; if not, the cell is restored. Stop at the target clue
-   count for the difficulty (easy=40, medium=32, hard=26).
+2. `dig_and_rate()` — dig holes progressively from the solution (shuffled
+   order, uniqueness-checked after each removal with `count_solutions`).
+   Every 2 digs, rate the puzzle with `rate_difficulty()`. Stop as soon as
+   the rating enters the target tier's technique range.
+3. If no match after one solution, try up to 8 different random solutions
+   and return the first match (or the closest fallback).
 
-**Solver** (`solve_in_place`): backtracking with MRV (minimum remaining
-values) heuristic — at each step, pick the empty cell with the fewest valid
-candidates. `has_no_initial_conflicts()` pre-checks the board for pre-existing
-duplicates before searching, preventing infinite search on contradictory input.
+**Technique-based difficulty rating** (`logical_solve`, `rate_difficulty`):
+A human-style solver applies logical techniques in order of increasing
+complexity, using 9-bit candidate masks. The puzzle's rating is the hardest
+technique needed to solve it without guessing:
 
-**Difficulty levels** (`DIFFICULTIES`):
-
-| Level | Clues | Notes |
+| Level | Technique | Description |
 | --- | --- | --- |
-| Easy | 40 | More given cells, simpler deduction |
-| Medium | 32 | Default |
-| Hard | 26 | Fewest clues, hardest deduction |
+| 1 | Naked single | Cell has exactly one candidate |
+| 2 | Hidden single | Digit fits in only one cell of a unit |
+| 3 | Locked candidates | Pointing/claiming (box-line intersection) |
+| 4 | Naked pair | Two cells in a unit share the same 2 candidates |
+| 5 | Hidden pair | Two digits confined to the same 2 cells in a unit |
+| 6 | X-Wing | Rectangle pattern across two rows and two columns |
+| 99 | Backtracking | Logical techniques insufficient |
+
+**Difficulty tiers** (`DIFFICULTIES`):
+
+| Level | Technique range | Clue range | Notes |
+| --- | --- | --- | --- |
+| Easy | 1–2 (singles only) | 32–50 | Solvable with naked/hidden singles |
+| Medium | 3–5 (up to pairs) | 24–38 | Requires locked candidates or pairs |
+| Hard | 4–99 (pairs+) | 22–32 | Requires X-Wing or backtracking |
 
 Persistence key: `sudoku-game` (JSON: puzzle, solution, grid, given, history,
 phase, difficulty). Saved on every move and new game; won games are retained.

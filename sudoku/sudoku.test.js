@@ -45,9 +45,14 @@ const M = new Function('localStorage',
     readSource('sudoku-engine.mjs') + '\n' +
     'return {' +
     'GRID_SIZE, CELL_COUNT, EMPTY, DIFFICULTIES, PHASE_PLAYING, PHASE_WON,' +
+    'TECHNIQUE_NONE, TECHNIQUE_NAKED_SINGLE, TECHNIQUE_HIDDEN_SINGLE,' +
+    'TECHNIQUE_LOCKED_CANDIDATES, TECHNIQUE_NAKED_PAIR, TECHNIQUE_HIDDEN_PAIR,' +
+    'TECHNIQUE_X_WING, TECHNIQUE_BACKTRACKING,' +
     'row_of, col_of, box_of, row_indices, col_indices, box_indices, peer_indices,' +
     'is_valid_placement, is_valid_solution, find_conflicts, is_complete,' +
     'count_solutions, solve_board, generate_solution, generate_puzzle, shuffle,' +
+    'compute_candidates, compute_all_candidates, popcount9,' +
+    'logical_solve, rate_difficulty,' +
     'new_game, place_value, undo, erase_cell, hint,' +
     'persist_game, clear_saved_game, restore_game, GAME_STORAGE_KEY,' +
     'get puzzle() { return puzzle; },' +
@@ -346,37 +351,120 @@ test('shuffle: returns a permutation of the input', () => {
     assert.deepStrictEqual(sorted, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
 });
 
-/* ---------- generate_puzzle ---------- */
+/* ---------- compute_candidates / popcount9 ---------- */
 
-test('generate_puzzle: easy puzzle has correct clue count', () => {
+test('compute_candidates: empty board gives all 9 candidates', () => {
+    const board = new Array(81).fill(0);
+    const mask = M.compute_candidates(board, 0);
+    assert.strictEqual(M.popcount9(mask), 9);
+});
+
+test('compute_candidates: filled cell gives 0', () => {
+    const board = new Array(81).fill(0);
+    board[0] = 5;
+    assert.strictEqual(M.compute_candidates(board, 0), 0);
+});
+
+test('compute_candidates: excludes peer values', () => {
+    const board = new Array(81).fill(0);
+    board[0] = 5; // same row as index 1
+    board[9] = 3; // same box as index 1 (top-left box)
+    const mask = M.compute_candidates(board, 1);
+    // Cell 1 peers with cell 0 (value 5, same row) and cell 9 (value 3, same box)
+    assert.strictEqual(mask & (1 << 4), 0); // bit 4 = digit 5 excluded
+    assert.strictEqual(mask & (1 << 2), 0); // bit 2 = digit 3 excluded
+    assert.strictEqual(M.popcount9(mask), 7); // 9 - 2 = 7 candidates
+});
+
+test('popcount9: counts bits correctly', () => {
+    assert.strictEqual(M.popcount9(0), 0);
+    assert.strictEqual(M.popcount9(0x1FF), 9);
+    assert.strictEqual(M.popcount9(0b101010101), 5);
+    assert.strictEqual(M.popcount9(1), 1);
+});
+
+/* ---------- logical_solve / rate_difficulty ---------- */
+
+test('logical_solve: solves a complete board trivially', () => {
+    const result = M.logical_solve(VALID_SOLUTION);
+    assert.strictEqual(result.solved, true);
+    assert.strictEqual(result.hardest_technique, M.TECHNIQUE_NONE);
+});
+
+test('logical_solve: solves an easy puzzle with singles only', () => {
+    // SIMPLE_PUZZLE should be solvable with naked/hidden singles
+    const result = M.logical_solve(SIMPLE_PUZZLE);
+    assert.strictEqual(result.solved, true);
+    assert.ok(result.hardest_technique <= M.TECHNIQUE_HIDDEN_SINGLE,
+        'expected singles-only, got technique ' + result.hardest_technique);
+});
+
+test('rate_difficulty: complete board rates as TECHNIQUE_NONE', () => {
+    assert.strictEqual(M.rate_difficulty(VALID_SOLUTION), M.TECHNIQUE_NONE);
+});
+
+test('rate_difficulty: easy puzzle rates at or below hidden single', () => {
+    const rating = M.rate_difficulty(SIMPLE_PUZZLE);
+    assert.ok(rating <= M.TECHNIQUE_HIDDEN_SINGLE,
+        'expected <= HIDDEN_SINGLE, got ' + rating);
+});
+
+test('rate_difficulty: empty board requires backtracking', () => {
+    const empty = new Array(81).fill(0);
+    const rating = M.rate_difficulty(empty);
+    assert.strictEqual(rating, M.TECHNIQUE_BACKTRACKING);
+});
+
+test('logical_solve: detects contradiction (zero candidates)', () => {
+    const bad = new Array(81).fill(0);
+    // Fill row 0 with 1-9 except position 0, then make position 0 impossible
+    for (let c = 1; c < 9; c++) bad[c] = c + 1; // 2,3,4,5,6,7,8,9
+    // Now cell 0 can only be 1, but put 1 in column 0
+    bad[9] = 1;
+    // Cell 0 now has zero candidates (row has 2-9, col has 1)
+    const result = M.logical_solve(bad);
+    assert.strictEqual(result.solved, false);
+});
+
+/* ---------- generate_puzzle (technique-based) ---------- */
+
+test('generate_puzzle: easy puzzle rates within easy tier', () => {
     const gen = M.generate_puzzle('easy');
     assert.strictEqual(gen.puzzle.length, 81);
     assert.strictEqual(gen.solution.length, 81);
     assert.strictEqual(M.is_valid_solution(gen.solution), true);
-    const clues = gen.puzzle.filter(v => v !== 0).length;
-    assert.strictEqual(clues, M.DIFFICULTIES.easy.clues);
-});
+    const rating = M.rate_difficulty(gen.puzzle);
+    assert.ok(rating >= M.DIFFICULTIES.easy.min_technique,
+        'rating ' + rating + ' below min ' + M.DIFFICULTIES.easy.min_technique);
+    assert.ok(rating <= M.DIFFICULTIES.easy.max_technique,
+        'rating ' + rating + ' above max ' + M.DIFFICULTIES.easy.max_technique);
+}, { timeout: 30000 });
 
-test('generate_puzzle: medium puzzle has correct clue count', () => {
+test('generate_puzzle: medium puzzle rates within medium tier', () => {
     const gen = M.generate_puzzle('medium');
-    const clues = gen.puzzle.filter(v => v !== 0).length;
-    assert.strictEqual(clues, M.DIFFICULTIES.medium.clues);
-});
+    const rating = M.rate_difficulty(gen.puzzle);
+    assert.ok(rating >= M.DIFFICULTIES.medium.min_technique,
+        'rating ' + rating + ' below min ' + M.DIFFICULTIES.medium.min_technique);
+    assert.ok(rating <= M.DIFFICULTIES.medium.max_technique,
+        'rating ' + rating + ' above max ' + M.DIFFICULTIES.medium.max_technique);
+}, { timeout: 30000 });
 
-test('generate_puzzle: hard puzzle has correct clue count', () => {
+test('generate_puzzle: hard puzzle rates within hard tier', () => {
     const gen = M.generate_puzzle('hard');
-    const clues = gen.puzzle.filter(v => v !== 0).length;
-    assert.strictEqual(clues, M.DIFFICULTIES.hard.clues);
-});
+    const rating = M.rate_difficulty(gen.puzzle);
+    assert.ok(rating >= M.DIFFICULTIES.hard.min_technique,
+        'rating ' + rating + ' below min ' + M.DIFFICULTIES.hard.min_technique);
+    assert.ok(rating <= M.DIFFICULTIES.hard.max_technique,
+        'rating ' + rating + ' above max ' + M.DIFFICULTIES.hard.max_technique);
+}, { timeout: 30000 });
 
 test('generate_puzzle: puzzle has unique solution matching generated solution', () => {
     const gen = M.generate_puzzle('medium');
     assert.strictEqual(M.count_solutions(gen.puzzle, 2), 1);
-    // The solution should match (the unique solution IS the generated one)
     const solved = gen.puzzle.slice();
     M.solve_board(solved);
     assert.deepStrictEqual(solved, gen.solution);
-});
+}, { timeout: 30000 });
 
 test('generate_puzzle: puzzle cells are a subset of solution', () => {
     const gen = M.generate_puzzle('easy');
@@ -385,13 +473,14 @@ test('generate_puzzle: puzzle cells are a subset of solution', () => {
             assert.strictEqual(gen.puzzle[i], gen.solution[i]);
         }
     }
-});
+}, { timeout: 30000 });
 
 test('generate_puzzle: defaults to medium for unknown difficulty', () => {
     const gen = M.generate_puzzle('nonexistent');
-    const clues = gen.puzzle.filter(v => v !== 0).length;
-    assert.strictEqual(clues, M.DIFFICULTIES.medium.clues);
-});
+    const rating = M.rate_difficulty(gen.puzzle);
+    assert.ok(rating >= M.DIFFICULTIES.medium.min_technique);
+    assert.ok(rating <= M.DIFFICULTIES.medium.max_technique);
+}, { timeout: 30000 });
 
 /* ---------- new_game ---------- */
 
@@ -638,10 +727,22 @@ test('clear_saved_game: removes the save', () => {
 
 /* ---------- DIFFICULTIES ---------- */
 
-test('DIFFICULTIES: has easy, medium, hard with decreasing clues', () => {
-    assert.ok(M.DIFFICULTIES.easy.clues > M.DIFFICULTIES.medium.clues);
-    assert.ok(M.DIFFICULTIES.medium.clues > M.DIFFICULTIES.hard.clues);
+test('DIFFICULTIES: has easy, medium, hard with increasing technique ranges', () => {
+    assert.ok(M.DIFFICULTIES.easy.max_technique <= M.DIFFICULTIES.medium.max_technique);
+    assert.ok(M.DIFFICULTIES.medium.max_technique <= M.DIFFICULTIES.hard.max_technique);
     assert.ok(M.DIFFICULTIES.easy.name);
     assert.ok(M.DIFFICULTIES.medium.name);
     assert.ok(M.DIFFICULTIES.hard.name);
+    // Each tier has min <= max
+    assert.ok(M.DIFFICULTIES.easy.min_technique <= M.DIFFICULTIES.easy.max_technique);
+    assert.ok(M.DIFFICULTIES.medium.min_technique <= M.DIFFICULTIES.medium.max_technique);
+    assert.ok(M.DIFFICULTIES.hard.min_technique <= M.DIFFICULTIES.hard.max_technique);
+});
+
+test('DIFFICULTIES: easy tier only allows singles', () => {
+    assert.strictEqual(M.DIFFICULTIES.easy.max_technique, M.TECHNIQUE_HIDDEN_SINGLE);
+});
+
+test('DIFFICULTIES: hard tier allows backtracking', () => {
+    assert.strictEqual(M.DIFFICULTIES.hard.max_technique, M.TECHNIQUE_BACKTRACKING);
 });
