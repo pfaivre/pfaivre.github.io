@@ -133,7 +133,7 @@ export var drag = null;            // { tiles, startX, startY, active, ghost, gh
 export var suppress_next_click = false;
 export var DRAG_THRESHOLD_PX = 6;
 // gap kept between the fingertip and the bottom of the drag ghost on touch
-export var DRAG_GHOST_FINGER_GAP_PX = 24;
+export var DRAG_GHOST_FINGER_GAP_PX = 40;
 export var DRAG_GHOST_VIEWPORT_MARGIN_PX = 8;
 
 export function on_tile_pointer_down(event, tile) {

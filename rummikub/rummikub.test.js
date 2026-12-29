@@ -2796,13 +2796,13 @@ test('drag: drop point follows the hovering ghost on touch, the pointer on mouse
         const tile = R.getState().rack[0];
         const body = globalThis.document.body;
 
-        // Touch drag: the ghost floats above the finger (top = 300 - 24 gap
-        // - 60 height = 216, left = 100 - 120/2 = 40).
+        // Touch drag: the ghost floats above the finger (top = 300 - 40 gap
+        // - 60 height = 200, left = 100 - 120/2 = 40).
         R.on_tile_pointer_down({ button: 0, clientX: 100, clientY: 300, pointerType: 'touch' }, tile);
         R.start_drag_ghost({ clientX: 100, clientY: 300, pointerType: 'touch' });
         const p = R.drop_point({ clientX: 100, clientY: 300, pointerType: 'touch' });
         assert.equal(p.x, 100, 'ghost center stays horizontally on the contact point');
-        assert.equal(p.y, 246, 'drop point is the ghost center, well above the finger (300)');
+        assert.equal(p.y, 230, 'drop point is the ghost center, well above the finger (300)');
         R.cleanup_drag();
         R.on_pointer_cancel();
 
