@@ -44,13 +44,14 @@ graph provides. Every top-level declaration is exported through a getter or
 setter (reassigned bindings like `grid` or `phase` read live). A `localStorage`
 stub is injected for persistence tests.
 
-The 74 tests cover: coordinate helpers (row/col/box/peer indices), placement
+The 82 tests cover: coordinate helpers (row/col/box/peer indices), placement
 validation, solution validation, conflict detection, the backtracking solver
 (MRV heuristic), solution counting, candidate computation (bitmask), the
 human-style logical solver (naked/hidden singles, locked candidates, naked/
 hidden pairs, X-Wing), technique-based difficulty rating, puzzle generation
 (tier matching, uniqueness, subset property), game lifecycle (new game, place,
-undo, erase, hint), and persistence round-trips.
+undo, erase, hint ghost), game options (hints/validity toggles), and
+persistence round-trips.
 
 **Test-loader constraints**: declare only one name per top-level
 `var`/`let`/`const` statement (the name scraper reads the first name only), and
@@ -79,7 +80,7 @@ and boots on `DOMContentLoaded`, guarded by `typeof document !== 'undefined' &&
 | --- | --- |
 | `index.html` | Game DOM, PWA metadata, ordered module scripts, SW registration. |
 | `sudoku-logic-solver.mjs` | Human-style logical solver for difficulty rating. Technique constants (`TECHNIQUE_*`), candidate computation (9-bit masks), 6 technique functions (naked/hidden singles, locked candidates, naked/hidden pairs, X-Wing), `logical_solve()`, `rate_difficulty()`. Imports coordinate helpers from the engine. Pure and DOM-free. |
-| `sudoku-engine.mjs` | Rules, 81-element numeric board (0–9, 0 = empty), puzzle generation (diagonal-box seeding + backtracking solver + uniqueness-checked digging with technique-based rating), conflict detection, undo history, persistence. Owns `puzzle`/`solution`/`grid`/`given`/`history`/`phase`/`selected`/`difficulty` + their setters. Re-exports logic-solver symbols. Pure and DOM-free. |
+| `sudoku-engine.mjs` | Rules, 81-element numeric board (0–9, 0 = empty), puzzle generation (diagonal-box seeding + backtracking solver + uniqueness-checked digging with technique-based rating), conflict detection (toggleable), undo history, ghost hint preview, persistence. Owns `puzzle`/`solution`/`grid`/`given`/`history`/`phase`/`selected`/`difficulty`/`hints_enabled`/`validity_enabled`/`hint_cell`/`hint_value` + their setters. Re-exports logic-solver symbols. Pure and DOM-free. |
 | `sudoku-ui.mjs` | DOM rendering (board, number pad, status), click/keyboard input, new-game modal, controls, boot (on `DOMContentLoaded`). Owns `cell_buttons`/`conflict_set`/`pending_announcement`/`number_buttons` + setters. Loaded last. |
 | `sudoku.css` | Board grid, cells, number pad, status, modal, accessibility styles, dark mode, reduced motion, forced colors. |
 | `sw.js` | Versioned offline cache (`sudoku-v1`) and network-first fetch handler. |
@@ -87,7 +88,7 @@ and boots on `DOMContentLoaded`, guarded by `typeof document !== 'undefined' &&
 | `SPEC.md` | Product specification: rules, generation algorithm, difficulty rating, controls, accessibility. |
 | `icons/` | `sudoku.svg`, `icon-180.png`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`. |
 | `icons/generate-icons.py` | Python/PIL script that renders the PNG icons from the SVG design. Run `python3 generate-icons.py` from `icons/` to regenerate. Requires `pillow` (`pip install pillow`). |
-| `sudoku.test.js` | 74 `node:test` cases with the inline `mjsToClassic` module loader. |
+| `sudoku.test.js` | 82 `node:test` cases with the inline `mjsToClassic` module loader. |
 
 ### Engine details
 

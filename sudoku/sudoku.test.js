@@ -54,7 +54,7 @@ const M = new Function('localStorage',
     'count_solutions, solve_board, generate_solution, generate_puzzle, shuffle,' +
     'compute_candidates, compute_all_candidates, popcount9,' +
     'logical_solve, rate_difficulty,' +
-    'new_game, place_value, undo, erase_cell, hint,' +
+    'new_game, place_value, undo, erase_cell, request_hint, clear_hint,' +
     'persist_game, clear_saved_game, restore_game, GAME_STORAGE_KEY,' +
     'get puzzle() { return puzzle; },' +
     'get solution() { return solution; },' +
@@ -64,6 +64,10 @@ const M = new Function('localStorage',
     'get phase() { return phase; },' +
     'get selected() { return selected; },' +
     'get difficulty() { return difficulty; },' +
+    'get hints_enabled() { return hints_enabled; },' +
+    'get validity_enabled() { return validity_enabled; },' +
+    'get hint_cell() { return hint_cell; },' +
+    'get hint_value() { return hint_value; },' +
     'set puzzle(v) { puzzle = v; },' +
     'set solution(v) { solution = v; },' +
     'set grid(v) { grid = v; },' +
@@ -71,7 +75,11 @@ const M = new Function('localStorage',
     'set history(v) { history = v; },' +
     'set phase(v) { phase = v; },' +
     'set selected(v) { selected = v; },' +
-    'set difficulty(v) { difficulty = v; }' +
+    'set difficulty(v) { difficulty = v; },' +
+    'set hints_enabled(v) { hints_enabled = v; },' +
+    'set validity_enabled(v) { validity_enabled = v; },' +
+    'set hint_cell(v) { hint_cell = v; },' +
+    'set hint_value(v) { hint_value = v; }' +
     '};')(localStorage_stub);
 
 /* ---------- helpers ---------- */
@@ -111,6 +119,10 @@ function reset_engine() {
     M.phase = 'playing';
     M.selected = -1;
     M.difficulty = 'medium';
+    M.hints_enabled = true;
+    M.validity_enabled = true;
+    M.hint_cell = -1;
+    M.hint_value = 0;
     localStorage_stub.removeItem(M.GAME_STORAGE_KEY);
 }
 
@@ -122,6 +134,8 @@ function load_puzzle(puz, sol) {
     M.history = [];
     M.phase = 'playing';
     M.selected = -1;
+    M.hint_cell = -1;
+    M.hint_value = 0;
 }
 
 /* ---------- row_of / col_of / box_of ---------- */
@@ -648,27 +662,116 @@ test('erase_cell: fails on given cell', () => {
     assert.strictEqual(M.grid[0], 5);
 });
 
-/* ---------- hint ---------- */
+/* ---------- request_hint (ghost preview) ---------- */
 
-test('hint: fills an empty cell with the correct value', () => {
+test('request_hint: returns { index, value } for an empty cell without modifying grid', () => {
     reset_engine();
     load_puzzle(SIMPLE_PUZZLE);
-    const idx = M.hint();
-    assert.ok(idx >= 0);
-    assert.strictEqual(M.grid[idx], VALID_SOLUTION[idx]);
+    const gridBefore = M.grid.slice();
+    const result = M.request_hint();
+    assert.ok(result !== null);
+    assert.ok(result.index >= 0);
+    assert.strictEqual(result.value, VALID_SOLUTION[result.index]);
+    // Grid is NOT modified — hint is a ghost preview only.
+    assert.deepStrictEqual(M.grid, gridBefore);
+    // Ghost state is set.
+    assert.strictEqual(M.hint_cell, result.index);
+    assert.strictEqual(M.hint_value, result.value);
 });
 
-test('hint: returns -1 when no empty cells remain', () => {
+test('request_hint: returns null when no empty cells remain', () => {
     reset_engine();
     load_puzzle(VALID_SOLUTION);
-    assert.strictEqual(M.hint(), -1);
+    assert.strictEqual(M.request_hint(), null);
 });
 
-test('hint: returns -1 when phase is won', () => {
+test('request_hint: returns null when phase is won', () => {
     reset_engine();
     load_puzzle(SIMPLE_PUZZLE);
     M.phase = 'won';
-    assert.strictEqual(M.hint(), -1);
+    assert.strictEqual(M.request_hint(), null);
+});
+
+test('request_hint: returns null when hints are disabled', () => {
+    reset_engine();
+    load_puzzle(SIMPLE_PUZZLE);
+    M.hints_enabled = false;
+    assert.strictEqual(M.request_hint(), null);
+});
+
+test('clear_hint: resets ghost state', () => {
+    reset_engine();
+    load_puzzle(SIMPLE_PUZZLE);
+    M.request_hint();
+    assert.ok(M.hint_cell >= 0);
+    M.clear_hint();
+    assert.strictEqual(M.hint_cell, -1);
+    assert.strictEqual(M.hint_value, 0);
+});
+
+test('place_value: clears the ghost hint', () => {
+    reset_engine();
+    load_puzzle(SIMPLE_PUZZLE);
+    M.request_hint();
+    assert.ok(M.hint_cell >= 0);
+    // Place a value somewhere — should clear the ghost.
+    M.place_value(2, 4);
+    assert.strictEqual(M.hint_cell, -1);
+    assert.strictEqual(M.hint_value, 0);
+});
+
+test('undo: clears the ghost hint', () => {
+    reset_engine();
+    load_puzzle(SIMPLE_PUZZLE);
+    M.place_value(2, 4);
+    M.request_hint();
+    assert.ok(M.hint_cell >= 0);
+    M.undo();
+    assert.strictEqual(M.hint_cell, -1);
+});
+
+/* ---------- hints_enabled / validity_enabled ---------- */
+
+test('new_game: accepts options for hints and validity', () => {
+    reset_engine();
+    M.new_game('easy', { hints_enabled: false, validity_enabled: false });
+    assert.strictEqual(M.hints_enabled, false);
+    assert.strictEqual(M.validity_enabled, false);
+});
+
+test('new_game: defaults hints and validity to enabled', () => {
+    reset_engine();
+    M.new_game('easy');
+    assert.strictEqual(M.hints_enabled, true);
+    assert.strictEqual(M.validity_enabled, true);
+});
+
+test('find_conflicts: returns empty set when validity is disabled', () => {
+    reset_engine();
+    load_puzzle(SIMPLE_PUZZLE);
+    // Create a conflict.
+    M.grid[2] = 5; // Same as M.grid[0] which is 5.
+    M.validity_enabled = true;
+    assert.ok(M.find_conflicts(M.grid).size > 0);
+    M.validity_enabled = false;
+    assert.strictEqual(M.find_conflicts(M.grid).size, 0);
+});
+
+test('persistence: round-trips hints_enabled and validity_enabled', () => {
+    reset_engine();
+    M.new_game('medium', { hints_enabled: false, validity_enabled: false });
+    // Simulate reload.
+    M.puzzle = null;
+    M.solution = null;
+    M.grid = null;
+    M.given = null;
+    M.history = [];
+    M.phase = 'playing';
+    M.hints_enabled = true;
+    M.validity_enabled = true;
+    assert.strictEqual(M.restore_game(), true);
+    assert.strictEqual(M.hints_enabled, false);
+    assert.strictEqual(M.validity_enabled, false);
 });
 
 /* ---------- persistence ---------- */

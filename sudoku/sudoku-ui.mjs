@@ -13,10 +13,11 @@ import {
     CELL_COUNT, EMPTY, DIFFICULTIES,
     PHASE_PLAYING, PHASE_WON,
     grid, given, phase, selected,
+    hints_enabled, hint_cell, hint_value,
     set_selected,
     row_of, col_of, peer_indices,
     find_conflicts,
-    new_game, place_value, undo, erase_cell, hint,
+    new_game, place_value, undo, erase_cell, request_hint, clear_hint,
     restore_game
 } from './sudoku-engine.mjs';
 
@@ -25,6 +26,13 @@ export var cell_buttons = [];
 export var conflict_set = new Set();
 export var pending_announcement = '';
 export var number_buttons = [];
+export var win_animation_played = false;
+
+// Cached DOM elements (populated during boot, never change).
+var board_el = null;
+var pad_el = null;
+var controls_el = null;
+var hint_button = null;
 
 export function set_cell_buttons(v) { cell_buttons = v; }
 export function set_conflict_set(v) { conflict_set = v; }
@@ -35,7 +43,7 @@ export function set_number_buttons(v) { number_buttons = v; }
 
 export function render_board() {
     if (typeof document === 'undefined') return;
-    var board_el = document.getElementById('board');
+    if (!board_el) board_el = document.getElementById('board');
     if (!board_el || !grid) return;
 
     conflict_set = find_conflicts(grid);
@@ -47,10 +55,11 @@ export function render_board() {
     update_board();
     render_number_pad();
     render_status();
+    maybe_play_win_animation();
 }
 
-function build_board(board_el) {
-    board_el.innerHTML = '';
+function build_board(el) {
+    el.innerHTML = '';
     cell_buttons = [];
     for (var i = 0; i < CELL_COUNT; i++) {
         var btn = document.createElement('button');
@@ -67,7 +76,7 @@ function build_board(board_el) {
         if (r % 3 === 0 && r !== 0) btn.classList.add('box-top');
         btn.addEventListener('click', on_cell_click);
         btn.addEventListener('keydown', on_cell_keydown);
-        board_el.appendChild(btn);
+        el.appendChild(btn);
         cell_buttons.push(btn);
     }
 }
@@ -83,22 +92,27 @@ function update_board() {
         var is_peer = selected >= 0 && !is_selected && peers.indexOf(i) !== -1;
         var is_same_value = selected >= 0 && v !== EMPTY &&
             grid[selected] === v && !is_selected;
+        var is_hint_ghost = (i === hint_cell && v === EMPTY);
+        var is_player_filled = !is_given && v !== EMPTY;
 
-        btn.textContent = v === EMPTY ? '' : String(v);
+        btn.textContent = v === EMPTY ? (is_hint_ghost ? String(hint_value) : '') : String(v);
         btn.className = 'sudoku-cell';
         var r = row_of(i);
         var c = col_of(i);
         if (c % 3 === 0 && c !== 0) btn.classList.add('box-left');
         if (r % 3 === 0 && r !== 0) btn.classList.add('box-top');
         if (is_given) btn.classList.add('given');
+        if (is_player_filled) btn.classList.add('player-filled');
         if (is_selected) btn.classList.add('selected');
         if (has_conflict) btn.classList.add('conflict');
         if (is_peer) btn.classList.add('peer');
         if (is_same_value) btn.classList.add('same-value');
         if (v === EMPTY) btn.classList.add('empty');
+        if (is_hint_ghost) btn.classList.add('hint-ghost');
 
         var label = 'Ligne ' + (r + 1) + ', colonne ' + (c + 1);
         if (v !== EMPTY) label += ', ' + v;
+        else if (is_hint_ghost) label += ', indice ' + hint_value;
         if (is_given) label += ' (donné)';
         if (has_conflict) label += ' (conflit)';
         btn.setAttribute('aria-label', label);
@@ -108,7 +122,7 @@ function update_board() {
 
 function render_number_pad() {
     if (typeof document === 'undefined') return;
-    var pad_el = document.getElementById('number-pad');
+    if (!pad_el) pad_el = document.getElementById('number-pad');
     if (!pad_el) return;
 
     if (number_buttons.length === 0) {
@@ -169,6 +183,42 @@ function render_status() {
             status_el.textContent = empty_count + ' case' + (empty_count > 1 ? 's' : '') + ' restante' + (empty_count > 1 ? 's' : '') + '.';
             status_el.className = '';
         }
+    }
+}
+
+function maybe_play_win_animation() {
+    if (typeof document === 'undefined') return;
+    if (phase !== PHASE_WON || win_animation_played) return;
+    win_animation_played = true;
+    if (!board_el) board_el = document.getElementById('board');
+    if (!board_el) return;
+    board_el.classList.add('win-animation');
+    // Stagger cells in a diagonal wave from top-left to bottom-right.
+    for (var i = 0; i < cell_buttons.length; i++) {
+        var r = row_of(i);
+        var c = col_of(i);
+        var delay = (r + c) * 40;
+        cell_buttons[i].style.animationDelay = delay + 'ms';
+        cell_buttons[i].classList.add('win-cell');
+    }
+}
+
+function reset_win_animation() {
+    win_animation_played = false;
+    if (typeof document === 'undefined') return;
+    if (!board_el) board_el = document.getElementById('board');
+    if (board_el) board_el.classList.remove('win-animation');
+    for (var i = 0; i < cell_buttons.length; i++) {
+        cell_buttons[i].classList.remove('win-cell');
+        cell_buttons[i].style.animationDelay = '';
+    }
+}
+
+function update_hint_button() {
+    if (typeof document === 'undefined') return;
+    if (!hint_button) hint_button = document.getElementById('btn-hint');
+    if (hint_button) {
+        hint_button.classList.toggle('hidden', !hints_enabled);
     }
 }
 
@@ -241,6 +291,7 @@ function on_erase_click() {
 }
 
 function handle_cell_select(idx) {
+    clear_hint();
     set_selected(idx);
     if (typeof document !== 'undefined') {
         var btn = cell_buttons[idx];
@@ -277,6 +328,12 @@ function advance_selection(from_idx) {
     }
 }
 
+function deselect() {
+    clear_hint();
+    set_selected(-1);
+    render_board();
+}
+
 /* ---------- controls ---------- */
 
 function on_undo_click() {
@@ -287,12 +344,12 @@ function on_undo_click() {
 }
 
 function on_hint_click() {
-    var idx = hint();
-    if (idx >= 0) {
-        var r = row_of(idx);
-        var c = col_of(idx);
-        announce('Indice : ligne ' + (r + 1) + ', colonne ' + (c + 1) + ' = ' + grid[idx]);
-        set_selected(idx);
+    var result = request_hint();
+    if (result) {
+        var r = row_of(result.index);
+        var c = col_of(result.index);
+        announce('Indice : ligne ' + (r + 1) + ', colonne ' + (c + 1) + ' = ' + result.value);
+        set_selected(result.index);
     }
     render_board();
 }
@@ -329,8 +386,16 @@ function on_start_new_game() {
     if (typeof document === 'undefined') return;
     var selected_diff = document.querySelector('input[name="game-difficulty"]:checked');
     var diff = selected_diff ? selected_diff.value : 'medium';
+    var hints_cb = document.getElementById('opt-hints');
+    var validity_cb = document.getElementById('opt-validity');
+    var options = {
+        hints_enabled: hints_cb ? hints_cb.checked : true,
+        validity_enabled: validity_cb ? validity_cb.checked : true
+    };
     close_modal();
-    new_game(diff);
+    reset_win_animation();
+    new_game(diff, options);
+    update_hint_button();
     render_board();
     announce('Nouvelle partie : ' + DIFFICULTIES[diff].name);
 }
@@ -341,9 +406,19 @@ function boot() {
     if (typeof document === 'undefined') return;
     if (globalThis.__SUDOKU_NO_BOOT__) return;
 
+    // Cache static DOM elements.
+    board_el = document.getElementById('board');
+    pad_el = document.getElementById('number-pad');
+    controls_el = document.getElementById('controls');
+    hint_button = document.getElementById('btn-hint');
+
     // Try to restore a saved game; otherwise start fresh.
-    if (!restore_game()) {
+    var restored = restore_game();
+    if (!restored) {
         new_game('medium');
+    } else if (phase === PHASE_WON) {
+        // Don't replay the win animation for an already-won restored game.
+        win_animation_played = true;
     }
 
     // Wire up controls.
@@ -353,8 +428,7 @@ function boot() {
     var btn_undo = document.getElementById('btn-undo');
     if (btn_undo) btn_undo.addEventListener('click', on_undo_click);
 
-    var btn_hint = document.getElementById('btn-hint');
-    if (btn_hint) btn_hint.addEventListener('click', on_hint_click);
+    if (hint_button) hint_button.addEventListener('click', on_hint_click);
 
     var btn_cancel = document.getElementById('btn-cancel-new-game');
     if (btn_cancel) btn_cancel.addEventListener('click', close_modal);
@@ -370,9 +444,27 @@ function boot() {
         });
     }
 
-    // Escape closes modal.
+    // Deselect when clicking outside the grid, number pad, and controls.
+    document.addEventListener('click', function(e) {
+        if (is_modal_open()) return;
+        var target = e.target;
+        if (board_el && board_el.contains(target)) return;
+        if (pad_el && pad_el.contains(target)) return;
+        if (controls_el && controls_el.contains(target)) return;
+        if (selected >= 0) {
+            deselect();
+        }
+    });
+
+    // Escape closes modal or deselects.
     document.addEventListener('keydown', function(e) {
-        if (e.key === 'Escape') close_modal();
+        if (e.key === 'Escape') {
+            if (is_modal_open()) {
+                close_modal();
+            } else if (selected >= 0) {
+                deselect();
+            }
+        }
     });
 
     // Global keyboard: digits 1-9 place in selected cell when focus is not
@@ -388,6 +480,7 @@ function boot() {
         }
     });
 
+    update_hint_button();
     render_board();
 }
 
