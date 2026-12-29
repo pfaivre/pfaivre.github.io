@@ -19,7 +19,7 @@ export const RELEASE_NOTES = [
             '- Splash quand Toudou tombe à l\'eau côté sud.',
             '- Interrupteurs requis dans la solution.',
             '- Budget de flèches ajusté au plus court chemin.',
-            '- Guide et fin de niveau : textes sans ombre.',
+            '- Guide, fin de niveau et réglages : textes sans ombre.',
             '- Boutique : correctifs d\'affichage (message, icône pièce).',
         ] },
     { version: 'v58',

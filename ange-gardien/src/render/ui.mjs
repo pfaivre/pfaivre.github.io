@@ -104,12 +104,17 @@ var SNOW_HIGHLIGHT = '#ffffff';
 var SNOW_SHADOW_TONES = ['#dcebf5', '#c2d8e6', '#a8c4d8'];
 var SNOW_CAST_SHADOW_TONES = ['rgba(0,0,0,0.40)', 'rgba(0,0,0,0.25)', 'rgba(0,0,0,0.12)', 'rgba(0,0,0,0.05)'];
 var SNOW_OVERHANG_VPX = 3;
+var SNOW_SIDE_OVERHANG_VPX = 1;
 var SNOW_CAP_BASE_VPX = 6;
 var SNOW_WAVE_AMP_VPX = 2;
 var SNOW_MIN_COL_H_VPX = 3;
 var SNOW_CORNER_RADIUS_VPX = 3;
 var SNOW_DRIP_W_VPX = 2;
 var SNOW_DRIP_H_VPX = 3;
+// Lowest seasonal ink below the button top: the deepest column bottom sits
+// at cap 6 + wave 2 + overhang 3 - overhang 3 = 8 vpX, plus 4 cast-shadow
+// rows (or a 3-vpX drip) -> 12 vpX. Used to pad the disabled composite.
+var SNOW_PAD_BOTTOM_VPX = 12;
 
 var LEAF_SEED_XOR = 0xA07;
 var LEAF_BODY_COLORS = ['#c25e22', '#d97e2e', '#eba24a'];
@@ -121,38 +126,33 @@ var LEAF_OVAL_ROWS = [2, 4, 6, 8, 8, 6, 4, 2];
 var LEAF_OVAL_OFFSETS = [3, 2, 1, 0, 0, 1, 2, 3];
 var LEAF_CENTER = 3.5;
 
-// Winter: snow cap overhanging the button top, 1px wider than the button on
-// each side (covers side borders). Rounded top corners (staircase), wavy
-// bottom edge, 3-tone self-shadow, and a cast shadow on the wood that
-// follows the snow's contour. All geometry in frame px via upx().
+// Winter: snow cap overhanging the button top, 1 virtual px wider than the
+// button on each side (covers the side borders). Rounded top corners
+// (staircase), wavy bottom edge, 3-tone self-shadow, and a cast shadow on
+// the wood that follows the snow's contour. ALL geometry is computed in
+// VIRTUAL pixels and scaled by u1 at draw time, so every edge lands on the
+// uniform pixel grid at any UI scale (SPEC §7.1) — rounding random offsets
+// in frame px would put columns, drips and leaves half a virtual pixel off
+// the grid at S > 1. fw/fh arrive snapped to the grid (snap_rect).
 // Single pass: each column is computed and drawn in one iteration.
-function draw_winter_snow_cap(c, fx, fy, fw, fh, upx, seed) {
-    var u1 = upx(1);
-    var corner = upx(UI_CORNER_R);
+function draw_winter_snow_cap(c, fx, fy, fw, fh, u1, seed) {
     var rng = make_rng((seed || 0) ^ SNOW_SEED_XOR);
-    var overhang = upx(SNOW_OVERHANG_VPX);
-    var capBase = upx(SNOW_CAP_BASE_VPX);
-    var waveAmp = upx(SNOW_WAVE_AMP_VPX);
-    var minColH = upx(SNOW_MIN_COL_H_VPX);
-    var cornerRadius = upx(SNOW_CORNER_RADIUS_VPX);
-    var snowPad = u1;
-    var innerW = fw - 2 * corner + 2 * snowPad;
-    var snowX = fx + corner - snowPad;
-    var snowTop = fy - overhang;
-    var dripW = upx(SNOW_DRIP_W_VPX);
-    var dripH = upx(SNOW_DRIP_H_VPX);
+    var fwV = Math.round(fw / u1);
+    var innerW = fwV + 2 * SNOW_SIDE_OVERHANG_VPX; // virtual px
+    var snowX = fx - SNOW_SIDE_OVERHANG_VPX * u1;
+    var snowTop = fy - SNOW_OVERHANG_VPX * u1;
 
-    for (var col = 0; col < innerW; col += u1) {
-        var colX = snowX + col;
+    for (var col = 0; col < innerW; col++) {
+        var colX = snowX + col * u1;
         var t = col / innerW;
         var wave = Math.sin(t * Math.PI * 3 + seed) * 0.5
                  + Math.sin(t * Math.PI * 7 + seed * 2.3) * 0.3;
-        var colH = capBase + Math.round(wave * waveAmp);
-        if (colH < minColH) { colH = minColH; }
-        var edgeDist = Math.min(col, innerW - u1 - col);
-        var topOffset = edgeDist < cornerRadius ? cornerRadius - edgeDist : 0;
-        var colTop = snowTop + topOffset;
-        var colBottom = snowTop + colH + overhang;
+        var colHV = SNOW_CAP_BASE_VPX + Math.round(wave * SNOW_WAVE_AMP_VPX);
+        if (colHV < SNOW_MIN_COL_H_VPX) { colHV = SNOW_MIN_COL_H_VPX; }
+        var edgeDist = Math.min(col, innerW - 1 - col);
+        var topOffsetV = edgeDist < SNOW_CORNER_RADIUS_VPX ? SNOW_CORNER_RADIUS_VPX - edgeDist : 0;
+        var colTop = snowTop + topOffsetV * u1;
+        var colBottom = snowTop + (colHV + SNOW_OVERHANG_VPX) * u1;
         var colHeight = colBottom - colTop;
         if (colHeight <= 0) { continue; }
 
@@ -174,12 +174,18 @@ function draw_winter_snow_cap(c, fx, fy, fw, fh, upx, seed) {
         c.fillRect(colX, colTop, u1, u1);
     }
 
-    // Snow drips at seed-random positions along the bottom edge.
-    c.fillStyle = SNOW_SHADOW_TONES[0];
-    var drip1X = snowX + Math.floor(rng() * (innerW - dripW));
-    var drip2X = snowX + Math.floor(rng() * (innerW - dripW));
-    c.fillRect(drip1X, fy + capBase + waveAmp, dripW, dripH);
-    c.fillRect(drip2X, fy + capBase + waveAmp, dripW, dripH);
+    // Snow drips at seed-random positions along the bottom edge. Tiny
+    // buttons (narrower than a drip) skip the drips rather than drawing
+    // them at negative offsets.
+    var dripRangeV = innerW - SNOW_DRIP_W_VPX;
+    if (dripRangeV > 0) {
+        c.fillStyle = SNOW_SHADOW_TONES[0];
+        var dripY = fy + (SNOW_CAP_BASE_VPX + SNOW_WAVE_AMP_VPX) * u1;
+        var drip1X = snowX + Math.floor(rng() * dripRangeV) * u1;
+        var drip2X = snowX + Math.floor(rng() * dripRangeV) * u1;
+        c.fillRect(drip1X, dripY, SNOW_DRIP_W_VPX * u1, SNOW_DRIP_H_VPX * u1);
+        c.fillRect(drip2X, dripY, SNOW_DRIP_W_VPX * u1, SNOW_DRIP_H_VPX * u1);
+    }
 }
 
 // Build the base leaf shape (pointing up) as a list of [x, y, isDark]
@@ -199,16 +205,21 @@ function build_leaf_base_pixels() {
 // Autumn: three pointy-oval leaves, each rotated over 360° at a seed-random
 // angle. Rotation is mathematical nearest-neighbor on pixel coordinates,
 // preserving the exact pixel grid — no canvas transforms, no anti-aliasing.
-function draw_autumn_leaves(c, fx, fy, fw, fh, upx, seed) {
-    var u1 = upx(1);
+// Positions are picked in VIRTUAL pixels (scaled by u1 at draw time) so
+// leaves stay on the uniform pixel grid at any UI scale (SPEC §7.1), and
+// buttons too small for the margin + leaf size get no leaves instead of
+// leaves spilling outside the button into neighboring UI.
+function draw_autumn_leaves(c, fx, fy, fw, fh, u1, seed) {
     var rng = make_rng((seed || 0) ^ LEAF_SEED_XOR);
-    var margin = upx(LEAF_MARGIN_VPX);
-    var leafSizePx = upx(LEAF_SIZE_VPX);
+    var fwV = Math.round(fw / u1), fhV = Math.round(fh / u1);
+    var rangeX = fwV - 2 * LEAF_MARGIN_VPX - LEAF_SIZE_VPX;
+    var rangeY = fhV - 2 * LEAF_MARGIN_VPX - LEAF_SIZE_VPX;
+    if (rangeX <= 0 || rangeY <= 0) { return; }
     var basePixels = build_leaf_base_pixels();
 
     for (var i = 0; i < LEAF_COUNT; i++) {
-        var lx = fx + margin + Math.floor(rng() * (fw - 2 * margin - leafSizePx));
-        var ly = fy + margin + Math.floor(rng() * (fh - 2 * margin - leafSizePx));
+        var lx = fx + (LEAF_MARGIN_VPX + Math.floor(rng() * rangeX)) * u1;
+        var ly = fy + (LEAF_MARGIN_VPX + Math.floor(rng() * rangeY)) * u1;
         var rad = rng() * 360 * Math.PI / 180;
         var cosA = Math.cos(rad), sinA = Math.sin(rad);
         var body = LEAF_BODY_COLORS[i % LEAF_BODY_COLORS.length];
@@ -220,17 +231,19 @@ function draw_autumn_leaves(c, fx, fy, fw, fh, upx, seed) {
             var ry = Math.round(LEAF_CENTER + dx * sinA + dy * cosA);
             if (rx < 0 || rx >= LEAF_SIZE_VPX || ry < 0 || ry >= LEAF_SIZE_VPX) { continue; }
             c.fillStyle = basePixels[p][2] ? dark : body;
-            c.fillRect(lx + upx(rx), ly + upx(ry), u1, u1);
+            c.fillRect(lx + rx * u1, ly + ry * u1, u1, u1);
         }
     }
 }
 
 // Dispatcher: meadow gets nothing, winter gets snow, autumn gets leaves.
-function draw_seasonal_button_details(c, fx, fy, fw, fh, theme, upx, seed) {
+// u1 is the frame px per virtual px (Renderer.upx(1)); fw/fh are frame px
+// snapped to the virtual grid.
+function draw_seasonal_button_details(c, fx, fy, fw, fh, theme, u1, seed) {
     if (theme === 'winter') {
-        draw_winter_snow_cap(c, fx, fy, fw, fh, upx, seed);
+        draw_winter_snow_cap(c, fx, fy, fw, fh, u1, seed);
     } else if (theme === 'autumn') {
-        draw_autumn_leaves(c, fx, fy, fw, fh, upx, seed);
+        draw_autumn_leaves(c, fx, fy, fw, fh, u1, seed);
     }
 }
 
@@ -350,6 +363,22 @@ Renderer.prototype.upx = function(n) {
     return Math.max(1, Math.round(n * s));
 };
 
+// Shared offscreen scratch for disabled-button composites: ONE canvas per
+// renderer, grown on demand and cleared before each use, so disabled buttons
+// never allocate a fresh canvas per frame. Drawing is synchronous within a
+// single draw_button call, so the scratch cannot be re-entered. Returns the
+// 2D context; the canvas itself is this._scratch (callers blit a sub-rect).
+Renderer.prototype.scratch_ctx = function(w, h) {
+    if (!this._scratch) { this._scratch = document.createElement('canvas'); }
+    var cv = this._scratch;
+    if (cv.width < w) { cv.width = w; }
+    if (cv.height < h) { cv.height = h; }
+    var c = cv.getContext('2d');
+    c.imageSmoothingEnabled = false;
+    c.clearRect(0, 0, cv.width, cv.height);
+    return c;
+};
+
 var DISABLED_BUTTON_ALPHA = 0.35;
 var DISABLED_LABEL_ALPHA = 0.45;
 
@@ -371,24 +400,26 @@ Renderer.prototype.draw_button = function(b) {
         fx = R[0]; fy = R[1]; fw = R[2]; fh = R[3];
         if (b.disabled) {
             // Uniform see-through for disabled wood buttons: draw the wood
-            // face + seasonal details at FULL opacity to an offscreen
-            // canvas, then composite the whole thing at reduced alpha.
-            // This prevents the wood grain from showing through the snow
-            // cap (which happened when wood and snow each drew at reduced
-            // alpha independently — their transparencies stacked).
-            var padTop = this.upx(SNOW_OVERHANG_VPX * 2); // room for snow overhang + cast shadow
-            var off = document.createElement('canvas');
-            off.width = Math.ceil(fw);
-            off.height = Math.ceil(fh + padTop);
-            var offCtx = off.getContext('2d');
-            offCtx.imageSmoothingEnabled = false;
+            // face + seasonal details at FULL opacity into the shared
+            // scratch canvas, then composite the whole thing once at reduced
+            // alpha. Independent translucent draws would stack their alphas
+            // (wood grain showing through the snow cap). The scratch is
+            // padded for the snow's side overhang, top overhang and the
+            // cast shadow / drips below the button.
+            var winter = b.theme === 'winter';
+            var padX = winter ? u1 : 0;
+            var padTop = winter ? this.upx(SNOW_OVERHANG_VPX * 2) : 0;
+            var padBottom = winter ? this.upx(SNOW_PAD_BOTTOM_VPX) : 0;
+            var offW = Math.ceil(fw + 2 * padX), offH = Math.ceil(fh + padTop + padBottom);
+            var offCtx = this.scratch_ctx(offW, offH);
+            var scratchCv = this._scratch;
             var savedCtx = this.ctx;
             try {
                 this.ctx = offCtx;
-                this.draw_wood_face(0, padTop, fw, fh, false, b.wood_seed);
+                this.draw_wood_face(padX, padTop, fw, fh, false, b.wood_seed);
                 if (b.theme && b.theme !== 'meadow') {
-                    draw_seasonal_button_details(offCtx, 0, padTop, fw, fh, b.theme,
-                        this.upx.bind(this), b.wood_seed);
+                    draw_seasonal_button_details(offCtx, padX, padTop, fw, fh, b.theme,
+                        u1, b.wood_seed);
                 }
             } finally {
                 this.ctx = savedCtx;
@@ -396,7 +427,7 @@ Renderer.prototype.draw_button = function(b) {
             var savedSmoothing = ctx.imageSmoothingEnabled;
             ctx.imageSmoothingEnabled = false;
             with_alpha(ctx, DISABLED_BUTTON_ALPHA, function() {
-                ctx.drawImage(off, fx, fy - padTop);
+                ctx.drawImage(scratchCv, 0, 0, offW, offH, fx - padX, fy - padTop, offW, offH);
             });
             ctx.imageSmoothingEnabled = savedSmoothing;
         } else {
@@ -405,30 +436,44 @@ Renderer.prototype.draw_button = function(b) {
             // autumn. Drawn on top of the wood face, before overlays.
             if (b.theme && b.theme !== 'meadow') {
                 draw_seasonal_button_details(ctx, fx, fy, fw, fh, b.theme,
-                    this.upx.bind(this), b.wood_seed);
+                    u1, b.wood_seed);
             }
         }
     } else {
-        var drawFlatFace = function() {
+        var drawFlatFace = function(c, bx, by) {
             // Danger face keeps WCAG AA contrast with the cream label in
             // both states: #fff6e2 on #b03e3e is 5.4:1, on hover #bf4646 4.7:1.
             var face = b.danger ? (hover ? '#bf4646' : '#b03e3e')
                 : b.accent ? (hover ? '#f7bd63' : '#e8a33d') : (hover ? '#fff6e2' : '#f2ead8');
-            ctx.fillStyle = '#5b4636';
-            fill_soft_rect(ctx, x, y + dy, w, h, uR);
-            ctx.fillStyle = face;
-            ctx.fillRect(x + u2, y + dy + u2, w - u2 * 2, h - u2 * 2);
-            ctx.fillStyle = hover ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.5)';
-            ctx.fillRect(x + u2, y + dy + u2, w - u2 * 2, hover ? u3 : u2);
+            c.fillStyle = '#5b4636';
+            fill_soft_rect(c, bx, by, w, h, uR);
+            c.fillStyle = face;
+            c.fillRect(bx + u2, by + u2, w - u2 * 2, h - u2 * 2);
+            c.fillStyle = hover ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.5)';
+            c.fillRect(bx + u2, by + u2, w - u2 * 2, hover ? u3 : u2);
             if (hover) {
-                ctx.fillStyle = 'rgba(255,255,255,0.35)';
-                ctx.fillRect(x + u2, y + dy + u5, w - u2 * 2, u1);
+                c.fillStyle = 'rgba(255,255,255,0.35)';
+                c.fillRect(bx + u2, by + u5, w - u2 * 2, u1);
             }
         };
         if (b.disabled) {
-            with_alpha(ctx, DISABLED_BUTTON_ALPHA, drawFlatFace);
+            // Same uniform see-through as the wood path: the overlapping
+            // border/face/highlight layers render at FULL opacity into the
+            // scratch and composite ONCE at reduced alpha — drawing each
+            // layer at reduced alpha would double-composite the overlaps
+            // (interior ≈ 0.58 instead of 0.35).
+            var flatW = Math.ceil(w), flatH = Math.ceil(h + dy);
+            var flatCtx = this.scratch_ctx(flatW, flatH);
+            var flatCv = this._scratch;
+            drawFlatFace(flatCtx, 0, dy);
+            var savedSmoothing2 = ctx.imageSmoothingEnabled;
+            ctx.imageSmoothingEnabled = false;
+            with_alpha(ctx, DISABLED_BUTTON_ALPHA, function() {
+                ctx.drawImage(flatCv, 0, 0, flatW, flatH, x, y, flatW, flatH);
+            });
+            ctx.imageSmoothingEnabled = savedSmoothing2;
         } else {
-            drawFlatFace();
+            drawFlatFace(ctx, x, y + dy);
         }
     }
     if (b.selected) {
@@ -453,19 +498,27 @@ Renderer.prototype.draw_button = function(b) {
     var cx0 = x + Math.round((w - total) / 2);
     var cy = y + dy + Math.round((h - (f ? ih : gh * scale)) / 2);
     var ty = f ? cy + Math.round((ih - gh * scale) / 2) : cy;
-    if (f) {
-        this.ctx.save();
-        this.ctx.imageSmoothingEnabled = false;
-        this.ctx.translate(cx0 + iw / 2, cy + ih / 2);
-        if (b.rot) { this.ctx.rotate(b.rot * Math.PI / 180); }
-        this.ctx.drawImage(this.atlas, f.x, f.y, f.w, f.h, -iw / 2, -ih / 2, iw, ih);
-        this.ctx.restore();
-        cx0 += iw + iconGap;
-    }
-    if (label) {
-        this.draw_text_left(cx0, ty, label, b.disabled ? '#9a94a0'
-            : (b.label_color || (b.danger ? '#fff6e2' : '#3a2f26')), scale, b.big);
-    }
+    // Disabled labels and icons are translucent too (DISABLED_LABEL_ALPHA),
+    // matching the see-through face. Level-select locked buttons wrap their
+    // own number/stars and pass no label here, so nothing double-applies.
+    var self = this;
+    var drawLabelAndIcon = function() {
+        if (f) {
+            self.ctx.save();
+            self.ctx.imageSmoothingEnabled = false;
+            self.ctx.translate(cx0 + iw / 2, cy + ih / 2);
+            if (b.rot) { self.ctx.rotate(b.rot * Math.PI / 180); }
+            self.ctx.drawImage(self.atlas, f.x, f.y, f.w, f.h, -iw / 2, -ih / 2, iw, ih);
+            self.ctx.restore();
+            cx0 += iw + iconGap;
+        }
+        if (label) {
+            self.draw_text_left(cx0, ty, label, b.disabled ? '#9a94a0'
+                : (b.label_color || (b.danger ? '#fff6e2' : '#3a2f26')), scale, b.big);
+        }
+    };
+    if (b.disabled) { with_alpha(ctx, DISABLED_LABEL_ALPHA, drawLabelAndIcon); }
+    else { drawLabelAndIcon(); }
     if (b.focused) { // in-canvas focus ring (drawn on top, never clipped)
         ctx.strokeStyle = '#ffd166';
         ctx.lineWidth = u2;

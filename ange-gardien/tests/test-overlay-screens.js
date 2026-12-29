@@ -132,6 +132,7 @@ test('overlay screens: regular modals preserve titles, lines, stars, and widget 
     assertEqual(overlayCalls(f.calls, 'draw_scroll_fade').length, 0);
     const stars = overlayCalls(f.calls, 'draw_stars')[0];
     assertEqual(stars[3], 3);
+    assertEqual(stars[5], 0.4, 'modal empty stars are translucent (v59 fix)');
     assertDeepEqual(stars.slice(1, 3), [200, 100]);
     const text = overlayCalls(f.calls, 'draw_text_left')[0];
     assertDeepEqual(text.slice(1, 3), [70, 130]);

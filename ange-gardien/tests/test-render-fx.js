@@ -767,10 +767,17 @@ test('render: a relaunch during a plunge cancels the old sequence (no stale poof
         { kind: 'poof', reason: 'sortie', x: 7, y: 0 }]);
     assertTrue(!!r.plunge && r.pendingPoof === true, 'plunge playing, poof deferred');
     r.bush_fx(2, 2, 'bush-a');
+    // Leftover splash droplets/ripples from the drowned attempt must not
+    // leak into the new run (v59 fix: launch clears the particle array).
+    r.particles.push({ shape: 'circle', x: 1, y: 1, vx: 0, vy: 0, grav: 0,
+        life: 0, max: 500, size: 1, color: '#ffffff' });
+    r.particles.push({ shape: 'ring', x: 1, y: 1, r: 3, r0: 3, r1: 22,
+        life: 0, max: 420, color: '#ffffff' });
     r.apply_events([{ kind: 'launch' }]);
     assertTrue(!r.plunge, 'the old plunge is cancelled on launch');
     assertTrue(r.pendingPoof === false, 'the deferred poof is cancelled too');
     assertEqual(r.bushFx.length, 0, 'the old attempt\'s shakes are dropped');
+    assertEqual(r.particles.length, 0, 'leftover splash particles are dropped too');
     assertTrue(r.toudouHidden === false, 'not hidden');
     r.update_fx_anims(R.PLUNGE_HOP_MS + R.PLUNGE_SINK_MS + R.PLUNGE_BEAT_MS + 500);
     assertEqual(calls.smoke, 0, 'no stale poof burst in the new run');

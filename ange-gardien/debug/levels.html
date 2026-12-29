@@ -62,7 +62,7 @@
           <select id="tier"></select>
         </label>
         <label>Graine
-          <input id="seed" type="number" value="1" min="1" style="width: 100px;">
+          <input id="seed" type="number" value="1" min="0" style="width: 100px;">
         </label>
         <label>Légume
           <select id="veg">
@@ -93,7 +93,9 @@
       CELL_EMPTY, CELL_WALL, CELL_BUSH, CELL_CARROT, CELL_START, CELL_MINE,
       CELL_CUT_GRASS, CELL_WALL_DOWN, CELL_TOGGLE, CELL_VEGETABLE,
       CELL_CARROT_CUT, CELL_BUSH_CUT,
-      is_carrot_cell, is_bush_cell
+      is_carrot_cell, is_bush_cell,
+      DX, DY,
+      new_run, place_arrow, place_katana, launch_run, step_run
     } from '../src/core/engine.mjs';
 
     window.onerror = function(msg, src, line) {
@@ -101,7 +103,8 @@
         ' @' + (src || '').split('/').pop() + ':' + line;
     };
 
-    var DIR_NAMES = ['→', '↓', '←', '↑'];
+    // Engine direction convention (engine.mjs DIR_NAMES/DX/DY): 0=up, 1=right, 2=down, 3=left.
+    var DIR_NAMES = ['↑', '→', '↓', '←'];
     var DIR_COLORS = ['#e8a33d', '#6cc47b', '#6cb4e3', '#e37e7e'];
 
     // ---- Cell rendering ----
@@ -110,7 +113,7 @@
     CELL_STYLE[CELL_WALL]       = { bg: '#5b4636', label: '█' };
     CELL_STYLE[CELL_BUSH]       = { bg: '#2c5a2c', label: '♣', fg: '#6cc47b' };
     CELL_STYLE[CELL_CARROT]     = { bg: '#3a4a36', label: '●', fg: '#e88c3a' };
-    CELL_STYLE[CELL_START]      = { bg: '#2c4a6c', label: '▶', fg: '#6cb4e3' };
+    CELL_STYLE[CELL_START]      = { bg: '#2c4a6c', label: '', fg: '#6cb4e3' }; // label drawn from map.start.dir in drawMap
     CELL_STYLE[CELL_MINE]       = { bg: '#4a2c2c', label: '✸', fg: '#e37e7e' };
     CELL_STYLE[CELL_CUT_GRASS]  = { bg: '#4a5a3a', label: '·', fg: '#a5e3af' };
     CELL_STYLE[CELL_WALL_DOWN]  = { bg: '#3a3028', label: '▒', fg: '#8a7a6a' };
@@ -133,14 +136,16 @@
         for (var x = 0; x < map.w; x++) {
           var c = map.cells[y][x];
           var style = CELL_STYLE[c] || { bg: '#ff00ff', label: '?' };
+          // Start icon shows the real start direction (engine convention).
+          var label = (c === CELL_START && map.start) ? DIR_NAMES[map.start.dir] : style.label;
           ctx.fillStyle = style.bg;
           ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
-          if (style.label) {
+          if (label) {
             ctx.fillStyle = style.fg || '#fff';
             ctx.font = '700 ' + Math.floor(CELL * 0.5) + 'px monospace';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText(style.label, x * CELL + CELL / 2, y * CELL + CELL / 2);
+            ctx.fillText(label, x * CELL + CELL / 2, y * CELL + CELL / 2);
           }
           // Coin indicator
           if (map.coins[y][x] > 0) {
@@ -161,9 +166,9 @@
           var cx = a.x * CELL + CELL / 2;
           var cy = a.y * CELL + CELL / 2;
           var r = CELL * 0.3;
-          // Triangle pointing in the arrow direction
-          var angles = [0, Math.PI / 2, Math.PI, -Math.PI / 2];
-          var ang = angles[a.dir];
+          // Triangle pointing in the arrow direction, straight from the engine
+          // DX/DY convention (canvas angle 0 points right, PI/2 points down).
+          var ang = Math.atan2(DY[a.dir], DX[a.dir]);
           ctx.moveTo(cx + Math.cos(ang) * r, cy + Math.sin(ang) * r);
           ctx.lineTo(cx + Math.cos(ang + 2.5) * r, cy + Math.sin(ang + 2.5) * r);
           ctx.lineTo(cx + Math.cos(ang - 2.5) * r, cy + Math.sin(ang - 2.5) * r);
@@ -209,8 +214,13 @@
         html += '<tr><td class="k">' + k + '</td><td' + (cls ? ' class="' + cls + '"' : '') + '>' + v + '</td></tr>';
       }
 
-      row('Tier', map.tier + ' (niveaux ' + (map.tier * THEME_BAND_SIZE + 1) + '–' + ((map.tier + 1) * THEME_BAND_SIZE) + ')');
-      row('Thème', theme.id);
+      // map.tier is the 0-based LEVELS index: the level number is tier + 1.
+      // Theme bands group THEME_BAND_SIZE consecutive levels (themes.mjs).
+      var band = Math.floor(map.tier / THEME_BAND_SIZE);
+      var bandFirst = band * THEME_BAND_SIZE + 1;
+      var bandLast = Math.min((band + 1) * THEME_BAND_SIZE, LEVELS.length);
+      row('Tier', map.tier + ' (niveau ' + (map.tier + 1) + '/' + LEVELS.length + ')');
+      row('Thème', theme.id + ' (niveaux ' + bandFirst + '–' + bandLast + ')');
       row('Graine', map.seed);
       row('Dimensions', map.w + '×' + map.h);
       row('Temps gén.', genMs.toFixed(1) + ' ms');
@@ -245,10 +255,18 @@
     // ---- Generation ----
     var lastGenMs = 0;
 
+    // Explicit isNaN check (parseInt(...) || 1 would turn seed 0 into 1) and
+    // uint32 normalization, so seeds differing by 2^32 share one identity.
+    function parseSeed(value) {
+      var n = parseInt(value, 10);
+      return isNaN(n) ? 1 : (n >>> 0);
+    }
+
     function doGenerate() {
       var tier = parseInt(document.getElementById('tier').value, 10);
-      var seed = parseInt(document.getElementById('seed').value, 10) || 1;
+      var seed = parseSeed(document.getElementById('seed').value);
       var veg = document.getElementById('veg').value || null;
+      document.getElementById('seed').value = seed; // display the normalized seed
 
       var t0 = performance.now();
       var map = generate_map(tier, seed, veg);
@@ -260,9 +278,74 @@
       return map;
     }
 
+    // ---- Self-check: replay the solution through the real engine ----
+    // The replay runs on a copy of the map: a run mutates map.cells (toggle
+    // flips, katana cuts), which would corrupt the map being displayed.
+    function replay_solution(map) {
+      var copy = {};
+      for (var k in map) { copy[k] = map[k]; }
+      copy.cells = map.cells.map(function(row) { return row.slice(); });
+      copy.coins = map.coins.map(function(row) { return row.slice(); });
+      var run = new_run(copy);
+      var placed = true;
+      map.solution.arrows.forEach(function(a) {
+        if (!place_arrow(run, a.x, a.y, a.dir)) { placed = false; }
+      });
+      map.solution.katanas.forEach(function(k) {
+        if (!place_katana(run, k.x, k.y)) { placed = false; }
+      });
+      if (placed) { launch_run(run); }
+      var cap = map.w * map.h * 4 + 16; // same step bound as the generator's simulate_solution
+      var steps = 0;
+      while (run.state === 'running' && steps < cap) { step_run(run); steps++; }
+      return { run: run, placed: placed, steps: steps };
+    }
+
+    // Returns { checks, failures, skips, replay }. Checks that do not apply to
+    // the map (no toggle, no vegetable, no solution katanas) are listed in
+    // skips, never silently dropped.
+    function check_map(map) {
+      var failures = [], skips = [];
+      var checks = 0;
+      if (map.toggle) {
+        checks++;
+        if (map.solution.toggles === 0) { failures.push('toggle not triggered'); }
+      } else { skips.push('toggle'); }
+      if (map.solution.katanas.length > 0) {
+        checks++;
+        if (map.katana_stock < map.solution.katanas.length) { failures.push('katana stock < solution'); }
+      } else { skips.push('katana'); }
+      var solPerDir = [0, 0, 0, 0];
+      map.solution.arrows.forEach(function(a) { solPerDir[a.dir]++; });
+      for (var d = 0; d < 4; d++) {
+        checks++;
+        if (map.budget[d] < solPerDir[d]) {
+          failures.push('budget ' + DIR_NAMES[d] + ' ' + map.budget[d] + ' < solution ' + solPerDir[d]);
+        }
+      }
+      var replay = replay_solution(map);
+      checks++;
+      if (!replay.placed) {
+        failures.push('solution not placeable (budget/stock)');
+      } else if (replay.run.state !== 'won') {
+        failures.push('replay ended ' + replay.run.state +
+          (replay.run.reason ? '/' + replay.run.reason : '') +
+          (replay.run.state === 'running' ? ' (step cap)' : ''));
+      }
+      // The run ends on the last carrot: vegetable_taken at that point means
+      // the vegetable was collected before the last carrot.
+      if (map.vegetable) {
+        checks++;
+        if (!replay.placed || !replay.run.vegetable_taken) {
+          failures.push('vegetable not collected before last carrot');
+        }
+      } else { skips.push('vegetable'); }
+      return { checks: checks, failures: failures, skips: skips, replay: replay };
+    }
+
     function doBatch() {
       var tier = parseInt(document.getElementById('tier').value, 10);
-      var baseSeed = parseInt(document.getElementById('seed').value, 10) || 1;
+      var baseSeed = parseSeed(document.getElementById('seed').value);
       var veg = document.getElementById('veg').value || null;
       var host = document.getElementById('batch-results');
       host.innerHTML = '<div class="seed-grid" id="seed-grid"></div>';
@@ -270,7 +353,7 @@
 
       var maps = [];
       for (var i = 0; i < 10; i++) {
-        var seed = baseSeed + i;
+        var seed = (baseSeed + i) >>> 0;
         var t0 = performance.now();
         var map = generate_map(tier, seed, veg);
         var ms = performance.now() - t0;
@@ -296,23 +379,22 @@
         grid.appendChild(cell);
       }
 
-      // Self-check across batch
-      var checks = 0, failures = [];
+      // Self-check across batch: same checks as the single generation,
+      // including the solution replay and the vegetable check.
+      var checks = 0, failures = [], skipCounts = {};
       maps.forEach(function(e) {
         var m = e.map;
-        checks++;
-        if (m.toggle && m.solution.toggles === 0) { failures.push('seed ' + m.seed + ': toggle not triggered'); }
-        checks++;
-        if (m.solution.katanas.length > 0 && m.katana_stock < m.solution.katanas.length) {
-          failures.push('seed ' + m.seed + ': katana stock < solution');
-        }
-        checks++;
-        var total = m.budget.reduce(function(a, b) { return a + b; }, 0);
-        if (total < m.solution.arrows.length) { failures.push('seed ' + m.seed + ': budget < solution arrows'); }
+        var res = check_map(m);
+        checks += res.checks;
+        res.failures.forEach(function(f) { failures.push('seed ' + m.seed + ': ' + f); });
+        res.skips.forEach(function(s) { skipCounts[s] = (skipCounts[s] || 0) + 1; });
       });
+      var skipped = Object.keys(skipCounts).reduce(function(a, k) { return a + skipCounts[k]; }, 0);
       var ok = failures.length === 0;
       document.getElementById('result').textContent =
-        'RESULT batch=' + maps.length + ' checks=' + checks + ' all_ok=' + ok +
+        'RESULT batch=' + maps.length + ' checks=' + checks + ' skipped=' + skipped +
+        ' all_ok=' + ok +
+        (skipped ? ' skip:[' + Object.keys(skipCounts).map(function(k) { return k + '×' + skipCounts[k]; }).join(',') + ']' : '') +
         (ok ? '' : ' FAIL: ' + failures.join('; '));
     }
 
@@ -321,10 +403,13 @@
     for (var t = 0; t < LEVELS.length; t++) {
       var L = LEVELS[t];
       var theme = theme_for_tier(t);
+      // One tier = one level; the theme name and band come from theme_for_tier.
+      var band = Math.floor(t / THEME_BAND_SIZE);
+      var bandFirst = band * THEME_BAND_SIZE + 1;
+      var bandLast = Math.min((band + 1) * THEME_BAND_SIZE, LEVELS.length);
       var opt = document.createElement('option');
       opt.value = t;
-      opt.textContent = 'Tier ' + t + ' — niv. ' + (t * THEME_BAND_SIZE + 1) + '–' + ((t + 1) * THEME_BAND_SIZE) +
-        ' (' + theme.id + ')';
+      opt.textContent = 'Tier ' + t + ' — niv. ' + (t + 1) + ' (' + theme.id + ' ' + bandFirst + '–' + bandLast + ')';
       tierSel.appendChild(opt);
     }
 
@@ -341,20 +426,19 @@
 
     document.getElementById('gen').addEventListener('click', function() {
       var map = doGenerate();
-      // Self-check
-      var checks = 0, failures = [];
-      checks++; if (map.toggle && map.solution.toggles === 0) { failures.push('toggle not triggered'); }
-      checks++; if (map.solution.katanas.length > 0 && map.katana_stock < map.solution.katanas.length) { failures.push('katana stock too low'); }
-      checks++; if (map.vegetable && !map.solution.vegetable_collected) { failures.push('vegetable not collected'); }
-      checks++; var total = map.budget.reduce(function(a, b) { return a + b; }, 0);
-      if (total < map.solution.arrows.length) { failures.push('budget < solution'); }
-      var ok = failures.length === 0;
+      // Self-check: constraint checks + full solution replay through the engine.
+      var res = check_map(map);
+      var ok = res.failures.length === 0;
+      var total = map.budget.reduce(function(a, b) { return a + b; }, 0);
       document.getElementById('result').textContent =
         'RESULT tier=' + map.tier + ' seed=' + map.seed +
         ' arrows=' + map.solution.arrows.length +
         ' budget=' + total +
-        ' checks=' + checks + ' all_ok=' + ok +
-        (ok ? '' : ' FAIL: ' + failures.join('; '));
+        ' checks=' + res.checks + ' skipped=' + res.skips.length +
+        ' replay=' + res.replay.run.state + ' steps=' + res.replay.steps +
+        ' all_ok=' + ok +
+        (res.skips.length ? ' skip:[' + res.skips.join(',') + ']' : '') +
+        (ok ? '' : ' FAIL: ' + res.failures.join('; '));
     });
 
     document.getElementById('random').addEventListener('click', function() {
@@ -363,6 +447,11 @@
     });
 
     document.getElementById('batch').addEventListener('click', doBatch);
+
+    // Pin the initial seed from the URL hash (#s=<seed>), same pattern as the
+    // sibling pages (e.g. tests/test-render.html reads /[#&]t=(\d+)/).
+    var sm = /[#&]s=(\d+)/.exec(location.hash || '');
+    if (sm) { document.getElementById('seed').value = parseSeed(sm[1]); }
 
     // Initial generation
     document.getElementById('gen').click();

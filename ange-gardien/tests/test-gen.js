@@ -553,3 +553,25 @@ test('generate_map: cut grass forms one or several large blocks, not scattered c
     }
 });
 
+
+test('generate_map: the arrow budget covers the recorded solution plus exactly one spare (v59 fix)', () => {
+    for (let t = 0; t < 18; t++) {
+        for (let s = 1; s <= 10; s++) {
+            const map = E.generate_map(t, s);
+            const sol = map.solution;
+            const perDir = [0, 0, 0, 0];
+            sol.arrows.forEach(a => { perDir[a.dir]++; });
+            let total = 0;
+            for (let d = 0; d < 4; d++) {
+                assertTrue(map.budget[d] >= perDir[d],
+                    'tier ' + t + ' seed ' + s + ': budget covers direction ' + d);
+                total += map.budget[d];
+            }
+            // Dead placements are filtered out of the recorded solution, so
+            // the budget is exactly the recorded arrows + one spare (SPEC:
+            // "the intended route plus at most one spare arrow").
+            assertEqual(total, sol.arrows.length + 1,
+                'tier ' + t + ' seed ' + s + ': budget = arrows + 1 spare');
+        }
+    }
+});

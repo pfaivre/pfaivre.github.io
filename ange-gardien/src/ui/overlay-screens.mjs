@@ -55,7 +55,7 @@ export function createOverlayScreens({
             : false;
         modal.lines.forEach(function(ln) {
             var ly = ln.y - offset;
-            if (ln.stars !== undefined) { r.draw_stars(cx, ly, ln.stars, ln.size); }
+            if (ln.stars !== undefined) { r.draw_stars(cx, ly, ln.stars, ln.size, 0.4); }
             else { r.draw_text_left(modal.textX, ly, ln.text, ln.color, ts(ln.scale)); }
         });
         r.restore_scroll_clip(clipped);

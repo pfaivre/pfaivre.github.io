@@ -241,6 +241,9 @@ Renderer.prototype.apply_events = function(evs) {
             this.fxAnims = this.fxAnims.slice(fxMark);
             this.arrowFx = this.arrowFx.slice(arrowMark);
             this.plunge = null;
+            // Drop leftover particles (splash droplets/ripples, poof smoke)
+            // from the previous attempt so they cannot leak into the new run.
+            this.particles = [];
             this.pendingPoof = false;
             this.bushFx = [];
             this.toudouHidden = false;
