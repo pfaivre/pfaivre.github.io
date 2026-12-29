@@ -590,6 +590,10 @@ function verify_map(map, wa, wk) {
             map.solution.toggles = toggles;
             if (map.vegetable && !map.solution.vegetable_collected) { return false; }
             if (map.solution.katanas.length > 0 && (katanaUsed === 0 || katanaCut === 0)) { return false; }
+            // If a toggle switch exists on the map, the solution path must
+            // trigger it — same guarantee as katanas. Without this, a path
+            // could route around the toggle and its associated wall.
+            if (map.toggle && toggles === 0) { return false; }
             return true;
         }
         if (ev.kind !== 'move' && ev.kind !== 'bounce') { return false; }

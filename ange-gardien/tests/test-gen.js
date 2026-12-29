@@ -93,6 +93,8 @@ test('generate_map: structure matches the tier, all tiers x seeds', () => {
             if (C.walls_down > 0) {
                 assertTrue(map.toggle && map.cells[map.toggle.y][map.toggle.x] === E.CELL_TOGGLE,
                     'map.toggle points at the toggle cell');
+                assertTrue(map.solution.toggles > 0,
+                    'solution path triggers the toggle (v59: toggle required like katana)');
             } else {
                 assertEqual(map.toggle, null, 'no toggle when no lowered walls');
             }
