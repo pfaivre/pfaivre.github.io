@@ -2349,7 +2349,8 @@ test('release notes: RELEASE_NOTES is newest-first and well-formed', () => {
         assert.ok(Array.isArray(entry.notes) && entry.notes.length > 0, entry.version + ' has notes');
         for (const note of entry.notes) {
             assert.equal(typeof note, 'string');
-            assert.ok(note.startsWith('- '), 'note starts with "- ": ' + note);
+            assert.ok(note.length > 0, 'note is non-empty');
+            assert.ok(!note.startsWith('- '), 'note has no list marker prefix: ' + note);
         }
     }
 });
@@ -2395,7 +2396,27 @@ test('version seen: uses the dedicated rummikub-version-seen key', () => {
     assert.equal(R.RUMMIKUB_VERSION_KEY, 'rummikub-version-seen');
 });
 
-test('release notes modal: build_release_notes_content filters by seen version', () => {
+test('release notes: filter_release_notes returns entries newer than seen version', () => {
+    // Nothing seen: all entries are returned.
+    let shown = R.filter_release_notes('');
+    assert.equal(shown.length, R.RELEASE_NOTES.length);
+    assert.equal(shown[0].version, R.RELEASE_NOTES[0].version);
+
+    // Newest version seen: nothing is returned.
+    shown = R.filter_release_notes(R.RELEASE_NOTES[0].version);
+    assert.equal(shown.length, 0);
+
+    // A future version seen: nothing is returned either.
+    shown = R.filter_release_notes('v999');
+    assert.equal(shown.length, 0);
+});
+
+test('release notes: filter_release_notes respects RELEASE_NOTES_CAP', () => {
+    const shown = R.filter_release_notes('');
+    assert.ok(shown.length <= R.RELEASE_NOTES_CAP);
+});
+
+test('release notes modal: build_release_notes_content renders filtered entries as DOM', () => {
     const previousDocument = globalThis.document;
     const elements = {};
     function makeElement(tag) {
@@ -2415,22 +2436,18 @@ test('release notes modal: build_release_notes_content filters by seen version',
         createElement: (tag) => makeElement(tag),
     };
     try {
-        // When nothing has been seen, all entries are shown.
-        let shown = R.build_release_notes_content('');
+        const shown = R.build_release_notes_content('');
         assert.equal(shown.length, R.RELEASE_NOTES.length);
-        assert.equal(shown[0].version, R.RELEASE_NOTES[0].version);
 
-        // When the newest version has been seen, nothing is shown.
-        shown = R.build_release_notes_content(R.RELEASE_NOTES[0].version);
-        assert.equal(shown.length, 0);
-
-        // Content element was populated with sections.
         const content = elements['release-notes-content'];
-        assert.ok(content.children.length > 0, 'content has child sections');
+        assert.equal(content.children.length, shown.length, 'one section per entry');
         const firstSection = content.children[0];
         assert.equal(firstSection.className, 'release-notes-entry');
         assert.equal(firstSection.children[0].className, 'release-notes-version');
+        assert.equal(firstSection.children[0].textContent, shown[0].version);
         assert.equal(firstSection.children[1].className, 'release-notes-list');
+        // Note text is used verbatim — no prefix stripping.
+        assert.equal(firstSection.children[1].children[0].textContent, shown[0].notes[0]);
     } finally {
         if (previousDocument === undefined) {
             delete globalThis.document;
@@ -2440,49 +2457,34 @@ test('release notes modal: build_release_notes_content filters by seen version',
     }
 });
 
-test('release notes modal: note text strips the leading "- " marker', () => {
-    const previousDocument = globalThis.document;
-    const elements = {};
-    function makeElement(tag) {
-        return {
-            tagName: tag,
-            children: [],
-            className: '',
-            textContent: '',
-            appendChild(child) { this.children.push(child); },
-        };
-    }
-    globalThis.document = {
-        getElementById: (id) => {
-            if (!elements[id]) { elements[id] = makeElement('div'); }
-            return elements[id];
-        },
-        createElement: (tag) => makeElement(tag),
+test('modal: modal_focusables takes an overlay and filters disabled elements', () => {
+    const overlay = {
+        querySelectorAll: () => [
+            { disabled: false },
+            { disabled: true },
+            { disabled: false },
+        ],
     };
-    try {
-        R.build_release_notes_content('');
-        const content = elements['release-notes-content'];
-        const firstSection = content.children[0];
-        const list = firstSection.children[1];
-        const firstItem = list.children[0];
-        assert.ok(!firstItem.textContent.startsWith('- '),
-            'leading "- " is stripped: ' + firstItem.textContent);
-        assert.ok(firstItem.textContent.length > 0);
-    } finally {
-        if (previousDocument === undefined) {
-            delete globalThis.document;
-        } else {
-            globalThis.document = previousDocument;
-        }
-    }
+    const items = R.modal_focusables(overlay);
+    assert.equal(items.length, 2, 'disabled elements are excluded');
 });
 
-test('browser scripts: version and release-notes modules load before the engine and belong to the offline shell', () => {
+test('browser scripts: version and release-notes modules load before their importers and belong to the offline shell', () => {
     const fs = require('fs');
     const path = require('path');
     const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
     const sw = fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8');
-    const files = ['rummikub-version.mjs', 'rummikub-release-notes.mjs', 'rummikub-rules.mjs', 'rummikub-engine.mjs'];
+    // rummikub-modal.mjs imports from version and release-notes, so those
+    // must load first. rummikub-ui.mjs imports from modal, so modal must
+    // load before ui.
+    const files = [
+        'rummikub-version.mjs',
+        'rummikub-release-notes.mjs',
+        'rummikub-rules.mjs',
+        'rummikub-engine.mjs',
+        'rummikub-modal.mjs',
+        'rummikub-ui.mjs',
+    ];
     let htmlPrevious = -1;
     let swPrevious = -1;
     files.forEach(file => {

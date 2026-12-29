@@ -21,8 +21,7 @@ export function update_ai_options_visibility() {
 // The element that had focus before the dialog opened, so close restores it
 export var modal_last_focus = null;
 
-export function modal_focusables() {
-    var overlay = document.getElementById('new-game-modal');
+export function modal_focusables(overlay) {
     var els = overlay.querySelectorAll('button, input, select, a[href]');
     var items = [];
     for (var i = 0; i < els.length; i++) {
@@ -74,13 +73,7 @@ if (typeof document !== 'undefined' && !globalThis.__RUMMIKUB_NO_BOOT__) {
                 return;
             }
         }
-        var els = overlay.querySelectorAll('button, input, select, a[href]');
-        var items = [];
-        for (var i = 0; i < els.length; i++) {
-            if (!els[i].disabled) {
-                items.push(els[i]);
-            }
-        }
+        var items = modal_focusables(overlay);
         if (items.length === 0) {
             return;
         }
@@ -128,20 +121,27 @@ export function on_start_new_game() {
 // The element that had focus before the release-notes dialog opened.
 export var release_notes_last_focus = null;
 
-// Build the release-notes content: one block per version newer than
-// `seen_version`, newest first, capped at RELEASE_NOTES_CAP entries.
+// Pure filter: returns the release-notes entries newer than `seen_version`,
+// newest first, capped at RELEASE_NOTES_CAP. No DOM — directly testable.
+export function filter_release_notes(seen_version) {
+    var seen_num = version_number(seen_version);
+    var shown = [];
+    for (var i = 0; i < RELEASE_NOTES.length && shown.length < RELEASE_NOTES_CAP; i++) {
+        if (version_number(RELEASE_NOTES[i].version) > seen_num) {
+            shown.push(RELEASE_NOTES[i]);
+        }
+    }
+    return shown;
+}
+
+// Build the release-notes DOM: one block per entry from filter_release_notes.
 // Returns the entries shown so the caller can record the newest as seen.
 export function build_release_notes_content(seen_version) {
     var content = document.getElementById('release-notes-content');
     content.textContent = '';
-    var seen_num = version_number(seen_version);
-    var shown = [];
-    var count = 0;
-    for (var i = 0; i < RELEASE_NOTES.length && count < RELEASE_NOTES_CAP; i++) {
-        var entry = RELEASE_NOTES[i];
-        if (version_number(entry.version) <= seen_num) {
-            continue;
-        }
+    var shown = filter_release_notes(seen_version);
+    for (var i = 0; i < shown.length; i++) {
+        var entry = shown[i];
         var section = document.createElement('section');
         section.className = 'release-notes-entry';
         var heading = document.createElement('h3');
@@ -152,14 +152,11 @@ export function build_release_notes_content(seen_version) {
         list.className = 'release-notes-list';
         for (var j = 0; j < entry.notes.length; j++) {
             var item = document.createElement('li');
-            // strip the leading '- ' used in the data files
-            item.textContent = entry.notes[j].replace(/^- /, '');
+            item.textContent = entry.notes[j];
             list.appendChild(item);
         }
         section.appendChild(list);
         content.appendChild(section);
-        shown.push(entry);
-        count++;
     }
     return shown;
 }

@@ -557,8 +557,15 @@ if (typeof document !== 'undefined' && !globalThis.__RUMMIKUB_NO_BOOT__) {
     });
     document.addEventListener('keydown', function(event) {
         if (event.key === 'Escape') {
-            close_new_game_modal();
-            close_release_notes_modal();
+            var ng_overlay = document.getElementById('new-game-modal');
+            if (ng_overlay && !ng_overlay.classList.contains('hidden')) {
+                close_new_game_modal();
+                return;
+            }
+            var rn_overlay = document.getElementById('release-notes-modal');
+            if (rn_overlay && !rn_overlay.classList.contains('hidden')) {
+                close_release_notes_modal();
+            }
         }
     });
     bind_button('btn-hint', on_hint);
