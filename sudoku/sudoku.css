@@ -258,6 +258,65 @@
     cursor: pointer;
 }
 
+/* Difficulty radio cards (same pattern as ataxx).
+   The native radio stays sr-only for Tab/arrow-key semantics;
+   the visible card is the sibling .anim-card. */
+.anim-options {
+    display: flex;
+    gap: 8px;
+}
+
+.anim-option {
+    flex: 1;
+    cursor: pointer;
+    min-width: 0;
+}
+
+.anim-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 8px 4px 6px;
+    border: 1px solid rgba(var(--ink-color, 0, 0, 0), 0.25);
+    border-radius: 8px;
+    color: rgb(var(--ink-color, 0, 0, 0));
+    font-size: 12px;
+    font-weight: 600;
+    text-align: center;
+}
+
+.anim-card svg {
+    width: 30px;
+    height: 30px;
+    flex-shrink: 0;
+}
+
+.anim-name {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+@media (hover: hover) {
+    .anim-option:hover .anim-card {
+        background-color: rgba(var(--ink-color, 0, 0, 0), 0.06);
+    }
+}
+
+.anim-option input:checked + .anim-card {
+    border-color: var(--accent, #2e6da4);
+    box-shadow: 0 0 0 2px rgba(46, 109, 164, 0.35);
+    background-color: rgba(46, 109, 164, 0.08);
+}
+
+.anim-option input:focus-visible + .anim-card {
+    outline: 3px solid rgba(var(--ink-color, 0, 0, 0), 0.75);
+    outline-offset: 1px;
+}
+
 /* ---------- dark mode ---------- */
 
 @media (prefers-color-scheme: dark) {
@@ -329,6 +388,17 @@
     .modal-checkbox {
         color: #e0e0e0;
     }
+
+    .anim-card {
+        border-color: rgba(249, 249, 249, 0.25);
+        color: #f9f9f9;
+    }
+
+    .anim-option input:checked + .anim-card {
+        border-color: #6b9bd1;
+        box-shadow: 0 0 0 2px rgba(107, 155, 209, 0.35);
+        background-color: rgba(107, 155, 209, 0.12);
+    }
 }
 
 /* ---------- reduced motion ---------- */
@@ -366,6 +436,10 @@
     .sudoku-cell.given,
     .sudoku-cell.player-filled {
         font-weight: 700;
+    }
+
+    .anim-option input:checked + .anim-card {
+        border-color: Highlight;
     }
 }
 
