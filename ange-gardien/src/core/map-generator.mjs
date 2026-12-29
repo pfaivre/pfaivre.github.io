@@ -530,10 +530,6 @@ function build_candidate(L, tierIndex, subSeed, vegetableId) {
     if (solArrows.length < Math.max(3, Math.min(C.carrots, 5))){ return null; }
     if (wpReached < Math.max(2, Math.ceil(waypoints.length / 3))){ return null; }
 
-    var budget = [0, 0, 0, 0];
-    for (i = 0; i < solArrows.length; i++) { budget[solArrows[i].dir]++; }
-    budget[rand_int(rng, 4)] += 1;
-
     var map = {
         tier: tierIndex,
         seed: 0,
@@ -543,7 +539,7 @@ function build_candidate(L, tierIndex, subSeed, vegetableId) {
         arrows: fresh_grid(w, h, -1),
         katanas: fresh_grid(w, h, false),
         start: { x: sx, y: sy, dir: sd },
-        budget: budget,
+        budget: [0, 0, 0, 0],
         katana_stock: Math.min(C.katanas, solKatanas.length + rand_int(rng, 2)),
         time: L.time,
         carrots_total: C.carrots,
@@ -565,40 +561,106 @@ function build_candidate(L, tierIndex, subSeed, vegetableId) {
             steps: steps
         }
     };
+
+    // Simplify the solution: greedily remove unnecessary arrows, then compute
+    // the budget from the simplified count + 1 spare in a random direction.
+    // Preserve the minimum complexity threshold.
+    var minArrows = Math.max(3, Math.min(C.carrots, 5));
+    simplify_solution(map, wa, wk, solArrows, minArrows);
+    for (i = 0; i < solArrows.length; i++) { map.budget[solArrows[i].dir]++; }
+    map.budget[rand_int(rng, 4)] += 1;
+
     return { map: map, wa: wa, wk: wk };
 }
 
-function verify_map(map, wa, wk) {
-    var cells2 = [];
-    for (var y = 0; y < map.h; y++) { cells2.push(map.cells[y].slice()); }
-    var world = make_world(map, wa, wk);
-    world.cells = cells2;
+// Pure simulation: no side effects on map. Returns result object.
+// Copies ALL mutable state (cells, coins, arrows, katanas) because
+// advance_core consumes coins, arrows, katanas, and modifies cells
+// (bush cutting, toggle flipping) during simulation.
+function simulate_solution(map, wa, wk) {
+    var cells2 = [], coins2 = [], arrows2 = [], katanas2 = [];
+    for (var y = 0; y < map.h; y++) {
+        cells2.push(map.cells[y].slice());
+        coins2.push(map.coins[y].slice());
+        arrows2.push(wa[y].slice());
+        katanas2.push(wk[y].slice());
+    }
+    var world = {
+        w: map.w, h: map.h,
+        cells: cells2, coins: coins2,
+        arrows: arrows2, katanas: katanas2,
+        vegetable: map.vegetable || null
+    };
     var st = {
         x: map.start.x, y: map.start.y, dir: map.start.dir,
         visited: {}, carrots_left: map.carrots_total, mine_state: {}
     };
     st.visited[skey(st.x, st.y, st.dir)] = 1;
     arm_mines_around(st, map);
-    var toggles = 0, katanaUsed = 0, katanaCut = 0;
+    var toggles = 0, katanaUsed = 0, katanaCut = 0, vegCollected = false;
     var cap = map.w * map.h * 4 + 16;
     for (var i = 0; i < cap; i++) {
         var ev = advance_core(st, world);
         if (ev.toggle) { toggles++; }
-        if (ev.vegetable) { map.solution.vegetable_collected = true; }
+        if (ev.vegetable) { vegCollected = true; }
         if (ev.katana) { katanaUsed++; katanaCut += ev.katana.cut.length; }
         if (ev.kind === 'move' && ev.carrot && st.carrots_left === 0) {
-            map.solution.toggles = toggles;
-            if (map.vegetable && !map.solution.vegetable_collected) { return false; }
-            if (map.solution.katanas.length > 0 && (katanaUsed === 0 || katanaCut === 0)) { return false; }
-            // If a toggle switch exists on the map, the solution path must
-            // trigger it — same guarantee as katanas. Without this, a path
-            // could route around the toggle and its associated wall.
-            if (map.toggle && toggles === 0) { return false; }
-            return true;
+            var ok = true;
+            if (map.vegetable && !vegCollected) { ok = false; }
+            if (map.solution.katanas.length > 0 && (katanaUsed === 0 || katanaCut === 0)) { ok = false; }
+            if (map.toggle && toggles === 0) { ok = false; }
+            return { success: ok, toggles: toggles, katanaUsed: katanaUsed, katanaCut: katanaCut, vegCollected: vegCollected };
         }
-        if (ev.kind !== 'move' && ev.kind !== 'bounce') { return false; }
+        if (ev.kind !== 'move' && ev.kind !== 'bounce') {
+            return { success: false, toggles: toggles, katanaUsed: katanaUsed, katanaCut: katanaCut, vegCollected: vegCollected };
+        }
     }
-    return false;
+    return { success: false, toggles: toggles, katanaUsed: katanaUsed, katanaCut: katanaCut, vegCollected: vegCollected };
+}
+
+function verify_map(map, wa, wk) {
+    var result = simulate_solution(map, wa, wk);
+    if (!result.success) { return false; }
+    map.solution.toggles = result.toggles;
+    map.solution.vegetable_collected = result.vegCollected;
+    return true;
+}
+
+// Greedily try removing each solution arrow. If the simulation still succeeds
+// without it, the arrow wasn't needed — remove it permanently. Rebuilds the
+// arrow grid (wa) and updates solArrows in place. Stops at minArrows to
+// preserve the minimum puzzle complexity. Returns the simplified count.
+function simplify_solution(map, wa, wk, solArrows, minArrows) {
+    var arrows = solArrows.slice();
+    var improved = true;
+    while (improved && arrows.length > minArrows) {
+        improved = false;
+        for (var i = 0; i < arrows.length; i++) {
+            if (arrows.length <= minArrows) { break; }
+            var testArrows = arrows.slice(0, i).concat(arrows.slice(i + 1));
+            // Build test arrow grid
+            var testWa = fresh_grid(map.w, map.h, -1);
+            for (var j = 0; j < testArrows.length; j++) {
+                testWa[testArrows[j].y][testArrows[j].x] = testArrows[j].dir;
+            }
+            var result = simulate_solution(map, testWa, wk);
+            if (result.success) {
+                arrows = testArrows;
+                improved = true;
+                break;
+            }
+        }
+    }
+    // Update solArrows in place and rebuild wa
+    solArrows.length = 0;
+    for (var k = 0; k < arrows.length; k++) { solArrows.push(arrows[k]); }
+    for (var y = 0; y < map.h; y++) {
+        for (var x = 0; x < map.w; x++) { wa[y][x] = -1; }
+    }
+    for (var m = 0; m < arrows.length; m++) {
+        wa[arrows[m].y][arrows[m].x] = arrows[m].dir;
+    }
+    return arrows.length;
 }
 
 // Deterministic fallback (a straight corridor): should never be reached,
