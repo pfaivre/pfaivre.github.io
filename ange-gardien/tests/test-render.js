@@ -363,7 +363,7 @@ test('render: UI chrome knocks UI_CORNER_R virtual pixels out of every corner', 
     r.draw_button({ x: 10, y: 20, w: 120, h: 36, disabled: true });
     assertDeepEqual(rects(5, 3), [[11, 20, 118, 36], [10, 21, 1, 34], [129, 21, 1, 34]],
         'disabled veil skips the corners too');
-    assertDeepEqual(styles(5, 3), ['rgba(16,26,38,0.25)', 'rgba(16,26,38,0.25)', 'rgba(16,26,38,0.25)'],
+    assertDeepEqual(styles(5, 3), ['rgba(16,26,38,0.10)', 'rgba(16,26,38,0.10)', 'rgba(16,26,38,0.10)'],
         'veil keeps its translucent color on all three rects');
     // The selected ring is disjoint bands + corner strips (8 rects at
     // scale 1) that also leave the corners unpainted.
@@ -509,25 +509,29 @@ test('render: seasonal button details — winter snow cap, autumn leaves, meadow
     const meadowFills = buttonFills('meadow', 1);
     assertEqual(meadowFills.length, 0, 'meadow button has no seasonal fillRect calls');
 
-    // Winter: snow cap (#e4f0f8), highlight (#ffffff), drips (#dcebf5).
+    // Winter: snow cap with overhang, wavy bottom, self-shadow, cast shadow.
     const winterFills = buttonFills('winter', 13);
     const winterColors = winterFills.map(f => f[0]);
-    assertTrue(winterColors.includes('#e4f0f8'), 'winter has snow cap base color');
-    assertTrue(winterColors.includes('#ffffff'), 'winter has snow cap highlight');
+    assertTrue(winterColors.includes('#e4f0f8'), 'winter has snow body color');
+    assertTrue(winterColors.includes('#ffffff'), 'winter has snow top highlight');
+    assertTrue(winterColors.includes('#c2d8e6'), 'winter has snow self-shadow');
     assertTrue(winterColors.includes('#dcebf5'), 'winter has snow drips');
-    // Snow cap is at the top of the button (y=140), 3px tall at scale 1.
-    const capFill = winterFills.find(f => f[0] === '#e4f0f8');
-    assertEqual(capFill[2], 140, 'snow cap starts at button top');
-    assertTrue(capFill[4] <= 3, 'snow cap is at most 3px tall at scale 1');
+    assertTrue(winterColors.includes('rgba(40,60,90,0.30)'), 'winter has cast shadow on wood');
+    // Snow overhangs above the button top (y=140): some fills start above 140.
+    const aboveButton = winterFills.filter(f => f[2] < 140);
+    assertTrue(aboveButton.length > 0, 'snow cap overhangs above the button top');
+    // Snow is drawn column-by-column: many more fills than the old flat strip.
+    assertTrue(winterFills.length > 20, 'winter snow has per-column wavy detail');
 
-    // Autumn: three leaf accents in autumn leaf colors.
+    // Autumn: three 5x5 leaf shapes with body, stem, and vein colors.
     const autumnFills = buttonFills('autumn', 7);
     const autumnColors = autumnFills.map(f => f[0]);
-    assertTrue(autumnColors.includes('#c25e22'), 'autumn has dark orange leaf');
-    assertTrue(autumnColors.includes('#d97e2e'), 'autumn has mid orange leaf');
-    assertTrue(autumnColors.includes('#eba24a'), 'autumn has light orange leaf');
-    // Each leaf is a 2-rect diamond, so 3 leaves = 6 fillRect calls.
-    assertEqual(autumnFills.length, 6, 'autumn draws 3 leaf diamonds (6 rects)');
+    assertTrue(autumnColors.includes('#c25e22'), 'autumn has dark orange leaf body');
+    assertTrue(autumnColors.includes('#d97e2e'), 'autumn has mid orange leaf body');
+    assertTrue(autumnColors.includes('#eba24a'), 'autumn has light orange leaf body');
+    assertTrue(autumnColors.includes('#8f3f1c'), 'autumn has dark stem/vein color');
+    // Each leaf: 7 body rects + 1 stem + 1 vein = 9 rects; 3 leaves = 27.
+    assertEqual(autumnFills.length, 27, 'autumn draws 3 detailed leaves (27 rects)');
 
     // No theme (undefined): no seasonal details.
     const noThemeFills = buttonFills(undefined, 1);
@@ -567,7 +571,7 @@ test('render: softened corners hold on the raster — corners untouched, overlay
     // The disabled veil paints every non-corner pixel EXACTLY once.
     [1, 2].forEach(scale => {
         const rc = buttonRaster(scale, { disabled: true });
-        const cov = coverage(rc, 'rgba(16,26,38,0.25)');
+        const cov = coverage(rc, 'rgba(16,26,38,0.10)');
         const rr = Math.max(1, Math.round(R.UI_CORNER_R * scale));
         for (let yy = Y; yy < Y + H; yy++) {
             for (let xx = X; xx < X + W; xx++) {
@@ -610,7 +614,7 @@ test('render: softened corners hold on the raster — corners untouched, overlay
         r.wood_texture = function() { return { width: 76, height: 56 }; };
         // x=17 at scale 2 snaps to 18; the veil must use the snapped rect.
         r.draw_button({ x: 17, y: 20, w: 76, h: 56, wood: true, wood_seed: 7, disabled: true });
-        const cov = coverage(rc, 'rgba(16,26,38,0.25)');
+        const cov = coverage(rc, 'rgba(16,26,38,0.10)');
         assertEqual(cov[20 * rc.w + 17], 0, 'veil never paints the unsnapped column');
         assertEqual(cov[20 * rc.w + 18], 0, 'snapped corner untouched');
         assertEqual(cov[21 * rc.w + 18], 0, 'snapped corner row untouched');
