@@ -33,6 +33,38 @@ function roll_counts(L, rng) {
     };
 }
 
+// ---- Tier-scaled complexity (SPEC §3.1) ----
+// Early tiers get short, simple routes; the last tier keeps today's full
+// values. Exported so tests can pin the floors without duplicating formulas.
+
+// Arrow floor: cap ramps from 2 (tier 0) to 5 (last tier); the floor is the
+// cap clamped by the carrot count, with a minimum of 2.
+export function arrow_floor(carrots, tierIndex) {
+    var cap = 2 + Math.floor(tierIndex * 3 / (LEVELS.length - 1));
+    return Math.max(2, Math.min(carrots, cap));
+}
+
+// Waypoint coverage floor: a quarter of the waypoints at tier 0 (minimum 1),
+// a third at the last tier — matching the old max(2, ceil(total/3)) there.
+export function waypoint_floor(total, tierIndex) {
+    if (total <= 0) { return 0; }
+    var frac = 0.25 + 0.08 * tierIndex / (LEVELS.length - 1);
+    return Math.max(1, Math.ceil(total * frac));
+}
+
+// Route-length term: replaces the flat floor(w*h*0.25) — 6% of the grid at
+// tier 0, 25% (today's value) at the last tier.
+export function route_length_term(w, h, tierIndex) {
+    return Math.floor(w * h * (0.06 + 0.19 * tierIndex / (LEVELS.length - 1)));
+}
+
+// Waypoint count: 2-4 at tier 0, 5-7 at the last tier (today's 5 + rand(3)).
+// Consumes exactly one rand_int(rng, 3) like the old formula, so the random
+// stream is unchanged.
+export function waypoint_count(tierIndex, rng) {
+    return 2 + Math.round(tierIndex * 3 / (LEVELS.length - 1)) + rand_int(rng, 3);
+}
+
 
 function build_candidate(L, tierIndex, subSeed, vegetableId) {
     var rng = make_rng(subSeed);
@@ -64,7 +96,7 @@ function build_candidate(L, tierIndex, subSeed, vegetableId) {
     }
 
     var waypoints = [];
-    var wpCount = 5 + rand_int(rng, 3);
+    var wpCount = waypoint_count(tierIndex, rng);
     var empties = [];
     for (y = 0; y < h; y++) {
         for (x = 0; x < w; x++) {
@@ -124,7 +156,7 @@ function build_candidate(L, tierIndex, subSeed, vegetableId) {
     }
     var reserve = C.walls_up + C.walls_down + C.bushes + C.mines + C.cut_grass + 8;
     var target = Math.min(w * h - 1 - reserve,
-        C.carrots * 2 + 6 + rand_int(rng, 6) + Math.floor(w * h * 0.25));
+        C.carrots * 2 + 6 + rand_int(rng, 6) + route_length_term(w, h, tierIndex));
     var visitedCells = {};
     visitedCells[sx + ',' + sy] = 1;
     var routeCells = [{ x: sx, y: sy }];
@@ -526,8 +558,8 @@ function build_candidate(L, tierIndex, subSeed, vegetableId) {
     if (C.katanas > 0 && solKatanas.length === 0){ return null; }
     if (C.walls_down > 0 && !toggleCell){ return null; } // toggle must be on the route
     if (vegetableId && !vegetableCell){ return null; }
-    // the expected path must be complex: enough turns (arrows) to zigzag
-    if (solArrows.length < Math.max(3, Math.min(C.carrots, 5))){ return null; }
+    // the expected path must be complex enough for its tier (SPEC §3.1)
+    if (solArrows.length < arrow_floor(C.carrots, tierIndex)){ return null; }
 
     var map = {
         tier: tierIndex,
@@ -572,12 +604,12 @@ function build_candidate(L, tierIndex, subSeed, vegetableId) {
     if (C.walls_up + C.walls_down > 0 && !baseProfile.wallAdj) { return null; }
     if (C.mines > 0 && baseProfile.minesArmed === 0) { return null; }
     if (map.toggle && !baseProfile.enteredExRaised) { return null; }
-    if (baseProfile.wpReached < Math.max(2, Math.ceil(waypoints.length / 3))) { return null; }
+    if (baseProfile.wpReached < waypoint_floor(waypoints.length, tierIndex)) { return null; }
 
     // Simplify the solution: greedily remove unnecessary arrows, then compute
     // the budget from the simplified count + 1 spare in a random direction.
     // Preserve the minimum complexity threshold.
-    var minArrows = Math.max(3, Math.min(C.carrots, 5));
+    var minArrows = arrow_floor(C.carrots, tierIndex);
     var simplified = simplify_solution(map, wk, solArrows, minArrows, waypoints);
     // Rebuild the arrow grid from the simplified solution.
     for (var sy2 = 0; sy2 < h; sy2++) {
@@ -778,8 +810,7 @@ function simplify_solution(map, wk, solArrows, minArrows, waypoints) {
     var needWall = (C.walls_up + C.walls_down) > 0;
     var needBush = C.bushes > 0;
     var needMines = C.mines > 0;
-    var wpFloor = map.solution.waypoint_total > 0
-        ? Math.max(2, Math.ceil(map.solution.waypoint_total / 3)) : 0;
+    var wpFloor = waypoint_floor(map.solution.waypoint_total, map.tier);
     function featuresKept(r) {
         if (!r.success) { return false; }
         if (needWall && !r.wallAdj) { return false; }

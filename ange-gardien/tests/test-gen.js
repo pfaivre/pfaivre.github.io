@@ -180,13 +180,15 @@ test('generate_map: every generated map is solvable with its recorded solution',
     }
 });
 
-test('generate_map: the expected path is complex (turns, waypoint coverage, carrots not collinear)', () => {
+test('generate_map: the expected path is complex enough for its tier (turns, waypoint coverage, carrots not collinear)', () => {
     for (let t = 0; t < 18; t++) {
         for (let s = 1; s <= 10; s++) {
             const map = E.generate_map(t, s);
-            assertTrue(map.solution.arrows.length >= Math.max(3, Math.min(map.carrots_total, 5)),
+            // Floors come from the generator's own exported helpers (SPEC §3.1:
+            // early tiers are simple, the last tier keeps the full floors).
+            assertTrue(map.solution.arrows.length >= E.arrow_floor(map.carrots_total, t),
                 'tier ' + t + ' seed ' + s + ' has too few turns: ' + map.solution.arrows.length);
-            assertTrue(map.solution.waypoints >= Math.max(2, Math.ceil(map.solution.waypoint_total / 3)),
+            assertTrue(map.solution.waypoints >= E.waypoint_floor(map.solution.waypoint_total, t),
                 'tier ' + t + ' seed ' + s + ' covers too few waypoints: ' +
                 map.solution.waypoints + '/' + map.solution.waypoint_total);
             if (map.carrots_total >= 3) {
@@ -574,4 +576,46 @@ test('generate_map: the arrow budget covers the recorded solution plus exactly o
                 'tier ' + t + ' seed ' + s + ': budget = arrows + 1 spare');
         }
     }
+});
+
+test('generate_map: complexity floors ramp with the tier (SPEC §3.1)', () => {
+    // Arrow floor: 2 at tier 0, 5 at the last tier, non-decreasing between.
+    assertEqual(E.arrow_floor(2, 0), 2, 'tier 0: 2-carrot levels need 2 arrows');
+    assertEqual(E.arrow_floor(8, 0), 2, 'tier 0 cap is 2 even with many carrots');
+    assertEqual(E.arrow_floor(8, 17), 5, 'last tier: cap 5 arrows');
+    assertEqual(E.arrow_floor(1, 0), 2, 'floor never drops below 2');
+    for (let t = 1; t < 18; t++) {
+        assertTrue(E.arrow_floor(5, t) >= E.arrow_floor(5, t - 1), 'arrow floor non-decreasing at tier ' + t);
+    }
+    // Waypoint floor: a quarter at tier 0 (min 1), a third at the last tier.
+    assertEqual(E.waypoint_floor(3, 0), 1, 'tier 0: a quarter of 3 waypoints, min 1');
+    assertEqual(E.waypoint_floor(6, 17), 2, 'last tier: a third of 6 waypoints');
+    assertEqual(E.waypoint_floor(7, 17), 3, 'last tier: a third of 7 waypoints');
+    assertEqual(E.waypoint_floor(0, 5), 0, 'no waypoints -> no floor');
+    for (let t = 1; t < 18; t++) {
+        assertTrue(E.waypoint_floor(6, t) >= E.waypoint_floor(6, t - 1), 'waypoint floor non-decreasing at tier ' + t);
+    }
+    // Route-length term: 6% of the grid at tier 0, the old 25% at the last tier.
+    assertEqual(E.route_length_term(15, 10, 17), Math.floor(15 * 10 * 0.25), 'last tier keeps the old route term');
+    assertTrue(E.route_length_term(15, 10, 0) < E.route_length_term(15, 10, 17) / 2, 'tier 0 route term is less than half');
+    for (let t = 1; t < 18; t++) {
+        assertTrue(E.route_length_term(15, 10, t) >= E.route_length_term(15, 10, t - 1), 'route term non-decreasing at tier ' + t);
+    }
+    // Waypoint counts ramp too: 2-4 at tier 0, 5-7 at the last tier.
+    const isFb = (m) => m.solution.arrows.length === 0 && m.solution.katanas.length === 0;
+    let checked0 = 0, checked17 = 0;
+    for (let s = 1; s <= 8 && (checked0 < 3 || checked17 < 3); s++) {
+        const m0 = E.generate_map(0, s), m17 = E.generate_map(17, s);
+        if (!isFb(m0)) {
+            assertTrue(m0.solution.waypoint_total >= 2 && m0.solution.waypoint_total <= 4,
+                'tier 0 seed ' + s + ': waypoint count 2-4, got ' + m0.solution.waypoint_total);
+            checked0++;
+        }
+        if (!isFb(m17)) {
+            assertTrue(m17.solution.waypoint_total >= 5 && m17.solution.waypoint_total <= 7,
+                'last tier seed ' + s + ': waypoint count 5-7, got ' + m17.solution.waypoint_total);
+            checked17++;
+        }
+    }
+    assertTrue(checked0 >= 3 && checked17 >= 3, 'enough non-fallback maps sampled');
 });
