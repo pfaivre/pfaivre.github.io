@@ -18,6 +18,7 @@ var APP_SHELL = [
     './sudoku-engine.mjs',
     './sudoku-ui.mjs',
     './manifest.webmanifest',
+    './SPEC.md',
     '../index.css',
     '../components.css',
     '../storage.mjs',

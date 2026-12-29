@@ -2,6 +2,7 @@
 
 This guide applies to the Sudoku app in this directory. See the
 [repository guide](../AGENTS.md) for cross-project conventions and shared root files.
+Read [SPEC.md](SPEC.md) for the product specification.
 
 Sudoku is a French-language, installable/offline-capable static PWA implementing
 classic 9×9 Sudoku with three difficulty levels (easy/medium/hard). Features
@@ -77,6 +78,7 @@ Dependency direction: storage → pure engine → UI boot. The engine is headles
 | `sudoku.css` | Board grid, cells, number pad, status, modal, accessibility styles, dark mode, reduced motion, forced colors. |
 | `sw.js` | Versioned offline cache (`sudoku-v1`) and network-first fetch handler. |
 | `manifest.webmanifest` | Standalone PWA metadata and icon declarations. |
+| `SPEC.md` | Product specification: rules, generation algorithm, difficulty rating, controls, accessibility. |
 | `icons/` | `sudoku.svg`, `icon-180.png`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`. |
 | `icons/generate-icons.py` | Python/PIL script that renders the PNG icons from the SVG design. Run `python3 generate-icons.py` from `icons/` to regenerate. Requires `pillow` (`pip install pillow`). |
 | `sudoku.test.js` | 75 `node:test` cases with the inline `mjsToClassic` module loader. |
@@ -143,8 +145,8 @@ phase, difficulty). Saved on every move and new game; won games are retained.
 ## Service worker
 
 `sw.js` uses `sudoku-v1` and precaches the game HTML/CSS/manifest, both runtime
-modules, all icons, and shared root assets (`../index.css`, `../components.css`,
-`../storage.mjs`). The test file is not precached.
+modules, `SPEC.md`, all icons, and shared root assets (`../index.css`,
+`../components.css`, `../storage.mjs`). The test file is not precached.
 
 Behavior: install caches each shell item independently (one failure does not
 abort); every controlled same-origin GET is network-first with cache fallback;

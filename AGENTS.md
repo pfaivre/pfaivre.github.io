@@ -37,7 +37,8 @@ Read the guidance inside a project before changing it:
 - Mastermind: [app guide](mastermind/AGENTS.md).
 - Rummikub: [app guide](rummikub/AGENTS.md).
 - Shiftwork Clocks: [app guide](shiftwork-clocks/AGENTS.md).
-- Sudoku: [app guide](sudoku/AGENTS.md).
+- Sudoku: [app guide](sudoku/AGENTS.md) and
+  [product specification](sudoku/SPEC.md).
 
 ## Shared root files
 
