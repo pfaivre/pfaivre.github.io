@@ -9,6 +9,7 @@ import { AI_LEVELS } from './rummikub-ai.mjs';
 import { animate_initial_deal } from './rummikub-anim.mjs';
 import { load_last_version_seen, save_last_version_seen } from './rummikub-version.mjs';
 import { RELEASE_NOTES, filter_release_notes } from './rummikub-release-notes.mjs';
+import { dump_state } from './rummikub-dump.mjs';
 import {
     render, set_status, set_hint, set_auto_playing, set_ai_view,
     set_tile_elements, set_tile_by_id, set_last_history_length, update_notes_link
@@ -25,7 +26,7 @@ export function update_ai_options_visibility() {
 // Overlay ids, topmost first: the release-notes dialog wins if both are
 // somehow open (they are mutually exclusive in practice — an overlay covers
 // the page and the focus trap keeps keyboard users inside it).
-var MODAL_OVERLAY_IDS = ['release-notes-modal', 'new-game-modal'];
+var MODAL_OVERLAY_IDS = ['release-notes-modal', 'bug-report-modal', 'new-game-modal'];
 
 // The currently open modal overlay, or null. Read from the DOM so it cannot
 // drift from the visible state.
@@ -105,6 +106,8 @@ export function close_modal(overlay) {
 function close_active_modal(overlay) {
     if (overlay.id === 'release-notes-modal') {
         close_release_notes_modal();
+    } else if (overlay.id === 'bug-report-modal') {
+        close_bug_report_modal();
     } else {
         close_new_game_modal();
     }
@@ -158,6 +161,7 @@ if (typeof document !== 'undefined' && !globalThis.__RUMMIKUB_NO_BOOT__) {
     document.addEventListener('keydown', on_modal_keydown, true);
     wire_backdrop('new-game-modal', close_new_game_modal);
     wire_backdrop('release-notes-modal', close_release_notes_modal);
+    wire_backdrop('bug-report-modal', close_bug_report_modal);
 }
 
 /* ---------- New-game modal ---------- */
@@ -262,4 +266,55 @@ export function close_release_notes_modal() {
     // is never hidden, so close_modal can restore focus to it.
     update_notes_link();
     close_modal(document.getElementById('release-notes-modal'));
+}
+
+/* ---------- Bug report modal ---------- */
+
+// Open the bug-report dialog with a dump of the current game state, so the
+// player can copy it and send it with a bug description. Uses the compact
+// rummikub/1 dump format (same as rummikub_dump() in the console).
+export function open_bug_report_modal() {
+    var text = dump_state();
+    var content = document.getElementById('bug-report-content');
+    content.textContent = text || 'Aucun état de partie disponible.';
+    open_modal(document.getElementById('bug-report-modal'),
+        document.getElementById('bug-report-content'));
+}
+
+export function close_bug_report_modal() {
+    close_modal(document.getElementById('bug-report-modal'));
+}
+
+// Copy the dump text to the clipboard. Uses the async Clipboard API with a
+// execCommand fallback for older browsers; shows brief feedback on the button.
+export function copy_bug_report() {
+    var content = document.getElementById('bug-report-content');
+    var btn = document.getElementById('btn-copy-bug-report');
+    var text = content.textContent;
+    function done() {
+        var original = btn.textContent;
+        btn.textContent = 'Copié !';
+        setTimeout(function() { btn.textContent = original; }, 1500);
+    }
+    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done, function() { fallback_copy(text, done); });
+    } else {
+        fallback_copy(text, done);
+    }
+}
+
+function fallback_copy(text, done) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+        document.execCommand('copy');
+        done();
+    } catch (e) {
+        // clipboard unavailable: leave the text selected for manual copy
+    }
+    document.body.removeChild(ta);
 }

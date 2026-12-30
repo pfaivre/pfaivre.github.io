@@ -7,7 +7,8 @@ import {
 } from './rummikub-rules.mjs';
 import {
     state, selected, new_game, tile_full_label, container_of, can_validate_now,
-    validate_turn, has_pending_changes, load_saved_game
+    validate_turn, has_pending_changes, load_saved_game, tiles_played_this_turn,
+    undo_last_move
 } from './rummikub-engine.mjs';
 import { find_hint } from './rummikub-hint.mjs';
 import { AI_LEVELS } from './rummikub-ai.mjs';
@@ -17,12 +18,13 @@ import {
 } from './rummikub-anim.mjs';
 import {
     on_tile_click, on_rack_background_click, on_meld_background_click, on_draw,
-    on_undo, on_new_meld, on_tile_pointer_down, on_pointer_move, on_pointer_up,
-    on_pointer_cancel
+    on_undo, on_undo_move, on_new_meld, on_tile_pointer_down, on_pointer_move,
+    on_pointer_up, on_pointer_cancel
 } from './rummikub-input.mjs';
 import {
     update_ai_options_visibility, open_new_game_modal, close_new_game_modal,
-    on_start_new_game, open_release_notes_modal, close_release_notes_modal
+    on_start_new_game, open_release_notes_modal, close_release_notes_modal,
+    open_bug_report_modal, close_bug_report_modal, copy_bug_report
 } from './rummikub-modal.mjs';
 import { maybe_open_board_tour } from './rummikub-board-tour.mjs';
 import { maybe_run_ai_turns, on_auto } from './rummikub-auto.mjs';
@@ -102,9 +104,19 @@ export function make_tile_element(tile) {
     var locked = state.over || auto_playing;
     el.tabIndex = locked ? -1 : 0;
     el.setAttribute('aria-disabled', locked ? 'true' : 'false');
+    // Highlight tiles played in the last committed turn (last_played) and
+    // tiles the current player has moved so far this turn (pending).
+    var pending_ids = {};
+    if (!state.over && has_pending_changes()) {
+        tiles_played_this_turn().forEach(function(t) { pending_ids[t.id] = true; });
+    }
+    var last_played_ids = {};
+    (state.last_played || []).forEach(function(id) { last_played_ids[id] = true; });
     el.className = 'tile' + (tile.color === 'joker' ? ' joker' : ' color-' + COLORS[tile.color]) +
         (is_selected(tile) ? ' selected' : '') +
-        (hint && hint.tiles.indexOf(tile) !== -1 ? ' hint' : '');
+        (hint && hint.tiles.indexOf(tile) !== -1 ? ' hint' : '') +
+        (pending_ids[tile.id] ? ' just-played-pending' : '') +
+        (last_played_ids[tile.id] && !pending_ids[tile.id] ? ' just-played' : '');
     el.textContent = tile_label(tile);
     // letter span, hidden by default and shown in high-contrast mode
     var letter = document.createElement('span');
@@ -378,6 +390,7 @@ export function render() {
         'Première pose : au moins ' + INITIAL_MIN_POINTS + ' points.';
 
     document.getElementById('btn-new-meld').disabled = selected.length === 0 || state.over || auto_playing;
+    document.getElementById('btn-undo-move').disabled = state.over || auto_playing || state.move_stack.length === 0;
     document.getElementById('btn-undo').disabled = state.over || auto_playing || !has_pending_changes();
     document.getElementById('btn-validate').disabled = state.over || auto_playing || !has_pending_changes();
     // drawing is not allowed while there are unvalidated changes: the
@@ -567,6 +580,7 @@ if (typeof document !== 'undefined' && !globalThis.__RUMMIKUB_NO_BOOT__) {
     }
     bind_button('btn-draw', on_draw);
     bind_button('btn-undo', on_undo);
+    bind_button('btn-undo-move', on_undo_move);
     bind_button('btn-validate', on_validate);
     bind_button('btn-new-meld', on_new_meld);
     bind_button('btn-new-game', open_new_game_modal);
@@ -575,6 +589,9 @@ if (typeof document !== 'undefined' && !globalThis.__RUMMIKUB_NO_BOOT__) {
     // backdrop clicks and Escape are handled centrally in rummikub-modal.mjs
     bind_button('btn-hint', on_hint);
     bind_button('btn-auto', on_auto);
+    bind_button('btn-bug-report', open_bug_report_modal);
+    bind_button('btn-close-bug-report', close_bug_report_modal);
+    bind_button('btn-copy-bug-report', copy_bug_report);
     var mode_radios = document.querySelectorAll('input[name="game-mode"]');
     for (var i = 0; i < mode_radios.length; i++) {
         mode_radios[i].addEventListener('change', update_ai_options_visibility);

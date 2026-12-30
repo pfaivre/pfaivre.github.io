@@ -89,6 +89,8 @@ export function run_as(opp, fn) {
     var saved_opp_rack = opp.rack;
     var saved_opp_rack_contents = opp.rack.slice();
     var saved_opp_initial = opp.initial_done;
+    var saved_move_stack = state.move_stack;
+    var saved_last_played = state.last_played;
     var completed = false;
     state.rack = opp.rack;
     state.initial_done = opp.initial_done;
@@ -124,6 +126,8 @@ export function run_as(opp, fn) {
         }
         state.initial_done = saved_initial;
         state.turn_start = saved_turn_start;
+        state.move_stack = saved_move_stack;
+        state.last_played = saved_last_played;
         save_suspended = saved_save_suspended;
     }
 }
@@ -144,6 +148,11 @@ export function new_game() {
         opponents: [],  // AI mode: [{ name, rack, initial_done, thinking }]
         game_id: ++game_counter,
         history: [],
+        // stack of position snapshots, one per pending tile move this turn,
+        // for the "undo last move" button (cleared on validate/draw/undo)
+        move_stack: [],
+        // ids of tiles played in the last committed turn, for highlighting
+        last_played: [],
         // true while an AI round is in progress: the save then holds the
         // pre-round position and a reload re-runs the round (see auto.mjs)
         ai_round_pending: false
@@ -484,8 +493,12 @@ export function validate_turn() {
             tiles: played_now.slice(),
             points: pts
         });
+        state.last_played = played_now.map(function(t) { return t.id; });
+    } else {
+        state.last_played = [];
     }
     state.turn_start = snapshot();
+    state.move_stack = [];
     selected = [];
     if (state.rack.length === 0) {
         state.over = true;
@@ -523,6 +536,8 @@ export function draw_tile() {
     state.rack.push(drawn);
     record_history({ type: 'draw', tiles: [drawn], points: 0 });
     state.turn_start = snapshot();
+    state.move_stack = [];
+    state.last_played = [];
     selected = [];
     save_game();
 }
@@ -533,7 +548,31 @@ export function undo_turn() {
     }
     state.rack = state.turn_start.rack.slice();
     state.table = state.turn_start.table.map(function(meld) { return meld.slice(); });
+    state.move_stack = [];
     selected = [];
+}
+
+// Push a snapshot of the current position onto the move stack before a
+// pending tile move, so undo_last_move() can revert just that one move.
+// Called by the input handlers before any mutation of rack/table.
+export function push_move_snapshot() {
+    if (!state || state.over) {
+        return;
+    }
+    state.move_stack.push(snapshot());
+}
+
+// Revert the most recent pending tile move (one entry from the move stack).
+// Returns true when a move was undone, false when the stack is empty.
+export function undo_last_move() {
+    if (state.over || state.move_stack.length === 0) {
+        return false;
+    }
+    var snap = state.move_stack.pop();
+    state.rack = snap.rack.slice();
+    state.table = snap.table.map(function(meld) { return meld.slice(); });
+    selected = [];
+    return true;
 }
 
 /* ---------- Game end (empty pool) ---------- */
@@ -658,6 +697,7 @@ export function save_payload() {
             opponents: state.opponents,
             game_id: state.game_id,
             history: state.history,
+            last_played: state.last_played || [],
             ai_round_pending: state.ai_round_pending === true
         }
     };
@@ -703,6 +743,7 @@ export function restore_saved_payload(data) {
         (g.winner !== null && typeof g.winner !== 'string') ||
         !Number.isInteger(g.game_id) || g.game_id < 0 ||
         (g.ai_round_pending !== undefined && typeof g.ai_round_pending !== 'boolean') ||
+        (g.last_played !== undefined && !Array.isArray(g.last_played)) ||
         !Array.isArray(g.opponents) || !Array.isArray(g.history)) {
         return false;
     }
@@ -808,6 +849,8 @@ export function restore_saved_payload(data) {
         }),
         game_id: g.game_id,
         history: g.history,
+        move_stack: [],
+        last_played: Array.isArray(g.last_played) ? g.last_played : [],
         ai_round_pending: g.ai_round_pending === true
     };
     selected = [];

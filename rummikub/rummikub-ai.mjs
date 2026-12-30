@@ -69,6 +69,12 @@ export function ai_play_turn(opp, difficulty, on_step) {
     for (var i = h0; i < state.history.length; i++) {
         state.history[i].player = opp.name;
     }
+    // record which tiles the AI played for table highlighting
+    if (summary.played && summary.played.length > 0) {
+        state.last_played = summary.played.map(function(t) { return t.id; });
+    } else {
+        state.last_played = [];
+    }
     if (summary.won) {
         // the AI emptied its rack
         state.over = true;

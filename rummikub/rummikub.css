@@ -825,6 +825,40 @@ body,
     margin-bottom: 0;
 }
 
+/* Tiles played in the last committed turn: a subtle gold dot in the corner
+   so the player can see what the previous player (or the AI) just placed.
+   Tiles played so far in the current (pending) turn get a green tint
+   instead, distinguishing "already committed" from "not yet validated". */
+.tile.just-played {
+    position: relative;
+}
+
+.tile.just-played::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background-color: #d4a017;
+    pointer-events: none;
+}
+
+.tile.just-played-pending {
+    background-color: rgba(63, 166, 74, 0.12);
+}
+
+@media (prefers-color-scheme: dark) {
+    .tile.just-played::after {
+        background-color: #ffb74d;
+    }
+
+    .tile.just-played-pending {
+        background-color: rgba(126, 212, 145, 0.15);
+    }
+}
+
 /* Hint highlight on playable rack tiles and the target meld */
 .tile.hint {
     outline: 3px solid #3fa64a;

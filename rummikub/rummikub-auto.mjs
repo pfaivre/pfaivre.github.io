@@ -73,6 +73,7 @@ async function maybe_run_ai_turns() {
     }
     // fresh turn baseline for the human: the AI committed table changes
     state.turn_start = snapshot();
+    state.move_stack = [];
     state.ai_round_pending = false;
     save_game(); // persist the position once the AI turns are done
     set_ai_view(null);
