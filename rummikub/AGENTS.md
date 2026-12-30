@@ -8,7 +8,7 @@ Rummikub is a French-language, installable/offline-capable PWA with two modes:
 solo training against the draw pile, or against 1–3 named AI opponents
 (« IA » + a random first name from a 100-name pool) with easy/normal/hard
 difficulty. It implements runs and sets, optional jokers, the 30-point initial
-meld, draw/undo/undo-last-move, turn validation, hints, animated auto-play,
+meld, draw/undo-last-move, turn validation, hints, animated auto-play,
 history, local saves, played-tile highlighting, a bug-report dialog, and a
 nine-step interactive guided tour.
 
@@ -138,7 +138,7 @@ modules stay headless-safe for Node.
 | `rummikub-hint.mjs` | Four-stage move search, initial-meld reachability checks, candidate simulation/safety checks, hint-plan execution. |
 | `rummikub-ai.mjs` | `AI_LEVELS` search profiles and complete AI-turn behavior: playing, validating, drawing, winning. |
 | `rummikub-anim.mjs` | FLIP tile movement, dealing/win animations, shake/turn feedback, reduced-motion detection, optional haptics. |
-| `rummikub-input.mjs` | Tile selection, click behavior, draw/undo/undo-last-move/new-meld handlers, pointer dragging, drop targeting, drag cleanup. Pushes `move_stack` snapshots before each pending tile mutation. |
+| `rummikub-input.mjs` | Tile selection, click behavior, draw/undo-last-move/new-meld handlers, pointer dragging, drop targeting, drag cleanup. Pushes `move_stack` snapshots before each pending tile mutation. |
 | `rummikub-modal.mjs` | Shared modal lifecycle (open/close, focus trap and restoration, Escape and backdrop handling — Escape is captured before the tour's listener so a modal always owns it; open/close also toggle `body.modal-open` to lock the page scroll while any overlay is open) plus the new-game dialog, release-notes rendering, bug-report dialog (game-state dump + clipboard copy), AI-option visibility, new-game initialization. |
 | `rummikub-board-tour.mjs` | Nine scripted tour steps (`objectif` through `gagne`), highlights, simulated actions, fake-game save/restore, first-run seen persistence. |
 | `rummikub-auto.mjs` | Sequences AI opponents and implements animated auto-play; leaves auto-played moves pending for validation or undo. `begin_ai_round` clears both highlight windows when the opponents' round starts. Uses `game_id` checks to abandon stale async loops. |

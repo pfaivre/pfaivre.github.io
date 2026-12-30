@@ -5,7 +5,7 @@
 import { COLORS, tile_label } from './rummikub-rules.mjs';
 import {
     state, selected, tile_full_label, container_of, move_tiles_to_meld,
-    move_tiles_to_rack, create_meld, draw_tile, undo_turn, has_pending_changes,
+    move_tiles_to_rack, create_meld, draw_tile, has_pending_changes,
     push_move_snapshot, undo_last_move
 } from './rummikub-engine.mjs';
 import { animations_enabled, tap_feedback } from './rummikub-anim.mjs';
@@ -112,13 +112,6 @@ export function on_draw() {
     if (!state.over) {
         maybe_run_ai_turns();
     }
-}
-
-export function on_undo() {
-    set_hint(null);
-    set_status(null);
-    undo_turn();
-    render();
 }
 
 export function on_undo_move() {

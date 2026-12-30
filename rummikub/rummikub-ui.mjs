@@ -17,7 +17,7 @@ import {
 } from './rummikub-anim.mjs';
 import {
     on_tile_click, on_rack_background_click, on_meld_background_click, on_draw,
-    on_undo, on_undo_move, on_new_meld, on_tile_pointer_down, on_pointer_move,
+    on_undo_move, on_new_meld, on_tile_pointer_down, on_pointer_move,
     on_pointer_up, on_pointer_cancel
 } from './rummikub-input.mjs';
 import {
@@ -431,10 +431,9 @@ export function render() {
 
     document.getElementById('btn-new-meld').disabled = selected.length === 0 || state.over || auto_playing;
     document.getElementById('btn-undo-move').disabled = state.over || auto_playing || state.move_stack.length === 0;
-    document.getElementById('btn-undo').disabled = state.over || auto_playing || !has_pending_changes();
     document.getElementById('btn-validate').disabled = state.over || auto_playing || !has_pending_changes();
     // drawing is not allowed while there are unvalidated changes: the
-    // player must validate or explicitly undo the turn first
+    // player must validate or undo their moves first
     document.getElementById('btn-draw').disabled = state.over || auto_playing || has_pending_changes();
     document.getElementById('btn-draw').textContent = state.pool.length === 0 ? 'Fin de partie' : 'Piocher';
     document.getElementById('btn-hint').disabled = state.over || auto_playing || !settings.allow_hint;
@@ -619,7 +618,6 @@ if (typeof document !== 'undefined' && !globalThis.__RUMMIKUB_NO_BOOT__) {
         });
     }
     bind_button('btn-draw', on_draw);
-    bind_button('btn-undo', on_undo);
     bind_button('btn-undo-move', on_undo_move);
     bind_button('btn-validate', on_validate);
     bind_button('btn-new-meld', on_new_meld);

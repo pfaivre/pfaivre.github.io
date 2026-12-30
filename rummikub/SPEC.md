@@ -55,8 +55,6 @@ every meld on the table is valid when they validate.
   validation fails with an explanatory message.
 - **Piocher** draws a tile from the pool and ends the turn. Drawing is only
   available when no tiles are pending (moved but not yet validated).
-- **Annuler le tour** reverts all pending changes back to the turn-start
-  snapshot.
 
 ### 2.5 Winning
 
@@ -105,9 +103,9 @@ AI turns are animated tile by tile so the player can follow what happened.
   pulsates to draw the eye.
 - **Nouveau groupe** creates a new meld from the current selection.
 - Action buttons: **Valider**, **Piocher**, **Annuler le coup** (undo the last
-  single tile move), **Annuler le tour** (revert all pending changes),
-  **Indice**, **Jouer le coup**, **Nouvelle partie**, **Guide** (the
-  **Nouveautés** and **Signaler un bug** links live in the header bar, §5.8).
+  single tile move), **Indice**, **Jouer le coup**, **Nouvelle partie**,
+  **Guide** (the **Nouveautés** and **Signaler un bug** links live in the
+  header bar, §5.8).
 
 ### 4.2 Keyboard
 
@@ -133,9 +131,8 @@ Both helpers can be disabled in the new-game dialog.
 ### 5.1 Undo
 
 **Annuler le coup** reverts the most recent single tile move (one entry from
-the per-move snapshot stack). **Annuler le tour** reverts all pending
-(unvalidated) changes back to the snapshot taken at the start of the turn.
-Once a turn is validated, it cannot be undone.
+the per-move snapshot stack); repeated clicks revert the whole turn, which
+also re-enables **Piocher**. Once a turn is validated, it cannot be undone.
 
 ### 5.2 Hints
 
@@ -278,8 +275,8 @@ The game presents a single screen:
      name and remaining tile count.
    - **Table:** the shared play area where melds are laid out.
    - **Status bar:** turn indicator, messages, and game result.
-   - **Controls:** **Nouveau groupe**, **Annuler le coup**, **Annuler le tour**,
-     **Valider**, **Piocher**, **Indice**, **Jouer le coup**.
+   - **Controls:** **Nouveau groupe**, **Annuler le coup**, **Valider**,
+     **Piocher**, **Indice**, **Jouer le coup**.
    - **Rack:** the player's tiles, with the pool count and initial-meld
      progress label.
 3. **History panel:** a scrollable log of committed turns.
