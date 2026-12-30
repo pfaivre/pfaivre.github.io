@@ -14,10 +14,12 @@ export var RELEASE_NOTES = [
             'Les adversaires IA ont des prénoms tirés au hasard (« IA Camille », « IA Théo »…) au lieu de « IA 1 », « IA 2 »…',
             'Bouton « Annuler le coup » : annule le dernier déplacement de tuile sans tout annuler.',
             'Bouton « Signaler un bug » : copie l\'état de la partie pour nous aider à reproduire un problème.',
-            'Surbrillance des tuiles posées : le point doré marque vos coups en cours comme les tuiles déjà posées, et reste sur toutes les tuiles déplacées depuis votre dernier tour.',
+            'Surbrillance des tuiles : un point doré pour les tuiles jouées, un point gris pour les tuiles de la table déplacées d\'un groupe à l\'autre — un seul point par tuile.',
+            'En mode adversaires, les points des adversaires s\'affichent à votre retour et s\'effacent dès que vous déplacez vos tuiles.',
             'Correction : l\'animation de victoire fait désormais vague jusqu\'au bout (les dernières tuiles ne se retournent plus toutes ensemble), et elle est plus lente pour durer plus longtemps.',
             'Correction : le surlignage des tuiles sélectionnées s\'affiche mieux sur Chrome Android.',
             'Correction : la page ne défile plus derrière une fenêtre ouverte (nouvelle partie, nouveautés, signalement).',
+            'Correction : « Jouer le coup » ne bloque plus la pioche quand aucun coup n\'est trouvé, et charger une partie avec des tuiles identiques (jokers…) restaure l\'état exact.',
             'L\'adversaire qui réfléchit est maintenant encore plus visible : son encadré vert s\'accompagne d\'un léger fond teinté de vert.',
             'Dans les notes de version, un badge « Nouveau » signale les versions pas encore consultées sur cet appareil.',
             'Mode sombre : l\'orange des tuiles tire moins sur le jaune.'

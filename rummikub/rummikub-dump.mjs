@@ -387,6 +387,8 @@ export function load_dump(str) {
         // input handlers read them unguarded (move_stack.length etc.)
         move_stack: [],
         last_played: [],
+        moved_pending: [],
+        last_moved: [],
         ai_round_pending: false
     });
     if (d.start) {
@@ -404,7 +406,12 @@ export function load_dump(str) {
         function take_live(spec) {
             var arr = live_by_token[spec_token(spec)];
             if (arr && arr.length > 0) {
-                return arr.pop();
+                // take from the front: live tiles are pushed rack-first and
+                // start-rack is matched before start-table, so duplicate
+                // tokens keep their listed container instead of
+                // cross-assigning (pop gave start-rack the table's copy of a
+                // token shared with the table, scrambling turn_start ids)
+                return arr.shift();
             }
             return spec_to_tile(spec); // cannot happen for a real dump
         }

@@ -240,15 +240,25 @@ can be closed with **Fermer**, the backdrop, or Escape.
 
 ### 5.10 Played-tile highlighting
 
-Tiles moved since the human's own last turn carry a small gold dot in their
-top-right corner, so the player can see everything that changed on the
-table: their own last committed turn plus every opponent's moves since.
-With several AI opponents, each opponent's tiles stay highlighted for the
-whole round instead of only the last opponent's; an opponent that draws
-moves no table tile and leaves the highlights untouched. Tiles moved so far
-during the current pending (unvalidated) turn carry the same dot (the
-`just-played` and `just-played-pending` classes share one style). The
-highlight window resets when the human validates or draws.
+Two dots show what changed on the table: a small gold dot in a tile's
+top-right corner for tiles played from a rack, and a small grey dot in the
+top-left corner for table tiles relocated from one group to another. A tile
+marked as played is never also marked moved — one dot per tile, played wins.
+Only tiles physically moved out of their group count as relocated: playing
+a rack tile into a group or reordering within a group is not a relocation,
+while a split restructures the whole group and marks all its tiles.
+
+During the human's turn the dots mark the current pending (unvalidated)
+moves (`just-played-pending` / `just-moved-pending`). In training mode the
+committed dots (`just-played` / `just-moved`) then persist on the human's
+last committed turn until they act again (validate or draw resets them). In
+AI mode both windows reset when the human's turn ends: the opponents' round
+accumulates from a clean slate, so when the human returns the dots show only
+what the opponents did since — with several opponents each one's tiles stay
+highlighted for the whole round instead of only the last one's, and an
+opponent that draws moves no table tile and leaves the highlights untouched.
+While the human has pending tile moves, the committed dots hide so only their
+own marks show; undoing every move brings the committed dots back.
 
 ## 6. Screens and user interface
 

@@ -216,6 +216,42 @@ test('regression: normalize_meld never drops tiles from an over-long run', () =>
         [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 'J', 'J']);
 });
 
+test('normalize_meld is idempotent and keeps joker order (pending detection compares ids)', () => {
+    // regression: jokers.pop() reversed same-token tiles on every normalize,
+    // so re-sorting a meld faked pending changes (has_pending_changes
+    // compares tile ids in order) — e.g. on_auto re-sorted every meld even
+    // when no move was played
+    const gap = [T('a', 2, 8), J('j1'), J('j2'), T('b', 2, 11)];
+    R.normalize_meld(gap);
+    assert.deepEqual(gap.map(t => t.id), ['a', 'j1', 'j2', 'b'], 'gap fill keeps joker order');
+    R.normalize_meld(gap);
+    assert.deepEqual(gap.map(t => t.id), ['a', 'j1', 'j2', 'b'], 'idempotent');
+
+    const endAppend = [J('j3'), J('j4'), T('c', 2, 5), T('d', 2, 6), T('e', 2, 7)];
+    R.normalize_meld(endAppend);
+    assert.deepEqual(endAppend.map(t => t.id), ['c', 'd', 'e', 'j3', 'j4'], 'end append keeps order');
+    R.normalize_meld(endAppend);
+    assert.deepEqual(endAppend.map(t => t.id), ['c', 'd', 'e', 'j3', 'j4'], 'idempotent');
+
+    const startAppend = [J('j5'), J('j6'), T('f', 2, 12), T('g', 2, 13)];
+    R.normalize_meld(startAppend);
+    assert.deepEqual(startAppend.map(t => t.id), ['j5', 'j6', 'f', 'g'], 'start append keeps order');
+    R.normalize_meld(startAppend);
+    assert.deepEqual(startAppend.map(t => t.id), ['j5', 'j6', 'f', 'g'], 'idempotent');
+});
+
+test('re-sorting an untouched table creates no pending changes', () => {
+    R.settings.mode = 'training';
+    const s = setup({
+        rack: [T('r1', 1, 5)],
+        table: [[T('a', 2, 8), J('j1'), J('j2'), T('b', 2, 11)]],
+        initial_done: true
+    });
+    assert.ok(!R.has_pending_changes());
+    s.table.forEach(R.normalize_meld); // what on_auto did unconditionally
+    assert.ok(!R.has_pending_changes(), 'normalize-all on an untouched table is a no-op');
+});
+
 test('validate_table flags invalid melds', () => {
     const ok = R.validate_table([[T('a', 0, 7), T('b', 1, 7), T('c', 2, 7)]]);
     assert.equal(ok.ok, true);
@@ -982,9 +1018,11 @@ test('ai_play_turn draw leaves last_played untouched', () => {
         opp.initial_done = true;
         opp.rack = [T('a', 0, 1), T('b', 1, 2)]; // nothing playable, nothing to extend
         s.last_played = ['h1'];
+        s.last_moved = ['m1'];
         const sum = R.ai_play_turn(opp, 'normal');
         assert.equal(sum.drew, true);
         assert.deepEqual(s.last_played, ['h1'], 'an AI draw keeps the previous highlights');
+        assert.deepEqual(s.last_moved, ['m1'], 'an AI draw keeps the grey-dot window too');
     });
 });
 
@@ -997,6 +1035,282 @@ test('human validate resets the accumulated last_played window', () => {
     assert.equal(R.validate_turn().ok, true);
     assert.deepEqual(s.last_played, ['a', 'b', 'c'],
         'validate resets the window to the human\'s own tiles');
+});
+
+test('relocations: only table tiles moved out of their group are recorded', () => {
+    R.settings.mode = 'training';
+    const s = setup({
+        rack: [T('n1', 0, 9), T('n2', 1, 9), T('n3', 2, 9)],
+        table: [
+            [T('a', 0, 5), T('b', 0, 6), T('c', 0, 7), T('d', 0, 8)],
+            [T('e', 1, 5), T('f', 2, 5), T('g', 3, 5)]
+        ]
+    });
+    // rack tile into a meld: a play, not a relocation
+    R.move_tiles_to_meld([s.rack[0]], s.table[1], null);
+    assert.deepEqual(s.moved_pending, [], 'rack play not recorded');
+    // table tile into a different meld: relocation
+    const a = s.table[0][0];
+    R.move_tiles_to_meld([a], s.table[1], null);
+    assert.deepEqual(s.moved_pending, ['a'], 'table-to-table move recorded');
+    // the same tile moved again: recorded once
+    R.move_tiles_to_meld([a], s.table[0], null);
+    assert.deepEqual(s.moved_pending, ['a'], 'deduped');
+    // same-meld reorder: not a relocation
+    R.move_tiles_to_meld([s.table[1][0]], s.table[1], null);
+    assert.deepEqual(s.moved_pending, ['a'], 'same-meld reorder not recorded');
+    // create_meld from table tiles: relocations
+    R.create_meld([s.table[0][0], s.table[0][1], s.table[0][2]]);
+    assert.deepEqual(s.moved_pending.slice().sort(), ['a', 'b', 'c'], 'new meld from table tiles recorded');
+});
+
+test('relocations: rack returns and splits are recorded', () => {
+    R.settings.mode = 'training';
+    const s = setup({
+        rack: [T('n1', 0, 9)],
+        table: [[T('a', 0, 5), T('b', 0, 6), T('c', 0, 7), T('d', 0, 8), T('e', 0, 9)]]
+    });
+    // table tile dragged back to the rack: it left its group
+    R.move_tiles_to_rack([s.table[0][0]]);
+    assert.deepEqual(s.moved_pending, ['a'], 'table-to-rack recorded');
+    // split via the real plan path: every tile of the restructured group
+    const meld = s.table[0];
+    const extra = s.rack[0];
+    R.apply_plan_step({
+        op: 'split', meld: meld, extra: extra,
+        parts: [[meld[0], meld[1], meld[2]], [meld[3], extra]]
+    });
+    assert.deepEqual(s.moved_pending.slice().sort(), ['a', 'b', 'c', 'd', 'e'],
+        'all tiles of the split meld recorded');
+});
+
+test('undo_last_move and undo_turn restore the pending relocations', () => {
+    R.settings.mode = 'training';
+    const s = setup({
+        rack: [T('n1', 0, 9), T('n2', 1, 9), T('n3', 2, 9)],
+        table: [
+            [T('a', 0, 5), T('b', 0, 6), T('c', 0, 7), T('d', 0, 8)],
+            [T('e', 1, 5), T('f', 2, 5), T('g', 3, 5)]
+        ]
+    });
+    R.push_move_snapshot();
+    R.move_tiles_to_meld([s.table[0][0]], s.table[1], null);
+    assert.deepEqual(s.moved_pending, ['a']);
+    assert.ok(R.undo_last_move(), 'undo reports success');
+    assert.deepEqual(s.moved_pending, [], 'undo_last_move restores the list');
+    R.move_tiles_to_meld([s.table[0][0]], s.table[1], null);
+    assert.deepEqual(s.moved_pending, ['a']);
+    R.undo_turn();
+    assert.deepEqual(s.moved_pending, [], 'undo_turn clears the list');
+});
+
+test('validate_turn commits the relocations into last_moved and clears moved_pending', () => {
+    R.settings.mode = 'training';
+    const s = setup({
+        rack: [T('n1', 0, 9), T('n2', 1, 9), T('n3', 2, 9), T('x', 1, 1)],
+        table: [
+            [T('a', 0, 5), T('b', 0, 6), T('c', 0, 7), T('d', 0, 8)],
+            [T('e', 1, 5), T('f', 2, 5), T('g', 3, 5)]
+        ],
+        initial_done: true
+    });
+    // pull the noir 5 out of the run into the set of 5s, then play a rack meld
+    R.move_tiles_to_meld([s.table[0][0]], s.table[1], null);
+    R.create_meld([s.rack[0], s.rack[1], s.rack[2]]);
+    assert.equal(R.validate_turn().ok, true);
+    assert.deepEqual(s.last_moved, ['a'], 'the relocated tile is committed');
+    assert.deepEqual(s.moved_pending, [], 'the pending list is cleared');
+});
+
+test('draw_tile clears last_moved like last_played', () => {
+    R.settings.mode = 'training';
+    const s = setup({ rack: [T('a', 0, 12)], table: [], pool: [T('p', 1, 3)] });
+    s.last_moved = ['x'];
+    R.draw_tile();
+    assert.deepEqual(s.last_moved, [], 'draw clears the grey-dot window');
+});
+
+test('run_as restores last_moved and moved_pending', () => {
+    with_ai(1, () => {
+        R.new_game();
+        const s = R.getState();
+        const opp = s.opponents[0];
+        s.last_moved = [42];
+        s.moved_pending = [43];
+        R.run_as(opp, function() {
+            R.getState().last_moved = [999];
+            R.getState().moved_pending.push(998); // in-place mutation must not leak
+            return null;
+        });
+        assert.deepEqual(s.last_moved, [42], 'last_moved restored after run_as');
+        assert.deepEqual(s.moved_pending, [43], 'moved_pending restored after run_as');
+    });
+});
+
+test('hint simulation does not record relocations', () => {
+    R.settings.mode = 'training';
+    const s = setup({
+        rack: [T('n2', 0, 2), T('n3', 0, 3), T('n7', 0, 7), T('x', 1, 1)],
+        table: [[T('n4', 0, 4), T('n5', 0, 5), T('n6', 0, 6)]],
+        initial_done: true
+    });
+    const h = R.find_hint('best', R.AI_LEVELS.normal);
+    assert.ok(h && h.plan, 'a reorg move is found');
+    assert.deepEqual(s.moved_pending, [], 'simulation leaves the pending list untouched');
+    assert.deepEqual(s.last_moved, [], 'and the committed window too');
+    assert.equal(s.table.length, 1, 'the table is unchanged');
+});
+
+test('ai_play_turn appends its relocations to last_moved', () => {
+    with_ai(1, () => {
+        R.new_game();
+        const s = R.getState();
+        const opp = s.opponents[0];
+        s.table = [[T('n4', 0, 4), T('n5', 0, 5), T('n6', 0, 6)]];
+        s.initial_done = true;
+        opp.initial_done = true;
+        opp.rack = [T('n2', 0, 2), T('n3', 0, 3), T('n7', 0, 7), T('x', 1, 1)];
+        s.last_moved = ['prev'];
+        const sum = R.ai_play_turn(opp, 'normal');
+        assert.equal(sum.drew, false);
+        assert.deepEqual(sum.moved, ['n4'], 'the AI pulled n4 out of the run');
+        assert.deepEqual(s.last_moved, ['prev', 'n4'], 'appended to the previous window');
+        assert.deepEqual(s.moved_pending, [], 'run_as restored the pending list');
+    });
+});
+
+test('AI round start clears both highlight windows', () => {
+    with_local_storage((store) => {
+        with_ai(1, () => {
+            R.new_game();
+            const s = R.getState();
+            s.last_played = ['h1', 'h2'];
+            s.last_moved = ['m1'];
+            R.begin_ai_round();
+            assert.deepEqual(s.last_played, [], 'gold window cleared at round start');
+            assert.deepEqual(s.last_moved, [], 'grey window cleared at round start');
+            assert.equal(s.ai_round_pending, true, 'round marked pending');
+            const saved = JSON.parse(store.get('rummikub-game'));
+            assert.deepEqual(saved.game.last_played, [], 'cleared gold window persisted');
+            assert.deepEqual(saved.game.last_moved, [], 'cleared grey window persisted');
+            assert.equal(saved.game.ai_round_pending, true, 'pending flag persisted');
+        });
+    });
+});
+
+test('persistence: last_moved round-trips through the save payload', () => {
+    R.settings.mode = 'training';
+    const s = setup({
+        rack: [T(1, 0, 12), T(2, 1, 12), T(3, 2, 12)],
+        table: [],
+        pool: [T(4, 3, 9)]
+    });
+    s.last_moved = [7, 8];
+    const payload = JSON.parse(JSON.stringify(R.save_payload()));
+    assert.deepEqual(payload.game.last_moved, [7, 8], 'last_moved is saved');
+    assert.equal(payload.game.moved_pending, undefined, 'pending relocations are not persisted');
+    assert.equal(R.restore_saved_payload(payload), true);
+    const r = R.getState();
+    assert.deepEqual(r.last_moved, [7, 8], 'last_moved restored');
+    assert.deepEqual(r.moved_pending, [], 'pending list starts empty after restore');
+    const bad = JSON.parse(JSON.stringify(payload));
+    bad.game.last_moved = 'nope';
+    assert.equal(R.restore_saved_payload(bad), false, 'non-array last_moved rejected');
+});
+
+test('play highlights: moved sets flag relocated table tiles only', () => {
+    R.settings.mode = 'training';
+    const s = setup({
+        rack: [T('n1', 0, 9), T('n2', 1, 9), T('n3', 2, 9)],
+        table: [
+            [T('a', 0, 5), T('b', 0, 6), T('c', 0, 7), T('d', 0, 8)],
+            [T('e', 1, 5), T('f', 2, 5), T('g', 3, 5)]
+        ]
+    });
+    let ids = R.compute_play_highlight_ids();
+    assert.deepEqual(ids.pending_moved, {});
+    assert.deepEqual(ids.last_moved, {});
+    R.move_tiles_to_meld([s.table[0][0]], s.table[1], null);
+    ids = R.compute_play_highlight_ids();
+    assert.ok(ids.pending_moved['a'], 'pending relocation flagged');
+    assert.deepEqual(ids.last_moved, {});
+    s.last_moved = ['b', 'zz'];
+    ids = R.compute_play_highlight_ids();
+    assert.ok(ids.last_moved['b'], 'committed relocation flagged');
+    assert.equal(ids.last_moved['zz'], undefined, 'unknown ids ignored');
+    // a relocated tile sitting in the rack shows no dot
+    R.move_tiles_to_rack([s.table[0][0]]);
+    ids = R.compute_play_highlight_ids();
+    assert.ok(ids.pending_moved['a'], 'table tile still flagged');
+    assert.equal(ids.pending_moved['b'], undefined, 'rack tiles are not dotted');
+});
+
+test('play highlights: a played tile is not also marked moved', () => {
+    R.settings.mode = 'training';
+    const s = setup({
+        rack: [J('j1'), T('x', 1, 1)],
+        table: [
+            [T('a', 0, 5), T('b', 0, 6), T('c', 0, 7)],
+            [T('e', 1, 1), T('f', 2, 1), T('g', 3, 1)]
+        ],
+        initial_done: true
+    });
+    // play the joker into the run, then drag it to the set: played this
+    // turn AND relocated — only the played mark shows
+    R.move_tiles_to_meld([s.rack[0]], s.table[0], null);
+    R.move_tiles_to_meld([s.table[0][3]], s.table[1], null);
+    let ids = R.compute_play_highlight_ids();
+    assert.ok(ids.pending['j1'], 'joker played this turn');
+    assert.equal(ids.pending_moved['j1'], undefined, 'not also marked moved (pending)');
+    assert.equal(R.validate_turn().ok, true);
+    ids = R.compute_play_highlight_ids();
+    assert.ok(ids.last['j1'], 'joker in the committed played window');
+    assert.equal(ids.last_moved['j1'], undefined, 'not also marked moved (committed)');
+});
+
+test('play highlights: committed dots hide while the human moves tiles', () => {
+    R.settings.mode = 'training';
+    const s = setup({
+        rack: [T('n1', 0, 9), T('n2', 1, 9), T('n3', 2, 9)],
+        table: [[T('a', 0, 5), T('b', 0, 6), T('c', 0, 7)]],
+        initial_done: true
+    });
+    s.last_played = ['a'];
+    s.last_moved = ['b'];
+    let ids = R.compute_play_highlight_ids();
+    assert.ok(ids.last['a'], 'committed played dot shown at turn start');
+    assert.ok(ids.last_moved['b'], 'committed moved dot shown at turn start');
+    // first pending move, like the input handlers do (snapshot, then mutate)
+    R.push_move_snapshot();
+    R.move_tiles_to_meld([s.rack[0]], s.table[0], null);
+    ids = R.compute_play_highlight_ids();
+    assert.equal(ids.last['a'], undefined, 'committed played dot hidden while moving');
+    assert.equal(ids.last_moved['b'], undefined, 'committed moved dot hidden while moving');
+    assert.ok(ids.pending['n1'], 'own pending dot shown');
+    // undoing the move brings the committed dots back
+    R.undo_last_move();
+    ids = R.compute_play_highlight_ids();
+    assert.ok(ids.last['a'], 'committed played dot returns after undo');
+    assert.ok(ids.last_moved['b'], 'committed moved dot returns after undo');
+    assert.equal(ids.pending['n1'], undefined, 'pending dot gone after undo');
+});
+
+test('play highlights: AI round dots stay visible (no move snapshots during the round)', () => {
+    with_ai(1, () => {
+        R.new_game();
+        const s = R.getState();
+        const opp = s.opponents[0];
+        s.table = [[T('n4', 0, 4), T('n5', 0, 5), T('n6', 0, 6)]];
+        s.initial_done = true;
+        opp.initial_done = true;
+        opp.rack = [T('n2', 0, 2), T('n3', 0, 3), T('n7', 0, 7), T('x', 1, 1)];
+        R.begin_ai_round();
+        R.ai_play_turn(opp, 'normal');
+        const ids = R.compute_play_highlight_ids();
+        assert.equal(s.move_stack.length, 0, 'no move snapshots during the AI round');
+        assert.ok(ids.last['n2'] && ids.last['n3'] && ids.last['n7'], 'AI played dots visible');
+        assert.ok(ids.last_moved['n4'], 'AI relocated dot visible');
+    });
 });
 
 test('run_as preserves move_stack and restores last_played', () => {
@@ -1027,6 +1341,8 @@ test('tour install and dump load initialize move_stack and last_played', () => {
     let s = R.getState();
     assert.deepEqual(s.move_stack, [], 'tour state has move_stack');
     assert.deepEqual(s.last_played, [], 'tour state has last_played');
+    assert.deepEqual(s.moved_pending, [], 'tour state has moved_pending');
+    assert.deepEqual(s.last_moved, [], 'tour state has last_moved');
     R.push_move_snapshot();
     assert.equal(s.move_stack.length, 1, 'push works on the tour state');
     assert.ok(R.undo_last_move());
@@ -1039,6 +1355,8 @@ test('tour install and dump load initialize move_stack and last_played', () => {
     s = R.getState();
     assert.deepEqual(s.move_stack, [], 'dump state has move_stack');
     assert.deepEqual(s.last_played, [], 'dump state has last_played');
+    assert.deepEqual(s.moved_pending, [], 'dump state has moved_pending');
+    assert.deepEqual(s.last_moved, [], 'dump state has last_moved');
     R.push_move_snapshot();
     assert.equal(s.move_stack.length, 1, 'push works on the dumped state');
     assert.ok(R.undo_last_move());
@@ -1757,6 +2075,35 @@ test('dump_state/load_dump: start-* lines appear only with pending changes and s
     const dump2 = R.dump_state();
     assert.ok(dump2.indexOf('start-rack:') === -1);
     assert.ok(dump2.indexOf('rack: 5R 6R 7R') !== -1);
+});
+
+test('load_dump: duplicate tokens stay aligned between live and start positions', () => {
+    // regression: take_live matched duplicates with pop(), cross-assigning
+    // them between rack and table — loading a dump whose start-* lines match
+    // the current position faked pending changes, disabled the draw and made
+    // validate claim table tiles were put back in the rack
+    const dump = [
+        'rummikub/1 mode=training diff=easy jokers=1 init=1 turn=2',
+        'rack: 9N 9N 1B',
+        'table: [1B 2B 3B] [8B J J 11B]',
+        'pool: 4N 5N',
+        'start-rack: 9N 9N 1B',
+        'start-table: [1B 2B 3B] [8B J J 11B]'
+    ].join('\n');
+    assert.ok(R.load_dump(dump), 'dump loads');
+    const s = R.getState();
+    assert.ok(!R.has_pending_changes(), 'no phantom pending changes after load');
+    assert.deepEqual(s.turn_start.rack.map(t => t.id), s.rack.map(t => t.id),
+        'start rack references the live rack tiles in order');
+    s.table.forEach((meld, i) => {
+        assert.deepEqual(s.turn_start.table[i].map(t => t.id), meld.map(t => t.id),
+            'start meld ' + i + ' references the live tiles in order');
+    });
+    assert.deepEqual(R.table_tiles_removed(), [], 'no phantom removed table tiles');
+    // the 1B token exists in both rack and table: each start line must get
+    // its own container\'s copy
+    assert.equal(s.turn_start.rack[2].id, s.rack[2].id, 'start-rack 1B is the rack copy');
+    assert.equal(s.turn_start.table[0][0].id, s.table[0][0].id, 'start-table 1B is the table copy');
 });
 
 test('parse_dump: rejects malformed dumps', () => {

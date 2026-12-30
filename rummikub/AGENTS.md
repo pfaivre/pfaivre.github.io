@@ -100,15 +100,28 @@ Within `state`, the engine also tracks `move_stack` (per-move position
 snapshots for the undo-last-move button, pushed by input handlers — and by
 the auto-play loop in auto.mjs — before each mutation, cleared on
 validate/draw/undo/AI-round-end via `reset_turn_baseline()`) and `last_played`
-(ids of tiles moved since the human's own last turn, for the gold-dot
-highlighting: reset by the human's `validate_turn`/`draw_tile`, appended by
-each `ai_play_turn` so every opponent's moves of the round stay highlighted,
-left untouched when an AI draws). **Every state constructor must
-initialize both fields** (`new_game`, `restore_saved_payload`, `load_dump` in
+(ids of tiles played from a rack, for the gold-dot highlighting: reset by
+the human's `validate_turn`/`draw_tile` and — in AI mode — by
+`begin_ai_round` (auto.mjs) when the opponents' round starts, so the round
+shows only the opponents' activity; appended by each `ai_play_turn` so every
+opponent's moves of the round stay highlighted, left untouched when an AI
+draws), plus `moved_pending` (ids of table tiles
+relocated out of their group during the current pending turn, for the
+grey-dot highlighting: recorded by the engine's move functions before each
+detach, cleared on validate/draw/undo, restored by the undo snapshots and by
+`backup_position`/`restore_position` so hint simulation stays neutral, not
+persisted) and `last_moved` (the committed grey-dot window, same lifecycle
+as `last_played`; `ai_play_turn` captures it into the turn summary inside
+`run_as` and appends it after). **Every state constructor must
+initialize these fields** (`new_game`, `restore_saved_payload`, `load_dump` in
 dump.mjs, `board_tour_install_step` in board-tour.mjs): `render()` and the
 input handlers read them unguarded (`state.move_stack.length`), so omitting
 them crashes the app. The UI derives the highlight id sets once per render
-(`compute_play_highlight_ids` in ui.mjs), not per tile.
+(`compute_play_highlight_ids` in ui.mjs), not per tile; a tile marked as
+played is never also marked moved (one dot per tile, played wins), and the
+committed windows hide while the human has pending moves (`move_stack`
+non-empty) so only their own marks show — the AI round never pushes move
+snapshots, so its dots stay visible.
 
 Boot code (event wiring, initial deal) is guarded with
 `if (typeof document !== 'undefined' && !globalThis.__RUMMIKUB_NO_BOOT__)` so the
@@ -120,7 +133,7 @@ modules stay headless-safe for Node.
 | `rummikub-version.mjs` | Version-comparison helpers (`version_number`, `is_newer_version`) and last-version-seen persistence (`RUMMIKUB_VERSION_KEY`, `load_last_version_seen`, `save_last_version_seen`). Imports `../storage.mjs`; DOM-free. |
 | `rummikub-release-notes.mjs` | Release notes data (`RELEASE_NOTES`, newest first, no cap), the current version derived from the newest entry (`RUMMIKUB_VERSION`), and the pure `filter_release_notes(notes, seen_version)`. Imports `rummikub-version.mjs`; DOM-free. |
 | `rummikub-rules.mjs` | Rules documentation, constants (`AI_NAMES`: pool of 100 French first names, 8 letters max, single words — new_game draws distinct random ones and prefixes them with "IA "), default settings, tile/pool creation, shuffling, scoring, run/set/table validation. Pure and DOM-free. No imports. |
-| `rummikub-engine.mjs` | Game state, new games, tile movement, meld creation/splitting, turn validation, draw/undo/undo-last-move, game endings, history, snapshots, validated localStorage persistence. Owns the shared `state`/`selected` and their setters. Tracks `move_stack` (per-move undo) and `last_played` (highlighting). No DOM or move search. |
+| `rummikub-engine.mjs` | Game state, new games, tile movement, meld creation/splitting, turn validation, draw/undo/undo-last-move, game endings, history, snapshots, validated localStorage persistence. Owns the shared `state`/`selected` and their setters. Tracks `move_stack` (per-move undo), `moved_pending` (pending relocations, recorded by the move functions) and `last_played`/`last_moved` (highlight windows). No DOM or move search. |
 | `rummikub-remeld.mjs` | Budgeted stage-4 multi-meld reorganization: frees donor meld tiles and backtracks through valid repartitioning. |
 | `rummikub-hint.mjs` | Four-stage move search, initial-meld reachability checks, candidate simulation/safety checks, hint-plan execution. |
 | `rummikub-ai.mjs` | `AI_LEVELS` search profiles and complete AI-turn behavior: playing, validating, drawing, winning. |
@@ -128,7 +141,7 @@ modules stay headless-safe for Node.
 | `rummikub-input.mjs` | Tile selection, click behavior, draw/undo/undo-last-move/new-meld handlers, pointer dragging, drop targeting, drag cleanup. Pushes `move_stack` snapshots before each pending tile mutation. |
 | `rummikub-modal.mjs` | Shared modal lifecycle (open/close, focus trap and restoration, Escape and backdrop handling — Escape is captured before the tour's listener so a modal always owns it; open/close also toggle `body.modal-open` to lock the page scroll while any overlay is open) plus the new-game dialog, release-notes rendering, bug-report dialog (game-state dump + clipboard copy), AI-option visibility, new-game initialization. |
 | `rummikub-board-tour.mjs` | Nine scripted tour steps (`objectif` through `gagne`), highlights, simulated actions, fake-game save/restore, first-run seen persistence. |
-| `rummikub-auto.mjs` | Sequences AI opponents and implements animated auto-play; leaves auto-played moves pending for validation or undo. Uses `game_id` checks to abandon stale async loops. |
+| `rummikub-auto.mjs` | Sequences AI opponents and implements animated auto-play; leaves auto-played moves pending for validation or undo. `begin_ai_round` clears both highlight windows when the opponents' round starts. Uses `game_id` checks to abandon stale async loops. |
 | `rummikub-dump.mjs` | Compact `rummikub/1` and JSON state dump/load support, browser console debugging APIs, optional `?dumplog` per-turn logging. Registers the engine's save-commit log hook. |
 | `rummikub-ui.mjs` | Shared UI state (+ setters), tile/meld rendering, element reuse, status and screen-reader announcements, validate/hint handlers, event binding, release-notes header link state, application boot. Loaded last. |
 | `rummikub.css` | All app-specific layout, tiles, board, history, tour, modal, release-notes, responsive, dark-mode, animation, high-contrast styling. |
@@ -162,11 +175,15 @@ evaluate every module.
   `turn_start` baselines explicitly rely on shared live objects and container
   identity. Preserve in-place backup/restore — do not replace tile objects
   wholesale. Rendering caches DOM elements by tile ID for FLIP animation; replacing
-  a tile object must refresh the cached association.
+  a tile object must refresh the cached association. Related invariant:
+  `has_pending_changes()` compares tile ids **in order**, so any re-sorting
+  (`normalize_meld`) must be idempotent and never reorder same-token tiles, and
+  dump `start-*` matching must keep duplicate tokens aligned with their listed
+  container (take from the front, rack before table).
 - **Async safety**: AI/auto-play work uses `game_id`/`game_counter` to prevent an
   old game from mutating a newer one.
 - **Persistence**: keys are `rummikub-game` (validated game/settings payload,
-  including `last_played` tile ids for highlighting), `rummikub-guided-tour-seen`
+  including `last_played`/`last_moved` tile ids for highlighting), `rummikub-guided-tour-seen`
   (tour completion flag), `rummikub-version-seen` (last app version whose
   release notes were seen), `rummikub-dumps` (optional 50-entry debug ring
   buffer). Saves occur on new games and committed turns, not every pending tile

@@ -393,6 +393,8 @@ export function board_tour_install_step(index) {
         // input handlers read them unguarded (move_stack.length etc.)
         move_stack: [],
         last_played: [],
+        moved_pending: [],
+        last_moved: [],
         ai_round_pending: false
     });
     state.turn_start = snapshot();

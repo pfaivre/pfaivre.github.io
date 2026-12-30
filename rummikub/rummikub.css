@@ -887,14 +887,20 @@ body.modal-open {
     margin-bottom: 0;
 }
 
-/* Tiles moved since the human's own last turn carry a subtle gold dot in
-   the corner so the player can see what changed on the table: their own
-   last committed turn plus every opponent's moves since (just-played),
-   and the tiles moved so far in the current pending turn
-   (just-played-pending). Both classes share the same dot style; they stay
-   distinct in the markup for potential later differentiation. */
+/* Highlight dots on the tiles, so the player can see what changed on the
+   table since their own last turn:
+   - gold dot, top-right (::after): tiles played from a rack — the human's
+     last committed turn plus every opponent's moves since (just-played),
+     and the tiles played so far in the current pending turn
+     (just-played-pending);
+   - grey dot, top-left (::before): table tiles relocated from one group to
+     another (just-moved), in the same two windows (just-moved-pending).
+   A tile can carry both dots. Each class pair shares one style; the classes
+   stay distinct in the markup for potential later differentiation. */
 .tile.just-played,
-.tile.just-played-pending {
+.tile.just-played-pending,
+.tile.just-moved,
+.tile.just-moved-pending {
     position: relative;
 }
 
@@ -911,10 +917,28 @@ body.modal-open {
     pointer-events: none;
 }
 
+.tile.just-moved::before,
+.tile.just-moved-pending::before {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background-color: #9e9e9e;
+    pointer-events: none;
+}
+
 @media (prefers-color-scheme: dark) {
     .tile.just-played::after,
     .tile.just-played-pending::after {
         background-color: #ffb74d;
+    }
+
+    .tile.just-moved::before,
+    .tile.just-moved-pending::before {
+        background-color: #bdbdbd;
     }
 }
 

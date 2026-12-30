@@ -65,18 +65,46 @@ export function set_ai_view(v) { ai_view = v; }
 // compute_play_highlight_ids() — deriving them inside make_tile_element
 // would recompute them for every tile (O(n²) per render). pending: tiles
 // moved from the rack to the table during the current unvalidated turn;
-// last: tiles moved since the human's own last turn (their last committed
-// turn plus every AI move since — state.last_played).
-export var play_highlight_ids = { pending: {}, last: {} };
+// last: tiles played from a rack in the committed window — state.last_played
+// (in AI mode the window resets when the human's turn ends, so the
+// opponents' round accumulates from a clean slate). pending_moved /
+// last_moved: the same two windows for table tiles RELOCATED from one
+// group to another (grey dot) — state.moved_pending / state.last_moved.
+// The moved sets only flag tiles currently on the table (a tile dragged
+// back to the rack shows no dot), and a tile marked as played is never
+// also marked moved — one dot per tile, played wins. The committed windows
+// (last / last_moved) are hidden while the human has pending tile moves
+// (move_stack non-empty): once the player starts moving tiles, only their
+// own marks show — the opponents' dots have done their job. The AI round
+// never pushes move snapshots, so its accumulating dots stay visible, and
+// undoing every move brings the committed dots back.
+export var play_highlight_ids = { pending: {}, last: {}, pending_moved: {}, last_moved: {} };
 
 export function compute_play_highlight_ids() {
+    var on_table = {};
+    state.table.forEach(function(meld) {
+        meld.forEach(function(t) { on_table[t.id] = true; });
+    });
     var pending = {};
-    if (!state.over && has_pending_changes()) {
-        tiles_played_this_turn().forEach(function(t) { pending[t.id] = true; });
+    var pending_moved = {};
+    if (!state.over) {
+        if (has_pending_changes()) {
+            tiles_played_this_turn().forEach(function(t) { pending[t.id] = true; });
+        }
+        (state.moved_pending || []).forEach(function(id) {
+            if (on_table[id] && !pending[id]) { pending_moved[id] = true; }
+        });
     }
+    var humanMoving = state.move_stack.length > 0;
     var last = {};
-    (state.last_played || []).forEach(function(id) { last[id] = true; });
-    return { pending: pending, last: last };
+    var last_moved = {};
+    if (!humanMoving) {
+        (state.last_played || []).forEach(function(id) { last[id] = true; });
+        (state.last_moved || []).forEach(function(id) {
+            if (on_table[id] && !last[id]) { last_moved[id] = true; }
+        });
+    }
+    return { pending: pending, last: last, pending_moved: pending_moved, last_moved: last_moved };
 }
 
 export function is_selected(tile) {
@@ -125,7 +153,9 @@ export function make_tile_element(tile) {
         (is_selected(tile) ? ' selected' : '') +
         (hint && hint.tiles.indexOf(tile) !== -1 ? ' hint' : '') +
         (play_highlight_ids.pending[tile.id] ? ' just-played-pending' : '') +
-        (play_highlight_ids.last[tile.id] && !play_highlight_ids.pending[tile.id] ? ' just-played' : '');
+        (play_highlight_ids.last[tile.id] && !play_highlight_ids.pending[tile.id] ? ' just-played' : '') +
+        (play_highlight_ids.pending_moved[tile.id] ? ' just-moved-pending' : '') +
+        (play_highlight_ids.last_moved[tile.id] && !play_highlight_ids.pending_moved[tile.id] ? ' just-moved' : '');
     el.textContent = tile_label(tile);
     // letter span, hidden by default and shown in high-contrast mode
     var letter = document.createElement('span');

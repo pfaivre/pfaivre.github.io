@@ -40,7 +40,9 @@ export function getState() {
 export function snapshot() {
     return {
         rack: state.rack.slice(),
-        table: state.table.map(function(meld) { return meld.slice(); })
+        table: state.table.map(function(meld) { return meld.slice(); }),
+        // pending relocations ride along so undo_last_move can restore them
+        moved_pending: state.moved_pending.slice()
     };
 }
 
@@ -48,6 +50,9 @@ export function snapshot() {
 // and the per-move undo stack is cleared. Shared by validate_turn,
 // draw_tile and the AI-round end (auto.mjs) so the lifecycle cannot drift.
 export function reset_turn_baseline() {
+    // clear the pending relocations BEFORE the snapshot so turn_start
+    // carries an empty list (undo_turn restores it as empty)
+    state.moved_pending = [];
     state.turn_start = snapshot();
     state.move_stack = [];
 }
@@ -65,7 +70,8 @@ export function backup_position() {
         meld_arrays: state.table.slice(),
         table_contents: state.table.map(function(meld) { return meld.slice(); }),
         selected: selected,
-        selected_contents: selected.slice()
+        selected_contents: selected.slice(),
+        moved_pending: state.moved_pending.slice()
     };
 }
 
@@ -79,6 +85,7 @@ export function restore_position(backup) {
     }
     selected = backup.selected;
     restore_array(selected, backup.selected_contents);
+    state.moved_pending = backup.moved_pending.slice();
 }
 
 export function run_as(opp, fn) {
@@ -99,6 +106,10 @@ export function run_as(opp, fn) {
     var saved_opp_initial = opp.initial_done;
     var saved_move_stack = state.move_stack;
     var saved_last_played = state.last_played;
+    var saved_last_moved = state.last_moved;
+    // moved_pending is mutated in place by the move functions (push), so it
+    // is saved as a copy — unlike last_played/last_moved, only replaced
+    var saved_moved_pending = state.moved_pending.slice();
     var completed = false;
     state.rack = opp.rack;
     state.initial_done = opp.initial_done;
@@ -136,6 +147,8 @@ export function run_as(opp, fn) {
         state.turn_start = saved_turn_start;
         state.move_stack = saved_move_stack;
         state.last_played = saved_last_played;
+        state.last_moved = saved_last_moved;
+        state.moved_pending = saved_moved_pending.slice();
         save_suspended = saved_save_suspended;
     }
 }
@@ -164,6 +177,14 @@ export function new_game() {
         // appended by each AI turn (ai_play_turn) so all opponents' moves
         // of the round stay highlighted
         last_played: [],
+        // ids of table tiles relocated (moved out of their table group)
+        // during the current pending turn, for the grey-dot highlighting:
+        // recorded by the move functions below, cleared on validate/draw/
+        // undo, restored by undo_last_move snapshots; not persisted
+        moved_pending: [],
+        // committed grey-dot window: tiles relocated since the human's own
+        // last turn (reset by validate/draw, appended by each AI turn)
+        last_moved: [],
         // true while an AI round is in progress: the save then holds the
         // pre-round position and a reload re-runs the round (see auto.mjs)
         ai_round_pending: false
@@ -279,6 +300,11 @@ export function normalize_meld(meld) {
     if (color === null) {
         return; // only jokers: nothing to order
     }
+    // Joker order is load-bearing: has_pending_changes() compares tile ids
+    // in order, so normalizing must be idempotent — running it twice must
+    // not swap same-token tiles. Gaps and end-appends take jokers in their
+    // original order (shift); start-appends unshift one at a time, which
+    // preserves order only when taking from the end (pop).
     var jokers = meld.filter(function(t) { return t.color === 'joker'; });
     var numbered = meld.filter(function(t) { return t.color !== 'joker'; })
         .sort(function(a, b) { return a.number - b.number; });
@@ -286,7 +312,7 @@ export function normalize_meld(meld) {
     var prev = null;
     for (var k = 0; k < numbered.length; k++) {
         while (prev !== null && prev + 1 < numbered[k].number && jokers.length > 0) {
-            ordered.push(jokers.pop());
+            ordered.push(jokers.shift());
             prev++;
         }
         ordered.push(numbered[k]);
@@ -295,23 +321,35 @@ export function normalize_meld(meld) {
     var low = numbered[0].number;
     while (jokers.length > 0) {
         if (prev + 1 <= 13) {
-            ordered.push(jokers.pop());
+            ordered.push(jokers.shift());
             prev++;
         } else if (low - 1 >= 1) {
             // the end is blocked at 13: extend at the start, one tile at a
-            // time, while there is still room above 1
+            // time, while there is still room above 1 (unshift reverses, so
+            // take from the end to keep the jokers' original order)
             ordered.unshift(jokers.pop());
             low--;
         } else {
             // no room left within 1..13: the meld is longer than a full run
             // and cannot be valid, but the leftover jokers must stay in it
             // instead of vanishing from the game
-            ordered.push(jokers.pop());
+            ordered.push(jokers.shift());
         }
     }
     meld.length = 0;
     for (var m = 0; m < ordered.length; m++) {
         meld.push(ordered[m]);
+    }
+}
+
+// Record a table tile as relocated during the current pending turn (grey-dot
+// highlighting). Deduped: a tile moved several times is recorded once. The
+// list is cleared by reset_turn_baseline/undo_turn and rides along in the
+// undo snapshots, so hint simulation (plan_is_safe) stays neutral through
+// backup_position/restore_position.
+function record_relocated(tile) {
+    if (state.moved_pending.indexOf(tile.id) === -1) {
+        state.moved_pending.push(tile.id);
     }
 }
 
@@ -324,6 +362,14 @@ export function move_tiles_to_meld(tiles, meld, anchor_tile) {
         return false;
     }
     tiles = live;
+    // grey-dot tracking, before any detach: tiles coming from a DIFFERENT
+    // table meld are relocations; rack tiles and same-meld reorders are not
+    for (var r = 0; r < tiles.length; r++) {
+        var rc = container_of(tiles[r]);
+        if (rc.zone === 'table' && state.table[rc.meld] !== meld) {
+            record_relocated(tiles[r]);
+        }
+    }
     for (var i = 0; i < tiles.length; i++) {
         detach_live(tiles[i]);
     }
@@ -350,6 +396,15 @@ export function move_tiles_to_rack(tiles) {
         return false;
     }
     tiles = live;
+    // a table tile dragged back to the rack left its group: record it. The
+    // render only dots tiles currently on the table, so the dot reappears
+    // if the tile returns to a meld; a same-group round trip keeps its dot
+    // (accepted artifact of pending play that validate rejects anyway)
+    for (var r = 0; r < tiles.length; r++) {
+        if (container_of(tiles[r]).zone === 'table') {
+            record_relocated(tiles[r]);
+        }
+    }
     for (var i = 0; i < tiles.length; i++) {
         detach_live(tiles[i]);
         state.rack.push(tiles[i]);
@@ -363,6 +418,12 @@ export function create_meld(tiles) {
         return false;
     }
     tiles = live;
+    // table tiles pulled into a brand-new meld are relocations
+    for (var r = 0; r < tiles.length; r++) {
+        if (container_of(tiles[r]).zone === 'table') {
+            record_relocated(tiles[r]);
+        }
+    }
     for (var i = 0; i < tiles.length; i++) {
         detach_live(tiles[i]);
     }
@@ -379,6 +440,11 @@ export function split_meld(meld, parts) {
     var idx = state.table.indexOf(meld);
     if (idx === -1) {
         return false;
+    }
+    // a split restructures the whole group with no single "dragged" tile:
+    // every tile of the original meld is recorded as relocated
+    for (var r = 0; r < meld.length; r++) {
+        record_relocated(meld[r]);
     }
     var new_melds = parts.map(function(p) {
         var m = p.slice();
@@ -515,6 +581,10 @@ export function validate_turn() {
     } else {
         state.last_played = [];
     }
+    // grey-dot window: the committed turn resets it to the tiles rearranged
+    // during this turn (AI turns append via ai_play_turn; inside run_as the
+    // list is restored afterwards and captured into the AI's summary)
+    state.last_moved = state.moved_pending.slice();
     reset_turn_baseline();
     selected = [];
     if (state.rack.length === 0) {
@@ -554,6 +624,7 @@ export function draw_tile() {
     record_history({ type: 'draw', tiles: [drawn], points: 0 });
     reset_turn_baseline();
     state.last_played = []; // the human's draw clears the highlight window
+    state.last_moved = [];
     selected = [];
     save_game();
 }
@@ -565,6 +636,7 @@ export function undo_turn() {
     state.rack = state.turn_start.rack.slice();
     state.table = state.turn_start.table.map(function(meld) { return meld.slice(); });
     state.move_stack = [];
+    state.moved_pending = [];
     selected = [];
 }
 
@@ -587,6 +659,7 @@ export function undo_last_move() {
     var snap = state.move_stack.pop();
     state.rack = snap.rack.slice();
     state.table = snap.table.map(function(meld) { return meld.slice(); });
+    state.moved_pending = snap.moved_pending.slice();
     selected = [];
     return true;
 }
@@ -714,6 +787,7 @@ export function save_payload() {
             game_id: state.game_id,
             history: state.history,
             last_played: state.last_played || [],
+            last_moved: state.last_moved || [],
             ai_round_pending: state.ai_round_pending === true
         }
     };
@@ -760,6 +834,7 @@ export function restore_saved_payload(data) {
         !Number.isInteger(g.game_id) || g.game_id < 0 ||
         (g.ai_round_pending !== undefined && typeof g.ai_round_pending !== 'boolean') ||
         (g.last_played !== undefined && !Array.isArray(g.last_played)) ||
+        (g.last_moved !== undefined && !Array.isArray(g.last_moved)) ||
         !Array.isArray(g.opponents) || !Array.isArray(g.history)) {
         return false;
     }
@@ -867,6 +942,8 @@ export function restore_saved_payload(data) {
         history: g.history,
         move_stack: [],
         last_played: Array.isArray(g.last_played) ? g.last_played : [],
+        moved_pending: [],
+        last_moved: Array.isArray(g.last_moved) ? g.last_moved : [],
         ai_round_pending: g.ai_round_pending === true
     };
     selected = [];
