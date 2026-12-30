@@ -419,9 +419,7 @@ export function ataxx_tour_maybe_open() {
     return ataxx_tour_active;
 }
 
-// Declared without the `export` prefix (mjsToClassic, the test helper, does
-// not strip `export async function`), exported via the list below.
-async function on_ataxx_tour_next() {
+export async function on_ataxx_tour_next() {
     if (!ataxx_tour_active || ataxx_tour_busy) {
         return;
     }
@@ -479,7 +477,6 @@ async function on_ataxx_tour_next() {
         ataxx_tour_render_panel();
     }
 }
-export { on_ataxx_tour_next };
 
 export function on_ataxx_tour_previous() {
     if (!ataxx_tour_active || ataxx_tour_busy || ataxx_tour_completed ||

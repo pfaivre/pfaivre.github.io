@@ -43,24 +43,17 @@ Node 26 or newer is required. No `npm install` is needed.
 node --test ataxx/*.test.js
 ```
 
-The suites use Node's built-in `node:test` with `node:assert/strict` (CommonJS).
-Each test file reads the `.mjs` sources directly, strips the module syntax with
-the `mjsToClassic` helper, concatenates them in dependency order (the same order
-as the import statements) and evaluates them in one shared function scope via
-`new Function` — what the browser's module graph provides. Every top-level
-declaration is exported through a getter (reassigned bindings like `state` or
-`game_score_hist` read live); a scraped name that is not defined throws at load.
+The suites use Node's built-in `node:test` with `node:assert/strict` (CommonJS
+test files). Each test file loads the `.mjs` sources via native ESM dynamic
+imports — the same module graph the browser loads, circular imports included.
+Module namespaces are merged into a single `A` object through getter delegation,
+so reassigned bindings (`state`, `game_score_hist`, ...) read live. No source
+stripping, no declaration scraping, no style constraints on production code.
 
 - `ataxx.test.js` — 62 tests: rules, captures, passes, undo, obstacles, AI
   legality/tactics, search abortion, make/unmake, hashing, full AI-vs-AI games,
   persistence validation.
 - `ataxx-tour.test.js` — 5 tests: tour behavior, restoration, boot, HTML/SW wiring.
-
-**Test-loader constraints**: declare only one name per top-level
-`var`/`let`/`const` statement (the name scraper reads the first name only), and
-keep `export` prefixes in the form `mjsToClassic` strips — plain
-`export var`/`export function`; generators and `async function` declarations
-stay unprefixed and are exported via an explicit `export { ... };` list.
 
 ## Architecture
 
