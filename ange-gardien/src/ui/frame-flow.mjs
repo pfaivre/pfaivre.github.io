@@ -52,7 +52,7 @@ export function createFrameFlow({
         AGAttemptFlow.on_state_change();
         AGGuideFlow.open_next_guide();
         AGAttemptFlow.open_pending_win(ts);
-        if (update_timer_mirror) { update_timer_mirror(); }
+        update_timer_mirror();
     }
 
     function loop(ts) {

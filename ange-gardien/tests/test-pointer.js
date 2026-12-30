@@ -119,7 +119,7 @@ function pointerFixture(options) {
         try_place: (x, y) => { calls.push(['try_place', x, y]); },
         activate: action => { calls.push(['activate', action]); },
         announce: message => { calls.push(['announce', message]); },
-        update_mirror: opts.mirror ? () => { calls.push(['mirror']); } : undefined,
+        update_mirror: () => { calls.push(['mirror']); },
         coord_label: (x, y) => {
             calls.push(['coord_label', x, y]);
             return String.fromCharCode(65 + x) + (y + 1);

@@ -20,9 +20,9 @@ function keyboardFixture(options) {
     Object.assign(state, {
         unlock_audio: () => { calls.push(['unlock']); },
         input_blocked: () => { calls.push(['blocked']); return !!opts.blocked; },
-        announce: opts.accessibility ? message => { calls.push(['announce', message]); } : undefined,
-        update_mirror: opts.accessibility ? () => { calls.push(['mirror']); } : undefined,
-        coord_label: opts.accessibility ? (x, y) => String.fromCharCode(65 + x) + (y + 1) : undefined,
+        announce: message => { calls.push(['announce', message]); },
+        update_mirror: () => { calls.push(['mirror']); },
+        coord_label: (x, y) => String.fromCharCode(65 + x) + (y + 1),
         toggle_sound: () => { calls.push(['toggle_sound']); },
         set_modal: value => { state.modal = value; },
         close_guide: () => { calls.push(['close_guide']); },
@@ -151,8 +151,8 @@ test('keyboard: game arrows clamp the cursor and clear widget focus', () => {
     f.press('ArrowRight');
     assertDeepEqual(f.state.renderer.cursor, { x: 1, y: 9 });
     assertDeepEqual(f.calls, [
-        ['unlock'], ['blocked'], ['cursor', 0, 9], ['prevent'],
-        ['unlock'], ['blocked'], ['cursor', 1, 9], ['prevent']
+        ['unlock'], ['blocked'], ['cursor', 0, 9], ['mirror'], ['announce', 'Case A10.'], ['prevent'],
+        ['unlock'], ['blocked'], ['cursor', 1, 9], ['mirror'], ['announce', 'Case B10.'], ['prevent']
     ]);
     const fallback = keyboardFixture({ cursor: null });
     fallback.press('ArrowUp');

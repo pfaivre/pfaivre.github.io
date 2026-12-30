@@ -5,8 +5,8 @@ export function createKeyboard() {
         var x = Math.max(0, Math.min(state.map.w - 1, c.x + dx));
         var y = Math.max(0, Math.min(state.map.h - 1, c.y + dy));
         state.renderer.set_cursor(x, y);
-        if (state.update_mirror) { state.update_mirror(); }
-        if (state.announce && state.coord_label) { state.announce('Case ' + state.coord_label(x, y) + '.'); }
+        state.update_mirror();
+        state.announce('Case ' + state.coord_label(x, y) + '.');
     }
 
     function on_key(e, state) {

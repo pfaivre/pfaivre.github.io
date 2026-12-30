@@ -443,7 +443,7 @@ export function createPointer({
             var removedDir = state.run.arrows[p.y][p.x];
             remove_arrow(state.run, p.x, p.y);
             state.renderer.sync();
-            if (update_mirror) { update_mirror(); }
+            update_mirror();
             state.renderer.arrow_fx(p.x, p.y, 'fx_arrow_shrink', removedDir);
             audio.remove();
             announce('Flèche retirée en ' + coord_label(p.x, p.y) + '.');

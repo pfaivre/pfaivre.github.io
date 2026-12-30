@@ -65,7 +65,7 @@ function gameActionsFixture(options) {
         },
         audio,
         announce: message => { calls.push(['announce', message]); },
-        update_mirror: opts.mirror ? () => { calls.push(['mirror']); } : undefined,
+        update_mirror: () => { calls.push(['mirror']); },
         coord_label: (x, y) => {
             calls.push(['coord', x, y]);
             return String.fromCharCode(65 + x) + (y + 1);
@@ -88,7 +88,7 @@ test('game actions: arrow placement and removal preserve stocks, effects, and an
     assertEqual(f.getRun().stock[1], 0);
     assertDeepEqual(f.calls, [
         ['decision', 1, 1, 'arrow', 1], ['occupied', 1, 1], ['place_arrow', 1, 1, 1],
-        ['sync'], ['arrow_fx', 1, 1, 'fx_arrow_pop', 1], ['audio_place'],
+        ['sync'], ['mirror'], ['arrow_fx', 1, 1, 'fx_arrow_pop', 1], ['audio_place'],
         ['coord', 1, 1], ['announce', 'Flèche droite posée en B2.']
     ]);
     f.calls.length = 0;
@@ -97,7 +97,7 @@ test('game actions: arrow placement and removal preserve stocks, effects, and an
     assertEqual(f.getRun().stock[1], 1);
     assertDeepEqual(f.calls, [
         ['decision', 1, 1, 'arrow', 1], ['occupied', 1, 1], ['remove_arrow', 1, 1],
-        ['sync'], ['arrow_fx', 1, 1, 'fx_arrow_shrink', 1], ['audio_remove'],
+        ['sync'], ['mirror'], ['arrow_fx', 1, 1, 'fx_arrow_shrink', 1], ['audio_remove'],
         ['coord', 1, 1], ['announce', 'Flèche retirée en B2.']
     ]);
 });
@@ -122,7 +122,7 @@ test('game actions: katana and arrow swaps preserve refunds and directional effe
     assertEqual(f.getRun().katana_stock, 0);
     assertDeepEqual(f.calls, [
         ['decision', 1, 1, 'katana', undefined], ['occupied', 1, 1], ['place_katana', 1, 1],
-        ['sync'], ['audio_place'], ['coord', 1, 1],
+        ['sync'], ['mirror'], ['audio_place'], ['coord', 1, 1],
         ['announce', 'Katana posé en B2 — Toudou coupera le buisson devant lui en marchant dessus.']
     ]);
     f.setSelected({ type: 'arrow', dir: 0 });
@@ -133,7 +133,7 @@ test('game actions: katana and arrow swaps preserve refunds and directional effe
     assertEqual(f.getRun().katana_stock, 1);
     assertDeepEqual(f.calls, [
         ['decision', 1, 1, 'arrow', 0], ['occupied', 1, 1], ['place_arrow', 1, 1, 0],
-        ['sync'], ['arrow_fx', 1, 1, 'fx_arrow_pop', 0], ['audio_place'], ['coord', 1, 1],
+        ['sync'], ['mirror'], ['arrow_fx', 1, 1, 'fx_arrow_pop', 0], ['audio_place'], ['coord', 1, 1],
         ['announce', 'Flèche haut posée en B2 — le katana est retiré (remboursé).']
     ]);
     f.setSelected({ type: 'katana' });
@@ -144,7 +144,7 @@ test('game actions: katana and arrow swaps preserve refunds and directional effe
     assertEqual(f.getRun().stock[0], 1);
     assertDeepEqual(f.calls, [
         ['decision', 1, 1, 'katana', undefined], ['occupied', 1, 1], ['place_katana', 1, 1],
-        ['sync'], ['arrow_fx', 1, 1, 'fx_arrow_shrink', 0], ['audio_place'], ['coord', 1, 1],
+        ['sync'], ['mirror'], ['arrow_fx', 1, 1, 'fx_arrow_shrink', 0], ['audio_place'], ['coord', 1, 1],
         ['announce', 'Katana posé en B2 — la flèche est retirée (remboursée).']
     ]);
     f.calls.length = 0;
@@ -153,7 +153,7 @@ test('game actions: katana and arrow swaps preserve refunds and directional effe
     assertEqual(f.getRun().katana_stock, 1);
     assertDeepEqual(f.calls, [
         ['decision', 1, 1, 'katana', undefined], ['occupied', 1, 1], ['remove_katana', 1, 1],
-        ['sync'], ['audio_remove'], ['coord', 1, 1], ['announce', 'Katana retiré en B2.']
+        ['sync'], ['mirror'], ['audio_remove'], ['coord', 1, 1], ['announce', 'Katana retiré en B2.']
     ]);
 });
 
