@@ -858,6 +858,38 @@ test('ai mode: new_game deals 14 tiles to the human and each opponent', () => {
     });
 });
 
+test('ai mode: AI_NAMES pool is 100 unique single-word names of 8 letters max', () => {
+    assert.equal(R.AI_NAMES.length, 100);
+    assert.equal(new Set(R.AI_NAMES).size, R.AI_NAMES.length, 'no duplicate names');
+    R.AI_NAMES.forEach(n => {
+        assert.ok([...n].length >= 1 && [...n].length <= 8, 'name within 8 letters: ' + n);
+        assert.ok(!/\s/.test(n), 'name is a single word (dump format): ' + n);
+    });
+});
+
+test('ai mode: new_game draws distinct random "IA <name>" opponent names', () => {
+    with_ai(3, () => {
+        R.new_game();
+        const names = R.getState().opponents.map(o => o.name);
+        names.forEach(n => {
+            assert.ok(n.startsWith('IA '), 'prefixed with "IA ": ' + n);
+            assert.ok(R.AI_NAMES.indexOf(n.slice(3)) !== -1, 'drawn from the pool: ' + n);
+        });
+        assert.equal(new Set(names).size, 3, 'names are distinct');
+    });
+});
+
+test('ai mode: dump round-trip preserves "IA <name>" opponent names', () => {
+    with_ai(2, () => {
+        R.new_game();
+        const s = R.getState();
+        const text = R.dump_state();
+        const d = R.parse_dump(text);
+        assert.ok(d, 'dump parses');
+        assert.deepEqual(d.opponents.map(o => o.name), s.opponents.map(o => o.name));
+    });
+});
+
 test('ai_play_turn: plays and validates a meld, human state untouched', () => {
     with_ai(1, () => {
         R.new_game();

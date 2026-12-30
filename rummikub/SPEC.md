@@ -77,8 +77,10 @@ meld recognition and table reorganization.
 
 ### 3.2 Against AI
 
-The player faces 1–3 AI opponents (named Camille, Théo, Léa) who take their
-turns automatically after each human turn. Three difficulty levels are available:
+The player faces 1–3 AI opponents who take their turns automatically after
+each human turn. Opponents are named « IA » plus a first name drawn at random
+from a pool of 100 common French names (8 letters max), distinct within a
+game — e.g. « IA Camille », « IA Théo ». Three difficulty levels are available:
 
 | Level | Behavior |
 |-------|----------|

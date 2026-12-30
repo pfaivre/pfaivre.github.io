@@ -6,10 +6,11 @@ Read [SPEC.md](SPEC.md) for the product specification.
 
 Rummikub is a French-language, installable/offline-capable PWA with two modes:
 solo training against the draw pile, or against 1–3 named AI opponents
-(Camille, Théo, Léa) with easy/normal/hard difficulty. It implements runs and
-sets, optional jokers, the 30-point initial meld, draw/undo/undo-last-move,
-turn validation, hints, animated auto-play, history, local saves, played-tile
-highlighting, a bug-report dialog, and a nine-step interactive guided tour.
+(« IA » + a random first name from a 100-name pool) with easy/normal/hard
+difficulty. It implements runs and sets, optional jokers, the 30-point initial
+meld, draw/undo/undo-last-move, turn validation, hints, animated auto-play,
+history, local saves, played-tile highlighting, a bug-report dialog, and a
+nine-step interactive guided tour.
 
 Winning normally means emptying the rack; AI games ending with an empty pool use
 fewest remaining tiles, with ties possible.
@@ -110,7 +111,7 @@ modules stay headless-safe for Node.
 | `index.html` | Complete French UI: table, rack, controls, history, new-game dialog, release-notes dialog, bug-report dialog, guided-tour panel. Loads shared CSS and the ES modules in dependency order, registers SW. |
 | `rummikub-version.mjs` | Version-comparison helpers (`version_number`, `is_newer_version`) and last-version-seen persistence (`RUMMIKUB_VERSION_KEY`, `load_last_version_seen`, `save_last_version_seen`). Imports `../storage.mjs`; DOM-free. |
 | `rummikub-release-notes.mjs` | Release notes data (`RELEASE_NOTES`, newest first, no cap), the current version derived from the newest entry (`RUMMIKUB_VERSION`), and the pure `filter_release_notes(notes, seen_version)`. Imports `rummikub-version.mjs`; DOM-free. |
-| `rummikub-rules.mjs` | Rules documentation, constants (`AI_NAMES` for opponent names), default settings, tile/pool creation, shuffling, scoring, run/set/table validation. Pure and DOM-free. No imports. |
+| `rummikub-rules.mjs` | Rules documentation, constants (`AI_NAMES`: pool of 100 French first names, 8 letters max, single words — new_game draws distinct random ones and prefixes them with "IA "), default settings, tile/pool creation, shuffling, scoring, run/set/table validation. Pure and DOM-free. No imports. |
 | `rummikub-engine.mjs` | Game state, new games, tile movement, meld creation/splitting, turn validation, draw/undo/undo-last-move, game endings, history, snapshots, validated localStorage persistence. Owns the shared `state`/`selected` and their setters. Tracks `move_stack` (per-move undo) and `last_played` (highlighting). No DOM or move search. |
 | `rummikub-remeld.mjs` | Budgeted stage-4 multi-meld reorganization: frees donor meld tiles and backtracks through valid repartitioning. |
 | `rummikub-hint.mjs` | Four-stage move search, initial-meld reachability checks, candidate simulation/safety checks, hint-plan execution. |

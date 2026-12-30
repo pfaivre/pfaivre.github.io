@@ -83,7 +83,7 @@ export function animate_turn_feedback(result) {
                 { boxShadow: '0 0 0 0 rgba(63, 166, 74, 0), 0 0 0 0 rgba(63, 166, 74, 0)', offset: 0.5 },
                 { boxShadow: '0 0 0 6px rgba(63, 166, 74, 1), 0 0 30px 6px rgba(63, 166, 74, 0.6)', offset: 0.75 },
                 { boxShadow: '0 0 0 0 rgba(63, 166, 74, 0), 0 0 0 0 rgba(63, 166, 74, 0)' }
-            ], { duration: 1800, easing: 'ease-in-out' });
+            ], { duration: 2600, easing: 'ease-in-out' });
             animate_win_spin();
         } else {
             table.animate([
@@ -147,6 +147,8 @@ export function animate_initial_deal() {
 // The wave runs across the melds (left to right, top to bottom). The delay
 // is proportional to the tile's position with no cap, so the wave stays
 // visible even on a crowded table (a cap made the last tiles flip together).
+// The spin is deliberately slow (1.7 s per tile, 55 ms stagger) so the
+// celebration lasts long enough to be enjoyed.
 export function animate_win_spin() {
     var tiles = document.querySelectorAll('.tile');
     for (var i = 0; i < tiles.length; i++) {
@@ -156,6 +158,6 @@ export function animate_win_spin() {
             { transform: 'perspective(700px) rotateY(180deg) scale(1.3) translateY(-6px)', boxShadow: '0 0 18px 4px rgba(255, 193, 7, 0.8)', offset: 0.5 },
             { transform: 'perspective(700px) rotateY(270deg) scale(1.15) translateY(-4px)', boxShadow: '0 0 0 2px rgba(255, 193, 7, 0.9)', offset: 0.75 },
             { transform: 'perspective(700px) rotateY(360deg) scale(1) translateY(0)', boxShadow: '0 0 0 0 rgba(255, 193, 7, 0)' }
-        ], { duration: 1100, delay: i * 35, easing: 'ease-in-out' });
+        ], { duration: 1700, delay: i * 55, easing: 'ease-in-out' });
     }
 }

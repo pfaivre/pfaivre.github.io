@@ -157,9 +157,12 @@ export function new_game() {
         // pre-round position and a reload re-runs the round (see auto.mjs)
         ai_round_pending: false
     };
+    // distinct random names from the pool, prefixed with "IA " so messages
+    // read naturally ("IA Camille réfléchit…"); n_opp <= 3 << AI_NAMES.length
+    var ai_names = shuffle(AI_NAMES.slice());
     for (var i = 0; i < n_opp; i++) {
         state.opponents.push({
-            name: AI_NAMES[i % AI_NAMES.length],
+            name: 'IA ' + ai_names[i],
             rack: pool.slice(RACK_SIZE * (i + 1), RACK_SIZE * (i + 2)),
             initial_done: false,
             thinking: false

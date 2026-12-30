@@ -24,7 +24,7 @@
      rack: 7N 3R 11B J
      table: [1N 1R 1B] [5B 6B 7B] [9O 10O J]
      pool: 13O 13B 12R ...
-     opp: IA 1 init=0 rack=5N 6N 7N
+     opp: IA Camille init=0 rack=5N 6N 7N
      start-rack: ...      <- only when the turn has pending (unvalidated)
      start-table: [...]       changes: the committed position to restore
 
