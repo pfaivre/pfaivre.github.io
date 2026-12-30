@@ -4,10 +4,8 @@
    board_hash, move_count_on, other, NEIGHBORS/NEIGHBOR_JUMP, IS_EDGE/IS_CORNER,
    ZOB_TURN, RED/BLUE/EMPTY/BLOCKED, CELL_COUNT). This file is pure itself:
    no DOM, no timers, no state that survives a call, so it runs headless in
-   the unit tests (module syntax stripped) and inside the Web Worker. The only
-   module-level mutable data are scratch buffers (SCAN_REACH/SCAN_ADJ/
-   REACH_OPP_SCRATCH), rewritten at the start of every use; scan_board hands
-   two of them out as *_scratch fields valid only until the next call.
+   the unit tests (module syntax stripped) and inside the Web Worker. All
+   scratch buffers are allocated per call — no module-level mutable state.
 
    Design follows the research notes in AI-NOTES.md: iterative-deepening
    negamax with alpha-beta pruning, move ordering (captures, then valuable
@@ -65,14 +63,6 @@ export var EVAL_WEIGHTS = { piece: 10, mob: 1, hang: 3, corner: 4, edge: 1, pot:
 
 /* ---------- evaluation ---------- */
 
-// Scratch buffers reused across scan_board calls (the AI is single-threaded
-// and scan_board never re-enters itself), zeroed at the start of each call —
-// avoids allocating four Int8Array(CELL_COUNT) per evaluation. scan_board
-// returns them as its adj_scratch/reach_scratch fields: shared module buffers,
-// so a result's scratch rows are valid only until the next scan_board call.
-export var SCAN_REACH = [new Int8Array(CELL_COUNT), new Int8Array(CELL_COUNT)];
-export var SCAN_ADJ = [new Int8Array(CELL_COUNT), new Int8Array(CELL_COUNT)];
-
 // One pass over the board computing, per side (indexed by player value,
 // 1 = RED, 2 = BLUE):
 //   - pot: empty cells within Chebyshev distance 2 of a piece (clone targets,
@@ -84,12 +74,12 @@ export var SCAN_ADJ = [new Int8Array(CELL_COUNT), new Int8Array(CELL_COUNT)];
 //   - mob: legal-move count of the side (empty cells within distance 2 of a
 //     piece, counted per piece like legal_moves_on, i.e. with multiplicity)
 //   - counts: { red, blue, empty, blocked }, same as counts_on
-// Only the small per-side summary arrays are freshly allocated per call.
+// The adj_scratch/reach_scratch tables are fresh Int8Arrays per call: a
+// result stays valid across recursive scan_board calls, so consumers never
+// risk reading clobbered data.
 export function scan_board(board) {
-    var reach = SCAN_REACH;
-    var adj = SCAN_ADJ;
-    reach[0].fill(0); reach[1].fill(0);
-    adj[0].fill(0); adj[1].fill(0);
+    var reach = [new Int8Array(CELL_COUNT), new Int8Array(CELL_COUNT)];
+    var adj = [new Int8Array(CELL_COUNT), new Int8Array(CELL_COUNT)];
     var pot = [0, 0, 0], hang = [0, 0, 0], cor = [0, 0, 0], edge = [0, 0, 0], mob = [0, 0, 0];
     var red = 0, blue = 0;
     for (var i = 0; i < CELL_COUNT; i++) {
@@ -135,9 +125,8 @@ export function scan_board(board) {
     }
     return { pot: pot, hang: hang, cor: cor, edge: edge, mob: mob,
              counts: { red: red, blue: blue, empty: empty, blocked: blocked },
-             // the scratch tables themselves — SHARED module buffers, valid
-             // only until the next scan_board call (consumers must read what
-             // they need before any recursive call rescans):
+             // the scratch tables themselves (fresh per call, safe to hold
+             // across recursive scan_board calls):
              // - adj_scratch[p-1][j] = number of p pieces adjacent to j, i.e.
              //   captures_on(board, j, p): the flips an enemy move landing on
              //   j would make
@@ -229,20 +218,15 @@ export function captures_on(board, to, opp) {
 // the origin piece is attackable next move (the jump saves it) and in the
 // endgame. Precedent: the gataxx engine's JumpCut (worth ~+88 Elo there). A
 // subset of legal_moves_on, and empty exactly when legal_moves_on is.
-// Scratch buffer for the opponent-reach bitmap in ai_moves_on, reused
-// across calls (zeroed at the start of each use) instead of allocating a new
-// Int8Array per node.
-export var REACH_OPP_SCRATCH = new Int8Array(CELL_COUNT);
 
 // Cells the opponent could land on next (within Chebyshev 2 of an enemy
-// piece), built into REACH_OPP_SCRATCH. Called lazily — only once a dominated
+// piece), returned as a fresh Int8Array. Called lazily — only once a dominated
 // jump is actually found — because the scan costs a full pass over the enemy
 // pieces and most nodes have no dominated jump at all. The result is a pure
 // function of the board, so lazy building yields exactly the same kept set as
 // building it up front.
 export function scan_reach_opp(board, opp) {
-    var reachOpp = REACH_OPP_SCRATCH;
-    reachOpp.fill(0);
+    var reachOpp = new Int8Array(CELL_COUNT);
     for (var i = 0; i < CELL_COUNT; i++) {
         if (board[i] !== opp) {
             continue;
@@ -442,9 +426,15 @@ export function new_search_ctx(budget_ms) {
         jump_cut: false,
         margin: 0,
         report: null,
-        st: null // { hash, counts }: incremental cells_hash/counts_on of the
+        st: null, // { hash, counts }: incremental cells_hash/counts_on of the
         // shared board, maintained by apply_on/unapply_on (lazy init in
         // negamax/quiescence, fresh at every root call)
+        // Separate captured-cells pools for negamax and quiescence, indexed
+        // by ply. They must stay independent: negamax at ply N can call
+        // quiescence at ply N (depth <= 0 early return), and sharing one pool
+        // would let the quiescence call clobber negamax's in-flight cap array.
+        negamax_cap_pool: null,
+        quiescence_cap_pool: null
     };
 }
 
@@ -506,15 +496,14 @@ export function quiescence(board, player, alpha, beta, ctx, qleft, ply) {
         return stand;
     }
     // captures only, counted straight from the scan's scratch tables (the
-    // reach table is the jump-cut's opponent-landing bitmap); cap_moves_on
-    // consumes both rows into `caps` before any recursion can rescan them
+    // reach table is the jump-cut's opponent-landing bitmap)
     var caps = cap_moves_on(board, player, opp, s.adj_scratch[opp - 1], s.reach_scratch[opp - 1], c.empty, ctx.jump_cut);
     if (caps.length === 0) {
         return stand;
     }
     caps.sort(function(a, b) { return b.key - a.key; });
     var best = stand;
-    var pool = ctx.cap_pool || (ctx.cap_pool = []);
+    var pool = ctx.quiescence_cap_pool || (ctx.quiescence_cap_pool = []);
     for (var k = 0; k < caps.length; k++) {
         // make/unmake on the shared board; the captured-cells list is pooled
         // per ply so the recursion can't clobber it before the unmake
@@ -599,7 +588,7 @@ export function negamax(board, player, depth, alpha, beta, ctx, qleft, ply) {
     var orig_alpha = alpha;
     var best = -Infinity;
     var best_move = null;
-    var pool = ctx.cap_pool || (ctx.cap_pool = []);
+    var pool = ctx.negamax_cap_pool || (ctx.negamax_cap_pool = []);
     for (var i = 0; i < moves.length; i++) {
         // make/unmake on the shared board (no board copy per node)
         var cap = pool[ply] || (pool[ply] = []);
