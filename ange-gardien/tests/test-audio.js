@@ -171,6 +171,19 @@ test('audio: move events with a wall toggle route to the toggle sound', () => {
     assertDeepEqual(h.starts.map(n => n.t), [0, 0, 0.1]);
 });
 
+test('audio: carrot pickup respects mute and retains its enabled chime', () => {
+    const h = fake_audio('running');
+    h.A.set_music(false);
+    h.A.set_sound(false);
+    h.starts.length = 0;
+    h.A.sfx('move', { carrot: true });
+    assertEqual(h.starts.length, 0, 'muted carrot pickup emits no oscillators');
+    h.A.set_sound(true);
+    h.A.sfx('move', { carrot: true });
+    assertDeepEqual(h.starts.map(n => n.f), [340, 120, 880]);
+    assertDeepEqual(h.starts.map(n => n.t), [0, 0, 0.07]);
+});
+
 test('audio: shipped scheduler wraps every layer through two complete loops', () => {
     for (const name of E.AGAUDIO._music.order) {
         const h = fake_audio(name);

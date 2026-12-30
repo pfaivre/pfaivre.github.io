@@ -330,7 +330,7 @@ export function createAudio({
                 if (ev && ev.toggle) { sfx('toggle', ev); }
                 if (ev && ev.carrot) {
                     blip(180, 0.09, 'square', 0.12, 120);
-                    tone(880, t + 0.07, 0.16, 'sine', 0.2, sfx_gain);
+                    if (sound_on) { tone(880, t + 0.07, 0.16, 'sine', 0.2, sfx_gain); }
                 }
                 if (ev && ev.coin && sound_on) {
                     var f = coin_freq(ev.coin);
