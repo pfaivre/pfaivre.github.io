@@ -659,7 +659,8 @@ interaction. Sound and music can be controlled independently and their settings 
 - The full game is playable by keyboard with visible focus.
 - A screen-reader text mirror exposes the board row by row, including objects, pickups,
   placements, Toudou's position and facing, the keyboard cursor, remaining stocks, timer
-  state, and wall states. It refreshes after placement, removal, and cursor movement.
+  state, and wall states. It refreshes after placement, removal, and cursor movement,
+  and whenever the displayed whole second changes.
 - The **Minuteur désactivé** setting is an explicit, persisted opt-in for players who need
   untimed play. It disables the countdown, automatic launch, and time-out losses; the HUD
   and screen-reader mirror expose the untimed state. It is never inferred automatically.

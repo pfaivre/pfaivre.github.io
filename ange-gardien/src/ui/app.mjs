@@ -336,6 +336,7 @@ import { createAudio } from '../audio/engine.mjs';
         get_modal: function() { return modal; },
         get_renderer: function() { return renderer; },
         announce: AGAccessibility.announce,
+        update_timer_mirror: AGAccessibility.update_timer_mirror,
         request_animation_frame: function(callback) { requestAnimationFrame(callback); }
     });
     var AGMenuActions = createMenuActions({

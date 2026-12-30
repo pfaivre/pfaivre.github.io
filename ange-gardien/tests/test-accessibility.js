@@ -128,6 +128,38 @@ test('accessibility: board mirror announces the opt-in untimed state', () => {
     assertTrue(!text.includes('Temps restant'));
 });
 
+test('accessibility: timer mirror refreshes only when the displayed second changes', () => {
+    const f = accessibilityFixture({});
+    const run = f.getRun();
+    let writes = 0;
+    let text = '';
+    Object.defineProperty(f.elements.mirror, 'textContent', {
+        get: () => text,
+        set: value => { writes++; text = value; }
+    });
+    run.time_left = 60;
+    f.api.update_mirror();
+    assertEqual(writes, 1);
+    assertTrue(text.includes('Temps restant : 60 s.'));
+    run.time_left = 59.5;
+    f.api.update_timer_mirror();
+    assertEqual(writes, 1, 'the same displayed second does not rebuild the board');
+    run.time_left = 59;
+    f.api.update_timer_mirror();
+    assertEqual(writes, 2);
+    assertTrue(text.includes('Temps restant : 59 s.'));
+    run.time_left = 58.5;
+    f.api.update_timer_mirror();
+    assertEqual(writes, 2);
+    run.timer_disabled = true;
+    run.time_left = Infinity;
+    f.api.update_timer_mirror();
+    assertEqual(writes, 3);
+    assertTrue(text.includes('Minuteur désactivé.'));
+    f.api.update_timer_mirror();
+    assertEqual(writes, 3, 'the static untimed state is not rewritten');
+});
+
 test('accessibility: mirror preserves singular wild, finite katana, and absent optional text', () => {
     const f = accessibilityFixture({ wild: 1, katana: 3, taken: false,
         toggle: false, vegetable: false, cursor: null });
@@ -152,10 +184,11 @@ test('accessibility: app consumers, loaders, offline shell, and documentation de
     assertTrue(app.includes('announce: AGAccessibility.announce'));
     assertTrue(app.includes('announce_level: AGAccessibility.announce_level'));
     assertTrue(app.includes('update_mirror: AGAccessibility.update_mirror'));
+    assertTrue(app.includes('update_timer_mirror: AGAccessibility.update_timer_mirror'));
     assertTrue(app.includes('veg_label: AGAccessibility.veg_label'));
     assertTrue(menuActions.includes('announce(save.settings.sound'));
     assertTrue(app.includes('AGAccessibility.update_mirror()'));
-    ['veg_label', 'announce', 'update_mirror', 'announce_level'].forEach(name => {
+    ['veg_label', 'announce', 'update_mirror', 'update_timer_mirror', 'announce_level'].forEach(name => {
         assertTrue(!app.includes('function ' + name + '('), name + ' moved out of app.mjs');
     });
     const index = read_src('index.html');

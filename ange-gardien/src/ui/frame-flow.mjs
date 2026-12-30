@@ -3,7 +3,7 @@ export function createFrameFlow({
     AGWidgetFlow, AGMenuScreens, AGOverlayScreens, AGGameScreen,
     AGGuideFlow, AGModalFlow, AGAttemptFlow,
     get_screen, get_run, get_modal, get_renderer,
-    announce, request_animation_frame
+    announce, update_timer_mirror, request_animation_frame
 }) {
     var last_ts = -1;
 
@@ -52,6 +52,7 @@ export function createFrameFlow({
         AGAttemptFlow.on_state_change();
         AGGuideFlow.open_next_guide();
         AGAttemptFlow.open_pending_win(ts);
+        if (update_timer_mirror) { update_timer_mirror(); }
     }
 
     function loop(ts) {

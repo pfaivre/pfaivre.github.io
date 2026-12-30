@@ -44,6 +44,8 @@ export function createAccessibility({
         return labels.length ? coord_label(x, y) + ' : ' + labels.join(', ') : null;
     }
 
+    var mirror_timer_second;
+
     function update_mirror() {
         var run = get_run();
         if (!run) { return; }
@@ -61,13 +63,14 @@ export function createAccessibility({
         }
         var renderer = get_renderer ? get_renderer() : null;
         var cursor = renderer && renderer.cursor;
+        var timer_second = run.timer_disabled ? null : Math.ceil(run.time_left);
         get_elements().mirror.textContent =
             'Niveau ' + (tier + 1) + '. Grille ' + map.w + 'x' + map.h + '. ' +
             'Toudou case ' + coord_label(run.x, run.y) + ', face ' + DIR_LABEL[run.dir] + '. ' +
             (cursor ? 'Curseur case ' + coord_label(cursor.x, cursor.y) + '. ' : '') +
             'Carottes restantes : ' + run.carrots_left + ' sur ' + map.carrots_total + '. ' +
             'Pièces ramassées : ' + run.coins_collected.length + '. ' +
-            (run.timer_disabled ? 'Minuteur désactivé. ' : 'Temps restant : ' + Math.ceil(run.time_left) + ' s. ') +
+            (run.timer_disabled ? 'Minuteur désactivé. ' : 'Temps restant : ' + timer_second + ' s. ') +
             'Plateau. ' + rows.join(' ') + ' ' +
             'Flèches restantes — haut : ' + s[0] + ', droite : ' + s[1] +
             ', bas : ' + s[2] + ', gauche : ' + s[3] +
@@ -75,6 +78,14 @@ export function createAccessibility({
                 (run.stock_wild > 1 ? 's' : '') + ', utilisable' +
                 (run.stock_wild > 1 ? 's' : '') + ' dans toute direction' : '') + '. ' +
             'Katanas restants : ' + (run.katana_stock === Infinity ? '∞' : run.katana_stock) + '.';
+        mirror_timer_second = timer_second;
+    }
+
+    function update_timer_mirror() {
+        var run = get_run();
+        if (!run) { return; }
+        var timer_second = run.timer_disabled ? null : Math.ceil(run.time_left);
+        if (!Object.is(timer_second, mirror_timer_second)) { update_mirror(); }
     }
 
     function announce_level() {
@@ -88,6 +99,7 @@ export function createAccessibility({
         announce: announce,
         veg_label: veg_label,
         update_mirror: update_mirror,
+        update_timer_mirror: update_timer_mirror,
         announce_level: announce_level
     };
 }
