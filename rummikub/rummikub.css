@@ -443,6 +443,11 @@ body,
 
 .tile.selected {
     background-color: rgba(var(--ink-color), 0.15);
+    /* outline rather than box-shadow alone: some Android Chrome GPUs fail to
+       render a 0-blur spread box-shadow, leaving selected tiles with no
+       visible ring. outline is uniformly supported. */
+    outline: 2px solid rgb(var(--ink-color));
+    outline-offset: 0;
     box-shadow: 0 0 0 2px rgb(var(--ink-color));
     transform: translateY(-3px);
 }
@@ -861,12 +866,13 @@ body,
         color: #d0d0d0;
     }
 
-    /* #ffd54f, a yellower amber than the base #a16207: on the dark card the
-       rouge #ff8a80 and a plain orange sit only ~25° of hue apart, which some
-       displays compress; 45° (yellow) keeps orange clearly off red */
+    /* #ffb74d, an amber-orange: on the dark card the rouge #ff8a80 and a
+       plain orange sit close in hue, which some displays compress. This
+       value keeps orange clearly off red while staying recognizably orange
+       rather than drifting into yellow. */
     .tile.color-orange,
     .mini-tile.color-orange {
-        color: #ffd54f;
+        color: #ffb74d;
     }
 
     .tile.color-rouge,
