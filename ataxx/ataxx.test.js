@@ -1096,6 +1096,10 @@ test('persistence: settings are saved and restored; malformed data is rejected',
             '{"game":{"board":"nope"}}',
             '{"game":{"board":' + validBoard + ',"turn":9,"over":false,"winner":0,"move_count":0,"history":[],"moves_log":[],"last_move":null,"last_captured_cells":[]}}',
             '{"game":{"board":' + validBoard + ',"turn":1,"over":false,"winner":0,"move_count":0,"history":[{"board":[1]}],"moves_log":[],"last_move":null,"last_captured_cells":[]}}',
+            // non-string moves_log entries must be rejected (not silently filtered):
+            // filtering would shorten the array after log_len was validated
+            '{"game":{"board":' + validBoard + ',"turn":1,"over":false,"winner":0,"move_count":0,"history":[],"moves_log":[42],"last_move":null,"last_captured_cells":[]}}',
+            '{"game":{"board":' + validBoard + ',"turn":1,"over":false,"winner":0,"move_count":0,"history":[],"moves_log":["ok",null],"last_move":null,"last_captured_cells":[]}}',
         ];
         for (const bad of bads) {
             store.set('ataxx-game', bad);
