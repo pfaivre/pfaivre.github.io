@@ -159,7 +159,10 @@ export function new_game() {
         // stack of position snapshots, one per pending tile move this turn,
         // for the "undo last move" button (cleared on validate/draw/undo)
         move_stack: [],
-        // ids of tiles played in the last committed turn, for highlighting
+        // ids of tiles moved since the human's own last turn, for the
+        // gold-dot highlighting: reset by the human's validate/draw,
+        // appended by each AI turn (ai_play_turn) so all opponents' moves
+        // of the round stay highlighted
         last_played: [],
         // true while an AI round is in progress: the save then holds the
         // pre-round position and a reload re-runs the round (see auto.mjs)
@@ -504,6 +507,10 @@ export function validate_turn() {
             tiles: played_now.slice(),
             points: pts
         });
+        // the human's own committed turn resets the highlight window to
+        // just these tiles (AI turns append to it until the human acts
+        // again; when the AI validates inside run_as, run_as restores the
+        // previous list and ai_play_turn appends after)
         state.last_played = played_now.map(function(t) { return t.id; });
     } else {
         state.last_played = [];
@@ -546,7 +553,7 @@ export function draw_tile() {
     state.rack.push(drawn);
     record_history({ type: 'draw', tiles: [drawn], points: 0 });
     reset_turn_baseline();
-    state.last_played = [];
+    state.last_played = []; // the human's draw clears the highlight window
     selected = [];
     save_game();
 }

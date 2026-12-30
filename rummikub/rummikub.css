@@ -887,15 +887,19 @@ body.modal-open {
     margin-bottom: 0;
 }
 
-/* Tiles played in the last committed turn: a subtle gold dot in the corner
-   so the player can see what the previous player (or the AI) just placed.
-   Tiles played so far in the current (pending) turn get a green tint
-   instead, distinguishing "already committed" from "not yet validated". */
-.tile.just-played {
+/* Tiles moved since the human's own last turn carry a subtle gold dot in
+   the corner so the player can see what changed on the table: their own
+   last committed turn plus every opponent's moves since (just-played),
+   and the tiles moved so far in the current pending turn
+   (just-played-pending). Both classes share the same dot style; they stay
+   distinct in the markup for potential later differentiation. */
+.tile.just-played,
+.tile.just-played-pending {
     position: relative;
 }
 
-.tile.just-played::after {
+.tile.just-played::after,
+.tile.just-played-pending::after {
     content: '';
     position: absolute;
     top: 2px;
@@ -907,17 +911,10 @@ body.modal-open {
     pointer-events: none;
 }
 
-.tile.just-played-pending {
-    background-color: rgba(63, 166, 74, 0.12);
-}
-
 @media (prefers-color-scheme: dark) {
-    .tile.just-played::after {
+    .tile.just-played::after,
+    .tile.just-played-pending::after {
         background-color: #ffb74d;
-    }
-
-    .tile.just-played-pending {
-        background-color: rgba(126, 212, 145, 0.15);
     }
 }
 

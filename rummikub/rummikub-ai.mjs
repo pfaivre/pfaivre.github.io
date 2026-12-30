@@ -69,11 +69,13 @@ export function ai_play_turn(opp, difficulty, on_step) {
     for (var i = h0; i < state.history.length; i++) {
         state.history[i].player = opp.name;
     }
-    // record which tiles the AI played for table highlighting
+    // record which tiles the AI played for table highlighting: append to
+    // the existing ids so every opponent's move since the human's own last
+    // turn stays highlighted (the human's validate/draw resets the list).
+    // An AI that draws moves no table tile, so the list is left untouched.
     if (summary.played && summary.played.length > 0) {
-        state.last_played = summary.played.map(function(t) { return t.id; });
-    } else {
-        state.last_played = [];
+        state.last_played = (state.last_played || []).concat(
+            summary.played.map(function(t) { return t.id; }));
     }
     if (summary.won) {
         // the AI emptied its rack

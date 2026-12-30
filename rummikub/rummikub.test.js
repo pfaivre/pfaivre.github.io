@@ -948,6 +948,57 @@ test('ai_play_turn records last_played for the table highlight', () => {
     });
 });
 
+test('ai_play_turn appends to last_played so earlier opponents stay highlighted', () => {
+    with_ai(2, () => {
+        R.new_game();
+        const s = R.getState();
+        s.table = [];
+        s.last_played = ['h1', 'h2']; // the human's just-validated tiles
+        const opp1 = s.opponents[0];
+        opp1.rack = [T('a', 0, 5), T('b', 1, 5), T('c', 2, 5), T('x', 0, 1)];
+        opp1.initial_done = true;
+        const sum1 = R.ai_play_turn(opp1, 'normal');
+        assert.equal(sum1.played.length, 3);
+        assert.deepEqual(s.last_played, ['h1', 'h2'].concat(sum1.played.map(t => t.id)),
+            'first opponent appends after the human tiles');
+        const opp2 = s.opponents[1];
+        opp2.rack = [T('d', 0, 9), T('e', 1, 9), T('f', 2, 9), T('y', 1, 2)];
+        opp2.initial_done = true;
+        const sum2 = R.ai_play_turn(opp2, 'normal');
+        assert.equal(sum2.played.length, 3);
+        assert.deepEqual(s.last_played,
+            ['h1', 'h2'].concat(sum1.played.map(t => t.id), sum2.played.map(t => t.id)),
+            'second opponent keeps the first opponent tiles highlighted');
+    });
+});
+
+test('ai_play_turn draw leaves last_played untouched', () => {
+    with_ai(1, () => {
+        R.new_game();
+        const s = R.getState();
+        const opp = s.opponents[0];
+        s.table = [];
+        s.initial_done = true;
+        opp.initial_done = true;
+        opp.rack = [T('a', 0, 1), T('b', 1, 2)]; // nothing playable, nothing to extend
+        s.last_played = ['h1'];
+        const sum = R.ai_play_turn(opp, 'normal');
+        assert.equal(sum.drew, true);
+        assert.deepEqual(s.last_played, ['h1'], 'an AI draw keeps the previous highlights');
+    });
+});
+
+test('human validate resets the accumulated last_played window', () => {
+    R.settings.mode = 'training';
+    setup({ rack: [T('a', 0, 12), T('b', 1, 12), T('c', 2, 12), T('d', 0, 9)], table: [], initial_done: false });
+    const s = R.getState();
+    s.last_played = ['old1', 'old2']; // opponents' moves since the human's last turn
+    R.create_meld([T('a', 0, 12), T('b', 1, 12), T('c', 2, 12)]);
+    assert.equal(R.validate_turn().ok, true);
+    assert.deepEqual(s.last_played, ['a', 'b', 'c'],
+        'validate resets the window to the human\'s own tiles');
+});
+
 test('run_as preserves move_stack and restores last_played', () => {
     with_ai(1, () => {
         R.new_game();

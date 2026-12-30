@@ -100,8 +100,10 @@ Within `state`, the engine also tracks `move_stack` (per-move position
 snapshots for the undo-last-move button, pushed by input handlers — and by
 the auto-play loop in auto.mjs — before each mutation, cleared on
 validate/draw/undo/AI-round-end via `reset_turn_baseline()`) and `last_played`
-(tile ids played in the last committed turn, for the gold-dot highlighting;
-set by `validate_turn` and `ai_play_turn`). **Every state constructor must
+(ids of tiles moved since the human's own last turn, for the gold-dot
+highlighting: reset by the human's `validate_turn`/`draw_tile`, appended by
+each `ai_play_turn` so every opponent's moves of the round stay highlighted,
+left untouched when an AI draws). **Every state constructor must
 initialize both fields** (`new_game`, `restore_saved_payload`, `load_dump` in
 dump.mjs, `board_tour_install_step` in board-tour.mjs): `render()` and the
 input handlers read them unguarded (`state.move_stack.length`), so omitting

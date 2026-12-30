@@ -65,7 +65,8 @@ export function set_ai_view(v) { ai_view = v; }
 // compute_play_highlight_ids() — deriving them inside make_tile_element
 // would recompute them for every tile (O(n²) per render). pending: tiles
 // moved from the rack to the table during the current unvalidated turn;
-// last: tiles played in the last committed turn.
+// last: tiles moved since the human's own last turn (their last committed
+// turn plus every AI move since — state.last_played).
 export var play_highlight_ids = { pending: {}, last: {} };
 
 export function compute_play_highlight_ids() {

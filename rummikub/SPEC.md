@@ -240,12 +240,15 @@ can be closed with **Fermer**, the backdrop, or Escape.
 
 ### 5.10 Played-tile highlighting
 
-Tiles played in the last committed turn carry a small gold dot in their
-top-right corner, so the player can see what the previous player (human or
-AI) just placed. Tiles the current player has moved so far during their
-pending (unvalidated) turn get a subtle green background tint instead,
-distinguishing committed plays from work in progress. Both highlights
-clear when the next turn is committed.
+Tiles moved since the human's own last turn carry a small gold dot in their
+top-right corner, so the player can see everything that changed on the
+table: their own last committed turn plus every opponent's moves since.
+With several AI opponents, each opponent's tiles stay highlighted for the
+whole round instead of only the last opponent's; an opponent that draws
+moves no table tile and leaves the highlights untouched. Tiles moved so far
+during the current pending (unvalidated) turn carry the same dot (the
+`just-played` and `just-played-pending` classes share one style). The
+highlight window resets when the human validates or draws.
 
 ## 6. Screens and user interface
 
