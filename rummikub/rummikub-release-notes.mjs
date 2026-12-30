@@ -18,6 +18,7 @@ export var RELEASE_NOTES = [
             'Correction : l\'animation de victoire fait désormais vague jusqu\'au bout (les dernières tuiles ne se retournent plus toutes ensemble), et elle est plus lente pour durer plus longtemps.',
             'Correction : le surlignage des tuiles sélectionnées s\'affiche mieux sur Chrome Android.',
             'Correction : la page ne défile plus derrière une fenêtre ouverte (nouvelle partie, nouveautés, signalement).',
+            'L\'adversaire qui réfléchit est maintenant encore plus visible : son encadré vert s\'accompagne d\'un léger fond teinté de vert.',
             'Mode sombre : l\'orange des tuiles tire moins sur le jaune.'
         ] },
     { version: 'v13',

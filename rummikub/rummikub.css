@@ -211,6 +211,9 @@ header .header-back {
 
 .opponent.thinking {
     border-color: #3fa64a;
+    /* subtle green tint on top of the outline, so the active opponent stands
+       out even more; kept well below the winner's 0.12 gold tint */
+    background-color: rgba(63, 166, 74, 0.08);
 }
 
 .opponent.winner {
@@ -971,6 +974,12 @@ body.modal-open {
     #rack.drop-target,
     .rack-row.drop-target {
         outline-color: #66bb6a;
+    }
+
+    /* the thinking tint uses the lighter dark-mode green, as the base dark
+       green would be too dim on the dark card */
+    .opponent.thinking {
+        background-color: rgba(126, 212, 145, 0.10);
     }
 }
 
