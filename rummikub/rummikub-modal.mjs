@@ -233,8 +233,11 @@ export function build_release_notes_content(shown, fresh_versions) {
         section.className = 'release-notes-entry';
         var heading = document.createElement('h3');
         heading.className = 'release-notes-version';
-        heading.textContent = entry.version;
-        if (fresh_versions && fresh_versions.indexOf(entry.version) !== -1) {
+        var fresh = fresh_versions && fresh_versions.indexOf(entry.version) !== -1;
+        // trailing space before the badge: without it the accessible name
+        // reads « v14Nouveau » as one word (a CSS margin only fixes visuals)
+        heading.textContent = fresh ? entry.version + ' ' : entry.version;
+        if (fresh) {
             var badge = document.createElement('span');
             badge.className = 'release-notes-new';
             badge.textContent = 'Nouveau';
@@ -310,14 +313,30 @@ export function close_bug_report_modal() {
 // execCommand fallback for older browsers; shows brief feedback on the
 // button only when the copy actually succeeded (execCommand reports failure
 // by returning false, not by throwing).
+// Copy feedback state: the canonical label is captured on the first click
+// (while the button still shows its pristine label), and a single shared
+// timer is cancelled and rescheduled on each success — capturing the label
+// inside the async callback let a second click within the feedback window
+// record « Copié ! » as the "original", leaving the button stuck on it.
+var copy_feedback_label = null;
+var copy_feedback_timer = null;
+
 export function copy_bug_report() {
     var content = document.getElementById('bug-report-content');
     var btn = document.getElementById('btn-copy-bug-report');
     var text = content.textContent;
+    if (copy_feedback_label === null) {
+        copy_feedback_label = btn.textContent;
+    }
     function done() {
-        var original = btn.textContent;
         btn.textContent = 'Copié !';
-        setTimeout(function() { btn.textContent = original; }, 1500);
+        if (copy_feedback_timer !== null) {
+            clearTimeout(copy_feedback_timer);
+        }
+        copy_feedback_timer = setTimeout(function() {
+            btn.textContent = copy_feedback_label;
+            copy_feedback_timer = null;
+        }, 1500);
     }
     if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(text).then(done, function() { fallback_copy(text, done); });

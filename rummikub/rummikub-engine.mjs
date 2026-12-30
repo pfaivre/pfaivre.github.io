@@ -169,8 +169,8 @@ export function new_game() {
         opponents: [],  // AI mode: [{ name, rack, initial_done, thinking }]
         game_id: ++game_counter,
         history: [],
-        // stack of position snapshots, one per pending tile move this turn,
-        // for the "undo last move" button (cleared on validate/draw/undo)
+        // stack of position snapshots, one per pending action this turn,
+        // for the "undo last action" button (cleared on validate/draw/undo)
         move_stack: [],
         // ids of tiles moved since the human's own last turn, for the
         // gold-dot highlighting: reset by the human's validate/draw,
@@ -302,39 +302,55 @@ export function normalize_meld(meld) {
     }
     // Joker order is load-bearing: has_pending_changes() compares tile ids
     // in order, so normalizing must be idempotent — running it twice must
-    // not swap same-token tiles. Gaps and end-appends take jokers in their
-    // original order (shift); start-appends unshift one at a time, which
-    // preserves order only when taking from the end (pop).
+    // not swap same-token tiles. Two passes: first compute the joker slots
+    // from the numbered tiles and the joker count alone (gaps left to right,
+    // then the end, then the start when the end is blocked at 13, then
+    // overflow), then walk the final sequence left to right consuming the
+    // jokers in their original order. The old one-pass version mixed shift()
+    // and pop() per slot, which broke idempotence whenever jokers filled
+    // both a gap (or the end) and the start: the meld oscillated between two
+    // id orders and flipped has_pending_changes() on no-op interactions.
     var jokers = meld.filter(function(t) { return t.color === 'joker'; });
     var numbered = meld.filter(function(t) { return t.color !== 'joker'; })
         .sort(function(a, b) { return a.number - b.number; });
-    var ordered = [];
+    // pass 1: slot counts — they depend only on the numbered tiles and the
+    // joker count, never on where the jokers currently sit, which is what
+    // makes the whole normalization idempotent
+    var gap_slots = []; // jokers placed BEFORE numbered[k]
+    var remaining = jokers.length;
     var prev = null;
     for (var k = 0; k < numbered.length; k++) {
-        while (prev !== null && prev + 1 < numbered[k].number && jokers.length > 0) {
-            ordered.push(jokers.shift());
-            prev++;
-        }
-        ordered.push(numbered[k]);
+        var take = prev === null ? 0 :
+            Math.min(numbered[k].number - prev - 1, remaining);
+        gap_slots.push(take);
+        remaining -= take;
         prev = numbered[k].number;
     }
-    var low = numbered[0].number;
-    while (jokers.length > 0) {
-        if (prev + 1 <= 13) {
-            ordered.push(jokers.shift());
-            prev++;
-        } else if (low - 1 >= 1) {
-            // the end is blocked at 13: extend at the start, one tile at a
-            // time, while there is still room above 1 (unshift reverses, so
-            // take from the end to keep the jokers' original order)
-            ordered.unshift(jokers.pop());
-            low--;
-        } else {
-            // no room left within 1..13: the meld is longer than a full run
-            // and cannot be valid, but the leftover jokers must stay in it
-            // instead of vanishing from the game
+    var end_slots = Math.min(13 - prev, remaining);
+    remaining -= end_slots;
+    var start_slots = Math.min(numbered[0].number - 1, remaining);
+    remaining -= start_slots;
+    // pass 2: build the final sequence left to right, taking the jokers in
+    // their original order (shift) for every slot, start slots included
+    var ordered = [];
+    var s;
+    for (s = 0; s < start_slots; s++) {
+        ordered.push(jokers.shift());
+    }
+    for (var k2 = 0; k2 < numbered.length; k2++) {
+        for (s = 0; s < gap_slots[k2]; s++) {
             ordered.push(jokers.shift());
         }
+        ordered.push(numbered[k2]);
+    }
+    for (s = 0; s < end_slots; s++) {
+        ordered.push(jokers.shift());
+    }
+    // no room left within 1..13: the meld is longer than a full run and
+    // cannot be valid, but the leftover jokers must stay in it instead of
+    // vanishing from the game
+    while (jokers.length > 0) {
+        ordered.push(jokers.shift());
     }
     meld.length = 0;
     for (var m = 0; m < ordered.length; m++) {
@@ -607,6 +623,10 @@ export function draw_tile() {
         return;
     }
     undo_turn();
+    // the human's draw clears the highlight window — including when the
+    // empty pool ends the game, so clear BEFORE the early return below
+    state.last_played = [];
+    state.last_moved = [];
     if (state.pool.length === 0) {
         if (settings.mode === 'ai') {
             // standard Rummikub ending: fewest tiles left wins
@@ -623,8 +643,6 @@ export function draw_tile() {
     state.rack.push(drawn);
     record_history({ type: 'draw', tiles: [drawn], points: 0 });
     reset_turn_baseline();
-    state.last_played = []; // the human's draw clears the highlight window
-    state.last_moved = [];
     selected = [];
     save_game();
 }
@@ -641,7 +659,8 @@ export function undo_turn() {
 }
 
 // Push a snapshot of the current position onto the move stack before a
-// pending tile move, so undo_last_move() can revert just that one move.
+// pending action (one entry per user action — a click, a drag, a plan
+// step — so « Annuler le coup » reverts a whole action, not one tile).
 // Called by the input handlers before any mutation of rack/table.
 export function push_move_snapshot() {
     if (!state || state.over) {
@@ -650,7 +669,7 @@ export function push_move_snapshot() {
     state.move_stack.push(snapshot());
 }
 
-// Revert the most recent pending tile move (one entry from the move stack).
+// Revert the most recent pending action (one entry from the move stack).
 // Returns true when a move was undone, false when the stack is empty.
 export function undo_last_move() {
     if (state.over || state.move_stack.length === 0) {
@@ -662,6 +681,22 @@ export function undo_last_move() {
     state.moved_pending = snap.moved_pending.slice();
     selected = [];
     return true;
+}
+
+// After loading a position whose live tiles differ from turn_start (a
+// pending turn captured in a dump or save), seed the undo stack with one
+// snapshot of the turn_start baseline so « Annuler le coup » reverts the
+// loaded moves. Collapsed to a single full-turn undo by design: the
+// per-move history is not serialized. No-op when the position is committed.
+export function seed_loaded_pending_undo() {
+    if (!state || !state.turn_start || state.over || !has_pending_changes()) {
+        return;
+    }
+    state.move_stack = [{
+        rack: state.turn_start.rack.slice(),
+        table: state.turn_start.table.map(function(meld) { return meld.slice(); }),
+        moved_pending: []
+    }];
 }
 
 /* ---------- Game end (empty pool) ---------- */
@@ -778,7 +813,12 @@ export function save_payload() {
             rack: state.rack,
             table: state.table,
             initial_done: state.initial_done,
-            turn_start: state.turn_start,
+            // canonical position shape is rack/table only: moved_pending
+            // rides on the undo entries, never on the committed baseline
+            turn_start: state.turn_start ? {
+                rack: state.turn_start.rack,
+                table: state.turn_start.table
+            } : null,
             over: state.over,
             won: state.won,
             win_by: state.win_by,
@@ -824,6 +864,23 @@ export function restore_saved_payload(data) {
     if (!data || !data.game) {
         return false;
     }
+    // highlight windows: arrays of live tile ids — every entry must be a
+    // positive integer, otherwise a corrupted save could crash the render
+    // (ids are coerced to object keys in compute_play_highlight_ids)
+    function valid_id_list(list) {
+        if (list === undefined) {
+            return true;
+        }
+        if (!Array.isArray(list)) {
+            return false;
+        }
+        for (var i = 0; i < list.length; i++) {
+            if (!Number.isInteger(list[i]) || list[i] <= 0) {
+                return false;
+            }
+        }
+        return true;
+    }
     var g = data.game;
     if (!valid_tile_list(g.pool) || !valid_tile_list(g.rack) || !valid_tile_table(g.table) ||
         !g.turn_start || !valid_tile_list(g.turn_start.rack) || !valid_tile_table(g.turn_start.table) ||
@@ -833,8 +890,8 @@ export function restore_saved_payload(data) {
         (g.winner !== null && typeof g.winner !== 'string') ||
         !Number.isInteger(g.game_id) || g.game_id < 0 ||
         (g.ai_round_pending !== undefined && typeof g.ai_round_pending !== 'boolean') ||
-        (g.last_played !== undefined && !Array.isArray(g.last_played)) ||
-        (g.last_moved !== undefined && !Array.isArray(g.last_moved)) ||
+        !valid_id_list(g.last_played) ||
+        !valid_id_list(g.last_moved) ||
         !Array.isArray(g.opponents) || !Array.isArray(g.history)) {
         return false;
     }
@@ -941,11 +998,21 @@ export function restore_saved_payload(data) {
         game_id: g.game_id,
         history: g.history,
         move_stack: [],
-        last_played: Array.isArray(g.last_played) ? g.last_played : [],
+        // filter to ids that reference a live tile (defensive: a stale id is
+        // dropped rather than rejecting the whole save) and clone the arrays
+        last_played: Array.isArray(g.last_played) ?
+            g.last_played.filter(function(id) { return !!live_by_id[id]; }) : [],
         moved_pending: [],
-        last_moved: Array.isArray(g.last_moved) ? g.last_moved : [],
+        last_moved: Array.isArray(g.last_moved) ?
+            g.last_moved.filter(function(id) { return !!live_by_id[id]; }) : [],
         ai_round_pending: g.ai_round_pending === true
     };
     selected = [];
+    // a payload can capture a pending (unvalidated) position: seed one undo
+    // snapshot of the turn_start baseline so « Annuler le coup » can revert
+    // the loaded moves (collapsed to a single full-turn undo — the per-move
+    // history is not serialized). Without it undo and draw would both be
+    // disabled on an invalid loaded position, with no escape.
+    seed_loaded_pending_undo();
     return true;
 }

@@ -897,6 +897,9 @@ test('ai mode: new_game deals 14 tiles to the human and each opponent', () => {
 test('ai mode: AI_NAMES pool is 100 unique single-word names of 8 letters max', () => {
     assert.equal(R.AI_NAMES.length, 100);
     assert.equal(new Set(R.AI_NAMES).size, R.AI_NAMES.length, 'no duplicate names');
+    // the pool is laid out as 50 male first names, then 50 female (Emma is
+    // the first female name) — keep the balance when editing the list
+    assert.equal(R.AI_NAMES.indexOf('Emma'), 50, 'balanced 50 male / 50 female');
     R.AI_NAMES.forEach(n => {
         assert.ok([...n].length >= 1 && [...n].length <= 8, 'name within 8 letters: ' + n);
         assert.ok(!/\s/.test(n), 'name is a single word (dump format): ' + n);
@@ -1202,13 +1205,15 @@ test('persistence: last_moved round-trips through the save payload', () => {
     R.settings.mode = 'training';
     const s = setup({
         rack: [T(1, 0, 12), T(2, 1, 12), T(3, 2, 12)],
-        table: [],
+        table: [[T(7, 0, 5), T(8, 0, 6), T(9, 0, 7)]],
         pool: [T(4, 3, 9)]
     });
-    s.last_moved = [7, 8];
+    s.last_moved = [7, 8]; // live table tile ids
     const payload = JSON.parse(JSON.stringify(R.save_payload()));
     assert.deepEqual(payload.game.last_moved, [7, 8], 'last_moved is saved');
     assert.equal(payload.game.moved_pending, undefined, 'pending relocations are not persisted');
+    assert.equal(payload.game.turn_start.moved_pending, undefined,
+        'turn_start keeps the canonical rack/table shape');
     assert.equal(R.restore_saved_payload(payload), true);
     const r = R.getState();
     assert.deepEqual(r.last_moved, [7, 8], 'last_moved restored');
@@ -1216,6 +1221,14 @@ test('persistence: last_moved round-trips through the save payload', () => {
     const bad = JSON.parse(JSON.stringify(payload));
     bad.game.last_moved = 'nope';
     assert.equal(R.restore_saved_payload(bad), false, 'non-array last_moved rejected');
+    const bad_entry = JSON.parse(JSON.stringify(payload));
+    bad_entry.game.last_moved = JSON.parse('[{"toString":null,"valueOf":null}]');
+    assert.equal(R.restore_saved_payload(bad_entry), false,
+        'non-integer entries rejected (they would crash the render)');
+    const stale = JSON.parse(JSON.stringify(payload));
+    stale.game.last_moved = [7, 999];
+    assert.equal(R.restore_saved_payload(stale), true, 'stale ids do not reject the save');
+    assert.deepEqual(R.getState().last_moved, [7], 'stale ids are dropped');
 });
 
 test('play highlights: moved sets flag relocated table tiles only', () => {
@@ -1230,14 +1243,18 @@ test('play highlights: moved sets flag relocated table tiles only', () => {
     let ids = R.compute_play_highlight_ids();
     assert.deepEqual(ids.pending_moved, {});
     assert.deepEqual(ids.last_moved, {});
-    R.move_tiles_to_meld([s.table[0][0]], s.table[1], null);
-    ids = R.compute_play_highlight_ids();
-    assert.ok(ids.pending_moved['a'], 'pending relocation flagged');
-    assert.deepEqual(ids.last_moved, {});
+    // committed window (no pending changes): relocated table tiles flagged,
+    // unknown ids ignored
     s.last_moved = ['b', 'zz'];
     ids = R.compute_play_highlight_ids();
     assert.ok(ids.last_moved['b'], 'committed relocation flagged');
     assert.equal(ids.last_moved['zz'], undefined, 'unknown ids ignored');
+    s.last_moved = [];
+    // pending relocation: the committed window hides while the human moves
+    R.move_tiles_to_meld([s.table[0][0]], s.table[1], null);
+    ids = R.compute_play_highlight_ids();
+    assert.ok(ids.pending_moved['a'], 'pending relocation flagged');
+    assert.deepEqual(ids.last_moved, {});
     // a relocated tile sitting in the rack shows no dot
     R.move_tiles_to_rack([s.table[0][0]]);
     ids = R.compute_play_highlight_ids();
@@ -1295,7 +1312,7 @@ test('play highlights: committed dots hide while the human moves tiles', () => {
     assert.equal(ids.pending['n1'], undefined, 'pending dot gone after undo');
 });
 
-test('play highlights: AI round dots stay visible (no move snapshots during the round)', () => {
+test('play highlights: AI round dots stay visible (committed position, no human pending changes)', () => {
     with_ai(1, () => {
         R.new_game();
         const s = R.getState();
@@ -1304,10 +1321,18 @@ test('play highlights: AI round dots stay visible (no move snapshots during the 
         s.initial_done = true;
         opp.initial_done = true;
         opp.rack = [T('n2', 0, 2), T('n3', 0, 3), T('n7', 0, 7), T('x', 1, 1)];
+        // sync the baseline after the direct mutations, like the committed
+        // human turn that precedes a real AI round
+        R.reset_turn_baseline();
         R.begin_ai_round();
         R.ai_play_turn(opp, 'normal');
         const ids = R.compute_play_highlight_ids();
         assert.equal(s.move_stack.length, 0, 'no move snapshots during the AI round');
+        // mid-round the table carries the AI's moves while the human
+        // baseline only resets at the round end: has_pending_changes() is
+        // legitimately true here, and the ai_round_pending guard is what
+        // keeps the accumulating dots visible
+        assert.equal(s.ai_round_pending, true, 'round still in progress');
         assert.ok(ids.last['n2'] && ids.last['n3'] && ids.last['n7'], 'AI played dots visible');
         assert.ok(ids.last_moved['n4'], 'AI relocated dot visible');
     });
@@ -3057,7 +3082,10 @@ test('release notes modal: build_release_notes_content badges only the fresh ver
         const content = elements['release-notes-content'];
         const freshHeading = content.children[0].children[0];
         const seenHeading = content.children[1].children[0];
-        assert.equal(freshHeading.textContent, 'v14', 'version text kept verbatim');
+        // trailing space before the badge so the accessible name reads
+        // « v14 Nouveau » (in a real DOM, textContent also includes the
+        // badge text; this stub's appendChild does not concatenate)
+        assert.equal(freshHeading.textContent, 'v14 ', 'version text + space before the badge');
         assert.equal(freshHeading.children.length, 1, 'badge appended to the fresh heading');
         assert.equal(freshHeading.children[0].className, 'release-notes-new');
         assert.equal(freshHeading.children[0].textContent, 'Nouveau');
@@ -3615,4 +3643,244 @@ test('persistence: a non-boolean AI-round flag invalidates the save', () => {
     const payload = R.save_payload();
     payload.game.ai_round_pending = 'yes';
     assert.equal(R.restore_saved_payload(payload), false);
+});
+
+/* ---------- thermos review regressions (v14) ---------- */
+
+test('normalize_meld: idempotent on every joker placement (regression)', () => {
+    // mixed gap+start placements used to oscillate between two id orders,
+    // flipping has_pending_changes() on no-op interactions
+    const mixed1 = [J('j1'), J('j2'), T('t12', 0, 12)];
+    R.normalize_meld(mixed1);
+    const once1 = mixed1.map(t => t.id).join(',');
+    R.normalize_meld(mixed1);
+    assert.equal(mixed1.map(t => t.id).join(','), once1, '[J,J,12] stable');
+    const mixed2 = [J('ja'), T('t11', 0, 11), J('jb'), T('t13', 0, 13)];
+    R.normalize_meld(mixed2);
+    const once2 = mixed2.map(t => t.id).join(',');
+    R.normalize_meld(mixed2);
+    assert.equal(mixed2.map(t => t.id).join(','), once2, '[J,11,J,13] stable');
+    assert.equal(once2, 'ja,t11,jb,t13', 'original joker order kept');
+
+    // exhaustive: every run shape x every 0-2 joker slot subset (including
+    // placements that are not valid runs yet — pending positions)
+    let checked = 0;
+    for (let start = 1; start <= 11; start++) {
+        for (let len = 3; len <= 6 && start + len - 1 <= 13; len++) {
+            for (let mask = 0; mask < (1 << len); mask++) {
+                let bits = 0;
+                for (let i = 0; i < len; i++) { if (mask & (1 << i)) { bits++; } }
+                if (bits > 2) { continue; }
+                const meld = [];
+                let n = start;
+                for (let i = 0; i < len; i++) {
+                    if (mask & (1 << i)) { meld.push(J('j' + i)); } else { meld.push(T('t' + i, 0, n++)); }
+                }
+                const before = meld.map(t => t.id).sort().join(',');
+                R.normalize_meld(meld);
+                const once = meld.map(t => t.id).join(',');
+                R.normalize_meld(meld);
+                assert.equal(meld.map(t => t.id).join(','), once, 'idempotent: ' + before);
+                assert.equal(meld.map(t => t.id).sort().join(','), before, 'no tile loss: ' + before);
+                checked++;
+            }
+        }
+    }
+    assert.ok(checked > 500, 'enumeration covered many shapes (' + checked + ')');
+});
+
+test('dump: occurrence suffixes round-trip duplicate tiles exactly (regression)', () => {
+    // the human creates a four-13 meld from the rack while an identical
+    // three-13 set is already on the table: token-only matching cannot tell
+    // the copies apart and used to cross-assign turn_start, rejecting a
+    // legal turn after a dump round-trip
+    R.settings.mode = 'training';
+    const s = setup({
+        rack: [T(14, 0, 13), T(15, 1, 13), T(16, 2, 13), T(17, 3, 13), T(18, 0, 1)],
+        table: [[T(11, 0, 13), T(12, 1, 13), T(13, 2, 13)]],
+        pool: [],
+        initial_done: false
+    });
+    R.create_meld([s.rack[0], s.rack[1], s.rack[2], s.rack[3]]);
+    const text = R.dump_state();
+    assert.ok(text.indexOf('start-rack: 13N#2 13R#2 13B#2 13O 1N') !== -1,
+        'start-rack carries occurrence suffixes:\n' + text);
+    assert.ok(text.indexOf('start-table: [13N#1 13R#1 13B#1]') !== -1,
+        'start-table carries occurrence suffixes:\n' + text);
+    assert.ok(R.load_dump(text), 'dump reloads');
+    const r = R.getState();
+    assert.deepEqual(r.turn_start.table[0].map(t => t.id), r.table[0].map(t => t.id),
+        'start-table references the pre-existing meld tiles');
+    assert.deepEqual(r.turn_start.rack.slice(0, 4).map(t => t.id), r.table[1].map(t => t.id),
+        'start-rack references the tiles that formed the new meld');
+    assert.equal(r.turn_start.rack[4].id, r.rack[0].id, 'start-rack keeps the rack tile');
+    assert.equal(R.can_validate_now().ok, true,
+        'the legal 52-point first pose still validates after the round-trip');
+});
+
+test('dump: diagnostic lines round-trip the v14 highlight state', () => {
+    R.settings.mode = 'training';
+    const s = setup({
+        rack: [T('n1', 0, 9), T('n2', 1, 9)],
+        table: [
+            [T('a', 0, 5), T('b', 0, 6), T('c', 0, 7)],
+            [T('e', 1, 5), T('f', 2, 5), T('g', 3, 5)]
+        ],
+        pool: [T('p1', 3, 11)]
+    });
+    s.last_played = ['e', 'f'];
+    s.last_moved = ['a'];
+    R.move_tiles_to_meld([s.table[0][1]], s.table[1], null); // pending relocation of 'b'
+    s.ai_round_pending = true;
+    const text = R.dump_state();
+    assert.ok(text.indexOf('\nplayed: 5R 5B') !== -1, 'played line:\n' + text);
+    assert.ok(text.indexOf('\nmoved: 5N') !== -1, 'moved line:\n' + text);
+    assert.ok(text.indexOf('\nmoved-pending: 6N') !== -1, 'moved-pending line:\n' + text);
+    assert.ok(text.indexOf('\nai-round: 1') !== -1, 'ai-round line:\n' + text);
+    assert.ok(R.load_dump(text), 'dump reloads');
+    const r = R.getState();
+    assert.deepEqual(r.last_played, [r.table[1][0].id, r.table[1][1].id],
+        'played ids resolve to the reloaded live tiles');
+    assert.deepEqual(r.last_moved, [r.table[0][0].id], 'moved id resolves');
+    assert.deepEqual(r.moved_pending, [r.table[1][3].id], 'moved-pending id resolves');
+    assert.equal(r.ai_round_pending, true, 'AI-round flag restored');
+    assert.equal(r.move_stack.length, 1, 'pending position seeds one undo snapshot');
+});
+
+test('dump: a loaded pending position seeds one undo snapshot (no dead end)', () => {
+    const dump = [
+        'rummikub/1 mode=training diff=easy jokers=0 init=0 turn=5',
+        'rack: 5N',
+        'table: [1N 2N 3N 4N]',
+        'pool: 6N 7N 8N',
+        'start-rack: 4N 5N',
+        'start-table: [1N 2N 3N]'
+    ].join('\n');
+    assert.ok(R.load_dump(dump));
+    const s = R.getState();
+    assert.ok(R.has_pending_changes(), 'pending position loaded');
+    assert.equal(s.move_stack.length, 1, 'one seeded snapshot');
+    // the loaded position is invalid (first pose modified a table group):
+    // validate fails, but undo provides the escape and re-enables draw
+    assert.equal(R.can_validate_now().ok, false);
+    assert.ok(R.undo_last_move(), 'undo reverts the loaded moves');
+    assert.equal(R.has_pending_changes(), false);
+    assert.equal(s.move_stack.length, 0);
+});
+
+test('draw: an empty pool still clears the highlight windows', () => {
+    R.settings.mode = 'training';
+    const s = setup({
+        rack: [T('n1', 0, 9), T('n2', 1, 9), T('n3', 2, 9)],
+        table: [[T('a', 0, 5), T('b', 0, 6), T('c', 0, 7)]],
+        pool: []
+    });
+    s.last_played = ['a'];
+    s.last_moved = ['b'];
+    R.draw_tile();
+    assert.equal(s.over, true, 'empty pool ends the game in training mode');
+    assert.deepEqual(s.last_played, [], 'played window cleared');
+    assert.deepEqual(s.last_moved, [], 'moved window cleared');
+});
+
+test('play highlights: a no-op rearrangement keeps the committed dots visible', () => {
+    R.settings.mode = 'training';
+    const s = setup({
+        rack: [T('n1', 0, 9)],
+        table: [[T('a', 0, 5), T('b', 0, 6), T('c', 0, 7)]],
+        initial_done: true
+    });
+    s.last_played = ['a'];
+    // the input handlers push a snapshot before every mutation, even one
+    // that leaves the position identical (reinsert before the same anchor)
+    R.push_move_snapshot();
+    assert.equal(s.move_stack.length, 1);
+    assert.equal(R.has_pending_changes(), false, 'position unchanged');
+    const ids = R.compute_play_highlight_ids();
+    assert.ok(ids.last['a'], 'committed dot stays visible on a no-op move');
+    assert.deepEqual(ids.pending, {}, 'no pending dot without changes');
+});
+
+test('play highlights: committed dots stay visible while AI execution is suspended', () => {
+    R.settings.mode = 'training';
+    const s = setup({
+        rack: [T('n1', 0, 9)],
+        table: [[T('a', 0, 5), T('b', 0, 6), T('c', 0, 7)]],
+        initial_done: true
+    });
+    s.last_played = ['a'];
+    // simulate run_as mid-execution: a pending-looking position with saves
+    // suspended must not hide the accumulating opponent dots
+    R.move_tiles_to_meld([s.rack[0]], s.table[0], null);
+    assert.equal(R.has_pending_changes(), true);
+    R.set_save_suspended(true);
+    try {
+        const ids = R.compute_play_highlight_ids();
+        assert.ok(ids.last['a'], 'committed dot visible during AI execution');
+    } finally {
+        R.set_save_suspended(false);
+    }
+});
+
+test('tile aria label mirrors the highlight dots', () => {
+    R.settings.mode = 'training';
+    const s = setup({
+        rack: [T('r1', 0, 9)],
+        table: [[T('a', 0, 5), T('b', 0, 6), T('c', 0, 7)]]
+    });
+    R.set_play_highlight_ids({ pending: {}, last: { a: true }, pending_moved: {}, last_moved: { b: true } });
+    try {
+        assert.match(R.tile_aria_label(s.table[0][0]), /, jouée$/, 'played tile announced');
+        assert.match(R.tile_aria_label(s.table[0][1]), /, déplacée$/, 'relocated tile announced');
+        assert.doesNotMatch(R.tile_aria_label(s.table[0][2]), /jouée|déplacée/, 'plain tile unmarked');
+        // played wins over moved, like the dots
+        R.set_play_highlight_ids({ pending: {}, last: { a: true }, pending_moved: { a: true }, last_moved: {} });
+        assert.match(R.tile_aria_label(s.table[0][0]), /, jouée$/);
+        assert.doesNotMatch(R.tile_aria_label(s.table[0][0]), /déplacée/);
+    } finally {
+        R.set_play_highlight_ids({ pending: {}, last: {}, pending_moved: {}, last_moved: {} });
+    }
+});
+
+test('bug report: repeated copy clicks cannot stick the feedback label', async () => {
+    const previousDocument = globalThis.document;
+    const navDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    const elements = {};
+    function makeElement() {
+        return { textContent: '', children: [], appendChild(c) { this.children.push(c); } };
+    }
+    elements['bug-report-content'] = makeElement();
+    elements['bug-report-content'].textContent = 'dump text';
+    const btn = makeElement();
+    btn.textContent = 'Copier';
+    elements['btn-copy-bug-report'] = btn;
+    globalThis.document = {
+        getElementById: (id) => elements[id] || null,
+        createElement: () => makeElement(),
+        body: { appendChild() {} }
+    };
+    let resolveWrite = null;
+    Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: { clipboard: { writeText: () => new Promise((r) => { resolveWrite = r; }) } }
+    });
+    const flush = () => new Promise((r) => setImmediate(r));
+    test.mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+        R.copy_bug_report();
+        resolveWrite();
+        await flush();
+        assert.equal(btn.textContent, 'Copié !', 'feedback shown on success');
+        R.copy_bug_report(); // second click inside the feedback window
+        resolveWrite();
+        await flush();
+        test.mock.timers.tick(1500);
+        assert.equal(btn.textContent, 'Copier', 'label restored to the canonical label');
+        test.mock.timers.tick(3000);
+        assert.equal(btn.textContent, 'Copier', 'no timer leaves the label stuck');
+    } finally {
+        test.mock.timers.reset();
+        if (previousDocument === undefined) { delete globalThis.document; } else { globalThis.document = previousDocument; }
+        if (navDescriptor) { Object.defineProperty(globalThis, 'navigator', navDescriptor); } else { delete globalThis.navigator; }
+    }
 });

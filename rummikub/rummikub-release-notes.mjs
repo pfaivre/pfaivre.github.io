@@ -12,7 +12,7 @@ export var RELEASE_NOTES = [
     { version: 'v14',
         notes: [
             'Les adversaires IA ont des prénoms tirés au hasard (« IA Camille », « IA Théo »…)',
-            'Bouton « Annuler le coup » : annule le dernier déplacement de tuile sans tout annuler.',
+            'Bouton « Annuler le coup » : annule la dernière action sans tout annuler.',
             'Bouton « Signaler un bug » : copie l\'état de la partie pour nous aider à reproduire un problème.',
             'Les tuiles dernièrement déplacées sont maintenant signalées par un point doré pour les tuiles jouées et un point gris pour les tuiles de la table déplacées',
             'Correction : le surlignage des tuiles sélectionnées s\'affiche mieux sur Chrome Android.',

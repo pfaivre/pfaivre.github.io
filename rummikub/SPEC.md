@@ -77,7 +77,8 @@ meld recognition and table reorganization.
 
 The player faces 1–3 AI opponents who take their turns automatically after
 each human turn. Opponents are named « IA » plus a first name drawn at random
-from a pool of 100 common French names (8 letters max), distinct within a
+from a pool of 100 common French names (8 letters max, balanced 50 male /
+50 female), distinct within a
 game — e.g. « IA Camille », « IA Théo ». Three difficulty levels are available:
 
 | Level | Behavior |
@@ -103,7 +104,7 @@ AI turns are animated tile by tile so the player can follow what happened.
   pulsates to draw the eye.
 - **Nouveau groupe** creates a new meld from the current selection.
 - Action buttons: **Valider**, **Piocher**, **Annuler le coup** (undo the last
-  single tile move), **Indice**, **Jouer le coup**, **Nouvelle partie**,
+  action), **Indice**, **Jouer le coup**, **Nouvelle partie**,
   **Guide** (the **Nouveautés** and **Signaler un bug** links live in the
   header bar, §5.8).
 
@@ -130,9 +131,14 @@ Both helpers can be disabled in the new-game dialog.
 
 ### 5.1 Undo
 
-**Annuler le coup** reverts the most recent single tile move (one entry from
-the per-move snapshot stack); repeated clicks revert the whole turn, which
-also re-enables **Piocher**. Once a turn is validated, it cannot be undone.
+**Annuler le coup** reverts the most recent action (one entry from the
+per-action snapshot stack — a click, a drag, or one auto-play plan step, so
+a multi-tile action undoes in one click); repeated clicks revert the whole
+turn, which also re-enables **Piocher**. Once a turn is validated, it cannot
+be undone. A dump or save that captures a pending (unvalidated) position
+seeds a single snapshot of the turn-start baseline on load, so **Annuler le
+coup** reverts the loaded moves in one step (the per-action history is not
+serialized) and **Piocher** is never left disabled with no escape.
 
 ### 5.2 Hints
 
@@ -232,7 +238,12 @@ A **Signaler un bug** link sits in the header bar next to **Nouveautés**.
 Clicking it opens a modal showing a compact text dump of the current game
 state (same format as the `rummikub_dump()` console API), with a **Copier**
 button that copies the dump to the clipboard. The player can paste the dump
-into a bug report so the exact game position can be reproduced. The modal
+into a bug report so the exact game position can be reproduced. The dump
+carries the diagnostic state (highlight windows, pending relocations,
+AI-round flag) and disambiguates duplicate tiles with `#n` occurrence
+suffixes, so a reported highlighting or undo bug reloads with the very state
+being reported; the modal warns that the dump also reveals the pool order
+and the opponents' tiles. The modal
 can be closed with **Fermer**, the backdrop, or Escape.
 
 ### 5.10 Played-tile highlighting
@@ -254,8 +265,12 @@ accumulates from a clean slate, so when the human returns the dots show only
 what the opponents did since — with several opponents each one's tiles stay
 highlighted for the whole round instead of only the last one's, and an
 opponent that draws moves no table tile and leaves the highlights untouched.
-While the human has pending tile moves, the committed dots hide so only their
-own marks show; undoing every move brings the committed dots back.
+While the human has unvalidated changes, the committed dots hide so only
+their own marks show (a no-op rearrangement that leaves the position
+identical keeps them visible); undoing every move brings the committed dots
+back. The dots are decorative pseudo-elements, so the tile's accessible name
+mirrors the state (« jouée » / « déplacée »), and the light-mode dot colors
+keep at least 3:1 contrast against both the tile and the selected-tile tint.
 
 ## 6. Screens and user interface
 

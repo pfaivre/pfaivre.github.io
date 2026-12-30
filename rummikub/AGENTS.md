@@ -132,7 +132,7 @@ modules stay headless-safe for Node.
 | `index.html` | Complete French UI: table, rack, controls, history, new-game dialog, release-notes dialog, bug-report dialog, guided-tour panel. Loads shared CSS and the ES modules in dependency order, registers SW. |
 | `rummikub-version.mjs` | Version-comparison helpers (`version_number`, `is_newer_version`) and last-version-seen persistence (`RUMMIKUB_VERSION_KEY`, `load_last_version_seen`, `save_last_version_seen`). Imports `../storage.mjs`; DOM-free. |
 | `rummikub-release-notes.mjs` | Release notes data (`RELEASE_NOTES`, newest first, no cap), the current version derived from the newest entry (`RUMMIKUB_VERSION`), and the pure `filter_release_notes(notes, seen_version)`. Imports `rummikub-version.mjs`; DOM-free. |
-| `rummikub-rules.mjs` | Rules documentation, constants (`AI_NAMES`: pool of 100 French first names, 8 letters max, single words — new_game draws distinct random ones and prefixes them with "IA "), default settings, tile/pool creation, shuffling, scoring, run/set/table validation. Pure and DOM-free. No imports. |
+| `rummikub-rules.mjs` | Rules documentation, constants (`AI_NAMES`: pool of 100 French first names — 50 male then 50 female — 8 letters max, single words — new_game draws distinct random ones and prefixes them with "IA "), default settings, tile/pool creation, shuffling, scoring, run/set/table validation. Pure and DOM-free. No imports. |
 | `rummikub-engine.mjs` | Game state, new games, tile movement, meld creation/splitting, turn validation, draw/undo/undo-last-move, game endings, history, snapshots, validated localStorage persistence. Owns the shared `state`/`selected` and their setters. Tracks `move_stack` (per-move undo), `moved_pending` (pending relocations, recorded by the move functions) and `last_played`/`last_moved` (highlight windows). No DOM or move search. |
 | `rummikub-remeld.mjs` | Budgeted stage-4 multi-meld reorganization: frees donor meld tiles and backtracks through valid repartitioning. |
 | `rummikub-hint.mjs` | Four-stage move search, initial-meld reachability checks, candidate simulation/safety checks, hint-plan execution. |
@@ -178,8 +178,11 @@ evaluate every module.
   a tile object must refresh the cached association. Related invariant:
   `has_pending_changes()` compares tile ids **in order**, so any re-sorting
   (`normalize_meld`) must be idempotent and never reorder same-token tiles, and
-  dump `start-*` matching must keep duplicate tokens aligned with their listed
-  container (take from the front, rack before table).
+  dump tile references (`start-*`, `played`, `moved`, `moved-pending`) carry
+  `#n` occurrence suffixes (canonical traversal: rack line first, then table
+  melds in order) so duplicate tokens round-trip exactly even when the live
+  and start layouts differ; suffix-less legacy refs resolve best-effort from
+  the front of the rack-first queue.
 - **Async safety**: AI/auto-play work uses `game_id`/`game_counter` to prevent an
   old game from mutating a newer one.
 - **Persistence**: keys are `rummikub-game` (validated game/settings payload,

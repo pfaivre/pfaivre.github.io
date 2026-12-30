@@ -131,10 +131,12 @@ async function on_auto() {
         for (var s = 0; s < h.plan.length; s++) {
             var step = h.plan[s];
             var t, d;
+            // one undo snapshot per plan step: « Annuler le coup » reverts a
+            // whole action (like a manual click), not one animated tile
+            push_move_snapshot();
             if (step.op === 'create') {
                 // the first tile creates the meld, the rest join one by one
                 d = auto_delay_for(step.tiles[0]);
-                push_move_snapshot(); // "Annuler le coup" steps back through auto-played moves too
                 apply_plan_step({ op: 'create', tiles: [step.tiles[0]] });
                 render();
                 await sleep(d);
@@ -142,7 +144,6 @@ async function on_auto() {
                 var meld = state.table[state.table.length - 1];
                 for (t = 1; t < step.tiles.length; t++) {
                     d = auto_delay_for(step.tiles[t]);
-                    push_move_snapshot();
                     apply_plan_step({ op: 'move', tiles: [step.tiles[t]], meld: meld });
                     render();
                     await sleep(d);
@@ -151,14 +152,12 @@ async function on_auto() {
             } else if (step.op === 'move') {
                 for (t = 0; t < step.tiles.length; t++) {
                     d = auto_delay_for(step.tiles[t]);
-                    push_move_snapshot();
                     apply_plan_step({ op: 'move', tiles: [step.tiles[t]], meld: step.meld });
                     render();
                     await sleep(d);
                     if (stale()) { break auto_loop; }
                 }
             } else { // split: structural, no single tile to animate
-                push_move_snapshot();
                 apply_plan_step(step);
                 render();
                 await sleep(450);

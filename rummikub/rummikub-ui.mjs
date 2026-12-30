@@ -7,7 +7,8 @@ import {
 } from './rummikub-rules.mjs';
 import {
     state, selected, new_game, tile_full_label, container_of, can_validate_now,
-    validate_turn, has_pending_changes, load_saved_game, tiles_played_this_turn
+    validate_turn, has_pending_changes, load_saved_game, tiles_played_this_turn,
+    save_suspended
 } from './rummikub-engine.mjs';
 import { find_hint } from './rummikub-hint.mjs';
 import { AI_LEVELS } from './rummikub-ai.mjs';
@@ -73,12 +74,14 @@ export function set_ai_view(v) { ai_view = v; }
 // The moved sets only flag tiles currently on the table (a tile dragged
 // back to the rack shows no dot), and a tile marked as played is never
 // also marked moved — one dot per tile, played wins. The committed windows
-// (last / last_moved) are hidden while the human has pending tile moves
-// (move_stack non-empty): once the player starts moving tiles, only their
-// own marks show — the opponents' dots have done their job. The AI round
-// never pushes move snapshots, so its accumulating dots stay visible, and
-// undoing every move brings the committed dots back.
+// (last / last_moved) are hidden while the human has unvalidated changes
+// (has_pending_changes(), excluding AI execution via save_suspended and the
+// AI round via ai_round_pending): once the player starts moving tiles, only
+// their own marks show — the opponents' dots have done their job. A no-op
+// rearrangement that leaves the position identical keeps the committed dots
+// visible, and undoing every move brings them back too.
 export var play_highlight_ids = { pending: {}, last: {}, pending_moved: {}, last_moved: {} };
+export function set_play_highlight_ids(v) { play_highlight_ids = v; }
 
 export function compute_play_highlight_ids() {
     var on_table = {};
@@ -95,7 +98,15 @@ export function compute_play_highlight_ids() {
             if (on_table[id] && !pending[id]) { pending_moved[id] = true; }
         });
     }
-    var humanMoving = state.move_stack.length > 0;
+    // "the human is mid-move" derives from the position itself, not from the
+    // undo stack: a no-op rearrangement (snapshot pushed, ids unchanged)
+    // must not hide the committed dots while showing no pending ones.
+    // Two guards keep the opponents' accumulating dots visible: save_suspended
+    // excludes AI execution (run_as swaps the racks), and ai_round_pending
+    // excludes the gaps between opponents — mid-round the table already
+    // carries the AI's moves while the human baseline only resets at the
+    // round end, so has_pending_changes() alone would hide the dots there.
+    var humanMoving = has_pending_changes() && !save_suspended && !state.ai_round_pending;
     var last = {};
     var last_moved = {};
     if (!humanMoving) {
@@ -120,8 +131,16 @@ export function tile_color_letter(tile) {
 
 export function tile_aria_label(tile) {
     var c = container_of(tile);
-    return tile_full_label(tile) + ', ' +
+    var label = tile_full_label(tile) + ', ' +
         (c.zone === 'rack' ? 'dans votre rack' : 'groupe ' + (c.meld + 1) + ' de la table');
+    // the dots are CSS pseudo-elements, invisible to screen readers: mirror
+    // them in the accessible name (played wins over moved, like the dots)
+    if (play_highlight_ids.pending[tile.id] || play_highlight_ids.last[tile.id]) {
+        label += ', jouée';
+    } else if (play_highlight_ids.pending_moved[tile.id] || play_highlight_ids.last_moved[tile.id]) {
+        label += ', déplacée';
+    }
+    return label;
 }
 
 export function make_tile_element(tile) {

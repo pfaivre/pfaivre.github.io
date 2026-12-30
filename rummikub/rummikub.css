@@ -924,7 +924,14 @@ body.modal-open {
    - grey dot, top-left (::before): table tiles relocated from one group to
      another (just-moved), in the same two windows (just-moved-pending).
    A tile can carry both dots. Each class pair shares one style; the classes
-   stay distinct in the markup for potential later differentiation. */
+   stay distinct in the markup for potential later differentiation.
+   Contrast: the light-mode colors clear the 3:1 non-text guideline against
+   both the white tile (4.5:1) and the selected-tile tint (3.2:1); the dark
+   variants clear it too (8.1/7.4:1 on the tile, 5.0/4.6:1 on the selected
+   tint). The dots are decorative pseudo-elements, so tile_aria_label()
+   mirrors the state (« jouée » / « déplacée ») for screen readers, and
+   .tile's forced-color-adjust: none (inherited by the pseudo-elements)
+   keeps the authored colors in forced-colors mode. */
 .tile.just-played,
 .tile.just-played-pending,
 .tile.just-moved,
@@ -941,7 +948,7 @@ body.modal-open {
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background-color: #d4a017;
+    background-color: #957100;
     pointer-events: none;
 }
 
@@ -954,7 +961,7 @@ body.modal-open {
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background-color: #9e9e9e;
+    background-color: #767676;
     pointer-events: none;
 }
 
