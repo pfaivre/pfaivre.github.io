@@ -9,6 +9,16 @@
 import { version_number } from './rummikub-version.mjs';
 
 export var RELEASE_NOTES = [
+    { version: 'v14',
+        notes: [
+            'Les adversaires IA ont des prénoms (Camille, Théo, Léa) au lieu de « IA 1 », « IA 2 »…',
+            'Bouton « Annuler le coup » : annule le dernier déplacement de tuile sans tout annuler.',
+            'Bouton « Signaler un bug » : copie l\'état de la partie pour nous aider à reproduire un problème.',
+            'Surbrillance des tuiles posées : point doré pour le dernier tour joué, fond vert pour vos coups en cours.',
+            'Correction : l\'animation de victoire fait désormais vague jusqu\'au bout (les dernières tuiles ne se retournent plus toutes ensemble).',
+            'Correction : le surlignage des tuiles sélectionnées s\'affiche mieux sur Chrome Android.',
+            'Mode sombre : l\'orange des tuiles tire moins sur le jaune.'
+        ] },
     { version: 'v13',
         notes: [
             'Ajout des notes de versions.',
