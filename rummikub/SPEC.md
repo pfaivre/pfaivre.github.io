@@ -327,8 +327,11 @@ colors replace custom backgrounds.
 - Modals use `role="dialog"` with `aria-modal="true"`, focus trapping, focus
   restoration on close, and Escape-to-close. While a modal is open the page
   scroll is locked (`body.modal-open`) so the content behind the overlay
-  cannot be scrolled; the modal's own scrollable areas use
-  `overscroll-behavior: contain` to avoid scroll chaining.
+  cannot be scrolled; the overlay also blocks touch panning
+  (`touch-action: none`, with `pan-y` re-enabled on the shared
+  `.modal-scroll-content` areas) because iOS Safari ignores body
+  `overflow: hidden` for touch scrolling, and
+  `overscroll-behavior: contain` prevents scroll chaining.
 - Reduced-motion preferences are respected.
 - Dark mode and forced-colors (high contrast) modes are supported.
 - The layout adapts to desktop and mobile screens with safe-area insets.

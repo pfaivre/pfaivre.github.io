@@ -97,10 +97,16 @@ initializes); instead `rummikub-dump.mjs` registers its `log_state_dump` into
 the engine through `set_state_dump_logger` at load time.
 
 Within `state`, the engine also tracks `move_stack` (per-move position
-snapshots for the undo-last-move button, pushed by input handlers before each
-mutation, cleared on validate/draw/undo/AI-round-end) and `last_played` (tile
-ids played in the last committed turn, for the gold-dot highlighting; set by
-`validate_turn` and `ai_play_turn`).
+snapshots for the undo-last-move button, pushed by input handlers — and by
+the auto-play loop in auto.mjs — before each mutation, cleared on
+validate/draw/undo/AI-round-end via `reset_turn_baseline()`) and `last_played`
+(tile ids played in the last committed turn, for the gold-dot highlighting;
+set by `validate_turn` and `ai_play_turn`). **Every state constructor must
+initialize both fields** (`new_game`, `restore_saved_payload`, `load_dump` in
+dump.mjs, `board_tour_install_step` in board-tour.mjs): `render()` and the
+input handlers read them unguarded (`state.move_stack.length`), so omitting
+them crashes the app. The UI derives the highlight id sets once per render
+(`compute_play_highlight_ids` in ui.mjs), not per tile.
 
 Boot code (event wiring, initial deal) is guarded with
 `if (typeof document !== 'undefined' && !globalThis.__RUMMIKUB_NO_BOOT__)` so the

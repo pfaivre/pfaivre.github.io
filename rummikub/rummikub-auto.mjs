@@ -3,7 +3,8 @@
 
 import { settings, hint_mode } from './rummikub-rules.mjs';
 import {
-    state, snapshot, save_game, container_of, normalize_meld, set_defer_normalize
+    state, save_game, container_of, normalize_meld, set_defer_normalize,
+    reset_turn_baseline, push_move_snapshot
 } from './rummikub-engine.mjs';
 import { find_hint, apply_plan_step } from './rummikub-hint.mjs';
 import { AI_LEVELS, ai_play_turn } from './rummikub-ai.mjs';
@@ -72,8 +73,7 @@ async function maybe_run_ai_turns() {
         return; // a new game was started meanwhile; it owns the UI now
     }
     // fresh turn baseline for the human: the AI committed table changes
-    state.turn_start = snapshot();
-    state.move_stack = [];
+    reset_turn_baseline();
     state.ai_round_pending = false;
     save_game(); // persist the position once the AI turns are done
     set_ai_view(null);
@@ -123,6 +123,7 @@ async function on_auto() {
             if (step.op === 'create') {
                 // the first tile creates the meld, the rest join one by one
                 d = auto_delay_for(step.tiles[0]);
+                push_move_snapshot(); // "Annuler le coup" steps back through auto-played moves too
                 apply_plan_step({ op: 'create', tiles: [step.tiles[0]] });
                 render();
                 await sleep(d);
@@ -130,6 +131,7 @@ async function on_auto() {
                 var meld = state.table[state.table.length - 1];
                 for (t = 1; t < step.tiles.length; t++) {
                     d = auto_delay_for(step.tiles[t]);
+                    push_move_snapshot();
                     apply_plan_step({ op: 'move', tiles: [step.tiles[t]], meld: meld });
                     render();
                     await sleep(d);
@@ -138,12 +140,14 @@ async function on_auto() {
             } else if (step.op === 'move') {
                 for (t = 0; t < step.tiles.length; t++) {
                     d = auto_delay_for(step.tiles[t]);
+                    push_move_snapshot();
                     apply_plan_step({ op: 'move', tiles: [step.tiles[t]], meld: step.meld });
                     render();
                     await sleep(d);
                     if (stale()) { break auto_loop; }
                 }
             } else { // split: structural, no single tile to animate
+                push_move_snapshot();
                 apply_plan_step(step);
                 render();
                 await sleep(450);

@@ -388,7 +388,12 @@ export function board_tour_install_step(index) {
         winner: null,
         opponents: [],
         game_id: -1,
-        history: []
+        history: [],
+        // every state constructor must initialize these: render() and the
+        // input handlers read them unguarded (move_stack.length etc.)
+        move_stack: [],
+        last_played: [],
+        ai_round_pending: false
     });
     state.turn_start = snapshot();
     set_selected([]);

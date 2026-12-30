@@ -382,7 +382,12 @@ export function load_dump(str) {
             };
         }),
         game_id: next_game_id(),
-        history: []
+        history: [],
+        // every state constructor must initialize these: render() and the
+        // input handlers read them unguarded (move_stack.length etc.)
+        move_stack: [],
+        last_played: [],
+        ai_round_pending: false
     });
     if (d.start) {
         // turn_start tiles are the same physical tiles as the live ones:

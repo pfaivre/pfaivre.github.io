@@ -44,6 +44,14 @@ export function snapshot() {
     };
 }
 
+// Commits a fresh turn baseline: the current position becomes turn_start
+// and the per-move undo stack is cleared. Shared by validate_turn,
+// draw_tile and the AI-round end (auto.mjs) so the lifecycle cannot drift.
+export function reset_turn_baseline() {
+    state.turn_start = snapshot();
+    state.move_stack = [];
+}
+
 export function restore_array(target, backup) {
     target.length = 0;
     backup.forEach(function(value) { target.push(value); });
@@ -500,8 +508,7 @@ export function validate_turn() {
     } else {
         state.last_played = [];
     }
-    state.turn_start = snapshot();
-    state.move_stack = [];
+    reset_turn_baseline();
     selected = [];
     if (state.rack.length === 0) {
         state.over = true;
@@ -538,8 +545,7 @@ export function draw_tile() {
     var drawn = state.pool.pop();
     state.rack.push(drawn);
     record_history({ type: 'draw', tiles: [drawn], points: 0 });
-    state.turn_start = snapshot();
-    state.move_stack = [];
+    reset_turn_baseline();
     state.last_played = [];
     selected = [];
     save_game();

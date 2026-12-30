@@ -121,7 +121,7 @@
       <h2 class="title" id="release-notes-title">Notes de version</h2>
       <!-- tabindex="0": the scrollable notes are keyboard-focusable so users
            can scroll long content; included in the modal focus trap -->
-      <div id="release-notes-content" class="release-notes-content" tabindex="0"></div>
+      <div id="release-notes-content" class="release-notes-content modal-scroll-content" tabindex="0"></div>
       <div class="modal-buttons">
         <button id="btn-close-release-notes" class="control-button primary" type="button">Fermer</button>
       </div>
@@ -131,11 +131,11 @@
   <div id="bug-report-modal" class="modal-overlay hidden">
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="bug-report-title" tabindex="-1">
       <h2 class="title" id="bug-report-title">Signaler un bug</h2>
-      <p class="modal-label" style="font-weight: 400; opacity: 1; font-size: 13px; margin-top: 8px;">
+      <p class="bug-report-hint">
         Copiez le texte ci-dessous et envoyez-le avec votre description du problème.
         Il contient l'état exact de la partie pour nous aider à reproduire le bug.
       </p>
-      <div id="bug-report-content" class="release-notes-content" tabindex="0" style="font-family: monospace; font-size: 11px; white-space: pre-wrap; word-break: break-all; max-height: 40vh;"></div>
+      <div id="bug-report-content" class="bug-report-content modal-scroll-content" tabindex="0"></div>
       <div class="modal-buttons">
         <button id="btn-copy-bug-report" class="control-button subtle" type="button">Copier</button>
         <button id="btn-close-bug-report" class="control-button primary" type="button">Fermer</button>

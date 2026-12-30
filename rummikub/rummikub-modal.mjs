@@ -307,7 +307,9 @@ export function close_bug_report_modal() {
 }
 
 // Copy the dump text to the clipboard. Uses the async Clipboard API with a
-// execCommand fallback for older browsers; shows brief feedback on the button.
+// execCommand fallback for older browsers; shows brief feedback on the
+// button only when the copy actually succeeded (execCommand reports failure
+// by returning false, not by throwing).
 export function copy_bug_report() {
     var content = document.getElementById('bug-report-content');
     var btn = document.getElementById('btn-copy-bug-report');
@@ -331,11 +333,14 @@ function fallback_copy(text, done) {
     ta.style.opacity = '0';
     document.body.appendChild(ta);
     ta.select();
+    var ok = false;
     try {
-        document.execCommand('copy');
-        done();
+        ok = document.execCommand('copy');
     } catch (e) {
-        // clipboard unavailable: leave the text selected for manual copy
+        ok = false;
     }
     document.body.removeChild(ta);
+    if (ok) {
+        done();
+    }
 }

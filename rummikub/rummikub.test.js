@@ -890,6 +890,128 @@ test('ai mode: dump round-trip preserves "IA <name>" opponent names', () => {
     });
 });
 
+/* ---------- undo last move & played-tile highlights ---------- */
+
+test('undo last move: push_move_snapshot + undo_last_move revert a single move', () => {
+    R.settings.mode = 'training';
+    R.new_game();
+    const s = R.getState();
+    const tiles = s.rack.slice(0, 3);
+    R.push_move_snapshot();
+    R.create_meld(tiles);
+    assert.equal(s.table.length, 1, 'meld created');
+    assert.equal(s.move_stack.length, 1);
+    assert.ok(R.undo_last_move(), 'undo reports success');
+    assert.equal(s.table.length, 0, 'table restored');
+    assert.equal(s.rack.length, R.RACK_SIZE, 'rack restored');
+    assert.equal(s.move_stack.length, 0, 'stack consumed');
+    assert.equal(R.undo_last_move(), false, 'empty stack reports false');
+});
+
+test('move_stack clears when the turn is validated, drawn or undone', () => {
+    R.settings.mode = 'training';
+    // validate
+    setup({ rack: [T('a', 0, 12), T('b', 1, 12), T('c', 2, 12), T('d', 0, 9)], table: [], initial_done: false });
+    let s = R.getState();
+    R.push_move_snapshot();
+    R.create_meld([T('a', 0, 12), T('b', 1, 12), T('c', 2, 12)]);
+    assert.equal(R.validate_turn().ok, true);
+    assert.equal(s.move_stack.length, 0, 'cleared on validate');
+    assert.deepEqual(s.last_played, ['a', 'b', 'c'], 'last_played records the validated tiles');
+    // draw
+    setup({ rack: [T('a', 0, 12)], table: [], pool: [T('p', 1, 3)] });
+    s = R.getState();
+    R.push_move_snapshot();
+    R.draw_tile();
+    assert.equal(s.move_stack.length, 0, 'cleared on draw');
+    assert.deepEqual(s.last_played, [], 'draw clears last_played');
+    // undo_turn
+    setup({ rack: [T('a', 0, 12), T('b', 1, 12)], table: [] });
+    s = R.getState();
+    R.push_move_snapshot();
+    R.undo_turn();
+    assert.equal(s.move_stack.length, 0, 'cleared on undo_turn');
+});
+
+test('ai_play_turn records last_played for the table highlight', () => {
+    with_ai(1, () => {
+        R.new_game();
+        const s = R.getState();
+        const opp = s.opponents[0];
+        s.table = [];
+        opp.rack = [T('a', 0, 5), T('b', 1, 5), T('c', 2, 5), T('x', 0, 1)];
+        opp.initial_done = true;
+        const sum = R.ai_play_turn(opp, 'normal');
+        assert.equal(sum.played.length, 3);
+        assert.deepEqual(s.last_played, sum.played.map(t => t.id),
+            'last_played matches the AI played tiles');
+    });
+});
+
+test('run_as preserves move_stack and restores last_played', () => {
+    with_ai(1, () => {
+        R.new_game();
+        const s = R.getState();
+        const opp = s.opponents[0];
+        R.push_move_snapshot();
+        const depth = s.move_stack.length;
+        s.last_played = [42];
+        R.run_as(opp, function() {
+            R.getState().last_played = [999];
+            return null;
+        });
+        assert.equal(s.move_stack.length, depth, 'move_stack untouched by run_as');
+        assert.deepEqual(s.last_played, [42], 'last_played restored after run_as');
+    });
+});
+
+test('tour install and dump load initialize move_stack and last_played', () => {
+    // Regression: both constructors used to omit the fields, crashing
+    // render() (move_stack.length) and the input handlers (move_stack.push).
+    // begin/restore bracket the install: install_step reassigns the UI
+    // bindings (tile_by_id & co.) and restore puts the saved ones back,
+    // which the following tests rely on.
+    assert.equal(R.board_tour_begin(), true);
+    R.board_tour_install_step(0);
+    let s = R.getState();
+    assert.deepEqual(s.move_stack, [], 'tour state has move_stack');
+    assert.deepEqual(s.last_played, [], 'tour state has last_played');
+    R.push_move_snapshot();
+    assert.equal(s.move_stack.length, 1, 'push works on the tour state');
+    assert.ok(R.undo_last_move());
+    R.board_tour_restore();
+
+    R.settings.mode = 'training';
+    R.new_game();
+    const text = R.dump_state();
+    assert.ok(R.load_dump(text), 'dump loads');
+    s = R.getState();
+    assert.deepEqual(s.move_stack, [], 'dump state has move_stack');
+    assert.deepEqual(s.last_played, [], 'dump state has last_played');
+    R.push_move_snapshot();
+    assert.equal(s.move_stack.length, 1, 'push works on the dumped state');
+    assert.ok(R.undo_last_move());
+});
+
+test('play highlights: compute_play_highlight_ids separates pending from last committed', () => {
+    R.settings.mode = 'training';
+    R.new_game();
+    const s = R.getState();
+    let ids = R.compute_play_highlight_ids();
+    assert.deepEqual(ids.pending, {});
+    assert.deepEqual(ids.last, {});
+
+    s.last_played = [s.rack[0].id];
+    ids = R.compute_play_highlight_ids();
+    assert.ok(ids.last[s.rack[0].id], 'last committed tile flagged');
+    assert.deepEqual(ids.pending, {}, 'nothing pending');
+
+    const tile = s.rack[0];
+    R.create_meld([tile, s.rack[1], s.rack[2]]);
+    ids = R.compute_play_highlight_ids();
+    assert.ok(ids.pending[tile.id], 'pending tile flagged');
+});
+
 test('ai_play_turn: plays and validates a meld, human state untouched', () => {
     with_ai(1, () => {
         R.new_game();

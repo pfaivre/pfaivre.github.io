@@ -7,8 +7,7 @@ import {
 } from './rummikub-rules.mjs';
 import {
     state, selected, new_game, tile_full_label, container_of, can_validate_now,
-    validate_turn, has_pending_changes, load_saved_game, tiles_played_this_turn,
-    undo_last_move
+    validate_turn, has_pending_changes, load_saved_game, tiles_played_this_turn
 } from './rummikub-engine.mjs';
 import { find_hint } from './rummikub-hint.mjs';
 import { AI_LEVELS } from './rummikub-ai.mjs';
@@ -62,6 +61,23 @@ export function set_auto_playing(v) { auto_playing = v; }
 export var ai_view = null;
 export function set_ai_view(v) { ai_view = v; }
 
+// Played-tile highlight id sets, recomputed ONCE per render by
+// compute_play_highlight_ids() — deriving them inside make_tile_element
+// would recompute them for every tile (O(n²) per render). pending: tiles
+// moved from the rack to the table during the current unvalidated turn;
+// last: tiles played in the last committed turn.
+export var play_highlight_ids = { pending: {}, last: {} };
+
+export function compute_play_highlight_ids() {
+    var pending = {};
+    if (!state.over && has_pending_changes()) {
+        tiles_played_this_turn().forEach(function(t) { pending[t.id] = true; });
+    }
+    var last = {};
+    (state.last_played || []).forEach(function(id) { last[id] = true; });
+    return { pending: pending, last: last };
+}
+
 export function is_selected(tile) {
     return selected.indexOf(tile) !== -1;
 }
@@ -104,19 +120,11 @@ export function make_tile_element(tile) {
     var locked = state.over || auto_playing;
     el.tabIndex = locked ? -1 : 0;
     el.setAttribute('aria-disabled', locked ? 'true' : 'false');
-    // Highlight tiles played in the last committed turn (last_played) and
-    // tiles the current player has moved so far this turn (pending).
-    var pending_ids = {};
-    if (!state.over && has_pending_changes()) {
-        tiles_played_this_turn().forEach(function(t) { pending_ids[t.id] = true; });
-    }
-    var last_played_ids = {};
-    (state.last_played || []).forEach(function(id) { last_played_ids[id] = true; });
     el.className = 'tile' + (tile.color === 'joker' ? ' joker' : ' color-' + COLORS[tile.color]) +
         (is_selected(tile) ? ' selected' : '') +
         (hint && hint.tiles.indexOf(tile) !== -1 ? ' hint' : '') +
-        (pending_ids[tile.id] ? ' just-played-pending' : '') +
-        (last_played_ids[tile.id] && !pending_ids[tile.id] ? ' just-played' : '');
+        (play_highlight_ids.pending[tile.id] ? ' just-played-pending' : '') +
+        (play_highlight_ids.last[tile.id] && !play_highlight_ids.pending[tile.id] ? ' just-played' : '');
     el.textContent = tile_label(tile);
     // letter span, hidden by default and shown in high-contrast mode
     var letter = document.createElement('span');
@@ -266,6 +274,7 @@ export function render_opponents() {
 }
 
 export function render() {
+    play_highlight_ids = compute_play_highlight_ids();
     var old_rects = animations_enabled() ? capture_tile_positions() : null;
     // Rebuilding the table/rack re-appends the cached tile elements, which
     // drops keyboard focus (removing a focused node resets it to <body>):
