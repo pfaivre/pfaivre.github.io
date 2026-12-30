@@ -60,19 +60,44 @@ function measure_from(r) {
     };
 }
 
-// Word wrap on the real text_width (same trivial algorithm as ui.js wrap_text).
+// Word wrap on the real text_width, including long-word splitting.
 function wrap_from(r, textScale) {
-    return function(text, maxW) {
+    return function(text, maxW, scale) {
+        const activeScale = scale || textScale;
         const words = String(text).split(/\s+/);
         const lines = [];
         let cur = '';
+        function fits(value) { return r.text_width(value, activeScale, false) <= maxW; }
         words.forEach(function(word) {
+            if (!fits(word)) {
+                if (cur) { lines.push(cur); cur = ''; }
+                let chunk = '';
+                for (const char of word) {
+                    if (chunk && !fits(chunk + char)) { lines.push(chunk); chunk = ''; }
+                    chunk += char;
+                }
+                cur = chunk;
+                return;
+            }
             const candidate = cur ? cur + ' ' + word : word;
-            if (!cur || r.text_width(candidate, textScale) <= maxW) { cur = candidate; }
+            if (!cur || fits(candidate)) { cur = candidate; }
             else { lines.push(cur); cur = word; }
         });
         if (cur) { lines.push(cur); }
         return lines;
+    };
+}
+
+function level_text_from(r, scale, score, wallet) {
+    const textScale = Math.max(1, Math.round(scale));
+    return {
+        score: score === undefined ? 0 : score,
+        wallet: wallet === undefined ? 0 : wallet,
+        scoreLabel: 'Score : ', walletLabel: 'Pièces : ', scale: textScale,
+        width: function(text, s, big) { return r.text_width(text, s, big); },
+        lineHeight: function(s, big) { return r.text_line_height(s, big); },
+        fit: function(text, maxW, desired, big) { return r.fit_text_scale(text, maxW, desired, big); },
+        wrap: wrap_from(r, textScale)
     };
 }
 
@@ -472,7 +497,7 @@ test('safe-area: every screen keeps its controls inside the safe frame (real sca
                 tag + ': ' + what + ' scroll viewport inside the frame vertically');
         }
 
-        const lv = L.levels(fw, fh, scale, 18);
+        const lv = L.levels(fw, fh, scale, 18, level_text_from(r, scale));
         inside(lv.settings, 'levels: settings button');
         inside(lv.shop, 'levels: shop button');
         viewport_inside(lv, 'levels');
@@ -533,5 +558,63 @@ test('safe-area: every screen keeps its controls inside the safe frame (real sca
         inside(hud.launch, 'hud: launch button');
         inside(hud.levels, 'hud: levels button');
         assertEqual(hud.botY + hud.barH, fh, tag + ': hud bar bottom == frame bottom');
+    });
+});
+
+test('safe-area: level score and wallet stay complete and inside the header with real font metrics', () => {
+    const r = Object.create(R.Renderer.prototype);
+    const configs = [
+        { w: 320, h: 568, scale: 1 }, { w: 390, h: 844, scale: 1.5 },
+        { w: 240, h: 320, scale: 2 }, { w: 200, h: 220, scale: 2 },
+        { w: 844, h: 390, scale: 2 }, { w: 844, h: 250, scale: 2 },
+        { w: 320, h: 150, scale: 1 }, { w: 320, h: 100, scale: 1 },
+        { w: 1920, h: 1080, scale: 2 }
+    ];
+    const values = [0, 1000000, 99999999, 999999999];
+    configs.forEach(function(cfg) {
+        values.forEach(function(value) {
+            const tag = cfg.w + 'x' + cfg.h + '@' + cfg.scale + ', value ' + value;
+            const layout = L.levels(cfg.w, cfg.h, cfg.scale, 18,
+                level_text_from(r, cfg.scale, value, value));
+            const lines = layout.header.score.lines;
+            const texts = lines.map(line => line.kind === 'group' ? [line.text, line.walletText] : [line.text]);
+            assertTrue(texts.some(parts => parts.includes('Score : ' + value)), tag + ': full score preserved');
+            assertTrue(texts.some(parts => parts.includes('Pièces : ' + value)), tag + ': full wallet preserved');
+            if (value === 0) { assertEqual(lines.length, 1, tag + ': ordinary values keep one line'); }
+            const rects = [];
+            lines.forEach(function(line) {
+                const h = r.text_line_height(line.scale, false);
+                if (line.kind === 'score') {
+                    const width = r.text_width(line.text, line.scale, false);
+                    rects.push({ x: Math.round(cfg.w / 2 - width / 2), y: line.textY, w: width, h: h });
+                    return;
+                }
+                const walletText = line.kind === 'group' ? line.walletText : line.text;
+                const walletW = r.text_width(walletText, line.scale, false);
+                const scoreW = line.kind === 'group' ? r.text_width(line.text, line.scale, false) : 0;
+                const groupW = scoreW + (line.kind === 'group' ? line.gap : 0) +
+                    line.coinSize + line.coinGap + walletW;
+                const x = Math.round((cfg.w - groupW) / 2);
+                let coinX = x;
+                if (line.kind === 'group') {
+                    rects.push({ x: x, y: line.textY, w: scoreW, h: h });
+                    coinX += scoreW + line.gap;
+                }
+                rects.push({ x: coinX, y: line.y, w: line.coinSize, h: line.coinSize });
+                rects.push({ x: coinX + line.coinSize + line.coinGap, y: line.textY, w: walletW, h: h });
+            });
+            rects.forEach(function(rect, i) {
+                assertTrue(rect.x >= 0 && rect.x + rect.w <= cfg.w,
+                    tag + ': horizontal bounds ' + JSON.stringify(rect));
+                assertTrue(rect.y >= 0 && rect.y + rect.h <= layout.viewportTop,
+                    tag + ': header bounds ' + JSON.stringify(rect) + ', header ' + layout.viewportTop);
+                for (let j = i + 1; j < rects.length; j++) {
+                    const other = rects[j];
+                    const overlapW = Math.max(0, Math.min(rect.x + rect.w, other.x + other.w) - Math.max(rect.x, other.x));
+                    const overlapH = Math.max(0, Math.min(rect.y + rect.h, other.y + other.h) - Math.max(rect.y, other.y));
+                    assertEqual(overlapW * overlapH, 0, tag + ': score block overlap');
+                }
+            });
+        });
     });
 });

@@ -176,7 +176,66 @@ const AGLayout = (function() {
         };
     }
 
-    function levels(w, h, scale, count) {
+    function level_header(w, scale, isNarrow, T, text) {
+        var tier = T.tier;
+        var marginX = ux(scale, 8), gap = ux(scale, 16), coinGap = ux(scale, 4);
+        var coinSize = ux(scale, tier === 0 ? 16 : 12);
+        var scoreY = ux(scale, (isNarrow ? [24, 32, 14] : [44, 24, 14])[tier]);
+        var scoreText = text.scoreLabel + text.score;
+        var walletText = text.walletLabel + text.wallet;
+        var maxW = Math.max(1, w - 2 * marginX);
+        var lineScale = text.fit(scoreText + walletText,
+            Math.max(1, maxW - gap - coinSize - coinGap), text.scale, false);
+        var groupW = text.width(scoreText, lineScale, false) + gap + coinSize + coinGap +
+            text.width(walletText, lineScale, false);
+        var lineH = Math.max(coinSize, text.lineHeight(lineScale, false)) + ux(scale, 4);
+        var lines = [];
+        function centeredTextY(y) {
+            return y + Math.round((coinSize - text.lineHeight(lineScale, false)) / 2);
+        }
+        if (groupW <= maxW) {
+            lines.push({ kind: 'group', y: scoreY, textY: centeredTextY(scoreY), scale: lineScale,
+                text: scoreText, walletText: walletText, coinSize: coinSize, gap: gap, coinGap: coinGap });
+        } else {
+            var scoreLines = text.wrap(scoreText, maxW, lineScale);
+            var walletLines = text.wrap(walletText, Math.max(1, maxW - coinSize - coinGap), lineScale);
+            var i, y;
+            for (i = 0; i < scoreLines.length; i++) {
+                y = scoreY + i * lineH;
+                lines.push({ kind: 'score', y: y, textY: y, scale: lineScale, text: scoreLines[i] });
+            }
+            for (i = 0; i < walletLines.length; i++) {
+                y = scoreY + (scoreLines.length + i) * lineH;
+                lines.push({ kind: 'wallet', y: y, textY: centeredTextY(y), scale: lineScale,
+                    text: walletLines[i], coinSize: coinSize, coinGap: coinGap });
+            }
+        }
+        var extraH = Math.max(0, lines.length - 1) * lineH;
+        var titleY = ux(scale, (isNarrow ? [2, 4, 2] : [8, 6, 2])[tier]);
+        var header = {
+            title: { x: isNarrow ? Math.round(w / 2) : ux(scale, [24, 12, 8][tier]),
+                y: titleY, scale: !isNarrow && tier === 0 ? Math.max(1, Math.round(scale * 2)) : text.scale,
+                big: tier === 0, centered: isNarrow, text: 'Niveaux' },
+            score: { lines: lines, lineH: lineH },
+            jackpot: null
+        };
+        if (tier === 0 || (isNarrow && tier === 1)) {
+            var jackpotY = ux(scale, tier === 0 ? (isNarrow ? 42 : 12) : 20);
+            var vegY = tier === 0 ? ux(scale, isNarrow ? 54 : 24) : null;
+            header.jackpot = {
+                y: jackpotY + (jackpotY > scoreY ? extraH : 0),
+                vegY: vegY === null ? null : vegY + (vegY > scoreY ? extraH : 0),
+                vegSize: ux(scale, isNarrow ? 16 : 20),
+                vegGap: ux(scale, isNarrow ? 3 : 4),
+                marginX: ux(scale, 24), centered: isNarrow, scale: text.scale,
+                starY: !isNarrow && tier === 0 ? titleY + ux(scale, 2) : null,
+                starSize: ux(scale, 16), starGap: ux(scale, 4)
+            };
+        }
+        return { header: header, extraH: extraH };
+    }
+
+    function levels(w, h, scale, count, text) {
         var isNarrow = narrow(w, h, scale);
         var cols = isNarrow ? 2 : (w < ux(scale, 500) ? 3 : 6);
         var cellW = ux(scale, 76);
@@ -199,10 +258,8 @@ const AGLayout = (function() {
         var gx0 = Math.round((w - gridW) / 2);
         // Height tiers (short frames): the forced touch scale can leave less
         // than one full cell row in the scroll viewport, which no scroll
-        // position can reveal. Pick the first tier whose chrome still leaves
-        // one full row visible; the drawing side (draw_levels) reads `tier`
-        // to compact the header and cell content to match. Tier 0 retains the
-        // full header wherever it fits.
+        // position can reveal. Pick the first tier whose chrome, including
+        // any wrapped score lines, still leaves one full row visible.
         var bottomGap = ux(scale, 8);
         var tiers = [
             { tier: 0, headerH: isNarrow ? ux(scale, 72) : ux(scale, 60),
@@ -214,11 +271,16 @@ const AGLayout = (function() {
             { tier: 2, headerH: ux(scale, 28), navH: ux(scale, 24),
                 cellH: ux(scale, 28), gapY: ux(scale, 4), navBtnH: ux(scale, 20) }
         ];
+        var candidates = tiers.map(function(T) {
+            var built = level_header(w, scale, isNarrow, T, text);
+            return { T: T, header: built.header, headerH: T.headerH + built.extraH };
+        });
         var ti = 0;
-        while (ti < tiers.length - 1 &&
-            h - tiers[ti].headerH - tiers[ti].navH - bottomGap < tiers[ti].cellH) { ti++; }
-        var T = tiers[ti];
-        var headerH = T.headerH, navH = T.navH, cellH = T.cellH, gapY = T.gapY;
+        while (ti < candidates.length - 1 &&
+            h - candidates[ti].headerH - candidates[ti].T.navH - bottomGap < candidates[ti].T.cellH) { ti++; }
+        var T = candidates[ti].T;
+        var header = candidates[ti].header;
+        var headerH = candidates[ti].headerH, navH = T.navH, cellH = T.cellH, gapY = T.gapY;
         var viewportH = h - headerH - navH - bottomGap;
         if (viewportH < cellH) {
             // Even the minimal tier cannot show one full row: shrink the
@@ -249,7 +311,7 @@ const AGLayout = (function() {
         }
         return scroll_metrics({
             narrow: isNarrow, cols: cols, cells: cells, settings: settings, shop: shop,
-            tier: T.tier
+            tier: T.tier, header: header
         }, headerH, h - headerH - navH - bottomGap, contentH);
     }
 

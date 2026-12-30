@@ -58,28 +58,69 @@ function menuRecorder(realText) {
     });
 }
 
+function menuWrap(renderer, textScale) {
+    return (text, maxW, scale) => {
+        const activeScale = scale || textScale;
+        const words = String(text).split(/\s+/);
+        const lines = [];
+        let cur = '';
+        const fits = value => renderer.text_width(value, activeScale, false) <= maxW;
+        words.forEach(word => {
+            if (!fits(word)) {
+                if (cur) { lines.push(cur); cur = ''; }
+                let chunk = '';
+                for (const char of word) {
+                    if (chunk && !fits(chunk + char)) { lines.push(chunk); chunk = ''; }
+                    chunk += char;
+                }
+                cur = chunk;
+                return;
+            }
+            const candidate = cur ? cur + ' ' + word : word;
+            if (!cur || fits(candidate)) { cur = candidate; }
+            else { lines.push(cur); cur = word; }
+        });
+        if (cur) { lines.push(cur); }
+        return lines;
+    };
+}
+
 function menuFixture(options) {
     const widgets = options.widgets || [];
     const lookupWidgets = options.lookupWidgets || widgets;
     const scale = options.scale === undefined ? 1 : options.scale;
     const scrollOffset = options.scrollOffset === undefined ? 0 : options.scrollOffset;
     const clampedOffset = options.clampedOffset === undefined ? scrollOffset : options.clampedOffset;
-    const renderer = menuRecorder(!!options.realText);
+    const renderer = menuRecorder(!!options.realText || !!options.levelHeader);
+    const width = options.width === undefined ? 320 : options.width;
+    const height = options.height === undefined ? 568 : options.height;
+    let layout = options.layout;
+    if (options.levelHeader) {
+        const textScale = Math.max(1, Math.round(scale));
+        layout = Object.assign(E.AGLayout.levels(width, height, scale, 18, {
+            score: options.save.total_score, wallet: options.save.coin_wallet,
+            scoreLabel: 'Score : ', walletLabel: 'Pièces : ', scale: textScale,
+            width: (text, textScale, big) => renderer.text_width(text, textScale, big),
+            lineHeight: (textScale, big) => renderer.text_line_height(textScale, big),
+            fit: (text, maxW, desired, big) => renderer.fit_text_scale(text, maxW, desired, big),
+            wrap: menuWrap(renderer, textScale)
+        }), options.layout || {});
+    }
     const screens = E.createMenuScreens({
         VEGETABLES: options.vegetables || E.VEGETABLES,
         option_level: E.option_level,
         get_save: () => options.save,
         get_widgets: () => widgets,
         widget_by_action: action => lookupWidgets.find(widget => widget.action === action) || null,
-        current_layout: () => options.layout,
-        fw: () => options.width === undefined ? 320 : options.width,
+        current_layout: () => layout,
+        fw: () => width,
         ux: value => Math.round(value * scale),
         ts: value => Math.max(1, Math.round(value * scale)),
         scroll_offset: () => scrollOffset,
         clamp_current_scroll: () => clampedOffset,
         theme_for_tier: E.theme_for_tier
     });
-    return { screens, renderer, calls: renderer.calls };
+    return { screens, renderer, calls: renderer.calls, layout };
 }
 
 function menuCalls(calls, name) {
@@ -157,7 +198,8 @@ test('menu screens: narrow levels preserve vegetables, level states, and scroll 
     const f = menuFixture({
         save,
         widgets,
-        layout: { narrow: true, viewportTop: 100, viewportH: 100, maxScroll: 500 },
+        levelHeader: true,
+        layout: { viewportTop: 100, viewportH: 100, maxScroll: 500 },
         scrollOffset: 7
     });
     f.screens.draw_levels(f.renderer);
@@ -198,7 +240,8 @@ test('menu screens: wide levels preserve jackpot text and the completion star', 
         widgets: [
             { action: 'level_1', x: 10, y: 110, w: 40, h: 60, data: { n: 1 } }
         ],
-        layout: { narrow: false, viewportTop: 100, viewportH: 100, maxScroll: 0 }
+        levelHeader: true, width: 844, height: 390, scale: 2,
+        layout: { viewportTop: 100, viewportH: 100, maxScroll: 0 }
     });
     f.screens.draw_levels(f.renderer);
     const texts = menuCalls(f.calls, 'draw_text_left_sh').map(call => call[3]);
@@ -212,24 +255,66 @@ test('menu screens: wide levels preserve jackpot text and the completion star', 
 });
 
 test('menu screens: compact level headers keep score and wallet readouts', () => {
-    for (const narrow of [false, true]) {
-        for (const tier of [1, 2]) {
-            const f = menuFixture({
-                save: menuSave({ total_score: 321, coin_wallet: 65 }),
-                widgets: [],
-                layout: { narrow, tier, viewportTop: 100, viewportH: 100, maxScroll: 0 }
-            });
-            f.screens.draw_levels(f.renderer);
-            const texts = menuCalls(f.calls, 'draw_text_left_sh').map(call => call[3]);
-            const at = 'tier ' + tier + ', narrow ' + narrow;
-            assertTrue(texts.includes('Score : 321'), at);
-            assertTrue(texts.includes('Pièces : 65'), at);
-            const coins = menuCalls(f.calls, 'sprite').filter(call => call[1] === 'coin-1');
-            assertEqual(coins.length, 1, at);
-            assertEqual(coins[0][4], 12, at);
-            assertEqual(menuCalls(f.calls, 'fit_text_scale').length, 1, at);
-        }
-    }
+    const configs = [
+        { narrow: false, tier: 1, width: 320, height: 150, scale: 1, coin: 12 },
+        { narrow: false, tier: 2, width: 320, height: 100, scale: 1, coin: 12 },
+        { narrow: true, tier: 1, width: 240, height: 320, scale: 2, coin: 24 },
+        { narrow: true, tier: 2, width: 200, height: 220, scale: 2, coin: 24 }
+    ];
+    configs.forEach(config => {
+        const f = menuFixture({
+            save: menuSave({ total_score: 321, coin_wallet: 65 }),
+            widgets: [], levelHeader: true,
+            width: config.width, height: config.height, scale: config.scale
+        });
+        const at = 'tier ' + config.tier + ', narrow ' + config.narrow;
+        assertEqual(f.layout.tier, config.tier, at);
+        assertEqual(f.layout.narrow, config.narrow, at);
+        f.screens.draw_levels(f.renderer);
+        const texts = menuCalls(f.calls, 'draw_text_left_sh').map(call => call[3])
+            .concat(menuCalls(f.calls, 'draw_text_sh').map(call => call[3]));
+        assertTrue(texts.includes('Score : 321'), at);
+        assertTrue(texts.includes('Pièces : 65'), at);
+        const coins = menuCalls(f.calls, 'sprite').filter(call => call[1] === 'coin-1');
+        assertEqual(coins.length, 1, at);
+        assertEqual(coins[0][4], config.coin, at);
+    });
+});
+
+test('menu screens: large level totals draw complete values inside the canvas and header', () => {
+    [1000000, 99999999, 999999999].forEach(value => {
+        const f = menuFixture({
+            save: menuSave({ total_score: value, coin_wallet: value }),
+            widgets: [], levelHeader: true, width: 240, height: 320, scale: 2
+        });
+        const tag = 'value ' + value;
+        if (value > 1000000) { assertTrue(f.layout.header.score.lines.length > 1, tag + ': wraps'); }
+        f.screens.draw_levels(f.renderer);
+        const texts = menuCalls(f.calls, 'draw_text_left_sh').map(call => call[3])
+            .concat(menuCalls(f.calls, 'draw_text_sh').map(call => call[3]));
+        assertTrue(texts.includes('Score : ' + value), tag + ': full score drawn');
+        assertTrue(texts.includes('Pièces : ' + value), tag + ': full wallet drawn');
+        const rects = [];
+        menuCalls(f.calls, 'draw_text_left_sh').forEach(call => {
+            if (call[3].indexOf('Score : ') !== 0 && call[3].indexOf('Pièces : ') !== 0) { return; }
+            const width = real_small_width(call[3], call[5]);
+            rects.push({ x: call[1], y: call[2], w: width, h: 8 * call[5] + 1 });
+        });
+        menuCalls(f.calls, 'draw_text_sh').forEach(call => {
+            if (call[3].indexOf('Score : ') !== 0 && call[3].indexOf('Pièces : ') !== 0) { return; }
+            const width = real_small_width(call[3], call[5]);
+            rects.push({ x: Math.round(call[1] - width / 2), y: call[2], w: width, h: 8 * call[5] + 1 });
+        });
+        menuCalls(f.calls, 'sprite').filter(call => call[1] === 'coin-1').forEach(call => {
+            rects.push({ x: call[2], y: call[3], w: call[4], h: call[5] });
+        });
+        rects.forEach(rect => {
+            assertTrue(rect.x >= 0 && rect.x + rect.w <= 240,
+                tag + ': horizontal draw bounds ' + JSON.stringify(rect));
+            assertTrue(rect.y >= 0 && rect.y + rect.h <= f.layout.viewportTop,
+                tag + ': header draw bounds ' + JSON.stringify(rect));
+        });
+    });
 });
 
 test('menu screens: level buttons carry their environment theme (v59 seasonal details)', () => {
@@ -245,7 +330,8 @@ test('menu screens: level buttons carry their environment theme (v59 seasonal de
     const f = menuFixture({
         save,
         widgets,
-        layout: { narrow: false, viewportTop: 100, viewportH: 200, maxScroll: 0 }
+        levelHeader: true, width: 844, height: 390, scale: 2,
+        layout: { viewportTop: 100, viewportH: 200, maxScroll: 0 }
     });
     f.screens.draw_levels(f.renderer);
     const levelButtons = menuCalls(f.calls, 'draw_button').filter(call => call[1].wood_seed !== undefined);

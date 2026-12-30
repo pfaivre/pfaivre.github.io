@@ -42,6 +42,49 @@ function layout_wrap(scale) {
     };
 }
 
+function level_text(scale, score, wallet) {
+    const textScale = Math.max(1, Math.round(scale));
+    return {
+        score: score === undefined ? 0 : score,
+        wallet: wallet === undefined ? 0 : wallet,
+        scoreLabel: 'Score : ', walletLabel: 'Pièces : ', scale: textScale,
+        width: layout_text_width,
+        lineHeight: function(s, big) { return big ? 14 * s + 2 : text_line_h(s); },
+        fit: function(text, maxW, desired, big) {
+            const w = layout_text_width(text, desired, big);
+            return w <= maxW ? desired : Math.max(1, Math.floor(desired * maxW / w));
+        },
+        wrap: function(text, maxW, s) {
+            const activeScale = s || textScale;
+            const words = String(text).split(/\s+/);
+            const lines = [];
+            let cur = '';
+            function fits(value) { return layout_text_width(value, activeScale, false) <= maxW; }
+            words.forEach(function(word) {
+                if (!fits(word)) {
+                    if (cur) { lines.push(cur); cur = ''; }
+                    let chunk = '';
+                    for (const char of word) {
+                        if (chunk && !fits(chunk + char)) { lines.push(chunk); chunk = ''; }
+                        chunk += char;
+                    }
+                    cur = chunk;
+                    return;
+                }
+                const candidate = cur ? cur + ' ' + word : word;
+                if (!cur || fits(candidate)) { cur = candidate; }
+                else { lines.push(cur); cur = word; }
+            });
+            if (cur) { lines.push(cur); }
+            return lines;
+        }
+    };
+}
+
+function level_layout(w, h, scale, count, score, wallet) {
+    return L.levels(w, h, scale, count, level_text(scale, score, wallet));
+}
+
 function layout_overlap(a, b) {
     const x = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
     const y = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
@@ -547,7 +590,7 @@ test('layout: modal content never overlaps the button row, even on short screens
 });
 
 test('layout: focus reveal scrolls offscreen widgets in both directions', function() {
-    const layout = L.levels(390, 844, 1.5, 18);
+    const layout = level_layout(390, 844, 1.5, 18);
     const first = layout.cells[0], last = layout.cells[layout.cells.length - 1];
     const bottom = layout.viewportTop + layout.viewportH;
     assertTrue(last.y + last.h > bottom, 'last level starts offscreen');
@@ -564,12 +607,12 @@ test('layout: level select keeps one full cell row visible on short touch frames
     // Regression: at the forced touch scale 2 the fixed chrome left a 14px
     // scroll viewport at 844x250 — no scroll position could reveal a
     // complete level cell. Height tiers compact the chrome and the cells
-    // until one full row fits (draw_levels reads layout.tier to match).
+    // until one full row fits (draw_levels reads layout.tier for cell content).
     const viewports = [[844, 250, 2], [568, 320, 2], [932, 280, 2], [480, 320, 2],
         [844, 200, 2], [844, 150, 2], [390, 844, 2], [844, 390, 2], [1920, 1080, 2]];
     viewports.forEach(function(vp) {
         const w = vp[0], h = vp[1], scale = vp[2];
-        const layout = L.levels(w, h, scale, 18);
+        const layout = level_layout(w, h, scale, 18);
         const at = w + 'x' + h + '@' + scale;
         assertTrue(layout.viewportH >= layout.cells[0].h,
             'one full cell row visible in the scroll viewport: ' + at);
@@ -590,10 +633,12 @@ test('layout: level select keeps one full cell row visible on short touch frames
             layout.shop.y + layout.shop.h <= h, 'nav buttons on-canvas: ' + at);
     });
     // Normal frames keep the historical (tier 0) layout.
-    assertEqual(L.levels(390, 844, 1.5, 18).tier, 0, 'portrait phone keeps the full layout');
-    assertEqual(L.levels(844, 390, 2, 18).tier, 0, 'phone landscape keeps the full layout');
-    assertEqual(L.levels(1920, 1080, 2, 18).tier, 0, 'desktop keeps the full layout');
-    assertTrue(L.levels(844, 250, 2, 18).tier >= 1, 'short touch frame compacts');
+    assertEqual(level_layout(390, 844, 1.5, 18).tier, 0, 'portrait phone keeps the full layout');
+    assertEqual(level_layout(844, 390, 2, 18).tier, 0, 'phone landscape keeps the full layout');
+    assertEqual(level_layout(1920, 1080, 2, 18).tier, 0, 'desktop keeps the full layout');
+    const fractional = level_layout(844, 390, 1.5, 18);
+    assertEqual(fractional.header.title.scale, 3, 'wide big title keeps the independent ts(2) rounding');
+    assertTrue(level_layout(844, 250, 2, 18).tier >= 1, 'short touch frame compacts');
 });
 
 test('layout: settings scroll height reaches the reset button at the end', function() {

@@ -482,6 +482,9 @@ outside it.
 2. **Level select:** 18 level buttons with stars and best scores, total score, coin
    wallet, Jackpotager progress, and access to settings, boutique, and save reset.
    The total-score and coin-wallet readouts remain visible in the compact headers.
+   Their shared geometry is measured with the real font metrics; when the complete
+   values do not fit on one line, they wrap onto separate lines and the header grows
+   instead of clipping or truncating them.
 3. **Game:** board, tool palette and remaining stocks, joker count, timer (or an infinity
    symbol and full bar in untimed mode), level vegetable,
    and **Lancer/Stop** and **Niveaux** actions. Win and fail modals show the relevant

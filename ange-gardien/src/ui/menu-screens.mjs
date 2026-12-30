@@ -31,93 +31,67 @@ export function createMenuScreens({
         var W = fw();
         var cx = Math.round(W / 2);
         var layout = current_layout();
-        var narrow = layout.narrow;
         var save = get_save();
         var widgets = get_widgets();
 
-        function draw_score_wallet(y, coinSize) {
-            var score = 'Score : ' + save.total_score;
-            var wallet = 'Pièces : ' + save.coin_wallet;
-            var gap = ux(16), coinGap = ux(4);
-            var maxTextW = Math.max(1, W - ux(16) - gap - coinSize - coinGap);
-            var scale = r.fit_text_scale(score + wallet, maxTextW, ts(1), false);
-            var scoreW = r.text_width(score, scale);
-            var walletW = r.text_width(wallet, scale);
-            var groupW = scoreW + gap + coinSize + coinGap + walletW;
-            var x = Math.round((W - groupW) / 2);
-            var textY = y + Math.round((coinSize - r.text_line_height(scale, false)) / 2);
-            r.draw_text_left_sh(x, textY, score, '#ffffff', scale);
-            var coinX = x + scoreW + gap;
-            r.sprite('coin-1', coinX, y, coinSize, coinSize);
-            r.draw_text_left_sh(coinX + coinSize + coinGap, textY, wallet, '#ffd166', scale);
-        }
-
         var tier = layout.tier || 0;
-        if (narrow) {
-            if (tier === 0) {
-                r.draw_text_sh(cx, ux(2), 'Niveaux', '#ffffff', ts(1), true);
-                draw_score_wallet(ux(24), ux(16));
-                var jtxt2 = 'Jackpotager : ' + save.vegetables.length + '/' + VEGETABLES.length;
-                r.draw_text_sh(cx, ux(42), jtxt2, '#ffffff', ts(1));
-                var vegSize2 = ux(16);
-                var vegGap2 = ux(3);
-                var vegTotal2 = VEGETABLES.length * vegSize2 + (VEGETABLES.length - 1) * vegGap2;
-                var vx02 = Math.round((W - vegTotal2) / 2);
-                for (var vi2 = 0; vi2 < VEGETABLES.length; vi2++) {
-                    var v2 = VEGETABLES[vi2];
-                    var ix2 = vx02 + vi2 * (vegSize2 + vegGap2), iy2 = ux(54);
-                    var collected2 = save.vegetables.indexOf(v2.id) >= 0;
-                    if (collected2) {
-                        r.sprite_glow(v2.sprite, ix2, iy2, vegSize2, vegSize2, r.uiLayout.scale, r.zoom);
-                        r.sprite(v2.sprite, ix2, iy2, vegSize2, vegSize2);
-                    } else {
-                        r.sprite_flat(v2.sprite, 'rgba(0,0,0,0.35)', ix2, iy2, vegSize2, vegSize2);
-                    }
-                }
-            } else if (tier === 1) {
-                // Compact header (short frames): title, jackpot, and score/wallet.
-                r.draw_text_sh(cx, ux(4), 'Niveaux', '#ffffff', ts(1));
-                var jtxt1 = 'Jackpotager : ' + save.vegetables.length + '/' + VEGETABLES.length;
-                r.draw_text_sh(cx, ux(20), jtxt1, '#ffffff', ts(1));
-                draw_score_wallet(ux(32), ux(12));
-            } else {
-                r.draw_text_sh(cx, ux(2), 'Niveaux', '#ffffff', ts(1));
-                draw_score_wallet(ux(14), ux(12));
-            }
+        var header = layout.header;
+        var title = header.title;
+        if (title.centered) {
+            r.draw_text_sh(title.x, title.y, title.text, '#ffffff', title.scale, title.big);
         } else {
-            if (tier === 0) {
-                var titleY = ux(8);
-                r.draw_text_left_sh(ux(24), titleY, 'Niveaux', '#ffffff', ts(2), true);
-                var jtxt = 'Jackpotager : ' + save.vegetables.length + '/' + VEGETABLES.length + ' légumes';
-                var jw = r.text_width(jtxt, ts(1));
-                var vegSize = ux(20);
-                var vegGap = ux(4);
-                var vegTotal = VEGETABLES.length * vegSize + (VEGETABLES.length - 1) * vegGap;
-                var blockW = Math.max(jw, vegTotal);
-                var blockX = W - ux(24) - blockW;
-                r.draw_text_left_sh(blockX, titleY + ux(4), jtxt, '#ffffff', ts(1));
-                if (save.jackpotager) {
-                    r.sprite('ui-star', blockX + jw + ux(4), titleY + ux(2), ux(16), ux(16));
-                }
-                var vx0 = blockX + Math.round((blockW - vegTotal) / 2);
+            r.draw_text_left_sh(title.x, title.y, title.text, '#ffffff', title.scale, title.big);
+        }
+        for (var li = 0; li < header.score.lines.length; li++) {
+            var line = header.score.lines[li];
+            if (line.kind === 'score') {
+                r.draw_text_sh(cx, line.textY, line.text, '#ffffff', line.scale, false);
+                continue;
+            }
+            var walletW = r.text_width(line.kind === 'group' ? line.walletText : line.text, line.scale, false);
+            var scoreW = line.kind === 'group' ? r.text_width(line.text, line.scale, false) : 0;
+            var groupW = scoreW + (line.kind === 'group' ? line.gap : 0) + line.coinSize + line.coinGap + walletW;
+            var x = Math.round((W - groupW) / 2);
+            if (line.kind === 'group') {
+                r.draw_text_left_sh(x, line.textY, line.text, '#ffffff', line.scale, false);
+                x += scoreW + line.gap;
+            }
+            r.sprite('coin-1', x, line.y, line.coinSize, line.coinSize);
+            r.draw_text_left_sh(x + line.coinSize + line.coinGap, line.textY,
+                line.kind === 'group' ? line.walletText : line.text, '#ffd166', line.scale, false);
+        }
+        var jackpot = header.jackpot;
+        if (jackpot) {
+            var jtxt = 'Jackpotager : ' + save.vegetables.length + '/' + VEGETABLES.length +
+                (jackpot.centered ? '' : ' légumes');
+            var jw = r.text_width(jtxt, jackpot.scale, false);
+            var vegTotal = jackpot.vegY === null ? 0 :
+                VEGETABLES.length * jackpot.vegSize + (VEGETABLES.length - 1) * jackpot.vegGap;
+            var blockW = Math.max(jw, vegTotal);
+            var blockX = jackpot.centered ? Math.round((W - blockW) / 2) : W - jackpot.marginX - blockW;
+            if (jackpot.centered) {
+                r.draw_text_sh(cx, jackpot.y, jtxt, '#ffffff', jackpot.scale, false);
+            } else {
+                r.draw_text_left_sh(blockX, jackpot.y, jtxt, '#ffffff', jackpot.scale, false);
+            }
+            if (save.jackpotager && jackpot.starY !== null) {
+                r.sprite('ui-star', blockX + jw + jackpot.starGap, jackpot.starY,
+                    jackpot.starSize, jackpot.starSize);
+            }
+            if (jackpot.vegY !== null) {
+                var vx0 = jackpot.centered ? Math.round((W - vegTotal) / 2) :
+                    blockX + Math.round((blockW - vegTotal) / 2);
                 for (var vi = 0; vi < VEGETABLES.length; vi++) {
                     var v = VEGETABLES[vi];
-                    var ix = vx0 + vi * (vegSize + vegGap), iy = titleY + ux(16);
+                    var ix = vx0 + vi * (jackpot.vegSize + jackpot.vegGap);
                     var collected = save.vegetables.indexOf(v.id) >= 0;
                     if (collected) {
-                        r.sprite_glow(v.sprite, ix, iy, vegSize, vegSize, r.uiLayout.scale, r.zoom);
-                        r.sprite(v.sprite, ix, iy, vegSize, vegSize);
+                        r.sprite_glow(v.sprite, ix, jackpot.vegY, jackpot.vegSize, jackpot.vegSize, r.uiLayout.scale, r.zoom);
+                        r.sprite(v.sprite, ix, jackpot.vegY, jackpot.vegSize, jackpot.vegSize);
                     } else {
-                        r.sprite_flat(v.sprite, 'rgba(0,0,0,0.35)', ix, iy, vegSize, vegSize);
+                        r.sprite_flat(v.sprite, 'rgba(0,0,0,0.35)', ix, jackpot.vegY, jackpot.vegSize, jackpot.vegSize);
                     }
                 }
-                draw_score_wallet(ux(44), ux(16));
-            } else if (tier === 1) {
-                r.draw_text_left_sh(ux(12), ux(6), 'Niveaux', '#ffffff', ts(1));
-                draw_score_wallet(ux(24), ux(12));
-            } else {
-                r.draw_text_left_sh(ux(8), ux(2), 'Niveaux', '#ffffff', ts(1));
-                draw_score_wallet(ux(14), ux(12));
             }
         }
 

@@ -7,7 +7,9 @@ function widgetFlowFixture(options) {
     let hover = 'hover';
     let pressed = 'pressed';
     let status = opts.status === undefined ? 'status' : opts.status;
-    const save = { id: 'save' };
+    const save = { id: 'save',
+        total_score: opts.totalScore === undefined ? 0 : opts.totalScore,
+        coin_wallet: opts.coinWallet === undefined ? 0 : opts.coinWallet };
     const run = { id: 'run' };
     const renderer = {
         reduced: !!opts.reduced,
@@ -30,8 +32,8 @@ function widgetFlowFixture(options) {
         }
     };
     const AGLayout = {
-        levels: (w, h, scale, count) => {
-            calls.push(['levels', w, h, scale, count]);
+        levels: (w, h, scale, count, text) => {
+            calls.push(['levels', w, h, scale, count, text]);
             return { kind: 'levels', maxScroll: 50 };
         },
         game: (w, h, scale) => {
@@ -136,7 +138,9 @@ function widgetFlowFixture(options) {
         setScreen: value => { screen = value; },
         setModal: value => { modal = value; },
         setFocus: value => { focus = value; },
-        setStatus: value => { status = value; }
+        setStatus: value => { status = value; },
+        setScore: value => { save.total_score = value; },
+        setWallet: value => { save.coin_wallet = value; }
     };
 }
 
@@ -187,6 +191,29 @@ test('widget flow: wrapping, intro metrics, screen layouts, and layout cache are
     const hud = { kind: 'hud' };
     const game = widgetFlowFixture({ screen: 'game', hudLayout: hud });
     assertEqual(game.api.current_layout(), hud);
+});
+
+test('widget flow: level layout receives text metrics and rejects stale score values', () => {
+    const f = widgetFlowFixture({ screen: 'levels', totalScore: 12, coinWallet: 34 });
+    f.api.current_layout();
+    const text = widgetFlowCalls(f.calls, 'levels')[0][5];
+    assertEqual(text.score, 12);
+    assertEqual(text.wallet, 34);
+    assertEqual(text.scoreLabel, 'Score : ');
+    assertEqual(text.walletLabel, 'Pièces : ');
+    assertEqual(text.scale, 2);
+    assertEqual(text.width('abc', 2, false), 6);
+    assertEqual(text.lineHeight(2, false), 12);
+    assertEqual(text.fit('abc', 10, 2, false), 2);
+    assertDeepEqual(text.wrap('one two', 3, 1), ['one', 'two']);
+    f.api.current_layout();
+    assertEqual(widgetFlowCalls(f.calls, 'levels').length, 1);
+    f.setScore(13);
+    f.api.current_layout();
+    assertEqual(widgetFlowCalls(f.calls, 'levels').length, 2);
+    f.setWallet(35);
+    f.api.current_layout();
+    assertEqual(widgetFlowCalls(f.calls, 'levels').length, 3);
 });
 
 test('widget flow: structural cache, dynamic state, modal lists, lookup, and centers agree', () => {
