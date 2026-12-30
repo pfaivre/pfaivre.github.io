@@ -11,6 +11,8 @@ import { version_number } from './ataxx-version.mjs';
 export var RELEASE_NOTES = [
     { version: 'v26',
         notes: [
+            'Nouveautés : consultez les notes de version depuis le bouton « Nouveautés » en haut de la page.',
+            'Le surlignage du guide interactif brille désormais d\'une lueur dorée pulsée, plus visible en mode sombre.',
             'Correction : les surbrillances (joueur courant, dernier coup, option sélectionnée) s\'affichent désormais sur Chrome Android.',
             'Tests modernisés : chargement natif des modules ES, sans transformation du code source.'
         ] },
