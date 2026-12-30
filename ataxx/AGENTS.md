@@ -82,6 +82,15 @@ module's `var` go through that module's exported setter (imports are read-only):
 `set_ai_thinking`/`set_pending_announcement` (ui). Property mutations on shared
 objects (`settings.mode = ...`, `game_score_hist.push(...)`) need no setter.
 
+**Setter pattern rationale**: ES module imports are read-only live bindings —
+a fundamental language constraint. Cross-module reassignment requires setter
+functions; this is the standard pattern (same category as React `useState`
+setters). Alternatives (shared state module, mutable const objects) were
+evaluated and rejected: they either require ~243 reference changes across all
+modules, create god-object anti-patterns, or don't work for primitive values.
+The setter pattern is accepted as a legitimate tradeoff for native ES modules
+with no bundler.
+
 | File | Responsibility |
 | --- | --- |
 | `index.html` | Game DOM, PWA metadata, ordered module scripts, SW registration. |
@@ -93,8 +102,10 @@ objects (`settings.mode = ...`, `game_score_hist.push(...)`) need no setter.
 | `ataxx-trace.mjs` | Live search panel, progress log, PV, eval, sparkline. Owns `ai_trace`/`ai_trace_on`/`game_score_hist` + their setters. |
 | `ataxx-tour.mjs` | Seven-step guided tour with fake-state save/restore. |
 | `ataxx-ui.mjs` | DOM rendering, click/keyboard input, modal, controls, boot (on `DOMContentLoaded`, guarded by `typeof document !== 'undefined' && !globalThis.__ATAXX_NO_BOOT__`). Owns `selected`/`ai_thinking`/`cell_buttons`/`pending_announcement` + setters. Loaded last. |
-| `ataxx.css` | Board, discs, obstacles, trace, modal, accessibility styles. |
-| `sw.js` | Versioned offline cache (`ataxx-v24`) and network-first fetch handler. |
+| `ataxx-version.mjs` | Version comparison helpers and last-version-seen persistence. DOM-free. |
+| `ataxx-release-notes.mjs` | Release notes data (newest first) and `ATAXX_VERSION` derived from the newest entry. DOM-free. |
+| `ataxx.css` | Board, discs, obstacles, trace, modal, release notes, accessibility styles. |
+| `sw.js` | Versioned offline cache (`ataxx-v26`) and network-first fetch handler. |
 | `devlog.html` | French AI development article with diagrams/screenshots. Loads shared `components.mjs`, not the game runtime. |
 | `AI-NOTES.md` | AI research, strategy sources, and proposed design. |
 | `manifest.webmanifest` | Standalone PWA metadata and icon declarations. |
