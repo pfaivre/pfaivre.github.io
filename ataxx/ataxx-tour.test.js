@@ -1,11 +1,9 @@
 // Unit tests for the Ataxx guided tour, run with Node's built-in test runner:
 //   node --test ataxx/*.test.js
 //
-// The browser loads the split files as ES modules; under Node there is no
-// shared scope across files, so the tests read the .mjs sources directly,
-// strip the module syntax with mjsToClassic, concatenate them in dependency
-// order (the same order as the import statements) and evaluate them in one
-// shared function scope — what the browser's module graph provides.
+// Tests use native ESM dynamic imports — the same module graph the browser
+// loads, including circular imports. No source stripping, no declaration
+// scraping, no style constraints on production code.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -21,58 +19,44 @@ globalThis.localStorage = {
     removeItem: () => {},
 };
 
-// Strip ES module syntax to make a source loadable via new Function().
-function mjsToClassic(src) {
-    src = src.replace(/^import\s+[\s\S]*?from\s+['"][^'"]+['"];?\s*$/gm, '');
-    src = src.replace(/^import\s+['"][^'"]+['"];?\s*$/gm, '');
-    src = src.replace(/^export\s*\{[\s\S]*?\};?\s*$/gm, '');
-    src = src.replace(/^export\s+default\s+.*?;?\s*$/gm, '');
-    src = src.replace(/^export\s+(const|let|var|function|class)\s/gm, '$1 ');
-    return src;
-}
+let A;
 
-// Dependency order, same as the import statements (and index.html).
-const SOURCE_FILES = [
-    '../storage.mjs',
-    '../fx.mjs',
-    'ataxx-engine.mjs',
-    'ataxx-ai.mjs',
-    'ataxx-anim.mjs',
-    'ataxx-trace.mjs',
-    'ataxx-ai-turn.mjs',
-    'ataxx-tour.mjs',
-    'ataxx-ui.mjs',
-];
+test.before(async () => {
+    const modules = [];
+    for (const f of [
+        '../storage.mjs',
+        '../fx.mjs',
+        './ataxx-version.mjs',
+        './ataxx-release-notes.mjs',
+        './ataxx-engine.mjs',
+        './ataxx-ai.mjs',
+        './ataxx-anim.mjs',
+        './ataxx-trace.mjs',
+        './ataxx-ai-turn.mjs',
+        './ataxx-tour.mjs',
+        './ataxx-ui.mjs',
+    ]) {
+        modules.push(await import(f));
+    }
 
-function load_app() {
-    const src = SOURCE_FILES.map(function(f) {
-        return mjsToClassic(fs.readFileSync(path.join(__dirname, f), 'utf8'));
-    }).join('\n');
-    // Every top-level declaration becomes part of the export, through a
-    // getter so reassigned bindings (state, game_score_hist, ...) read live.
-    // One name per top-level declaration statement, so the scrape sees them
-    // all; a scraped name that is not actually defined throws at load.
-    const names = [];
-    const decl_re = /^(?:async\s+)?function\s*\*?\s+([A-Za-z_$][\w$]*)|^(?:var|let|const)\s+([A-Za-z_$][\w$]*)/gm;
-    let m;
-    while ((m = decl_re.exec(src))) {
-        const n = m[1] || m[2];
-        if (names.indexOf(n) === -1) {
-            names.push(n);
+    // Merge all module namespaces into A. Each property is a getter
+    // delegating to the module namespace, so reassigned bindings
+    // (state, game_score_hist, ...) read live — same as the browser.
+    A = {};
+    for (const mod of modules) {
+        for (const key of Object.keys(mod)) {
+            if (!(key in A)) {
+                Object.defineProperty(A, key, {
+                    get: () => mod[key],
+                    enumerable: true,
+                    configurable: true,
+                });
+            }
         }
     }
-    const check_stmt = names.map(function(n) {
-        return 'if (typeof ' + n + ' === "undefined") { throw new Error("ataxx test loader: scraped top-level declaration \\"' + n + '\\" is not defined (matched inside a comment?)"); }';
-    }).join('\n');
-    const export_stmt = check_stmt + '\nreturn {' + names.map(function(n) {
-        return 'get ' + n + '() { return ' + n + '; }';
-    }).join(',') + '};';
-    return new Function(src + '\n' + export_stmt)();
-}
 
-const A = load_app();
-
-A.settings.log_moves = false;
+    A.settings.log_moves = false;
+});
 
 test('tour: every scripted action produces its expected position and restores the real game', async () => {
     assert.deepEqual(A.ATAXX_TOUR_STEPS.map(step => step.id), [

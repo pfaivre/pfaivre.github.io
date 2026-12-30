@@ -43,24 +43,17 @@ Node 26 or newer is required. No `npm install` is needed.
 node --test ataxx/*.test.js
 ```
 
-The suites use Node's built-in `node:test` with `node:assert/strict` (CommonJS).
-Each test file reads the `.mjs` sources directly, strips the module syntax with
-the `mjsToClassic` helper, concatenates them in dependency order (the same order
-as the import statements) and evaluates them in one shared function scope via
-`new Function` — what the browser's module graph provides. Every top-level
-declaration is exported through a getter (reassigned bindings like `state` or
-`game_score_hist` read live); a scraped name that is not defined throws at load.
+The suites use Node's built-in `node:test` with `node:assert/strict` (CommonJS
+test files). Each test file loads the `.mjs` sources via native ESM dynamic
+imports — the same module graph the browser loads, circular imports included.
+Module namespaces are merged into a single `A` object through getter delegation,
+so reassigned bindings (`state`, `game_score_hist`, ...) read live. No source
+stripping, no declaration scraping, no style constraints on production code.
 
 - `ataxx.test.js` — 62 tests: rules, captures, passes, undo, obstacles, AI
   legality/tactics, search abortion, make/unmake, hashing, full AI-vs-AI games,
   persistence validation.
 - `ataxx-tour.test.js` — 5 tests: tour behavior, restoration, boot, HTML/SW wiring.
-
-**Test-loader constraints**: declare only one name per top-level
-`var`/`let`/`const` statement (the name scraper reads the first name only), and
-keep `export` prefixes in the form `mjsToClassic` strips — plain
-`export var`/`export function`; generators and `async function` declarations
-stay unprefixed and are exported via an explicit `export { ... };` list.
 
 ## Architecture
 
@@ -89,6 +82,15 @@ module's `var` go through that module's exported setter (imports are read-only):
 `set_ai_thinking`/`set_pending_announcement` (ui). Property mutations on shared
 objects (`settings.mode = ...`, `game_score_hist.push(...)`) need no setter.
 
+**Setter pattern rationale**: ES module imports are read-only live bindings —
+a fundamental language constraint. Cross-module reassignment requires setter
+functions; this is the standard pattern (same category as React `useState`
+setters). Alternatives (shared state module, mutable const objects) were
+evaluated and rejected: they either require ~243 reference changes across all
+modules, create god-object anti-patterns, or don't work for primitive values.
+The setter pattern is accepted as a legitimate tradeoff for native ES modules
+with no bundler.
+
 | File | Responsibility |
 | --- | --- |
 | `index.html` | Game DOM, PWA metadata, ordered module scripts, SW registration. |
@@ -100,8 +102,10 @@ objects (`settings.mode = ...`, `game_score_hist.push(...)`) need no setter.
 | `ataxx-trace.mjs` | Live search panel, progress log, PV, eval, sparkline. Owns `ai_trace`/`ai_trace_on`/`game_score_hist` + their setters. |
 | `ataxx-tour.mjs` | Seven-step guided tour with fake-state save/restore. |
 | `ataxx-ui.mjs` | DOM rendering, click/keyboard input, modal, controls, boot (on `DOMContentLoaded`, guarded by `typeof document !== 'undefined' && !globalThis.__ATAXX_NO_BOOT__`). Owns `selected`/`ai_thinking`/`cell_buttons`/`pending_announcement` + setters. Loaded last. |
-| `ataxx.css` | Board, discs, obstacles, trace, modal, accessibility styles. |
-| `sw.js` | Versioned offline cache (`ataxx-v24`) and network-first fetch handler. |
+| `ataxx-version.mjs` | Version comparison helpers and last-version-seen persistence. DOM-free. |
+| `ataxx-release-notes.mjs` | Release notes data (newest first) and `ATAXX_VERSION` derived from the newest entry. DOM-free. |
+| `ataxx.css` | Board, discs, obstacles, trace, modal, release notes, accessibility styles. |
+| `sw.js` | Versioned offline cache (`ataxx-v26`) and network-first fetch handler. |
 | `devlog.html` | French AI development article with diagrams/screenshots. Loads shared `components.mjs`, not the game runtime. |
 | `AI-NOTES.md` | AI research, strategy sources, and proposed design. |
 | `manifest.webmanifest` | Standalone PWA metadata and icon declarations. |

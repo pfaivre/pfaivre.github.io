@@ -2,16 +2,12 @@
 //   node --test ataxx/*.test.js
 // The engine is headless-safe (its UI boot only runs when `document` exists).
 //
-// The browser loads the split files as ES modules; under Node there is no
-// shared scope across files, so the tests read the .mjs sources directly,
-// strip the module syntax with mjsToClassic, concatenate them in dependency
-// order (the same order as the import statements) and evaluate them in one
-// shared function scope — what the browser's module graph provides.
+// Tests use native ESM dynamic imports — the same module graph the browser
+// loads, including circular imports. No source stripping, no declaration
+// scraping, no style constraints on production code.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 
 // Stub globalThis.localStorage before loading modules: Node 26 has an
 // experimental localStorage global whose getter emits a warning when accessed
@@ -23,60 +19,47 @@ globalThis.localStorage = {
     removeItem: () => {},
 };
 
-// Strip ES module syntax to make a source loadable via new Function().
-function mjsToClassic(src) {
-    src = src.replace(/^import\s+[\s\S]*?from\s+['"][^'"]+['"];?\s*$/gm, '');
-    src = src.replace(/^import\s+['"][^'"]+['"];?\s*$/gm, '');
-    src = src.replace(/^export\s*\{[\s\S]*?\};?\s*$/gm, '');
-    src = src.replace(/^export\s+default\s+.*?;?\s*$/gm, '');
-    src = src.replace(/^export\s+(const|let|var|function|class)\s/gm, '$1 ');
-    return src;
-}
+let A;
+let EMPTY, RED, BLUE;
 
-// Dependency order, same as the import statements (and index.html).
-const SOURCE_FILES = [
-    '../storage.mjs',
-    '../fx.mjs',
-    'ataxx-engine.mjs',
-    'ataxx-ai.mjs',
-    'ataxx-anim.mjs',
-    'ataxx-trace.mjs',
-    'ataxx-ai-turn.mjs',
-    'ataxx-tour.mjs',
-    'ataxx-ui.mjs',
-];
+test.before(async () => {
+    const modules = [];
+    for (const f of [
+        '../storage.mjs',
+        '../fx.mjs',
+        './ataxx-version.mjs',
+        './ataxx-release-notes.mjs',
+        './ataxx-engine.mjs',
+        './ataxx-ai.mjs',
+        './ataxx-anim.mjs',
+        './ataxx-trace.mjs',
+        './ataxx-ai-turn.mjs',
+        './ataxx-tour.mjs',
+        './ataxx-ui.mjs',
+    ]) {
+        modules.push(await import(f));
+    }
 
-function load_app() {
-    const src = SOURCE_FILES.map(function(f) {
-        return mjsToClassic(fs.readFileSync(path.join(__dirname, f), 'utf8'));
-    }).join('\n');
-    // Every top-level declaration becomes part of the export, through a
-    // getter so reassigned bindings (state, game_score_hist, ...) read live.
-    // One name per top-level declaration statement, so the scrape sees them
-    // all; a scraped name that is not actually defined throws at load.
-    const names = [];
-    const decl_re = /^(?:async\s+)?function\s*\*?\s+([A-Za-z_$][\w$]*)|^(?:var|let|const)\s+([A-Za-z_$][\w$]*)/gm;
-    let m;
-    while ((m = decl_re.exec(src))) {
-        const n = m[1] || m[2];
-        if (names.indexOf(n) === -1) {
-            names.push(n);
+    // Merge all module namespaces into A. Each property is a getter
+    // delegating to the module namespace, so reassigned bindings
+    // (state, game_score_hist, ...) read live — same as the browser.
+    A = {};
+    for (const mod of modules) {
+        for (const key of Object.keys(mod)) {
+            if (!(key in A)) {
+                Object.defineProperty(A, key, {
+                    get: () => mod[key],
+                    enumerable: true,
+                    configurable: true,
+                });
+            }
         }
     }
-    const check_stmt = names.map(function(n) {
-        return 'if (typeof ' + n + ' === "undefined") { throw new Error("ataxx test loader: scraped top-level declaration \\"' + n + '\\" is not defined (matched inside a comment?)"); }';
-    }).join('\n');
-    const export_stmt = check_stmt + '\nreturn {' + names.map(function(n) {
-        return 'get ' + n + '() { return ' + n + '; }';
-    }).join(',') + '};';
-    return new Function(src + '\n' + export_stmt)();
-}
 
-const A = load_app();
+    ({ EMPTY, RED, BLUE } = A);
+    A.settings.log_moves = false; // keep the test output clean; re-enabled in the log tests
+});
 
-A.settings.log_moves = false; // keep the test output clean; re-enabled in the log tests
-
-const { EMPTY, RED, BLUE } = A;
 const idx = (r, c) => r * 7 + c;
 
 // Resets the engine to a deterministic board (default = fresh game).
@@ -1151,4 +1134,85 @@ test('persistence: a history entry missing a field undo_move reads is rejected',
         assert.equal(A.getState().move_count, 0);
         assert.equal(A.getState().board[A.idx(5, 1)], EMPTY, 'undo restored the fresh board');
     });
+});
+
+/* ---------- version and release notes ---------- */
+
+test('version: version_number parses the numeric part of a version string', () => {
+    assert.equal(A.version_number('v26'), 26);
+    assert.equal(A.version_number('v1'), 1);
+    assert.equal(A.version_number('v123'), 123);
+    assert.equal(A.version_number(''), 0);
+    assert.equal(A.version_number(null), 0);
+    assert.equal(A.version_number(undefined), 0);
+    assert.equal(A.version_number('abc'), 0);
+    assert.equal(A.version_number('26'), 0);
+});
+
+test('version: is_newer_version compares version numbers', () => {
+    assert.equal(A.is_newer_version('v26', 'v25'), true);
+    assert.equal(A.is_newer_version('v25', 'v25'), false);
+    assert.equal(A.is_newer_version('v25', 'v26'), false);
+    assert.equal(A.is_newer_version('v26', ''), true, 'never-seen counts as older');
+});
+
+test('version: ATAXX_VERSION matches the sw.js CACHE name', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const sw = fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8');
+    const m = /var CACHE = 'ataxx-(v\d+)'/.exec(sw);
+    assert.ok(m, 'sw.js declares an ataxx-vN cache');
+    assert.equal(A.ATAXX_VERSION, m[1], 'version module and SW cache stay in sync');
+});
+
+test('release notes: RELEASE_NOTES is newest-first and well-formed', () => {
+    assert.ok(Array.isArray(A.RELEASE_NOTES));
+    assert.ok(A.RELEASE_NOTES.length > 0, 'at least one entry');
+    let previous = Infinity;
+    for (const entry of A.RELEASE_NOTES) {
+        assert.ok(/^v\d+$/.test(entry.version), entry.version + ' is a vN string');
+        const num = A.version_number(entry.version);
+        assert.ok(num < previous, 'newest first: ' + previous + ' then ' + entry.version);
+        previous = num;
+        assert.ok(Array.isArray(entry.notes) && entry.notes.length > 0, entry.version + ' has notes');
+        for (const note of entry.notes) {
+            assert.equal(typeof note, 'string');
+            assert.ok(note.length > 0, 'note is non-empty');
+            assert.ok(!note.startsWith('- '), 'note has no list marker prefix: ' + note);
+        }
+    }
+});
+
+test('release notes: newest entry matches ATAXX_VERSION', () => {
+    assert.equal(A.RELEASE_NOTES[0].version, A.ATAXX_VERSION,
+        'the newest release-notes entry is the current version');
+});
+
+test('release notes: filter_release_notes returns only newer entries', () => {
+    const notes = [
+        { version: 'v3', notes: ['c'] },
+        { version: 'v2', notes: ['b'] },
+        { version: 'v1', notes: ['a'] },
+    ];
+    assert.deepEqual(A.filter_release_notes(notes, '').map(e => e.version), ['v3', 'v2', 'v1']);
+    assert.deepEqual(A.filter_release_notes(notes, 'v1').map(e => e.version), ['v3', 'v2']);
+    assert.deepEqual(A.filter_release_notes(notes, 'v2').map(e => e.version), ['v3']);
+    assert.deepEqual(A.filter_release_notes(notes, 'v3').map(e => e.version), []);
+    assert.deepEqual(A.filter_release_notes(notes, 'v99').map(e => e.version), []);
+});
+
+test('version seen: load returns empty string when never recorded', () => {
+    const store = {};
+    globalThis.localStorage = {
+        getItem: (k) => (k in store ? store[k] : null),
+        setItem: (k, v) => { store[k] = String(v); },
+        removeItem: (k) => { delete store[k]; },
+    };
+    try {
+        assert.equal(A.load_last_version_seen(), '');
+        A.save_last_version_seen('v26');
+        assert.equal(A.load_last_version_seen(), 'v26');
+    } finally {
+        delete globalThis.localStorage;
+    }
 });

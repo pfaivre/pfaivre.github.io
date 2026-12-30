@@ -830,9 +830,8 @@ export function ai_search_finish(sess) {
 // aborted step is retried while the hard deadline is still ahead and ends the
 // loop once time is out. The generator's return value is the chosen move
 // (ai_search_finish: random among the tied best), null when the side to move
-// has no legal move. Declared without the `export` prefix (mjsToClassic, the
-// test helper, does not strip `export function*`), exported via the list below.
-function* ai_run_session(sess, slice_fn) {
+// has no legal move.
+export function* ai_run_session(sess, slice_fn) {
     var st = 'depth';
     while (st === 'depth' || (st === 'aborted' && Date.now() < sess.hard_deadline)) {
         st = ai_search_step(sess, slice_fn ? slice_fn() : Infinity);
@@ -840,7 +839,6 @@ function* ai_run_session(sess, slice_fn) {
     }
     return ai_search_finish(sess);
 }
-export { ai_run_session };
 
 // Picks a move for `turn` on `board` by draining the single session driver
 // (ai_run_session) under one hard deadline. Depth 1 always completes and

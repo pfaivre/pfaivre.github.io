@@ -8,8 +8,7 @@
    pieces, or neither player can move — the player with the most pieces wins.
 
    Pure engine: no DOM, no timers. The UI module drives it; the unit tests
-   load this file headless with the module syntax stripped (mjsToClassic in
-   ataxx.test.js), concatenated in dependency order. */
+   import this file directly via native ESM dynamic imports. */
 
 import { save_json, load_json } from '../storage.mjs';
 
