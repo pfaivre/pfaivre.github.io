@@ -77,8 +77,8 @@ meld recognition and table reorganization.
 
 ### 3.2 Against AI
 
-The player faces 1–3 AI opponents who take their turns automatically after
-each human turn. Three difficulty levels are available:
+The player faces 1–3 AI opponents (named Camille, Théo, Léa) who take their
+turns automatically after each human turn. Three difficulty levels are available:
 
 | Level | Behavior |
 |-------|----------|
@@ -102,9 +102,10 @@ AI turns are animated tile by tile so the player can follow what happened.
   tile inside a group highlights the whole group, and the target ring
   pulsates to draw the eye.
 - **Nouveau groupe** creates a new meld from the current selection.
-- Action buttons: **Valider**, **Piocher**, **Annuler le tour**, **Indice**,
-  **Jouer le coup**, **Nouvelle partie**, **Guide** (the **Nouveautés** link
-  lives in the header bar, §5.8).
+- Action buttons: **Valider**, **Piocher**, **Annuler le coup** (undo the last
+  single tile move), **Annuler le tour** (revert all pending changes),
+  **Indice**, **Jouer le coup**, **Nouvelle partie**, **Guide** (the
+  **Nouveautés** and **Signaler un bug** links live in the header bar, §5.8).
 
 ### 4.2 Keyboard
 
@@ -129,9 +130,10 @@ Both helpers can be disabled in the new-game dialog.
 
 ### 5.1 Undo
 
-**Annuler le tour** reverts all pending (unvalidated) changes back to the
-snapshot taken at the start of the turn. Once a turn is validated, it cannot
-be undone.
+**Annuler le coup** reverts the most recent single tile move (one entry from
+the per-move snapshot stack). **Annuler le tour** reverts all pending
+(unvalidated) changes back to the snapshot taken at the start of the turn.
+Once a turn is validated, it cannot be undone.
 
 ### 5.2 Hints
 
@@ -223,12 +225,31 @@ the backdrop, or with Escape; its scrollable content is keyboard-focusable
 so long notes can be scrolled without a mouse, and closing always returns
 focus to a visible control.
 
+### 5.9 Bug report
+
+A **Signaler un bug** link sits in the header bar next to **Nouveautés**.
+Clicking it opens a modal showing a compact text dump of the current game
+state (same format as the `rummikub_dump()` console API), with a **Copier**
+button that copies the dump to the clipboard. The player can paste the dump
+into a bug report so the exact game position can be reproduced. The modal
+can be closed with **Fermer**, the backdrop, or Escape.
+
+### 5.10 Played-tile highlighting
+
+Tiles played in the last committed turn carry a small gold dot in their
+top-right corner, so the player can see what the previous player (human or
+AI) just placed. Tiles the current player has moved so far during their
+pending (unvalidated) turn get a subtle green background tint instead,
+distinguishing committed plays from work in progress. Both highlights
+clear when the next turn is committed.
+
 ## 6. Screens and user interface
 
 The game presents a single screen:
 
 1. **Header:** back link to the home page, app icon, title « Rummikub »,
-   and the **Nouveautés** link at the top right (§5.8).
+   and the **Nouveautés** and **Signaler un bug** links at the top right
+   (§5.8, §5.9).
 2. **Game section:**
    - **Section head:** **Nouvelle partie** and **Guide** buttons, plus the
      mode title.
@@ -240,13 +261,14 @@ The game presents a single screen:
      name and remaining tile count.
    - **Table:** the shared play area where melds are laid out.
    - **Status bar:** turn indicator, messages, and game result.
-   - **Controls:** **Nouveau groupe**, **Annuler le tour**, **Valider**,
-     **Piocher**, **Indice**, **Jouer le coup**.
+   - **Controls:** **Nouveau groupe**, **Annuler le coup**, **Annuler le tour**,
+     **Valider**, **Piocher**, **Indice**, **Jouer le coup**.
    - **Rack:** the player's tiles, with the pool count and initial-meld
      progress label.
 3. **History panel:** a scrollable log of committed turns.
 4. **New-game modal:** mode, AI options, and game options (§5.4).
 5. **Release-notes modal:** version headings and change notes (§5.8).
+6. **Bug-report modal:** game-state dump with a copy button (§5.9).
 
 ## 7. Presentation
 
@@ -304,7 +326,7 @@ colors replace custom backgrounds.
 - Dark mode and forced-colors (high contrast) modes are supported.
 - The layout adapts to desktop and mobile screens with safe-area insets.
 - The installable PWA launches standalone and caches its application shell
-  for offline play (service worker: `rummikub-v13`).
+  for offline play (service worker: `rummikub-v14`).
 
 ## 9. Scope exclusions
 

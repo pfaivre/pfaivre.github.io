@@ -5,10 +5,11 @@ This guide applies to the Rummikub app in this directory. See the
 Read [SPEC.md](SPEC.md) for the product specification.
 
 Rummikub is a French-language, installable/offline-capable PWA with two modes:
-solo training against the draw pile, or against 1–3 AI opponents with
-easy/normal/hard difficulty. It implements runs and sets, optional jokers, the
-30-point initial meld, draw/undo, turn validation, hints, animated auto-play,
-history, local saves, and a nine-step interactive guided tour.
+solo training against the draw pile, or against 1–3 named AI opponents
+(Camille, Théo, Léa) with easy/normal/hard difficulty. It implements runs and
+sets, optional jokers, the 30-point initial meld, draw/undo/undo-last-move,
+turn validation, hints, animated auto-play, history, local saves, played-tile
+highlighting, a bug-report dialog, and a nine-step interactive guided tour.
 
 Winning normally means emptying the rack; AI games ending with an empty pool use
 fewest remaining tiles, with ties possible.
@@ -86,13 +87,19 @@ so the app keeps its former shared-global-scope design with two rules:
 Shared mutable state lives in the lowest module that uses it:
 `rummikub-engine.mjs` owns `state`, `selected`, `game_counter`,
 `defer_normalize`, `save_suspended`; `rummikub-rules.mjs` owns `settings`,
-`hint_mode`, `next_tile_id`; `rummikub-ui.mjs` owns the render-state variables
-(`hint`, `auto_playing`, `ai_view`, `tile_elements`, `tile_by_id`,
+`hint_mode`, `next_tile_id`, `AI_NAMES`; `rummikub-ui.mjs` owns the render-state
+variables (`hint`, `auto_playing`, `ai_view`, `tile_elements`, `tile_by_id`,
 `meld_elements`, `last_history_length`, `status_override`,
 `pending_announcement`, `last_echo`). `rummikub-engine.mjs` must not import the
 UI or dump modules (that would cycle and boot the UI before the engine
 initializes); instead `rummikub-dump.mjs` registers its `log_state_dump` into
 the engine through `set_state_dump_logger` at load time.
+
+Within `state`, the engine also tracks `move_stack` (per-move position
+snapshots for the undo-last-move button, pushed by input handlers before each
+mutation, cleared on validate/draw/undo/AI-round-end) and `last_played` (tile
+ids played in the last committed turn, for the gold-dot highlighting; set by
+`validate_turn` and `ai_play_turn`).
 
 Boot code (event wiring, initial deal) is guarded with
 `if (typeof document !== 'undefined' && !globalThis.__RUMMIKUB_NO_BOOT__)` so the
@@ -100,24 +107,24 @@ modules stay headless-safe for Node.
 
 | File | Responsibility |
 | --- | --- |
-| `index.html` | Complete French UI: table, rack, controls, history, new-game dialog, release-notes dialog, guided-tour panel. Loads shared CSS and the ES modules in dependency order, registers SW. |
+| `index.html` | Complete French UI: table, rack, controls, history, new-game dialog, release-notes dialog, bug-report dialog, guided-tour panel. Loads shared CSS and the ES modules in dependency order, registers SW. |
 | `rummikub-version.mjs` | Version-comparison helpers (`version_number`, `is_newer_version`) and last-version-seen persistence (`RUMMIKUB_VERSION_KEY`, `load_last_version_seen`, `save_last_version_seen`). Imports `../storage.mjs`; DOM-free. |
 | `rummikub-release-notes.mjs` | Release notes data (`RELEASE_NOTES`, newest first, no cap), the current version derived from the newest entry (`RUMMIKUB_VERSION`), and the pure `filter_release_notes(notes, seen_version)`. Imports `rummikub-version.mjs`; DOM-free. |
-| `rummikub-rules.mjs` | Rules documentation, constants, default settings, tile/pool creation, shuffling, scoring, run/set/table validation. Pure and DOM-free. No imports. |
-| `rummikub-engine.mjs` | Game state, new games, tile movement, meld creation/splitting, turn validation, draw/undo, game endings, history, snapshots, validated localStorage persistence. Owns the shared `state`/`selected` and their setters. No DOM or move search. |
+| `rummikub-rules.mjs` | Rules documentation, constants (`AI_NAMES` for opponent names), default settings, tile/pool creation, shuffling, scoring, run/set/table validation. Pure and DOM-free. No imports. |
+| `rummikub-engine.mjs` | Game state, new games, tile movement, meld creation/splitting, turn validation, draw/undo/undo-last-move, game endings, history, snapshots, validated localStorage persistence. Owns the shared `state`/`selected` and their setters. Tracks `move_stack` (per-move undo) and `last_played` (highlighting). No DOM or move search. |
 | `rummikub-remeld.mjs` | Budgeted stage-4 multi-meld reorganization: frees donor meld tiles and backtracks through valid repartitioning. |
 | `rummikub-hint.mjs` | Four-stage move search, initial-meld reachability checks, candidate simulation/safety checks, hint-plan execution. |
 | `rummikub-ai.mjs` | `AI_LEVELS` search profiles and complete AI-turn behavior: playing, validating, drawing, winning. |
 | `rummikub-anim.mjs` | FLIP tile movement, dealing/win animations, shake/turn feedback, reduced-motion detection, optional haptics. |
-| `rummikub-input.mjs` | Tile selection, click behavior, draw/undo/new-meld handlers, pointer dragging, drop targeting, drag cleanup. |
-| `rummikub-modal.mjs` | Shared modal lifecycle (open/close, focus trap and restoration, Escape and backdrop handling — Escape is captured before the tour's listener so a modal always owns it) plus the new-game dialog, release-notes rendering, AI-option visibility, new-game initialization. |
+| `rummikub-input.mjs` | Tile selection, click behavior, draw/undo/undo-last-move/new-meld handlers, pointer dragging, drop targeting, drag cleanup. Pushes `move_stack` snapshots before each pending tile mutation. |
+| `rummikub-modal.mjs` | Shared modal lifecycle (open/close, focus trap and restoration, Escape and backdrop handling — Escape is captured before the tour's listener so a modal always owns it) plus the new-game dialog, release-notes rendering, bug-report dialog (game-state dump + clipboard copy), AI-option visibility, new-game initialization. |
 | `rummikub-board-tour.mjs` | Nine scripted tour steps (`objectif` through `gagne`), highlights, simulated actions, fake-game save/restore, first-run seen persistence. |
 | `rummikub-auto.mjs` | Sequences AI opponents and implements animated auto-play; leaves auto-played moves pending for validation or undo. Uses `game_id` checks to abandon stale async loops. |
 | `rummikub-dump.mjs` | Compact `rummikub/1` and JSON state dump/load support, browser console debugging APIs, optional `?dumplog` per-turn logging. Registers the engine's save-commit log hook. |
 | `rummikub-ui.mjs` | Shared UI state (+ setters), tile/meld rendering, element reuse, status and screen-reader announcements, validate/hint handlers, event binding, release-notes header link state, application boot. Loaded last. |
 | `rummikub.css` | All app-specific layout, tiles, board, history, tour, modal, release-notes, responsive, dark-mode, animation, high-contrast styling. |
 | `rummikub.test.js` | `node:test` cases, with the inline `mjsToClassic` module loader. |
-| `sw.js` | Offline application shell (`rummikub-v13`) and network-first caching. |
+| `sw.js` | Offline application shell (`rummikub-v14`) and network-first caching. |
 | `manifest.webmanifest` | PWA name, French locale, standalone display, start URL/scope, theme colors, PNG icons. |
 | `SPEC.md` | Product specification: rules, controls, AI, persistence, accessibility. |
 | `icons/` | `rummikub.svg`, `icon-180.png`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`. |
@@ -149,15 +156,16 @@ evaluate every module.
   a tile object must refresh the cached association.
 - **Async safety**: AI/auto-play work uses `game_id`/`game_counter` to prevent an
   old game from mutating a newer one.
-- **Persistence**: keys are `rummikub-game` (validated game/settings payload),
-  `rummikub-guided-tour-seen` (tour completion flag), `rummikub-version-seen`
-  (last app version whose release notes were seen), `rummikub-dumps` (optional
-  50-entry debug ring buffer). Saves occur on new games and committed turns, not
-  every pending tile move. Unvalidated rearrangements are intentionally lost on
-  reload; won games are retained, lost/drawn games clear the save. The game
-  payload carries an `ai_round_pending` flag: set when an AI round starts and
-  cleared by the round's final save, so a reload mid-round restores the
-  pre-round position and boot re-runs the round from it.
+- **Persistence**: keys are `rummikub-game` (validated game/settings payload,
+  including `last_played` tile ids for highlighting), `rummikub-guided-tour-seen`
+  (tour completion flag), `rummikub-version-seen` (last app version whose
+  release notes were seen), `rummikub-dumps` (optional 50-entry debug ring
+  buffer). Saves occur on new games and committed turns, not every pending tile
+  move. Unvalidated rearrangements are intentionally lost on reload (the
+  `move_stack` is not persisted); won games are retained, lost/drawn games clear
+  the save. The game payload carries an `ai_round_pending` flag: set when an AI
+  round starts and cleared by the round's final save, so a reload mid-round
+  restores the pre-round position and boot re-runs the round from it.
 - **CSS layering**: shared base → shared components → app overrides. Preserve
   existing accessibility and responsive media queries.
 - **Accessibility**: keyboard operation, ARIA live regions, dialog focus
@@ -166,7 +174,7 @@ evaluate every module.
 
 ## Service worker
 
-`sw.js` uses `var CACHE = 'rummikub-v13'`. `APP_SHELL` has 26 entries: app
+`sw.js` uses `var CACHE = 'rummikub-v14'`. `APP_SHELL` has 26 entries: app
 HTML/CSS/manifest/icons, all 14 app runtime modules, and the three shared runtime
 dependencies (`../index.css`, `../components.css`, `../storage.mjs`). Test-only
 `rummikub.test.js` is excluded.
@@ -195,7 +203,7 @@ Root `components.js`, `fx.js`, `clocks.css`, and `favicon.png` are not reference
 
 Rummikub releases follow the same per-version branch workflow as Sudoku and Ataxx
 (see [ataxx/AGENTS.md](../ataxx/AGENTS.md) for the full description): the version
-is the service-worker cache name in `sw.js` (`rummikub-v13` → `rummikub-v14` → …).
+is the service-worker cache name in `sw.js` (`rummikub-v14` → `rummikub-v15` → …).
 `RUMMIKUB_VERSION` is derived from the newest `RELEASE_NOTES` entry in
 `rummikub-release-notes.mjs`, so a release prepends its compiled notes entry and
 bumps `CACHE` in `sw.js` — that pair is the version bump and the two cannot
@@ -208,14 +216,14 @@ Cache-versioning policy: a pull request that changes `APP_SHELL` and targets
 that for v13. Feature PRs that target a version branch leave `CACHE` untouched;
 the version-branch-to-`main` release PR carries the bump.
 
-1. Each release increments the version exactly once (e.g. `rummikub-v13` →
-   `rummikub-v14`). The `CACHE` bump in `sw.js` and the prepended `RELEASE_NOTES`
+1. Each release increments the version exactly once (e.g. `rummikub-v14` →
+   `rummikub-v15`). The `CACHE` bump in `sw.js` and the prepended `RELEASE_NOTES`
    entry happen together, in the version-branch-to-`main` pull request (or in
    any PR that targets `main` and changes `APP_SHELL`). Feature PRs describe
    their user-facing changes in the PR body, and the release PR compiles the
    notes from the merged feature PRs.
 2. Each version is prepared on a fresh branch created on top of `main` and named
-   after the version (e.g. `staging-v13`). Branches are cheap: create a new one
+   after the version (e.g. `staging-v14`). Branches are cheap: create a new one
    for each version so every release's history stays self-contained.
 3. Each feature developed for the version lives on its own branch and merges into
    the version branch through a pull request.
