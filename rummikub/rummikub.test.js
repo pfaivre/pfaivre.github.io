@@ -2508,6 +2508,49 @@ test('release notes modal: build_release_notes_content renders entries as DOM', 
     }
 });
 
+test('release notes modal: build_release_notes_content badges only the fresh versions', () => {
+    const previousDocument = globalThis.document;
+    const elements = {};
+    function makeElement(tag) {
+        return {
+            tagName: tag,
+            children: [],
+            className: '',
+            textContent: '',
+            appendChild(child) { this.children.push(child); },
+        };
+    }
+    globalThis.document = {
+        getElementById: (id) => {
+            if (!elements[id]) { elements[id] = makeElement('div'); }
+            return elements[id];
+        },
+        createElement: (tag) => makeElement(tag),
+    };
+    try {
+        const shown = [
+            { version: 'v14', notes: ['nouveau'] },
+            { version: 'v13', notes: ['déjà vu'] },
+        ];
+        R.build_release_notes_content(shown, ['v14']);
+
+        const content = elements['release-notes-content'];
+        const freshHeading = content.children[0].children[0];
+        const seenHeading = content.children[1].children[0];
+        assert.equal(freshHeading.textContent, 'v14', 'version text kept verbatim');
+        assert.equal(freshHeading.children.length, 1, 'badge appended to the fresh heading');
+        assert.equal(freshHeading.children[0].className, 'release-notes-new');
+        assert.equal(freshHeading.children[0].textContent, 'Nouveau');
+        assert.equal(seenHeading.children.length, 0, 'no badge on the already-seen version');
+    } finally {
+        if (previousDocument === undefined) {
+            delete globalThis.document;
+        } else {
+            globalThis.document = previousDocument;
+        }
+    }
+});
+
 test('modal: modal_focusables filters disabled and hidden elements, keeps tabindex regions', () => {
     const hiddenClass = { contains: (c) => c === 'hidden' };
     const visibleClass = { contains: () => false };
@@ -2709,6 +2752,33 @@ test('release notes modal: open records the seen version, close turns the link n
         assert.equal(dom.focused[dom.focused.length - 1], link,
             'focus returns to the still-visible link');
     }, store);
+});
+
+test('release notes modal: unseen versions get a "Nouveau" badge, the display-only fallback does not', () => {
+    const store = {};
+    withModalDom((dom) => {
+        // Nothing seen yet: every shown entry is new and gets the badge.
+        R.open_release_notes_modal();
+        const content = dom.elements['release-notes-content'];
+        assert.ok(content.children.length > 0, 'entries rendered');
+        content.children.forEach((section) => {
+            const heading = section.children[0];
+            const badge = heading.children[0];
+            assert.ok(badge, 'badge present on unseen version ' + heading.textContent);
+            assert.equal(badge.className, 'release-notes-new');
+            assert.equal(badge.textContent, 'Nouveau');
+        });
+    }, store);
+
+    const storeSeen = { 'rummikub-version-seen': 'v999' };
+    withModalDom((dom) => {
+        // Everything seen: the fallback shows the latest notes, badge-free.
+        R.open_release_notes_modal();
+        const content = dom.elements['release-notes-content'];
+        assert.equal(content.children.length, 1, 'fallback shows the latest entry only');
+        assert.equal(content.children[0].children[0].children.length, 0,
+            'no badge on the display-only fallback');
+    }, storeSeen);
 });
 
 test('release notes modal: fallback notes are display-only and never move the seen marker back', () => {

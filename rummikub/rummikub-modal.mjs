@@ -219,9 +219,12 @@ export function on_start_new_game() {
 /* ---------- Release notes modal ---------- */
 
 // Build the release-notes DOM from already-filtered entries: one block per
-// entry, a colored version heading followed by its bullet list. Filtering
-// and seen-version bookkeeping stay with the caller.
-export function build_release_notes_content(shown) {
+// entry, a colored version heading followed by its bullet list. Entries whose
+// version appears in `fresh_versions` (newer than the seen marker on this
+// device) get a "Nouveau" badge next to the version number; the badge reads
+// as plain text in the heading for screen readers. Filtering and seen-version
+// bookkeeping stay with the caller.
+export function build_release_notes_content(shown, fresh_versions) {
     var content = document.getElementById('release-notes-content');
     content.textContent = '';
     for (var i = 0; i < shown.length; i++) {
@@ -231,6 +234,12 @@ export function build_release_notes_content(shown) {
         var heading = document.createElement('h3');
         heading.className = 'release-notes-version';
         heading.textContent = entry.version;
+        if (fresh_versions && fresh_versions.indexOf(entry.version) !== -1) {
+            var badge = document.createElement('span');
+            badge.className = 'release-notes-new';
+            badge.textContent = 'Nouveau';
+            heading.appendChild(badge);
+        }
         section.appendChild(heading);
         var list = document.createElement('ul');
         list.className = 'release-notes-list';
@@ -249,17 +258,22 @@ export function build_release_notes_content(shown) {
 // are shown rather than an empty dialog.
 export function open_release_notes_modal() {
     var shown = filter_release_notes(RELEASE_NOTES, load_last_version_seen());
+    // Every entry newer than the seen marker is "new" on this device and
+    // gets the "Nouveau" badge; capture the set BEFORE recording the marker.
+    var fresh = shown.map(function(entry) { return entry.version; });
     if (shown.length > 0) {
         // Genuinely newer entries: record the newest as seen.
         save_last_version_seen(shown[0].version);
     } else if (RELEASE_NOTES.length > 0) {
         // Display-only fallback: never moves the seen marker, so an older
-        // tab cannot overwrite a newer tab's recorded version.
+        // tab cannot overwrite a newer tab's recorded version. Nothing is
+        // new here, so the fallback entry gets no badge.
         shown = [RELEASE_NOTES[0]];
+        fresh = [];
     } else {
         return []; // no release notes at all: nothing to show
     }
-    build_release_notes_content(shown);
+    build_release_notes_content(shown, fresh);
     // Focus the scrollable content (tabindex="0") rather than the card, so
     // keyboard users can scroll long notes immediately.
     open_modal(document.getElementById('release-notes-modal'),

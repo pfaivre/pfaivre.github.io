@@ -220,9 +220,11 @@ Clicking the link opens a modal listing the release notes of every version
 newer than the last seen one, newest first, with no cap — older unseen
 versions stay reachable. When nothing is newer, the latest notes are shown
 so the link always opens something meaningful. Each version is shown as a
-colored heading followed by its bullet-point change notes. Opening the
-modal records the newest shown version as seen; closing it turns the link
-neutral. The modal can be closed with the **Fermer** button, by clicking
+colored heading followed by its bullet-point change notes; versions newer
+than the recorded seen marker carry a « Nouveau » badge next to the version
+number (the display-only fallback, when nothing is newer, shows no badge).
+Opening the modal records the newest shown version as seen; closing it turns
+the link neutral. The modal can be closed with the **Fermer** button, by clicking
 the backdrop, or with Escape; its scrollable content is keyboard-focusable
 so long notes can be scrolled without a mouse, and closing always returns
 focus to a visible control.

@@ -825,6 +825,22 @@ body.modal-open {
     color: #8a5a1a;
 }
 
+/* "Nouveau" badge next to the version number, for entries newer than the
+   seen marker on this device. White on #a16207 reaches 4.9:1 (WCAG AA,
+   same orange as the light-mode tiles); dark mode swaps to the light
+   orange with dark text (see the dark block below). */
+.release-notes-new {
+    display: inline-block;
+    margin-left: 8px;
+    padding: 1px 8px;
+    border-radius: 10px;
+    background-color: #a16207;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    vertical-align: middle;
+}
+
 .release-notes-list {
     margin: 0;
     padding-left: 20px;
@@ -956,6 +972,11 @@ body.modal-open {
 
     .release-notes-version {
         color: #ffb74d;
+    }
+
+    .release-notes-new {
+        background-color: #ffb74d;
+        color: #1f1f1f;
     }
 
     /* Brighter gold/green for dark backgrounds (spotlight, drop target). */
