@@ -183,10 +183,17 @@ test('validate_save: v3 -> v4 migration — help_seen starts false so old saves 
     assertEqual(v.coin_wallet, 40);
     assertDeepEqual(v.options, v3.options, 'options kept');
     assertEqual(v.settings.sound, false);
-    const v1 = E.validate_save({ version: 1, unlocked_level: 2, total_score: 10 });
+    const inherited = { cut_grass: true, katana: true, mine: true, toggle: true };
+    const v1 = E.validate_save({ version: 1, unlocked_level: 2, total_score: 10,
+        help_seen: true, mechanics_seen: inherited });
     assertEqual(v1.help_seen, false, 'v1 save also gets help_seen false through the chain');
-    const v2 = E.validate_save({ version: 2, unlocked_level: 2, total_score: 10, coin_wallet: 0 });
+    assertDeepEqual(v1.mechanics_seen, { cut_grass: false, katana: false, mine: false, toggle: false },
+        'v1 save passes through the v3 mechanic-guide reset');
+    const v2 = E.validate_save({ version: 2, unlocked_level: 2, total_score: 10, coin_wallet: 0,
+        help_seen: true, mechanics_seen: inherited });
     assertEqual(v2.help_seen, false, 'v2 save also gets help_seen false through the chain');
+    assertDeepEqual(v2.mechanics_seen, { cut_grass: false, katana: false, mine: false, toggle: false },
+        'v2 save passes through the v3 mechanic-guide reset');
 });
 
 test('validate_save: v4 schema — help_seen is a boolean, default false', () => {

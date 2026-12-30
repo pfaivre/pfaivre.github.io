@@ -67,7 +67,7 @@ export function createSave({
         for (var k in obj) {
             if (Object.prototype.hasOwnProperty.call(obj, k)) { v3[k] = obj[k]; }
         }
-        v3.version = SAVE_VERSION;
+        v3.version = 3;
         var opts = {};
         if (v3.options && typeof v3.options === 'object' && !Array.isArray(v3.options)) {
             for (var ok in v3.options) {
