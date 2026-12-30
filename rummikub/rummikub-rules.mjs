@@ -26,6 +26,10 @@ export var MIN_MELD = 3;
 export var INITIAL_MIN_POINTS = 30;
 export var RACK_SIZE = 14;
 export var JOKER_POINTS = 30;
+// Names for AI opponents, picked in order when a new AI game starts.
+// Short, gender-neutral French first names so status messages and history
+// entries read naturally ("Camille réfléchit…", "Théo a posé 3 tuiles").
+export var AI_NAMES = ['Camille', 'Théo', 'Léa'];
 // Hint search mode: 'any' returns the first valid move found, 'best' the
 // move playing the most rack tiles (tie-break: most points). The hint
 // button uses 'best' (training mode); the toggle can later back an AI

@@ -3,7 +3,7 @@
    rummikub-rules.mjs and ../storage.mjs. */
 
 import {
-    COLORS, INITIAL_MIN_POINTS, RACK_SIZE, settings, ai_opponent_count,
+    COLORS, INITIAL_MIN_POINTS, RACK_SIZE, AI_NAMES, settings, ai_opponent_count,
     set_next_tile_id, build_pool, shuffle, tile_points,
     tile_label, validate_table
 } from './rummikub-rules.mjs';
@@ -150,7 +150,7 @@ export function new_game() {
     };
     for (var i = 0; i < n_opp; i++) {
         state.opponents.push({
-            name: 'IA ' + (i + 1),
+            name: AI_NAMES[i % AI_NAMES.length],
             rack: pool.slice(RACK_SIZE * (i + 1), RACK_SIZE * (i + 2)),
             initial_done: false,
             thinking: false
