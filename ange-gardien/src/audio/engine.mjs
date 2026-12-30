@@ -327,6 +327,7 @@ export function createAudio({
             case 'move':
                 blip(340, 0.05, 'triangle', 0.12);
                 if (ev && ev.turn >= 0) { blip(520, 0.06, 'triangle', 0.16); }
+                if (ev && ev.toggle) { sfx('toggle', ev); }
                 if (ev && ev.carrot) {
                     blip(180, 0.09, 'square', 0.12, 120);
                     tone(880, t + 0.07, 0.16, 'sine', 0.2, sfx_gain);

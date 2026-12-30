@@ -162,6 +162,15 @@ function fake_audio(context, options) {
     };
 }
 
+test('audio: move events with a wall toggle route to the toggle sound', () => {
+    const h = fake_audio('running');
+    h.A.set_music(false);
+    h.starts.length = 0;
+    h.A.sfx('move', { toggle: { x: 1, y: 0, flipped: 2 } });
+    assertDeepEqual(h.starts.map(n => n.f), [340, 90, 520]);
+    assertDeepEqual(h.starts.map(n => n.t), [0, 0, 0.1]);
+});
+
 test('audio: shipped scheduler wraps every layer through two complete loops', () => {
     for (const name of E.AGAUDIO._music.order) {
         const h = fake_audio(name);
