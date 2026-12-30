@@ -71,6 +71,11 @@ header .header-back {
 
 .score-chip.current {
     border-color: #3fa64a;
+    /* outline alongside box-shadow: some Android Chrome GPUs fail to render
+       a 0-blur spread box-shadow, leaving the current-player ring invisible.
+       outline is uniformly supported. */
+    outline: 2px solid rgba(63, 166, 74, 0.35);
+    outline-offset: 0;
     box-shadow: 0 0 0 2px rgba(63, 166, 74, 0.35);
 }
 
@@ -396,6 +401,11 @@ body.trace-on .coord {
 }
 
 .cell.last-move {
+    /* outline with negative offset mimics the inset ring: some Android
+       Chrome GPUs fail to render a 0-blur spread box-shadow (inset or
+       outset). outline is uniformly supported. */
+    outline: 2px solid rgba(63, 166, 74, 0.65);
+    outline-offset: -2px;
     box-shadow: inset 0 0 0 2px rgba(63, 166, 74, 0.65);
 }
 
@@ -864,6 +874,11 @@ body.trace-on .coord {
 
 .anim-option input:checked + .anim-card {
     border-color: #3fa64a;
+    /* outline alongside box-shadow: some Android Chrome GPUs fail to render
+       a 0-blur spread box-shadow. outline is uniformly supported.
+       :focus-visible (below) overrides this when the card is focused. */
+    outline: 2px solid rgba(63, 166, 74, 0.35);
+    outline-offset: 0;
     box-shadow: 0 0 0 2px rgba(63, 166, 74, 0.35);
     background-color: rgba(63, 166, 74, 0.08);
 }
