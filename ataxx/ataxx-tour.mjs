@@ -490,10 +490,13 @@ export function on_ataxx_tour_previous() {
 }
 
 // Button wiring (the buttons previously relied on shared global scope).
-// Guarded so the file stays loadable headless; the flag lets browser-side
-// test stubs suppress the wiring. Only listeners are registered here — the
-// handlers run at click time, when every module is fully evaluated.
-if (typeof document !== 'undefined' && !globalThis.__ATAXX_NO_BOOT__) {
+// Deferred to DOMContentLoaded like ataxx-ui.mjs's boot: registering at
+// module-evaluation time would throw if any button ID is missing from the
+// HTML, crashing the whole module graph at load. Guarded so the file stays
+// loadable headless; the flag lets browser-side test stubs suppress the
+// wiring. Only listeners are registered here — the handlers run at click
+// time, when every module is fully evaluated.
+function ataxx_tour_wire_buttons() {
     document.getElementById('btn-ataxx-tour').addEventListener('click', function() {
         tap_feedback();
         ataxx_tour_open();
@@ -508,4 +511,12 @@ if (typeof document !== 'undefined' && !globalThis.__ATAXX_NO_BOOT__) {
             ataxx_tour_close();
         }
     });
+}
+
+if (typeof document !== 'undefined' && !globalThis.__ATAXX_NO_BOOT__) {
+    if (document.readyState === 'complete') {
+        ataxx_tour_wire_buttons();
+    } else {
+        document.addEventListener('DOMContentLoaded', ataxx_tour_wire_buttons);
+    }
 }
