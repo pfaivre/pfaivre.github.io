@@ -432,9 +432,9 @@ test('menu screens: settings preserves toggles, focus rings, links, and panel sc
             maxScroll: 50,
             panel: { x: 20, y: 100, w: 200, h: 112 },
             rows: [
-                { action: 'toggle_sound', rect: { x: 20, y: 120, w: 200, h: 40 }, label: 'Sound label' },
-                { action: 'toggle_music', rect: { x: 20, y: 160, w: 200, h: 40 }, label: 'Music label' },
-                { action: 'toggle_timer', rect: { x: 20, y: 200, w: 200, h: 40 }, label: 'Timer label' }
+                { action: 'toggle_sound', setting: 'sound', rect: { x: 20, y: 120, w: 200, h: 40 }, label: 'Sound label' },
+                { action: 'toggle_music', setting: 'music', rect: { x: 20, y: 160, w: 200, h: 40 }, label: 'Music label' },
+                { action: 'toggle_timer', setting: 'timer_disabled', rect: { x: 20, y: 200, w: 200, h: 40 }, label: 'Timer label' }
             ]
         },
         scrollOffset: 8,
@@ -491,6 +491,24 @@ test('menu screens: settings preserves toggles, focus rings, links, and panel sc
     assertDeepEqual(buttons.map(call => call[1].action), ['reset', 'back']);
     assertEqual(buttons[0][1].danger, true, 'the reset button carries the danger style');
     assertDeepEqual(menuCalls(f.calls, 'draw_scroll_fade')[0].slice(1), [0, 100, 320, 100, 8, 50]);
+});
+
+test('menu screens: settings checkboxes follow setting keys instead of action-name fallbacks', () => {
+    const f = menuFixture({
+        save: menuSave({ settings: { sound: false, music: true, timer_disabled: true } }),
+        widgets: [],
+        layout: {
+            viewportTop: 100, viewportH: 100, maxScroll: 0,
+            panel: { x: 20, y: 100, w: 200, h: 140 },
+            rows: [
+                { action: 'toggle_timer', setting: 'sound', rect: { x: 20, y: 120, w: 200, h: 40 }, label: 'First' },
+                { action: 'toggle_sound', setting: 'music', rect: { x: 20, y: 160, w: 200, h: 40 }, label: 'Second' },
+                { action: 'future_toggle', rect: { x: 20, y: 200, w: 200, h: 40 }, label: 'Third' }
+            ]
+        }
+    });
+    f.screens.draw_settings(f.renderer);
+    assertDeepEqual(menuCalls(f.calls, 'draw_checkbox').map(call => call[3]), [false, true, false]);
 });
 
 test('menu screens: settings labels fit inside the panel on narrow touch screens', () => {

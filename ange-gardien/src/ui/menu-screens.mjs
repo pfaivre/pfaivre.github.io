@@ -230,8 +230,7 @@ export function createMenuScreens({
         layout.rows.forEach(function(row) {
             var w = widget_by_action(row.action);
             var ry = row.rect.y - offset;
-            var on = row.action === 'toggle_sound' ? save.settings.sound
-                : (row.action === 'toggle_music' ? save.settings.music : !!save.settings.timer_disabled);
+            var on = !!save.settings[row.setting];
             // Checkbox and label centered in the row, even margins.
             var boxSize = ux(14);
             var boxY = ry + Math.round((row.rect.h - boxSize) / 2);

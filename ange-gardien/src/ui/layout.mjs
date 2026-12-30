@@ -438,9 +438,9 @@ const AGLayout = (function() {
         // final cursor position, so it cannot drift from the row placement.
         var panel = rect(px, panelY, pw, resetY + resetH + padY - panelY);
         var rows = [
-            { action: 'toggle_sound', label: 'Son', rect: rect(px, soundY, pw, rowH) },
-            { action: 'toggle_music', label: 'Musique', rect: rect(px, musicY, pw, rowH) },
-            { action: 'toggle_timer', label: 'Minuteur désactivé', rect: rect(px, timerY, pw, rowH) }
+            { action: 'toggle_sound', setting: 'sound', label: 'Son', rect: rect(px, soundY, pw, rowH) },
+            { action: 'toggle_music', setting: 'music', label: 'Musique', rect: rect(px, musicY, pw, rowH) },
+            { action: 'toggle_timer', setting: 'timer_disabled', label: 'Minuteur désactivé', rect: rect(px, timerY, pw, rowH) }
         ];
         // Sized like the other pages' nav buttons and lowered to 12 virtual px
         // above the bottom edge — the same bottom_back geometry as the

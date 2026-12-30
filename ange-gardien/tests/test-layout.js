@@ -669,6 +669,8 @@ test('layout: settings scroll height reaches the reset button at the end', funct
     assertEqual(layout.rows.length, 3);
     assertDeepEqual(layout.rows.map(row => row.action),
         ['toggle_sound', 'toggle_music', 'toggle_timer']);
+    assertDeepEqual(layout.rows.map(row => row.setting),
+        ['sound', 'music', 'timer_disabled']);
     assertTrue(layout.rules.y >= layout.rows[2].rect.y + layout.rows[2].rect.h,
         'links below the toggle rows');
     assertTrue(layout.notes.y >= layout.rules.y + layout.rules.h, 'notes below the guide link');

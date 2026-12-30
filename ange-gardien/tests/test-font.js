@@ -245,7 +245,7 @@ test('font: every display string literal is covered by the charset (audit)', () 
         'src/core/engine.mjs': ['fleche_plus', 'katana_plus', 'katana_infini', 'off_grid', 'mine_boom', 'auto_launch'],
         'src/ui/guide.mjs': ['cut_grass'],
         'src/core/save.mjs': ['cut_grass'],
-        'src/ui/layout.mjs': ['toggle_sound', 'toggle_music', 'toggle_timer'],
+        'src/ui/layout.mjs': ['toggle_sound', 'toggle_music', 'toggle_timer', 'sound', 'music', 'timer_disabled'],
         'src/render/renderer.mjs': ['toudou_idle', 'ambient_tuft', 'ambient_flower_1', 'ambient_flower_2', 'ambient_sun', 'mine_blink', 'coin_spin_', 'fx_arrow_shrink'],
         'src/render/sprites.mjs': ['|'],
         'src/render/text.mjs': ['|', '|sh'],
