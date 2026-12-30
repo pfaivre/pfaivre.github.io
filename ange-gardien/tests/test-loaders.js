@@ -147,3 +147,15 @@ test('loaders: every module reachable from the index module entries is cached in
             'import-graph module exists on disk: ' + file);
     });
 });
+
+test('loaders: agent and pixel docs use native module paths and versioned release branches', function() {
+    const docs = read_src('AGENTS.md') + '\n' + read_src('sprites-pixel/README.md');
+    ['src/core/storage.mjs', 'src/core/version.mjs', 'src/core/autotile.mjs',
+        'src/generated/sprites-pixel-data.mjs', '`ange-gardien-staging-v57`'].forEach(function(value) {
+        assertTrue(docs.includes(value), 'documentation names ' + value);
+    });
+    ['src/core/version.js', 'shared root `storage.js`', 'src/core/autotile.js',
+        'src/generated/sprites-pixel-data.js', '`staging-v'].forEach(function(value) {
+        assertTrue(!docs.includes(value), 'stale documentation path removed: ' + value);
+    });
+});
