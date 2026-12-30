@@ -40,7 +40,8 @@ an arrow in that cell. Leaving the grid is a failure, not a separate playable ar
 
 ### 2.2 Placement
 
-Each attempt begins in the placement phase with a fresh timer. The player has:
+Each attempt begins in the placement phase with a fresh timer, unless the player has
+enabled the persisted untimed accessibility mode. The player has:
 
 - a limited stock of up, right, down, and left arrows;
 - any joker arrows granted by the boutique;
@@ -58,8 +59,9 @@ Direction-specific arrow stock is spent first. Joker arrows are spent only when 
 selected direction has no stock left, and removing an arrow refunds the pool that paid
 for it.
 
-The timer runs during placement. When it reaches zero, Toudou launches automatically
-with the current placement.
+In timed mode, the timer runs during placement. When it reaches zero, Toudou launches
+automatically with the current placement. In untimed mode, placement and running have no
+countdown and Toudou never launches automatically.
 
 ### 2.3 Movement and objects
 
@@ -103,6 +105,8 @@ poof back to the start. The attempt returns to placement on the same map with:
 - the remaining time unchanged.
 
 The **Stop** action has the same effect while time remains. It does not reset the timer.
+In untimed mode, failures and **Stop** always return to placement and never cause a
+time-out loss.
 
 Once the timer reaches zero, the current run is final. Any failure during that run loses
 the level. Pressing **Stop** during a zero-time run also forfeits and loses the level.
@@ -421,12 +425,13 @@ collected coin values
 + 500 when completing level 18
 ```
 
-The time bonus is zero after time-out. Stars are awarded per level, with the best result
-kept:
+The time bonus is zero after time-out and in untimed mode, so untimed scores remain
+finite. Stars are awarded per level, with the best result kept:
 
 1. one star for winning;
 2. one additional star for collecting every coin;
-3. one additional star for finishing with at least 30% of the attempt's total time left.
+3. one additional star for finishing with at least 30% of the attempt's total time left;
+   this star is automatically satisfied in untimed mode.
 
 ### 5.2 Coin wallet and boutique
 
@@ -453,7 +458,7 @@ The game persists locally:
 - total accumulated score;
 - coin wallet and owned upgrades;
 - Jackpotager level assignments, collected vegetables, and achievement state;
-- sound and music settings;
+- sound, music, and opt-in untimed-mode settings;
 - general guide seen state and independent cut-grass, katana, mine, and interrupteur guide flags.
 
 Compatible older saves are migrated without discarding valid progress. Invalid or
@@ -476,7 +481,8 @@ outside it.
    from), animated meadow and Toudou, **Jouer**, and the homage disclaimer.
 2. **Level select:** 18 level buttons with stars and best scores, total score, coin
    wallet, Jackpotager progress, and access to settings, boutique, and save reset.
-3. **Game:** board, tool palette and remaining stocks, joker count, timer, level vegetable,
+3. **Game:** board, tool palette and remaining stocks, joker count, timer (or an infinity
+   symbol and full bar in untimed mode), level vegetable,
    and **Lancer/Stop** and **Niveaux** actions. Win and fail modals show the relevant
    result and navigation actions. Onboarding guides open as paged pop-ups on level entry.
 4. **Boutique:** wallet balance and one row per upgrade with its icon, level, price, and
@@ -490,8 +496,9 @@ outside it.
    above the button, the header compacts (smaller title, tighter wallet/status) until
    one full row fits. The wallet coin stays vertically centered on the « Pièces » text.
 5. **Settings:** one panel that respects frame margins and shrinks on narrow screens holds
-   all the content stacked vertically — the sound and music toggles and the **Guide** /
-   **Notes de version** links are 24 virtual px tall with small-font labels and sit 2
+   all the content stacked vertically — the sound, music, and **Minuteur désactivé**
+   toggles and the **Guide** / **Notes de version** links are 24 virtual px tall with
+   small-font labels and sit 2
    virtual px apart (rows hug their 14 px checkbox/label content), the links aligned with
    the checkboxes (same color as the row labels, always underlined so they read as links,
    full-width click targets, the rows' focus ring), then a red-tinted **Réinitialiser**
@@ -650,10 +657,13 @@ interaction. Sound and music can be controlled independently and their settings 
 
 - The full game is playable by keyboard with visible focus.
 - A screen-reader text mirror exposes the board row by row, including objects, pickups,
-  placements, Toudou's position and facing, the keyboard cursor, remaining stocks, and
-  wall states. It refreshes after placement, removal, and cursor movement.
+  placements, Toudou's position and facing, the keyboard cursor, remaining stocks, timer
+  state, and wall states. It refreshes after placement, removal, and cursor movement.
+- The **Minuteur désactivé** setting is an explicit, persisted opt-in for players who need
+  untimed play. It disables the countdown, automatic launch, and time-out losses; the HUD
+  and screen-reader mirror expose the untimed state. It is never inferred automatically.
 - A polite live region announces cursor coordinates, placements, pickups, toggles,
-  time-out, wins, and losses.
+  timer-setting changes, time-out, wins, and losses.
 - Pointer and touch targets remain usable at the displayed scale.
 - Reduced-motion preferences are respected without removing game information.
 - The layout adapts to desktop and mobile screens: the top and side safe-area

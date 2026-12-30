@@ -349,7 +349,7 @@ const AGLayout = (function() {
         // Responsive margins: the panel is capped at 360 virtual px and never
         // closer than 16 virtual px to the frame edges, so narrow screens get
         // a narrower panel instead of clipped content. ONE panel holds all
-        // the content, stacked vertically: the two toggle rows, the Guide and
+        // the content, stacked vertically: the three toggle rows, the Guide and
         // Notes de version links (full panel width), then the red-tinted
         // reset button as the LAST content element. Retour stays fixed at the
         // bottom, outside the scroll region.
@@ -358,7 +358,7 @@ const AGLayout = (function() {
         var px = Math.round((w - pw) / 2);
         var titleH = ux(scale, 56);
         var padY = ux(scale, 12), rowH = ux(scale, 24), gap = ux(scale, 6);
-        // The four list items (toggles and links) sit tighter together than
+        // The five list items (toggles and links) sit tighter together than
         // the reset button, which keeps a larger gap as a separate action.
         // Rows hug their content (14px checkbox / label) so the checkboxes
         // read as one compact list instead of floating in tall rows.
@@ -368,6 +368,7 @@ const AGLayout = (function() {
         var y = panelY + padY;
         var soundY = y; y += rowH + itemGap;
         var musicY = y; y += rowH + itemGap;
+        var timerY = y; y += rowH + itemGap;
         var rulesY = y; y += linkH + itemGap;
         var notesY = y; y += linkH + gap;
         var resetY = y;
@@ -376,7 +377,8 @@ const AGLayout = (function() {
         var panel = rect(px, panelY, pw, resetY + resetH + padY - panelY);
         var rows = [
             { action: 'toggle_sound', label: 'Son', rect: rect(px, soundY, pw, rowH) },
-            { action: 'toggle_music', label: 'Musique', rect: rect(px, musicY, pw, rowH) }
+            { action: 'toggle_music', label: 'Musique', rect: rect(px, musicY, pw, rowH) },
+            { action: 'toggle_timer', label: 'Minuteur désactivé', rect: rect(px, timerY, pw, rowH) }
         ];
         // Sized like the other pages' nav buttons and lowered to 12 virtual px
         // above the bottom edge — the same bottom_back geometry as the

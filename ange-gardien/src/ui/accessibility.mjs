@@ -67,6 +67,7 @@ export function createAccessibility({
             (cursor ? 'Curseur case ' + coord_label(cursor.x, cursor.y) + '. ' : '') +
             'Carottes restantes : ' + run.carrots_left + ' sur ' + map.carrots_total + '. ' +
             'Pièces ramassées : ' + run.coins_collected.length + '. ' +
+            (run.timer_disabled ? 'Minuteur désactivé. ' : 'Temps restant : ' + Math.ceil(run.time_left) + ' s. ') +
             'Plateau. ' + rows.join(' ') + ' ' +
             'Flèches restantes — haut : ' + s[0] + ', droite : ' + s[1] +
             ', bas : ' + s[2] + ', gauche : ' + s[3] +

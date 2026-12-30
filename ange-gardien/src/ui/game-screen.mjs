@@ -60,13 +60,14 @@ export function createGameScreen({
         }
 
         var total = run.time_total || map.time;
-        var pct = Math.max(0, Math.min(1, run.time_left / total));
+        var pct = run.timer_disabled ? 1 : Math.max(0, Math.min(1, run.time_left / total));
         var tb = layout.timerBar;
         ctx.fillStyle = '#0f3350';
         ctx.fillRect(tb.x, tb.y, tb.w, tb.h);
-        ctx.fillStyle = run.time_left < 10 ? '#d84b3b' : '#6cc47a';
+        ctx.fillStyle = !run.timer_disabled && run.time_left < 10 ? '#d84b3b' : '#6cc47a';
         ctx.fillRect(tb.x + 1, tb.y + 1, Math.round((tb.w - 2) * pct), tb.h - 2);
-        r.draw_text_sh(tb.x + tb.w / 2, tb.y + ux(5), Math.ceil(run.time_left) + ' s', '#ffffff', ts(1));
+        r.draw_text_sh(tb.x + tb.w / 2, tb.y + ux(5),
+            run.timer_disabled ? '∞' : Math.ceil(run.time_left) + ' s', '#ffffff', ts(1));
         if (r.elapsed < r.deck_flash && (((r.elapsed / 120) | 0) % 2 === 0)) {
             ctx.strokeStyle = '#ffd166';
             ctx.lineWidth = Math.max(1, ux(2));

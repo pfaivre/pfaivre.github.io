@@ -303,8 +303,9 @@ export function arm_mines_around(st, map) {
 }
 
 
-export function new_run(map, options) {
+export function new_run(map, options, settings) {
     var bonus = apply_options(options);
+    var timer_disabled = !!(settings && settings.timer_disabled);
     var run = {
         map: map,
         state: 'placing',
@@ -325,8 +326,9 @@ export function new_run(map, options) {
         coins_taken: {},
         coins_collected: [],
         vegetable_taken: false,
+        timer_disabled: timer_disabled,
         time_total: map.time + bonus.time,
-        time_left: map.time + bonus.time,
+        time_left: timer_disabled ? Infinity : map.time + bonus.time,
         aimant: bonus.aimant,
         auto_launched: false,
         steps: 0,
@@ -520,6 +522,7 @@ export function step_run(run) {
 
 export function tick_timer(run, dt) {
     if (run.state !== 'placing' && run.state !== 'running') { return []; }
+    if (run.timer_disabled) { return []; }
     run.time_left -= dt;
     if (run.time_left <= 0) {
         run.time_left = 0;
@@ -540,7 +543,7 @@ export function score_run(map, run) {
     for (var i = 0; i < run.coins_collected.length; i++) {
         coins += run.coins_collected[i].value;
     }
-    var time_bonus = Math.floor(run.time_left) * 5;
+    var time_bonus = run.timer_disabled ? 0 : Math.floor(run.time_left) * 5;
     var completion = 100 * (map.tier + 1) + (map.tier === LEVELS.length - 1 ? 500 : 0);
     return {
         coins: coins,
@@ -554,6 +557,6 @@ export function stars_for(map, run) {
     if (run.state !== 'won') { return 0; }
     var s = 1;
     if (run.coins_collected.length === total_coins(map)) { s++; }
-    if (run.time_left >= 0.3 * (run.time_total || map.time)) { s++; }
+    if (run.timer_disabled || run.time_left >= 0.3 * (run.time_total || map.time)) { s++; }
     return Math.min(3, s);
 }

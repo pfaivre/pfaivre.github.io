@@ -142,6 +142,21 @@ test('menu actions: sound and music toggles preserve persistence, announcements,
     ]);
 });
 
+test('menu actions: timer accessibility toggle persists and announces both states', () => {
+    const save = E.fresh_save(7);
+    const f = menuActionsFixture({ save });
+    f.api.activate('toggle_timer');
+    assertEqual(save.settings.timer_disabled, true);
+    f.api.activate('toggle_timer');
+    assertEqual(save.settings.timer_disabled, false);
+    assertDeepEqual(f.calls, [
+        ['save_json', 'save-key', 0],
+        ['announce', 'Minuteur désactivé.'],
+        ['save_json', 'save-key', 0],
+        ['announce', 'Minuteur activé.']
+    ]);
+});
+
 test('menu actions: modal, navigation, reset, and launch dispatch preserve callback order', () => {
     const modal = menuActionsFixture({ modal: { title: 'Modal' } });
     modal.api.activate('modal_1');

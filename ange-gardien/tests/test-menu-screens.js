@@ -95,7 +95,7 @@ function menuSave(overrides) {
         jackpotager: false,
         coin_wallet: 0,
         options: {},
-        settings: { sound: true, music: true }
+        settings: { sound: true, music: true, timer_disabled: false }
     }, overrides);
 }
 
@@ -300,13 +300,14 @@ test('menu screens: settings preserves toggles, focus rings, links, and panel sc
     const widgets = [
         { action: 'toggle_sound', focused: true },
         { action: 'toggle_music', focused: false },
+        { action: 'toggle_timer', focused: false },
         { action: 'rules', link: true, label: 'Guide', x: 20, y: 220, w: 200, h: 24 },
         { action: 'notes', link: true, label: 'Notes de version', x: 20, y: 252, w: 200, h: 24 },
         { action: 'reset', danger: true, label: 'Réinitialiser', x: 20, y: 284, w: 200, h: 36 },
         { action: 'back', label: 'Retour', x: 100, y: 300, w: 120, h: 36 }
     ];
     const f = menuFixture({
-        save: menuSave({ settings: { sound: true, music: false } }),
+        save: menuSave({ settings: { sound: true, music: false, timer_disabled: true } }),
         widgets,
         layout: {
             viewportTop: 100,
@@ -315,7 +316,8 @@ test('menu screens: settings preserves toggles, focus rings, links, and panel sc
             panel: { x: 20, y: 100, w: 200, h: 112 },
             rows: [
                 { action: 'toggle_sound', rect: { x: 20, y: 120, w: 200, h: 40 }, label: 'Sound label' },
-                { action: 'toggle_music', rect: { x: 20, y: 160, w: 200, h: 40 }, label: 'Music label' }
+                { action: 'toggle_music', rect: { x: 20, y: 160, w: 200, h: 40 }, label: 'Music label' },
+                { action: 'toggle_timer', rect: { x: 20, y: 200, w: 200, h: 40 }, label: 'Timer label' }
             ]
         },
         scrollOffset: 8,
@@ -325,21 +327,21 @@ test('menu screens: settings preserves toggles, focus rings, links, and panel sc
     assertTrue(menuCalls(f.calls, 'draw_text_sh').some(call => call[3] === 'Réglages'));
     assertEqual(menuCalls(f.calls, 'draw_panel')[0][2], 97);
     const checkboxes = menuCalls(f.calls, 'draw_checkbox');
-    assertDeepEqual(checkboxes.map(call => call[3]), [true, false]);
+    assertDeepEqual(checkboxes.map(call => call[3]), [true, false, true]);
     // Centered in the 40-tall rows: boxY = (row.y - 3) + round((40 - 14) / 2).
-    assertDeepEqual(checkboxes.map(call => call[2]), [120 - 3 + 13, 160 - 3 + 13]);
-    assertDeepEqual(checkboxes.map(call => call[1]), [40, 40], 'checkbox at panel.x + ux(20)');
+    assertDeepEqual(checkboxes.map(call => call[2]), [120 - 3 + 13, 160 - 3 + 13, 200 - 3 + 13]);
+    assertDeepEqual(checkboxes.map(call => call[1]), [40, 40, 40], 'checkbox at panel.x + ux(20)');
     const labels = menuCalls(f.calls, 'draw_text_left').map(call => call[3]);
-    assertTrue(labels.includes('Sound label') && labels.includes('Music label'));
+    assertTrue(labels.includes('Sound label') && labels.includes('Music label') && labels.includes('Timer label'));
     // Row labels use the small font, centered on their checkbox.
     const rowLabels = menuCalls(f.calls, 'draw_text_left')
-        .filter(call => call[3] === 'Sound label' || call[3] === 'Music label');
-    assertEqual(rowLabels.length, 2);
+        .filter(call => ['Sound label', 'Music label', 'Timer label'].includes(call[3]));
+    assertEqual(rowLabels.length, 3);
     rowLabels.forEach(call => {
         assertEqual(call[6], false, 'row labels use the small font');
         assertEqual(call[4], '#3a2f26', 'row label color');
     });
-    assertDeepEqual(rowLabels.map(call => call[2]), [133, 173],
+    assertDeepEqual(rowLabels.map(call => call[2]), [133, 173, 213],
         'row labels centered on their checkboxes');
     const rings = menuCalls(f.calls, 'strokeRect');
     assertEqual(rings.length, 2);

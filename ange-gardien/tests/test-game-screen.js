@@ -132,6 +132,26 @@ test('game screen: timer, flash, wild stock, and map-time fallback are preserved
     assertTrue(!gameCalls(fallback.calls, 'sprite').some(call => call[1] === 'arrow-small'));
 });
 
+test('game screen: untimed HUD shows infinity and a full finite bar', () => {
+    const f = gameFixture({
+        layout: gameLayout(),
+        widgets: [],
+        run: gameRun({ timer_disabled: true, time_left: Infinity }),
+        map: { time: 60 }
+    });
+    f.screen.draw_game_chrome(f.renderer);
+    const texts = gameCalls(f.calls, 'draw_text_sh');
+    assertTrue(texts.some(call => call[3] === '∞'));
+    const bar = gameCalls(f.calls, 'fillRect')
+        .find(call => call[1] === '#6cc47a' && call[4] === 198);
+    assertTrue(!!bar, 'the green bar fills the inside width');
+    f.calls.forEach(call => {
+        call.slice(1).forEach(value => {
+            if (typeof value === 'number') { assertTrue(Number.isFinite(value)); }
+        });
+    });
+});
+
 test('game screen: missing tools and empty optional stock are skipped', () => {
     const f = gameFixture({
         layout: gameLayout(),

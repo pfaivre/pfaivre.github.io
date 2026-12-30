@@ -115,7 +115,17 @@ test('accessibility: board mirror exposes terrain, objects, pickups, placements,
     assertTrue(text.includes('C3 : buisson sur herbe coupée'));
     assertTrue(text.includes('D3 : flèche droite joker'));
     assertTrue(text.includes('Carottes restantes : 3 sur 5. Pièces ramassées : 2.'));
+    assertTrue(/Temps restant : \d+ s\./.test(text));
     assertTrue(text.includes('Flèches restantes — haut : 1, droite : 2, bas : 3, gauche : 4 — plus 2 jokers, utilisables dans toute direction. Katanas restants : ∞.'));
+});
+
+test('accessibility: board mirror announces the opt-in untimed state', () => {
+    const f = accessibilityFixture({});
+    f.setRun(E.new_run(f.map, null, { timer_disabled: true }));
+    f.api.update_mirror();
+    const text = f.elements.mirror.textContent;
+    assertTrue(text.includes('Minuteur désactivé.'));
+    assertTrue(!text.includes('Temps restant'));
 });
 
 test('accessibility: mirror preserves singular wild, finite katana, and absent optional text', () => {

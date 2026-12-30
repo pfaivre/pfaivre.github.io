@@ -561,6 +561,32 @@ test('tick: time-up with no arrows placed still auto-launches (run starts from s
 });
 
 
+test('run: opt-in untimed mode removes countdown and timeout but keeps finite scoring', () => {
+    const map = hand_map(3, 1, x => x === 0 ? E.CELL_START :
+        (x === 1 ? E.CELL_CARROT : E.CELL_EMPTY), {
+        tier: 0, start: { x: 0, y: 0, dir: 1 },
+        budget: [0, 0, 0, 0], carrots_total: 1, time: 60
+    });
+    const run = E.new_run(map, null, { timer_disabled: true });
+    assertEqual(run.timer_disabled, true);
+    assertEqual(run.time_left, Infinity);
+    assertDeepEqual(E.tick_timer(run, 1000), []);
+    assertEqual(run.state, 'placing', 'untimed placement never auto-launches');
+    E.launch_run(run);
+    assertDeepEqual(E.tick_timer(run, 1000), []);
+    assertEqual(run.time_left, Infinity, 'untimed running never counts down');
+    assertEqual(E.stop_run(run).kind, 'poof');
+    assertEqual(run.state, 'placing', 'stopping still returns to placement');
+    E.launch_run(run);
+    E.step_run(run);
+    assertEqual(run.state, 'won');
+    const score = E.score_run(map, run);
+    assertEqual(score.time_bonus, 0);
+    assertEqual(score.total, 100);
+    assertTrue(Number.isFinite(score.total));
+    assertEqual(E.stars_for(map, run), 3, 'the time star is satisfied without a timer');
+});
+
 test('score_run: coins + time bonus + completion, null when not won', () => {
     const map = hand_map(4, 1, (x, y) => {
         if (x === 0) { return E.CELL_START; }
