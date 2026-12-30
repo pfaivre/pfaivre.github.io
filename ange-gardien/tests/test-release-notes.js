@@ -1,3 +1,7 @@
+test('release notes: the newest entry matches the current build version', () => {
+    assertEqual(E.RELEASE_NOTES[0].version, E.AG_VERSION);
+});
+
 test('release notes: entries are newest first, well-formed, and capped', () => {
     assertTrue(Array.isArray(E.RELEASE_NOTES) && E.RELEASE_NOTES.length > 0, 'notes exist');
     assertEqual(E.RELEASE_NOTES_CAP, 8, 'the modal caps at 8 versions');
