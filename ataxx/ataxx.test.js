@@ -647,7 +647,7 @@ test('scan_board: mob and counts match move_count_on / counts_on (multiplicity i
     assert.equal(t.piece + t.mob + t.hang + t.corner + t.edge + t.pot, A.evaluate_on(s.board, s.turn));
 });
 
-test('scan_board: adj_scratch/reach_scratch are exact within a call, shared buffers across calls', () => {
+test('scan_board: adj_scratch/reach_scratch are exact within a call, fresh buffers across calls', () => {
     const board = empty_board();
     board[idx(3, 3)] = RED;
     board[idx(3, 4)] = BLUE;
@@ -671,13 +671,13 @@ test('scan_board: adj_scratch/reach_scratch are exact within a call, shared buff
         assert.equal(s.reach_scratch[RED - 1][j], reachR, 'reach RED at cell ' + j);
         assert.equal(s.reach_scratch[BLUE - 1][j], reachB, 'reach BLUE at cell ' + j);
     }
-    // the rows are THE shared module buffers: the next scan_board call clobbers
-    // them, so no caller may hold a scan result's scratch across a rescan
+    // each call gets fresh buffers: a previous result is never clobbered by a
+    // later scan, so callers can safely hold a scan result across recursion
     const s2 = A.scan_board(empty_board());
-    assert.ok(s.adj_scratch === s2.adj_scratch && s.reach_scratch === s2.reach_scratch,
-        'adj_scratch/reach_scratch alias the same buffers on every call');
-    assert.equal(s.reach_scratch[RED - 1][idx(3, 4)], 0,
-        'the first result was clobbered by the second scan (RED reach gone on an empty board)');
+    assert.ok(s.adj_scratch !== s2.adj_scratch && s.reach_scratch !== s2.reach_scratch,
+        'adj_scratch/reach_scratch are fresh buffers on every call');
+    assert.equal(s.reach_scratch[RED - 1][idx(3, 4)], 1,
+        'the first result is intact after the second scan (RED reach preserved)');
 });
 
 test('unapply_on exactly reverts apply_on (clone, jump, with and without captures)', () => {
@@ -1096,6 +1096,10 @@ test('persistence: settings are saved and restored; malformed data is rejected',
             '{"game":{"board":"nope"}}',
             '{"game":{"board":' + validBoard + ',"turn":9,"over":false,"winner":0,"move_count":0,"history":[],"moves_log":[],"last_move":null,"last_captured_cells":[]}}',
             '{"game":{"board":' + validBoard + ',"turn":1,"over":false,"winner":0,"move_count":0,"history":[{"board":[1]}],"moves_log":[],"last_move":null,"last_captured_cells":[]}}',
+            // non-string moves_log entries must be rejected (not silently filtered):
+            // filtering would shorten the array after log_len was validated
+            '{"game":{"board":' + validBoard + ',"turn":1,"over":false,"winner":0,"move_count":0,"history":[],"moves_log":[42],"last_move":null,"last_captured_cells":[]}}',
+            '{"game":{"board":' + validBoard + ',"turn":1,"over":false,"winner":0,"move_count":0,"history":[],"moves_log":["ok",null],"last_move":null,"last_captured_cells":[]}}',
         ];
         for (const bad of bads) {
             store.set('ataxx-game', bad);

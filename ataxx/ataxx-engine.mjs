@@ -504,6 +504,7 @@ export function load_saved_game() {
         (g.winner !== 0 && g.winner !== RED && g.winner !== BLUE) ||
         !Number.isInteger(g.move_count) || g.move_count < 0 ||
         !Array.isArray(g.history) || !Array.isArray(g.moves_log) ||
+        !g.moves_log.every(function(l) { return typeof l === 'string'; }) ||
         !Array.isArray(g.last_captured_cells) || !g.last_captured_cells.every(valid_cell)) {
         return false;
     }
@@ -534,7 +535,7 @@ export function load_saved_game() {
         last_captured_cells: g.last_captured_cells,
         move_count: g.move_count,
         history: g.history,
-        moves_log: g.moves_log.filter(function(l) { return typeof l === 'string'; }),
+        moves_log: g.moves_log,
         game_id: Number.isInteger(g.game_id) ? g.game_id : game_counter
     };
     return true;

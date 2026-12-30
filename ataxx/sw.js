@@ -9,7 +9,7 @@
  * are dropped on activate.
  */
 
-var CACHE = 'ataxx-v24';
+var CACHE = 'ataxx-v25';
 
 var APP_SHELL = [
     './',

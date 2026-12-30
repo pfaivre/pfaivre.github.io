@@ -26,7 +26,7 @@ import {
    Stale replies are dropped via game_id, and the move still goes through
    apply_move, so legality never depends on the AI. */
 
-export var ai_worker = null; // Worker instance, or false when unavailable
+export var ai_worker = null; // Worker instance, null = not created yet (retryable), false = construction failed (permanent)
 export var ai_pending = null; // { gid, safety } while a worker reply is in flight
 
 // ataxx-ui.mjs clears ai_pending when a new game starts; it cannot assign to
@@ -39,11 +39,12 @@ export function set_ai_pending(v) { ai_pending = v; }
 export function get_ai_worker() {
     if (ai_worker === null && typeof Worker !== 'undefined') {
         try {
-            ai_worker = new Worker('ataxx-ai-worker.mjs', { type: 'module' });
+            var worker = new Worker('ataxx-ai-worker.mjs', { type: 'module' });
+            ai_worker = worker;
             // One persistent listener for the worker's whole life, dispatching
             // through ai_pending: turns never add/remove listeners, so a
             // stale reply (new game, superseded turn) can never leak one.
-            ai_worker.addEventListener('message', function(ev) {
+            worker.addEventListener('message', function(ev) {
                 var d = ev.data || {};
                 var pending = ai_pending;
                 if (!pending || d.game_id !== pending.gid) {
@@ -60,8 +61,20 @@ export function get_ai_worker() {
                 }
                 finish_ai_move(d.from, d.to, d.game_id);
             });
-            ai_worker.addEventListener('error', function() {
-                ai_worker = false;
+            worker.addEventListener('error', function() {
+                // Terminate the broken worker and allow a fresh one on the
+                // next turn: a transient error (network hiccup during module
+                // fetch, one-off CSP violation) must not permanently disable
+                // the AI. Only a synchronous construction failure (catch
+                // below) sets ai_worker = false, since retrying is pointless
+                // when the browser cannot create Workers at all.
+                // The handler captures `worker` (not the module-level
+                // ai_worker): a stale worker firing a late error must not
+                // terminate a newer, healthy worker that replaced it.
+                worker.terminate();
+                if (ai_worker === worker) {
+                    ai_worker = null;
+                }
                 if (settings.log_moves && typeof console !== 'undefined' && console.log) {
                     console.log('[ataxx] le worker a levé une erreur');
                 }
