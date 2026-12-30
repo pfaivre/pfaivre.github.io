@@ -196,6 +196,8 @@ test('widgets: focus navigation skips disabled widgets and wraps in both directi
     assertTrue(E.AGWidgets.next_focus(list, 'a', -1) === list[3]);
     assertTrue(E.AGWidgets.next_focus(list, 'c', -1) === list[0]);
     assertTrue(E.AGWidgets.next_focus(list, null, 1) === list[0]);
+    assertTrue(E.AGWidgets.next_focus(list, null, -1) === list[3]);
+    assertTrue(E.AGWidgets.next_focus(list, 'missing', -1) === list[3]);
     assertEqual(E.AGWidgets.next_focus([], null, 1), null);
     assertEqual(E.AGWidgets.next_focus([{ action: 'x', disabled: true }], null, 1), null);
 });
