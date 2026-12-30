@@ -192,16 +192,14 @@ const AGGestures = (function() {
             }
             var current = offset(name);
             var clamped = AGLayout.clamp_offset(layout, current);
-            if (Math.abs(velocity) >= FLING_MIN_VELOCITY && layout.maxScroll > 0) {
-                // Inertia continues even when the lift happens past an edge:
-                // the fling over-scrolls with resistance and springs back.
-                mode = 'flinging';
-                fling_velocity = velocity;
-                targets[name] = current;
-            } else if (clamped !== current) {
+            if (clamped !== current) {
                 mode = 'snapping';
                 targets[name] = clamped;
                 fling_velocity = 0;
+            } else if (Math.abs(velocity) >= FLING_MIN_VELOCITY && layout.maxScroll > 0) {
+                mode = 'flinging';
+                fling_velocity = velocity;
+                targets[name] = current;
             } else {
                 targets[name] = clamped;
                 reset_motion();
@@ -366,16 +364,7 @@ const AGGestures = (function() {
             var overscrolled = clamped_x !== camera.x || clamped_y !== camera.y;
             var fling = camera.mode === 'manual' &&
                 (Math.abs(fx) >= FLING_MIN_VELOCITY || Math.abs(fy) >= FLING_MIN_VELOCITY);
-            if (fling) {
-                // Inertia continues even when the lift happens past an edge:
-                // the fling over-scrolls with resistance (or glides back in)
-                // and springs back to the bounds when it stops.
-                mode = 'flinging';
-                fling_vx = fx;
-                fling_vy = fy;
-                camera.targetX = camera.x;
-                camera.targetY = camera.y;
-            } else if (overscrolled) {
+            if (overscrolled) {
                 fling_vx = 0;
                 fling_vy = 0;
                 if (reduced) {
@@ -385,6 +374,12 @@ const AGGestures = (function() {
                     camera.targetX = clamped_x;
                     camera.targetY = clamped_y;
                 }
+            } else if (fling) {
+                mode = 'flinging';
+                fling_vx = fx;
+                fling_vy = fy;
+                camera.targetX = camera.x;
+                camera.targetY = camera.y;
             } else {
                 reset();
             }
