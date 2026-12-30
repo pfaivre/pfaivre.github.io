@@ -340,3 +340,16 @@ test('app: full flow — level select, guide, solution placement, launch, win', 
         'the placed solution wins the run (state=' + st.state + ', reason=' + st.reason + ')');
     assertEqual(warnings.length, 0, 'no console warnings during the flow: ' + warnings.join(' | '));
 });
+
+test('app: run events that change the mirror refresh it, including bush bounces', function() {
+    // Composition wiring pin (v60 thermos finding): renderer.on_event in
+    // src/ui/app.mjs must refresh the screen-reader mirror for every event
+    // kind that mutates what the mirror describes. A bush bounce turns
+    // Toudou (engine st.dir); without 'bounce' in the handler the mirror
+    // keeps a stale facing — permanently in untimed mode, where the
+    // per-second timer refresh no-ops (null second).
+    const app = read_src('src/ui/app.mjs');
+    const handler = app.slice(app.indexOf('renderer.on_event'));
+    assertTrue(handler.includes("kind === 'bounce'"), 'bounce refreshes the mirror');
+    assertTrue(handler.includes('AGAccessibility.update_mirror'), 'the handler calls update_mirror');
+});

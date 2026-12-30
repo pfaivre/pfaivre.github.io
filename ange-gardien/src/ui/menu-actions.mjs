@@ -41,6 +41,13 @@ export function createMenuActions({
         if (save.settings.sound) { audio.click(); }
     }
 
+    function toggle_timer() {
+        var save = get_save();
+        save.settings.timer_disabled = !save.settings.timer_disabled;
+        persist();
+        announce(save.settings.timer_disabled ? 'Minuteur désactivé.' : 'Minuteur activé.');
+    }
+
     function do_reset_save() {
         remove_raw(SAVE_KEY);
         var save = fresh_save(rand_seed());
@@ -126,6 +133,7 @@ export function createMenuActions({
             return;
         }
         if (action === 'toggle_sound') { toggle_sound(); return; }
+        if (action === 'toggle_timer') { toggle_timer(); return; }
         if (action === 'toggle_music') {
             var save = get_save();
             save.settings.music = !save.settings.music;
@@ -159,6 +167,7 @@ export function createMenuActions({
         load_save: load_save,
         persist: persist,
         toggle_sound: toggle_sound,
+        toggle_timer: toggle_timer,
         activate: activate,
         do_reset_save: do_reset_save,
         buy_item: buy_item

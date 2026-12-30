@@ -2,9 +2,11 @@ export function createKeyboard() {
     function move_cursor(dx, dy, state) {
         if (!state.map) { return; }
         var c = state.renderer.cursor || { x: state.map.start.x, y: state.map.start.y };
-        state.renderer.set_cursor(
-            Math.max(0, Math.min(state.map.w - 1, c.x + dx)),
-            Math.max(0, Math.min(state.map.h - 1, c.y + dy)));
+        var x = Math.max(0, Math.min(state.map.w - 1, c.x + dx));
+        var y = Math.max(0, Math.min(state.map.h - 1, c.y + dy));
+        state.renderer.set_cursor(x, y);
+        state.update_mirror();
+        state.announce('Case ' + state.coord_label(x, y) + '.');
     }
 
     function on_key(e, state) {

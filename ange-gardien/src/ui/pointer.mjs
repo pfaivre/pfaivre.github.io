@@ -4,7 +4,7 @@ var PAN_THRESHOLD_PX = 8;
 
 export function createPointer({
     get_canvas, input, pick, scroll_gesture, placement_decision, occupied_at, remove_arrow,
-    audio, input_blocked, current_layout, build_widgets, try_place, activate, announce, coord_label
+    audio, input_blocked, current_layout, build_widgets, try_place, activate, announce, update_mirror, coord_label
 }) {
     var pointer_down = false;
     var gesture_id = null; // pointerId owning the single-pointer gesture
@@ -443,6 +443,7 @@ export function createPointer({
             var removedDir = state.run.arrows[p.y][p.x];
             remove_arrow(state.run, p.x, p.y);
             state.renderer.sync();
+            update_mirror();
             state.renderer.arrow_fx(p.x, p.y, 'fx_arrow_shrink', removedDir);
             audio.remove();
             announce('Flèche retirée en ' + coord_label(p.x, p.y) + '.');

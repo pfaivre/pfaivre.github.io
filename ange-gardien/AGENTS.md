@@ -92,14 +92,14 @@ scope; Node tools, tests, and standalone debug pages stay outside `src/`.
 | `src/core/run-loop.mjs` | Native run-loop factory with injected engine timer/step dependencies |
 | `src/core/map-generator.mjs` | Seeded, solvable map generation (`generate_map`, `roll_vegetable_levels`) |
 | `src/core/autotile.mjs` | Autotile mask/kind/sprite-name computation |
-| `src/core/storage.mjs` | Adapter re-exporting shared root `storage.js` globals for ES module consumers |
+| `src/core/storage.mjs` | Native local-storage helpers re-exported from the shared root `storage.mjs` |
 | `src/ui/guide.mjs` | Native guide factory with injected level data, cell constants and `CELL`; owns the canonical preview scene geometry — `scene()` stamps `w`/`h` + `worldW`/`worldH` once, consumers read the stamped contract |
 | `src/ui/guide-flow.mjs` | Native guide queue, page layout/navigation, modal lifecycle, and seen-state persistence with explicit shared-state adapters |
 | `src/ui/modal-flow.mjs` | Native generic modal layout (re-derived when the frame or UI scale changes), content scrolling through the shared `AGGestures.create_scroll` physics (dedicated `modal` channel), focus, button activation, iris origins, and keep-open behavior with explicit shared-state adapters |
 | `src/ui/navigation.mjs` | Native screen transitions, Escape back-policy, guide/status cleanup, cache invalidation, renderer/audio screen resets, and environment-theme re-scoping (`sync_theme_to_screen`) |
 | `src/ui/attempt-flow.mjs` | Native attempt creation, run-state progression, rewards, loss/win modals, and delayed win delivery with explicit shared-state adapters |
 | `src/ui/frame-flow.mjs` | Native UI dispatch and frame loop owning frame timestamps, scroll/run-loop advancement, auto-launch, guide retries, and delayed wins |
-| `src/ui/menu-actions.mjs` | Native save loading/persistence, seeded starts, sound/music toggles, reset, purchases, and central action dispatch |
+| `src/ui/menu-actions.mjs` | Native save loading/persistence, seeded starts, sound/music/timer toggles, reset, purchases, and central action dispatch |
 | `src/ui/debug-flow.mjs` | Native header-logo slicing and hash-gated `window.__AG` debug harness with explicit DOM, renderer, state, and event adapters |
 | `src/core/save.mjs` | Native save factory for creation, validation, migration, and rewards, with injected game-data dependencies |
 | `src/ui/layout.mjs` | Responsive widget geometry, scroll metrics, modal fitting, and pure view geometry (`inset_frame`, `canvas_insets`, `reclaim_bottom` — the bottom-inset reclaim policy, `chrome_rects`, canvas↔frame converters, `pick_widget`) |
@@ -114,9 +114,8 @@ scope; Node tools, tests, and standalone debug pages stay outside `src/`.
 | `src/render/themes.mjs` | Pure data: environment themes (meadow/autumn/winter per 6-level band, SPEC §3.4), `theme_for_tier`, per-sprite-rect recolor rules — leaf module, zero imports |
 | `src/render/` — `background.mjs`, `board.mjs`, `text.mjs`, `ui.mjs`, `particles.mjs`, `toudou.mjs`, `butterfly.mjs`, `effects.mjs` | Focused drawing and effect modules (extend `Renderer.prototype`) |
 | `src/render/transition.mjs` | Screen-transition state machine (dithered fade, iris wipe, parallax menu push), Bayer dither tiles, content-layer capture, `AGTransition`, and the `Renderer.prototype.draw` wrap that composites the frames |
-| `src/core/version.js` | Classic build-version single source for the service-worker cache and module adapter |
-| `src/core/version.mjs` | Native-module adapter exposing the classic version during the migration |
-| `src/generated/sprites-pixel-data.mjs` | Adapter re-exporting `SPRITES_ATLAS` and `SPRITES` from the generated classic script |
+| `src/core/version.mjs` | Build-version single source for the service-worker cache and title text |
+| `src/generated/sprites-pixel-data.mjs` | Generated native module exporting `SPRITES_ATLAS` and `SPRITES` |
 | `src/ui/input.mjs` | Native input factory for event timestamps, coordinate conversion, UI/world hit-testing, wheel-scroll orchestration, and board-zoom wheel steps |
 | `src/ui/keyboard.mjs` | Native keyboard mapping, modal/game navigation, cursor movement, and board zoom keys with explicit event state and action callbacks |
 | `src/ui/pointer.mjs` | Native pointer, pan/scroll drag, pinch-to-zoom (multi-pointer tracking with dropped-finger ownership and independent UI presses for non-gesture fingers), hover, cancellation, and context-menu orchestration with owned transient tracking |
@@ -139,12 +138,10 @@ or `src/render/renderer.mjs`, which are already large.
 
 - Production runs on native ES modules without a bundler. All runtime code lives in
   `.mjs` files with explicit imports; `src/ui/app.mjs` is the composition root that
-  imports every module. Classic `.js` files remain alongside their `.mjs` counterparts
-  during the transition period — debug pages (`debug/*.html`) and test infrastructure
-  still reference classic globals. Three adapters bridge the gap: `src/core/storage.mjs`
-  (shared root `storage.js`), `src/generated/sprites-pixel-data.mjs` (packer output),
-  and `src/core/version.mjs` (service-worker version source). Follow the local
-  `var`/function/prototype style in classic files. Tests use modern JavaScript.
+  imports every module. `src/core/storage.mjs` re-exports the shared root `storage.mjs`,
+  `src/generated/sprites-pixel-data.mjs` is packer output, and `src/core/version.mjs`
+  is the service-worker version source. Follow the local `var`/function/prototype style
+  in runtime modules. Tests use modern JavaScript.
 - Gameplay uses a fixed 544×384 framebuffer and a 15×10 grid of 32×32 tiles, scaled with
   nearest-neighbor sampling. Use `AGLayout` for UI geometry and `Renderer.camera_bounds()`
   for camera limits instead of hardcoding viewport-specific positions. Check small screens.
@@ -237,11 +234,11 @@ or `src/render/renderer.mjs`, which are already large.
 
 When adding or moving a runtime script, update all relevant HTML loaders, test source
 arrays, and `APP_SHELL` in `sw.mjs`. Locally tested incremental slices can keep the same
-`AG_VERSION`; bump `src/core/version.js` for a release or when offline clients must
+`AG_VERSION`; bump `src/core/version.mjs` for a release or when offline clients must
 invalidate an existing cached shell. The service-worker `CACHE` name and title text follow
 that version automatically.
 
-`src/generated/sprites-pixel-data.js` is generated by `tools/px_pack.js`; do not edit it by
+`src/generated/sprites-pixel-data.mjs` is generated by `tools/px_pack.js`; do not edit it by
 hand. Edit the `.px` sources or their generators and regenerate instead. The raw
 `sprites-atlas.png` and graphics-lab preview outputs are development artifacts and are
 gitignored. See `sprites-pixel/README.md` for the ownership and regeneration command for
@@ -330,7 +327,7 @@ Ange Gardien releases follow a per-version branch workflow:
    user-facing changes in the PR body, and the release PR compiles the notes
    from the merged feature PRs.
 2. Each version is prepared on a fresh branch created on top of `main` and named
-   after the version (e.g. `staging-v57`). Branches are cheap: create a new one
+   after the version (e.g. `ange-gardien-staging-v57`). Branches are cheap: create a new one
    for each version so every release's history stays self-contained.
 3. Each feature developed for the version lives on its own branch and merges
    into the version branch through a pull request.

@@ -24,7 +24,7 @@ export function createAttemptFlow({
         if (vegId && save.vegetables.indexOf(vegId) >= 0) { vegId = null; }
         var map = generate_map(tier, seed, vegId);
         set_map(map);
-        var run = new_run(map, save.options);
+        var run = new_run(map, save.options, save.settings);
         set_run(run);
         AGRunLoop.reset(run_loop, run);
         prev_state = 'placing';

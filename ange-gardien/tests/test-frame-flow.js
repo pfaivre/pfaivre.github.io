@@ -68,6 +68,7 @@ function frameFlowFixture(options) {
         get_modal: () => modal,
         get_renderer: () => renderer,
         announce: message => { calls.push(['announce', message]); },
+        update_timer_mirror: () => { calls.push(['timer_mirror']); },
         request_animation_frame: callback => { calls.push(['request']); scheduled = callback; }
     });
     return {
@@ -117,7 +118,7 @@ test('frame flow: ticks preserve timestamp clamping, event order, progress, and 
         ['events', [{ kind: 'move' }]], ['progress']
     ]);
     assertDeepEqual(f.calls.slice(8), [
-        ['state_change'], ['open_guide'], ['pending_win', 1000]
+        ['state_change'], ['open_guide'], ['pending_win', 1000], ['timer_mirror']
     ]);
     assertEqual(f.renderer.move_progress, 0.25);
     f.calls.length = 0;
@@ -135,6 +136,12 @@ test('frame flow: ticks preserve timestamp clamping, event order, progress, and 
     assertEqual(auto.renderer.camera.mode, 'follow');
 });
 
+test('frame flow: ticks delegate the timer mirror refresh after state processing', () => {
+    const f = frameFlowFixture({});
+    f.api.tick_once(1000);
+    assertDeepEqual(f.calls.slice(-2), [['pending_win', 1000], ['timer_mirror']]);
+});
+
 test('frame flow: simulation gates and loop scheduling preserve active-state and request order', () => {
     const level = frameFlowFixture({ screen: 'levels' });
     level.api.tick_once(1);
@@ -150,7 +157,7 @@ test('frame flow: simulation gates and loop scheduling preserve active-state and
     assertEqual(loop.calls[0][0], 'request');
     assertEqual(loop.getScheduled(), loop.api.loop);
     assertEqual(loop.api.get_last_ts(), 50);
-    assertDeepEqual(loop.calls[loop.calls.length - 1], ['pending_win', 50]);
+    assertDeepEqual(loop.calls.slice(-2), [['pending_win', 50], ['timer_mirror']]);
 });
 
 test('frame flow: ticks update the modal scroll only while a modal is open', () => {
@@ -178,6 +185,9 @@ test('frame flow: app, attempt timestamp adapter, loaders, and documentation del
     assertTrue(frame.includes('AGAttemptFlow.on_state_change()'));
     assertTrue(frame.includes('AGGuideFlow.open_next_guide()'));
     assertTrue(frame.includes('AGAttemptFlow.open_pending_win(ts)'));
+    assertTrue(frame.includes('update_timer_mirror();'));
+    assertTrue(!frame.includes('if (update_timer_mirror)'),
+        'the timer mirror refresh is a required dependency, not an optional guard');
     ['draw_ui', 'tick_once', 'loop'].forEach(name => {
         assertTrue(!app.includes('function ' + name + '('), name + ' moved out of app.mjs');
     });

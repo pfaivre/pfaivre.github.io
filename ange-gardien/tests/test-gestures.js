@@ -1,6 +1,23 @@
 
 const G = { AGLayout: E.AGLayout, AGGestures: E.AGGestures };
 
+function scroll_overscrolled_fling(layout) {
+    const scroll = G.AGGestures.create_scroll(['settings']);
+    scroll.set_target('settings', layout, layout.maxScroll - 40, true, false);
+    scroll.begin_drag('settings', 500, 500, 0);
+    scroll.move_drag('settings', layout, 470, 30);
+    assertEqual(scroll.end_drag('settings', layout, 40, true, false), 'flinging');
+    let frames = 0;
+    while (scroll.offset('settings') <= layout.maxScroll &&
+            scroll.mode() === 'flinging' && frames < 200) {
+        scroll.update('settings', layout, 16.667, false);
+        frames++;
+    }
+    assertTrue(scroll.offset('settings') > layout.maxScroll, 'fling is over-scrolled');
+    assertEqual(scroll.mode(), 'flinging');
+    return scroll;
+}
+
 // Shared pan fixture: a fresh pan gesture, a manual-mode camera and bounds.
 function fresh_pan(camX, camY, maxX, maxY) {
     const x = camX === undefined ? 50 : camX;
@@ -85,7 +102,7 @@ test('gestures: scroll fling over-scrolls past the end and springs back', functi
     assertEqual(scroll.offset('settings'), layout.maxScroll, 'offset rests exactly on the end');
 });
 
-test('gestures: scroll lift past an edge with velocity keeps flinging', function() {
+test('gestures: scroll lift past an edge with velocity snaps back instead of flinging', function() {
     const layout = G.AGLayout.settings(320, 240, 1);
     const scroll = G.AGGestures.create_scroll(['settings']);
     scroll.set_target('settings', layout, layout.maxScroll, true, false);
@@ -93,12 +110,10 @@ test('gestures: scroll lift past an edge with velocity keeps flinging', function
     scroll.move_drag('settings', layout, 440, 30); // drag past the end, still moving
     const atLift = scroll.offset('settings');
     assertTrue(atLift > layout.maxScroll, 'lift happens past the edge');
-    // old code discarded the fling here and only snapped back
-    assertEqual(scroll.end_drag('settings', layout, 40, true, false), 'flinging');
+    assertEqual(scroll.end_drag('settings', layout, 40, true, false), 'snapping');
+    assertEqual(scroll.target('settings'), layout.maxScroll, 'snap-back targets the end');
     scroll.update('settings', layout, 16.667, false);
-    const after = scroll.offset('settings');
-    assertTrue(after > atLift, 'fling keeps moving out, resisted');
-    assertTrue(after < atLift + 0.8 * 16.667, 'resistance damps the step (no jump)');
+    assertTrue(scroll.offset('settings') < atLift, 'release velocity does not extend the overscroll');
     let frames = 0;
     while (scroll.mode() !== 'idle' && frames < 200) {
         scroll.update('settings', layout, 16.667, false);
@@ -120,14 +135,8 @@ test('gestures: scroll lift past an edge without velocity still snaps back', fun
 
 test('gestures: scroll clamp spares an active fling over-scroll', function() {
     const layout = G.AGLayout.settings(320, 240, 1);
-    const scroll = G.AGGestures.create_scroll(['settings']);
-    scroll.set_target('settings', layout, layout.maxScroll, true, false);
-    scroll.begin_drag('settings', 500, 500, 0);
-    scroll.move_drag('settings', layout, 440, 30);
-    assertEqual(scroll.end_drag('settings', layout, 40, true, false), 'flinging');
-    scroll.update('settings', layout, 16.667, false);
+    const scroll = scroll_overscrolled_fling(layout);
     const before = scroll.offset('settings');
-    assertTrue(before > layout.maxScroll, 'fling is over-scrolled');
     scroll.clamp('settings', layout); // called every frame by the draw paths
     assertEqual(scroll.offset('settings'), before, 'clamp does not flatten the over-scroll');
 });
@@ -261,17 +270,16 @@ test('gestures: pan fling over-scrolls past the bound and springs back', functio
     assertEqual(f.camera.targetX, f.bounds.maxX, 'spring-back targets the bound');
 });
 
-test('gestures: pan lift past an edge with inward velocity flings back in', function() {
+test('gestures: pan lift past an edge with inward velocity still snaps back', function() {
     const f = fresh_pan(290, 50);
     f.pan.start(f.camera, 200, 100, 200, 100, 0);
     f.pan.move(f.camera, f.bounds, 1, 100, 100, 120); // drag left past the edge
     f.pan.move(f.camera, f.bounds, 1, 140, 100, 140); // reverse, still overscrolled
     f.pan.move(f.camera, f.bounds, 1, 180, 100, 160); // finger moving right at 2 px/ms
-    const atLift = f.camera.x;
-    assertTrue(atLift > f.bounds.maxX, 'lift happens past the edge');
-    assertEqual(f.pan.end(f.camera, f.bounds, 170, true, false), 'flinging');
-    f.pan.update_fling(f.camera, f.bounds, 1, 16.667);
-    assertTrue(f.camera.x < atLift, 'fling glides back toward the content');
+    assertTrue(f.camera.x > f.bounds.maxX, 'lift happens past the edge');
+    assertEqual(f.pan.end(f.camera, f.bounds, 170, true, false), 'snapping');
+    assertEqual(f.camera.targetX, f.bounds.maxX, 'snap-back targets the bound');
+    assertEqual(f.camera.targetY, f.bounds.minY + 50, 'the in-bounds axis keeps its clamped position');
 });
 
 test('gestures: pan lift past an edge without velocity still snaps back', function() {
@@ -334,13 +342,7 @@ test('gestures: scroll set_target during over-scrolled fling clamps the offset',
     // offset over-scrolled in idle mode, so the next draw-path clamp snapped
     // it in one frame. set_target now clamps immediately.
     const layout = G.AGLayout.settings(320, 240, 1);
-    const scroll = G.AGGestures.create_scroll(['settings']);
-    scroll.set_target('settings', layout, layout.maxScroll, true, false);
-    scroll.begin_drag('settings', 500, 500, 0);
-    scroll.move_drag('settings', layout, 440, 30);
-    assertEqual(scroll.end_drag('settings', layout, 40, true, false), 'flinging');
-    scroll.update('settings', layout, 16.667, false);
-    assertTrue(scroll.offset('settings') > layout.maxScroll, 'fling is over-scrolled');
+    const scroll = scroll_overscrolled_fling(layout);
     // Wheel input arrives mid-bounce:
     scroll.set_target('settings', layout, layout.maxScroll - 10, false, false);
     assertTrue(scroll.offset('settings') <= layout.maxScroll,
@@ -352,13 +354,7 @@ test('gestures: scroll reduced motion mid-fling clamps the over-scroll', functio
     // Toggling reduced motion during an over-scrolled fling used to leave the
     // offset past the edge in idle mode. The reduced branch now clamps.
     const layout = G.AGLayout.settings(320, 240, 1);
-    const scroll = G.AGGestures.create_scroll(['settings']);
-    scroll.set_target('settings', layout, layout.maxScroll, true, false);
-    scroll.begin_drag('settings', 500, 500, 0);
-    scroll.move_drag('settings', layout, 440, 30);
-    assertEqual(scroll.end_drag('settings', layout, 40, true, false), 'flinging');
-    scroll.update('settings', layout, 16.667, false);
-    assertTrue(scroll.offset('settings') > layout.maxScroll, 'fling is over-scrolled');
+    const scroll = scroll_overscrolled_fling(layout);
     // Reduced motion kicks in mid-fling:
     scroll.update('settings', layout, 16.667, true);
     assertEqual(scroll.mode(), 'idle');

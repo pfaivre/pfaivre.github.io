@@ -245,7 +245,7 @@ test('font: every display string literal is covered by the charset (audit)', () 
         'src/core/engine.mjs': ['fleche_plus', 'katana_plus', 'katana_infini', 'off_grid', 'mine_boom', 'auto_launch'],
         'src/ui/guide.mjs': ['cut_grass'],
         'src/core/save.mjs': ['cut_grass'],
-        'src/ui/layout.mjs': ['toggle_sound', 'toggle_music'],
+        'src/ui/layout.mjs': ['toggle_sound', 'toggle_music', 'toggle_timer', 'sound', 'music', 'timer_disabled'],
         'src/render/renderer.mjs': ['toudou_idle', 'ambient_tuft', 'ambient_flower_1', 'ambient_flower_2', 'ambient_sun', 'mine_blink', 'coin_spin_', 'fx_arrow_shrink'],
         'src/render/sprites.mjs': ['|'],
         'src/render/text.mjs': ['|', '|sh'],
@@ -258,13 +258,13 @@ test('font: every display string literal is covered by the charset (audit)', () 
         'src/ui/keyboard.mjs': ['+', '=', '-', '_'], // key names, never displayed
         'src/ui/widgets.mjs': ['level_', 'tool_', 'launch_stop', 'buy_', '|'],
         'src/ui/widget-flow.mjs': ['|'],
-        'src/ui/menu-screens.mjs': ['level_', 'buy_', 'toggle_sound', 'toggle_music'],
+        'src/ui/menu-screens.mjs': ['level_', 'buy_', 'toggle_sound', 'toggle_music', 'toggle_timer'],
         'src/ui/game-screen.mjs': ['tool_', 'launch_stop'],
         'src/ui/guide-flow.mjs': ['modal_', 'modal_1', '|'],
         'src/ui/modal-flow.mjs': ['modal_', 'modal_0'],
         'src/ui/game-actions.mjs': ['fx_arrow_shrink', 'fx_arrow_pop'],
         'src/ui/frame-flow.mjs': ['auto_launch'],
-        'src/ui/menu-actions.mjs': ['modal_0', 'modal_1', 'launch_stop', 'toggle_sound', 'toggle_music', 'level_', 'tool_', 'buy_'],
+        'src/ui/menu-actions.mjs': ['modal_0', 'modal_1', 'launch_stop', 'toggle_sound', 'toggle_music', 'toggle_timer', 'level_', 'tool_', 'buy_'],
         'src/ui/app.mjs': ['auto_launch']
     };
     const inCS = new Set([...CS]);

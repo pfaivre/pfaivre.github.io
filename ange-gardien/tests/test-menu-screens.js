@@ -58,28 +58,69 @@ function menuRecorder(realText) {
     });
 }
 
+// Mirrors AGWidgetFlow.wrap_text (greedy words, chunking words wider than
+// the line) on the fixture renderer's metrics.
+function fixtureWrap(renderer, scale) {
+    return (text, maxW, s) => {
+        const activeScale = s || scale;
+        const fits = t => renderer.text_width(t, activeScale, false) <= maxW;
+        const lines = [];
+        let cur = '';
+        String(text).split(/\s+/).forEach(word => {
+            if (!fits(word)) {
+                if (cur) { lines.push(cur); cur = ''; }
+                let chunk = '';
+                for (const ch of word) {
+                    if (chunk && !fits(chunk + ch)) { lines.push(chunk); chunk = ''; }
+                    chunk += ch;
+                }
+                cur = chunk;
+                return;
+            }
+            const candidate = cur ? cur + ' ' + word : word;
+            if (!cur || fits(candidate)) { cur = candidate; }
+            else { lines.push(cur); cur = word; }
+        });
+        if (cur) { lines.push(cur); }
+        return lines;
+    };
+}
+
 function menuFixture(options) {
     const widgets = options.widgets || [];
     const lookupWidgets = options.lookupWidgets || widgets;
     const scale = options.scale === undefined ? 1 : options.scale;
     const scrollOffset = options.scrollOffset === undefined ? 0 : options.scrollOffset;
     const clampedOffset = options.clampedOffset === undefined ? scrollOffset : options.clampedOffset;
-    const renderer = menuRecorder(!!options.realText);
+    const renderer = menuRecorder(!!options.realText || !!options.levelHeader);
+    const width = options.width === undefined ? 320 : options.width;
+    const height = options.height === undefined ? 568 : options.height;
+    let layout = options.layout;
+    if (options.levelHeader) {
+        // The levels layout takes a small measure object (text scale, width
+        // function, vegetable count) — wide tier 0 gates on measured fit.
+        layout = Object.assign(E.AGLayout.levels(width, height, scale, 18, {
+            scale: Math.max(1, Math.round(scale)),
+            width: (t, s, big) => renderer.text_width(t, s, big),
+            vegetables: E.VEGETABLES.length
+        }), options.layout || {});
+    }
     const screens = E.createMenuScreens({
         VEGETABLES: options.vegetables || E.VEGETABLES,
+        wrap_text: fixtureWrap(renderer, scale),
         option_level: E.option_level,
         get_save: () => options.save,
         get_widgets: () => widgets,
         widget_by_action: action => lookupWidgets.find(widget => widget.action === action) || null,
-        current_layout: () => options.layout,
-        fw: () => options.width === undefined ? 320 : options.width,
+        current_layout: () => layout,
+        fw: () => width,
         ux: value => Math.round(value * scale),
         ts: value => Math.max(1, Math.round(value * scale)),
         scroll_offset: () => scrollOffset,
         clamp_current_scroll: () => clampedOffset,
         theme_for_tier: E.theme_for_tier
     });
-    return { screens, renderer, calls: renderer.calls };
+    return { screens, renderer, calls: renderer.calls, layout };
 }
 
 function menuCalls(calls, name) {
@@ -94,8 +135,9 @@ function menuSave(overrides) {
         best: {},
         jackpotager: false,
         coin_wallet: 0,
+        total_score: 0,
         options: {},
-        settings: { sound: true, music: true }
+        settings: { sound: true, music: true, timer_disabled: false }
     }, overrides);
 }
 
@@ -149,18 +191,26 @@ test('menu screens: narrow levels preserve vegetables, level states, and scroll 
         vegetables: [E.VEGETABLES[0].id],
         unlocked_level: 2,
         stars: { 1: 2, 2: 1, 3: 3 },
-        best: { 1: 120, 2: 0, 3: 999 }
+        best: { 1: 120, 2: 0, 3: 999 },
+        total_score: 12340,
+        coin_wallet: 42
     });
     const f = menuFixture({
         save,
         widgets,
-        layout: { narrow: true, viewportTop: 100, viewportH: 100, maxScroll: 500 },
+        levelHeader: true,
+        layout: { viewportTop: 100, viewportH: 100, maxScroll: 500 },
         scrollOffset: 7
     });
     f.screens.draw_levels(f.renderer);
     const titleTexts = menuCalls(f.calls, 'draw_text_sh').map(call => call[3]);
     assertTrue(titleTexts.includes('Niveaux'));
     assertTrue(titleTexts.includes('Jackpotager : 1/' + E.VEGETABLES.length));
+    const headerLeftTexts = menuCalls(f.calls, 'draw_text_left_sh').map(call => call[3]);
+    const allTexts = headerLeftTexts.concat(menuCalls(f.calls, 'draw_text_sh').map(call => call[3]));
+    assertTrue(!allTexts.some(text => text.indexOf('Score :') === 0 || text.indexOf('Pièces :') === 0),
+        'no score or wallet readout on the level-select header');
+    assertTrue(!menuCalls(f.calls, 'sprite').some(call => call[1] === 'coin-1'), 'no wallet coin drawn');
     const glows = menuCalls(f.calls, 'sprite_glow');
     assertEqual(glows.length, 1);
     assertEqual(glows[0][1], E.VEGETABLES[0].sprite);
@@ -187,18 +237,48 @@ test('menu screens: narrow levels preserve vegetables, level states, and scroll 
 
 test('menu screens: wide levels preserve jackpot text and the completion star', () => {
     const f = menuFixture({
-        save: menuSave({ jackpotager: true }),
+        save: menuSave({ jackpotager: true, total_score: 9876, coin_wallet: 54 }),
         widgets: [
             { action: 'level_1', x: 10, y: 110, w: 40, h: 60, data: { n: 1 } }
         ],
-        layout: { narrow: false, viewportTop: 100, viewportH: 100, maxScroll: 0 }
+        levelHeader: true, width: 844, height: 390, scale: 2,
+        layout: { viewportTop: 100, viewportH: 100, maxScroll: 0 }
     });
     f.screens.draw_levels(f.renderer);
     const texts = menuCalls(f.calls, 'draw_text_left_sh').map(call => call[3]);
     assertTrue(texts.includes('Niveaux'));
     assertTrue(texts.includes('Jackpotager : 0/' + E.VEGETABLES.length + ' légumes'));
+    assertTrue(!texts.some(text => text.indexOf('Score :') === 0 || text.indexOf('Pièces :') === 0),
+        'no score or wallet readout on the level-select header');
     assertTrue(menuCalls(f.calls, 'sprite').some(call => call[1] === 'ui-star'));
+    assertTrue(!menuCalls(f.calls, 'sprite').some(call => call[1] === 'coin-1'), 'no wallet coin drawn');
     assertEqual(menuCalls(f.calls, 'sprite_flat').length, E.VEGETABLES.length);
+});
+
+test('menu screens: compact level headers draw no score or wallet readouts', () => {
+    const configs = [
+        { narrow: false, tier: 1, width: 320, height: 150, scale: 1 },
+        { narrow: false, tier: 2, width: 320, height: 100, scale: 1 },
+        { narrow: true, tier: 1, width: 240, height: 320, scale: 2 },
+        { narrow: true, tier: 2, width: 200, height: 220, scale: 2 }
+    ];
+    configs.forEach(config => {
+        const f = menuFixture({
+            save: menuSave({ total_score: 321, coin_wallet: 65 }),
+            widgets: [], levelHeader: true,
+            width: config.width, height: config.height, scale: config.scale
+        });
+        const at = 'tier ' + config.tier + ', narrow ' + config.narrow;
+        assertEqual(f.layout.tier, config.tier, at);
+        assertEqual(f.layout.narrow, config.narrow, at);
+        f.screens.draw_levels(f.renderer);
+        const texts = menuCalls(f.calls, 'draw_text_left_sh').map(call => call[3])
+            .concat(menuCalls(f.calls, 'draw_text_sh').map(call => call[3]));
+        assertTrue(!texts.some(text => text.indexOf('Score :') === 0 || text.indexOf('Pièces :') === 0),
+            'no score or wallet readout: ' + at);
+        assertEqual(menuCalls(f.calls, 'sprite').filter(call => call[1] === 'coin-1').length, 0,
+            'no wallet coin: ' + at);
+    });
 });
 
 test('menu screens: level buttons carry their environment theme (v59 seasonal details)', () => {
@@ -214,7 +294,8 @@ test('menu screens: level buttons carry their environment theme (v59 seasonal de
     const f = menuFixture({
         save,
         widgets,
-        layout: { narrow: false, viewportTop: 100, viewportH: 200, maxScroll: 0 }
+        levelHeader: true, width: 844, height: 390, scale: 2,
+        layout: { viewportTop: 100, viewportH: 200, maxScroll: 0 }
     });
     f.screens.draw_levels(f.renderer);
     const levelButtons = menuCalls(f.calls, 'draw_button').filter(call => call[1].wood_seed !== undefined);
@@ -300,13 +381,14 @@ test('menu screens: settings preserves toggles, focus rings, links, and panel sc
     const widgets = [
         { action: 'toggle_sound', focused: true },
         { action: 'toggle_music', focused: false },
+        { action: 'toggle_timer', focused: false },
         { action: 'rules', link: true, label: 'Guide', x: 20, y: 220, w: 200, h: 24 },
         { action: 'notes', link: true, label: 'Notes de version', x: 20, y: 252, w: 200, h: 24 },
         { action: 'reset', danger: true, label: 'Réinitialiser', x: 20, y: 284, w: 200, h: 36 },
         { action: 'back', label: 'Retour', x: 100, y: 300, w: 120, h: 36 }
     ];
     const f = menuFixture({
-        save: menuSave({ settings: { sound: true, music: false } }),
+        save: menuSave({ settings: { sound: true, music: false, timer_disabled: true } }),
         widgets,
         layout: {
             viewportTop: 100,
@@ -314,8 +396,9 @@ test('menu screens: settings preserves toggles, focus rings, links, and panel sc
             maxScroll: 50,
             panel: { x: 20, y: 100, w: 200, h: 112 },
             rows: [
-                { action: 'toggle_sound', rect: { x: 20, y: 120, w: 200, h: 40 }, label: 'Sound label' },
-                { action: 'toggle_music', rect: { x: 20, y: 160, w: 200, h: 40 }, label: 'Music label' }
+                { action: 'toggle_sound', setting: 'sound', rect: { x: 20, y: 120, w: 200, h: 40 }, label: 'Sound label' },
+                { action: 'toggle_music', setting: 'music', rect: { x: 20, y: 160, w: 200, h: 40 }, label: 'Music label' },
+                { action: 'toggle_timer', setting: 'timer_disabled', rect: { x: 20, y: 200, w: 200, h: 40 }, label: 'Timer label' }
             ]
         },
         scrollOffset: 8,
@@ -325,21 +408,21 @@ test('menu screens: settings preserves toggles, focus rings, links, and panel sc
     assertTrue(menuCalls(f.calls, 'draw_text_sh').some(call => call[3] === 'Réglages'));
     assertEqual(menuCalls(f.calls, 'draw_panel')[0][2], 97);
     const checkboxes = menuCalls(f.calls, 'draw_checkbox');
-    assertDeepEqual(checkboxes.map(call => call[3]), [true, false]);
+    assertDeepEqual(checkboxes.map(call => call[3]), [true, false, true]);
     // Centered in the 40-tall rows: boxY = (row.y - 3) + round((40 - 14) / 2).
-    assertDeepEqual(checkboxes.map(call => call[2]), [120 - 3 + 13, 160 - 3 + 13]);
-    assertDeepEqual(checkboxes.map(call => call[1]), [40, 40], 'checkbox at panel.x + ux(20)');
+    assertDeepEqual(checkboxes.map(call => call[2]), [120 - 3 + 13, 160 - 3 + 13, 200 - 3 + 13]);
+    assertDeepEqual(checkboxes.map(call => call[1]), [40, 40, 40], 'checkbox at panel.x + ux(20)');
     const labels = menuCalls(f.calls, 'draw_text_left').map(call => call[3]);
-    assertTrue(labels.includes('Sound label') && labels.includes('Music label'));
+    assertTrue(labels.includes('Sound label') && labels.includes('Music label') && labels.includes('Timer label'));
     // Row labels use the small font, centered on their checkbox.
     const rowLabels = menuCalls(f.calls, 'draw_text_left')
-        .filter(call => call[3] === 'Sound label' || call[3] === 'Music label');
-    assertEqual(rowLabels.length, 2);
+        .filter(call => ['Sound label', 'Music label', 'Timer label'].includes(call[3]));
+    assertEqual(rowLabels.length, 3);
     rowLabels.forEach(call => {
         assertEqual(call[6], false, 'row labels use the small font');
         assertEqual(call[4], '#3a2f26', 'row label color');
     });
-    assertDeepEqual(rowLabels.map(call => call[2]), [133, 173],
+    assertDeepEqual(rowLabels.map(call => call[2]), [133, 173, 213],
         'row labels centered on their checkboxes');
     const rings = menuCalls(f.calls, 'strokeRect');
     assertEqual(rings.length, 2);
@@ -372,6 +455,24 @@ test('menu screens: settings preserves toggles, focus rings, links, and panel sc
     assertDeepEqual(buttons.map(call => call[1].action), ['reset', 'back']);
     assertEqual(buttons[0][1].danger, true, 'the reset button carries the danger style');
     assertDeepEqual(menuCalls(f.calls, 'draw_scroll_fade')[0].slice(1), [0, 100, 320, 100, 8, 50]);
+});
+
+test('menu screens: settings checkboxes follow setting keys instead of action-name fallbacks', () => {
+    const f = menuFixture({
+        save: menuSave({ settings: { sound: false, music: true, timer_disabled: true } }),
+        widgets: [],
+        layout: {
+            viewportTop: 100, viewportH: 100, maxScroll: 0,
+            panel: { x: 20, y: 100, w: 200, h: 140 },
+            rows: [
+                { action: 'toggle_timer', setting: 'sound', rect: { x: 20, y: 120, w: 200, h: 40 }, label: 'First' },
+                { action: 'toggle_sound', setting: 'music', rect: { x: 20, y: 160, w: 200, h: 40 }, label: 'Second' },
+                { action: 'future_toggle', rect: { x: 20, y: 200, w: 200, h: 40 }, label: 'Third' }
+            ]
+        }
+    });
+    f.screens.draw_settings(f.renderer);
+    assertDeepEqual(menuCalls(f.calls, 'draw_checkbox').map(call => call[3]), [false, true, false]);
 });
 
 test('menu screens: settings labels fit inside the panel on narrow touch screens', () => {
@@ -414,6 +515,40 @@ test('menu screens: settings labels fit inside the panel on narrow touch screens
         'reset label fits its face at scale ' + resetScale);
     assertTrue(smallWidth(reset.label, scale) > faceMaxW,
         'the raw reset label overflows without fitting');
+});
+
+test('menu screens: settings labels wrap instead of clipping on tiny touch frames', () => {
+    // v60 thermos finding: at 200x220@2 the « Minuteur désactivé » label
+    // ended 16px past the canvas edge, and at 240x320@2 it escaped the
+    // panel by 8px — fit_text_scale floors at scale 1 with no wrap, and
+    // the standard label offset leaves less than one word of room.
+    [[200, 220, 2], [240, 320, 2]].forEach(([w, h, scale]) => {
+        const at = w + 'x' + h + '@' + scale;
+        const layout = E.AGLayout.settings(w, h, scale);
+        const save = { settings: { sound: true, music: false, timer_disabled: true } };
+        const widgets = E.AGWidgets.build_structural(
+            { screen: 'settings', save: save, run: null }, layout, 0);
+        const f = menuFixture({
+            realText: true, scale: scale, width: w, height: h,
+            save: save, layout: layout, widgets: widgets, lookupWidgets: widgets
+        });
+        f.screens.draw_settings(f.renderer);
+        const panel = layout.panel;
+        const labels = menuCalls(f.calls, 'draw_text_left');
+        assertTrue(labels.length >= 3, 'row labels drawn at ' + at);
+        labels.forEach(call => {
+            const x = call[1], text = call[3], s = call[5];
+            const width = real_small_width(text, s);
+            assertTrue(x >= 0 && x + width <= w,
+                'label inside the canvas at ' + at + ': ' + text + ' (' + x + '+' + width + ' > ' + w + ')');
+            assertTrue(x + width <= panel.x + panel.w,
+                'label inside the panel at ' + at + ': ' + text);
+        });
+        // The timer label specifically must be drawn (wrapped or not).
+        const drawn = labels.map(call => call[3]).join(' ');
+        assertTrue(/Minuteur/.test(drawn) && /désactivé|activé/.test(drawn),
+            'the timer label is drawn at ' + at + ': ' + drawn);
+    });
 });
 
 test('menu screens: app and loaders delegate to the native module', () => {

@@ -176,7 +176,36 @@ const AGLayout = (function() {
         };
     }
 
-    function levels(w, h, scale, count) {
+    function level_header(w, scale, isNarrow, T, textScale) {
+        var tier = T.tier;
+        var titleY = ux(scale, (isNarrow ? [2, 4, 2] : [8, 6, 2])[tier]);
+        var header = {
+            title: { x: isNarrow ? Math.round(w / 2) : ux(scale, [24, 12, 8][tier]),
+                y: titleY, scale: !isNarrow && tier === 0 ? Math.max(1, Math.round(scale * 2)) : textScale,
+                big: tier === 0, centered: isNarrow, text: 'Niveaux' },
+            jackpot: null
+        };
+        if (tier === 0 || (isNarrow && tier === 1)) {
+            // The total-score and coin-wallet readouts left the level-select
+            // header (v60): on narrow tier 0 the jackpot block moves up into
+            // their slot (24/36 instead of 42/54) and every tier's header
+            // height shrinks to hug the remaining content (see levels()).
+            var jackpotY = ux(scale, tier === 0 ? (isNarrow ? 24 : 12) : 20);
+            var vegY = tier === 0 ? ux(scale, isNarrow ? 36 : 24) : null;
+            header.jackpot = {
+                y: jackpotY,
+                vegY: vegY,
+                vegSize: ux(scale, isNarrow ? 16 : 20),
+                vegGap: ux(scale, isNarrow ? 3 : 4),
+                marginX: ux(scale, 24), centered: isNarrow, scale: textScale,
+                starY: !isNarrow && tier === 0 ? titleY + ux(scale, 2) : null,
+                starSize: ux(scale, 16), starGap: ux(scale, 4)
+            };
+        }
+        return header;
+    }
+
+    function levels(w, h, scale, count, text) {
         var isNarrow = narrow(w, h, scale);
         var cols = isNarrow ? 2 : (w < ux(scale, 500) ? 3 : 6);
         var cellW = ux(scale, 76);
@@ -200,25 +229,49 @@ const AGLayout = (function() {
         // Height tiers (short frames): the forced touch scale can leave less
         // than one full cell row in the scroll viewport, which no scroll
         // position can reveal. Pick the first tier whose chrome still leaves
-        // one full row visible; the drawing side (draw_levels) reads `tier`
-        // to compact the header and cell content to match. Tier 0 is the
-        // historical layout, byte-identical wherever it already fit.
+        // one full row visible. The header heights hug the remaining content
+        // (title + jackpot block) since the score/wallet readouts left the
+        // header (v60) — see level_header for the block positions.
         var bottomGap = ux(scale, 8);
         var tiers = [
-            { tier: 0, headerH: isNarrow ? ux(scale, 68) : ux(scale, 60),
+            { tier: 0, headerH: isNarrow ? ux(scale, 54) : ux(scale, 46),
                 navH: isNarrow ? ux(scale, 44) : ux(scale, 50),
                 cellH: ux(scale, 56), gapY: ux(scale, 12), navBtnH: ux(scale, 32) },
-            { tier: 1, headerH: isNarrow ? ux(scale, 32) : ux(scale, 26),
+            { tier: 1, headerH: isNarrow ? ux(scale, 33) : ux(scale, 20),
                 navH: ux(scale, 36),
                 cellH: ux(scale, 40), gapY: ux(scale, 8), navBtnH: ux(scale, 24) },
-            { tier: 2, headerH: ux(scale, 24), navH: ux(scale, 28),
+            { tier: 2, headerH: ux(scale, 16), navH: ux(scale, 24),
                 cellH: ux(scale, 28), gapY: ux(scale, 4), navBtnH: ux(scale, 20) }
         ];
+        // Horizontal fit (v60 thermos finding): on wide tier 0 the title
+        // (left) and the Jackpotager block (right) share one band. When the
+        // measured rectangles would collide, the frame compacts to the next
+        // tier (title only) instead of drawing overlapping text — e.g.
+        // 480x320@2 and 568x320@2, which the taller pre-v60 header used to
+        // compact away by height alone. Narrow headers stack vertically and
+        // always fit. Digits are tabular, so any collected count measures
+        // the same as the 0/N used here.
+        function fits_horizontally(T, header) {
+            if (isNarrow || T.tier !== 0 || !header.jackpot) { return true; }
+            var title = header.title;
+            var titleRight = title.x + text.width(title.text, title.scale, title.big);
+            var j = header.jackpot;
+            var jtxt = 'Jackpotager : 0/' + text.vegetables + ' légumes';
+            var blockW = Math.max(text.width(jtxt, j.scale, false),
+                text.vegetables * j.vegSize + (text.vegetables - 1) * j.vegGap);
+            return titleRight + ux(scale, 8) <= w - j.marginX - blockW;
+        }
+        var candidates = tiers.map(function(T) {
+            var header = level_header(w, scale, isNarrow, T, text.scale);
+            return { T: T, header: header, headerH: T.headerH, fitsH: fits_horizontally(T, header) };
+        });
         var ti = 0;
-        while (ti < tiers.length - 1 &&
-            h - tiers[ti].headerH - tiers[ti].navH - bottomGap < tiers[ti].cellH) { ti++; }
-        var T = tiers[ti];
-        var headerH = T.headerH, navH = T.navH, cellH = T.cellH, gapY = T.gapY;
+        while (ti < candidates.length - 1 &&
+            (h - candidates[ti].headerH - candidates[ti].T.navH - bottomGap < candidates[ti].T.cellH
+                || !candidates[ti].fitsH)) { ti++; }
+        var T = candidates[ti].T;
+        var header = candidates[ti].header;
+        var headerH = candidates[ti].headerH, navH = T.navH, cellH = T.cellH, gapY = T.gapY;
         var viewportH = h - headerH - navH - bottomGap;
         if (viewportH < cellH) {
             // Even the minimal tier cannot show one full row: shrink the
@@ -249,7 +302,7 @@ const AGLayout = (function() {
         }
         return scroll_metrics({
             narrow: isNarrow, cols: cols, cells: cells, settings: settings, shop: shop,
-            tier: T.tier
+            tier: T.tier, header: header
         }, headerH, h - headerH - navH - bottomGap, contentH);
     }
 
@@ -349,7 +402,7 @@ const AGLayout = (function() {
         // Responsive margins: the panel is capped at 360 virtual px and never
         // closer than 16 virtual px to the frame edges, so narrow screens get
         // a narrower panel instead of clipped content. ONE panel holds all
-        // the content, stacked vertically: the two toggle rows, the Guide and
+        // the content, stacked vertically: the three toggle rows, the Guide and
         // Notes de version links (full panel width), then the red-tinted
         // reset button as the LAST content element. Retour stays fixed at the
         // bottom, outside the scroll region.
@@ -358,7 +411,7 @@ const AGLayout = (function() {
         var px = Math.round((w - pw) / 2);
         var titleH = ux(scale, 56);
         var padY = ux(scale, 12), rowH = ux(scale, 24), gap = ux(scale, 6);
-        // The four list items (toggles and links) sit tighter together than
+        // The five list items (toggles and links) sit tighter together than
         // the reset button, which keeps a larger gap as a separate action.
         // Rows hug their content (14px checkbox / label) so the checkboxes
         // read as one compact list instead of floating in tall rows.
@@ -368,6 +421,7 @@ const AGLayout = (function() {
         var y = panelY + padY;
         var soundY = y; y += rowH + itemGap;
         var musicY = y; y += rowH + itemGap;
+        var timerY = y; y += rowH + itemGap;
         var rulesY = y; y += linkH + itemGap;
         var notesY = y; y += linkH + gap;
         var resetY = y;
@@ -375,8 +429,9 @@ const AGLayout = (function() {
         // final cursor position, so it cannot drift from the row placement.
         var panel = rect(px, panelY, pw, resetY + resetH + padY - panelY);
         var rows = [
-            { action: 'toggle_sound', label: 'Son', rect: rect(px, soundY, pw, rowH) },
-            { action: 'toggle_music', label: 'Musique', rect: rect(px, musicY, pw, rowH) }
+            { action: 'toggle_sound', setting: 'sound', label: 'Son', rect: rect(px, soundY, pw, rowH) },
+            { action: 'toggle_music', setting: 'music', label: 'Musique', rect: rect(px, musicY, pw, rowH) },
+            { action: 'toggle_timer', setting: 'timer_disabled', label: 'Minuteur désactivé', rect: rect(px, timerY, pw, rowH) }
         ];
         // Sized like the other pages' nav buttons and lowered to 12 virtual px
         // above the bottom edge — the same bottom_back geometry as the

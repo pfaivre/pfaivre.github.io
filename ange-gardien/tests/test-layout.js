@@ -42,6 +42,17 @@ function layout_wrap(scale) {
     };
 }
 
+// The levels layout takes a small measure object: the integer text scale,
+// the text width function (wide tier 0 gates the title vs the Jackpotager
+// block on measured horizontal fit) and the vegetable count.
+function level_layout(w, h, scale, count) {
+    return L.levels(w, h, scale, count, {
+        scale: Math.max(1, Math.round(scale)),
+        width: layout_text_width,
+        vegetables: E.VEGETABLES.length
+    });
+}
+
 function layout_overlap(a, b) {
     const x = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
     const y = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
@@ -547,7 +558,7 @@ test('layout: modal content never overlaps the button row, even on short screens
 });
 
 test('layout: focus reveal scrolls offscreen widgets in both directions', function() {
-    const layout = L.levels(390, 844, 1.5, 18);
+    const layout = level_layout(390, 844, 1.5, 18);
     const first = layout.cells[0], last = layout.cells[layout.cells.length - 1];
     const bottom = layout.viewportTop + layout.viewportH;
     assertTrue(last.y + last.h > bottom, 'last level starts offscreen');
@@ -564,15 +575,25 @@ test('layout: level select keeps one full cell row visible on short touch frames
     // Regression: at the forced touch scale 2 the fixed chrome left a 14px
     // scroll viewport at 844x250 — no scroll position could reveal a
     // complete level cell. Height tiers compact the chrome and the cells
-    // until one full row fits (draw_levels reads layout.tier to match).
+    // until one full row fits (draw_levels reads layout.tier for cell content).
     const viewports = [[844, 250, 2], [568, 320, 2], [932, 280, 2], [480, 320, 2],
         [844, 200, 2], [844, 150, 2], [390, 844, 2], [844, 390, 2], [1920, 1080, 2]];
     viewports.forEach(function(vp) {
         const w = vp[0], h = vp[1], scale = vp[2];
-        const layout = L.levels(w, h, scale, 18);
+        const layout = level_layout(w, h, scale, 18);
         const at = w + 'x' + h + '@' + scale;
         assertTrue(layout.viewportH >= layout.cells[0].h,
             'one full cell row visible in the scroll viewport: ' + at);
+        if (layout.tier === 0 && layout.narrow) {
+            assertTrue(layout.viewportTop >= 54 * scale,
+                'full narrow header hugs the title + jackpot block: ' + at);
+        } else if (layout.tier === 1) {
+            assertTrue(layout.viewportTop >= (layout.narrow ? 33 : 20) * scale,
+                'compact header hugs its content: ' + at);
+        } else if (layout.tier === 2) {
+            assertTrue(layout.viewportTop >= 16 * scale,
+                'minimal header hugs the title: ' + at);
+        }
         layout.cells.forEach(function(c) {
             assertTrue(c.x >= 0 && c.x + c.w <= w, 'cells inside the frame horizontally: ' + at);
         });
@@ -580,10 +601,47 @@ test('layout: level select keeps one full cell row visible on short touch frames
             layout.shop.y + layout.shop.h <= h, 'nav buttons on-canvas: ' + at);
     });
     // Normal frames keep the historical (tier 0) layout.
-    assertEqual(L.levels(390, 844, 1.5, 18).tier, 0, 'portrait phone keeps the full layout');
-    assertEqual(L.levels(844, 390, 2, 18).tier, 0, 'phone landscape keeps the full layout');
-    assertEqual(L.levels(1920, 1080, 2, 18).tier, 0, 'desktop keeps the full layout');
-    assertTrue(L.levels(844, 250, 2, 18).tier >= 1, 'short touch frame compacts');
+    assertEqual(level_layout(390, 844, 1.5, 18).tier, 0, 'portrait phone keeps the full layout');
+    assertEqual(level_layout(844, 390, 2, 18).tier, 0, 'phone landscape keeps the full layout');
+    assertEqual(level_layout(1920, 1080, 2, 18).tier, 0, 'desktop keeps the full layout');
+    const fractional = level_layout(844, 390, 1.5, 18);
+    assertEqual(fractional.header.title.scale, 3, 'wide big title keeps the independent ts(2) rounding');
+    assertTrue(level_layout(844, 250, 2, 18).tier >= 1, 'short touch frame compacts');
+});
+
+test('layout: wide tier 0 keeps the title and the Jackpotager block apart', function() {
+    // v60 thermos finding: tier selection used height alone, so short wide
+    // frames kept tier 0 and the title overlapped the Jackpotager block
+    // (480x320@2 and 568x320@2 overlapped by 228px and 140px; 568x390@2 was
+    // latently overlapping on main too). The gate measures both rectangles
+    // and compacts to the next tier when they would collide.
+    const cases = [
+        { w: 480, h: 320, scale: 2, tier: 1 },
+        { w: 568, h: 320, scale: 2, tier: 1 },
+        { w: 568, h: 390, scale: 2, tier: 1 },
+        { w: 667, h: 375, scale: 1.5, tier: 0 },
+        { w: 844, h: 390, scale: 2, tier: 0 },
+        { w: 1920, h: 1080, scale: 2, tier: 0 }
+    ];
+    cases.forEach(function(c) {
+        const layout = level_layout(c.w, c.h, c.scale, 18);
+        const at = c.w + 'x' + c.h + '@' + c.scale;
+        assertEqual(layout.tier, c.tier, 'tier at ' + at);
+        const header = layout.header;
+        if (layout.tier !== 0 || layout.narrow || !header.jackpot) { return; }
+        // When tier 0 keeps the side-by-side block, the measured rectangles
+        // (same math as the draw in menu-screens.mjs) must not overlap.
+        const title = header.title;
+        const titleRight = title.x + layout_text_width(title.text, title.scale, title.big);
+        const j = header.jackpot;
+        const jtxt = 'Jackpotager : 0/' + E.VEGETABLES.length + ' légumes';
+        const blockW = Math.max(layout_text_width(jtxt, j.scale, false),
+            E.VEGETABLES.length * j.vegSize + (E.VEGETABLES.length - 1) * j.vegGap);
+        const blockLeft = c.w - j.marginX - blockW;
+        assertTrue(titleRight <= blockLeft,
+            'title and Jackpotager block do not overlap at ' + at +
+            ' (title right ' + titleRight + ', block left ' + blockLeft + ')');
+    });
 });
 
 test('layout: settings scroll height reaches the reset button at the end', function() {
@@ -611,7 +669,12 @@ test('layout: settings scroll height reaches the reset button at the end', funct
         'equal side margins');
     assertTrue(layout.reset.y >= layout.panel.y && layout.reset.y + layout.reset.h <= layout.panel.y + layout.panel.h,
         'reset inside the panel vertically');
-    assertTrue(layout.rules.y >= layout.rows[1].rect.y + layout.rows[1].rect.h,
+    assertEqual(layout.rows.length, 3);
+    assertDeepEqual(layout.rows.map(row => row.action),
+        ['toggle_sound', 'toggle_music', 'toggle_timer']);
+    assertDeepEqual(layout.rows.map(row => row.setting),
+        ['sound', 'music', 'timer_disabled']);
+    assertTrue(layout.rules.y >= layout.rows[2].rect.y + layout.rows[2].rect.h,
         'links below the toggle rows');
     assertTrue(layout.notes.y >= layout.rules.y + layout.rules.h, 'notes below the guide link');
     assertTrue(layout.reset.y >= layout.notes.y + layout.notes.h, 'reset below the links');
@@ -627,8 +690,8 @@ test('layout: settings panel respects responsive margins', function() {
     assertEqual(narrow.panel.w, 320 - 32, 'narrow frame shrinks the panel');
     assertEqual(narrow.panel.x, 16, '16px margin kept on narrow frames');
     // Rows, links and reset follow the panel on every frame, and the panel
-    // hugs its stacked content (no dead space): pad 12 + row 24 + gap 2 +
-    // row 24 + gap 2 + link 24 + gap 2 + link 24 + gap 6 + reset 36 + pad 12.
+    // hugs its stacked content (no dead space): pad 12 + three 24px rows and
+    // two 24px links with 2px gaps + gap 6 + reset 36 + pad 12.
     [wide, narrow].forEach(function(layout) {
         const s = layout === wide ? 1.5 : 1;
         layout.rows.forEach(function(row) {
@@ -637,7 +700,7 @@ test('layout: settings panel respects responsive margins', function() {
             assertTrue(row.rect.x >= layout.panel.x && row.rect.x + row.rect.w <= layout.panel.x + layout.panel.w,
                 'rows inside the panel horizontally');
         });
-        assertEqual(layout.panel.h, Math.round((12 + 24 + 2 + 24 + 2 + 24 + 2 + 24 + 6 + 36 + 12) * s),
+        assertEqual(layout.panel.h, Math.round((12 + 24 + 2 + 24 + 2 + 24 + 2 + 24 + 2 + 24 + 6 + 36 + 12) * s),
             'panel hugs its stacked content');
         [layout.rules, layout.notes].forEach(function(w) {
             assertEqual(w.w, layout.panel.w, 'links span the panel');
@@ -645,8 +708,8 @@ test('layout: settings panel respects responsive margins', function() {
         });
         assertEqual(layout.reset.w, layout.panel.w - 2 * Math.round(20 * s),
             'reset keeps 20 virtual px side margins');
-        // The four list items sit tighter together than the reset button.
-        const itemGap = layout.rules.y - (layout.rows[1].rect.y + layout.rows[1].rect.h);
+        // The five list items sit tighter together than the reset button.
+        const itemGap = layout.rules.y - (layout.rows[2].rect.y + layout.rows[2].rect.h);
         assertEqual(itemGap, Math.round(2 * s), 'list items keep a 2 virtual px gap');
         assertEqual(layout.notes.y - (layout.rules.y + layout.rules.h), itemGap,
             'the two links share the item gap');

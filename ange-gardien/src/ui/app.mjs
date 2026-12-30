@@ -3,8 +3,9 @@ import { load_json, save_json, remove_raw } from '../core/storage.mjs';
 import { LEVELS, VEGETABLES, VEGETABLE_BY_ID } from '../core/levels.mjs';
 import { RELEASE_NOTES, RELEASE_NOTES_CAP } from '../core/release-notes.mjs';
 import {
-    CELL_WALL, CELL_WALL_DOWN, CELL_CUT_GRASS, CELL_CARROT_CUT, CELL_BUSH_CUT,
-    CELL_MINE, CELL_TOGGLE,
+    CELL_START, CELL_WALL, CELL_WALL_DOWN, CELL_CUT_GRASS, CELL_CARROT_CUT, CELL_BUSH_CUT,
+    CELL_MINE, CELL_TOGGLE, CELL_VEGETABLE, COIN_VALUES,
+    is_carrot_cell, is_bush_cell, is_cut_cell,
     BUYABLES, default_options, credit_coin_wallet, option_level, buy_option,
     step_run, tick_timer, new_run, score_run, stars_for,
     placement_decision, occupied_at,
@@ -100,6 +101,7 @@ import { createAudio } from '../audio/engine.mjs';
     var AGWidgetFlow = createWidgetFlow({
         AG_VERSION: AG_VERSION,
         LEVELS: LEVELS,
+        VEGETABLES: VEGETABLES,
         BUYABLES: BUYABLES,
         SPRITES: SPRITES,
         AGLayout: AGLayout,
@@ -126,16 +128,25 @@ import { createAudio } from '../audio/engine.mjs';
     });
     var DIR_LABEL = ['haut', 'droite', 'bas', 'gauche'];
     var AGAccessibility = createAccessibility({
+        CELL_START: CELL_START,
         CELL_WALL: CELL_WALL,
         CELL_WALL_DOWN: CELL_WALL_DOWN,
+        CELL_MINE: CELL_MINE,
+        CELL_TOGGLE: CELL_TOGGLE,
+        CELL_VEGETABLE: CELL_VEGETABLE,
+        COIN_VALUES: COIN_VALUES,
         VEGETABLE_BY_ID: VEGETABLE_BY_ID,
         DIR_LABEL: DIR_LABEL,
         coord_label: coord_label,
+        is_carrot_cell: is_carrot_cell,
+        is_bush_cell: is_bush_cell,
+        is_cut_cell: is_cut_cell,
         get_elements: function() { return els; },
         get_run: function() { return run; },
         get_map: function() { return map; },
         get_tier: function() { return tier; },
-        get_screen: function() { return screen; }
+        get_screen: function() { return screen; },
+        get_renderer: function() { return renderer; }
     });
     var AGGuideFlow = createGuideFlow({
         AGGuide: AGGuide,
@@ -246,6 +257,7 @@ import { createAudio } from '../audio/engine.mjs';
         stop_run: stop_run,
         audio: AGAUDIO,
         announce: AGAccessibility.announce,
+        update_mirror: AGAccessibility.update_mirror,
         coord_label: coord_label,
         DIR_LABEL: DIR_LABEL,
         on_state_change: AGAttemptFlow.on_state_change
@@ -273,10 +285,12 @@ import { createAudio } from '../audio/engine.mjs';
         try_place: AGGameActions.try_place,
         activate: function(action) { AGMenuActions.activate(action); },
         announce: AGAccessibility.announce,
+        update_mirror: AGAccessibility.update_mirror,
         coord_label: coord_label
     });
     var AGMenuScreens = createMenuScreens({
         VEGETABLES: VEGETABLES,
+        wrap_text: AGWidgetFlow.wrap_text,
         option_level: option_level,
         get_save: function() { return save; },
         get_widgets: AGWidgetFlow.get_widgets,
@@ -324,6 +338,7 @@ import { createAudio } from '../audio/engine.mjs';
         get_modal: function() { return modal; },
         get_renderer: function() { return renderer; },
         announce: AGAccessibility.announce,
+        update_timer_mirror: AGAccessibility.update_timer_mirror,
         request_animation_frame: function(callback) { requestAnimationFrame(callback); }
     });
     var AGMenuActions = createMenuActions({
@@ -495,6 +510,9 @@ import { createAudio } from '../audio/engine.mjs';
         AGKeyboard.on_key(e, {
             unlock_audio: function() { AGAUDIO.unlock(); },
             input_blocked: input_blocked,
+            announce: AGAccessibility.announce,
+            update_mirror: AGAccessibility.update_mirror,
+            coord_label: coord_label,
             toggle_sound: AGMenuActions.toggle_sound,
             modal: modal,
             set_modal: function(value) { modal = value; },
@@ -534,7 +552,11 @@ import { createAudio } from '../audio/engine.mjs';
         renderer.ui_draw = AGFrameFlow.draw_ui;
         renderer.on_event = function(kind, ev) {
             AGAUDIO.event(kind, ev);
-            if (kind === 'toggle' || kind === 'move' || kind === 'auto_launch') { AGAccessibility.update_mirror(); }
+            // Every event that mutates what the mirror describes must refresh
+            // it — including bounce, which turns Toudou (engine st.dir). In
+            // untimed mode the per-second timer refresh no-ops (null second),
+            // so without this the mirror keeps a stale facing (v60 review).
+            if (kind === 'toggle' || kind === 'move' || kind === 'auto_launch' || kind === 'bounce') { AGAccessibility.update_mirror(); }
         };
 
         els.canvas.addEventListener('pointerdown', on_pointer_down);

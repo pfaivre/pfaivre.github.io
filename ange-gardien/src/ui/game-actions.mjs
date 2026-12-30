@@ -2,7 +2,7 @@ export function createGameActions({
     get_run, get_selected, get_renderer,
     placement_decision, occupied_at,
     place_arrow, remove_arrow, place_katana, remove_katana,
-    launch_run, stop_run, audio, announce, coord_label, DIR_LABEL,
+    launch_run, stop_run, audio, announce, update_mirror, coord_label, DIR_LABEL,
     on_state_change
 }) {
     function try_place(x, y) {
@@ -26,6 +26,7 @@ export function createGameActions({
             var swapDir = run.arrows[y][x];
             if (d.action === 'remove' ? remove_katana(run, x, y) : place_katana(run, x, y)) {
                 renderer.sync();
+                update_mirror();
                 if (d.action !== 'remove' && swapDir >= 0) {
                     renderer.arrow_fx(x, y, 'fx_arrow_shrink', swapDir);
                 }
@@ -45,6 +46,7 @@ export function createGameActions({
         var prevDir = run.arrows[y][x];
         if (d.action === 'remove' ? remove_arrow(run, x, y) : place_arrow(run, x, y, selected.dir)) {
             renderer.sync();
+            update_mirror();
             if (d.action !== 'remove') {
                 renderer.arrow_fx(x, y, 'fx_arrow_pop', selected.dir);
             }

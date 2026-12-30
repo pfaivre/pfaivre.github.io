@@ -1592,10 +1592,15 @@ test('render: M11b slice 3 wiring — slash arc at each cut cell, boom anim on m
 
 test('render: M11b slice 4 wiring — toggle throw owns its cell, arrow shrink is entity-clocked', () => {
     const r = new R.Renderer(fake_canvas());
+    const events = [];
+    r.on_event = (kind, ev) => { events.push([kind, ev]); };
     r.run = { dir: 1, state: 'running', x: 0, y: 0, mine_state: {} };
     r.cell_px = function(x, y) { return { x: x * 32, y: y * 32 }; }; // deterministic
     r.resync_pickups = function() {};
     r.apply_events([{ kind: 'move', x: 1, y: 1, dir: 1, toggle: { x: 1, y: 1, flipped: 2 } }]);
+    assertEqual(events.length, 1);
+    assertEqual(events[0][0], 'move');
+    assertEqual(events[0][1].toggle.flipped, 2, 'the audio payload keeps the toggle data');
     assertEqual(r.toggleFlipped, true, 'toggle state flipped');
     const throwFx = r.fxAnims.filter(function(f) { return f.name === 'fx_toggle_throw'; })[0];
     assertTrue(!!throwFx, 'throw anim started');

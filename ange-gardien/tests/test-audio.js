@@ -162,6 +162,61 @@ function fake_audio(context, options) {
     };
 }
 
+test('audio: move events with a wall toggle route to the toggle sound', () => {
+    const h = fake_audio('running');
+    h.A.set_music(false);
+    h.starts.length = 0;
+    h.A.sfx('move', { toggle: { x: 1, y: 0, flipped: 2 } });
+    assertDeepEqual(h.starts.map(n => n.f), [340, 90, 520]);
+    assertDeepEqual(h.starts.map(n => n.t), [0, 0, 0.1]);
+});
+
+test('audio: carrot pickup respects mute and retains its enabled chime', () => {
+    const h = fake_audio('running');
+    h.A.set_music(false);
+    h.A.set_sound(false);
+    h.starts.length = 0;
+    h.A.sfx('move', { carrot: true });
+    assertEqual(h.starts.length, 0, 'muted carrot pickup emits no oscillators');
+    h.A.set_sound(true);
+    h.A.sfx('move', { carrot: true });
+    assertDeepEqual(h.starts.map(n => n.f), [340, 120, 880]);
+    assertDeepEqual(h.starts.map(n => n.t), [0, 0, 0.07]);
+});
+
+test('audio: mute is enforced at the single SFX boundary for every effect path', () => {
+    // v60 thermos finding: mute guards lived at call sites, so a direct
+    // tone() call (the carrot chime) could bypass them. tone() now refuses
+    // to create oscillators for the sfx_gain destination while muted, which
+    // covers every path — including the direct-tone ones (coin, aimant,
+    // toggle, poof, lost, mine, won, buy, veg_jingle).
+    const h = fake_audio('running');
+    h.A.set_music(false);
+    h.A.set_sound(false);
+    h.starts.length = 0;
+    const ev = { turn: 1, toggle: { x: 1, y: 0 }, carrot: true, coin: 2,
+        vegetable: true, aimant_coins: [{ tier: 1 }, { tier: 3 }], katana: { cut: [1] } };
+    ['move', 'bounce', 'toggle', 'auto_launch', 'poof', 'lost', 'mine', 'mine_boom',
+        'wall', 'off_grid', 'loop', 'won'].forEach(kind => h.A.sfx(kind, ev));
+    h.A.click(); h.A.place(); h.A.remove(); h.A.launch_run(); h.A.cut(); h.A.buy();
+    h.A.event('move', ev);
+    assertEqual(h.starts.length, 0, 'no oscillator is created while muted, on any path');
+    h.A.set_sound(true);
+    h.A.sfx('won', {});
+    assertTrue(h.starts.length > 0, 'unmuting restores sound immediately');
+});
+
+test('audio: muting sound effects never mutes the music', () => {
+    const h = fake_audio('running');
+    h.A.set_sound(false);
+    h.A.set_music(true);
+    h.starts.length = 0;
+    h.set_now(1);
+    h.pump();
+    assertTrue(h.starts.length > 0, 'music keeps scheduling while SFX are muted');
+    h.A.set_music(false);
+});
+
 test('audio: shipped scheduler wraps every layer through two complete loops', () => {
     for (const name of E.AGAUDIO._music.order) {
         const h = fake_audio(name);

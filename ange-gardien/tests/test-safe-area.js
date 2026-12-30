@@ -60,19 +60,41 @@ function measure_from(r) {
     };
 }
 
-// Word wrap on the real text_width (same trivial algorithm as ui.js wrap_text).
+// Word wrap on the real text_width, including long-word splitting.
 function wrap_from(r, textScale) {
-    return function(text, maxW) {
+    return function(text, maxW, scale) {
+        const activeScale = scale || textScale;
         const words = String(text).split(/\s+/);
         const lines = [];
         let cur = '';
+        function fits(value) { return r.text_width(value, activeScale, false) <= maxW; }
         words.forEach(function(word) {
+            if (!fits(word)) {
+                if (cur) { lines.push(cur); cur = ''; }
+                let chunk = '';
+                for (const char of word) {
+                    if (chunk && !fits(chunk + char)) { lines.push(chunk); chunk = ''; }
+                    chunk += char;
+                }
+                cur = chunk;
+                return;
+            }
             const candidate = cur ? cur + ' ' + word : word;
-            if (!cur || r.text_width(candidate, textScale) <= maxW) { cur = candidate; }
+            if (!cur || fits(candidate)) { cur = candidate; }
             else { lines.push(cur); cur = word; }
         });
         if (cur) { lines.push(cur); }
         return lines;
+    };
+}
+
+// The levels layout takes a small measure object (text scale, width
+// function, vegetable count) — wide tier 0 gates on measured horizontal fit.
+function level_text(r, scale) {
+    return {
+        scale: Math.max(1, Math.round(scale)),
+        width: function(t, s, big) { return r.text_width(t, s, big); },
+        vegetables: E.VEGETABLES.length
     };
 }
 
@@ -472,7 +494,7 @@ test('safe-area: every screen keeps its controls inside the safe frame (real sca
                 tag + ': ' + what + ' scroll viewport inside the frame vertically');
         }
 
-        const lv = L.levels(fw, fh, scale, 18);
+        const lv = L.levels(fw, fh, scale, 18, level_text(r, scale));
         inside(lv.settings, 'levels: settings button');
         inside(lv.shop, 'levels: shop button');
         viewport_inside(lv, 'levels');
@@ -533,5 +555,40 @@ test('safe-area: every screen keeps its controls inside the safe frame (real sca
         inside(hud.launch, 'hud: launch button');
         inside(hud.levels, 'hud: levels button');
         assertEqual(hud.botY + hud.barH, fh, tag + ': hud bar bottom == frame bottom');
+    });
+});
+
+test('safe-area: level header content stays inside the header with real font metrics', () => {
+    const r = Object.create(R.Renderer.prototype);
+    const configs = [
+        { w: 320, h: 568, scale: 1 }, { w: 390, h: 844, scale: 1.5 },
+        { w: 240, h: 320, scale: 2 }, { w: 200, h: 220, scale: 2 },
+        { w: 844, h: 390, scale: 2 }, { w: 844, h: 250, scale: 2 },
+        { w: 320, h: 150, scale: 1 }, { w: 320, h: 100, scale: 1 },
+        { w: 1920, h: 1080, scale: 2 }
+    ];
+    configs.forEach(function(cfg) {
+        const tag = cfg.w + 'x' + cfg.h + '@' + cfg.scale;
+        const layout = L.levels(cfg.w, cfg.h, cfg.scale, 18, level_text(r, cfg.scale));
+        const header = layout.header;
+        // The header heights hug the remaining content (title + jackpot
+        // block) since the score/wallet readouts left in v60: every element
+        // must still end above the scroll viewport top, in every tier.
+        const titleH = r.text_line_height(header.title.scale, header.title.big);
+        assertTrue(header.title.y + titleH <= layout.viewportTop,
+            tag + ': title inside the header (tier ' + layout.tier + ')');
+        const jackpot = header.jackpot;
+        if (!jackpot) { return; }
+        const jackpotH = r.text_line_height(jackpot.scale, false);
+        assertTrue(jackpot.y + jackpotH <= layout.viewportTop,
+            tag + ': jackpot text inside the header (tier ' + layout.tier + ')');
+        if (jackpot.vegY !== null) {
+            assertTrue(jackpot.vegY + jackpot.vegSize <= layout.viewportTop,
+                tag + ': vegetable row inside the header (tier ' + layout.tier + ')');
+        }
+        if (jackpot.starY !== null) {
+            assertTrue(jackpot.starY + jackpot.starSize <= layout.viewportTop,
+                tag + ': completion star inside the header (tier ' + layout.tier + ')');
+        }
     });
 });

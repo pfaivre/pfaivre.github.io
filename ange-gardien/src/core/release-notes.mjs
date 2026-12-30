@@ -12,6 +12,16 @@
 export const RELEASE_NOTES_CAP = 8;
 
 export const RELEASE_NOTES = [
+    { version: 'v60',
+        notes: [
+            '- Accessibilité : plateau décrit ligne par ligne et curseur clavier annoncé.',
+            '- Option Minuteur désactivé : jeu sans chrono, sans bonus de temps et avec l\'étoile de temps.',
+            '- Clavier : Maj+Tab sans focus sélectionne le dernier contrôle.',
+            '- Défilement : retour au bord après un dépassement, même avec élan.',
+            '- Audio : interrupteurs audibles et carotte silencieuse quand le son est coupé.',
+            '- Sauvegardes anciennes : migration et guides de mécanique corrigés.',
+            '- Documentation technique et branches de version corrigées.',
+        ] },
     { version: 'v59',
         notes: [
             '- Boutons de niveaux : détails saisonniers (neige en hiver, feuilles en automne).',

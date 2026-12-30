@@ -44,9 +44,9 @@ function attemptFixture(options) {
             }
             return currentMap;
         },
-        new_run: (currentMap, saveOptions) => {
+        new_run: (currentMap, saveOptions, saveSettings) => {
             calls.push(['new_run']);
-            return E.new_run(currentMap, saveOptions);
+            return E.new_run(currentMap, saveOptions, saveSettings);
         },
         score_run: (currentMap, currentRun) => {
             calls.push(['score']);
@@ -148,10 +148,12 @@ test('attempt flow: start level sets tier, navigates, and uses the injected seed
     const origin = { x: 3, y: 4 };
     const save = E.fresh_save(1);
     save.vegetable_levels = {};
+    save.settings.timer_disabled = true;
     const f = attemptFixture({ seed: 99, save });
     f.api.start_level(2, origin);
     assertEqual(f.getTier(), 2);
     assertEqual(f.getMap().tier, 2);
+    assertEqual(f.getRun().timer_disabled, true, 'settings reach new_run');
     assertDeepEqual(f.calls.slice(0, 4), [
         ['tier', 2], ['show_screen', 'game', origin], ['seed'], ['generate', 2, 99, null]
     ]);

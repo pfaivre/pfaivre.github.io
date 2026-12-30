@@ -290,6 +290,14 @@ export function createAudio({
     }
 
     function tone(freq, t0, dur, type, vol, dest, slide_to) {
+        // Mute is enforced HERE, at the single SFX boundary: every effect
+        // routes through tone() with the sfx_gain destination, so no call
+        // site can bypass it (v60 thermos finding — the carrot chime
+        // regressed exactly through an unguarded direct tone() call).
+        // Music voices (voice bus / music_gain destinations) keep their own
+        // music_on policy and are never muted by sound_on.
+        var d = dest || sfx_gain;
+        if (d === sfx_gain && !sound_on) { return; }
         var o = ctx.createOscillator();
         var g = ctx.createGain();
         o.type = type;
@@ -298,7 +306,6 @@ export function createAudio({
         g.gain.setValueAtTime(0.0001, t0);
         g.gain.exponentialRampToValueAtTime(vol, t0 + 0.012);
         g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-        var d = dest || sfx_gain;
         o.connect(g);
         g.connect(d);
         o.start(t0);
@@ -314,7 +321,7 @@ export function createAudio({
     }
 
     function blip(freq, dur, type, vol, slide_to) {
-        if (!sound_on || !ac()) { return; }
+        if (!ac()) { return; }
         if (ctx.state !== 'running') { return; }
         tone(freq, ctx.currentTime, dur, type || 'sine', vol || 0.25, sfx_gain, slide_to);
     }
@@ -327,17 +334,18 @@ export function createAudio({
             case 'move':
                 blip(340, 0.05, 'triangle', 0.12);
                 if (ev && ev.turn >= 0) { blip(520, 0.06, 'triangle', 0.16); }
+                if (ev && ev.toggle) { sfx('toggle', ev); }
                 if (ev && ev.carrot) {
                     blip(180, 0.09, 'square', 0.12, 120);
                     tone(880, t + 0.07, 0.16, 'sine', 0.2, sfx_gain);
                 }
-                if (ev && ev.coin && sound_on) {
+                if (ev && ev.coin) {
                     var f = coin_freq(ev.coin);
                     tone(f, t, 0.12, 'sine', 0.22, sfx_gain);
                     tone(f * 1.5, t + 0.08, 0.14, 'sine', 0.18, sfx_gain);
                 }
                 if (ev && ev.vegetable) { veg_jingle(t); }
-                if (ev && ev.aimant_coins && sound_on) {
+                if (ev && ev.aimant_coins) {
                     for (var ai = 0; ai < ev.aimant_coins.length; ai++) {
                         tone(coin_freq(ev.aimant_coins[ai].tier), t + 0.05 * ai, 0.1, 'sine', 0.14, sfx_gain);
                     }
@@ -348,33 +356,25 @@ export function createAudio({
                 blip(300, 0.16, 'sawtooth', 0.14, 110);
                 break;
             case 'toggle':
-                if (sound_on) {
-                    blip(140, 0.12, 'square', 0.2, 90);
-                    tone(520, t + 0.1, 0.1, 'triangle', 0.14, sfx_gain);
-                }
+                blip(140, 0.12, 'square', 0.2, 90);
+                tone(520, t + 0.1, 0.1, 'triangle', 0.14, sfx_gain);
                 break;
             case 'auto_launch':
-                if (sound_on) { blip(240, 0.22, 'sawtooth', 0.12, 620); }
+                blip(240, 0.22, 'sawtooth', 0.12, 620);
                 break;
             case 'poof':
-                if (sound_on) {
-                    blip(520, 0.16, 'sine', 0.16, 150);
-                    tone(280, t + 0.06, 0.14, 'triangle', 0.1, sfx_gain, 110);
-                }
+                blip(520, 0.16, 'sine', 0.16, 150);
+                tone(280, t + 0.06, 0.14, 'triangle', 0.1, sfx_gain, 110);
                 break;
             case 'lost':
-                if (sound_on) {
-                    tone(392, t, 0.18, 'triangle', 0.2, sfx_gain);
-                    tone(330, t + 0.16, 0.18, 'triangle', 0.2, sfx_gain);
-                    tone(262, t + 0.32, 0.3, 'triangle', 0.22, sfx_gain);
-                }
+                tone(392, t, 0.18, 'triangle', 0.2, sfx_gain);
+                tone(330, t + 0.16, 0.18, 'triangle', 0.2, sfx_gain);
+                tone(262, t + 0.32, 0.3, 'triangle', 0.22, sfx_gain);
                 break;
             case 'mine':
             case 'mine_boom':
-                if (sound_on) {
-                    tone(95, t, 0.5, 'sine', 0.5, sfx_gain, 38);
-                    tone(240, t, 0.3, 'sawtooth', 0.2, sfx_gain, 60);
-                }
+                tone(95, t, 0.5, 'sine', 0.5, sfx_gain, 38);
+                tone(240, t, 0.3, 'sawtooth', 0.2, sfx_gain, 60);
                 break;
             case 'wall':
             case 'off_grid':
@@ -382,11 +382,9 @@ export function createAudio({
                 blip(220, 0.25, 'sawtooth', 0.14, 90);
                 break;
             case 'won':
-                if (sound_on) {
-                    var notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
-                    for (var i = 0; i < notes.length; i++) {
-                        tone(notes[i], t + i * 0.09, 0.22, 'triangle', 0.22, sfx_gain);
-                    }
+                var notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+                for (var i = 0; i < notes.length; i++) {
+                    tone(notes[i], t + i * 0.09, 0.22, 'triangle', 0.22, sfx_gain);
                 }
                 break;
         }
@@ -405,14 +403,13 @@ export function createAudio({
     function launch_sfx() { blip(240, 0.22, 'sawtooth', 0.12, 620); }
     function cut() { blip(1250, 0.09, 'sawtooth', 0.12, 480); blip(700, 0.07, 'triangle', 0.12, 350); }
     function buy() {
-        if (!ac() || ctx.state !== 'running' || !sound_on) { return; }
+        if (!ac() || ctx.state !== 'running') { return; }
         var t = ctx.currentTime;
         tone(1318.5, t, 0.1, 'sine', 0.22, sfx_gain);
         tone(1760, t + 0.08, 0.16, 'sine', 0.2, sfx_gain);
         tone(2093, t + 0.2, 0.28, 'triangle', 0.15, sfx_gain);
     }
     function veg_jingle(t) {
-        if (!sound_on) { return; }
         var notes = [1046.5, 1318.5, 1568, 2093];
         for (var i = 0; i < notes.length; i++) {
             tone(notes[i], t + i * 0.06, 0.18, 'sine', 0.2, sfx_gain);

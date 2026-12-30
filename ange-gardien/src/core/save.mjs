@@ -21,7 +21,7 @@ export function createSave({
             vegetables: [],
             jackpotager: false,
             options: default_options(),
-            settings: { sound: true, music: true },
+            settings: { sound: true, music: true, timer_disabled: false },
             help_seen: false,
             mechanics_seen: default_mechanics_seen()
         };
@@ -67,7 +67,7 @@ export function createSave({
         for (var k in obj) {
             if (Object.prototype.hasOwnProperty.call(obj, k)) { v3[k] = obj[k]; }
         }
-        v3.version = SAVE_VERSION;
+        v3.version = 3;
         var opts = {};
         if (v3.options && typeof v3.options === 'object' && !Array.isArray(v3.options)) {
             for (var ok in v3.options) {
@@ -129,10 +129,13 @@ export function createSave({
                 }
             }
         }
-        var settings = { sound: true, music: true };
+        var settings = { sound: true, music: true, timer_disabled: false };
         if (obj.settings && typeof obj.settings === 'object' && !Array.isArray(obj.settings)) {
             if (typeof obj.settings.sound === 'boolean') { settings.sound = obj.settings.sound; }
             if (typeof obj.settings.music === 'boolean') { settings.music = obj.settings.music; }
+            if (typeof obj.settings.timer_disabled === 'boolean') {
+                settings.timer_disabled = obj.settings.timer_disabled;
+            }
         }
         var veg_ids = Object.create(null);
         for (var vi = 0; vi < VEGETABLES.length; vi++) { veg_ids[VEGETABLES[vi].id] = true; }

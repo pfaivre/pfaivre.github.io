@@ -119,6 +119,7 @@ function pointerFixture(options) {
         try_place: (x, y) => { calls.push(['try_place', x, y]); },
         activate: action => { calls.push(['activate', action]); },
         announce: message => { calls.push(['announce', message]); },
+        update_mirror: () => { calls.push(['mirror']); },
         coord_label: (x, y) => {
             calls.push(['coord_label', x, y]);
             return String.fromCharCode(65 + x) + (y + 1);
@@ -372,6 +373,9 @@ test('pointer: context menu prevents default and removes only placed arrows', ()
     assertEqual(pointerCalls(f.calls, 'sync').length, 1);
     assertEqual(pointerCalls(f.calls, 'audio_remove').length, 1);
     assertDeepEqual(pointerCalls(f.calls, 'announce'), [['announce', 'Flèche retirée en B1.']]);
+    const mirrored = pointerFixture({ pick: { type: 'cell', x: 1, y: 0 }, occupied: 'arrow', mirror: true });
+    mirrored.api.on_context(mirrored.event(), mirrored.state);
+    assertEqual(pointerCalls(mirrored.calls, 'mirror').length, 1);
     const empty = pointerFixture({ pick: { type: 'cell', x: 1, y: 0 }, occupied: 'empty' });
     empty.api.on_context(empty.event(), empty.state);
     assertEqual(pointerCalls(empty.calls, 'remove_arrow').length, 0);
