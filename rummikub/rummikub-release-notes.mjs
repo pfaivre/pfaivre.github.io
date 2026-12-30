@@ -17,6 +17,7 @@ export var RELEASE_NOTES = [
             'Surbrillance des tuiles posées : point doré pour le dernier tour joué, fond vert pour vos coups en cours.',
             'Correction : l\'animation de victoire fait désormais vague jusqu\'au bout (les dernières tuiles ne se retournent plus toutes ensemble), et elle est plus lente pour durer plus longtemps.',
             'Correction : le surlignage des tuiles sélectionnées s\'affiche mieux sur Chrome Android.',
+            'Correction : la page ne défile plus derrière une fenêtre ouverte (nouvelle partie, nouveautés, signalement).',
             'Mode sombre : l\'orange des tuiles tire moins sur le jaune.'
         ] },
     { version: 'v13',

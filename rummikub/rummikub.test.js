@@ -2662,6 +2662,32 @@ test('modal: close restores focus to the opener when it is still visible', () =>
     });
 });
 
+test('modal: opening locks the page scroll, closing unlocks it', () => {
+    withModalDom((dom) => {
+        const body = dom.documentStub.body;
+        const overlay = dom.elements['new-game-modal'];
+        assert.equal(body.classList.contains('modal-open'), false, 'no lock initially');
+        R.open_modal(overlay);
+        assert.equal(body.classList.contains('modal-open'), true, 'body scroll locked while open');
+        R.close_modal(overlay);
+        assert.equal(body.classList.contains('modal-open'), false, 'body scroll unlocked after close');
+    });
+});
+
+test('modal: the scroll lock stays while any overlay remains open', () => {
+    withModalDom((dom) => {
+        const body = dom.documentStub.body;
+        const notes = dom.elements['release-notes-modal'];
+        const newGame = dom.elements['new-game-modal'];
+        R.open_modal(notes);
+        R.open_modal(newGame);
+        R.close_modal(notes);
+        assert.equal(body.classList.contains('modal-open'), true, 'still locked with one overlay open');
+        R.close_modal(newGame);
+        assert.equal(body.classList.contains('modal-open'), false, 'unlocked once the last overlay closes');
+    });
+});
+
 test('release notes modal: open records the seen version, close turns the link neutral and refocuses it', () => {
     const store = {};
     withModalDom((dom) => {

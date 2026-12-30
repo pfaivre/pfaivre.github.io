@@ -77,18 +77,25 @@ export var modal_last_focus = null;
 // Show an overlay and move focus into it. `focus_target` defaults to the
 // .modal card (tabindex=-1); the release-notes dialog passes its scrollable
 // content instead so keyboard users can scroll long notes immediately.
+// The body gets .modal-open, which locks the page scroll (see rummikub.css)
+// so the content behind the overlay cannot be scrolled while it is open.
 export function open_modal(overlay, focus_target) {
     modal_last_focus = document.activeElement;
     overlay.classList.remove('hidden');
+    document.body.classList.add('modal-open');
     (focus_target || overlay.querySelector('.modal')).focus();
 }
 
 // Hide an overlay and hand focus back to the control that opened it. When
 // that control is gone or hidden (e.g. the Nouveautés button once the notes
 // have been seen), fall back to the main content so focus never stays
-// inside a hidden dialog.
+// inside a hidden dialog. The scroll lock is lifted only once no overlay
+// remains open.
 export function close_modal(overlay) {
     overlay.classList.add('hidden');
+    if (!open_modal_overlay()) {
+        document.body.classList.remove('modal-open');
+    }
     var target = modal_last_focus;
     modal_last_focus = null;
     if (target && target !== document.body && document.contains(target) && !is_hidden(target)) {

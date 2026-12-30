@@ -720,6 +720,15 @@ body,
     display: none;
 }
 
+/* While a modal is open (body gets .modal-open from open_modal in
+   rummikub-modal.mjs), the page behind the overlay must not scroll. The
+   modal's own scrollable areas keep working; overscroll-behavior: contain
+   on them (below) stops scroll chaining from reaching the page when they
+   hit their end. */
+body.modal-open {
+    overflow: hidden;
+}
+
 .modal {
     min-width: 260px;
     max-width: 90vw;
@@ -780,10 +789,13 @@ body,
     margin-top: 16px;
 }
 
-/* Release notes modal */
+/* Release notes modal (also reused by the bug-report dialog's dump area) */
 .release-notes-content {
     max-height: 60vh;
     overflow-y: auto;
+    /* contain: when this area reaches its scroll end, the scroll must not
+       chain to the page behind the modal (which is scroll-locked anyway) */
+    overscroll-behavior: contain;
     margin-top: 12px;
     border-radius: 4px;
 }
