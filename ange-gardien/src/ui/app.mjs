@@ -101,6 +101,7 @@ import { createAudio } from '../audio/engine.mjs';
     var AGWidgetFlow = createWidgetFlow({
         AG_VERSION: AG_VERSION,
         LEVELS: LEVELS,
+        VEGETABLES: VEGETABLES,
         BUYABLES: BUYABLES,
         SPRITES: SPRITES,
         AGLayout: AGLayout,
@@ -289,6 +290,7 @@ import { createAudio } from '../audio/engine.mjs';
     });
     var AGMenuScreens = createMenuScreens({
         VEGETABLES: VEGETABLES,
+        wrap_text: AGWidgetFlow.wrap_text,
         option_level: option_level,
         get_save: function() { return save; },
         get_widgets: AGWidgetFlow.get_widgets,
@@ -550,7 +552,11 @@ import { createAudio } from '../audio/engine.mjs';
         renderer.ui_draw = AGFrameFlow.draw_ui;
         renderer.on_event = function(kind, ev) {
             AGAUDIO.event(kind, ev);
-            if (kind === 'toggle' || kind === 'move' || kind === 'auto_launch') { AGAccessibility.update_mirror(); }
+            // Every event that mutates what the mirror describes must refresh
+            // it — including bounce, which turns Toudou (engine st.dir). In
+            // untimed mode the per-second timer refresh no-ops (null second),
+            // so without this the mirror keeps a stale facing (v60 review).
+            if (kind === 'toggle' || kind === 'move' || kind === 'auto_launch' || kind === 'bounce') { AGAccessibility.update_mirror(); }
         };
 
         els.canvas.addEventListener('pointerdown', on_pointer_down);

@@ -205,7 +205,7 @@ const AGLayout = (function() {
         return header;
     }
 
-    function levels(w, h, scale, count, textScale) {
+    function levels(w, h, scale, count, text) {
         var isNarrow = narrow(w, h, scale);
         var cols = isNarrow ? 2 : (w < ux(scale, 500) ? 3 : 6);
         var cellW = ux(scale, 76);
@@ -243,12 +243,32 @@ const AGLayout = (function() {
             { tier: 2, headerH: ux(scale, 16), navH: ux(scale, 24),
                 cellH: ux(scale, 28), gapY: ux(scale, 4), navBtnH: ux(scale, 20) }
         ];
+        // Horizontal fit (v60 thermos finding): on wide tier 0 the title
+        // (left) and the Jackpotager block (right) share one band. When the
+        // measured rectangles would collide, the frame compacts to the next
+        // tier (title only) instead of drawing overlapping text — e.g.
+        // 480x320@2 and 568x320@2, which the taller pre-v60 header used to
+        // compact away by height alone. Narrow headers stack vertically and
+        // always fit. Digits are tabular, so any collected count measures
+        // the same as the 0/N used here.
+        function fits_horizontally(T, header) {
+            if (isNarrow || T.tier !== 0 || !header.jackpot) { return true; }
+            var title = header.title;
+            var titleRight = title.x + text.width(title.text, title.scale, title.big);
+            var j = header.jackpot;
+            var jtxt = 'Jackpotager : 0/' + text.vegetables + ' légumes';
+            var blockW = Math.max(text.width(jtxt, j.scale, false),
+                text.vegetables * j.vegSize + (text.vegetables - 1) * j.vegGap);
+            return titleRight + ux(scale, 8) <= w - j.marginX - blockW;
+        }
         var candidates = tiers.map(function(T) {
-            return { T: T, header: level_header(w, scale, isNarrow, T, textScale), headerH: T.headerH };
+            var header = level_header(w, scale, isNarrow, T, text.scale);
+            return { T: T, header: header, headerH: T.headerH, fitsH: fits_horizontally(T, header) };
         });
         var ti = 0;
         while (ti < candidates.length - 1 &&
-            h - candidates[ti].headerH - candidates[ti].T.navH - bottomGap < candidates[ti].T.cellH) { ti++; }
+            (h - candidates[ti].headerH - candidates[ti].T.navH - bottomGap < candidates[ti].T.cellH
+                || !candidates[ti].fitsH)) { ti++; }
         var T = candidates[ti].T;
         var header = candidates[ti].header;
         var headerH = candidates[ti].headerH, navH = T.navH, cellH = T.cellH, gapY = T.gapY;

@@ -1,5 +1,5 @@
 export function createWidgetFlow({
-    AG_VERSION, LEVELS, BUYABLES, SPRITES, AGLayout, AGIntroLayout, AGWidgets, scroll_gesture, activate,
+    AG_VERSION, LEVELS, VEGETABLES, BUYABLES, SPRITES, AGLayout, AGIntroLayout, AGWidgets, scroll_gesture, activate,
     get_screen, get_modal, get_save, get_run, get_renderer, get_elements,
     get_focus_action, set_focus_action, get_hover_action, get_pressed_action,
     get_pressed_at, frame, fw, fh, ui_s, ts
@@ -71,7 +71,13 @@ export function createWidgetFlow({
         if (screen === 'levels') {
             // The level-select header no longer shows the total score or the
             // coin wallet (v60), so the layout does not depend on the save.
-            layout_cache = AGLayout.levels(w, h, s, LEVELS.length, ts(1));
+            // It does measure text, though: wide tier 0 keeps the title and
+            // the Jackpotager block side by side only when they both fit.
+            layout_cache = AGLayout.levels(w, h, s, LEVELS.length, {
+                scale: ts(1),
+                width: function(t, sc, big) { return renderer.text_width(t, sc, big); },
+                vegetables: VEGETABLES.length
+            });
         } else if (screen === 'game') { layout_cache = renderer.hudLayout || AGLayout.game(w, h, s); }
         else if (screen === 'shop') { layout_cache = AGLayout.shop(w, h, s, BUYABLES, status, wrap_text, renderer.text_line_height(ts(1))); }
         else if (screen === 'settings') { layout_cache = AGLayout.settings(w, h, s); }

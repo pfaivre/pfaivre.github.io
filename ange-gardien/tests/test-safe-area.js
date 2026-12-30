@@ -88,10 +88,14 @@ function wrap_from(r, textScale) {
     };
 }
 
-// The levels layout takes the integer text scale only (the score/wallet
-// readouts left the level-select header in v60).
-function level_text_scale(scale) {
-    return Math.max(1, Math.round(scale));
+// The levels layout takes a small measure object (text scale, width
+// function, vegetable count) — wide tier 0 gates on measured horizontal fit.
+function level_text(r, scale) {
+    return {
+        scale: Math.max(1, Math.round(scale)),
+        width: function(t, s, big) { return r.text_width(t, s, big); },
+        vegetables: E.VEGETABLES.length
+    };
 }
 
 function fake_doc(paddings) {
@@ -490,7 +494,7 @@ test('safe-area: every screen keeps its controls inside the safe frame (real sca
                 tag + ': ' + what + ' scroll viewport inside the frame vertically');
         }
 
-        const lv = L.levels(fw, fh, scale, 18, level_text_scale(scale));
+        const lv = L.levels(fw, fh, scale, 18, level_text(r, scale));
         inside(lv.settings, 'levels: settings button');
         inside(lv.shop, 'levels: shop button');
         viewport_inside(lv, 'levels');
@@ -565,7 +569,7 @@ test('safe-area: level header content stays inside the header with real font met
     ];
     configs.forEach(function(cfg) {
         const tag = cfg.w + 'x' + cfg.h + '@' + cfg.scale;
-        const layout = L.levels(cfg.w, cfg.h, cfg.scale, 18, level_text_scale(cfg.scale));
+        const layout = L.levels(cfg.w, cfg.h, cfg.scale, 18, level_text(r, cfg.scale));
         const header = layout.header;
         // The header heights hug the remaining content (title + jackpot
         // block) since the score/wallet readouts left in v60: every element

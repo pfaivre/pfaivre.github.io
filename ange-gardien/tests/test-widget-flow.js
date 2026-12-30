@@ -110,7 +110,7 @@ function widgetFlowFixture(options) {
         }
     };
     const api = E.createWidgetFlow({
-        AG_VERSION: 'v56', LEVELS: new Array(18), BUYABLES: ['buy'], SPRITES: E.SPRITES,
+        AG_VERSION: 'v56', LEVELS: new Array(18), VEGETABLES: E.VEGETABLES, BUYABLES: ['buy'], SPRITES: E.SPRITES,
         AGLayout, AGIntroLayout, AGWidgets,
         scroll_gesture: scroll,
         activate: action => { calls.push(['activate', action]); },
@@ -193,12 +193,14 @@ test('widget flow: wrapping, intro metrics, screen layouts, and layout cache are
     assertEqual(game.api.current_layout(), hud);
 });
 
-test('widget flow: level layout takes the text scale only and ignores save totals', () => {
+test('widget flow: level layout takes a measure object and ignores save totals', () => {
     const f = widgetFlowFixture({ screen: 'levels', totalScore: 12, coinWallet: 34 });
     f.api.current_layout();
     const call = widgetFlowCalls(f.calls, 'levels')[0];
     assertDeepEqual(call.slice(1, 5), [320, 240, 2, 18]);
-    assertEqual(call[5], 2, 'the integer text scale — no score/wallet metrics object');
+    assertEqual(call[5].scale, 2, 'the integer text scale');
+    assertEqual(typeof call[5].width, 'function', 'the width function for the horizontal fit gate');
+    assertEqual(call[5].vegetables, E.VEGETABLES.length, 'the vegetable count for the fit gate');
     f.api.current_layout();
     assertEqual(widgetFlowCalls(f.calls, 'levels').length, 1);
     // The layout no longer reads the save (the score/wallet readouts left

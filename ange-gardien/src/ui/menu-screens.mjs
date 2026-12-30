@@ -1,5 +1,5 @@
 export function createMenuScreens({
-    VEGETABLES, option_level, get_save, get_widgets, widget_by_action,
+    VEGETABLES, option_level, get_save, get_widgets, widget_by_action, wrap_text,
     current_layout, fw, ux, ts, scroll_offset, clamp_current_scroll,
     theme_for_tier
 }) {
@@ -217,10 +217,30 @@ export function createMenuScreens({
             var boxSize = ux(14);
             var boxY = ry + Math.round((row.rect.h - boxSize) / 2);
             r.draw_checkbox(panel.x + ux(20), boxY, on, boxSize);
-            var rowScale = r.fit_text_scale(row.label, panel.w - ux(44) - ux(12), ts(1), false);
-            var rowLabelH = r.text_line_height(rowScale, false);
-            r.draw_text_left(panel.x + ux(44), boxY + Math.round((boxSize - rowLabelH) / 2),
-                row.label, '#3a2f26', rowScale, false);
+            // Fit and wrap the row label into the row (v60 thermos finding:
+            // « Minuteur désactivé » clipped off-canvas at 200x220@2 and
+            // escaped the panel at 240x320@2 — fit_text_scale floors at
+            // scale 1 with no wrap, and the standard offset can leave less
+            // than one word of room on tiny panels). wrap_text chunks any
+            // word still wider than the line, so glyphs are never clipped;
+            // two lines always fit the row height.
+            var labelX = ux(44), padR = ux(12);
+            var avail = panel.w - labelX - padR;
+            var rowScale = r.fit_text_scale(row.label, avail, ts(1), false);
+            if (r.text_width(row.label, rowScale, false) > avail) {
+                // Tiny panel: pull the label closer to the checkbox and
+                // shrink the right pad before wrapping.
+                labelX = ux(36); padR = ux(4);
+                avail = panel.w - labelX - padR;
+                rowScale = r.fit_text_scale(row.label, avail, ts(1), false);
+            }
+            var lines = wrap_text(row.label, avail, rowScale);
+            var lineH = r.text_line_height(rowScale, false);
+            var labelY = ry + Math.round((row.rect.h - lines.length * lineH) / 2);
+            for (var li = 0; li < lines.length; li++) {
+                r.draw_text_left(panel.x + labelX, labelY + li * lineH,
+                    lines[li], '#3a2f26', rowScale, false);
+            }
             if (w && w.focused) { focus_ring(row.rect.x, ry, row.rect.w, row.rect.h); }
         });
         // Links read as plain small-font labels left-aligned with the

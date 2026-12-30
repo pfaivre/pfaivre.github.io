@@ -58,6 +58,34 @@ function menuRecorder(realText) {
     });
 }
 
+// Mirrors AGWidgetFlow.wrap_text (greedy words, chunking words wider than
+// the line) on the fixture renderer's metrics.
+function fixtureWrap(renderer, scale) {
+    return (text, maxW, s) => {
+        const activeScale = s || scale;
+        const fits = t => renderer.text_width(t, activeScale, false) <= maxW;
+        const lines = [];
+        let cur = '';
+        String(text).split(/\s+/).forEach(word => {
+            if (!fits(word)) {
+                if (cur) { lines.push(cur); cur = ''; }
+                let chunk = '';
+                for (const ch of word) {
+                    if (chunk && !fits(chunk + ch)) { lines.push(chunk); chunk = ''; }
+                    chunk += ch;
+                }
+                cur = chunk;
+                return;
+            }
+            const candidate = cur ? cur + ' ' + word : word;
+            if (!cur || fits(candidate)) { cur = candidate; }
+            else { lines.push(cur); cur = word; }
+        });
+        if (cur) { lines.push(cur); }
+        return lines;
+    };
+}
+
 function menuFixture(options) {
     const widgets = options.widgets || [];
     const lookupWidgets = options.lookupWidgets || widgets;
@@ -69,13 +97,17 @@ function menuFixture(options) {
     const height = options.height === undefined ? 568 : options.height;
     let layout = options.layout;
     if (options.levelHeader) {
-        // The levels layout takes the integer text scale only (the score and
-        // wallet readouts left the level-select header in v60).
-        layout = Object.assign(E.AGLayout.levels(width, height, scale, 18,
-            Math.max(1, Math.round(scale))), options.layout || {});
+        // The levels layout takes a small measure object (text scale, width
+        // function, vegetable count) — wide tier 0 gates on measured fit.
+        layout = Object.assign(E.AGLayout.levels(width, height, scale, 18, {
+            scale: Math.max(1, Math.round(scale)),
+            width: (t, s, big) => renderer.text_width(t, s, big),
+            vegetables: E.VEGETABLES.length
+        }), options.layout || {});
     }
     const screens = E.createMenuScreens({
         VEGETABLES: options.vegetables || E.VEGETABLES,
+        wrap_text: fixtureWrap(renderer, scale),
         option_level: E.option_level,
         get_save: () => options.save,
         get_widgets: () => widgets,
@@ -483,6 +515,40 @@ test('menu screens: settings labels fit inside the panel on narrow touch screens
         'reset label fits its face at scale ' + resetScale);
     assertTrue(smallWidth(reset.label, scale) > faceMaxW,
         'the raw reset label overflows without fitting');
+});
+
+test('menu screens: settings labels wrap instead of clipping on tiny touch frames', () => {
+    // v60 thermos finding: at 200x220@2 the « Minuteur désactivé » label
+    // ended 16px past the canvas edge, and at 240x320@2 it escaped the
+    // panel by 8px — fit_text_scale floors at scale 1 with no wrap, and
+    // the standard label offset leaves less than one word of room.
+    [[200, 220, 2], [240, 320, 2]].forEach(([w, h, scale]) => {
+        const at = w + 'x' + h + '@' + scale;
+        const layout = E.AGLayout.settings(w, h, scale);
+        const save = { settings: { sound: true, music: false, timer_disabled: true } };
+        const widgets = E.AGWidgets.build_structural(
+            { screen: 'settings', save: save, run: null }, layout, 0);
+        const f = menuFixture({
+            realText: true, scale: scale, width: w, height: h,
+            save: save, layout: layout, widgets: widgets, lookupWidgets: widgets
+        });
+        f.screens.draw_settings(f.renderer);
+        const panel = layout.panel;
+        const labels = menuCalls(f.calls, 'draw_text_left');
+        assertTrue(labels.length >= 3, 'row labels drawn at ' + at);
+        labels.forEach(call => {
+            const x = call[1], text = call[3], s = call[5];
+            const width = real_small_width(text, s);
+            assertTrue(x >= 0 && x + width <= w,
+                'label inside the canvas at ' + at + ': ' + text + ' (' + x + '+' + width + ' > ' + w + ')');
+            assertTrue(x + width <= panel.x + panel.w,
+                'label inside the panel at ' + at + ': ' + text);
+        });
+        // The timer label specifically must be drawn (wrapped or not).
+        const drawn = labels.map(call => call[3]).join(' ');
+        assertTrue(/Minuteur/.test(drawn) && /désactivé|activé/.test(drawn),
+            'the timer label is drawn at ' + at + ': ' + drawn);
+    });
 });
 
 test('menu screens: app and loaders delegate to the native module', () => {

@@ -42,10 +42,15 @@ function layout_wrap(scale) {
     };
 }
 
-// The levels layout takes the integer text scale only: the header no longer
-// measures the score/wallet readouts (removed from the level select in v60).
+// The levels layout takes a small measure object: the integer text scale,
+// the text width function (wide tier 0 gates the title vs the Jackpotager
+// block on measured horizontal fit) and the vegetable count.
 function level_layout(w, h, scale, count) {
-    return L.levels(w, h, scale, count, Math.max(1, Math.round(scale)));
+    return L.levels(w, h, scale, count, {
+        scale: Math.max(1, Math.round(scale)),
+        width: layout_text_width,
+        vegetables: E.VEGETABLES.length
+    });
 }
 
 function layout_overlap(a, b) {
@@ -602,6 +607,41 @@ test('layout: level select keeps one full cell row visible on short touch frames
     const fractional = level_layout(844, 390, 1.5, 18);
     assertEqual(fractional.header.title.scale, 3, 'wide big title keeps the independent ts(2) rounding');
     assertTrue(level_layout(844, 250, 2, 18).tier >= 1, 'short touch frame compacts');
+});
+
+test('layout: wide tier 0 keeps the title and the Jackpotager block apart', function() {
+    // v60 thermos finding: tier selection used height alone, so short wide
+    // frames kept tier 0 and the title overlapped the Jackpotager block
+    // (480x320@2 and 568x320@2 overlapped by 228px and 140px; 568x390@2 was
+    // latently overlapping on main too). The gate measures both rectangles
+    // and compacts to the next tier when they would collide.
+    const cases = [
+        { w: 480, h: 320, scale: 2, tier: 1 },
+        { w: 568, h: 320, scale: 2, tier: 1 },
+        { w: 568, h: 390, scale: 2, tier: 1 },
+        { w: 667, h: 375, scale: 1.5, tier: 0 },
+        { w: 844, h: 390, scale: 2, tier: 0 },
+        { w: 1920, h: 1080, scale: 2, tier: 0 }
+    ];
+    cases.forEach(function(c) {
+        const layout = level_layout(c.w, c.h, c.scale, 18);
+        const at = c.w + 'x' + c.h + '@' + c.scale;
+        assertEqual(layout.tier, c.tier, 'tier at ' + at);
+        const header = layout.header;
+        if (layout.tier !== 0 || layout.narrow || !header.jackpot) { return; }
+        // When tier 0 keeps the side-by-side block, the measured rectangles
+        // (same math as the draw in menu-screens.mjs) must not overlap.
+        const title = header.title;
+        const titleRight = title.x + layout_text_width(title.text, title.scale, title.big);
+        const j = header.jackpot;
+        const jtxt = 'Jackpotager : 0/' + E.VEGETABLES.length + ' légumes';
+        const blockW = Math.max(layout_text_width(jtxt, j.scale, false),
+            E.VEGETABLES.length * j.vegSize + (E.VEGETABLES.length - 1) * j.vegGap);
+        const blockLeft = c.w - j.marginX - blockW;
+        assertTrue(titleRight <= blockLeft,
+            'title and Jackpotager block do not overlap at ' + at +
+            ' (title right ' + titleRight + ', block left ' + blockLeft + ')');
+    });
 });
 
 test('layout: settings scroll height reaches the reset button at the end', function() {
