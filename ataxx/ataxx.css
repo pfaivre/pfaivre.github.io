@@ -203,9 +203,35 @@ header .header-back {
     min-height: 44px;
 }
 
+/* Tour spotlight: glow + pulse adapted from the Rummikub tour — a solid gold
+   ring at compliant contrast with a decorative outer glow that pulsates (the
+   ring itself never dims). The glow uses filter: drop-shadow so it never
+   fights the element's own box-shadow (button states, variants, dark mode). */
 .ataxx-tour-spotlight {
-    outline: 3px solid #d4a017;
-    outline-offset: 2px;
+    --spotlight: #b8860b;
+    --spotlight-glow: rgba(184, 134, 11, 0.55);
+    outline: 3px solid var(--spotlight);
+    outline-offset: 3px;
+    filter: drop-shadow(0 0 6px var(--spotlight-glow));
+}
+
+@keyframes spotlight-pulse {
+    0%, 100% { filter: drop-shadow(0 0 6px var(--spotlight-glow)); }
+    50% { filter: drop-shadow(0 0 14px var(--spotlight-glow)); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .ataxx-tour-spotlight {
+        animation: spotlight-pulse 1.8s ease-in-out infinite;
+    }
+}
+
+@media (prefers-color-scheme: dark) {
+    /* Brighter gold for dark backgrounds */
+    .ataxx-tour-spotlight {
+        --spotlight: #f5b82e;
+        --spotlight-glow: rgba(245, 184, 46, 0.55);
+    }
 }
 
 #game-section.ataxx-tour-active .cell {
