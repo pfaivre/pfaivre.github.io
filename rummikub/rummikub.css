@@ -23,6 +23,10 @@ header .header-back {
     text-decoration: underline;
     text-underline-offset: 3px;
     cursor: pointer;
+    /* never wrap the label onto two lines: on narrow screens the flex row
+       would otherwise shrink this button and wrap "Signaler un bug",
+       stretching the whole header bar */
+    white-space: nowrap;
 }
 
 .header-notes-link.has-news {
@@ -37,6 +41,38 @@ header .header-back {
     outline: 2px solid currentColor;
     outline-offset: 2px;
     border-radius: 4px;
+}
+
+/* Several links group at the right of the header: only the first pushes
+   with margin-left: auto, the next ones sit directly beside it (two auto
+   margins would split the free space and scatter the links across the
+   header). */
+.header-notes-link + .header-notes-link {
+    margin-left: 8px;
+}
+
+/* Phones: back arrow + logo + title + two links overflow the 32px bar, and
+   the multi-word label wrapped onto two lines, stretching the whole header.
+   Keep the labels on one line (white-space above) and drop the title text —
+   the logo still identifies the app and the h1 remains in the accessibility
+   tree (same technique as the shared .sr-only). */
+@media screen and (max-width: 480px) {
+    header h1 {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        clip-path: inset(50%);
+        white-space: nowrap;
+        border: 0;
+    }
+
+    .header-notes-link {
+        padding: 0 6px;
+    }
 }
 
 /* 44px touch target for the subtle buttons of the game card (components.css
@@ -211,6 +247,9 @@ header .header-back {
 
 .opponent.thinking {
     border-color: #3fa64a;
+    /* subtle green tint on top of the outline, so the active opponent stands
+       out even more; kept well below the winner's 0.12 gold tint */
+    background-color: rgba(63, 166, 74, 0.08);
 }
 
 .opponent.winner {
@@ -443,6 +482,11 @@ body,
 
 .tile.selected {
     background-color: rgba(var(--ink-color), 0.15);
+    /* outline rather than box-shadow alone: some Android Chrome GPUs fail to
+       render a 0-blur spread box-shadow, leaving selected tiles with no
+       visible ring. outline is uniformly supported. */
+    outline: 2px solid rgb(var(--ink-color));
+    outline-offset: 0;
     box-shadow: 0 0 0 2px rgb(var(--ink-color));
     transform: translateY(-3px);
 }
@@ -709,10 +753,25 @@ body,
     align-items: center;
     justify-content: center;
     background-color: rgba(0, 0, 0, 0.45);
+    /* Keep touch scrolling from chaining to the page behind: iOS Safari
+       ignores body overflow: hidden for touch panning, so block panning
+       that starts on the backdrop. Clicks (backdrop close, buttons) are
+       unaffected; the scrollable content re-enables pan-y below. */
+    overscroll-behavior: contain;
+    touch-action: none;
 }
 
 .modal-overlay.hidden {
     display: none;
+}
+
+/* While a modal is open (body gets .modal-open from open_modal in
+   rummikub-modal.mjs), the page behind the overlay must not scroll. The
+   modal's own scrollable areas keep working; overscroll-behavior: contain
+   on them (below) stops scroll chaining from reaching the page when they
+   hit their end. */
+body.modal-open {
+    overflow: hidden;
 }
 
 .modal {
@@ -775,19 +834,39 @@ body,
     margin-top: 16px;
 }
 
-/* Release notes modal */
-.release-notes-content {
+/* Shared scrollable area inside a modal (release notes, bug-report dump).
+   contain + pan-y: scrolling stays inside the area and never chains to the
+   page behind, which is scroll-locked while a modal is open. */
+.modal-scroll-content {
     max-height: 60vh;
     overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
     margin-top: 12px;
     border-radius: 4px;
 }
 
 /* the content is focusable (tabindex="0") so keyboard users can scroll it:
    give it a visible focus indicator like the other controls */
-.release-notes-content:focus-visible {
+.modal-scroll-content:focus-visible {
     outline: 2px solid rgba(var(--ink-color), 0.75);
     outline-offset: 2px;
+}
+
+/* Bug-report dump area: same scroll behavior, compact monospace text */
+.bug-report-content {
+    max-height: 40vh;
+    font-family: monospace;
+    font-size: 11px;
+    white-space: pre-wrap;
+    word-break: break-all;
+}
+
+/* Instruction line above the dump area */
+.bug-report-hint {
+    margin: 8px 0 0;
+    font-size: 13px;
+    font-weight: 400;
 }
 
 .release-notes-entry {
@@ -805,6 +884,22 @@ body,
     color: #8a5a1a;
 }
 
+/* "Nouveau" badge next to the version number, for entries newer than the
+   seen marker on this device. White on #a16207 reaches 4.9:1 (WCAG AA,
+   same orange as the light-mode tiles); dark mode swaps to the light
+   orange with dark text (see the dark block below). */
+.release-notes-new {
+    display: inline-block;
+    margin-left: 8px;
+    padding: 1px 8px;
+    border-radius: 10px;
+    background-color: #a16207;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    vertical-align: middle;
+}
+
 .release-notes-list {
     margin: 0;
     padding-left: 20px;
@@ -818,6 +913,68 @@ body,
 
 .release-notes-list li:last-child {
     margin-bottom: 0;
+}
+
+/* Highlight dots on the tiles, so the player can see what changed on the
+   table since their own last turn:
+   - gold dot, top-right (::after): tiles played from a rack — the human's
+     last committed turn plus every opponent's moves since (just-played),
+     and the tiles played so far in the current pending turn
+     (just-played-pending);
+   - grey dot, top-left (::before): table tiles relocated from one group to
+     another (just-moved), in the same two windows (just-moved-pending).
+   A tile can carry both dots. Each class pair shares one style; the classes
+   stay distinct in the markup for potential later differentiation.
+   Contrast: the light-mode colors clear the 3:1 non-text guideline against
+   both the white tile (4.5:1) and the selected-tile tint (3.2:1); the dark
+   variants clear it too (8.1/7.4:1 on the tile, 5.0/4.6:1 on the selected
+   tint). The dots are decorative pseudo-elements, so tile_aria_label()
+   mirrors the state (« jouée » / « déplacée ») for screen readers, and
+   .tile's forced-color-adjust: none (inherited by the pseudo-elements)
+   keeps the authored colors in forced-colors mode. */
+.tile.just-played,
+.tile.just-played-pending,
+.tile.just-moved,
+.tile.just-moved-pending {
+    position: relative;
+}
+
+.tile.just-played::after,
+.tile.just-played-pending::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background-color: #957100;
+    pointer-events: none;
+}
+
+.tile.just-moved::before,
+.tile.just-moved-pending::before {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background-color: #767676;
+    pointer-events: none;
+}
+
+@media (prefers-color-scheme: dark) {
+    .tile.just-played::after,
+    .tile.just-played-pending::after {
+        background-color: #ffb74d;
+    }
+
+    .tile.just-moved::before,
+    .tile.just-moved-pending::before {
+        background-color: #bdbdbd;
+    }
 }
 
 /* Hint highlight on playable rack tiles and the target meld */
@@ -861,12 +1018,13 @@ body,
         color: #d0d0d0;
     }
 
-    /* #ffd54f, a yellower amber than the base #a16207: on the dark card the
-       rouge #ff8a80 and a plain orange sit only ~25° of hue apart, which some
-       displays compress; 45° (yellow) keeps orange clearly off red */
+    /* #ffb74d, an amber-orange: on the dark card the rouge #ff8a80 and a
+       plain orange sit close in hue, which some displays compress. This
+       value keeps orange clearly off red while staying recognizably orange
+       rather than drifting into yellow. */
     .tile.color-orange,
     .mini-tile.color-orange {
-        color: #ffd54f;
+        color: #ffb74d;
     }
 
     .tile.color-rouge,
@@ -903,6 +1061,11 @@ body,
         color: #ffb74d;
     }
 
+    .release-notes-new {
+        background-color: #ffb74d;
+        color: #1f1f1f;
+    }
+
     /* Brighter gold/green for dark backgrounds (spotlight, drop target). */
     .header-notes-link.has-news {
         color: #ffb74d;
@@ -919,6 +1082,12 @@ body,
     #rack.drop-target,
     .rack-row.drop-target {
         outline-color: #66bb6a;
+    }
+
+    /* the thinking tint uses the lighter dark-mode green, as the base dark
+       green would be too dim on the dark card */
+    .opponent.thinking {
+        background-color: rgba(126, 212, 145, 0.10);
     }
 }
 

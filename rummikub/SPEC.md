@@ -55,8 +55,6 @@ every meld on the table is valid when they validate.
   validation fails with an explanatory message.
 - **Piocher** draws a tile from the pool and ends the turn. Drawing is only
   available when no tiles are pending (moved but not yet validated).
-- **Annuler le tour** reverts all pending changes back to the turn-start
-  snapshot.
 
 ### 2.5 Winning
 
@@ -78,7 +76,10 @@ meld recognition and table reorganization.
 ### 3.2 Against AI
 
 The player faces 1–3 AI opponents who take their turns automatically after
-each human turn. Three difficulty levels are available:
+each human turn. Opponents are named « IA » plus a first name drawn at random
+from a pool of 100 common French names (8 letters max, balanced 50 male /
+50 female), distinct within a
+game — e.g. « IA Camille », « IA Théo ». Three difficulty levels are available:
 
 | Level | Behavior |
 |-------|----------|
@@ -102,9 +103,10 @@ AI turns are animated tile by tile so the player can follow what happened.
   tile inside a group highlights the whole group, and the target ring
   pulsates to draw the eye.
 - **Nouveau groupe** creates a new meld from the current selection.
-- Action buttons: **Valider**, **Piocher**, **Annuler le tour**, **Indice**,
-  **Jouer le coup**, **Nouvelle partie**, **Guide** (the **Nouveautés** link
-  lives in the header bar, §5.8).
+- Action buttons: **Valider**, **Piocher**, **Annuler le coup** (undo the last
+  action), **Indice**, **Jouer le coup**, **Nouvelle partie**,
+  **Guide** (the **Nouveautés** and **Signaler un bug** links live in the
+  header bar, §5.8).
 
 ### 4.2 Keyboard
 
@@ -129,9 +131,14 @@ Both helpers can be disabled in the new-game dialog.
 
 ### 5.1 Undo
 
-**Annuler le tour** reverts all pending (unvalidated) changes back to the
-snapshot taken at the start of the turn. Once a turn is validated, it cannot
-be undone.
+**Annuler le coup** reverts the most recent action (one entry from the
+per-action snapshot stack — a click, a drag, or one auto-play plan step, so
+a multi-tile action undoes in one click); repeated clicks revert the whole
+turn, which also re-enables **Piocher**. Once a turn is validated, it cannot
+be undone. A dump or save that captures a pending (unvalidated) position
+seeds a single snapshot of the turn-start baseline on load, so **Annuler le
+coup** reverts the loaded moves in one step (the per-action history is not
+serialized) and **Piocher** is never left disabled with no escape.
 
 ### 5.2 Hints
 
@@ -216,19 +223,62 @@ Clicking the link opens a modal listing the release notes of every version
 newer than the last seen one, newest first, with no cap — older unseen
 versions stay reachable. When nothing is newer, the latest notes are shown
 so the link always opens something meaningful. Each version is shown as a
-colored heading followed by its bullet-point change notes. Opening the
-modal records the newest shown version as seen; closing it turns the link
-neutral. The modal can be closed with the **Fermer** button, by clicking
+colored heading followed by its bullet-point change notes; versions newer
+than the recorded seen marker carry a « Nouveau » badge next to the version
+number (the display-only fallback, when nothing is newer, shows no badge).
+Opening the modal records the newest shown version as seen; closing it turns
+the link neutral. The modal can be closed with the **Fermer** button, by clicking
 the backdrop, or with Escape; its scrollable content is keyboard-focusable
 so long notes can be scrolled without a mouse, and closing always returns
 focus to a visible control.
+
+### 5.9 Bug report
+
+A **Signaler un bug** link sits in the header bar next to **Nouveautés**.
+Clicking it opens a modal showing a compact text dump of the current game
+state (same format as the `rummikub_dump()` console API), with a **Copier**
+button that copies the dump to the clipboard. The player can paste the dump
+into a bug report so the exact game position can be reproduced. The dump
+carries the diagnostic state (highlight windows, pending relocations,
+AI-round flag) and disambiguates duplicate tiles with `#n` occurrence
+suffixes, so a reported highlighting or undo bug reloads with the very state
+being reported; the modal warns that the dump also reveals the pool order
+and the opponents' tiles. The modal
+can be closed with **Fermer**, the backdrop, or Escape.
+
+### 5.10 Played-tile highlighting
+
+Two dots show what changed on the table: a small gold dot in a tile's
+top-right corner for tiles played from a rack, and a small grey dot in the
+top-left corner for table tiles relocated from one group to another. A tile
+marked as played is never also marked moved — one dot per tile, played wins.
+Only tiles physically moved out of their group count as relocated: playing
+a rack tile into a group or reordering within a group is not a relocation,
+while a split restructures the whole group and marks all its tiles.
+
+During the human's turn the dots mark the current pending (unvalidated)
+moves (`just-played-pending` / `just-moved-pending`). In training mode the
+committed dots (`just-played` / `just-moved`) then persist on the human's
+last committed turn until they act again (validate or draw resets them). In
+AI mode both windows reset when the human's turn ends: the opponents' round
+accumulates from a clean slate, so when the human returns the dots show only
+what the opponents did since — with several opponents each one's tiles stay
+highlighted for the whole round instead of only the last one's, and an
+opponent that draws moves no table tile and leaves the highlights untouched.
+While the human has unvalidated changes, the committed dots hide so only
+their own marks show (a no-op rearrangement that leaves the position
+identical keeps them visible); undoing every move brings the committed dots
+back. The dots are decorative pseudo-elements, so the tile's accessible name
+mirrors the state (« jouée » / « déplacée »), and the light-mode dot colors
+keep at least 3:1 contrast against both the tile and the selected-tile tint.
 
 ## 6. Screens and user interface
 
 The game presents a single screen:
 
 1. **Header:** back link to the home page, app icon, title « Rummikub »,
-   and the **Nouveautés** link at the top right (§5.8).
+   and the **Nouveautés** and **Signaler un bug** links at the top right
+   (§5.8, §5.9).
 2. **Game section:**
    - **Section head:** **Nouvelle partie** and **Guide** buttons, plus the
      mode title.
@@ -240,13 +290,14 @@ The game presents a single screen:
      name and remaining tile count.
    - **Table:** the shared play area where melds are laid out.
    - **Status bar:** turn indicator, messages, and game result.
-   - **Controls:** **Nouveau groupe**, **Annuler le tour**, **Valider**,
+   - **Controls:** **Nouveau groupe**, **Annuler le coup**, **Valider**,
      **Piocher**, **Indice**, **Jouer le coup**.
    - **Rack:** the player's tiles, with the pool count and initial-meld
      progress label.
 3. **History panel:** a scrollable log of committed turns.
 4. **New-game modal:** mode, AI options, and game options (§5.4).
 5. **Release-notes modal:** version headings and change notes (§5.8).
+6. **Bug-report modal:** game-state dump with a copy button (§5.9).
 
 ## 7. Presentation
 
@@ -299,12 +350,18 @@ colors replace custom backgrounds.
 - The table and rack use `role="group"` with labelled relationships.
 - Polite live regions announce selections, moves, validations, and outcomes.
 - Modals use `role="dialog"` with `aria-modal="true"`, focus trapping, focus
-  restoration on close, and Escape-to-close.
+  restoration on close, and Escape-to-close. While a modal is open the page
+  scroll is locked (`body.modal-open`) so the content behind the overlay
+  cannot be scrolled; the overlay also blocks touch panning
+  (`touch-action: none`, with `pan-y` re-enabled on the shared
+  `.modal-scroll-content` areas) because iOS Safari ignores body
+  `overflow: hidden` for touch scrolling, and
+  `overscroll-behavior: contain` prevents scroll chaining.
 - Reduced-motion preferences are respected.
 - Dark mode and forced-colors (high contrast) modes are supported.
 - The layout adapts to desktop and mobile screens with safe-area insets.
 - The installable PWA launches standalone and caches its application shell
-  for offline play (service worker: `rummikub-v13`).
+  for offline play (service worker: `rummikub-v14`).
 
 ## 9. Scope exclusions
 

@@ -5,7 +5,8 @@
 import { COLORS, tile_label } from './rummikub-rules.mjs';
 import {
     state, selected, tile_full_label, container_of, move_tiles_to_meld,
-    move_tiles_to_rack, create_meld, draw_tile, undo_turn, has_pending_changes
+    move_tiles_to_rack, create_meld, draw_tile, has_pending_changes,
+    push_move_snapshot, undo_last_move
 } from './rummikub-engine.mjs';
 import { animations_enabled, tap_feedback } from './rummikub-anim.mjs';
 import { maybe_run_ai_turns } from './rummikub-auto.mjs';
@@ -46,6 +47,7 @@ export function on_tile_click(tile) {
         set_pending_announcement(selected.map(tile_full_label).join(', ') +
             (selected.length > 1 ? ' déplacées avant ' : ' déplacée avant ') +
             tile_full_label(tile) + ' (groupe ' + (c.meld + 1) + ').');
+        push_move_snapshot();
         move_tiles_to_meld(selected.slice(), state.table[c.meld], tile);
     }
     tap_feedback();
@@ -56,6 +58,7 @@ export function on_rack_background_click() {
     if (selected.length > 0 && !state.over && !auto_playing) {
         set_pending_announcement(selected.map(tile_full_label).join(', ') +
             (selected.length > 1 ? ' remises au rack.' : ' remise au rack.'));
+        push_move_snapshot();
         move_tiles_to_rack(selected.slice());
         tap_feedback();
         render();
@@ -67,6 +70,7 @@ export function on_meld_background_click(meld_index) {
         set_pending_announcement(selected.map(tile_full_label).join(', ') +
             (selected.length > 1 ? ' ajoutées' : ' ajoutée') +
             ' à la fin du groupe ' + (meld_index + 1) + '.');
+        push_move_snapshot();
         move_tiles_to_meld(selected.slice(), state.table[meld_index], null);
         tap_feedback();
         render();
@@ -110,10 +114,11 @@ export function on_draw() {
     }
 }
 
-export function on_undo() {
+export function on_undo_move() {
     set_hint(null);
-    set_status(null);
-    undo_turn();
+    if (undo_last_move()) {
+        set_status(null);
+    }
     render();
 }
 
@@ -122,6 +127,7 @@ export function on_new_meld() {
     if (selected.length > 0 && !state.over) {
         set_pending_announcement(selected.map(tile_full_label).join(', ') +
             ' : nouveau groupe créé sur la table.');
+        push_move_snapshot();
         create_meld(selected.slice());
         render();
     }
@@ -303,12 +309,16 @@ export function apply_drop() {
         if (drag.tiles.indexOf(target.tile) !== -1) {
             return; // dropped on itself
         }
+        push_move_snapshot();
         move_tiles_to_meld(drag.tiles, state.table[container_of(target.tile).meld], target.tile);
     } else if (target.type === 'meld-end') {
+        push_move_snapshot();
         move_tiles_to_meld(drag.tiles, target.meld, null);
     } else if (target.type === 'rack') {
+        push_move_snapshot();
         move_tiles_to_rack(drag.tiles);
     } else if (target.type === 'new-meld') {
+        push_move_snapshot();
         create_meld(drag.tiles);
     }
 }

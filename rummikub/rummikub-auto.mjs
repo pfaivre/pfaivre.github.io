@@ -3,7 +3,8 @@
 
 import { settings, hint_mode } from './rummikub-rules.mjs';
 import {
-    state, snapshot, save_game, container_of, normalize_meld, set_defer_normalize
+    state, save_game, container_of, normalize_meld, set_defer_normalize,
+    reset_turn_baseline, push_move_snapshot
 } from './rummikub-engine.mjs';
 import { find_hint, apply_plan_step } from './rummikub-hint.mjs';
 import { AI_LEVELS, ai_play_turn } from './rummikub-ai.mjs';
@@ -19,6 +20,23 @@ import { log_state_dump } from './rummikub-dump.mjs';
 export var AI_THINKING_DELAY_MS = 1500;
 export var AI_SUMMARY_DELAY_MS = 2000;
 
+// Round prologue, split out from maybe_run_ai_turns so it stays testable
+// headless (the round itself renders, which needs the DOM): the human's own
+// turn is over — clear both highlight windows so their marks do not mix
+// with the opponents', then mark the round in the save before the first
+// await. Saves are suspended while opponents play (run_as), so the
+// persisted position stays the pre-round one and a reload mid-round can
+// simply re-run the round from there (boot checks the flag). The flag
+// travels with the save, so the final save clears it atomically with the
+// committed position. Training mode never reaches this: there the marks
+// persist until the human acts again.
+export function begin_ai_round() {
+    state.last_played = [];
+    state.last_moved = [];
+    state.ai_round_pending = true;
+    save_game();
+}
+
 // After the human's turn (validate or draw), each AI opponent plays in
 // turn. Input is locked (auto_playing) while they play, and the rack keeps
 // showing the human's tiles, dimmed (ai_view).
@@ -29,13 +47,7 @@ async function maybe_run_ai_turns() {
     if (!state.opponents || state.opponents.length === 0) {
         return;
     }
-    // Mark the round in the save before the first await: saves are suspended
-    // while opponents play (run_as), so the persisted position stays the
-    // pre-round one and a reload mid-round can simply re-run the round from
-    // there (boot checks the flag). The flag travels with the save, so the
-    // final save below clears it atomically with the committed position.
-    state.ai_round_pending = true;
-    save_game();
+    begin_ai_round();
     set_auto_playing(true);
     set_ai_view({ human_rack: state.rack.slice() });
     var gid = state.game_id;
@@ -72,7 +84,7 @@ async function maybe_run_ai_turns() {
         return; // a new game was started meanwhile; it owns the UI now
     }
     // fresh turn baseline for the human: the AI committed table changes
-    state.turn_start = snapshot();
+    reset_turn_baseline();
     state.ai_round_pending = false;
     save_game(); // persist the position once the AI turns are done
     set_ai_view(null);
@@ -119,6 +131,9 @@ async function on_auto() {
         for (var s = 0; s < h.plan.length; s++) {
             var step = h.plan[s];
             var t, d;
+            // one undo snapshot per plan step: « Annuler le coup » reverts a
+            // whole action (like a manual click), not one animated tile
+            push_move_snapshot();
             if (step.op === 'create') {
                 // the first tile creates the meld, the rest join one by one
                 d = auto_delay_for(step.tiles[0]);
@@ -155,11 +170,15 @@ async function on_auto() {
     if (stale()) {
         return; // a new game owns the UI now; leave its state untouched
     }
-    // re-sort every meld once at the end, so during the animation each tile
-    // simply lands where it is dropped
     set_defer_normalize(false);
     set_auto_playing(false);
-    state.table.forEach(normalize_meld);
+    if (played_any) {
+        // re-sort every meld once at the end, so during the animation each
+        // tile simply lands where it is dropped. With no move played the
+        // table must stay untouched: re-sorting can reorder same-token
+        // tiles and fake pending changes.
+        state.table.forEach(normalize_meld);
+    }
     if (played_any) {
         set_status('Coups joués : validez le tour, ou annulez pour revenir en arrière.', 'hint');
     } else {

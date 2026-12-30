@@ -9,6 +9,17 @@
 import { version_number } from './rummikub-version.mjs';
 
 export var RELEASE_NOTES = [
+    { version: 'v14',
+        notes: [
+            'Les adversaires IA ont des prénoms tirés au hasard (« IA Camille », « IA Théo »…)',
+            'Bouton « Annuler le coup » : annule la dernière action sans tout annuler.',
+            'Bouton « Signaler un bug » : copie l\'état de la partie pour nous aider à reproduire un problème.',
+            'Les tuiles dernièrement déplacées sont maintenant signalées par un point doré pour les tuiles jouées et un point gris pour les tuiles de la table déplacées',
+            'Correction : le surlignage des tuiles sélectionnées s\'affiche mieux sur Chrome Android.',
+            'Correction : « Jouer le coup » ne bloque plus la pioche quand aucun coup n\'est trouvé, et charger une partie avec des tuiles identiques (jokers…) restaure l\'état exact.',
+            'Dans les notes de version, un badge « Nouveau » signale les versions pas encore consultées sur cet appareil.',
+            'Mode sombre : l\'orange des tuiles tire moins sur le jaune.'
+        ] },
     { version: 'v13',
         notes: [
             'Ajout des notes de versions.',

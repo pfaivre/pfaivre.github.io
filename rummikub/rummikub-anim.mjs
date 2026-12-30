@@ -83,7 +83,7 @@ export function animate_turn_feedback(result) {
                 { boxShadow: '0 0 0 0 rgba(63, 166, 74, 0), 0 0 0 0 rgba(63, 166, 74, 0)', offset: 0.5 },
                 { boxShadow: '0 0 0 6px rgba(63, 166, 74, 1), 0 0 30px 6px rgba(63, 166, 74, 0.6)', offset: 0.75 },
                 { boxShadow: '0 0 0 0 rgba(63, 166, 74, 0), 0 0 0 0 rgba(63, 166, 74, 0)' }
-            ], { duration: 1800, easing: 'ease-in-out' });
+            ], { duration: 2600, easing: 'ease-in-out' });
             animate_win_spin();
         } else {
             table.animate([
@@ -96,7 +96,7 @@ export function animate_turn_feedback(result) {
                     { transform: 'scale(1)' },
                     { transform: 'scale(1.12)' },
                     { transform: 'scale(1)' }
-                ], { duration: 380, delay: Math.min(i * 12, 600), easing: 'ease-out' });
+                ], { duration: 380, delay: i * 12, easing: 'ease-out' });
             }
         }
     } else {
@@ -144,7 +144,11 @@ export function animate_initial_deal() {
 // vertical axis (perspective() in the transform gives the flip its depth),
 // peaking at half a turn with a golden glow and a small lift. At 90°/270°
 // the tile is edge-on: a thin golden edge line stands in for its thickness.
-// The wave runs across the melds (left to right, top to bottom).
+// The wave runs across the melds (left to right, top to bottom). The delay
+// is proportional to the tile's position with no cap, so the wave stays
+// visible even on a crowded table (a cap made the last tiles flip together).
+// The spin is deliberately slow (1.7 s per tile, 55 ms stagger) so the
+// celebration lasts long enough to be enjoyed.
 export function animate_win_spin() {
     var tiles = document.querySelectorAll('.tile');
     for (var i = 0; i < tiles.length; i++) {
@@ -154,6 +158,6 @@ export function animate_win_spin() {
             { transform: 'perspective(700px) rotateY(180deg) scale(1.3) translateY(-6px)', boxShadow: '0 0 18px 4px rgba(255, 193, 7, 0.8)', offset: 0.5 },
             { transform: 'perspective(700px) rotateY(270deg) scale(1.15) translateY(-4px)', boxShadow: '0 0 0 2px rgba(255, 193, 7, 0.9)', offset: 0.75 },
             { transform: 'perspective(700px) rotateY(360deg) scale(1) translateY(0)', boxShadow: '0 0 0 0 rgba(255, 193, 7, 0)' }
-        ], { duration: 1100, delay: Math.min(i * 35, 700), easing: 'ease-in-out' });
+        ], { duration: 1700, delay: i * 55, easing: 'ease-in-out' });
     }
 }

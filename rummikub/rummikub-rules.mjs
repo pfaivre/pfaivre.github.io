@@ -26,6 +26,34 @@ export var MIN_MELD = 3;
 export var INITIAL_MIN_POINTS = 30;
 export var RACK_SIZE = 14;
 export var JOKER_POINTS = 30;
+// Pool of common French first names for AI opponents, 8 letters max each.
+// Every new AI game draws distinct names at random from this pool and
+// prefixes them with "IA " (see new_game in rummikub-engine.mjs), so status
+// messages and history entries read naturally ("IA Camille réfléchit…").
+// Names must stay single words without spaces: the dump format separates
+// the opponent name from its fields with spaces (rummikub-dump.mjs).
+// The pool is balanced: 50 male first names, then 50 female (a few names
+// are unisex in French — Sacha, Alexis, Camille, Charlie — and sit in
+// either block).
+export var AI_NAMES = [
+    // 50 male first names
+    'Lucas', 'Hugo', 'Louis', 'Gabriel', 'Arthur', 'Jules', 'Adam',
+    'Raphaël', 'Léo', 'Maël', 'Ethan', 'Noah', 'Mathis', 'Nathan', 'Enzo',
+    'Evan', 'Sacha', 'Timéo', 'Naël', 'Paul', 'Félix',
+    'Oscar', 'Léon', 'César', 'Augustin',
+    'Théo', 'Tom', 'Noé', 'Robin', 'Aaron', 'Isaac', 'Eliott', 'Martin',
+    'Axel', 'Victor', 'Simon', 'Joseph', 'Antoine', 'Maxime', 'Alexis',
+    'Clément', 'Nicolas', 'Julien', 'Thomas', 'Baptiste', 'Damien',
+    'Édouard', 'Fabien', 'Quentin', 'Rémi',
+    // 50 female first names
+    'Emma', 'Jade', 'Louise', 'Alice', 'Chloé', 'Lina', 'Rose', 'Anna',
+    'Mia', 'Léa', 'Romy', 'Julia', 'Mila', 'Charlie', 'Eve', 'Alma',
+    'Inès', 'Nina', 'Clara', 'Léna', 'Zoé', 'Lily', 'Manon', 'Camille',
+    'Jeanne', 'Lucie', 'Sarah', 'Laura', 'Marie', 'Juliette', 'Léonie',
+    'Suzanne', 'Adèle', 'Agathe', 'Ariane', 'Aurélie', 'Capucine',
+    'Céleste', 'Delphine', 'Éloïse', 'Estelle', 'Rosalie', 'Sidonie',
+    'Valérie', 'Sophie', 'Claire', 'Pauline', 'Hélène', 'Maya', 'Leïla'
+];
 // Hint search mode: 'any' returns the first valid move found, 'best' the
 // move playing the most rack tiles (tie-break: most points). The hint
 // button uses 'best' (training mode); the toggle can later back an AI

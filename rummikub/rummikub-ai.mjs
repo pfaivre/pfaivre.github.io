@@ -54,7 +54,10 @@ export function ai_play_turn(opp, difficulty, on_step) {
         // AI would pass without drawing when it finds no move
         var v = moves > 0 ? validate_turn() : { ok: false };
         if (v.ok) {
-            return { played: played, points: points, drew: false, won: v.won };
+            // validate_turn just set last_moved to this turn's relocations;
+            // run_as restores the previous window when the callback returns
+            return { played: played, points: points, drew: false, won: v.won,
+                moved: state.last_moved.slice() };
         }
         if (state.pool.length === 0) {
             // no move and nothing left to draw: revert the unvalidated
@@ -68,6 +71,19 @@ export function ai_play_turn(opp, difficulty, on_step) {
     // tag the history entries produced during the AI's turn
     for (var i = h0; i < state.history.length; i++) {
         state.history[i].player = opp.name;
+    }
+    // record which tiles the AI played for table highlighting: append to
+    // the existing ids so every opponent's move since the human's own last
+    // turn stays highlighted (the human's validate/draw resets the list).
+    // An AI that draws moves no table tile, so the list is left untouched.
+    if (summary.played && summary.played.length > 0) {
+        state.last_played = (state.last_played || []).concat(
+            summary.played.map(function(t) { return t.id; }));
+    }
+    // grey-dot window: append the tiles this opponent rearranged, so every
+    // opponent's moves since the human's last turn stay highlighted
+    if (summary.moved && summary.moved.length > 0) {
+        state.last_moved = (state.last_moved || []).concat(summary.moved);
     }
     if (summary.won) {
         // the AI emptied its rack

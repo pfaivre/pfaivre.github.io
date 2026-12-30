@@ -7,7 +7,8 @@ import {
 } from './rummikub-rules.mjs';
 import {
     state, selected, new_game, tile_full_label, container_of, can_validate_now,
-    validate_turn, has_pending_changes, load_saved_game
+    validate_turn, has_pending_changes, load_saved_game, tiles_played_this_turn,
+    save_suspended
 } from './rummikub-engine.mjs';
 import { find_hint } from './rummikub-hint.mjs';
 import { AI_LEVELS } from './rummikub-ai.mjs';
@@ -17,12 +18,13 @@ import {
 } from './rummikub-anim.mjs';
 import {
     on_tile_click, on_rack_background_click, on_meld_background_click, on_draw,
-    on_undo, on_new_meld, on_tile_pointer_down, on_pointer_move, on_pointer_up,
-    on_pointer_cancel
+    on_undo_move, on_new_meld, on_tile_pointer_down, on_pointer_move,
+    on_pointer_up, on_pointer_cancel
 } from './rummikub-input.mjs';
 import {
     update_ai_options_visibility, open_new_game_modal, close_new_game_modal,
-    on_start_new_game, open_release_notes_modal, close_release_notes_modal
+    on_start_new_game, open_release_notes_modal, close_release_notes_modal,
+    open_bug_report_modal, close_bug_report_modal, copy_bug_report
 } from './rummikub-modal.mjs';
 import { maybe_open_board_tour } from './rummikub-board-tour.mjs';
 import { maybe_run_ai_turns, on_auto } from './rummikub-auto.mjs';
@@ -60,6 +62,62 @@ export function set_auto_playing(v) { auto_playing = v; }
 export var ai_view = null;
 export function set_ai_view(v) { ai_view = v; }
 
+// Played-tile highlight id sets, recomputed ONCE per render by
+// compute_play_highlight_ids() — deriving them inside make_tile_element
+// would recompute them for every tile (O(n²) per render). pending: tiles
+// moved from the rack to the table during the current unvalidated turn;
+// last: tiles played from a rack in the committed window — state.last_played
+// (in AI mode the window resets when the human's turn ends, so the
+// opponents' round accumulates from a clean slate). pending_moved /
+// last_moved: the same two windows for table tiles RELOCATED from one
+// group to another (grey dot) — state.moved_pending / state.last_moved.
+// The moved sets only flag tiles currently on the table (a tile dragged
+// back to the rack shows no dot), and a tile marked as played is never
+// also marked moved — one dot per tile, played wins. The committed windows
+// (last / last_moved) are hidden while the human has unvalidated changes
+// (has_pending_changes(), excluding AI execution via save_suspended and the
+// AI round via ai_round_pending): once the player starts moving tiles, only
+// their own marks show — the opponents' dots have done their job. A no-op
+// rearrangement that leaves the position identical keeps the committed dots
+// visible, and undoing every move brings them back too.
+export var play_highlight_ids = { pending: {}, last: {}, pending_moved: {}, last_moved: {} };
+export function set_play_highlight_ids(v) { play_highlight_ids = v; }
+
+export function compute_play_highlight_ids() {
+    var on_table = {};
+    state.table.forEach(function(meld) {
+        meld.forEach(function(t) { on_table[t.id] = true; });
+    });
+    var pending = {};
+    var pending_moved = {};
+    if (!state.over) {
+        if (has_pending_changes()) {
+            tiles_played_this_turn().forEach(function(t) { pending[t.id] = true; });
+        }
+        (state.moved_pending || []).forEach(function(id) {
+            if (on_table[id] && !pending[id]) { pending_moved[id] = true; }
+        });
+    }
+    // "the human is mid-move" derives from the position itself, not from the
+    // undo stack: a no-op rearrangement (snapshot pushed, ids unchanged)
+    // must not hide the committed dots while showing no pending ones.
+    // Two guards keep the opponents' accumulating dots visible: save_suspended
+    // excludes AI execution (run_as swaps the racks), and ai_round_pending
+    // excludes the gaps between opponents — mid-round the table already
+    // carries the AI's moves while the human baseline only resets at the
+    // round end, so has_pending_changes() alone would hide the dots there.
+    var humanMoving = has_pending_changes() && !save_suspended && !state.ai_round_pending;
+    var last = {};
+    var last_moved = {};
+    if (!humanMoving) {
+        (state.last_played || []).forEach(function(id) { last[id] = true; });
+        (state.last_moved || []).forEach(function(id) {
+            if (on_table[id] && !last[id]) { last_moved[id] = true; }
+        });
+    }
+    return { pending: pending, last: last, pending_moved: pending_moved, last_moved: last_moved };
+}
+
 export function is_selected(tile) {
     return selected.indexOf(tile) !== -1;
 }
@@ -73,8 +131,16 @@ export function tile_color_letter(tile) {
 
 export function tile_aria_label(tile) {
     var c = container_of(tile);
-    return tile_full_label(tile) + ', ' +
+    var label = tile_full_label(tile) + ', ' +
         (c.zone === 'rack' ? 'dans votre rack' : 'groupe ' + (c.meld + 1) + ' de la table');
+    // the dots are CSS pseudo-elements, invisible to screen readers: mirror
+    // them in the accessible name (played wins over moved, like the dots)
+    if (play_highlight_ids.pending[tile.id] || play_highlight_ids.last[tile.id]) {
+        label += ', jouée';
+    } else if (play_highlight_ids.pending_moved[tile.id] || play_highlight_ids.last_moved[tile.id]) {
+        label += ', déplacée';
+    }
+    return label;
 }
 
 export function make_tile_element(tile) {
@@ -104,7 +170,11 @@ export function make_tile_element(tile) {
     el.setAttribute('aria-disabled', locked ? 'true' : 'false');
     el.className = 'tile' + (tile.color === 'joker' ? ' joker' : ' color-' + COLORS[tile.color]) +
         (is_selected(tile) ? ' selected' : '') +
-        (hint && hint.tiles.indexOf(tile) !== -1 ? ' hint' : '');
+        (hint && hint.tiles.indexOf(tile) !== -1 ? ' hint' : '') +
+        (play_highlight_ids.pending[tile.id] ? ' just-played-pending' : '') +
+        (play_highlight_ids.last[tile.id] && !play_highlight_ids.pending[tile.id] ? ' just-played' : '') +
+        (play_highlight_ids.pending_moved[tile.id] ? ' just-moved-pending' : '') +
+        (play_highlight_ids.last_moved[tile.id] && !play_highlight_ids.pending_moved[tile.id] ? ' just-moved' : '');
     el.textContent = tile_label(tile);
     // letter span, hidden by default and shown in high-contrast mode
     var letter = document.createElement('span');
@@ -254,6 +324,7 @@ export function render_opponents() {
 }
 
 export function render() {
+    play_highlight_ids = compute_play_highlight_ids();
     var old_rects = animations_enabled() ? capture_tile_positions() : null;
     // Rebuilding the table/rack re-appends the cached tile elements, which
     // drops keyboard focus (removing a focused node resets it to <body>):
@@ -378,10 +449,10 @@ export function render() {
         'Première pose : au moins ' + INITIAL_MIN_POINTS + ' points.';
 
     document.getElementById('btn-new-meld').disabled = selected.length === 0 || state.over || auto_playing;
-    document.getElementById('btn-undo').disabled = state.over || auto_playing || !has_pending_changes();
+    document.getElementById('btn-undo-move').disabled = state.over || auto_playing || state.move_stack.length === 0;
     document.getElementById('btn-validate').disabled = state.over || auto_playing || !has_pending_changes();
     // drawing is not allowed while there are unvalidated changes: the
-    // player must validate or explicitly undo the turn first
+    // player must validate or undo their moves first
     document.getElementById('btn-draw').disabled = state.over || auto_playing || has_pending_changes();
     document.getElementById('btn-draw').textContent = state.pool.length === 0 ? 'Fin de partie' : 'Piocher';
     document.getElementById('btn-hint').disabled = state.over || auto_playing || !settings.allow_hint;
@@ -566,7 +637,7 @@ if (typeof document !== 'undefined' && !globalThis.__RUMMIKUB_NO_BOOT__) {
         });
     }
     bind_button('btn-draw', on_draw);
-    bind_button('btn-undo', on_undo);
+    bind_button('btn-undo-move', on_undo_move);
     bind_button('btn-validate', on_validate);
     bind_button('btn-new-meld', on_new_meld);
     bind_button('btn-new-game', open_new_game_modal);
@@ -575,6 +646,9 @@ if (typeof document !== 'undefined' && !globalThis.__RUMMIKUB_NO_BOOT__) {
     // backdrop clicks and Escape are handled centrally in rummikub-modal.mjs
     bind_button('btn-hint', on_hint);
     bind_button('btn-auto', on_auto);
+    bind_button('btn-bug-report', open_bug_report_modal);
+    bind_button('btn-close-bug-report', close_bug_report_modal);
+    bind_button('btn-copy-bug-report', copy_bug_report);
     var mode_radios = document.querySelectorAll('input[name="game-mode"]');
     for (var i = 0; i < mode_radios.length; i++) {
         mode_radios[i].addEventListener('change', update_ai_options_visibility);
