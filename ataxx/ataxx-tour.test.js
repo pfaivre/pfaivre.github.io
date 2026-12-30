@@ -26,6 +26,8 @@ test.before(async () => {
     for (const f of [
         '../storage.mjs',
         '../fx.mjs',
+        './ataxx-version.mjs',
+        './ataxx-release-notes.mjs',
         './ataxx-engine.mjs',
         './ataxx-ai.mjs',
         './ataxx-anim.mjs',

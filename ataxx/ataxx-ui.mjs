@@ -24,6 +24,8 @@ import {
 } from './ataxx-trace.mjs';
 import { ai_pending, set_ai_pending, maybe_ai_turn } from './ataxx-ai-turn.mjs';
 import { ataxx_tour_active, ataxx_tour_maybe_open } from './ataxx-tour.mjs';
+import { ATAXX_VERSION, RELEASE_NOTES, filter_release_notes } from './ataxx-release-notes.mjs';
+import { is_newer_version, load_last_version_seen, save_last_version_seen } from './ataxx-version.mjs';
 
 export var selected = null; // index of the selected piece of the current player
 export var ai_thinking = false;
@@ -329,7 +331,13 @@ export function update_ai_options_visibility() {
 
 export function modal_focusables() {
     var overlay = document.getElementById('new-game-modal');
-    var els = overlay.querySelectorAll('button, input, select, a[href]');
+    if (!overlay || overlay.classList.contains('hidden')) {
+        overlay = document.getElementById('release-notes-modal');
+    }
+    if (!overlay || overlay.classList.contains('hidden')) {
+        return [];
+    }
+    var els = overlay.querySelectorAll('button, input, select, a[href], [tabindex="0"]');
     var items = [];
     for (var i = 0; i < els.length; i++) {
         if (!els[i].disabled) {
@@ -398,6 +406,80 @@ export function on_start_new_game() {
 }
 
 
+/* ---------- release notes modal ---------- */
+
+// Header button state: orange while the running version is newer than the
+// seen one, neutral once consulted. Called at boot and when the modal closes.
+export function update_notes_link() {
+    var link = document.getElementById('btn-release-notes');
+    if (!link) {
+        return;
+    }
+    var unseen = is_newer_version(ATAXX_VERSION, load_last_version_seen());
+    link.classList.toggle('has-news', unseen);
+    link.setAttribute('aria-label', unseen ? 'Nouveautés, non lues' : 'Nouveautés');
+}
+
+// Build the release-notes DOM from already-filtered entries: one block per
+// entry, a colored version heading followed by its bullet list.
+export function build_release_notes_content(shown) {
+    var content = document.getElementById('release-notes-content');
+    content.textContent = '';
+    for (var i = 0; i < shown.length; i++) {
+        var entry = shown[i];
+        var section = document.createElement('section');
+        section.className = 'release-notes-entry';
+        var heading = document.createElement('h3');
+        heading.className = 'release-notes-version';
+        heading.textContent = entry.version;
+        section.appendChild(heading);
+        var list = document.createElement('ul');
+        list.className = 'release-notes-list';
+        for (var j = 0; j < entry.notes.length; j++) {
+            var item = document.createElement('li');
+            item.textContent = entry.notes[j];
+            list.appendChild(item);
+        }
+        section.appendChild(list);
+        content.appendChild(section);
+    }
+}
+
+export function open_release_notes_modal() {
+    if (ataxx_tour_active || ai_thinking) {
+        return;
+    }
+    var shown = filter_release_notes(RELEASE_NOTES, load_last_version_seen());
+    if (shown.length > 0) {
+        // Genuinely newer entries: record the newest as seen.
+        save_last_version_seen(shown[0].version);
+    } else if (RELEASE_NOTES.length > 0) {
+        // Display-only fallback: never moves the seen marker, so an older
+        // tab cannot overwrite a newer tab's recorded version.
+        shown = [RELEASE_NOTES[0]];
+    } else {
+        return; // no release notes at all: nothing to show
+    }
+    build_release_notes_content(shown);
+    var overlay = document.getElementById('release-notes-modal');
+    overlay.classList.remove('hidden');
+    modal_last_focus = document.activeElement;
+    // Focus the scrollable content (tabindex="0") rather than the card, so
+    // keyboard users can scroll long notes immediately.
+    document.getElementById('release-notes-content').focus();
+}
+
+export function close_release_notes_modal() {
+    document.getElementById('release-notes-modal').classList.add('hidden');
+    update_notes_link();
+    if (modal_last_focus && modal_last_focus !== document.body &&
+        document.contains(modal_last_focus)) {
+        modal_last_focus.focus();
+    }
+    modal_last_focus = null;
+}
+
+
 /* ---------- boot ---------- */
 
 // Boot runs on DOMContentLoaded, not at module-evaluation time. The modules
@@ -420,6 +502,15 @@ export function boot() {
         close_new_game_modal();
     });
     document.getElementById('btn-start-new-game').addEventListener('click', on_start_new_game);
+    document.getElementById('btn-release-notes').addEventListener('click', function() {
+        tap_feedback();
+        open_release_notes_modal();
+    });
+    document.getElementById('btn-close-release-notes').addEventListener('click', function() {
+        tap_feedback();
+        close_release_notes_modal();
+    });
+    update_notes_link();
     var mode_radios = document.querySelectorAll('input[name="game-mode"]');
     for (var i = 0; i < mode_radios.length; i++) {
         mode_radios[i].addEventListener('change', update_ai_options_visibility);
@@ -427,12 +518,20 @@ export function boot() {
     // keep Tab focus cycling inside the open dialog; Escape closes it
     document.addEventListener('keydown', function(event) {
         var overlay = document.getElementById('new-game-modal');
-        if (!overlay || overlay.classList.contains('hidden')) {
-            return;
+        var is_new_game = overlay && !overlay.classList.contains('hidden');
+        if (!is_new_game) {
+            overlay = document.getElementById('release-notes-modal');
+            if (!overlay || overlay.classList.contains('hidden')) {
+                return;
+            }
         }
         if (event.key === 'Escape') {
             event.preventDefault();
-            close_new_game_modal();
+            if (is_new_game) {
+                close_new_game_modal();
+            } else {
+                close_release_notes_modal();
+            }
             return;
         }
         if (event.key !== 'Tab') {
