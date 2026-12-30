@@ -9,7 +9,7 @@ Do not edit generated outputs directly.
 | `autotile/grass-*.px` (13 primitives) | `graphics-lab/gen_grass.js` | `GRASS_EMIT=1 node graphics-lab/gen_grass.js` |
 | `autotile/cut-*.px` (13 primitives) | `graphics-lab/gen_cut.js`, `lisiere` style | `CUT_EMIT=lisiere node graphics-lab/gen_cut.js` |
 | `autotile/wall-*.px` (16 primitives) | `graphics-lab/gen_wall.js`, `mossy` style | `WALL_EMIT=mossy node graphics-lab/gen_wall.js` |
-| `tile-grass-blob*.px`, `tile-cut-blob*.px`, `tile-wall-blob*.px` (47 of each), and `wall-down.px` | `tools/px_pack.js`, `src/core/autotile.js`, and the primitive files above | `node tools/px_pack.js` |
+| `tile-grass-blob*.px`, `tile-cut-blob*.px`, `tile-wall-blob*.px` (47 of each), and `wall-down.px` | `tools/px_pack.js`, `src/core/autotile.mjs`, and the primitive files above | `node tools/px_pack.js` |
 | `title.px` (title-screen emblem) | `graphics-lab/gen_title.js`, from the committed `font-big.px` (the carrot is drawn in the generator) | `TITLE_EMIT=1 node graphics-lab/gen_title.js` then `node tools/px_pack.js` |
 | Other top-level `*.px` files | Their individual `graphics-lab/gen_*.js` owner, or the hand-authored source when no generator exists | See the owning generator; pack with `node tools/px_pack.js` |
 
@@ -22,7 +22,7 @@ inputs, and `px_pack.js` reads all three primitive sets to compose variants. Run
 `node tools/px_pack.js` alone reuses the committed primitives; it does not regenerate them.
 
 The packer writes only the 142 computed top-level files (141 tile variants plus
-`wall-down.px`), `src/generated/sprites-pixel-data.js`, and the gitignored
+`wall-down.px`), `src/generated/sprites-pixel-data.mjs`, and the gitignored
 `sprites-atlas.png` development artifact. It reads the other top-level `.px` sources
 without taking ownership of them. `wall-down.px` is the computed lone-wall slab with the
 grass-tone blend and rounded transparent corners defined in `tools/px_pack.js`.

@@ -68,6 +68,7 @@ function frameFlowFixture(options) {
         get_modal: () => modal,
         get_renderer: () => renderer,
         announce: message => { calls.push(['announce', message]); },
+        update_timer_mirror: opts.timerMirror ? () => { calls.push(['timer_mirror']); } : null,
         request_animation_frame: callback => { calls.push(['request']); scheduled = callback; }
     });
     return {
@@ -135,6 +136,12 @@ test('frame flow: ticks preserve timestamp clamping, event order, progress, and 
     assertEqual(auto.renderer.camera.mode, 'follow');
 });
 
+test('frame flow: ticks delegate the timer mirror refresh after state processing', () => {
+    const f = frameFlowFixture({ timerMirror: true });
+    f.api.tick_once(1000);
+    assertDeepEqual(f.calls.slice(-2), [['pending_win', 1000], ['timer_mirror']]);
+});
+
 test('frame flow: simulation gates and loop scheduling preserve active-state and request order', () => {
     const level = frameFlowFixture({ screen: 'levels' });
     level.api.tick_once(1);
@@ -178,6 +185,7 @@ test('frame flow: app, attempt timestamp adapter, loaders, and documentation del
     assertTrue(frame.includes('AGAttemptFlow.on_state_change()'));
     assertTrue(frame.includes('AGGuideFlow.open_next_guide()'));
     assertTrue(frame.includes('AGAttemptFlow.open_pending_win(ts)'));
+    assertTrue(frame.includes('if (update_timer_mirror) { update_timer_mirror(); }'));
     ['draw_ui', 'tick_once', 'loop'].forEach(name => {
         assertTrue(!app.includes('function ' + name + '('), name + ' moved out of app.mjs');
     });

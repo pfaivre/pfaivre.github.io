@@ -65,6 +65,7 @@ function gameActionsFixture(options) {
         },
         audio,
         announce: message => { calls.push(['announce', message]); },
+        update_mirror: opts.mirror ? () => { calls.push(['mirror']); } : undefined,
         coord_label: (x, y) => {
             calls.push(['coord', x, y]);
             return String.fromCharCode(65 + x) + (y + 1);
@@ -99,6 +100,19 @@ test('game actions: arrow placement and removal preserve stocks, effects, and an
         ['sync'], ['arrow_fx', 1, 1, 'fx_arrow_shrink', 1], ['audio_remove'],
         ['coord', 1, 1], ['announce', 'Flèche retirée en B2.']
     ]);
+});
+
+test('game actions: successful placements and removals refresh the accessibility mirror', () => {
+    const f = gameActionsFixture({ mirror: true });
+    f.api.try_place(1, 1);
+    assertEqual(f.calls.filter(call => call[0] === 'mirror').length, 1);
+    f.api.try_place(1, 1);
+    assertEqual(f.calls.filter(call => call[0] === 'mirror').length, 2);
+    f.setSelected({ type: 'katana' });
+    f.api.try_place(1, 1);
+    assertEqual(f.calls.filter(call => call[0] === 'mirror').length, 3);
+    f.api.try_place(1, 1);
+    assertEqual(f.calls.filter(call => call[0] === 'mirror').length, 4);
 });
 
 test('game actions: katana and arrow swaps preserve refunds and directional effects', () => {

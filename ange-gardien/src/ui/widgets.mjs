@@ -20,6 +20,7 @@ export function createWidgets({ LEVELS, option_level }) {
         for (var i = 0; i < enabled.length; i++) {
             if (enabled[i].action === current_action) { idx = i; break; }
         }
+        if (idx === -1) { return enabled[dir < 0 ? enabled.length - 1 : 0]; }
         idx = (idx + dir + enabled.length) % enabled.length;
         return enabled[idx];
     }

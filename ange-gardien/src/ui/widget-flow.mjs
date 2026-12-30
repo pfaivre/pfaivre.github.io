@@ -68,8 +68,11 @@ export function createWidgetFlow({
         var key = [screen, fw(), fh(), ui_s(), status].join('|');
         if (key === layout_cache_key) { return layout_cache; }
         var w = fw(), h = fh(), s = ui_s();
-        if (screen === 'levels') { layout_cache = AGLayout.levels(w, h, s, LEVELS.length); }
-        else if (screen === 'game') { layout_cache = renderer.hudLayout || AGLayout.game(w, h, s); }
+        if (screen === 'levels') {
+            // The level-select header no longer shows the total score or the
+            // coin wallet (v60), so the layout does not depend on the save.
+            layout_cache = AGLayout.levels(w, h, s, LEVELS.length, ts(1));
+        } else if (screen === 'game') { layout_cache = renderer.hudLayout || AGLayout.game(w, h, s); }
         else if (screen === 'shop') { layout_cache = AGLayout.shop(w, h, s, BUYABLES, status, wrap_text, renderer.text_line_height(ts(1))); }
         else if (screen === 'settings') { layout_cache = AGLayout.settings(w, h, s); }
         else if (screen === 'intro') { layout_cache = intro_layout(); }

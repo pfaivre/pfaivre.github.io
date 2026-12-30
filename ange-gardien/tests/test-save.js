@@ -26,7 +26,7 @@ test('validate_save: valid save normalizes, corrupt saves are rejected', () => {
     assertTrue(mixed !== null);
     assertDeepEqual(Object.keys(mixed.stars), ['1']);
     assertDeepEqual(Object.keys(mixed.best), ['1']);
-    assertDeepEqual(mixed.settings, { sound: true, music: true }, 'default settings');
+    assertDeepEqual(mixed.settings, { sound: true, music: true, timer_disabled: false }, 'default settings');
 });
 
 test('validate_save: Jackpotager fields (vegetable_levels / vegetables / jackpotager, A18)', () => {
@@ -109,7 +109,7 @@ test('validate_save: v2 -> v4 migration — wallet + options normalized, sablier
     const good = {
         version: 2, unlocked_level: 2, total_score: 10, coin_wallet: 120,
         options: { fleche_plus: 2, katana_plus: 0, katana_infini: true, sablier: false, aimant: true },
-        settings: { sound: true, music: true }
+        settings: { sound: true, music: true, timer_disabled: false }
     };
     const v = E.validate_save(good);
     assertTrue(v !== null);
@@ -183,10 +183,17 @@ test('validate_save: v3 -> v4 migration — help_seen starts false so old saves 
     assertEqual(v.coin_wallet, 40);
     assertDeepEqual(v.options, v3.options, 'options kept');
     assertEqual(v.settings.sound, false);
-    const v1 = E.validate_save({ version: 1, unlocked_level: 2, total_score: 10 });
+    const inherited = { cut_grass: true, katana: true, mine: true, toggle: true };
+    const v1 = E.validate_save({ version: 1, unlocked_level: 2, total_score: 10,
+        help_seen: true, mechanics_seen: inherited });
     assertEqual(v1.help_seen, false, 'v1 save also gets help_seen false through the chain');
-    const v2 = E.validate_save({ version: 2, unlocked_level: 2, total_score: 10, coin_wallet: 0 });
+    assertDeepEqual(v1.mechanics_seen, { cut_grass: false, katana: false, mine: false, toggle: false },
+        'v1 save passes through the v3 mechanic-guide reset');
+    const v2 = E.validate_save({ version: 2, unlocked_level: 2, total_score: 10, coin_wallet: 0,
+        help_seen: true, mechanics_seen: inherited });
     assertEqual(v2.help_seen, false, 'v2 save also gets help_seen false through the chain');
+    assertDeepEqual(v2.mechanics_seen, { cut_grass: false, katana: false, mine: false, toggle: false },
+        'v2 save passes through the v3 mechanic-guide reset');
 });
 
 test('validate_save: v4 schema — help_seen is a boolean, default false', () => {
@@ -240,12 +247,23 @@ test('fresh_save: native factory creates a complete valid save from an explicit 
     assertDeepEqual(save.vegetables, []);
     assertEqual(save.jackpotager, false);
     assertDeepEqual(save.options, E.default_options());
-    assertDeepEqual(save.settings, { sound: true, music: true });
+    assertDeepEqual(save.settings, { sound: true, music: true, timer_disabled: false });
     assertEqual(save.help_seen, false);
     assertDeepEqual(save.mechanics_seen,
         { cut_grass: false, katana: false, mine: false, toggle: false });
     assertDeepEqual(E.validate_save(save), save, 'fresh save round-trips through validation');
     assertDeepEqual(E.fresh_save(seed), save, 'the same seed is deterministic');
+});
+
+test('save: timer accessibility setting persists as a normalized boolean', () => {
+    const save = E.fresh_save(1);
+    save.settings.timer_disabled = true;
+    const restored = E.validate_save(JSON.parse(JSON.stringify(save)));
+    assertEqual(restored.settings.timer_disabled, true);
+    restored.settings.timer_disabled = 'yes';
+    assertEqual(E.validate_save(restored).settings.timer_disabled, false);
+    delete restored.settings.timer_disabled;
+    assertEqual(E.validate_save(restored).settings.timer_disabled, false);
 });
 
 test('fresh_save: app composition and menu actions supply a seed at both call sites', () => {
