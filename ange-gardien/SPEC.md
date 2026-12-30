@@ -649,9 +649,11 @@ interaction. Sound and music can be controlled independently and their settings 
 ## 8. Accessibility and platforms
 
 - The full game is playable by keyboard with visible focus.
-- A screen-reader text mirror exposes the board, objects, Toudou's position and facing,
-  remaining stocks, and wall states.
-- A polite live region announces placements, pickups, toggles, time-out, wins, and losses.
+- A screen-reader text mirror exposes the board row by row, including objects, pickups,
+  placements, Toudou's position and facing, the keyboard cursor, remaining stocks, and
+  wall states. It refreshes after placement, removal, and cursor movement.
+- A polite live region announces cursor coordinates, placements, pickups, toggles,
+  time-out, wins, and losses.
 - Pointer and touch targets remain usable at the displayed scale.
 - Reduced-motion preferences are respected without removing game information.
 - The layout adapts to desktop and mobile screens: the top and side safe-area
