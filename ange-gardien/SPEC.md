@@ -481,6 +481,7 @@ outside it.
    from), animated meadow and Toudou, **Jouer**, and the homage disclaimer.
 2. **Level select:** 18 level buttons with stars and best scores, total score, coin
    wallet, Jackpotager progress, and access to settings, boutique, and save reset.
+   The total-score and coin-wallet readouts remain visible in the compact headers.
 3. **Game:** board, tool palette and remaining stocks, joker count, timer (or an infinity
    symbol and full bar in untimed mode), level vegetable,
    and **Lancer/Stop** and **Niveaux** actions. Win and fail modals show the relevant

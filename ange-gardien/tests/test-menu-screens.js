@@ -94,6 +94,7 @@ function menuSave(overrides) {
         best: {},
         jackpotager: false,
         coin_wallet: 0,
+        total_score: 0,
         options: {},
         settings: { sound: true, music: true, timer_disabled: false }
     }, overrides);
@@ -149,7 +150,9 @@ test('menu screens: narrow levels preserve vegetables, level states, and scroll 
         vegetables: [E.VEGETABLES[0].id],
         unlocked_level: 2,
         stars: { 1: 2, 2: 1, 3: 3 },
-        best: { 1: 120, 2: 0, 3: 999 }
+        best: { 1: 120, 2: 0, 3: 999 },
+        total_score: 12340,
+        coin_wallet: 42
     });
     const f = menuFixture({
         save,
@@ -161,6 +164,10 @@ test('menu screens: narrow levels preserve vegetables, level states, and scroll 
     const titleTexts = menuCalls(f.calls, 'draw_text_sh').map(call => call[3]);
     assertTrue(titleTexts.includes('Niveaux'));
     assertTrue(titleTexts.includes('Jackpotager : 1/' + E.VEGETABLES.length));
+    const headerLeftTexts = menuCalls(f.calls, 'draw_text_left_sh').map(call => call[3]);
+    assertTrue(headerLeftTexts.includes('Score : 12340'));
+    assertTrue(headerLeftTexts.includes('Pièces : 42'));
+    assertTrue(menuCalls(f.calls, 'sprite').some(call => call[1] === 'coin-1'));
     const glows = menuCalls(f.calls, 'sprite_glow');
     assertEqual(glows.length, 1);
     assertEqual(glows[0][1], E.VEGETABLES[0].sprite);
@@ -187,7 +194,7 @@ test('menu screens: narrow levels preserve vegetables, level states, and scroll 
 
 test('menu screens: wide levels preserve jackpot text and the completion star', () => {
     const f = menuFixture({
-        save: menuSave({ jackpotager: true }),
+        save: menuSave({ jackpotager: true, total_score: 9876, coin_wallet: 54 }),
         widgets: [
             { action: 'level_1', x: 10, y: 110, w: 40, h: 60, data: { n: 1 } }
         ],
@@ -197,8 +204,32 @@ test('menu screens: wide levels preserve jackpot text and the completion star', 
     const texts = menuCalls(f.calls, 'draw_text_left_sh').map(call => call[3]);
     assertTrue(texts.includes('Niveaux'));
     assertTrue(texts.includes('Jackpotager : 0/' + E.VEGETABLES.length + ' légumes'));
+    assertTrue(texts.includes('Score : 9876'));
+    assertTrue(texts.includes('Pièces : 54'));
     assertTrue(menuCalls(f.calls, 'sprite').some(call => call[1] === 'ui-star'));
+    assertTrue(menuCalls(f.calls, 'sprite').some(call => call[1] === 'coin-1'));
     assertEqual(menuCalls(f.calls, 'sprite_flat').length, E.VEGETABLES.length);
+});
+
+test('menu screens: compact level headers keep score and wallet readouts', () => {
+    for (const narrow of [false, true]) {
+        for (const tier of [1, 2]) {
+            const f = menuFixture({
+                save: menuSave({ total_score: 321, coin_wallet: 65 }),
+                widgets: [],
+                layout: { narrow, tier, viewportTop: 100, viewportH: 100, maxScroll: 0 }
+            });
+            f.screens.draw_levels(f.renderer);
+            const texts = menuCalls(f.calls, 'draw_text_left_sh').map(call => call[3]);
+            const at = 'tier ' + tier + ', narrow ' + narrow;
+            assertTrue(texts.includes('Score : 321'), at);
+            assertTrue(texts.includes('Pièces : 65'), at);
+            const coins = menuCalls(f.calls, 'sprite').filter(call => call[1] === 'coin-1');
+            assertEqual(coins.length, 1, at);
+            assertEqual(coins[0][4], 12, at);
+            assertEqual(menuCalls(f.calls, 'fit_text_scale').length, 1, at);
+        }
+    }
 });
 
 test('menu screens: level buttons carry their environment theme (v59 seasonal details)', () => {

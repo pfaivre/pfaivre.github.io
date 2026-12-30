@@ -201,17 +201,17 @@ const AGLayout = (function() {
         // than one full cell row in the scroll viewport, which no scroll
         // position can reveal. Pick the first tier whose chrome still leaves
         // one full row visible; the drawing side (draw_levels) reads `tier`
-        // to compact the header and cell content to match. Tier 0 is the
-        // historical layout, byte-identical wherever it already fit.
+        // to compact the header and cell content to match. Tier 0 retains the
+        // full header wherever it fits.
         var bottomGap = ux(scale, 8);
         var tiers = [
-            { tier: 0, headerH: isNarrow ? ux(scale, 68) : ux(scale, 60),
+            { tier: 0, headerH: isNarrow ? ux(scale, 72) : ux(scale, 60),
                 navH: isNarrow ? ux(scale, 44) : ux(scale, 50),
                 cellH: ux(scale, 56), gapY: ux(scale, 12), navBtnH: ux(scale, 32) },
-            { tier: 1, headerH: isNarrow ? ux(scale, 32) : ux(scale, 26),
+            { tier: 1, headerH: isNarrow ? ux(scale, 44) : ux(scale, 38),
                 navH: ux(scale, 36),
                 cellH: ux(scale, 40), gapY: ux(scale, 8), navBtnH: ux(scale, 24) },
-            { tier: 2, headerH: ux(scale, 24), navH: ux(scale, 28),
+            { tier: 2, headerH: ux(scale, 28), navH: ux(scale, 24),
                 cellH: ux(scale, 28), gapY: ux(scale, 4), navBtnH: ux(scale, 20) }
         ];
         var ti = 0;

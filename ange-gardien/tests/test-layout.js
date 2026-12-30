@@ -573,6 +573,16 @@ test('layout: level select keeps one full cell row visible on short touch frames
         const at = w + 'x' + h + '@' + scale;
         assertTrue(layout.viewportH >= layout.cells[0].h,
             'one full cell row visible in the scroll viewport: ' + at);
+        if (layout.tier === 0 && layout.narrow) {
+            assertTrue(layout.viewportTop >= 72 * scale,
+                'full narrow header reserves the score/wallet line: ' + at);
+        } else if (layout.tier === 1) {
+            assertTrue(layout.viewportTop >= (layout.narrow ? 44 : 38) * scale,
+                'compact header reserves the score/wallet line: ' + at);
+        } else if (layout.tier === 2) {
+            assertTrue(layout.viewportTop >= 28 * scale,
+                'minimal header reserves the score/wallet line: ' + at);
+        }
         layout.cells.forEach(function(c) {
             assertTrue(c.x >= 0 && c.x + c.w <= w, 'cells inside the frame horizontally: ' + at);
         });
