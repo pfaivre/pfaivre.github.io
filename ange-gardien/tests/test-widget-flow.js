@@ -193,27 +193,22 @@ test('widget flow: wrapping, intro metrics, screen layouts, and layout cache are
     assertEqual(game.api.current_layout(), hud);
 });
 
-test('widget flow: level layout receives text metrics and rejects stale score values', () => {
+test('widget flow: level layout takes the text scale only and ignores save totals', () => {
     const f = widgetFlowFixture({ screen: 'levels', totalScore: 12, coinWallet: 34 });
     f.api.current_layout();
-    const text = widgetFlowCalls(f.calls, 'levels')[0][5];
-    assertEqual(text.score, 12);
-    assertEqual(text.wallet, 34);
-    assertEqual(text.scoreLabel, 'Score : ');
-    assertEqual(text.walletLabel, 'Pièces : ');
-    assertEqual(text.scale, 2);
-    assertEqual(text.width('abc', 2, false), 6);
-    assertEqual(text.lineHeight(2, false), 12);
-    assertEqual(text.fit('abc', 10, 2, false), 2);
-    assertDeepEqual(text.wrap('one two', 3, 1), ['one', 'two']);
+    const call = widgetFlowCalls(f.calls, 'levels')[0];
+    assertDeepEqual(call.slice(1, 5), [320, 240, 2, 18]);
+    assertEqual(call[5], 2, 'the integer text scale — no score/wallet metrics object');
     f.api.current_layout();
     assertEqual(widgetFlowCalls(f.calls, 'levels').length, 1);
+    // The layout no longer reads the save (the score/wallet readouts left
+    // the level-select header in v60): total changes must not rebuild it.
     f.setScore(13);
     f.api.current_layout();
-    assertEqual(widgetFlowCalls(f.calls, 'levels').length, 2);
+    assertEqual(widgetFlowCalls(f.calls, 'levels').length, 1);
     f.setWallet(35);
     f.api.current_layout();
-    assertEqual(widgetFlowCalls(f.calls, 'levels').length, 3);
+    assertEqual(widgetFlowCalls(f.calls, 'levels').length, 1);
 });
 
 test('widget flow: structural cache, dynamic state, modal lists, lookup, and centers agree', () => {

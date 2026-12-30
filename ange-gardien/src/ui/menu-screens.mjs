@@ -42,24 +42,6 @@ export function createMenuScreens({
         } else {
             r.draw_text_left_sh(title.x, title.y, title.text, '#ffffff', title.scale, title.big);
         }
-        for (var li = 0; li < header.score.lines.length; li++) {
-            var line = header.score.lines[li];
-            if (line.kind === 'score') {
-                r.draw_text_sh(cx, line.textY, line.text, '#ffffff', line.scale, false);
-                continue;
-            }
-            var walletW = r.text_width(line.kind === 'group' ? line.walletText : line.text, line.scale, false);
-            var scoreW = line.kind === 'group' ? r.text_width(line.text, line.scale, false) : 0;
-            var groupW = scoreW + (line.kind === 'group' ? line.gap : 0) + line.coinSize + line.coinGap + walletW;
-            var x = Math.round((W - groupW) / 2);
-            if (line.kind === 'group') {
-                r.draw_text_left_sh(x, line.textY, line.text, '#ffffff', line.scale, false);
-                x += scoreW + line.gap;
-            }
-            r.sprite('coin-1', x, line.y, line.coinSize, line.coinSize);
-            r.draw_text_left_sh(x + line.coinSize + line.coinGap, line.textY,
-                line.kind === 'group' ? line.walletText : line.text, '#ffd166', line.scale, false);
-        }
         var jackpot = header.jackpot;
         if (jackpot) {
             var jtxt = 'Jackpotager : ' + save.vegetables.length + '/' + VEGETABLES.length +

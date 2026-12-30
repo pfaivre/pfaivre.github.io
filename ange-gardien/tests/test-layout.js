@@ -42,47 +42,10 @@ function layout_wrap(scale) {
     };
 }
 
-function level_text(scale, score, wallet) {
-    const textScale = Math.max(1, Math.round(scale));
-    return {
-        score: score === undefined ? 0 : score,
-        wallet: wallet === undefined ? 0 : wallet,
-        scoreLabel: 'Score : ', walletLabel: 'Pièces : ', scale: textScale,
-        width: layout_text_width,
-        lineHeight: function(s, big) { return big ? 14 * s + 2 : text_line_h(s); },
-        fit: function(text, maxW, desired, big) {
-            const w = layout_text_width(text, desired, big);
-            return w <= maxW ? desired : Math.max(1, Math.floor(desired * maxW / w));
-        },
-        wrap: function(text, maxW, s) {
-            const activeScale = s || textScale;
-            const words = String(text).split(/\s+/);
-            const lines = [];
-            let cur = '';
-            function fits(value) { return layout_text_width(value, activeScale, false) <= maxW; }
-            words.forEach(function(word) {
-                if (!fits(word)) {
-                    if (cur) { lines.push(cur); cur = ''; }
-                    let chunk = '';
-                    for (const char of word) {
-                        if (chunk && !fits(chunk + char)) { lines.push(chunk); chunk = ''; }
-                        chunk += char;
-                    }
-                    cur = chunk;
-                    return;
-                }
-                const candidate = cur ? cur + ' ' + word : word;
-                if (!cur || fits(candidate)) { cur = candidate; }
-                else { lines.push(cur); cur = word; }
-            });
-            if (cur) { lines.push(cur); }
-            return lines;
-        }
-    };
-}
-
-function level_layout(w, h, scale, count, score, wallet) {
-    return L.levels(w, h, scale, count, level_text(scale, score, wallet));
+// The levels layout takes the integer text scale only: the header no longer
+// measures the score/wallet readouts (removed from the level select in v60).
+function level_layout(w, h, scale, count) {
+    return L.levels(w, h, scale, count, Math.max(1, Math.round(scale)));
 }
 
 function layout_overlap(a, b) {
@@ -617,14 +580,14 @@ test('layout: level select keeps one full cell row visible on short touch frames
         assertTrue(layout.viewportH >= layout.cells[0].h,
             'one full cell row visible in the scroll viewport: ' + at);
         if (layout.tier === 0 && layout.narrow) {
-            assertTrue(layout.viewportTop >= 72 * scale,
-                'full narrow header reserves the score/wallet line: ' + at);
+            assertTrue(layout.viewportTop >= 54 * scale,
+                'full narrow header hugs the title + jackpot block: ' + at);
         } else if (layout.tier === 1) {
-            assertTrue(layout.viewportTop >= (layout.narrow ? 44 : 38) * scale,
-                'compact header reserves the score/wallet line: ' + at);
+            assertTrue(layout.viewportTop >= (layout.narrow ? 33 : 20) * scale,
+                'compact header hugs its content: ' + at);
         } else if (layout.tier === 2) {
-            assertTrue(layout.viewportTop >= 28 * scale,
-                'minimal header reserves the score/wallet line: ' + at);
+            assertTrue(layout.viewportTop >= 16 * scale,
+                'minimal header hugs the title: ' + at);
         }
         layout.cells.forEach(function(c) {
             assertTrue(c.x >= 0 && c.x + c.w <= w, 'cells inside the frame horizontally: ' + at);

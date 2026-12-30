@@ -16,7 +16,6 @@ export const RELEASE_NOTES = [
         notes: [
             '- Accessibilité : plateau décrit ligne par ligne et curseur clavier annoncé.',
             '- Option Minuteur désactivé : jeu sans chrono, sans bonus de temps et avec l\'étoile de temps.',
-            '- Niveaux : score total et pièces de nouveau visibles, aussi sur petits écrans.',
             '- Clavier : Maj+Tab sans focus sélectionne le dernier contrôle.',
             '- Défilement : retour au bord après un dépassement, même avec élan.',
             '- Audio : interrupteurs audibles et carotte silencieuse quand le son est coupé.',

@@ -58,33 +58,6 @@ function menuRecorder(realText) {
     });
 }
 
-function menuWrap(renderer, textScale) {
-    return (text, maxW, scale) => {
-        const activeScale = scale || textScale;
-        const words = String(text).split(/\s+/);
-        const lines = [];
-        let cur = '';
-        const fits = value => renderer.text_width(value, activeScale, false) <= maxW;
-        words.forEach(word => {
-            if (!fits(word)) {
-                if (cur) { lines.push(cur); cur = ''; }
-                let chunk = '';
-                for (const char of word) {
-                    if (chunk && !fits(chunk + char)) { lines.push(chunk); chunk = ''; }
-                    chunk += char;
-                }
-                cur = chunk;
-                return;
-            }
-            const candidate = cur ? cur + ' ' + word : word;
-            if (!cur || fits(candidate)) { cur = candidate; }
-            else { lines.push(cur); cur = word; }
-        });
-        if (cur) { lines.push(cur); }
-        return lines;
-    };
-}
-
 function menuFixture(options) {
     const widgets = options.widgets || [];
     const lookupWidgets = options.lookupWidgets || widgets;
@@ -96,15 +69,10 @@ function menuFixture(options) {
     const height = options.height === undefined ? 568 : options.height;
     let layout = options.layout;
     if (options.levelHeader) {
-        const textScale = Math.max(1, Math.round(scale));
-        layout = Object.assign(E.AGLayout.levels(width, height, scale, 18, {
-            score: options.save.total_score, wallet: options.save.coin_wallet,
-            scoreLabel: 'Score : ', walletLabel: 'Pièces : ', scale: textScale,
-            width: (text, textScale, big) => renderer.text_width(text, textScale, big),
-            lineHeight: (textScale, big) => renderer.text_line_height(textScale, big),
-            fit: (text, maxW, desired, big) => renderer.fit_text_scale(text, maxW, desired, big),
-            wrap: menuWrap(renderer, textScale)
-        }), options.layout || {});
+        // The levels layout takes the integer text scale only (the score and
+        // wallet readouts left the level-select header in v60).
+        layout = Object.assign(E.AGLayout.levels(width, height, scale, 18,
+            Math.max(1, Math.round(scale))), options.layout || {});
     }
     const screens = E.createMenuScreens({
         VEGETABLES: options.vegetables || E.VEGETABLES,
@@ -207,9 +175,10 @@ test('menu screens: narrow levels preserve vegetables, level states, and scroll 
     assertTrue(titleTexts.includes('Niveaux'));
     assertTrue(titleTexts.includes('Jackpotager : 1/' + E.VEGETABLES.length));
     const headerLeftTexts = menuCalls(f.calls, 'draw_text_left_sh').map(call => call[3]);
-    assertTrue(headerLeftTexts.includes('Score : 12340'));
-    assertTrue(headerLeftTexts.includes('Pièces : 42'));
-    assertTrue(menuCalls(f.calls, 'sprite').some(call => call[1] === 'coin-1'));
+    const allTexts = headerLeftTexts.concat(menuCalls(f.calls, 'draw_text_sh').map(call => call[3]));
+    assertTrue(!allTexts.some(text => text.indexOf('Score :') === 0 || text.indexOf('Pièces :') === 0),
+        'no score or wallet readout on the level-select header');
+    assertTrue(!menuCalls(f.calls, 'sprite').some(call => call[1] === 'coin-1'), 'no wallet coin drawn');
     const glows = menuCalls(f.calls, 'sprite_glow');
     assertEqual(glows.length, 1);
     assertEqual(glows[0][1], E.VEGETABLES[0].sprite);
@@ -247,19 +216,19 @@ test('menu screens: wide levels preserve jackpot text and the completion star', 
     const texts = menuCalls(f.calls, 'draw_text_left_sh').map(call => call[3]);
     assertTrue(texts.includes('Niveaux'));
     assertTrue(texts.includes('Jackpotager : 0/' + E.VEGETABLES.length + ' légumes'));
-    assertTrue(texts.includes('Score : 9876'));
-    assertTrue(texts.includes('Pièces : 54'));
+    assertTrue(!texts.some(text => text.indexOf('Score :') === 0 || text.indexOf('Pièces :') === 0),
+        'no score or wallet readout on the level-select header');
     assertTrue(menuCalls(f.calls, 'sprite').some(call => call[1] === 'ui-star'));
-    assertTrue(menuCalls(f.calls, 'sprite').some(call => call[1] === 'coin-1'));
+    assertTrue(!menuCalls(f.calls, 'sprite').some(call => call[1] === 'coin-1'), 'no wallet coin drawn');
     assertEqual(menuCalls(f.calls, 'sprite_flat').length, E.VEGETABLES.length);
 });
 
-test('menu screens: compact level headers keep score and wallet readouts', () => {
+test('menu screens: compact level headers draw no score or wallet readouts', () => {
     const configs = [
-        { narrow: false, tier: 1, width: 320, height: 150, scale: 1, coin: 12 },
-        { narrow: false, tier: 2, width: 320, height: 100, scale: 1, coin: 12 },
-        { narrow: true, tier: 1, width: 240, height: 320, scale: 2, coin: 24 },
-        { narrow: true, tier: 2, width: 200, height: 220, scale: 2, coin: 24 }
+        { narrow: false, tier: 1, width: 320, height: 150, scale: 1 },
+        { narrow: false, tier: 2, width: 320, height: 100, scale: 1 },
+        { narrow: true, tier: 1, width: 240, height: 320, scale: 2 },
+        { narrow: true, tier: 2, width: 200, height: 220, scale: 2 }
     ];
     configs.forEach(config => {
         const f = menuFixture({
@@ -273,47 +242,10 @@ test('menu screens: compact level headers keep score and wallet readouts', () =>
         f.screens.draw_levels(f.renderer);
         const texts = menuCalls(f.calls, 'draw_text_left_sh').map(call => call[3])
             .concat(menuCalls(f.calls, 'draw_text_sh').map(call => call[3]));
-        assertTrue(texts.includes('Score : 321'), at);
-        assertTrue(texts.includes('Pièces : 65'), at);
-        const coins = menuCalls(f.calls, 'sprite').filter(call => call[1] === 'coin-1');
-        assertEqual(coins.length, 1, at);
-        assertEqual(coins[0][4], config.coin, at);
-    });
-});
-
-test('menu screens: large level totals draw complete values inside the canvas and header', () => {
-    [1000000, 99999999, 999999999].forEach(value => {
-        const f = menuFixture({
-            save: menuSave({ total_score: value, coin_wallet: value }),
-            widgets: [], levelHeader: true, width: 240, height: 320, scale: 2
-        });
-        const tag = 'value ' + value;
-        if (value > 1000000) { assertTrue(f.layout.header.score.lines.length > 1, tag + ': wraps'); }
-        f.screens.draw_levels(f.renderer);
-        const texts = menuCalls(f.calls, 'draw_text_left_sh').map(call => call[3])
-            .concat(menuCalls(f.calls, 'draw_text_sh').map(call => call[3]));
-        assertTrue(texts.includes('Score : ' + value), tag + ': full score drawn');
-        assertTrue(texts.includes('Pièces : ' + value), tag + ': full wallet drawn');
-        const rects = [];
-        menuCalls(f.calls, 'draw_text_left_sh').forEach(call => {
-            if (call[3].indexOf('Score : ') !== 0 && call[3].indexOf('Pièces : ') !== 0) { return; }
-            const width = real_small_width(call[3], call[5]);
-            rects.push({ x: call[1], y: call[2], w: width, h: 8 * call[5] + 1 });
-        });
-        menuCalls(f.calls, 'draw_text_sh').forEach(call => {
-            if (call[3].indexOf('Score : ') !== 0 && call[3].indexOf('Pièces : ') !== 0) { return; }
-            const width = real_small_width(call[3], call[5]);
-            rects.push({ x: Math.round(call[1] - width / 2), y: call[2], w: width, h: 8 * call[5] + 1 });
-        });
-        menuCalls(f.calls, 'sprite').filter(call => call[1] === 'coin-1').forEach(call => {
-            rects.push({ x: call[2], y: call[3], w: call[4], h: call[5] });
-        });
-        rects.forEach(rect => {
-            assertTrue(rect.x >= 0 && rect.x + rect.w <= 240,
-                tag + ': horizontal draw bounds ' + JSON.stringify(rect));
-            assertTrue(rect.y >= 0 && rect.y + rect.h <= f.layout.viewportTop,
-                tag + ': header draw bounds ' + JSON.stringify(rect));
-        });
+        assertTrue(!texts.some(text => text.indexOf('Score :') === 0 || text.indexOf('Pièces :') === 0),
+            'no score or wallet readout: ' + at);
+        assertEqual(menuCalls(f.calls, 'sprite').filter(call => call[1] === 'coin-1').length, 0,
+            'no wallet coin: ' + at);
     });
 });
 

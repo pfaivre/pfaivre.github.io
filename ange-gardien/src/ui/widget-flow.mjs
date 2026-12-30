@@ -65,22 +65,13 @@ export function createWidgetFlow({
         var els = get_elements();
         var renderer = get_renderer();
         var status = screen === 'shop' && els.status ? els.status.textContent : '';
-        var save = screen === 'levels' ? get_save() : null;
-        var key = [screen, fw(), fh(), ui_s(), status,
-            save ? save.total_score : '', save ? save.coin_wallet : ''].join('|');
+        var key = [screen, fw(), fh(), ui_s(), status].join('|');
         if (key === layout_cache_key) { return layout_cache; }
         var w = fw(), h = fh(), s = ui_s();
         if (screen === 'levels') {
-            layout_cache = AGLayout.levels(w, h, s, LEVELS.length, {
-                score: save.total_score, wallet: save.coin_wallet,
-                scoreLabel: 'Score : ', walletLabel: 'Pièces : ', scale: ts(1),
-                width: function(text, scale, big) { return renderer.text_width(text, scale, big); },
-                lineHeight: function(scale, big) { return renderer.text_line_height(scale, big); },
-                fit: function(text, maxW, desired, big) {
-                    return renderer.fit_text_scale(text, maxW, desired, big);
-                },
-                wrap: wrap_text
-            });
+            // The level-select header no longer shows the total score or the
+            // coin wallet (v60), so the layout does not depend on the save.
+            layout_cache = AGLayout.levels(w, h, s, LEVELS.length, ts(1));
         } else if (screen === 'game') { layout_cache = renderer.hudLayout || AGLayout.game(w, h, s); }
         else if (screen === 'shop') { layout_cache = AGLayout.shop(w, h, s, BUYABLES, status, wrap_text, renderer.text_line_height(ts(1))); }
         else if (screen === 'settings') { layout_cache = AGLayout.settings(w, h, s); }

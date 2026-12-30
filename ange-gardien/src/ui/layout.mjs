@@ -176,66 +176,36 @@ const AGLayout = (function() {
         };
     }
 
-    function level_header(w, scale, isNarrow, T, text) {
+    function level_header(w, scale, isNarrow, T, textScale) {
         var tier = T.tier;
-        var marginX = ux(scale, 8), gap = ux(scale, 16), coinGap = ux(scale, 4);
-        var coinSize = ux(scale, tier === 0 ? 16 : 12);
-        var scoreY = ux(scale, (isNarrow ? [24, 32, 14] : [44, 24, 14])[tier]);
-        var scoreText = text.scoreLabel + text.score;
-        var walletText = text.walletLabel + text.wallet;
-        var maxW = Math.max(1, w - 2 * marginX);
-        var lineScale = text.fit(scoreText + walletText,
-            Math.max(1, maxW - gap - coinSize - coinGap), text.scale, false);
-        var groupW = text.width(scoreText, lineScale, false) + gap + coinSize + coinGap +
-            text.width(walletText, lineScale, false);
-        var lineH = Math.max(coinSize, text.lineHeight(lineScale, false)) + ux(scale, 4);
-        var lines = [];
-        function centeredTextY(y) {
-            return y + Math.round((coinSize - text.lineHeight(lineScale, false)) / 2);
-        }
-        if (groupW <= maxW) {
-            lines.push({ kind: 'group', y: scoreY, textY: centeredTextY(scoreY), scale: lineScale,
-                text: scoreText, walletText: walletText, coinSize: coinSize, gap: gap, coinGap: coinGap });
-        } else {
-            var scoreLines = text.wrap(scoreText, maxW, lineScale);
-            var walletLines = text.wrap(walletText, Math.max(1, maxW - coinSize - coinGap), lineScale);
-            var i, y;
-            for (i = 0; i < scoreLines.length; i++) {
-                y = scoreY + i * lineH;
-                lines.push({ kind: 'score', y: y, textY: y, scale: lineScale, text: scoreLines[i] });
-            }
-            for (i = 0; i < walletLines.length; i++) {
-                y = scoreY + (scoreLines.length + i) * lineH;
-                lines.push({ kind: 'wallet', y: y, textY: centeredTextY(y), scale: lineScale,
-                    text: walletLines[i], coinSize: coinSize, coinGap: coinGap });
-            }
-        }
-        var extraH = Math.max(0, lines.length - 1) * lineH;
         var titleY = ux(scale, (isNarrow ? [2, 4, 2] : [8, 6, 2])[tier]);
         var header = {
             title: { x: isNarrow ? Math.round(w / 2) : ux(scale, [24, 12, 8][tier]),
-                y: titleY, scale: !isNarrow && tier === 0 ? Math.max(1, Math.round(scale * 2)) : text.scale,
+                y: titleY, scale: !isNarrow && tier === 0 ? Math.max(1, Math.round(scale * 2)) : textScale,
                 big: tier === 0, centered: isNarrow, text: 'Niveaux' },
-            score: { lines: lines, lineH: lineH },
             jackpot: null
         };
         if (tier === 0 || (isNarrow && tier === 1)) {
-            var jackpotY = ux(scale, tier === 0 ? (isNarrow ? 42 : 12) : 20);
-            var vegY = tier === 0 ? ux(scale, isNarrow ? 54 : 24) : null;
+            // The total-score and coin-wallet readouts left the level-select
+            // header (v60): on narrow tier 0 the jackpot block moves up into
+            // their slot (24/36 instead of 42/54) and every tier's header
+            // height shrinks to hug the remaining content (see levels()).
+            var jackpotY = ux(scale, tier === 0 ? (isNarrow ? 24 : 12) : 20);
+            var vegY = tier === 0 ? ux(scale, isNarrow ? 36 : 24) : null;
             header.jackpot = {
-                y: jackpotY + (jackpotY > scoreY ? extraH : 0),
-                vegY: vegY === null ? null : vegY + (vegY > scoreY ? extraH : 0),
+                y: jackpotY,
+                vegY: vegY,
                 vegSize: ux(scale, isNarrow ? 16 : 20),
                 vegGap: ux(scale, isNarrow ? 3 : 4),
-                marginX: ux(scale, 24), centered: isNarrow, scale: text.scale,
+                marginX: ux(scale, 24), centered: isNarrow, scale: textScale,
                 starY: !isNarrow && tier === 0 ? titleY + ux(scale, 2) : null,
                 starSize: ux(scale, 16), starGap: ux(scale, 4)
             };
         }
-        return { header: header, extraH: extraH };
+        return header;
     }
 
-    function levels(w, h, scale, count, text) {
+    function levels(w, h, scale, count, textScale) {
         var isNarrow = narrow(w, h, scale);
         var cols = isNarrow ? 2 : (w < ux(scale, 500) ? 3 : 6);
         var cellW = ux(scale, 76);
@@ -258,22 +228,23 @@ const AGLayout = (function() {
         var gx0 = Math.round((w - gridW) / 2);
         // Height tiers (short frames): the forced touch scale can leave less
         // than one full cell row in the scroll viewport, which no scroll
-        // position can reveal. Pick the first tier whose chrome, including
-        // any wrapped score lines, still leaves one full row visible.
+        // position can reveal. Pick the first tier whose chrome still leaves
+        // one full row visible. The header heights hug the remaining content
+        // (title + jackpot block) since the score/wallet readouts left the
+        // header (v60) — see level_header for the block positions.
         var bottomGap = ux(scale, 8);
         var tiers = [
-            { tier: 0, headerH: isNarrow ? ux(scale, 72) : ux(scale, 60),
+            { tier: 0, headerH: isNarrow ? ux(scale, 54) : ux(scale, 46),
                 navH: isNarrow ? ux(scale, 44) : ux(scale, 50),
                 cellH: ux(scale, 56), gapY: ux(scale, 12), navBtnH: ux(scale, 32) },
-            { tier: 1, headerH: isNarrow ? ux(scale, 44) : ux(scale, 38),
+            { tier: 1, headerH: isNarrow ? ux(scale, 33) : ux(scale, 20),
                 navH: ux(scale, 36),
                 cellH: ux(scale, 40), gapY: ux(scale, 8), navBtnH: ux(scale, 24) },
-            { tier: 2, headerH: ux(scale, 28), navH: ux(scale, 24),
+            { tier: 2, headerH: ux(scale, 16), navH: ux(scale, 24),
                 cellH: ux(scale, 28), gapY: ux(scale, 4), navBtnH: ux(scale, 20) }
         ];
         var candidates = tiers.map(function(T) {
-            var built = level_header(w, scale, isNarrow, T, text);
-            return { T: T, header: built.header, headerH: T.headerH + built.extraH };
+            return { T: T, header: level_header(w, scale, isNarrow, T, textScale), headerH: T.headerH };
         });
         var ti = 0;
         while (ti < candidates.length - 1 &&
