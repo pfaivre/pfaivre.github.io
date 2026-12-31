@@ -692,6 +692,341 @@ test('render: disabled wood button composites via offscreen canvas at reduced al
     }
 });
 
+function seasonal_face_harness() {
+    const mainCalls = [], canvases = [];
+    const mainCtx = { fillStyle: '', globalAlpha: 1, imageSmoothingEnabled: false,
+        fillRect: function() { mainCalls.push({ type: 'fillRect', style: this.fillStyle, args: Array.prototype.slice.call(arguments) }); },
+        drawImage: function() { mainCalls.push({ type: 'drawImage', alpha: this.globalAlpha, args: Array.prototype.slice.call(arguments) }); },
+        strokeRect: function() { mainCalls.push({ type: 'strokeRect', args: Array.prototype.slice.call(arguments) }); },
+        getTransform: function() { return { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }; },
+        save: function() {}, restore: function() {}, translate: function() {}, rotate: function() {} };
+    const origDocument = globalThis.document;
+    globalThis.document = { createElement: function() {
+        const calls = [];
+        const ctx = { fillStyle: '', globalAlpha: 1, imageSmoothingEnabled: true,
+            fillRect: function() { calls.push({ type: 'fillRect', style: this.fillStyle, args: Array.prototype.slice.call(arguments) }); },
+            clearRect: function() { calls.push({ type: 'clearRect', args: Array.prototype.slice.call(arguments) }); },
+            drawImage: function() { calls.push({ type: 'drawImage', args: Array.prototype.slice.call(arguments) }); },
+            strokeRect: function() {}, save: function() {}, restore: function() {},
+            translate: function() {}, rotate: function() {} };
+        const canvas = { width: 0, height: 0, getContext: function() { return ctx; } };
+        canvases.push({ canvas, ctx, calls });
+        return canvas;
+    } };
+    const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return mainCtx; } });
+    r.atlas = null; r.frames = {};
+    r.uiLayout = { scale: 1 };
+    r.wood_texture = function(w, h) { return { width: w, height: h }; };
+    return { r, mainCtx, mainCalls, canvases,
+        restore: function() { globalThis.document = origDocument; } };
+}
+
+test('render: seasonal button faces are cached and shared without caching dynamic state', () => {
+    const h = seasonal_face_harness();
+    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
+    const draws = () => h.mainCalls.filter(c => c.type === 'drawImage');
+    try {
+        h.r.draw_button(base);
+        assertEqual(h.canvases.length, 1, 'first seasonal face bakes one canvas');
+        const face = h.canvases[0].canvas;
+        const bakeCalls = h.canvases[0].calls.length;
+        assertTrue(bakeCalls > 20, 'first bake contains the seasonal raster work');
+        assertEqual(draws().length, 1, 'first presentation is one face blit');
+        assertDeepEqual(draws()[0].args.slice(5), [23, 134, 78, 74],
+            'winter padding and destination preserve the overhang');
+        assertEqual(h.mainCalls.filter(c => c.type === 'fillRect').length, 0,
+            'seasonal fills do not leak onto the main context');
+
+        h.r.draw_button(base);
+        assertEqual(h.canvases.length, 1, 'same face is a cache hit');
+        assertEqual(h.canvases[0].calls.length, bakeCalls, 'cache hit does not rebake');
+        assertEqual(draws()[1].args[0], face, 'cache hit presents the same canvas');
+
+        h.r.draw_button(Object.assign({}, base, { disabled: true }));
+        assertEqual(h.canvases.length, 1, 'disabled face shares the enabled artwork');
+        assertEqual(draws()[2].args[0], face, 'disabled presentation uses the cached face');
+        assertEqual(draws()[2].alpha, 0.35, 'disabled alpha is applied only at presentation');
+        assertEqual(h.mainCtx.globalAlpha, 1, 'disabled alpha is restored');
+        assertEqual(h.canvases[0].calls.length, bakeCalls, 'disabled cache hit does not rebake');
+
+        const labels = [];
+        h.r.draw_text_left = function(x, y, text) { labels.push(text); };
+        h.r.draw_button(Object.assign({}, base, { x: 100, y: 200, pressed: true, focused: true, label: '13' }));
+        h.r.draw_button(Object.assign({}, base, { x: 100, y: 200, pressed: true, focused: true, label: '14' }));
+        assertEqual(h.canvases.length, 1, 'position, pressed, focus and label stay out of the key');
+        assertDeepEqual(labels, ['13', '14'], 'labels are redrawn dynamically');
+        assertEqual(h.mainCalls.filter(c => c.type === 'strokeRect').length, 4,
+            'focus rings are redrawn dynamically');
+        assertDeepEqual(draws()[3].args.slice(5), [99, 195, 78, 74],
+            'pressed offset is applied at presentation, not baked into the face');
+        assertEqual(draws()[4].args[0], face, 'dynamic state still uses the same face');
+    } finally {
+        h.restore();
+    }
+});
+
+test('render: seasonal button face cache keys cover artwork inputs and scale', () => {
+    const h = seasonal_face_harness();
+    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
+    try {
+        h.r.draw_button(base);
+        h.r.draw_button(Object.assign({}, base, { theme: 'autumn' }));
+        h.r.draw_button(Object.assign({}, base, { wood_seed: 14 }));
+        h.r.draw_button(Object.assign({}, base, { w: 77 }));
+        assertEqual(h.canvases.length, 4, 'theme, seed and dimensions are distinct cache keys');
+        h.r.draw_button(base);
+        assertEqual(h.canvases.length, 4, 'returning to an earlier key is a hit');
+
+        h.r.uiLayout = { scale: 2 };
+        const scaled = Object.assign({}, base, { x: 48, y: 280, w: 152, h: 112 });
+        h.r.draw_button(scaled);
+        assertEqual(h.canvases.length, 5, 'a scale change invalidates the old artwork');
+        h.r.draw_button(scaled);
+        assertEqual(h.canvases.length, 5, 'the new scale reuses its own cache entry');
+
+        for (let seed = 100; seed < 140; seed++) {
+            h.r.draw_button(Object.assign({}, scaled, { wood_seed: seed }));
+        }
+        assertTrue(Object.keys(h.r._seasonalButtonFaces.entries).length <= 32,
+            'the face cache remains bounded');
+    } finally {
+        h.restore();
+    }
+});
+
+test('render: hovered seasonal buttons keep the direct wood-wash and detail order', () => {
+    const h = seasonal_face_harness();
+    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter', hover: true };
+    try {
+        h.r.draw_button(base);
+        h.r.draw_button(base);
+        assertEqual(h.canvases.length, 0, 'hover bypasses the face cache');
+        const calls = h.mainCalls;
+        const wash = calls.findIndex(c => c.type === 'fillRect' && c.style === 'rgba(255,255,255,0.10)');
+        const snow = calls.findIndex(c => c.type === 'fillRect' && c.style === '#e4f0f8');
+        assertTrue(wash >= 0 && snow > wash, 'hover wash is painted before seasonal details');
+        assertTrue(calls.filter(c => c.type === 'fillRect').length > 100,
+            'hover retains the direct seasonal raster path');
+    } finally {
+        h.restore();
+    }
+});
+
+function seasonal_device_harness() {
+    const mainCalls = [], canvases = [], stack = [];
+    let transform = { a: 2.625, b: 0, c: 0, d: 2.625, e: 0.25, f: 0.5 };
+    const mainCtx = { fillStyle: '', globalAlpha: 1, imageSmoothingEnabled: false,
+        fillRect: function() { mainCalls.push({ type: 'fillRect', style: this.fillStyle, args: Array.prototype.slice.call(arguments) }); },
+        drawImage: function() { mainCalls.push({ type: 'drawImage', alpha: this.globalAlpha,
+            args: Array.prototype.slice.call(arguments), transform: Object.assign({}, transform) }); },
+        strokeRect: function() { mainCalls.push({ type: 'strokeRect', args: Array.prototype.slice.call(arguments) }); },
+        getTransform: function() { return transform; },
+        setTransform: function(a, b, c, d, e, f) {
+            transform = { a: a, b: b, c: c, d: d, e: e, f: f };
+            mainCalls.push({ type: 'setTransform', args: [a, b, c, d, e, f] });
+        },
+        save: function() { stack.push(transform); },
+        restore: function() { if (stack.length) { transform = stack.pop(); } },
+        translate: function() {}, rotate: function() {} };
+    const origDocument = globalThis.document;
+    globalThis.document = { createElement: function() {
+        const calls = [], transforms = [];
+        const ctx = { fillStyle: '', globalAlpha: 1, imageSmoothingEnabled: true,
+            fillRect: function() { calls.push({ type: 'fillRect', style: this.fillStyle, args: Array.prototype.slice.call(arguments) }); },
+            clearRect: function() { calls.push({ type: 'clearRect', args: Array.prototype.slice.call(arguments) }); },
+            drawImage: function() { calls.push({ type: 'drawImage', args: Array.prototype.slice.call(arguments) }); },
+            setTransform: function(a, b, c, d, e, f) { transforms.push([a, b, c, d, e, f]); },
+            strokeRect: function() {}, save: function() {}, restore: function() {},
+            translate: function() {}, rotate: function() {} };
+        const canvas = { width: 0, height: 0, getContext: function() { return ctx; } };
+        canvases.push({ canvas, ctx, calls, transforms });
+        return canvas;
+    } };
+    const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return mainCtx; } });
+    r.atlas = null; r.frames = {};
+    r.dpr = 2.625; r.renderScale = 1;
+    r.uiLayout = { scale: 1 };
+    r.wood_texture = function(w, h) { return { width: w, height: h }; };
+    return { r, mainCtx, mainCalls, canvases,
+        setTransform: function(m) { transform = m; },
+        restore: function() { globalThis.document = origDocument; } };
+}
+
+test('render: fractional seasonal faces use settled phase-baked device blits', () => {
+    const h = seasonal_device_harness();
+    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
+    const draws = () => h.mainCalls.filter(c => c.type === 'drawImage' && c.args.length === 3);
+    try {
+        h.r.draw_button(base);
+        assertEqual(h.canvases.length, 0, 'the first position frame keeps the direct path');
+        assertTrue(h.mainCalls.filter(c => c.type === 'fillRect').length > 100,
+            'the moving fallback retains seasonal rasterization');
+
+        h.r.draw_button(base);
+        assertEqual(h.canvases.length, 1, 'the second settled frame bakes one device face');
+        const face = h.canvases[0].canvas;
+        const bakeCalls = h.canvases[0].calls.length;
+        assertDeepEqual([face.width, face.height], [210, 44],
+            'the bake covers the cropped details at backing resolution');
+        assertDeepEqual(h.canvases[0].transforms[0], [2.625, 0, 0, 2.625, 2.625, 2.125],
+            'the bake preserves the fractional device phase');
+        assertDeepEqual(draws()[0].args.slice(1), [58, 358],
+            'presentation uses the integer device origin');
+        assertDeepEqual(draws()[0].transform, { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 },
+            'presentation is a one-to-one identity blit');
+
+        h.r.draw_button(base);
+        assertEqual(h.canvases.length, 1, 'a settled repeat is a cache hit');
+        assertEqual(h.canvases[0].calls.length, bakeCalls, 'a hit does not rebake');
+
+        const moved = Object.assign({}, base, { x: 32, y: 148 });
+        h.r.draw_button(moved);
+        assertEqual(h.canvases.length, 1, 'a changed position uses the direct path for one frame');
+        h.r.draw_button(moved);
+        assertEqual(h.canvases.length, 1, 'the same phase at a new integer position shares artwork');
+        assertEqual(draws()[draws().length - 1].args[0], face, 'the moved button reuses the same canvas');
+        assertDeepEqual(draws()[draws().length - 1].args.slice(1), [79, 379],
+            'only the presentation origin changes with position');
+
+        const shifted = Object.assign({}, base, { x: 33, y: 148 });
+        h.r.draw_button(shifted);
+        h.r.draw_button(shifted);
+        assertEqual(h.canvases.length, 2, 'a different fractional phase has a distinct bake');
+
+        h.setTransform({ a: 1.5, b: 0, c: 0, d: 1.5, e: 0, f: 0 });
+        h.r.draw_button(base);
+        h.r.draw_button(base);
+        assertEqual(h.canvases.length, 3, 'backing scale is part of the device cache key');
+
+        const beforeFallback = h.canvases.length;
+        h.setTransform({ a: 2.625, b: 1, c: 0, d: 2.625, e: 0.25, f: 0.5 });
+        h.r.draw_button(Object.assign({}, base, { x: 100, y: 200 }));
+        assertEqual(h.canvases.length, beforeFallback, 'rotated transforms retain the direct fallback');
+    } finally {
+        h.restore();
+    }
+});
+
+test('render: seasonal cache tracks CTM movement and rejects unsupported state', () => {
+    const h = seasonal_device_harness();
+    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
+    const draws = () => h.mainCalls.filter(c => c.type === 'drawImage' && c.args.length === 3);
+    try {
+        h.r.draw_button(base);
+        h.r.draw_button(base);
+        assertEqual(h.canvases.length, 1, 'the initial settled face is cached');
+        const face = h.canvases[0].canvas;
+        const fills = h.mainCalls.filter(c => c.type === 'fillRect').length;
+
+        // The widget stays at the same coordinates; only the CTM translation
+        // changes, by an integer number of device pixels (the phase is unchanged).
+        h.setTransform({ a: 2.625, b: 0, c: 0, d: 2.625, e: 21.25, f: 0.5 });
+        h.r.draw_button(base);
+        assertEqual(h.canvases.length, 1, 'CTM-only movement uses the direct path');
+        assertTrue(h.mainCalls.filter(c => c.type === 'fillRect').length > fills,
+            'the CTM-moving frame really redraws seasonal details');
+        h.r.draw_button(base);
+        assertEqual(h.canvases.length, 1, 'the settled CTM reuses the same-phase artwork');
+        assertEqual(draws()[draws().length - 1].args[0], face, 'CTM movement does not duplicate the face');
+        assertDeepEqual(draws()[draws().length - 1].args.slice(1), [79, 358],
+            'the new CTM translation is applied at presentation');
+
+        const beforeState = h.canvases.length;
+        h.mainCtx.globalCompositeOperation = 'multiply';
+        h.r.draw_button(Object.assign({}, base, { x: 100, y: 200 }));
+        h.r.draw_button(Object.assign({}, base, { x: 100, y: 200 }));
+        assertEqual(h.canvases.length, beforeState, 'non-default compositing bypasses the cache');
+        h.mainCtx.globalCompositeOperation = 'source-over';
+        h.mainCtx.filter = 'blur(1px)';
+        h.r.draw_button(Object.assign({}, base, { x: 120, y: 220 }));
+        h.r.draw_button(Object.assign({}, base, { x: 120, y: 220 }));
+        assertEqual(h.canvases.length, beforeState, 'non-default filters bypass the cache');
+        h.mainCtx.filter = 'none';
+        h.mainCtx.imageSmoothingEnabled = true;
+        h.r.draw_button(Object.assign({}, base, { x: 140, y: 240 }));
+        h.r.draw_button(Object.assign({}, base, { x: 140, y: 240 }));
+        assertEqual(h.canvases.length, beforeState, 'enabled smoothing mismatches bypass the cache');
+    } finally {
+        h.restore();
+    }
+});
+
+test('render: integer DPR with a fractional CTM uses device details, not a full-face blit', () => {
+    const h = seasonal_device_harness();
+    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
+    try {
+        h.r.dpr = 3; h.r.renderScale = 3;
+        h.setTransform({ a: 1, b: 0, c: 0, d: 1, e: 0.25, f: 0.5 });
+        h.r.draw_button(base);
+        h.r.draw_button(base);
+        assertEqual(h.canvases.length, 1, 'the fractional CTM uses one details bake');
+        assertDeepEqual([h.canvases[0].canvas.width, h.canvases[0].canvas.height], [83, 20],
+            'the integer-DPR transition path uses cropped device details');
+        assertEqual(h.r._seasonalButtonFaces, undefined, 'the legacy full-face cache is not selected');
+        assertTrue(h.mainCalls.some(c => c.type === 'drawImage' && c.args.length === 5),
+            'wood is still drawn directly under the fractional CTM');
+    } finally {
+        h.restore();
+    }
+});
+
+test('render: unknown CTM keeps enabled seasonal buttons direct', () => {
+    const h = seasonal_face_harness();
+    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
+    try {
+        h.mainCtx.getTransform = undefined;
+        h.r.draw_button(base);
+        h.r.draw_button(base);
+        assertEqual(h.canvases.length, 0, 'an unavailable CTM never proves the legacy path safe');
+        assertTrue(h.mainCalls.filter(c => c.type === 'fillRect').length > 100,
+            'unknown CTM retains the direct seasonal renderer');
+    } finally {
+        h.restore();
+    }
+});
+
+test('render: omitted seasonal seeds keep the direct fallback', () => {
+    const h = seasonal_face_harness();
+    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, theme: 'winter' };
+    try {
+        h.r.draw_button(base);
+        h.r.draw_button(base);
+        assertEqual(h.canvases.length, 0, 'an omitted seed is not normalized into different cached artwork');
+        assertTrue(h.mainCalls.filter(c => c.type === 'fillRect').length > 100,
+            'the omitted-seed path remains the original direct renderer');
+    } finally {
+        h.restore();
+    }
+});
+
+test('render: fractional seasonal device caches remain bounded', () => {
+    const h = seasonal_device_harness();
+    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, theme: 'winter' };
+    try {
+        for (let seed = 100; seed < 180; seed++) {
+            const b = Object.assign({}, base, { wood_seed: seed });
+            h.r.draw_button(b);
+            h.r.draw_button(b);
+        }
+        assertTrue(Object.keys(h.r._seasonalButtonDeviceFaces.entries).length <= 16,
+            'device artwork entries remain bounded');
+        assertTrue(Object.keys(h.r._seasonalButtonDeviceFaces.positions).length <= 64,
+            'position bookkeeping remains bounded');
+        assertEqual(Object.keys(h.r._seasonalButtonDeviceFaces.positions).length, 16,
+            'the position-cache eviction path is exercised');
+        const beforeOversized = h.canvases.length;
+        assertEqual(h.r.seasonal_button_face(5000, 5000, 'winter', 1, 1, 1), null,
+            'oversized legacy artwork is rejected before allocation');
+        assertEqual(h.r.seasonal_button_details_device(5000, 5000, 'autumn', 1, 1, 1, 24, 140), null,
+            'the first oversized device call remains a direct fallback');
+        assertEqual(h.r.seasonal_button_details_device(5000, 5000, 'autumn', 1, 1, 1, 24, 140), null,
+            'the settled oversized device call is rejected before allocation');
+        assertEqual(h.canvases.length, beforeOversized, 'oversized entries allocate no canvas');
+    } finally {
+        h.restore();
+    }
+});
+
 test('render: softened corners hold on the raster — corners untouched, overlays painted once', () => {
     function buttonRaster(scale, opts) {
         const rc = raster_ctx(160, 80);
