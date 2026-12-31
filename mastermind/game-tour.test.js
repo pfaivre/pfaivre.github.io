@@ -248,6 +248,26 @@ test('tour: placement awaits each palette animation and blocks interruption', as
     assert.deepStrictEqual(snapshot(), real);
 });
 
+test('tour: spotlight glow pulses while its outline stays solid', () => {
+    const css = readSource('game.css');
+    const base = css.match(/\.mastermind-tour-spotlight\s*\{([^}]*)\}/);
+    const keyframes = css.match(/@keyframes spotlight-pulse\s*\{([\s\S]*?)\n\}/);
+    const reduced = css.match(/@media \(prefers-reduced-motion: no-preference\)\s*\{\s*\.mastermind-tour-spotlight\s*\{([^}]*)\}/);
+    const dark = css.match(/@media \(prefers-color-scheme: dark\)\s*\{[\s\S]*?\.mastermind-tour-spotlight\s*\{([^}]*)\}/);
+    const forced = css.match(/@media \(forced-colors: active\)\s*\{[\s\S]*?\.mastermind-tour-spotlight\s*\{([^}]*)\}/);
+    assert.ok(base && base[1].includes('--spotlight: #b8860b;'));
+    assert.ok(base[1].includes('outline: 3px solid var(--spotlight);'));
+    assert.ok(base[1].includes('filter: drop-shadow(0 0 6px var(--spotlight-glow));'));
+    assert.ok(keyframes && keyframes[1].includes('filter: drop-shadow(0 0 14px var(--spotlight-glow));'));
+    assert.ok(!keyframes[1].includes('outline'), 'pulse never dims or changes the outline');
+    assert.ok(reduced && reduced[1].includes('animation: spotlight-pulse 1.8s ease-in-out infinite;'));
+    assert.ok(dark && dark[1].includes('--spotlight: #f5b82e;'));
+    assert.ok(dark[1].includes('--spotlight-glow: rgba(245, 184, 46, 0.55);'));
+    assert.ok(forced && forced[1].includes('outline-color: CanvasText;'));
+    assert.ok(forced[1].includes('filter: none;'));
+    assert.ok(forced[1].includes('animation: none;'));
+});
+
 test('tour: game HTML and offline shell are wired', () => {
     const html = readSource('game.html');
     const sw = readSource('sw.js');
