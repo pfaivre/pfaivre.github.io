@@ -17,13 +17,16 @@
     const identity = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
     const fractional = { a: 2.625, b: 0, c: 0, d: 2.625, e: 0.25, f: 0.5 };
     // Grouped offscreen compositing is not byte-identical to direct
-    // per-primitive compositing at fractional phases. Five channel levels is
-    // the regression budget for this production-like matrix (maximum 4 here;
-    // independent review observed 5), not a universal visual-equivalence
-    // proof. Non-production stress transforms are outside this budget. The
-    // residual remains a documented waiver candidate and real-device visual
-    // sign-off is still a release gate.
-    const DEVICE_RESIDUAL_BUDGET = 5;
+    // per-primitive compositing at fractional phases. These are explicit
+    // regression budgets, not universal visual-equivalence proofs. The
+    // production-like matrix has a five-channel budget (maximum 4 here;
+    // independent review observed 5); focused fractional cases have their own
+    // four-channel budget from corrected-size independent reviews. Every
+    // other case defaults to exact zero. Non-production stress transforms are
+    // outside both budgets. The residual remains a documented waiver candidate
+    // and real-device visual sign-off is still a release gate.
+    const MATRIX_DEVICE_RESIDUAL_BUDGET = 5;
+    const FOCUSED_DEVICE_RESIDUAL_BUDGET = 4;
     const failures = [], measurements = [];
 
     function options(overrides) {
@@ -33,11 +36,36 @@
     function renderer(o) {
       const canvas = document.createElement('canvas');
       canvas.width = o.width; canvas.height = o.height;
-      const r = new Renderer(canvas);
+      // Renderer.resize() uses the CSS rect, not the requested backing-store
+      // attributes. A detached canvas otherwise has a 0x0 rect and silently
+      // falls back to 544x384, invalidating both comparisons and coverage.
+      canvas.getBoundingClientRect = function() {
+        return { x: 0, y: 0, left: 0, top: 0, right: o.width, bottom: o.height,
+          width: o.width, height: o.height };
+      };
+      // These cases specify exact backing-store dimensions and identity-DPR
+      // transforms. Pin DPR only during the synchronous constructor resize so
+      // the host browser cannot rescale the requested geometry.
+      const dprDescriptor = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio');
+      let r;
+      try {
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 1 });
+        r = new Renderer(canvas);
+      } finally {
+        if (dprDescriptor) { Object.defineProperty(window, 'devicePixelRatio', dprDescriptor); }
+        else { delete window.devicePixelRatio; }
+      }
+      if (r.viewW !== o.width || r.viewH !== o.height ||
+          r.canvas.width !== o.width || r.canvas.height !== o.height ||
+          r.dpr !== 1 || r.renderScale !== 1) {
+        throw new Error('geometry expected ' + o.width + 'x' + o.height +
+          ', got view ' + r.viewW + 'x' + r.viewH + ', canvas ' +
+          r.canvas.width + 'x' + r.canvas.height + ', dpr ' + r.dpr +
+          ', renderScale ' + r.renderScale);
+      }
       r.atlas = null; r.frames = {};
       r.uiLayout = { scale: o.scale };
       r.ui_frame = { x: 0, y: 0, w: o.frameW || o.width, h: o.frameH || o.height };
-      r.dpr = 1; r.renderScale = 1;
       return r;
     }
 
@@ -124,10 +152,12 @@
       return { max: max, changed: changed, mean: changed ? total / (changed * 4) : 0 };
     }
 
+    function imageData(r) {
+      return r.ctx.getImageData(0, 0, r.canvas.width, r.canvas.height).data;
+    }
+
     function compareCanvases(a, b) {
-      const w = a.canvas.width, h = a.canvas.height;
-      return compareData(a.ctx.getImageData(0, 0, w, h).data,
-        b.ctx.getImageData(0, 0, w, h).data);
+      return compareData(imageData(a), imageData(b));
     }
 
     function compareLayers(a, b) {
@@ -140,27 +170,37 @@
       return state && state[route] ? Object.keys(state[route].entries).length : 0;
     }
 
-    function verdict(name, delta, count, expectCached, limit) {
-      const ok = delta.max <= limit && (expectCached ? count > 0 : count === 0);
+    function verdict(name, delta, count, expectCached, limit, directDelta) {
+      // Opaque backgrounds make a simple nontransparent-pixel check useless.
+      // Require the direct reference to differ from the same scene with no
+      // button, proving that the intended artwork is actually on-canvas.
+      const directVisible = directDelta.changed > 0;
+      const ok = directVisible && delta.max <= limit && (expectCached ? count > 0 : count === 0);
       measurements.push(name + '=' + (ok ? 'PASS' : 'FAIL') +
-        '(max=' + delta.max + ',changed=' + delta.changed + ',cache=' + count + ')');
+        '(max=' + delta.max + ',changed=' + delta.changed + ',cache=' + count +
+        ',direct=' + directDelta.changed + ',limit=' + limit + ')');
       if (!ok) {
         failures.push(name + ' max=' + delta.max + ' changed=' + delta.changed +
-          ' cache=' + count + ' expectedCached=' + expectCached + ' limit=' + limit);
+          ' cache=' + count + ' expectedCached=' + expectCached + ' limit=' + limit +
+          ' directChanged=' + directDelta.changed);
       }
     }
 
-    function limitFor(route, expectCached, o) {
-      if (o.limit !== undefined) { return o.limit; }
-      return expectCached ? (route === 'device' ? DEVICE_RESIDUAL_BUDGET : 0) : 0;
+    function limitFor(o) {
+      // Exact zero is the default. Only explicitly identified fractional
+      // cases opt into a residual budget; fallbacks never inherit one.
+      return o.limit === undefined ? 0 : o.limit;
     }
 
     function run(name, route, m, clip, opaque, expectCached, overrides) {
       const o = options(overrides), got = renderer(o), want = renderer(o);
       cached(got, o, m, clip, opaque);
       direct(want, o, m, clip, opaque);
-      verdict(name, compareCanvases(got, want), cacheCount(got, route), expectCached,
-        limitFor(route, expectCached, o));
+      const delta = compareCanvases(got, want), wantData = imageData(want);
+      const restores = begin(want, m, clip, opaque);
+      end(want, restores);
+      const directDelta = compareData(wantData, imageData(want));
+      verdict(name, delta, cacheCount(got, route), expectCached, limitFor(o), directDelta);
     }
 
     function runCapture(name, route, m, clip, expectCached, overrides) {
@@ -180,8 +220,13 @@
       AGTransition.capture_content(got);
       const gotLayer = AGTransition.capture_content(got);
       const wantLayer = AGTransition.capture_content(want);
-      verdict(name, compareLayers(gotLayer, wantLayer), cacheCount(got, route), expectCached,
-        limitFor(route, expectCached, o));
+      const delta = compareLayers(gotLayer, wantLayer);
+      want.ui_draw = function(self) {
+        const restores = begin(self, m, clip, false);
+        end(self, restores);
+      };
+      const directDelta = compareLayers(wantLayer, AGTransition.capture_content(want));
+      verdict(name, delta, cacheCount(got, route), expectCached, limitFor(o), directDelta);
     }
 
     function check(name, ok, details) {
@@ -236,12 +281,15 @@
       run('legacy-contained-opaque', 'face', identity, [0, 0, 300, 300], true, true);
       run('device-intersecting-transparent', 'device', fractional, [0, 100, 300, 40], false, false);
       run('device-intersecting-opaque', 'device', fractional, [0, 100, 300, 40], true, false);
-      run('device-contained-transparent', 'device', fractional, [0, 0, 300, 300], false, true);
-      run('device-contained-opaque', 'device', fractional, [0, 0, 300, 300], true, true);
+      run('device-contained-transparent', 'device', fractional, [0, 0, 300, 300], false, true,
+        { limit: FOCUSED_DEVICE_RESIDUAL_BUDGET });
+      run('device-contained-opaque', 'device', fractional, [0, 0, 300, 300], true, true,
+        { limit: FOCUSED_DEVICE_RESIDUAL_BUDGET });
       run('legacy-scroll-intersecting', 'face', identity, { scroll: [100, 300, 40] }, false, false);
       run('legacy-scroll-contained', 'face', identity, { scroll: [0, 300, 300] }, true, true);
       run('device-scroll-intersecting', 'device', fractional, { scroll: [100, 300, 40] }, false, false);
-      run('device-scroll-contained', 'device', fractional, { scroll: [0, 300, 300] }, true, true);
+      run('device-scroll-contained', 'device', fractional, { scroll: [0, 300, 300] }, true, true,
+        { limit: FOCUSED_DEVICE_RESIDUAL_BUDGET });
 
       // Raw clips and unknown outer clips must never be treated as clip-free.
       run('legacy-raw-transparent', 'face', identity, { raw: [0.5, 140.5, 300, 20.25] }, false, false);
@@ -253,21 +301,24 @@
       run('device-unknown-outer', 'device', fractional,
         { outerRaw: [0.5, 100.5, 300, 100], inner: [-1000, -1000, 3000, 3000] }, false, false);
       run('legacy-unclipped', 'face', identity, null, false, true);
-      run('device-unclipped', 'device', fractional, null, false, true);
+      run('device-unclipped', 'device', fractional, null, false, true,
+        { limit: FOCUSED_DEVICE_RESIDUAL_BUDGET });
 
       // Actual transparent transition layers, including the context swap.
       runCapture('legacy-capture-intersecting', 'face', identity, [0, 100, 300, 40], false);
       runCapture('device-capture-intersecting', 'device', fractional, [0, 100, 300, 40], false);
       runCapture('legacy-capture-contained', 'face', identity, [0, 0, 300, 300], true);
-      runCapture('device-capture-contained', 'device', fractional, [0, 0, 300, 300], true);
+      runCapture('device-capture-contained', 'device', fractional, [0, 0, 300, 300], true,
+        { limit: FOCUSED_DEVICE_RESIDUAL_BUDGET });
       runCapture('scaled-capture-intersecting', 'device', { a: 2.625, b: 0, c: 0, d: 2.625, e: 0, f: 0 },
         { scroll: [0, 390, 740] }, false, { width: 1024, height: 2216, scale: 2, frameW: 390,
           button: { x: 32, y: 732, w: 152, h: 112, wood: true, wood_seed: 13, theme: 'winter' } });
 
       runNativeWoodFailure();
 
-      // Production-like scale/phase/season matrix. The budget is reported as
-      // a caveat, while every intersecting/raw case above remains exact-zero.
+      // Production-like scale/phase/season matrix. Only these intended cached
+      // routes receive the matrix budget; the capacity fallback and every
+      // intersecting/raw/unknown case remain exact-zero.
       const matrixTransforms = [
         { a: 1.5, b: 0, c: 0, d: 1.5, e: 0.25, f: 0.5 },
         { a: 2.625, b: 0, c: 0, d: 2.625, e: 0.75, f: 0.25 },
@@ -282,6 +333,7 @@
             run('matrix-' + theme + '-' + index + '-' + (opaque ? 'opaque' : 'transparent'),
               'device', m, [-1000, -1000, 3000, 3000], opaque, expectCached,
               { width: 700, height: 1000, scale: 2,
+                limit: expectCached ? MATRIX_DEVICE_RESIDUAL_BUDGET : 0,
                 button: { x: 32, y: 140, w: 152, h: 112, wood: true, wood_seed: 13, theme: theme } });
           });
         });
