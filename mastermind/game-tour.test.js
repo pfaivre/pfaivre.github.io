@@ -248,6 +248,68 @@ test('tour: placement awaits each palette animation and blocks interruption', as
     assert.deepStrictEqual(snapshot(), real);
 });
 
+test('tour: animated action restores focus to next', async () => {
+    reset_real();
+    const real = snapshot();
+    const previousDocument = globalThis.document;
+    const previous = M.set_mastermind_tour_place_callback(index => {
+        assert.ok(M.place_color(index));
+        return Promise.resolve(true);
+    });
+    try {
+        globalThis.document = undefined;
+        assert.ok(M.mastermind_tour_begin());
+        M.mastermind_tour_install_step(1);
+        const elements = {};
+        const documentStub = {
+            body: {},
+            activeElement: null,
+            getElementById: id => elements[id] || null,
+            querySelectorAll: () => []
+        };
+        [
+            'mastermind-tour-panel', 'mastermind-tour-progress', 'mastermind-tour-title',
+            'mastermind-tour-text', 'btn-mastermind-tour-previous', 'btn-mastermind-tour-next',
+            'btn-mastermind-tour-exit'
+        ].forEach(id => {
+            elements[id] = {
+                textContent: '',
+                disabled: false,
+                setAttribute(name, value) { this[name] = String(value); },
+                focus() { documentStub.activeElement = elements[id]; }
+            };
+        });
+        const next = elements['btn-mastermind-tour-next'];
+        let disabled = false;
+        Object.defineProperty(next, 'disabled', {
+            get() { return disabled; },
+            set(value) {
+                disabled = value;
+                if (value) {
+                    documentStub.activeElement = documentStub.body;
+                }
+            }
+        });
+        globalThis.document = documentStub;
+        documentStub.activeElement = next;
+        const pending = M.on_mastermind_tour_next();
+        assert.ok(M.mastermind_tour_busy);
+        assert.strictEqual(documentStub.activeElement, documentStub.body);
+        await pending;
+        assert.ok(M.mastermind_tour_action_complete);
+        assert.strictEqual(documentStub.activeElement, next);
+    } finally {
+        M.mastermind_tour_restore();
+        M.set_mastermind_tour_place_callback(previous);
+        if (previousDocument === undefined) {
+            delete globalThis.document;
+        } else {
+            globalThis.document = previousDocument;
+        }
+    }
+    assert.deepStrictEqual(snapshot(), real);
+});
+
 test('tour: spotlight glow pulses while its outline stays solid', () => {
     const css = readSource('game.css');
     const base = css.match(/\.mastermind-tour-spotlight\s*\{([^}]*)\}/);

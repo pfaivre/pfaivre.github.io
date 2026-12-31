@@ -365,6 +365,9 @@ export async function on_mastermind_tour_next() {
     }
     var step = MASTERMIND_TOUR_STEPS[mastermind_tour_step_index];
     mastermind_tour_busy = !!step.action;
+    var next = typeof document !== 'undefined' ?
+        document.getElementById('btn-mastermind-tour-next') : null;
+    var restore_focus = mastermind_tour_busy && next && document.activeElement === next;
     if (mastermind_tour_busy) {
         mastermind_tour_render_panel();
     }
@@ -397,6 +400,10 @@ export async function on_mastermind_tour_next() {
         }
         mastermind_tour_apply_highlight();
         mastermind_tour_render_panel();
+    } finally {
+        if (restore_focus && !next.disabled) {
+            next.focus();
+        }
     }
 }
 
