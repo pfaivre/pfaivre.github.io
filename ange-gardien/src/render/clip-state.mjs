@@ -6,7 +6,7 @@
 var contexts = new WeakMap();
 var NO_CLIPS = [];
 
-function matrix(ctx) {
+export function read_axis_aligned_matrix(ctx) {
     if (!ctx || typeof ctx.getTransform !== 'function') { return null; }
     var m;
     try { m = ctx.getTransform(); } catch (e) { return null; }
@@ -114,7 +114,7 @@ export function clip_rect_context(ctx, rect) {
     try {
         ctx.beginPath();
         ctx.rect(rect[0], rect[1], rect[2], rect[3]);
-        var m = matrix(ctx);
+        var m = read_axis_aligned_matrix(ctx);
         state.pending = m ? { rect: { x: rect[0], y: rect[1], w: rect[2], h: rect[3] },
             transform: m } : { unknown: true };
         ctx.clip();

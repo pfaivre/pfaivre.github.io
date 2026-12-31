@@ -1,5 +1,5 @@
 import { make_rng } from '../core/engine.mjs';
-import { clip_allows, clip_allows_local } from './clip-state.mjs';
+import { clip_allows, clip_allows_local, read_axis_aligned_matrix } from './clip-state.mjs';
 
 // Seasonal level-button artwork and its raster cache. This module owns the
 // artwork geometry, cache keys, bounded publication, clip safety and the
@@ -182,24 +182,12 @@ function seasonal_canvas(w, h) {
     }
 }
 
-// Every caller receives an explicit supported flag. Unknown and rotated
-// transforms always take the direct path.
+// Every caller receives an explicit supported flag. Enabled unknown and
+// rotated transforms take the direct path; disabled unsupported transforms
+// retain the legacy alpha-composite scratch fallback below.
 function transform_info(ctx) {
-    if (!ctx || typeof ctx.getTransform !== 'function') {
-        return { supported: false, matrix: null };
-    }
-    var m;
-    try { m = ctx.getTransform(); } catch (e) {
-        return { supported: false, matrix: null };
-    }
-    if (!m || m.b !== 0 || m.c !== 0 || !(m.a > 0) || !(m.d > 0) ||
-            !isFinite(m.a) || !isFinite(m.b) || !isFinite(m.c) ||
-            !isFinite(m.d) || !isFinite(m.e) || !isFinite(m.f)) {
-        return { supported: false, matrix: null };
-    }
-    return { supported: true, matrix: {
-        a: m.a, b: m.b, c: m.c, d: m.d, e: m.e, f: m.f
-    } };
+    var m = read_axis_aligned_matrix(ctx);
+    return { supported: m !== null, matrix: m };
 }
 
 function simple_transform(m) {
@@ -252,6 +240,20 @@ function artwork_geometry(d) {
     return { wood: wood, ink: ink, face: face, details: ink,
         faceOrigin: { x: d.x - face.x, y: d.y - face.y },
         detailOrigin: { x: d.x - ink.x, y: d.y - ink.y } };
+}
+
+// The disabled scratch fallback retains the legacy scratch contract,
+// including extra transparent top padding and independent upx rounding. Tight
+// canonical cache bounds are identical at identity but can resample differently
+// under rotation. This geometry is never published into the shared face cache.
+function legacy_disabled_geometry(r, d) {
+    var winter = d.theme === 'winter';
+    var padX = winter ? r.upx(1) : 0;
+    var padTop = winter ? r.upx(SNOW_OVERHANG_VPX * 2) : 0;
+    var padBottom = winter ? r.upx(SNOW_PAD_BOTTOM_VPX) : 0;
+    return { face: { x: d.x - padX, y: d.y - padTop,
+        w: d.w + 2 * padX, h: d.h + padTop + padBottom },
+        faceOrigin: { x: padX, y: padTop } };
 }
 
 function artwork_key(d) {
@@ -449,8 +451,8 @@ function present_device(r, d, prepared) {
     if (prepared.moving) { commit_position(r, prepared); }
 }
 
-function draw_disabled_scratch(r, d, g, withAlpha, alpha) {
-    var ctx = r.ctx;
+function draw_disabled_scratch(r, d, withAlpha, alpha) {
+    var g = legacy_disabled_geometry(r, d), ctx = r.ctx;
     var w = Math.ceil(g.face.w), h = Math.ceil(g.face.h);
     var offCtx = r.scratch_ctx(w, h), scratchCv = r._scratch;
     var savedCtx = r.ctx;
@@ -500,7 +502,7 @@ export function create_seasonal_button_cache(deps) {
             (d.disabled || ctx.globalAlpha === undefined || ctx.globalAlpha === 1);
         if (eligible) {
             var info = transform_info(ctx);
-            if (d.disabled || simple_transform(info.matrix)) {
+            if (info.supported && (d.disabled || simple_transform(info.matrix))) {
                 if (clip_allows_local(ctx, g.face, info.matrix, CLIP_SAFETY_PX)) {
                     var face = prepare_face(r, d, g);
                     if (face) {
@@ -521,7 +523,7 @@ export function create_seasonal_button_cache(deps) {
             }
         }
         if (d.disabled) {
-            draw_disabled_scratch(r, d, g, withAlpha, disabledAlpha);
+            draw_disabled_scratch(r, d, withAlpha, disabledAlpha);
         } else {
             draw_direct(r, d);
         }

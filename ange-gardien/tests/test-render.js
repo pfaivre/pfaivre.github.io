@@ -663,10 +663,11 @@ test('render: disabled wood button composites via offscreen canvas at reduced al
         // One offscreen canvas created.
         assertEqual(offscreenCanvases.length, 1, 'one offscreen canvas created for disabled wood button');
 
-        // Offscreen canvas has the right dimensions (button + padTop for snow overhang).
+        // Unknown CTM uses the legacy disabled scratch contract exactly:
+        // padX=1, padTop=6, padBottom=12 at scale 1.
         const off = offscreenCanvases[0];
-        assertTrue(off.canvas.width >= 76, 'offscreen width covers button width');
-        assertTrue(off.canvas.height > 56, 'offscreen height includes padTop for snow overhang');
+        assertEqual(off.canvas.width, 78, 'legacy offscreen width includes side padding');
+        assertEqual(off.canvas.height, 74, 'legacy offscreen height retains independent top/bottom padding');
 
         // Offscreen context received draw calls (wood face + seasonal details).
         assertTrue(off.calls.length > 0, 'offscreen context received draw calls');
@@ -675,8 +676,11 @@ test('render: disabled wood button composites via offscreen canvas at reduced al
         const drawImages = mainCalls.filter(c => c[0] === 'drawImage');
         assertEqual(drawImages.length, 1, 'exactly one drawImage composite on main context');
 
-        // The composite was done at reduced alpha (0.35).
+        // The composite was done at reduced alpha (0.35), with the legacy
+        // source and destination geometry rather than the tight cache bounds.
         assertEqual(drawImages[0][1], 0.35, 'composite drawImage at 0.35 globalAlpha');
+        assertDeepEqual(drawImages[0].slice(2), [0, 0, 78, 74, 23, 134, 78, 74],
+            'legacy disabled scratch source and destination stay base-compatible');
 
         // globalAlpha restored to 1 after the composite.
         assertEqual(mainCtx.globalAlpha, 1, 'globalAlpha restored after disabled wood button');
@@ -902,6 +906,53 @@ test('render: fractional seasonal faces use settled phase-baked device blits', (
         h.setTransform({ a: 2.625, b: 1, c: 0, d: 2.625, e: 0.25, f: 0.5 });
         h.r.draw_button(Object.assign({}, base, { x: 100, y: 200 }));
         assertEqual(h.canvases.length, beforeFallback, 'rotated transforms retain the direct fallback');
+    } finally {
+        h.restore();
+    }
+});
+
+test('render: disabled rotated seasonal buttons retain legacy scratch geometry', () => {
+    const h = seasonal_device_harness();
+    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13,
+        theme: 'winter', disabled: true };
+    try {
+        h.setTransform({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 });
+        h.r.draw_button(base);
+        assertEqual(h.canvases.length, 1, 'identity primes the shared face cache');
+        h.setTransform({ a: 0.7, b: 0.7, c: -0.7, d: 0.7, e: 100.25, f: 50.5 });
+        h.r.draw_button(base);
+        assertEqual(h.canvases.length, 2, 'rotation allocates only the legacy shared scratch');
+        const scratch = h.canvases[1].canvas;
+        assertEqual(h.r._scratch, scratch, 'the fallback uses the renderer-owned scratch');
+        assertDeepEqual([scratch.width, scratch.height], [78, 74],
+            'legacy padX=1, padTop=6 and padBottom=12 survive rotation fallback');
+        assertEqual(Object.keys(h.r._seasonalButtonCache.face.entries).length, 1,
+            'rotation does not publish a tight rotated face');
+        assertEqual(h.r._seasonalButtonCache.device, null,
+            'disabled rotation never enters the enabled device-cache route');
+        const draw = h.mainCalls.filter(c => c.type === 'drawImage').pop();
+        assertDeepEqual(draw.args.slice(1), [0, 0, 78, 74, 23, 134, 78, 74],
+            'legacy source and destination are preserved under rotation');
+        assertEqual(draw.alpha, 0.35, 'disabled alpha is still composited once');
+        assertEqual(h.mainCtx.globalAlpha, 1, 'disabled alpha is restored');
+        assertEqual(h.r.ctx, h.mainCtx, 'the main context is restored');
+    } finally {
+        h.restore();
+    }
+});
+
+test('render: disabled supported fractional CTM keeps the shared face cache', () => {
+    const h = seasonal_device_harness();
+    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13,
+        theme: 'winter', disabled: true };
+    try {
+        h.r.draw_button(base);
+        h.r.draw_button(base);
+        assertEqual(h.canvases.length, 1, 'supported disabled fractional draws share one face bake');
+        assertDeepEqual([h.canvases[0].canvas.width, h.canvases[0].canvas.height], [78, 59],
+            'the supported cache retains canonical tight artwork bounds');
+        assertEqual(h.r._seasonalButtonCache.device, null,
+            'disabled fractional draws do not enter the enabled device route');
     } finally {
         h.restore();
     }
