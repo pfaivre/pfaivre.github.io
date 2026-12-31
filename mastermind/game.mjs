@@ -17,7 +17,7 @@
 
 import { fx_jelly_land, make_hover_lean, fx_hover_capable, JELLY_FLIGHT_EASE, JELLY_WHOOSH_ALONG, JELLY_WHOOSH_ACROSS, JELLY_WHOOSH_AT, JELLY_IMPACT_ALONG, JELLY_IMPACT_ACROSS } from '../fx.mjs';
 import { CODE_LENGTH, LETTERS, COLOR_HEX, COLOR_NAMES_FR, code_to_string, key_text_color, animations_enabled, tap_feedback, on_press } from './mastermind.mjs';
-import { mastermind_tour_active, mastermind_tour_maybe_open } from './game-tour.mjs';
+import { mastermind_tour_active, mastermind_tour_maybe_open, set_mastermind_tour_place_callback } from './game-tour.mjs';
 import { MAX_ROWS, PHASE_PLAYING, PHASE_WON, PHASE_LOST, game_state, load_saved_game, new_game, can_place, place_color, remove_last_peg, remove_peg_at, can_submit, submit_guess, feedback_pegs, row_pegs, set_game_renderer } from './game-model.mjs';
 import { any_modal_open, boot_release_notes } from './mastermind-modal.mjs';
 
@@ -332,38 +332,40 @@ export function shake_button(button) {
 // Palette click: place right away, then fly the new peg from the palette
 // button to its hole. A rejected tap (row full or game over) just shakes
 // the button.
-export function place_color_animated(index, button) {
-    if (mastermind_tour_active) {
-        return;
+export function place_color_animated(index, button, allow_tour) {
+    if (mastermind_tour_active && !allow_tour) {
+        return Promise.resolve(false);
     }
     if (!can_place()) {
         shake_button(button);
-        return;
+        return Promise.resolve(false);
     }
     var from = button ? button.getBoundingClientRect() : null;
     // The active row is the first unsubmitted one; the peg lands in the
     // slot at the current fill level
     var row_index = game_state.guess_rows.length;
     var peg_index = game_state.current_guess.length;
-    place_color(index);
+    if (!place_color(index)) {
+        return Promise.resolve(false);
+    }
     if (!from || !animations_enabled()) {
-        return;
+        return Promise.resolve(true);
     }
     // render_game() rebuilds #rows, so the row must be re-queried after the
     // insert — a NodeList captured before it holds detached nodes.
     var rows = document.querySelectorAll('#rows .board-row');
     var row = rows[row_index];
     if (!row) {
-        return;
+        return Promise.resolve(true);
     }
     var holes = row.querySelectorAll('.peg-hole');
     var peg = holes[peg_index] ? holes[peg_index].querySelector('.peg') : null;
     if (!peg) {
-        return;
+        return Promise.resolve(true);
     }
     var to = peg.getBoundingClientRect();
     if (!(to.width > 0)) {
-        return;
+        return Promise.resolve(true);
     }
     // The board clips its overflow (overflow-y: auto on mobile), so a peg
     // animated inside its hole stays invisible while it is still outside
@@ -405,16 +407,28 @@ export function place_color_animated(index, button) {
         { duration: JELLY_FLIGHT_MS, easing: JELLY_FLIGHT_EASE }
     );
     game_flyer_anim = anim;
-    var land = function() {
-        if (game_flyer_anim === anim) {
-            game_flyer_anim = null;
-        }
-        flyer.remove();
-        peg.style.visibility = '';
-        jelly_peg(peg, from, to); // the landed peg wobbles like jelly
-    };
-    anim.onfinish = land;
-    anim.oncancel = land;
+    return new Promise(function(resolve) {
+        var landed = false;
+        var land = function() {
+            if (landed) {
+                return;
+            }
+            landed = true;
+            if (game_flyer_anim === anim) {
+                game_flyer_anim = null;
+            }
+            flyer.remove();
+            peg.style.visibility = '';
+            jelly_peg(peg, from, to); // the landed peg wobbles like jelly
+            resolve(true);
+        };
+        anim.onfinish = land;
+        anim.oncancel = land;
+    });
+}
+
+export function place_color_tour_animated(index) {
+    return place_color_animated(index, palette_buttons[index], true);
 }
 
 // Validate the active row, then pop the feedback pegs in one by one
@@ -481,6 +495,7 @@ export function on_game_keydown(e) {
 // pages this module only provides the model functions. Tests strip the
 // module syntax with mjsToClassic and inject stubs, so the boot is also
 // skipped when globalThis.__MASTERMIND_NO_BOOT__ is set.
+set_mastermind_tour_place_callback(place_color_tour_animated);
 if (typeof document !== 'undefined' && !globalThis.__MASTERMIND_NO_BOOT__ &&
     document.getElementById('board')) {
     boot_release_notes();

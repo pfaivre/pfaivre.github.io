@@ -60,8 +60,10 @@ stub.
   editing, persistence, contrast, mobile layout, modal keyboard guards.
 - `game.test.js` — 24 tests: placement/removal, submission, feedback, win/loss,
   row mapping, persistence, save validation, keyboard controls and modal guards.
-- `game-tour.test.js` — 5 tests: tour state isolation/restoration, navigation,
-  demo actions, HTML/module/service-worker wiring and modal Escape guards.
+- `game-tour.test.js` — 8 tests: tour state isolation/restoration, navigation,
+  sequential palette-flight demo actions, interruption guards and focus restoration,
+  pulsing spotlight accessibility, HTML/module/service-worker wiring, and modal
+  Escape guards.
 - `sw.test.js` — 2 tests: network-response cache-write lifetime and cache-error
   fallback.
 - `mastermind-modal.test.js` — 12 tests: version/cache sync, release-note
@@ -98,7 +100,9 @@ stay importable headless by the tests.
 Both `game.mjs` and `game-tour.mjs` import the model, while only `game.mjs` imports
 the tour, keeping the module graph acyclic. The UI registers its renderer with
 `set_game_renderer()`; model actions and tour state transitions call
-`request_render()` instead of importing the UI.
+`request_render()` instead of importing the UI. The game also registers a placement
+callback so the tour can await one palette-to-board flight per peg without importing
+the UI itself.
 
 `mastermind-modal.mjs` owns the release-notes dialog and header news state. The
 solver, game, and tour import its boot/keyboard guards, but it never imports those
