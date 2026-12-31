@@ -27,14 +27,20 @@ function mjsToClassic(src) {
 const src = mjsToClassic(fs.readFileSync(path.join(__dirname, 'mastermind.mjs'), 'utf8'));
 // storage.mjs is imported by mastermind.mjs; mirror that here
 const storageSrc = mjsToClassic(fs.readFileSync(path.join(__dirname, '..', 'storage.mjs'), 'utf8'));
+const versionSrc = mjsToClassic(fs.readFileSync(path.join(__dirname, 'mastermind-version.mjs'), 'utf8'));
+const releaseNotesSrc = mjsToClassic(fs.readFileSync(path.join(__dirname, 'mastermind-release-notes.mjs'), 'utf8'));
+const modalSrc = mjsToClassic(fs.readFileSync(path.join(__dirname, 'mastermind-modal.mjs'), 'utf8'));
+const runtimeSrc = storageSrc + '\n' + versionSrc + '\n' + releaseNotesSrc + '\n' + modalSrc;
 
-const M = new Function('localStorage', storageSrc + '\n' + src + '\n;return {' +
+const M = new Function('localStorage', runtimeSrc + '\n' + src + '\n;return {' +
     'CODE_LENGTH, LETTERS, COLOR_HEX, SHOW_SOLUTIONS,' +
-    'score_fast, code_to_string, parse_input, compute_possible, build_all_codes,' +
+    'score_fast, code_to_string, parse_input, parseable_input_text, compute_possible, build_all_codes,' +
     'minimax_worst, rank_solutions, key_text_color,' +
-    'can_insert, insert_text, keypad_backspace,' +
+    'can_insert, insert_text, keypad_backspace, on_solver_keydown,' +
     'get input_text() { return input_text; }, set input_text(v) { input_text = v; },' +
     'get solutions_blocked() { return solutions_blocked; }, set solutions_blocked(v) { solutions_blocked = v; },' +
+    'get insert_text_animated() { return insert_text_animated; },' +
+    'set insert_text_animated(fn) { insert_text_animated = fn; },' +
     'set render(fn) { render = fn; }' +
     '};')(undefined);
 
@@ -85,6 +91,19 @@ test('parse_input: malformed lines are collected as invalid, empty lines skipped
     const p = M.parse_input('ABCD12\n\nABC12\nABCD\nABCD123\nEEFF01\n');
     assert.strictEqual(p.tries.length, 2);
     assert.deepStrictEqual(p.invalid, ['ABC12', 'ABCD', 'ABCD123']);
+});
+
+test('parseable_input_text: a complete trailing line remains included after newline backspace', () => {
+    M.input_text = 'AAAA40';
+    assert.strictEqual(M.parseable_input_text(), 'AAAA40');
+    assert.strictEqual(M.compute_possible(M.parse_input(M.parseable_input_text()).tries).length, 1);
+});
+
+test('parseable_input_text: an incomplete trailing line is excluded', () => {
+    M.input_text = 'ABCD12\nEEFF0';
+    assert.strictEqual(M.parseable_input_text(), 'ABCD12\n');
+    M.input_text = 'ABCD12\nEEFF01';
+    assert.strictEqual(M.parseable_input_text(), 'ABCD12\nEEFF01');
 });
 
 /* ---------- compute_possible ---------- */
@@ -150,12 +169,27 @@ test('rank_solutions: small sets are ranked by ascending worst case', () => {
     }
 });
 
+test('rank_solutions: an unchanged narrowed set reuses its ranking', () => {
+    const possible = M.compute_possible(M.parse_input('AAAA00').tries);
+    const first = M.rank_solutions(possible);
+    assert.strictEqual(M.rank_solutions(possible.slice()), first);
+    const other = M.compute_possible(M.parse_input('AAAB30').tries);
+    assert.notStrictEqual(M.rank_solutions(other), first);
+});
+
 /* ---------- key_text_color ---------- */
 
 test('key_text_color: dark text only on very light colors', () => {
     assert.strictEqual(M.key_text_color('#FFFFFF'), '#1a1a1a');
+    assert.strictEqual(M.key_text_color('#000000'), '#ffffff');
     assert.strictEqual(M.key_text_color('#3FA64A'), '#ffffff');
-    assert.strictEqual(M.key_text_color('#E0B000'), '#ffffff'); // luminance 170 < 200
+    assert.strictEqual(M.key_text_color('#E0B000'), '#ffffff');
+});
+
+test('key_text_color: every palette peg letter is white', () => {
+    for (const color of M.COLOR_HEX) {
+        assert.strictEqual(M.key_text_color(color), '#ffffff', color);
+    }
 });
 
 /* ---------- input model (render stubbed out) ---------- */
@@ -282,7 +316,7 @@ function make_storage(initial) {
 // Load the solver in a fresh module scope with a localStorage stub, like
 // the page would after a reload.
 function load_solver_with_storage(storage) {
-    return new Function('localStorage', storageSrc + '\n' + src + '\n;return {' +
+    return new Function('localStorage', runtimeSrc + '\n' + src + '\n;return {' +
         'CODE_LENGTH, LETTERS, SOLVER_STORAGE_KEY, can_insert, insert_text, keypad_backspace,' +
         'clear_input, load_saved_solver, completed_tries_text,' +
         'get input_text() { return input_text; }, set input_text(v) { input_text = v; },' +
@@ -342,5 +376,44 @@ test('persistence: clear_input empties the input and drops the saved tries', () 
     const S2 = load_solver_with_storage(storage);
     S2.render = function() {};
     assert.ok(!S2.load_saved_solver(), 'nothing restored after a clear');
+});
+
+test('mobile solver grid contains the header and keypad without fixed-position overlap', () => {
+    const css = fs.readFileSync(path.join(__dirname, 'mastermind.css'), 'utf8');
+    const mobile = css.slice(css.indexOf('@media screen and (max-width: 480px)'));
+    assert.match(mobile, /#game-section > \.section-head\s*\{\s*grid-area: title;/);
+    assert.match(mobile, /"guesses results"\s*"keypad keypad"/);
+    assert.match(mobile, /#keypad\s*\{\s*grid-area: keypad;/);
+    assert.doesNotMatch(mobile, /grid-area:\s*switch/);
+    assert.doesNotMatch(mobile, /position:\s*fixed/);
+    assert.doesNotMatch(mobile, /padding-bottom:\s*calc\(120px/);
+});
+
+test('solver keyboard yields while the release-notes modal is open', () => {
+    const previousDocument = globalThis.document;
+    const original = M.insert_text_animated;
+    const overlay = { classList: { contains: () => false } };
+    let inserts = 0;
+    let prevented = 0;
+    globalThis.document = {
+        getElementById: id => id === 'release-notes-modal' ? overlay : null
+    };
+    M.insert_text_animated = () => { inserts++; };
+    try {
+        M.on_solver_keydown({ key: 'A', preventDefault: () => { prevented++; } });
+        assert.strictEqual(inserts, 0);
+        assert.strictEqual(prevented, 0);
+        overlay.classList.contains = () => true;
+        M.on_solver_keydown({ key: 'A', preventDefault: () => { prevented++; } });
+        assert.strictEqual(inserts, 1);
+        assert.strictEqual(prevented, 1);
+    } finally {
+        M.insert_text_animated = original;
+        if (previousDocument === undefined) {
+            delete globalThis.document;
+        } else {
+            globalThis.document = previousDocument;
+        }
+    }
 });
 

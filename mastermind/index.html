@@ -19,6 +19,7 @@
   <link rel="stylesheet" href="../index.css">
   <link rel="stylesheet" href="../components.css">
   <link rel="stylesheet" href="mastermind.css">
+  <link rel="stylesheet" href="mastermind-modal.css">
 </head>
 
 <body>
@@ -30,6 +31,8 @@
       <img class="backdrop-glow" src="icons/mastermind.svg" />
     </div>
     <h1>Mastermind</h1>
+    <a class="header-notes-link header-mode-switch" href="game.html" title="Jouer une partie contre l'ordinateur">Jouer &#8594;</a>
+    <button id="btn-release-notes" class="header-notes-link" type="button" aria-haspopup="dialog" title="Découvrir les nouveautés de cette version">Nouveautés</button>
   </header>
 
   <main id="main-content" tabindex="-1">
@@ -38,7 +41,6 @@
         <button id="btn-clear" class="control-button subtle" type="button" title="Effacer tous les essais" aria-label="Effacer tous les essais">Effacer</button>
         <h2 class="title">Solveur de Mastermind</h2>
       </div>
-      <div class="mode-switch"><a href="game.html">Jouer une partie contre l'ordinateur &#8594;</a></div>
 
       <div class="info-label">Entrez vos essais : 4 lettres (A–F), puis les pions bien placés et mal placés — l'essai suivant commence automatiquement</div>
       <div id="guesses" aria-describedby="kbd-help"></div>
@@ -59,6 +61,16 @@
       </div>
     </div>
   </main>
+
+  <div id="release-notes-modal" class="modal-overlay hidden">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="release-notes-title" tabindex="-1">
+      <h2 class="title" id="release-notes-title">Notes de version</h2>
+      <div id="release-notes-content" class="release-notes-content modal-scroll-content" tabindex="0"></div>
+      <div class="modal-buttons">
+        <button id="btn-close-release-notes" class="control-button primary" type="button">Fermer</button>
+      </div>
+    </div>
+  </div>
 
   <script type="module" src="mastermind.mjs"></script>
   <script>

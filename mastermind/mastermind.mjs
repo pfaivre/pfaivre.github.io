@@ -11,6 +11,7 @@
  */
 
 import { save_raw, load_raw, remove_raw } from '../storage.mjs';
+import { any_modal_open, boot_release_notes } from './mastermind-modal.mjs';
 
 export var CODE_LENGTH = 4;
 export var LETTERS = 'ABCDEF';
@@ -60,6 +61,15 @@ export var SAVED_LINE_REGEX = new RegExp('^([' + LETTERS + ']{' + CODE_LENGTH + 
 export function completed_tries_text() {
     var i = input_text.lastIndexOf('\n');
     return i === -1 ? '' : input_text.slice(0, i + 1);
+}
+
+export function parseable_input_text() {
+    if (!input_text || input_text.charAt(input_text.length - 1) === '\n') {
+        return input_text;
+    }
+    var line_start = input_text.lastIndexOf('\n') + 1;
+    var trailing = input_text.slice(line_start).trim().toUpperCase();
+    return TRY_REGEX.test(trailing) ? input_text : input_text.slice(0, line_start);
 }
 
 export function save_solver() {
@@ -186,13 +196,11 @@ export function minimax_worst(guess, set) {
     return max;
 }
 
-// Ranking the full 1296-code set costs ~160ms, and render() re-ranks on
-// every keystroke while the first try is still being typed (the candidate
-// set only narrows once a complete try is entered), so the opening ranking
-// is computed once and reused: ALL_CODES is fixed and minimax is
-// deterministic, so it never changes. The best opening (AABB-type) leaves
-// at most 256 candidates in the worst case.
+// Ranking is deterministic, so the opening and latest narrowed set can be
+// reused while partial input leaves the completed tries unchanged.
 export var RANKED_ALL_CODES = null;
+var ranked_possible_key = null;
+var ranked_possible = null;
 
 export function rank_solutions(possible) {
     var all = build_all_codes();
@@ -202,7 +210,13 @@ export function rank_solutions(possible) {
         }
         return RANKED_ALL_CODES;
     }
-    return rank_codes(possible);
+    var key = possible.map(code_to_string).join(',');
+    if (key === ranked_possible_key) {
+        return ranked_possible;
+    }
+    ranked_possible = rank_codes(possible);
+    ranked_possible_key = key;
+    return ranked_possible;
 }
 
 // Possible solutions sorted by preference: lowest worst-case first (minimax,
@@ -642,13 +656,7 @@ export function render() {
     }
     render_guesses();
     render_input_echo();
-    // Parse only up to the last newline: a trailing line may still be in
-    // progress and must not be reported as malformed.
-    var complete = input_text;
-    if (complete && complete.charAt(complete.length - 1) !== '\n') {
-        complete = complete.slice(0, complete.lastIndexOf('\n') + 1);
-    }
-    var parsed = parse_input(complete);
+    var parsed = parse_input(parseable_input_text());
     var status = document.getElementById('status');
     var label = document.getElementById('solutions-label');
     var list = document.getElementById('solutions');
@@ -713,32 +721,33 @@ export function render() {
     }
 }
 
+export function on_solver_keydown(e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) {
+        return;
+    }
+    if (any_modal_open()) {
+        return;
+    }
+    if (e.key === 'Backspace') {
+        keypad_backspace();
+        e.preventDefault();
+    } else if (e.key.length === 1) {
+        var k = e.key.toUpperCase();
+        if (LETTERS.indexOf(k) >= 0 || (k >= '0' && k <= String(CODE_LENGTH))) {
+            insert_text_animated(k, null);
+            e.preventDefault();
+        }
+    }
+}
+
 // The solver UI boots only on its own page (index.html has #guesses); the
 // game page (game.html) imports this module just for the shared helpers
 // above. Tests strip the module syntax with mjsToClassic and inject stubs,
 // so the boot is also skipped when globalThis.__MASTERMIND_NO_BOOT__ is set.
 if (typeof document !== 'undefined' && !globalThis.__MASTERMIND_NO_BOOT__ &&
     document.getElementById('guesses')) {
-    // Physical keyboard: A-F insert a color, 0-4 a peg count, Backspace
-    // deletes the last character. New lines start automatically once a try
-    // is complete, so Enter has no role here.
-    document.addEventListener('keydown', function(e) {
-        if (e.ctrlKey || e.metaKey || e.altKey) {
-            return;
-        }
-        if (e.key === 'Backspace') {
-            keypad_backspace();
-            e.preventDefault();
-        } else if (e.key.length === 1) {
-            var k = e.key.toUpperCase();
-            if (LETTERS.indexOf(k) >= 0 || (k >= '0' && k <= String(CODE_LENGTH))) {
-                // Same gate and feedback path as the keypad (no button to
-                // shake or animate from on a physical key)
-                insert_text_animated(k, null);
-                e.preventDefault();
-            }
-        }
-    });
+    boot_release_notes();
+    document.addEventListener('keydown', on_solver_keydown);
     build_keypad();
     var clear_btn = document.getElementById('btn-clear');
     if (clear_btn) {

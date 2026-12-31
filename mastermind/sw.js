@@ -11,7 +11,7 @@
  * changes and old caches are dropped on activate.
  */
 
-var CACHE = 'mastermind-v11';
+var CACHE = 'mastermind-v12';
 
 var APP_SHELL = [
     './',
@@ -19,7 +19,12 @@ var APP_SHELL = [
     './game.html',
     './mastermind.css',
     './game.css',
+    './mastermind-modal.css',
+    './mastermind-version.mjs',
+    './mastermind-release-notes.mjs',
+    './mastermind-modal.mjs',
     './mastermind.mjs',
+    './game-model.mjs',
     './game-tour.mjs',
     './game.mjs',
     './manifest.webmanifest',
@@ -70,11 +75,17 @@ self.addEventListener('fetch', function(e) {
     // only the offline fallback, so installed apps never serve stale CSS/JS
     e.respondWith(
         fetch(e.request).then(function(resp) {
-            if (resp.ok) {
-                var copy = resp.clone();
-                caches.open(CACHE).then(function(cache) { cache.put(e.request, copy); });
+            if (!resp.ok) {
+                return resp;
             }
-            return resp;
+            var copy = resp.clone();
+            return caches.open(CACHE).then(function(cache) {
+                return cache.put(e.request, copy);
+            }).then(function() {
+                return resp;
+            }, function() {
+                return resp;
+            });
         }).catch(function() {
             return caches.match(e.request).then(function(hit) {
                 if (hit) {

@@ -365,31 +365,20 @@ a:focus-visible {
 
     #game-section {
         max-width: none;
-        /* definite height (against the fixed #main-content height above) so
-           the 1fr grid row is constrained; the keypad is a fixed panel below,
-           so the section leaves room for it with padding-bottom */
         height: 100%;
         display: grid;
         grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-        grid-template-rows: auto auto auto minmax(0, 1fr);
+        grid-template-rows: auto auto minmax(0, 1fr) auto;
         grid-template-areas:
             "title  title"
-            "switch switch"
             "hint   hint"
-            "guesses results";
+            "guesses results"
+            "keypad keypad";
         gap: 8px;
-        /* two key rows (44px each) + gaps + panel padding, plus the home
-           indicator safe area */
-        padding-bottom: calc(120px + env(safe-area-inset-bottom));
     }
 
-    #game-section .title {
+    #game-section > .section-head {
         grid-area: title;
-    }
-
-    #game-section .mode-switch {
-        grid-area: switch;
-        margin: 0;
     }
 
     #game-section > .info-label {
@@ -420,15 +409,8 @@ a:focus-visible {
         max-height: none;
     }
 
-    /* Bottom panel, same style as the Rummikub controls: the keypad leaves
-       the grid flow and stays visible at the bottom of the page, on top of
-       the content */
     #keypad {
-        position: fixed;
-        left: 0;
-        right: 0;
-        bottom: 0;
-        z-index: 90;
+        grid-area: keypad;
         margin-top: 0;
         padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
         background-color: rgb(var(--section-background-color));
