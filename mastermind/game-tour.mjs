@@ -21,13 +21,13 @@ export var MASTERMIND_TOUR_STEPS = [
     {
         id: 'placement',
         title: 'Placez les pions',
-        text: 'Cliquez sur les couleurs de la palette pour remplir une ligne de gauche à droite. Cliquez sur « Jouer et continuer » pour placer A, B, C puis D dans cette démonstration.',
+        text: 'Cliquez sur les couleurs de la palette pour remplir une ligne de gauche à droite. Cliquez sur « Jouer et continuer » pour voir A, B, C puis D arriver de la palette dans cette démonstration.',
         setup: function() {
             return { secret: 'ABCD' };
         },
         highlights: [{ id: 'palette' }, { row: 0 }],
         action: function() {
-            mastermind_tour_place('ABCD');
+            return mastermind_tour_place('ABCD');
         },
         verify: function() {
             return mastermind_tour_current_is('ABCD') && can_submit() && game_state.guess_rows.length === 0;
@@ -120,12 +120,20 @@ export var MASTERMIND_TOUR_STEPS = [
 ];
 
 export var mastermind_tour_active = false;
+export var mastermind_tour_busy = false;
 export var mastermind_tour_action_complete = false;
 export var mastermind_tour_completed = false;
 export var mastermind_tour_step_index = 0;
 export var mastermind_tour_saved = null;
 export var mastermind_tour_seen = false;
 export var mastermind_tour_last_focus = null;
+var mastermind_tour_place_callback = null;
+
+export function set_mastermind_tour_place_callback(callback) {
+    var previous = mastermind_tour_place_callback;
+    mastermind_tour_place_callback = callback;
+    return previous;
+}
 
 export function mastermind_tour_clamp_index(index) {
     return Math.max(0, Math.min(MASTERMIND_TOUR_STEPS.length - 1, index));
@@ -167,10 +175,12 @@ export function mastermind_tour_current_is(text) {
     return true;
 }
 
-export function mastermind_tour_place(text) {
+export async function mastermind_tour_place(text) {
     var code = mastermind_tour_code(text);
     for (var i = 0; i < code.length; i++) {
-        if (!place_color(code[i])) {
+        var placed = mastermind_tour_place_callback ?
+            await mastermind_tour_place_callback(code[i]) : place_color(code[i]);
+        if (!placed) {
             throw new Error('Placement de démonstration impossible : ' + text.charAt(i));
         }
     }
@@ -221,6 +231,8 @@ export function mastermind_tour_render_panel() {
     var step = MASTERMIND_TOUR_STEPS[mastermind_tour_step_index];
     var progress = 'Étape ' + (mastermind_tour_step_index + 1) + ' sur ' + MASTERMIND_TOUR_STEPS.length +
         (mastermind_tour_action_complete ? ' · Action terminée' : '');
+    document.getElementById('mastermind-tour-panel').setAttribute('aria-busy',
+        mastermind_tour_busy ? 'true' : 'false');
     document.getElementById('mastermind-tour-progress').textContent = mastermind_tour_completed ?
         'Démonstration terminée' : progress;
     document.getElementById('mastermind-tour-title').textContent = mastermind_tour_completed ?
@@ -229,9 +241,11 @@ export function mastermind_tour_render_panel() {
         'La démonstration est terminée. Cliquez sur « Terminer » pour retrouver votre partie réelle.' :
         step.text;
     document.getElementById('btn-mastermind-tour-previous').disabled =
-        mastermind_tour_completed ||
+        mastermind_tour_busy || mastermind_tour_completed ||
         (!mastermind_tour_action_complete && mastermind_tour_step_index === 0);
+    document.getElementById('btn-mastermind-tour-exit').disabled = mastermind_tour_busy;
     var next = document.getElementById('btn-mastermind-tour-next');
+    next.disabled = mastermind_tour_busy;
     next.textContent = mastermind_tour_completed ? 'Terminer' :
         mastermind_tour_action_complete ? 'Continuer' :
         mastermind_tour_step_index === MASTERMIND_TOUR_STEPS.length - 1 ? 'Jouer et terminer' :
@@ -250,6 +264,7 @@ export function mastermind_tour_begin() {
         save_suspended: game_state.game_save_suspended
     };
     mastermind_tour_active = true;
+    mastermind_tour_busy = false;
     mastermind_tour_action_complete = false;
     mastermind_tour_completed = false;
     game_state.game_save_suspended = true;
@@ -258,6 +273,7 @@ export function mastermind_tour_begin() {
 
 export function mastermind_tour_install_step(index) {
     mastermind_tour_step_index = mastermind_tour_clamp_index(index);
+    mastermind_tour_busy = false;
     mastermind_tour_action_complete = false;
     mastermind_tour_completed = false;
     var spec = MASTERMIND_TOUR_STEPS[mastermind_tour_step_index].setup();
@@ -286,6 +302,7 @@ export function mastermind_tour_restore() {
     game_state.game_phase = saved.game_phase;
     game_state.game_save_suspended = saved.save_suspended;
     mastermind_tour_active = false;
+    mastermind_tour_busy = false;
     mastermind_tour_action_complete = false;
     mastermind_tour_completed = false;
     mastermind_tour_step_index = 0;
@@ -310,7 +327,7 @@ export function mastermind_tour_open() {
 }
 
 export function mastermind_tour_close() {
-    if (!mastermind_tour_active) {
+    if (!mastermind_tour_active || mastermind_tour_busy) {
         return;
     }
     mastermind_tour_restore();
@@ -333,8 +350,8 @@ export function mastermind_tour_maybe_open() {
     return mastermind_tour_active;
 }
 
-export function on_mastermind_tour_next() {
-    if (!mastermind_tour_active) {
+export async function on_mastermind_tour_next() {
+    if (!mastermind_tour_active || mastermind_tour_busy) {
         return;
     }
     if (mastermind_tour_completed) {
@@ -347,9 +364,13 @@ export function on_mastermind_tour_next() {
         return;
     }
     var step = MASTERMIND_TOUR_STEPS[mastermind_tour_step_index];
+    mastermind_tour_busy = !!step.action;
+    if (mastermind_tour_busy) {
+        mastermind_tour_render_panel();
+    }
     try {
         if (step.action) {
-            step.action();
+            await step.action();
             if (!step.verify()) {
                 throw new Error('La démonstration a produit une position inattendue.');
             }
@@ -364,9 +385,11 @@ export function on_mastermind_tour_next() {
             mastermind_tour_install_step(mastermind_tour_step_index + 1);
             return;
         }
+        mastermind_tour_busy = false;
         mastermind_tour_apply_highlight();
         mastermind_tour_render_panel();
     } catch (error) {
+        mastermind_tour_busy = false;
         mastermind_tour_action_complete = false;
         if (typeof document !== 'undefined') {
             document.getElementById('game-status').textContent =
@@ -378,7 +401,7 @@ export function on_mastermind_tour_next() {
 }
 
 export function on_mastermind_tour_previous() {
-    if (!mastermind_tour_active || mastermind_tour_completed ||
+    if (!mastermind_tour_active || mastermind_tour_busy || mastermind_tour_completed ||
         (!mastermind_tour_action_complete && mastermind_tour_step_index === 0)) {
         return;
     }
@@ -398,7 +421,7 @@ if (typeof document !== 'undefined' && !globalThis.__MASTERMIND_NO_BOOT__) {
     document.getElementById('btn-mastermind-tour-previous').addEventListener('click', on_mastermind_tour_previous);
     document.getElementById('btn-mastermind-tour-next').addEventListener('click', on_mastermind_tour_next);
     document.addEventListener('keydown', function(event) {
-        if (event.key === 'Escape' && mastermind_tour_active) {
+        if (event.key === 'Escape' && mastermind_tour_active && !mastermind_tour_busy) {
             event.preventDefault();
             event.stopImmediatePropagation();
             mastermind_tour_close();

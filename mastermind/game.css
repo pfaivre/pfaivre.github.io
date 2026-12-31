@@ -423,6 +423,10 @@ body,
     cursor: default;
 }
 
+#game-section.mastermind-tour-active .palette-peg:disabled {
+    opacity: 1;
+}
+
 /* Keyboard focus: a clear, high-contrast ring on every interactive element of
    the page (palette pegs, panel keys, buttons, links) when navigating by
    keyboard. Uses --ink-color so it stays visible in dark mode. */

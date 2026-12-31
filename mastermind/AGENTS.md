@@ -55,8 +55,9 @@ stub.
   editing, persistence, contrast, mobile layout.
 - `game.test.js` — 23 tests: placement/removal, submission, feedback, win/loss,
   row mapping, persistence, save validation, keyboard controls.
-- `game-tour.test.js` — 4 tests: tour state isolation/restoration, navigation,
-  demo actions, HTML/module/service-worker wiring checks.
+- `game-tour.test.js` — 5 tests: tour state isolation/restoration, navigation,
+  sequential palette-flight demo actions, interruption guards, and
+  HTML/module/service-worker wiring checks.
 - `sw.test.js` — 2 tests: network-response cache-write lifetime and cache-error
   fallback.
 
@@ -86,7 +87,9 @@ stay importable headless by the tests.
 Both `game.mjs` and `game-tour.mjs` import the model, while only `game.mjs` imports
 the tour, keeping the module graph acyclic. The UI registers its renderer with
 `set_game_renderer()`; model actions and tour state transitions call
-`request_render()` instead of importing the UI.
+`request_render()` instead of importing the UI. The game also registers a placement
+callback so the tour can await one palette-to-board flight per peg without importing
+the UI itself.
 
 | File | Responsibility |
 | --- | --- |

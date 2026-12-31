@@ -20,7 +20,7 @@ function mjsToClassic(src) {
     src = src.replace(/^import\s+['"][^'"]+['"];?\s*$/gm, '');
     src = src.replace(/^export\s*\{[\s\S]*?\};?\s*$/gm, '');
     src = src.replace(/^export\s+default\s+.*?;?\s*$/gm, '');
-    src = src.replace(/^export\s+(const|let|var|function|class)\s/gm, '$1 ');
+    src = src.replace(/^export\s+(async\s+)?(const|let|var|function|class)\s/gm, '$1$2 ');
     return src;
 }
 
