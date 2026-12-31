@@ -66,8 +66,9 @@ stub.
   Escape guards.
 - `sw.test.js` — 2 tests: network-response cache-write lifetime and cache-error
   fallback.
-- `mastermind-modal.test.js` — 12 tests: version/cache sync, release-note
-  filtering/rendering, seen-version persistence, modal lifecycle and page wiring.
+- `mastermind-modal.test.js` — 13 tests: version/cache sync, release-note
+  filtering/rendering, seen-version persistence, modal lifecycle, page wiring,
+  and header mode-link placement.
 
 ## Architecture
 
@@ -110,8 +111,8 @@ UI modules, preserving the acyclic graph.
 
 | File | Responsibility |
 | --- | --- |
-| `index.html` | Solver page: keypad/results containers, release-notes header/dialog, shared CSS/JS loading, service-worker registration. |
-| `game.html` | Regular-game board, palette, controls, guided-tour panel, release-notes header/dialog, script loading, service-worker registration. |
+| `index.html` | Solver page: keypad/results containers, header mode/release-notes links and dialog, shared CSS/JS loading, service-worker registration. |
+| `game.html` | Regular-game board, palette, controls, guided-tour panel, header mode/release-notes links and dialog, script loading, service-worker registration. |
 | `mastermind.mjs` | Shared constants and scoring plus solver parsing, candidate generation/filtering, minimax ranking, input model, persistence, keypad, rendering, animations. Imports `../storage.mjs` and `mastermind-modal.mjs`. |
 | `mastermind-version.mjs` | Version comparison and `mastermind-version-seen` persistence. Imports `../storage.mjs`; DOM-free. |
 | `mastermind-release-notes.mjs` | Newest-first release notes, `MASTERMIND_VERSION` derived from the newest entry, and unseen-note filtering. Imports `mastermind-version.mjs`; DOM-free. |
@@ -121,7 +122,7 @@ UI modules, preserving the acyclic graph.
 | `game-tour.mjs` | Seven guided-tour steps, spotlight rendering, demo actions, temporary game-state replacement/restoration, seen-state persistence. Imports `../storage.mjs`, `mastermind.mjs`, `game-model.mjs`, and `mastermind-modal.mjs`. |
 | `mastermind.css` | Solver layout, guesses/solutions, keypad, mobile grid, dark/contrast behavior, focus, reduced-motion. |
 | `game.css` | Guided-tour styling, physical board/peg presentation, feedback grid, palette, responsive controls, dark mode, forced-colors. |
-| `mastermind-modal.css` | Shared header news link, release-notes dialog, badges, scroll lock, dark mode, and forced-colors styling for both pages. |
+| `mastermind-modal.css` | Shared header mode/news links, release-notes dialog, badges, scroll lock, responsive header, dark mode, and forced-colors styling for both pages. |
 | `sw.js` | Installable/offline service worker with versioned app shell (`mastermind-v12`) and network-first fetching. |
 | `manifest.webmanifest` | PWA name, French metadata, standalone display, `game.html` start URL, icon declarations. |
 | `icons/` | `mastermind.svg` (vector artwork), `icon-180.png`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`. |

@@ -179,25 +179,16 @@ test('rank_solutions: an unchanged narrowed set reuses its ranking', () => {
 
 /* ---------- key_text_color ---------- */
 
-test('key_text_color: chooses the higher-contrast text color', () => {
-    assert.strictEqual(M.key_text_color('#FFFFFF'), '#000000');
+test('key_text_color: dark text only on very light colors', () => {
+    assert.strictEqual(M.key_text_color('#FFFFFF'), '#1a1a1a');
     assert.strictEqual(M.key_text_color('#000000'), '#ffffff');
-    assert.strictEqual(M.key_text_color('#E0B000'), '#000000');
-    assert.strictEqual(M.key_text_color('#9B45B0'), '#ffffff');
+    assert.strictEqual(M.key_text_color('#3FA64A'), '#ffffff');
+    assert.strictEqual(M.key_text_color('#E0B000'), '#ffffff');
 });
 
-test('key_text_color: every palette color reaches 4.5:1 contrast', () => {
-    function luminance(hex) {
-        const channels = [1, 3, 5].map(offset => parseInt(hex.slice(offset, offset + 2), 16) / 255)
-            .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
-        return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
-    }
+test('key_text_color: every palette peg letter is white', () => {
     for (const color of M.COLOR_HEX) {
-        const text = M.key_text_color(color);
-        const a = luminance(color);
-        const b = luminance(text);
-        const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-        assert.ok(ratio >= 4.5, color + ' with ' + text + ' reaches only ' + ratio.toFixed(2) + ':1');
+        assert.strictEqual(M.key_text_color(color), '#ffffff', color);
     }
 });
 
@@ -393,6 +384,7 @@ test('mobile solver grid contains the header and keypad without fixed-position o
     assert.match(mobile, /#game-section > \.section-head\s*\{\s*grid-area: title;/);
     assert.match(mobile, /"guesses results"\s*"keypad keypad"/);
     assert.match(mobile, /#keypad\s*\{\s*grid-area: keypad;/);
+    assert.doesNotMatch(mobile, /grid-area:\s*switch/);
     assert.doesNotMatch(mobile, /position:\s*fixed/);
     assert.doesNotMatch(mobile, /padding-bottom:\s*calc\(120px/);
 });
