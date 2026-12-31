@@ -663,38 +663,42 @@ export function submit_current_animated() {
     }
 }
 
+export function on_game_keydown(e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) {
+        return;
+    }
+    if (mastermind_tour_active) {
+        if (e.key === 'Backspace') {
+            e.preventDefault();
+        }
+        return;
+    }
+    if (e.key === 'Backspace') {
+        remove_last_peg();
+        e.preventDefault();
+    } else if (e.key === 'Enter') {
+        if (e.target && typeof e.target.closest === 'function' &&
+            e.target.closest('button, a, input, select, textarea, [contenteditable="true"]')) {
+            return;
+        }
+        submit_current_animated();
+        e.preventDefault();
+    } else if (e.key.length === 1) {
+        var k = e.key.toUpperCase();
+        if (LETTERS.indexOf(k) >= 0) {
+            place_color_animated(LETTERS.indexOf(k), null);
+            e.preventDefault();
+        }
+    }
+}
+
 // The game UI boots only on its own page (game.html has #board); on other
 // pages this module only provides the model functions. Tests strip the
 // module syntax with mjsToClassic and inject stubs, so the boot is also
 // skipped when globalThis.__MASTERMIND_NO_BOOT__ is set.
 if (typeof document !== 'undefined' && !globalThis.__MASTERMIND_NO_BOOT__ &&
     document.getElementById('board')) {
-    // Physical keyboard: A-F place a color, Backspace lifts the last peg,
-    // Enter validates the row
-    document.addEventListener('keydown', function(e) {
-        if (e.ctrlKey || e.metaKey || e.altKey) {
-            return;
-        }
-        if (mastermind_tour_active) {
-            if (e.key === 'Backspace') {
-                e.preventDefault();
-            }
-            return;
-        }
-        if (e.key === 'Backspace') {
-            remove_last_peg();
-            e.preventDefault();
-        } else if (e.key === 'Enter') {
-            submit_current_animated();
-            e.preventDefault();
-        } else if (e.key.length === 1) {
-            var k = e.key.toUpperCase();
-            if (LETTERS.indexOf(k) >= 0) {
-                place_color_animated(LETTERS.indexOf(k), null);
-                e.preventDefault();
-            }
-        }
-    });
+    document.addEventListener('keydown', on_game_keydown);
     build_palette();
     var palette_el = document.getElementById('palette');
     palette_el.addEventListener('pointermove', on_palette_pointermove);

@@ -31,11 +31,12 @@ function readSource(name) {
 const M = new Function('localStorage', readSource('../storage.mjs') + '\n' + readSource('../fx.mjs') + '\n' + readSource('mastermind.mjs') + '\n' + readSource('game-tour.mjs') + '\n' + readSource('game.mjs') + '\n;return {' +
     'CODE_LENGTH, LETTERS, MAX_ROWS, score_fast, code_to_string, feedback_pegs,' +
     'random_code, new_game, can_place, place_color, remove_last_peg, remove_peg_at,' +
-    'can_submit, submit_guess, remaining_rows, row_pegs,' +
+    'can_submit, submit_guess, remaining_rows, row_pegs, on_game_keydown, submit_current_animated,' +
     'get secret_code() { return secret_code; },' +
     'get guess_rows() { return guess_rows; },' +
     'get current_guess() { return current_guess; },' +
     'get game_phase() { return game_phase; },' +
+    'set submit_current_animated(fn) { submit_current_animated = fn; },' +
     'set render_game(fn) { render_game = fn; }' +
     '};')(undefined);
 
@@ -355,6 +356,31 @@ test('persistence: malformed saved data is rejected', () => {
         const G = load_game_with_storage(storage);
         G.render_game = function() {};
         assert.ok(!G.load_saved_game(), 'rejected: ' + bad);
+    }
+});
+
+test('keyboard: Enter preserves native interactive activation and submits elsewhere', () => {
+    const original = M.submit_current_animated;
+    let submissions = 0;
+    let prevented = 0;
+    M.submit_current_animated = () => { submissions++; };
+    try {
+        M.on_game_keydown({
+            key: 'Enter',
+            target: { closest: () => ({}) },
+            preventDefault: () => { prevented++; }
+        });
+        assert.strictEqual(submissions, 0);
+        assert.strictEqual(prevented, 0);
+        M.on_game_keydown({
+            key: 'Enter',
+            target: { closest: () => null },
+            preventDefault: () => { prevented++; }
+        });
+        assert.strictEqual(submissions, 1);
+        assert.strictEqual(prevented, 1);
+    } finally {
+        M.submit_current_animated = original;
     }
 });
 
