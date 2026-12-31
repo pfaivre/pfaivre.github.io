@@ -43,6 +43,10 @@ node --test mastermind/sw.test.js
 node --test mastermind/mastermind-modal.test.js
 ```
 
+Mastermind-only changes require only these suites, not the full repository suite;
+each app is independent. Run the repository-wide tests only when changing shared
+root libraries or other cross-app files.
+
 Each file also works from inside `mastermind/` (`node --test mastermind.test.js`, etc.).
 
 The suites use Node's built-in `node:test` with `node:assert/strict` (CommonJS).

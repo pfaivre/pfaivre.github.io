@@ -16,6 +16,10 @@ Each site is then available under its top-level directory, for example
 
 ## Run all tests
 
+Apps are independent. For app-local changes, run only that app's suites as described
+in its guide; do not run the full repository suite. Use the repository-wide command
+below only when changing shared root libraries or other cross-app files.
+
 From the repository root, one command runs every app's test suite:
 
 ```bash
