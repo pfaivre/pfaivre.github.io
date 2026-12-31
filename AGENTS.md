@@ -16,13 +16,17 @@ Each site is then available under its top-level directory, for example
 
 ## Run all tests
 
+Apps are independent. For app-local changes, run only that app's suites as described
+in its guide; do not run the full repository suite. Use the repository-wide command
+below only when changing shared root libraries or other cross-app files.
+
 From the repository root, one command runs every app's test suite:
 
 ```bash
 node --test '**/*.test.js' ange-gardien/tests/test.mjs
 ```
 
-(1181 tests. Do not use bare `node --test` — its default discovery picks up
+(1196 tests. Do not use bare `node --test` — its default discovery picks up
 ange-gardien's `test-*.js` case files, which are loaded by `test.mjs`
 and not meant to run standalone.)
 

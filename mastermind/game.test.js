@@ -28,7 +28,7 @@ function readSource(name) {
     return mjsToClassic(fs.readFileSync(path.join(__dirname, name), 'utf8'));
 }
 
-const M = new Function('localStorage', readSource('../storage.mjs') + '\n' + readSource('../fx.mjs') + '\n' + readSource('mastermind.mjs') + '\n' + readSource('game-model.mjs') + '\n' + readSource('game-tour.mjs') + '\n' + readSource('game.mjs') + '\n;return {' +
+const M = new Function('localStorage', readSource('../storage.mjs') + '\n' + readSource('../fx.mjs') + '\n' + readSource('mastermind-version.mjs') + '\n' + readSource('mastermind-release-notes.mjs') + '\n' + readSource('mastermind-modal.mjs') + '\n' + readSource('mastermind.mjs') + '\n' + readSource('game-model.mjs') + '\n' + readSource('game-tour.mjs') + '\n' + readSource('game.mjs') + '\n;return {' +
     'CODE_LENGTH, LETTERS, MAX_ROWS, score_fast, code_to_string, feedback_pegs,' +
     'random_code, new_game, can_place, place_color, remove_last_peg, remove_peg_at,' +
     'can_submit, submit_guess, remaining_rows, row_pegs, on_game_keydown, submit_current_animated,' +
@@ -274,7 +274,7 @@ function make_storage(initial) {
 // page would after a reload.
 function load_game_with_storage(storage) {
     return new Function('localStorage',
-        readSource('../storage.mjs') + '\n' + readSource('../fx.mjs') + '\n' + readSource('mastermind.mjs') + '\n' + readSource('game-model.mjs') + '\n' + readSource('game-tour.mjs') + '\n' + readSource('game.mjs') + '\n;return {' +
+        readSource('../storage.mjs') + '\n' + readSource('../fx.mjs') + '\n' + readSource('mastermind-version.mjs') + '\n' + readSource('mastermind-release-notes.mjs') + '\n' + readSource('mastermind-modal.mjs') + '\n' + readSource('mastermind.mjs') + '\n' + readSource('game-model.mjs') + '\n' + readSource('game-tour.mjs') + '\n' + readSource('game.mjs') + '\n;return {' +
         'CODE_LENGTH, LETTERS, MAX_ROWS, GAME_STORAGE_KEY, new_game, place_color,' +
         'remove_last_peg, submit_guess, load_saved_game,' +
         'get secret_code() { return game_state.secret_code; },' +
@@ -400,6 +400,42 @@ test('keyboard: Enter preserves native interactive activation and submits elsewh
         assert.strictEqual(prevented, 1);
     } finally {
         M.submit_current_animated = original;
+    }
+});
+
+test('keyboard: game shortcuts yield while the release-notes modal is open', () => {
+    const previousDocument = globalThis.document;
+    const original = M.submit_current_animated;
+    const overlay = { classList: { contains: () => false } };
+    let submissions = 0;
+    let prevented = 0;
+    globalThis.document = {
+        getElementById: id => id === 'release-notes-modal' ? overlay : null
+    };
+    M.submit_current_animated = () => { submissions++; };
+    try {
+        M.on_game_keydown({
+            key: 'Enter',
+            target: { closest: () => null },
+            preventDefault: () => { prevented++; }
+        });
+        assert.strictEqual(submissions, 0);
+        assert.strictEqual(prevented, 0);
+        overlay.classList.contains = () => true;
+        M.on_game_keydown({
+            key: 'Enter',
+            target: { closest: () => null },
+            preventDefault: () => { prevented++; }
+        });
+        assert.strictEqual(submissions, 1);
+        assert.strictEqual(prevented, 1);
+    } finally {
+        M.submit_current_animated = original;
+        if (previousDocument === undefined) {
+            delete globalThis.document;
+        } else {
+            globalThis.document = previousDocument;
+        }
     }
 });
 

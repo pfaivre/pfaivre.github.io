@@ -11,6 +11,7 @@
  */
 
 import { save_raw, load_raw, remove_raw } from '../storage.mjs';
+import { any_modal_open, boot_release_notes } from './mastermind-modal.mjs';
 
 export var CODE_LENGTH = 4;
 export var LETTERS = 'ABCDEF';
@@ -728,32 +729,33 @@ export function render() {
     }
 }
 
+export function on_solver_keydown(e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) {
+        return;
+    }
+    if (any_modal_open()) {
+        return;
+    }
+    if (e.key === 'Backspace') {
+        keypad_backspace();
+        e.preventDefault();
+    } else if (e.key.length === 1) {
+        var k = e.key.toUpperCase();
+        if (LETTERS.indexOf(k) >= 0 || (k >= '0' && k <= String(CODE_LENGTH))) {
+            insert_text_animated(k, null);
+            e.preventDefault();
+        }
+    }
+}
+
 // The solver UI boots only on its own page (index.html has #guesses); the
 // game page (game.html) imports this module just for the shared helpers
 // above. Tests strip the module syntax with mjsToClassic and inject stubs,
 // so the boot is also skipped when globalThis.__MASTERMIND_NO_BOOT__ is set.
 if (typeof document !== 'undefined' && !globalThis.__MASTERMIND_NO_BOOT__ &&
     document.getElementById('guesses')) {
-    // Physical keyboard: A-F insert a color, 0-4 a peg count, Backspace
-    // deletes the last character. New lines start automatically once a try
-    // is complete, so Enter has no role here.
-    document.addEventListener('keydown', function(e) {
-        if (e.ctrlKey || e.metaKey || e.altKey) {
-            return;
-        }
-        if (e.key === 'Backspace') {
-            keypad_backspace();
-            e.preventDefault();
-        } else if (e.key.length === 1) {
-            var k = e.key.toUpperCase();
-            if (LETTERS.indexOf(k) >= 0 || (k >= '0' && k <= String(CODE_LENGTH))) {
-                // Same gate and feedback path as the keypad (no button to
-                // shake or animate from on a physical key)
-                insert_text_animated(k, null);
-                e.preventDefault();
-            }
-        }
-    });
+    boot_release_notes();
+    document.addEventListener('keydown', on_solver_keydown);
     build_keypad();
     var clear_btn = document.getElementById('btn-clear');
     if (clear_btn) {

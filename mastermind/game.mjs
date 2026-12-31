@@ -19,6 +19,7 @@ import { fx_jelly_land, make_hover_lean, fx_hover_capable, JELLY_FLIGHT_EASE, JE
 import { CODE_LENGTH, LETTERS, COLOR_HEX, COLOR_NAMES_FR, code_to_string, key_text_color, animations_enabled, tap_feedback, on_press } from './mastermind.mjs';
 import { mastermind_tour_active, mastermind_tour_maybe_open, set_mastermind_tour_place_callback } from './game-tour.mjs';
 import { MAX_ROWS, PHASE_PLAYING, PHASE_WON, PHASE_LOST, game_state, load_saved_game, new_game, can_place, place_color, remove_last_peg, remove_peg_at, can_submit, submit_guess, feedback_pegs, row_pegs, set_game_renderer } from './game-model.mjs';
+import { any_modal_open, boot_release_notes } from './mastermind-modal.mjs';
 
 // Palette buttons (disabled once the game is over)
 export var palette_buttons = [];
@@ -462,6 +463,9 @@ export function on_game_keydown(e) {
     if (e.ctrlKey || e.metaKey || e.altKey) {
         return;
     }
+    if (any_modal_open()) {
+        return;
+    }
     if (mastermind_tour_active) {
         if (e.key === 'Backspace') {
             e.preventDefault();
@@ -494,6 +498,7 @@ export function on_game_keydown(e) {
 set_mastermind_tour_place_callback(place_color_tour_animated);
 if (typeof document !== 'undefined' && !globalThis.__MASTERMIND_NO_BOOT__ &&
     document.getElementById('board')) {
+    boot_release_notes();
     set_game_renderer(render_game);
     document.addEventListener('keydown', on_game_keydown);
     build_palette();

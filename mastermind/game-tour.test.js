@@ -41,12 +41,13 @@ function make_storage() {
 function load_tour(storage) {
     return new Function('localStorage',
         readModule('../storage.mjs') + '\n' + readModule('../fx.mjs') + '\n' +
-        readModule('mastermind.mjs') + '\n' + readModule('game-model.mjs') + '\n' + readModule('game-tour.mjs') + '\n' +
+        readModule('mastermind-version.mjs') + '\n' + readModule('mastermind-release-notes.mjs') + '\n' + readModule('mastermind-modal.mjs') + '\n' + readModule('mastermind.mjs') + '\n' + readModule('game-model.mjs') + '\n' + readModule('game-tour.mjs') + '\n' +
         readModule('game.mjs') + '\n;return {' +
         'CODE_LENGTH, LETTERS, MAX_ROWS, MASTERMIND_TOUR_STEPS, MASTERMIND_TOUR_STORAGE_KEY,' +
         'mastermind_tour_begin, mastermind_tour_install_step, mastermind_tour_restore,' +
         'mastermind_tour_close, set_mastermind_tour_place_callback,' +
         'mastermind_tour_render_panel, on_mastermind_tour_next, on_mastermind_tour_previous,' +
+        'on_mastermind_tour_keydown,' +
         'new_game, place_color, submit_guess, place_color_animated, submit_current_animated,' +
         'get secret_code() { return game_state.secret_code; },' +
         'get guess_rows() { return game_state.guess_rows; },' +
@@ -248,7 +249,7 @@ test('tour: placement awaits each palette animation and blocks interruption', as
     assert.deepStrictEqual(snapshot(), real);
 });
 
-test('tour: animated action restores focus to next', async () => {
+test('tour: animated action restores focus only without a modal', async () => {
     reset_real();
     const real = snapshot();
     const previousDocument = globalThis.document;
@@ -298,6 +299,14 @@ test('tour: animated action restores focus to next', async () => {
         await pending;
         assert.ok(M.mastermind_tour_action_complete);
         assert.strictEqual(documentStub.activeElement, next);
+        M.mastermind_tour_install_step(1);
+        documentStub.activeElement = next;
+        const modalPending = M.on_mastermind_tour_next();
+        const content = {};
+        elements['release-notes-modal'] = { classList: { contains: () => false } };
+        documentStub.activeElement = content;
+        await modalPending;
+        assert.strictEqual(documentStub.activeElement, content);
     } finally {
         M.mastermind_tour_restore();
         M.set_mastermind_tour_place_callback(previous);
@@ -357,5 +366,34 @@ test('tour: game HTML and offline shell are wired', () => {
     assert.ok(sw.indexOf("'./game-tour.mjs'") >= 0, 'tour belongs to the offline shell');
     assert.ok(sw.indexOf("'./game-model.mjs'") >= 0, 'model belongs to the offline shell');
     assert.ok(/var CACHE = 'mastermind-v\d+';/.test(sw), 'offline cache is versioned');
+});
+
+test('tour: Escape yields while the release-notes modal is open', () => {
+    const previousDocument = globalThis.document;
+    const overlay = { classList: { contains: () => false } };
+    globalThis.document = {
+        getElementById: id => id === 'release-notes-modal' ? overlay : null
+    };
+    let prevented = 0;
+    let stopped = 0;
+    try {
+        reset_real();
+        assert.ok(M.mastermind_tour_begin());
+        M.on_mastermind_tour_keydown({
+            key: 'Escape',
+            preventDefault: () => { prevented++; },
+            stopImmediatePropagation: () => { stopped++; }
+        });
+        assert.strictEqual(prevented, 0);
+        assert.strictEqual(stopped, 0);
+        assert.ok(M.mastermind_tour_active);
+    } finally {
+        M.mastermind_tour_restore();
+        if (previousDocument === undefined) {
+            delete globalThis.document;
+        } else {
+            globalThis.document = previousDocument;
+        }
+    }
 });
 
