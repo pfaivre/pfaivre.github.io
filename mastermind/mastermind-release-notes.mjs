@@ -3,10 +3,13 @@ import { version_number } from './mastermind-version.mjs';
 export var RELEASE_NOTES = [
     { version: 'v12',
         notes: [
-            'Solveur : correction des essais terminés et calcul des suggestions optimisé.',
-            'Accessibilité : contraste des pions, navigation clavier et affichage mobile améliorés.',
+            'Solveur : correction des essais terminés, calcul des suggestions optimisé et saisie clavier fiabilisée.',
             'Partie : restauration des sauvegardes validée et fonctionnement hors ligne fiabilisé.',
-            'Ajout du workflow de release et des notes de version avec suivi des nouveautés non lues.'
+            'Accessibilité : navigation clavier et affichage mobile améliorés.',
+            'Pions : lettres blanches rétablies sur toutes les couleurs de la palette.',
+            'Visite guidée : pions animés depuis la palette, surbrillance dorée pulsée et focus clavier préservé.',
+            'En-tête : lien de changement de mode placé à côté de « Nouveautés » et mise en page mobile ajustée.',
+            'Notes de version : modal accessible, badges « Nouveau » et suivi des versions non lues.'
         ] }
 ];
 
