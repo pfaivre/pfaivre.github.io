@@ -1,6 +1,7 @@
 import { Renderer, CELL } from './renderer.mjs';
 import { font_metrics, text_shadow_style } from './text.mjs';
 import { create_seasonal_button_cache } from './seasonal-button-cache.mjs';
+import { clip_rect_context } from './clip-state.mjs';
 import { AGLayout } from '../ui/layout.mjs';
 import { autotile_cell_mask, autotile_sprite_name } from '../core/autotile.mjs';
 import { bake_grass_field, GRASS_BASE } from './grass.mjs';
@@ -252,7 +253,8 @@ Renderer.prototype.draw_button = function(b) {
     if (wood) {
         var R = snap_rect(x, y + dy, w, h, s);
         fx = R[0]; fy = R[1]; fw = R[2]; fh = R[3];
-        seasonalButtonCache.draw_wood(this, b, fx, fy, fw, fh, u1, s);
+        seasonalButtonCache.draw_wood(this, b,
+            { x: fx, y: fy, w: fw, h: fh, scale: s });
     } else {
         var drawFlatFace = function(c, bx, by) {
             // Danger face keeps WCAG AA contrast with the cream label in
@@ -472,35 +474,18 @@ Renderer.prototype.draw_scroll_fade = function(x, y, w, h, offset, maxScroll) {
     }
 };
 Renderer.prototype.clip_scroll = function(layout) {
-    var ctx = this.ctx;
-    if (!ctx.save || !ctx.beginPath || !ctx.rect || !ctx.clip) { return false; }
     // Clip to the UI frame width (the draw runs translated by the frame
     // origin): scroll content must not bleed into the safe-area strips.
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, layout.viewportTop, this.ui_frame.w, layout.viewportH);
-    ctx.clip();
-    seasonalButtonCache.push_clip(this, ctx,
+    return clip_rect_context(this.ctx,
         [0, layout.viewportTop, this.ui_frame.w, layout.viewportH]);
-    return true;
 };
 // Generic rectangular clip (modal content regions clip to the modal, not
 // the full frame width). Restore with restore_scroll_clip.
 Renderer.prototype.clip_rect = function(x, y, w, h) {
-    var ctx = this.ctx;
-    if (!ctx.save || !ctx.beginPath || !ctx.rect || !ctx.clip) { return false; }
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(x, y, w, h);
-    ctx.clip();
-    seasonalButtonCache.push_clip(this, ctx, [x, y, w, h]);
-    return true;
+    return clip_rect_context(this.ctx, [x, y, w, h]);
 };
 Renderer.prototype.restore_scroll_clip = function(clipped) {
-    if (clipped) {
-        try { this.ctx.restore(); }
-        finally { seasonalButtonCache.pop_clip(this, this.ctx); }
-    }
+    if (clipped) { this.ctx.restore(); }
 };
 
 Renderer.prototype._guide_grass_field = function(cols, rows) {

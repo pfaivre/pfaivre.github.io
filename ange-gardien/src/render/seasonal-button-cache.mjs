@@ -1,4 +1,5 @@
 import { make_rng } from '../core/engine.mjs';
+import { clip_allows, clip_allows_local } from './clip-state.mjs';
 
 // Seasonal level-button artwork and its raster cache. This module owns the
 // artwork geometry, cache keys, bounded publication, clip safety and the
@@ -181,8 +182,8 @@ function seasonal_canvas(w, h) {
     }
 }
 
-// Unlike the old null/false/matrix union, every caller receives an explicit
-// supported flag. Unknown and rotated transforms always take the direct path.
+// Every caller receives an explicit supported flag. Unknown and rotated
+// transforms always take the direct path.
 function transform_info(ctx) {
     if (!ctx || typeof ctx.getTransform !== 'function') {
         return { supported: false, matrix: null };
@@ -211,281 +212,254 @@ function state_supported(ctx, disabled) {
     if (ctx.globalCompositeOperation !== undefined && ctx.globalCompositeOperation !== 'source-over') { return false; }
     if (ctx.filter !== undefined && ctx.filter !== 'none') { return false; }
     if (ctx.shadowBlur || ctx.shadowOffsetX || ctx.shadowOffsetY) { return false; }
-    // Enabled direct artwork uses the main context's smoothing setting. The
-    // disabled reference path already forces nearest-neighbor presentation.
     if (!disabled && ctx.imageSmoothingEnabled !== undefined && ctx.imageSmoothingEnabled !== false) { return false; }
     return true;
 }
 
 function cache_state(r) {
     if (!r._seasonalButtonCache) {
-        r._seasonalButtonCache = { face: null, device: null, clips: [] };
+        r._seasonalButtonCache = { face: null, device: null };
     }
-    if (!r._seasonalButtonCache.clips) { r._seasonalButtonCache.clips = []; }
     return r._seasonalButtonCache;
 }
 
-function device_rect(rect, m) {
-    if (!rect || !m || m.b !== 0 || m.c !== 0 || !(m.a > 0) || !(m.d > 0) ||
-            !isFinite(m.a) || !isFinite(m.d) || !isFinite(m.e) || !isFinite(m.f) ||
-            !isFinite(rect.x) || !isFinite(rect.y) || !isFinite(rect.w) || !isFinite(rect.h)) {
-        return null;
-    }
-    var x0 = m.a * rect.x + m.e, x1 = m.a * (rect.x + rect.w) + m.e;
-    var y0 = m.d * rect.y + m.f, y1 = m.d * (rect.y + rect.h) + m.f;
-    var out = { left: Math.min(x0, x1), right: Math.max(x0, x1),
-        top: Math.min(y0, y1), bottom: Math.max(y0, y1) };
-    return isFinite(out.left) && isFinite(out.right) && isFinite(out.top) && isFinite(out.bottom) ? out : null;
+// One descriptor owns every artwork input. Position and dynamic button state
+// stay outside the artwork key; generation scale is held by the cache itself.
+function describe(b, g) {
+    return { x: g.x, y: g.y, w: g.w, h: g.h, scale: g.scale,
+        unit: Math.max(1, Math.round(g.scale)), theme: b.theme, seed: b.wood_seed,
+        disabled: !!b.disabled, hover: !!(b.hover && !b.disabled) };
 }
 
-function clips_allow_device(r, ctx, bounds) {
-    if (!bounds || !isFinite(bounds.left) || !isFinite(bounds.right) ||
-            !isFinite(bounds.top) || !isFinite(bounds.bottom)) { return false; }
-    var clips = cache_state(r).clips;
-    for (var i = 0; i < clips.length; i++) {
-        var clip = clips[i];
-        if (clip.ctx !== ctx) { continue; }
-        // A clip recorded without a supported axis-aligned CTM cannot be
-        // proven to contain the bitmap, so caching is unsafe.
-        var c = device_rect(clip.rect, clip.transform);
-        if (!c || bounds.left < c.left + CLIP_SAFETY_PX ||
-                bounds.right > c.right - CLIP_SAFETY_PX ||
-                bounds.top < c.top + CLIP_SAFETY_PX ||
-                bounds.bottom > c.bottom - CLIP_SAFETY_PX) {
-            return false;
-        }
-    }
-    return true;
+function union_rect(a, b) {
+    var left = Math.min(a.x, b.x), top = Math.min(a.y, b.y);
+    var right = Math.max(a.x + a.w, b.x + b.w);
+    var bottom = Math.max(a.y + a.h, b.y + b.h);
+    return { x: left, y: top, w: right - left, h: bottom - top };
 }
 
-function clips_allow_local(r, ctx, rect, m) {
-    var clips = cache_state(r).clips;
-    var active = false;
-    for (var i = 0; i < clips.length; i++) {
-        if (clips[i].ctx === ctx) { active = true; break; }
-    }
-    if (!active) { return true; }
-    return clips_allow_device(r, ctx, device_rect(rect, m));
+// Canonical local geometry is derived once and shared by allocation,
+// presentation metadata, and clip containment. Winter ink spans
+// fy - 3*u through fy + 12*u; autumn ink stays inside the wood rectangle.
+function artwork_geometry(d) {
+    var wood = { x: d.x, y: d.y, w: d.w, h: d.h };
+    var ink = d.theme === 'winter' ? {
+        x: d.x - d.unit, y: d.y - SNOW_OVERHANG_VPX * d.unit,
+        w: d.w + 2 * d.unit,
+        h: (SNOW_OVERHANG_VPX + SNOW_PAD_BOTTOM_VPX) * d.unit
+    } : wood;
+    var face = union_rect(wood, ink);
+    return { wood: wood, ink: ink, face: face, details: ink,
+        faceOrigin: { x: d.x - face.x, y: d.y - face.y },
+        detailOrigin: { x: d.x - ink.x, y: d.y - ink.y } };
 }
 
-function push_clip(r, ctx, rect) {
-    var info = transform_info(ctx);
-    cache_state(r).clips.push({ ctx: ctx, rect: {
-        x: rect[0], y: rect[1], w: rect[2], h: rect[3]
-    }, transform: info.supported ? info.matrix : null });
+function artwork_key(d) {
+    return [d.w, d.h, d.theme, d.seed].join(',');
 }
 
-function pop_clip(r, ctx) {
-    var clips = cache_state(r).clips;
-    for (var i = clips.length - 1; i >= 0; i--) {
-        if (clips[i].ctx === ctx) { clips.splice(i, 1); return; }
-    }
+function device_key(d, m, g) {
+    return artwork_key(d) + ',' + [m.a, m.d, g.phaseX, g.phaseY].join(',');
 }
 
-function face_metrics(r, fw, fh, theme, u1) {
-    var winter = theme === 'winter';
-    var padX = winter ? u1 : 0;
-    var padTop = winter ? r.upx(SNOW_OVERHANG_VPX * 2) : 0;
-    var padBottom = winter ? r.upx(SNOW_PAD_BOTTOM_VPX) : 0;
-    return { padX: padX, padTop: padTop, padBottom: padBottom,
-        w: Math.ceil(fw + 2 * padX), h: Math.ceil(fh + padTop + padBottom) };
-}
-
-function face_key(fw, fh, theme, u1, seed) {
-    // Scale is represented by the cache generation, not repeated in every key.
-    return [fw, fh, theme, u1, seed].join(',');
+function position_key(d) {
+    // Position history intentionally survives a pending artwork-generation
+    // change, so its independent generation rule includes scale here only.
+    return d.scale + ',' + artwork_key(d);
 }
 
 function publish(entries, key, entry, max) {
     var keys = Object.keys(entries);
-    if (!entries[key] && keys.length >= max) {
-        delete entries[keys[0]];
-    }
+    if (!entries[key] && keys.length >= max) { delete entries[keys[0]]; }
     entries[key] = entry;
 }
 
-// Bake first, publish second. In particular, capacity eviction and scale
-// invalidation happen only after allocation and rasterization both succeed.
-function bake_face(r, fw, fh, theme, u1, seed, metrics) {
-    var baked = seasonal_canvas(metrics.w, metrics.h);
+function bake_face(r, d, g) {
+    var w = Math.ceil(g.face.w), h = Math.ceil(g.face.h);
+    var baked = seasonal_canvas(w, h);
     if (!baked || typeof baked.ctx.drawImage !== 'function') { return null; }
-    var c = baked.ctx;
-    var savedCtx = r.ctx;
+    var c = baked.ctx, savedCtx = r.ctx;
     try {
         c.imageSmoothingEnabled = false;
         r.ctx = c;
-        r.draw_wood_face(metrics.padX, metrics.padTop, fw, fh, false, seed);
-        draw_seasonal_button_details(c, metrics.padX, metrics.padTop, fw, fh, theme, u1, seed);
+        r.draw_wood_face(g.faceOrigin.x, g.faceOrigin.y, d.w, d.h, false, d.seed);
+        draw_seasonal_button_details(c, g.faceOrigin.x, g.faceOrigin.y,
+            d.w, d.h, d.theme, d.unit, d.seed);
     } catch (e) {
         return null;
     } finally {
         r.ctx = savedCtx;
     }
-    return { canvas: baked.canvas, padX: metrics.padX, padTop: metrics.padTop };
+    return { canvas: baked.canvas, originX: g.faceOrigin.x, originY: g.faceOrigin.y,
+        width: w, height: h };
 }
 
-function get_face(r, fw, fh, theme, scale, u1, seed, metrics) {
+function prepare_face(r, d, g) {
+    var state = cache_state(r), cache = state.face, key = artwork_key(d);
+    if (cache && cache.scale === d.scale && cache.entries[key]) {
+        return { cache: cache, key: key, entry: cache.entries[key], staged: false };
+    }
+    var entry = bake_face(r, d, g);
+    return entry ? { cache: cache, key: key, entry: entry, staged: true } : null;
+}
+
+function commit_face(r, d, prepared) {
     var state = cache_state(r);
+    // Do not publish into a generation replaced re-entrantly during drawing.
+    if (prepared.cache !== state.face) { return; }
     var cache = state.face;
-    var key = face_key(fw, fh, theme, u1, seed);
-    if (cache && cache.scale === scale && cache.entries[key]) {
-        return cache.entries[key];
+    if (!cache || cache.scale !== d.scale) {
+        cache = state.face = { scale: d.scale, entries: {} };
     }
-    var entry = bake_face(r, fw, fh, theme, u1, seed, metrics);
-    if (!entry) { return null; }
-    if (!cache || cache.scale !== scale) {
-        cache = state.face = { scale: scale, entries: {} };
-    }
-    publish(cache.entries, key, entry, FACE_CACHE_MAX);
-    return entry;
+    publish(cache.entries, prepared.key, prepared.entry, FACE_CACHE_MAX);
 }
 
-function device_geometry(fw, fh, theme, u1, seed, fx, fy, m) {
-    if (!m || !isFinite(fw) || !isFinite(fh) || !isFinite(u1) ||
-            fw <= 0 || fh <= 0 || u1 <= 0) { return null; }
-    var winter = theme === 'winter';
-    // Winter ink spans fy - 3*u1 through fy + 12*u1; autumn leaves stay
-    // inside the button. Crop the details layer to those actual bounds
-    // instead of allocating a full-button transparent canvas.
-    var padX = winter ? u1 : 0;
-    var padTop = winter ? SNOW_OVERHANG_VPX * u1 : 0;
-    var localX = fx - padX, localY = fy - padTop;
-    var deviceX = m.a * localX + m.e, deviceY = m.d * localY + m.f;
+function present_face(r, d, prepared, withAlpha, alpha) {
+    var ctx = r.ctx, entry = prepared.entry;
+    var savedSmoothing = ctx.imageSmoothingEnabled;
+    ctx.imageSmoothingEnabled = false;
+    try {
+        if (d.disabled) {
+            withAlpha(ctx, alpha, function() {
+                ctx.drawImage(entry.canvas, 0, 0, entry.width, entry.height,
+                    d.x - entry.originX, d.y - entry.originY, entry.width, entry.height);
+            });
+        } else {
+            ctx.drawImage(entry.canvas, 0, 0, entry.width, entry.height,
+                d.x - entry.originX, d.y - entry.originY, entry.width, entry.height);
+        }
+    } finally {
+        ctx.imageSmoothingEnabled = savedSmoothing;
+    }
+    // Publication is after every fallible canvas operation.
+    if (prepared.staged) { commit_face(r, d, prepared); }
+}
+
+function device_geometry(d, m, g) {
+    var rect = g.details;
+    if (!m || !isFinite(d.w) || !isFinite(d.h) || !isFinite(d.unit) ||
+            d.w <= 0 || d.h <= 0 || d.unit <= 0 ||
+            !isFinite(rect.x) || !isFinite(rect.y) || !isFinite(rect.w) || !isFinite(rect.h)) {
+        return null;
+    }
+    var deviceX = m.a * rect.x + m.e, deviceY = m.d * rect.y + m.f;
     if (!isFinite(deviceX) || !isFinite(deviceY)) { return null; }
     var baseX = Math.floor(deviceX), baseY = Math.floor(deviceY);
     var phaseX = deviceX - baseX, phaseY = deviceY - baseY;
-    var w = Math.ceil(fw + 2 * padX);
-    var h = winter ? Math.ceil((SNOW_OVERHANG_VPX + SNOW_PAD_BOTTOM_VPX) * u1) : Math.ceil(fh);
-    var cw = Math.max(1, Math.ceil(m.a * w + phaseX + DEVICE_MARGIN * 2));
-    var ch = Math.max(1, Math.ceil(m.d * h + phaseY + DEVICE_MARGIN * 2));
-    // Validate before touching position history or evaporating old entries.
+    var localW = Math.ceil(rect.w), localH = Math.ceil(rect.h);
+    var cw = Math.max(1, Math.ceil(m.a * localW + phaseX + DEVICE_MARGIN * 2));
+    var ch = Math.max(1, Math.ceil(m.d * localH + phaseY + DEVICE_MARGIN * 2));
+    // Validate before reading or changing position history or cache entries.
     if (!isFinite(cw) || !isFinite(ch) || cw <= 0 || ch <= 0 ||
             cw > CACHE_MAX_DIMENSION || ch > CACHE_MAX_DIMENSION ||
             cw * ch > CACHE_MAX_PIXELS) { return null; }
-    return { winter: winter, padX: padX, padTop: padTop,
-        deviceX: deviceX, deviceY: deviceY, baseX: baseX, baseY: baseY,
-        phaseX: phaseX, phaseY: phaseY, w: w, h: h, cw: cw, ch: ch,
-        bounds: { left: baseX - DEVICE_MARGIN, top: baseY - DEVICE_MARGIN,
-            right: baseX - DEVICE_MARGIN + cw, bottom: baseY - DEVICE_MARGIN + ch } };
+    var left = baseX - DEVICE_MARGIN, top = baseY - DEVICE_MARGIN;
+    return { baseX: baseX, baseY: baseY, phaseX: phaseX, phaseY: phaseY,
+        cw: cw, ch: ch, originX: g.detailOrigin.x, originY: g.detailOrigin.y,
+        bounds: { left: left, top: top, right: left + cw, bottom: top + ch } };
 }
 
-function device_key(fw, fh, theme, u1, seed, m, g) {
-    // The integer position is presented separately; only its fractional phase
-    // affects rasterization. Scale is the device cache generation.
-    return [fw, fh, theme, u1, seed, m.a, m.d, g.phaseX, g.phaseY].join(',');
-}
-
-function position_key(fw, fh, theme, scale, u1, seed) {
-    // Position history survives an artwork-scale change until a replacement
-    // bake succeeds, so unlike artwork keys it explicitly includes scale.
-    return [fw, fh, theme, scale, u1, seed].join(',');
-}
-
-function record_position(cache, key, value) {
-    if (!cache.positions) { cache.positions = {}; }
-    if (!cache.positions[key] && Object.keys(cache.positions).length >= DEVICE_POSITION_CACHE_MAX) {
-        var oldest = Object.keys(cache.positions)[0];
-        delete cache.positions[oldest];
-    }
-    cache.positions[key] = value;
-}
-
-function bake_device(fw, fh, theme, u1, seed, m, g) {
+function bake_device(d, m, g) {
     var baked = seasonal_canvas(g.cw, g.ch);
     if (!baked || typeof baked.ctx.setTransform !== 'function') { return null; }
     var c = baked.ctx;
     try {
         c.imageSmoothingEnabled = false;
         c.setTransform(m.a, 0, 0, m.d, DEVICE_MARGIN + g.phaseX, DEVICE_MARGIN + g.phaseY);
-        draw_seasonal_button_details(c, g.padX, g.padTop, fw, fh, theme, u1, seed);
+        draw_seasonal_button_details(c, g.originX, g.originY,
+            d.w, d.h, d.theme, d.unit, d.seed);
     } catch (e) {
         return null;
     }
     return { canvas: baked.canvas, margin: DEVICE_MARGIN };
 }
 
-function get_device(r, fw, fh, theme, scale, u1, seed, fx, fy, m, g) {
-    var state = cache_state(r);
-    var cache = state.device;
-    if (!cache) { cache = state.device = { scale: null, entries: {}, positions: {} }; }
-    if (!cache.entries) { cache.entries = {}; }
-    if (!cache.positions) { cache.positions = {}; }
-    var pKey = position_key(fw, fh, theme, scale, u1, seed);
-    var previous = cache.positions[pKey];
-    var current = { x: fx, y: fy, a: m.a, d: m.d, e: m.e, f: m.f };
-    var stable = !!previous && previous.x === fx && previous.y === fy &&
+function prepare_device(r, d, m, g) {
+    var state = cache_state(r), cache = state.device;
+    var pKey = position_key(d);
+    var previous = cache && cache.positions ? cache.positions[pKey] : null;
+    var current = { x: d.x, y: d.y, a: m.a, d: m.d, e: m.e, f: m.f };
+    var stable = !!previous && previous.x === d.x && previous.y === d.y &&
         previous.a === m.a && previous.d === m.d && previous.e === m.e && previous.f === m.f;
-    var artworkCurrent = cache.scale === scale;
-    var key = device_key(fw, fh, theme, u1, seed, m, g);
+    var artworkCurrent = !!cache && cache.scale === d.scale;
+    var key = device_key(d, m, g);
     var hit = artworkCurrent ? cache.entries[key] : null;
     if (stable && hit) {
-        return { canvas: hit.canvas, margin: hit.margin,
-            x: g.baseX - hit.margin, y: g.baseY - hit.margin };
+        return { cache: cache, key: key, pKey: pKey, current: current, geometry: g,
+            entry: hit, staged: false, moving: false };
     }
     if (!stable) {
-        // A moving button keeps the direct vector path. This is the only
-        // position-history write that does not follow a bake; invalid and
-        // oversized geometries returned before reaching this branch.
-        record_position(cache, pKey, current);
-        return null;
+        // No history write yet: the direct draw must succeed first.
+        return { cache: cache, key: key, pKey: pKey, current: current, geometry: g,
+            entry: null, staged: false, moving: true };
     }
-    // Stable miss: stage the complete bake before changing artwork or
-    // position tables. A failed allocation/bake leaves both untouched.
-    var baked = bake_device(fw, fh, theme, u1, seed, m, g);
-    if (!baked) { return null; }
-    if (!artworkCurrent) {
-        cache.scale = scale;
-        cache.entries = {};
-    }
-    publish(cache.entries, key, baked, DEVICE_FACE_CACHE_MAX);
-    record_position(cache, pKey, current);
-    return { canvas: baked.canvas, margin: baked.margin,
-        x: g.baseX - baked.margin, y: g.baseY - baked.margin };
+    // Stable miss: stage the bake without changing artwork or positions.
+    var entry = bake_device(d, m, g);
+    return entry ? { cache: cache, key: key, pKey: pKey, current: current, geometry: g,
+        entry: entry, staged: true, moving: false } : null;
 }
 
-function present_face(r, face, fx, fy, disabled, withAlpha, alpha) {
-    var ctx = r.ctx;
-    var faceW = face.canvas.width, faceH = face.canvas.height;
-    var savedSmoothing = ctx.imageSmoothingEnabled;
-    ctx.imageSmoothingEnabled = false;
-    try {
-        if (disabled) {
-            withAlpha(ctx, alpha, function() {
-                ctx.drawImage(face.canvas, 0, 0, faceW, faceH,
-                    fx - face.padX, fy - face.padTop, faceW, faceH);
-            });
-        } else {
-            ctx.drawImage(face.canvas, 0, 0, faceW, faceH,
-                fx - face.padX, fy - face.padTop, faceW, faceH);
+function commit_device(r, d, prepared) {
+    var state = cache_state(r);
+    if (prepared.cache !== state.device) { return; }
+    var cache = state.device;
+    var positions = cache && cache.positions ? cache.positions : {};
+    if (!cache || cache.scale !== d.scale) {
+        cache = state.device = { scale: d.scale, entries: {}, positions: positions };
+    }
+    if (!cache.positions) { cache.positions = {}; }
+    publish(cache.entries, prepared.key, prepared.entry, DEVICE_FACE_CACHE_MAX);
+}
+
+function record_position(cache, key, value) {
+    if (!cache.positions) { cache.positions = {}; }
+    if (!cache.positions[key] && Object.keys(cache.positions).length >= DEVICE_POSITION_CACHE_MAX) {
+        delete cache.positions[Object.keys(cache.positions)[0]];
+    }
+    cache.positions[key] = value;
+}
+
+function commit_position(r, prepared) {
+    var state = cache_state(r);
+    if (prepared.cache !== state.device) { return; }
+    var cache = state.device;
+    if (!cache) { cache = state.device = { scale: null, entries: {}, positions: {} }; }
+    record_position(cache, prepared.pKey, prepared.current);
+}
+
+function present_device(r, d, prepared) {
+    var g = prepared.geometry, entry = prepared.entry;
+    if (entry) {
+        // Direct wood is part of the fallible transaction and precedes commit.
+        r.draw_wood_face(d.x, d.y, d.w, d.h, false, d.seed);
+        var ctx = r.ctx;
+        ctx.save();
+        try {
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.imageSmoothingEnabled = false;
+            ctx.drawImage(entry.canvas, g.baseX - entry.margin, g.baseY - entry.margin);
+        } finally {
+            ctx.restore();
         }
-    } finally {
-        ctx.imageSmoothingEnabled = savedSmoothing;
+        if (prepared.staged) { commit_device(r, d, prepared); }
+        return;
     }
+    draw_direct(r, d);
+    // A moving position becomes settled only after its direct draw succeeds.
+    if (prepared.moving) { commit_position(r, prepared); }
 }
 
-function present_device(r, face) {
+function draw_disabled_scratch(r, d, g, withAlpha, alpha) {
     var ctx = r.ctx;
-    ctx.save();
-    try {
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(face.canvas, face.x, face.y);
-    } finally {
-        ctx.restore();
-    }
-}
-
-function draw_disabled_scratch(r, b, fx, fy, fw, fh, u1, metrics, withAlpha, alpha) {
-    var ctx = r.ctx;
-    var offCtx = r.scratch_ctx(metrics.w, metrics.h);
-    var scratchCv = r._scratch;
+    var w = Math.ceil(g.face.w), h = Math.ceil(g.face.h);
+    var offCtx = r.scratch_ctx(w, h), scratchCv = r._scratch;
     var savedCtx = r.ctx;
     try {
         r.ctx = offCtx;
-        r.draw_wood_face(metrics.padX, metrics.padTop, fw, fh, false, b.wood_seed);
-        if (b.theme && b.theme !== 'meadow') {
-            draw_seasonal_button_details(offCtx, metrics.padX, metrics.padTop, fw, fh,
-                b.theme, u1, b.wood_seed);
+        r.draw_wood_face(g.faceOrigin.x, g.faceOrigin.y, d.w, d.h, false, d.seed);
+        if (d.theme && d.theme !== 'meadow') {
+            draw_seasonal_button_details(offCtx, g.faceOrigin.x, g.faceOrigin.y,
+                d.w, d.h, d.theme, d.unit, d.seed);
         }
     } finally {
         r.ctx = savedCtx;
@@ -494,18 +468,18 @@ function draw_disabled_scratch(r, b, fx, fy, fw, fh, u1, metrics, withAlpha, alp
     ctx.imageSmoothingEnabled = false;
     try {
         withAlpha(ctx, alpha, function() {
-            ctx.drawImage(scratchCv, 0, 0, metrics.w, metrics.h,
-                fx - metrics.padX, fy - metrics.padTop, metrics.w, metrics.h);
+            ctx.drawImage(scratchCv, 0, 0, w, h,
+                d.x - g.faceOrigin.x, d.y - g.faceOrigin.y, w, h);
         });
     } finally {
         ctx.imageSmoothingEnabled = savedSmoothing;
     }
 }
 
-function draw_direct(r, b, fx, fy, fw, fh, u1, hover) {
-    r.draw_wood_face(fx, fy, fw, fh, hover, b.wood_seed);
-    if (b.theme && b.theme !== 'meadow') {
-        draw_seasonal_button_details(r.ctx, fx, fy, fw, fh, b.theme, u1, b.wood_seed);
+function draw_direct(r, d) {
+    r.draw_wood_face(d.x, d.y, d.w, d.h, d.hover, d.seed);
+    if (d.theme && d.theme !== 'meadow') {
+        draw_seasonal_button_details(r.ctx, d.x, d.y, d.w, d.h, d.theme, d.unit, d.seed);
     }
 }
 
@@ -518,51 +492,40 @@ export function create_seasonal_button_cache(deps) {
     };
     var disabledAlpha = deps.disabled_alpha === undefined ? 0.35 : deps.disabled_alpha;
 
-    function draw_wood(r, b, fx, fy, fw, fh, u1, scale) {
-        var ctx = r.ctx;
-        var hover = b.hover && !b.disabled;
-        var seasonal = b.theme === 'winter' || b.theme === 'autumn';
-        var eligible = seasonal && !hover && b.wood_seed !== undefined &&
-            state_supported(ctx, b.disabled) && typeof ctx.drawImage === 'function' &&
-            (b.disabled || ctx.globalAlpha === undefined || ctx.globalAlpha === 1);
+    function draw_wood(r, b, geometry) {
+        var d = describe(b, geometry), ctx = r.ctx, g = artwork_geometry(d);
+        var seasonal = d.theme === 'winter' || d.theme === 'autumn';
+        var eligible = seasonal && !d.hover && d.seed !== undefined &&
+            state_supported(ctx, d.disabled) && typeof ctx.drawImage === 'function' &&
+            (d.disabled || ctx.globalAlpha === undefined || ctx.globalAlpha === 1);
         if (eligible) {
-            var metrics = face_metrics(r, fw, fh, b.theme, u1);
             var info = transform_info(ctx);
-            if (b.disabled || simple_transform(info.matrix)) {
-                // The full-face route includes wood and seasonal ink, so the
-                // entire presented face must be contained by every active clip.
-                var faceRect = { x: fx - metrics.padX, y: fy - metrics.padTop,
-                    w: metrics.w, h: metrics.h };
-                if (clips_allow_local(r, ctx, faceRect, info.matrix)) {
-                    var face = get_face(r, fw, fh, b.theme, scale, u1, b.wood_seed, metrics);
+            if (d.disabled || simple_transform(info.matrix)) {
+                if (clip_allows_local(ctx, g.face, info.matrix, CLIP_SAFETY_PX)) {
+                    var face = prepare_face(r, d, g);
                     if (face) {
-                        present_face(r, face, fx, fy, b.disabled, withAlpha, disabledAlpha);
+                        present_face(r, d, face, withAlpha, disabledAlpha);
                         return;
                     }
                 }
             } else if (info.supported && typeof ctx.setTransform === 'function' &&
                     typeof ctx.save === 'function' && typeof ctx.restore === 'function') {
-                // The device route caches details only; wood remains direct.
-                // Consequently only the details bitmap needs clip containment.
-                var g = device_geometry(fw, fh, b.theme, u1, b.wood_seed, fx, fy, info.matrix);
-                if (g && clips_allow_device(r, ctx, g.bounds)) {
-                    var device = get_device(r, fw, fh, b.theme, scale, u1, b.wood_seed,
-                        fx, fy, info.matrix, g);
+                var deviceGeometry = device_geometry(d, info.matrix, g);
+                if (deviceGeometry && clip_allows(ctx, deviceGeometry.bounds, CLIP_SAFETY_PX)) {
+                    var device = prepare_device(r, d, info.matrix, deviceGeometry);
                     if (device) {
-                        r.draw_wood_face(fx, fy, fw, fh, false, b.wood_seed);
-                        present_device(r, device);
+                        present_device(r, d, device);
                         return;
                     }
                 }
             }
         }
-        var fallbackMetrics = face_metrics(r, fw, fh, b.theme, u1);
-        if (b.disabled) {
-            draw_disabled_scratch(r, b, fx, fy, fw, fh, u1, fallbackMetrics, withAlpha, disabledAlpha);
+        if (d.disabled) {
+            draw_disabled_scratch(r, d, g, withAlpha, disabledAlpha);
         } else {
-            draw_direct(r, b, fx, fy, fw, fh, u1, hover);
+            draw_direct(r, d);
         }
     }
 
-    return { draw_wood: draw_wood, push_clip: push_clip, pop_clip: pop_clip };
+    return { draw_wood: draw_wood };
 }

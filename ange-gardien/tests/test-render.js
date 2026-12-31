@@ -3,13 +3,13 @@ const renderSrc = ['src/core/levels.mjs', 'src/core/engine.mjs', 'src/ui/layout.
     'src/ui/guide.mjs',
     'src/render/animations.mjs', 'src/render/grass.mjs', 'src/core/autotile.mjs',
     'src/render/themes.mjs',
-    'src/render/renderer.mjs', 'src/render/camera.mjs', 'src/render/sprites.mjs',
+    'src/render/clip-state.mjs', 'src/render/renderer.mjs', 'src/render/camera.mjs', 'src/render/sprites.mjs',
     'src/generated/font-metrics-data.mjs',
     'src/render/text.mjs', 'src/render/particles.mjs', 'src/render/effects.mjs',
     'src/render/toudou.mjs', 'src/render/butterfly.mjs', 'src/render/background.mjs',
     'src/render/seasonal-button-cache.mjs', 'src/render/ui.mjs', 'src/ui/frame.mjs']
     .map(f => mjsToClassic(read_src(f))).join('\n');
-const R = new Function(renderSrc + '\n;return { Renderer: Renderer, anim_duration: anim_duration, ANIMS: ANIMS,'
+const R = new Function(renderSrc + '\n;return { Renderer: Renderer, track_clip_context: track_clip_context, anim_duration: anim_duration, ANIMS: ANIMS,'
     + ' make_rng: make_rng, bake_wood_texture: bake_wood_texture, WOOD_TEXTURE_PALETTE: WOOD_TEXTURE_PALETTE, bake_pond_water: bake_pond_water,'
     + ' UI_CORNER_R: UI_CORNER_R, fill_soft_rect: fill_soft_rect, fill_soft_ring: fill_soft_ring,'
     + ' gen_glitter_column: gen_glitter_column, gen_ambient_glints: gen_ambient_glints,'
@@ -732,8 +732,8 @@ test('render: seasonal button faces are cached and shared without caching dynami
         const bakeCalls = h.canvases[0].calls.length;
         assertTrue(bakeCalls > 20, 'first bake contains the seasonal raster work');
         assertEqual(draws().length, 1, 'first presentation is one face blit');
-        assertDeepEqual(draws()[0].args.slice(5), [23, 134, 78, 74],
-            'winter padding and destination preserve the overhang');
+        assertDeepEqual(draws()[0].args.slice(5), [23, 137, 78, 59],
+            'canonical wood-plus-ink bounds preserve the overhang');
         assertEqual(h.mainCalls.filter(c => c.type === 'fillRect').length, 0,
             'seasonal fills do not leak onto the main context');
 
@@ -757,7 +757,7 @@ test('render: seasonal button faces are cached and shared without caching dynami
         assertDeepEqual(labels, ['13', '14'], 'labels are redrawn dynamically');
         assertEqual(h.mainCalls.filter(c => c.type === 'strokeRect').length, 4,
             'focus rings are redrawn dynamically');
-        assertDeepEqual(draws()[3].args.slice(5), [99, 195, 78, 74],
+        assertDeepEqual(draws()[3].args.slice(5), [99, 198, 78, 59],
             'pressed offset is applied at presentation, not baked into the face');
         assertEqual(draws()[4].args[0], face, 'dynamic state still uses the same face');
     } finally {
@@ -1111,7 +1111,7 @@ test('render: device seasonal cache publication is failure atomic', () => {
         const originalEntry = cache.entries[originalKey];
         for (const mode of ['create', 'context', 'bake']) {
             const b = Object.assign({}, base, { wood_seed: 40 + mode.length });
-            h.r.draw_button(b); // settled-position history is recorded without a bake
+            h.r.draw_button(b); // moving direct draw succeeds, then records position
             const entriesBefore = Object.keys(cache.entries).sort();
             const positionsBefore = JSON.stringify(cache.positions);
             restoreFailure = fail_seasonal_canvas(h, mode);
@@ -1139,11 +1139,142 @@ test('render: device seasonal cache publication is failure atomic', () => {
     }
 });
 
+test('render: full-face presentation failure does not publish its staged bake', () => {
+    const h = seasonal_face_harness();
+    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
+    const originalDraw = h.mainCtx.drawImage;
+    try {
+        h.r.draw_button(base);
+        const cache = h.r._seasonalButtonCache.face;
+        const before = Object.keys(cache.entries).sort();
+        const canvasBefore = h.canvases.length;
+        h.mainCtx.drawImage = function() { throw new Error('forced face presentation failure'); };
+        let thrown = false;
+        try { h.r.draw_button(Object.assign({}, base, { wood_seed: 14 })); }
+        catch (e) { thrown = true; }
+        assertTrue(thrown, 'the presentation error reaches the caller');
+        assertEqual(h.canvases.length, canvasBefore + 1, 'the staged face bake really happened');
+        assertDeepEqual(Object.keys(cache.entries).sort(), before,
+            'a failed presentation publishes no face entry');
+    } finally {
+        h.mainCtx.drawImage = originalDraw;
+        h.restore();
+    }
+});
+
+test('render: moving position publication waits for direct draw success', () => {
+    const h = seasonal_device_harness();
+    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, theme: 'winter' };
+    const originalDraw = h.mainCtx.drawImage;
+    try {
+        for (let seed = 100; seed < 180; seed++) {
+            const b = Object.assign({}, base, { wood_seed: seed });
+            h.r.draw_button(b); h.r.draw_button(b);
+        }
+        const cache = h.r._seasonalButtonCache.device;
+        assertEqual(Object.keys(cache.entries).length, 16, 'artwork cache is at capacity');
+        assertEqual(Object.keys(cache.positions).length, 64, 'position cache is at capacity');
+        const entriesBefore = Object.keys(cache.entries).sort();
+        const positionsBefore = JSON.stringify(cache.positions);
+        h.mainCtx.drawImage = function() { throw new Error('forced direct presentation failure'); };
+        let thrown = false;
+        try { h.r.draw_button(Object.assign({}, base, { wood_seed: 200 })); }
+        catch (e) { thrown = true; }
+        assertTrue(thrown, 'the direct presentation error reaches the caller');
+        assertDeepEqual(Object.keys(cache.entries).sort(), entriesBefore,
+            'failed direct draw leaves artwork untouched');
+        assertEqual(JSON.stringify(cache.positions), positionsBefore,
+            'failed direct draw neither evicts nor adds position history');
+    } finally {
+        h.mainCtx.drawImage = originalDraw;
+        h.restore();
+    }
+});
+
+test('render: staged device bake followed by wood failure is atomic', () => {
+    function run(scaleChange) {
+        const h = seasonal_device_harness();
+        const base = { x: 24, y: 140, w: 76, h: 56, wood: true, theme: 'winter' };
+        try {
+            for (let seed = 100; seed < 180; seed++) {
+                const b = Object.assign({}, base, { wood_seed: seed });
+                h.r.draw_button(b); h.r.draw_button(b);
+            }
+            const cache = h.r._seasonalButtonCache.device;
+            let b = Object.assign({}, base, { wood_seed: 200 });
+            if (scaleChange) {
+                h.r.uiLayout = { scale: 2 };
+                b = Object.assign({}, b, { x: 48, y: 280, w: 152, h: 112 });
+            }
+            h.r.draw_button(b); // moving direct draw succeeds and records position
+            const entriesBefore = Object.keys(cache.entries).sort();
+            const positionsBefore = JSON.stringify(cache.positions);
+            const scaleBefore = cache.scale;
+            const canvasBefore = h.canvases.length;
+            h.r.wood_texture = function() { throw new Error('forced direct wood failure'); };
+            let thrown = false;
+            try { h.r.draw_button(b); } catch (e) { thrown = true; }
+            assertTrue(thrown, 'scaleChange=' + scaleChange + ': wood error reaches caller');
+            assertEqual(h.canvases.length, canvasBefore + 1,
+                'scaleChange=' + scaleChange + ': seasonal details staged a real bake');
+            assertEqual(h.r._seasonalButtonCache.device, cache,
+                'scaleChange=' + scaleChange + ': cache owner is unchanged');
+            assertEqual(cache.scale, scaleBefore,
+                'scaleChange=' + scaleChange + ': generation is unchanged');
+            assertDeepEqual(Object.keys(cache.entries).sort(), entriesBefore,
+                'scaleChange=' + scaleChange + ': no entry is evicted or published');
+            assertEqual(JSON.stringify(cache.positions), positionsBefore,
+                'scaleChange=' + scaleChange + ': positions are unchanged');
+        } finally { h.restore(); }
+    }
+    run(false);
+    run(true);
+});
+
 function enable_fake_clips(h) {
     h.mainCtx.beginPath = function() {};
     h.mainCtx.rect = function() {};
     h.mainCtx.clip = function() {};
+    R.track_clip_context(h.mainCtx);
 }
+
+test('render: raw and unknown outer clips fail closed and restore safely', () => {
+    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
+    const h = seasonal_face_harness();
+    enable_fake_clips(h);
+    try {
+        h.mainCtx.save();
+        h.mainCtx.beginPath();
+        h.mainCtx.rect(0.5, 140.5, 300, 20.25);
+        h.mainCtx.clip(); // raw clip: deliberately no canonical rectangle registration
+        h.r.draw_button(base);
+        h.r.draw_button(base);
+        assertEqual(h.canvases.length, 0, 'a raw clip bypasses the full-face cache');
+        assertTrue(h.mainCalls.filter(c => c.type === 'fillRect').length > 100,
+            'raw clip uses direct seasonal rasterization');
+
+        const inner = h.r.clip_rect(0, 0, 300, 300);
+        h.r.draw_button(base);
+        assertEqual(h.canvases.length, 0, 'a known inner clip does not hide an unknown outer clip');
+        h.r.restore_scroll_clip(inner);
+        h.mainCtx.restore();
+        h.r.draw_button(base);
+        assertEqual(h.canvases.length, 1, 'restoring the raw clip restores safe caching');
+    } finally { h.restore(); }
+});
+
+test('render: an unregistered destination context fails closed', () => {
+    const h = seasonal_face_harness();
+    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
+    try {
+        h.r.ctx = Object.assign({}, h.mainCtx); // no WeakMap registration for this object
+        h.r.draw_button(base);
+        h.r.draw_button(base);
+        assertEqual(h.canvases.length, 0, 'an unregistered context never proves clip-free');
+        assertTrue(h.mainCalls.filter(c => c.type === 'fillRect').length > 100,
+            'unregistered context retains the direct renderer');
+    } finally { h.restore(); }
+});
 
 test('render: active clips bypass unsafe legacy faces and permit contained faces', () => {
     const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };

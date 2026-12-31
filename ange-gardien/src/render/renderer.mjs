@@ -7,6 +7,7 @@ import { AGLayout } from '../ui/layout.mjs';
 import { AGGestures } from '../ui/gestures.mjs';
 import { anim_frame, anim_duration, ANIMS } from './animations.mjs';
 import { THEMES, theme_for_tier } from './themes.mjs';
+import { track_clip_context, reset_clip_context } from './clip-state.mjs';
 
 // angle_for_dir is defined here (moved from toudou.js) since it is used by
 // renderer.js, toudou.js and effects.js — renderer.mjs is the foundation
@@ -86,6 +87,7 @@ export function shortest_angle_delta(from, to) {
 export function Renderer(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
+    if (typeof track_clip_context === 'function') { track_clip_context(this.ctx, false); }
     this.ctx.imageSmoothingEnabled = false;
     this.frames = null;
     this.atlas = null;
@@ -305,6 +307,7 @@ Renderer.prototype.resize = function() {
     this.boardZoom = boardZoom;
     this.canvas.width = Math.max(1, Math.round(w * dpr / renderScale));
     this.canvas.height = Math.max(1, Math.round(h * dpr / renderScale));
+    if (typeof reset_clip_context === 'function') { reset_clip_context(this.ctx); }
     this.ctx.imageSmoothingEnabled = false;
     this.compute_ui_layout();
     // A running step/snap cannot survive a resize: its anchor and range are

@@ -251,6 +251,8 @@ test('sw shell: APP_SHELL carries the extracted ground module (loader sync pin)'
         'transition.mjs is in the app shell');
     assertTrue(env.api.APP_SHELL.indexOf('./src/render/seasonal-button-cache.mjs') !== -1,
         'seasonal-button-cache.mjs is in the app shell');
+    assertTrue(env.api.APP_SHELL.indexOf('./src/render/clip-state.mjs') !== -1,
+        'clip-state.mjs is in the app shell');
 });
 
 

@@ -59,6 +59,7 @@ import * as audioModule from '../src/audio/engine.mjs';
 import * as animationsModule from '../src/render/animations.mjs';
 import * as grassModule from '../src/render/grass.mjs';
 import * as themesModule from '../src/render/themes.mjs';
+import * as clipStateModule from '../src/render/clip-state.mjs';
 import * as rendererModule from '../src/render/renderer.mjs';
 import * as cameraModule from '../src/render/camera.mjs';
 import * as spritesModule from '../src/render/sprites.mjs';
@@ -115,6 +116,7 @@ const E = {
     ...animationsModule,
     ...grassModule,
     ...themesModule,
+    ...clipStateModule,
     ...rendererModule,
     ...cameraModule,
     ...spritesModule,

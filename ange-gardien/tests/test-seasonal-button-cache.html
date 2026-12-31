@@ -10,70 +10,107 @@
     import '../src/render/camera.mjs';
     import '../src/render/ui.mjs';
     import '../src/ui/frame.mjs';
+    import { AGTransition } from '../src/render/transition.mjs';
     import { draw_seasonal_button_details } from '../src/render/seasonal-button-cache.mjs';
 
-    const W = 400, H = 500;
-    const button = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
+    const defaultButton = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
     const identity = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
     const fractional = { a: 2.625, b: 0, c: 0, d: 2.625, e: 0.25, f: 0.5 };
-    const failures = [];
-    const measurements = [];
+    // Grouped offscreen compositing is not byte-identical to direct
+    // per-primitive compositing at fractional phases. Five channel levels is
+    // the regression budget for this production-like matrix (maximum 4 here;
+    // independent review observed 5), not a universal visual-equivalence
+    // proof. Non-production stress transforms are outside this budget. The
+    // residual remains a documented waiver candidate and real-device visual
+    // sign-off is still a release gate.
+    const DEVICE_RESIDUAL_BUDGET = 5;
+    const failures = [], measurements = [];
 
-    function renderer() {
+    function options(overrides) {
+      return Object.assign({ width: 400, height: 500, scale: 1, button: defaultButton }, overrides || {});
+    }
+
+    function renderer(o) {
       const canvas = document.createElement('canvas');
-      canvas.width = W; canvas.height = H;
+      canvas.width = o.width; canvas.height = o.height;
       const r = new Renderer(canvas);
       r.atlas = null; r.frames = {};
-      r.uiLayout = { scale: 1 };
+      r.uiLayout = { scale: o.scale };
+      r.ui_frame = { x: 0, y: 0, w: o.frameW || o.width, h: o.frameH || o.height };
       r.dpr = 1; r.renderScale = 1;
       return r;
     }
 
-    function begin(r, m, clip, opaque) {
-      const ctx = r.ctx;
-      ctx.save();
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, W, H);
-      if (opaque) {
-        ctx.fillStyle = '#5b8db8';
-        ctx.fillRect(0, 0, W, H);
-      }
-      ctx.restore();
-      ctx.setTransform(m.a, m.b, m.c, m.d, m.e, m.f);
-      if (clip && clip.scroll) {
-        r.ui_frame = r.ui_frame || {};
-        r.ui_frame.w = clip.scroll[1];
-        return r.clip_scroll({ viewportTop: clip.scroll[0], viewportH: clip.scroll[2] });
-      }
-      return clip ? r.clip_rect(clip[0], clip[1], clip[2], clip[3]) : false;
+    function snapped(r, b) {
+      const s = r.uiLayout.scale;
+      const x = Math.round(b.x), y = Math.round(b.y), w = Math.round(b.w), h = Math.round(b.h);
+      return { x: Math.round(x / s) * s, y: Math.round(y / s) * s,
+        w: Math.max(1, Math.round(w / s)) * s, h: Math.max(1, Math.round(h / s)) * s };
     }
 
-    function end(r, clipped) {
-      if (clipped) { r.restore_scroll_clip(clipped); }
+    function applyClip(r, clip) {
+      const ctx = r.ctx, restores = [];
+      function raw(rect) {
+        ctx.save(); ctx.beginPath(); ctx.rect(rect[0], rect[1], rect[2], rect[3]); ctx.clip();
+        restores.push(() => ctx.restore());
+      }
+      function canonical(rect) {
+        const clipped = r.clip_rect(rect[0], rect[1], rect[2], rect[3]);
+        restores.push(() => r.restore_scroll_clip(clipped));
+      }
+      if (!clip) { return restores; }
+      if (clip.outerRaw) { raw(clip.outerRaw); }
+      if (clip.raw) { raw(clip.raw); }
+      if (clip.scroll) {
+        r.ui_frame.w = clip.scroll[1];
+        const clipped = r.clip_scroll({ viewportTop: clip.scroll[0], viewportH: clip.scroll[2] });
+        restores.push(() => r.restore_scroll_clip(clipped));
+      } else if (clip.inner) {
+        canonical(clip.inner);
+      } else if (Array.isArray(clip)) {
+        canonical(clip);
+      }
+      return restores;
+    }
+
+    function begin(r, m, clip, opaque) {
+      const ctx = r.ctx, w = r.canvas.width, h = r.canvas.height;
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      if (opaque) { ctx.fillStyle = '#5b8db8'; ctx.fillRect(0, 0, w, h); }
+      ctx.restore();
+      ctx.setTransform(m.a, m.b, m.c, m.d, m.e, m.f);
+      return applyClip(r, clip);
+    }
+
+    function end(r, restores) {
+      for (let i = restores.length - 1; i >= 0; i--) { restores[i](); }
       r.ctx.setTransform(1, 0, 0, 1, 0, 0);
     }
 
-    function cached(r, m, clip, opaque) {
-      // Two settled frames exercise both the bake and the cache hit. Clearing
-      // between frames keeps the final readback independent of the first one.
-      for (let i = 0; i < 2; i++) {
-        const clipped = begin(r, m, clip, opaque);
-        r.draw_button(button);
-        end(r, clipped);
+    function drawDirect(r, b) {
+      const f = snapped(r, b);
+      r.draw_wood_face(f.x, f.y, f.w, f.h, false, b.wood_seed);
+      draw_seasonal_button_details(r.ctx, f.x, f.y, f.w, f.h,
+        b.theme, r.upx(1), b.wood_seed);
+    }
+
+    function cached(r, o, m, clip, opaque) {
+      // Frame 1 is moving/staged, frame 2 bakes or hits, frame 3 is a hit.
+      for (let i = 0; i < 3; i++) {
+        const restores = begin(r, m, clip, opaque);
+        r.draw_button(o.button);
+        end(r, restores);
       }
     }
 
-    function direct(r, m, clip, opaque) {
-      const clipped = begin(r, m, clip, opaque);
-      r.draw_wood_face(button.x, button.y, button.w, button.h, false, button.wood_seed);
-      draw_seasonal_button_details(r.ctx, button.x, button.y, button.w, button.h,
-        button.theme, r.upx(1), button.wood_seed);
-      end(r, clipped);
+    function direct(r, o, m, clip, opaque) {
+      const restores = begin(r, m, clip, opaque);
+      drawDirect(r, o.button);
+      end(r, restores);
     }
 
-    function compare(a, b) {
-      const aa = a.ctx.getImageData(0, 0, W, H).data;
-      const bb = b.ctx.getImageData(0, 0, W, H).data;
+    function compareData(aa, bb) {
       let max = 0, changed = 0, total = 0;
       for (let i = 0; i < aa.length; i += 4) {
         let different = false;
@@ -87,49 +124,168 @@
       return { max: max, changed: changed, mean: changed ? total / (changed * 4) : 0 };
     }
 
-    function cacheCount(r, route) {
-      const state = r._seasonalButtonCache;
-      if (!state || !state[route]) { return 0; }
-      return Object.keys(state[route].entries).length;
+    function compareCanvases(a, b) {
+      const w = a.canvas.width, h = a.canvas.height;
+      return compareData(a.ctx.getImageData(0, 0, w, h).data,
+        b.ctx.getImageData(0, 0, w, h).data);
     }
 
-    function run(name, route, m, clip, opaque, expectCached) {
-      const got = renderer(), want = renderer();
-      cached(got, m, clip, opaque);
-      direct(want, m, clip, opaque);
-      const delta = compare(got, want);
-      const count = cacheCount(got, route);
-      const limit = expectCached ? 4 : 0;
+    function compareLayers(a, b) {
+      return compareData(a.getContext('2d').getImageData(0, 0, a.width, a.height).data,
+        b.getContext('2d').getImageData(0, 0, b.width, b.height).data);
+    }
+
+    function cacheCount(r, route) {
+      const state = r._seasonalButtonCache;
+      return state && state[route] ? Object.keys(state[route].entries).length : 0;
+    }
+
+    function verdict(name, delta, count, expectCached, limit) {
       const ok = delta.max <= limit && (expectCached ? count > 0 : count === 0);
       measurements.push(name + '=' + (ok ? 'PASS' : 'FAIL') +
         '(max=' + delta.max + ',changed=' + delta.changed + ',cache=' + count + ')');
       if (!ok) {
         failures.push(name + ' max=' + delta.max + ' changed=' + delta.changed +
-          ' cache=' + count + ' expectedCached=' + expectCached);
+          ' cache=' + count + ' expectedCached=' + expectCached + ' limit=' + limit);
       }
     }
 
+    function limitFor(route, expectCached, o) {
+      if (o.limit !== undefined) { return o.limit; }
+      return expectCached ? (route === 'device' ? DEVICE_RESIDUAL_BUDGET : 0) : 0;
+    }
+
+    function run(name, route, m, clip, opaque, expectCached, overrides) {
+      const o = options(overrides), got = renderer(o), want = renderer(o);
+      cached(got, o, m, clip, opaque);
+      direct(want, o, m, clip, opaque);
+      verdict(name, compareCanvases(got, want), cacheCount(got, route), expectCached,
+        limitFor(route, expectCached, o));
+    }
+
+    function runCapture(name, route, m, clip, expectCached, overrides) {
+      const o = options(overrides), got = renderer(o), want = renderer(o);
+      got.ui_draw = function(self) {
+        const restores = begin(self, m, clip, false);
+        self.draw_button(o.button);
+        end(self, restores);
+      };
+      want.ui_draw = function(self) {
+        const restores = begin(self, m, clip, false);
+        drawDirect(self, o.button);
+        end(self, restores);
+      };
+      // The third transparent capture is the settled cache-hit layer.
+      AGTransition.capture_content(got);
+      AGTransition.capture_content(got);
+      const gotLayer = AGTransition.capture_content(got);
+      const wantLayer = AGTransition.capture_content(want);
+      verdict(name, compareLayers(gotLayer, wantLayer), cacheCount(got, route), expectCached,
+        limitFor(route, expectCached, o));
+    }
+
+    function check(name, ok, details) {
+      measurements.push(name + '=' + (ok ? 'PASS' : 'FAIL') + '(' + details + ')');
+      if (!ok) { failures.push(name + ' ' + details); }
+    }
+
+    function runNativeWoodFailure() {
+      const o = options(), got = renderer(o);
+      const nextButton = Object.assign({}, o.button, { wood_seed: 14 });
+      const nextM = { a: 2.625, b: 0, c: 0, d: 2.625, e: 0.5, f: 0.75 };
+      cached(got, o, fractional, null, false);
+      let restores = begin(got, nextM, null, false);
+      got.draw_button(nextButton); // moving direct frame succeeds
+      end(got, restores);
+      const state = got._seasonalButtonCache.device;
+      const entriesBefore = Object.keys(state.entries).sort().join(',');
+      const positionsBefore = JSON.stringify(state.positions);
+      const scaleBefore = state.scale;
+      got._woodTextures = {}; // deterministic native wood-cache miss
+      const originalCreate = document.createElement;
+      let createCalls = 0, thrown = false;
+      document.createElement = function(tag) {
+        if (tag === 'canvas') {
+          createCalls++;
+          // Call 1 is the staged seasonal details canvas. Call 2 is the
+          // native wood texture allocation and must fail before cache commit.
+          if (createCalls === 2) { throw new Error('forced native wood allocation failure'); }
+        }
+        return originalCreate.call(document, tag);
+      };
+      restores = begin(got, nextM, null, false);
+      try { got.draw_button(nextButton); } catch (e) { thrown = true; }
+      finally {
+        document.createElement = originalCreate;
+        end(got, restores);
+      }
+      const ok = thrown && createCalls === 2 && state.scale === scaleBefore &&
+        Object.keys(state.entries).sort().join(',') === entriesBefore &&
+        JSON.stringify(state.positions) === positionsBefore;
+      check('native-wood-failure-atomic', ok,
+        'thrown=' + thrown + ',createCalls=' + createCalls + ',entries=' +
+        Object.keys(state.entries).length + ',scale=' + state.scale);
+    }
+
     try {
-      // Legacy full-face route: integer CTM, including a fractional clip edge.
       run('legacy-intersecting-transparent', 'face', identity, [0, 100, 300, 40], false, false);
       run('legacy-intersecting-opaque', 'face', identity, [0, 100, 300, 40], true, false);
       run('legacy-fractional-clip-transparent', 'face', identity, [0.25, 100.5, 300, 40.25], false, false);
       run('legacy-fractional-clip-opaque', 'face', identity, [0.25, 100.5, 300, 40.25], true, false);
       run('legacy-contained-transparent', 'face', identity, [0, 0, 300, 300], false, true);
       run('legacy-contained-opaque', 'face', identity, [0, 0, 300, 300], true, true);
-
-      // Fractional device-details route: the clip intersects the translucent
-      // snow in the first pair and contains the complete bitmap in the second.
       run('device-intersecting-transparent', 'device', fractional, [0, 100, 300, 40], false, false);
       run('device-intersecting-opaque', 'device', fractional, [0, 100, 300, 40], true, false);
       run('device-contained-transparent', 'device', fractional, [0, 0, 300, 300], false, true);
       run('device-contained-opaque', 'device', fractional, [0, 0, 300, 300], true, true);
-
-      // Canonical level-select scroll clips use the same containment rule.
       run('legacy-scroll-intersecting', 'face', identity, { scroll: [100, 300, 40] }, false, false);
       run('legacy-scroll-contained', 'face', identity, { scroll: [0, 300, 300] }, true, true);
       run('device-scroll-intersecting', 'device', fractional, { scroll: [100, 300, 40] }, false, false);
       run('device-scroll-contained', 'device', fractional, { scroll: [0, 300, 300] }, true, true);
+
+      // Raw clips and unknown outer clips must never be treated as clip-free.
+      run('legacy-raw-transparent', 'face', identity, { raw: [0.5, 140.5, 300, 20.25] }, false, false);
+      run('legacy-raw-opaque', 'face', identity, { raw: [0.5, 140.5, 300, 20.25] }, true, false);
+      run('device-raw-transparent', 'device', fractional, { raw: [0.5, 140.5, 300, 20.25] }, false, false);
+      run('device-raw-opaque', 'device', fractional, { raw: [0.5, 140.5, 300, 20.25] }, true, false);
+      run('legacy-unknown-outer', 'face', identity,
+        { outerRaw: [0.5, 100.5, 300, 100], inner: [-1000, -1000, 3000, 3000] }, false, false);
+      run('device-unknown-outer', 'device', fractional,
+        { outerRaw: [0.5, 100.5, 300, 100], inner: [-1000, -1000, 3000, 3000] }, false, false);
+      run('legacy-unclipped', 'face', identity, null, false, true);
+      run('device-unclipped', 'device', fractional, null, false, true);
+
+      // Actual transparent transition layers, including the context swap.
+      runCapture('legacy-capture-intersecting', 'face', identity, [0, 100, 300, 40], false);
+      runCapture('device-capture-intersecting', 'device', fractional, [0, 100, 300, 40], false);
+      runCapture('legacy-capture-contained', 'face', identity, [0, 0, 300, 300], true);
+      runCapture('device-capture-contained', 'device', fractional, [0, 0, 300, 300], true);
+      runCapture('scaled-capture-intersecting', 'device', { a: 2.625, b: 0, c: 0, d: 2.625, e: 0, f: 0 },
+        { scroll: [0, 390, 740] }, false, { width: 1024, height: 2216, scale: 2, frameW: 390,
+          button: { x: 32, y: 732, w: 152, h: 112, wood: true, wood_seed: 13, theme: 'winter' } });
+
+      runNativeWoodFailure();
+
+      // Production-like scale/phase/season matrix. The budget is reported as
+      // a caveat, while every intersecting/raw case above remains exact-zero.
+      const matrixTransforms = [
+        { a: 1.5, b: 0, c: 0, d: 1.5, e: 0.25, f: 0.5 },
+        { a: 2.625, b: 0, c: 0, d: 2.625, e: 0.75, f: 0.25 },
+        { a: 3.75, b: 0, c: 0, d: 3.75, e: 0.5, f: 0.75 }
+      ];
+      ['winter', 'autumn'].forEach(theme => {
+        matrixTransforms.forEach((m, index) => {
+          [false, true].forEach(opaque => {
+            // Autumn at 3.75x exceeds the device-canvas pixel cap and must
+            // retain the exact direct fallback instead of publishing an entry.
+            const expectCached = !(theme === 'autumn' && index === 2);
+            run('matrix-' + theme + '-' + index + '-' + (opaque ? 'opaque' : 'transparent'),
+              'device', m, [-1000, -1000, 3000, 3000], opaque, expectCached,
+              { width: 700, height: 1000, scale: 2,
+                button: { x: 32, y: 140, w: 152, h: 112, wood: true, wood_seed: 13, theme: theme } });
+          });
+        });
+      });
     } catch (e) {
       failures.push(e.message + ' @ ' + (e.stack || '').split('\n')[1]);
     }
