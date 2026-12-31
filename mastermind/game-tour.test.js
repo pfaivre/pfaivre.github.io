@@ -41,22 +41,22 @@ function make_storage() {
 function load_tour(storage) {
     return new Function('localStorage',
         readModule('../storage.mjs') + '\n' + readModule('../fx.mjs') + '\n' +
-        readModule('mastermind.mjs') + '\n' + readModule('game-tour.mjs') + '\n' +
+        readModule('mastermind.mjs') + '\n' + readModule('game-model.mjs') + '\n' + readModule('game-tour.mjs') + '\n' +
         readModule('game.mjs') + '\n;return {' +
         'CODE_LENGTH, LETTERS, MAX_ROWS, MASTERMIND_TOUR_STEPS, MASTERMIND_TOUR_STORAGE_KEY,' +
         'mastermind_tour_begin, mastermind_tour_install_step, mastermind_tour_restore,' +
         'mastermind_tour_render_panel, on_mastermind_tour_next, on_mastermind_tour_previous,' +
         'new_game, place_color, submit_guess, place_color_animated, submit_current_animated,' +
-        'get secret_code() { return secret_code; },' +
-        'get guess_rows() { return guess_rows; },' +
-        'get current_guess() { return current_guess; },' +
-        'get game_phase() { return game_phase; },' +
-        'get game_save_suspended() { return game_save_suspended; },' +
+        'get secret_code() { return game_state.secret_code; },' +
+        'get guess_rows() { return game_state.guess_rows; },' +
+        'get current_guess() { return game_state.current_guess; },' +
+        'get game_phase() { return game_state.game_phase; },' +
+        'get game_save_suspended() { return game_state.game_save_suspended; },' +
         'get mastermind_tour_active() { return mastermind_tour_active; },' +
         'get mastermind_tour_action_complete() { return mastermind_tour_action_complete; },' +
         'get mastermind_tour_completed() { return mastermind_tour_completed; },' +
         'get mastermind_tour_step_index() { return mastermind_tour_step_index; },' +
-        'set render_game(fn) { render_game = fn; }' +
+        'set render_game(fn) { set_game_renderer(fn); }' +
         '};')(storage);
 }
 
@@ -215,10 +215,14 @@ test('tour: game HTML and offline shell are wired', () => {
     const gameScript = html.indexOf('<script type="module" src="game.mjs"></script>');
     assert.ok(gameScript >= 0, 'game boots as an ES module');
     const gameSrc = readSource('game.mjs');
+    const tourSrc = readSource('game-tour.mjs');
     const tourImport = gameSrc.indexOf("from './game-tour.mjs'");
     const bootCall = gameSrc.indexOf('mastermind_tour_maybe_open();');
     assert.ok(tourImport >= 0 && bootCall >= 0 && tourImport < bootCall, 'tour loads before the game boot');
+    assert.ok(tourSrc.indexOf("from './game-model.mjs'") >= 0, 'tour uses the extracted model');
+    assert.ok(tourSrc.indexOf("from './game.mjs'") === -1, 'tour does not import the UI');
     assert.ok(sw.indexOf("'./game-tour.mjs'") >= 0, 'tour belongs to the offline shell');
+    assert.ok(sw.indexOf("'./game-model.mjs'") >= 0, 'model belongs to the offline shell');
     assert.ok(/var CACHE = 'mastermind-v\d+';/.test(sw), 'offline cache is versioned');
 });
 

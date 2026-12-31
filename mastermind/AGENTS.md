@@ -39,6 +39,7 @@ Node 26 or newer is required. No `npm install` is needed.
 node --test mastermind/mastermind.test.js
 node --test mastermind/game.test.js
 node --test mastermind/game-tour.test.js
+node --test mastermind/sw.test.js
 ```
 
 Each file also works from inside `mastermind/` (`node --test mastermind.test.js`, etc.).
@@ -50,12 +51,14 @@ helper strips `import`/`export` syntax from the `.mjs` sources before they are
 concatenated. Rendering is stubbed; `localStorage` is replaced with an in-memory
 stub.
 
-- `mastermind.test.js` — 27 tests: scoring, parsing, filtering, ranking, input
-  editing, persistence.
-- `game.test.js` — 21 tests: placement/removal, submission, feedback, win/loss,
-  row mapping, persistence.
+- `mastermind.test.js` — 32 tests: scoring, parsing, filtering, ranking, input
+  editing, persistence, contrast, mobile layout.
+- `game.test.js` — 23 tests: placement/removal, submission, feedback, win/loss,
+  row mapping, persistence, save validation, keyboard controls.
 - `game-tour.test.js` — 4 tests: tour state isolation/restoration, navigation,
-  demo actions, HTML/service-worker wiring checks.
+  demo actions, HTML/module/service-worker wiring checks.
+- `sw.test.js` — 2 tests: network-response cache-write lifetime and cache-error
+  fallback.
 
 ## Architecture
 
@@ -66,8 +69,10 @@ single module entry point; imports pull in the rest:
 index.html (solver):  mastermind.mjs → ../storage.mjs
                       → solver boot when #guesses exists
 
-game.html (game):     game.mjs → ../storage.mjs, ../fx.mjs, mastermind.mjs,
+game.html (game):     game.mjs → ../fx.mjs, mastermind.mjs, game-model.mjs,
                       game-tour.mjs → game boot when #board exists
+                      game-model.mjs → ../storage.mjs, mastermind.mjs
+                      game-tour.mjs → ../storage.mjs, mastermind.mjs, game-model.mjs
 ```
 
 `mastermind.mjs` is dual-purpose: it supplies `CODE_LENGTH`, `LETTERS`, colors,
@@ -77,35 +82,32 @@ block is guarded by `typeof document !== 'undefined' &&
 !globalThis.__MASTERMIND_NO_BOOT__` (plus the page-element check), so the modules
 stay importable headless by the tests.
 
-`game.mjs` and `game-tour.mjs` form a circular import: the game reads
-`mastermind_tour_active` and calls `mastermind_tour_maybe_open()` from the tour,
-while the tour reads the game state (`secret_code`, `guess_rows`, `current_guess`,
-`game_phase`, `game_save_suspended`) through live bindings and replaces it through
-the `set_secret_code()` / `set_guess_rows()` / `set_current_guess()` /
-`set_game_phase()` / `set_game_save_suspended()` setters exported by `game.mjs`
-(ES module imports are read-only, so direct assignment is impossible). Because
-`game.html` loads only `game.mjs`, the tour module is fully evaluated before the
-game boot block runs, and nothing in `game-tour.mjs` calls into `game.mjs` at
-evaluation time — the cycle is safe.
+`game-model.mjs` owns the shared `game_state` object, game rules, and persistence.
+Both `game.mjs` and `game-tour.mjs` import the model, while only `game.mjs` imports
+the tour, keeping the module graph acyclic. The UI registers its renderer with
+`set_game_renderer()`; model actions and tour state transitions call
+`request_render()` instead of importing the UI.
 
 | File | Responsibility |
 | --- | --- |
 | `index.html` | Solver page: keypad/results containers, shared CSS/JS loading, service-worker registration. |
 | `game.html` | Regular-game board, palette, controls, guided-tour panel, script loading, service-worker registration. |
 | `mastermind.mjs` | Shared constants and scoring plus solver parsing, candidate generation/filtering, minimax ranking, input model, persistence, keypad, rendering, animations. Imports `../storage.mjs`. |
-| `game.mjs` | Regular-game model, win/loss logic, save validation/restoration, board/palette rendering, keyboard controls, animations. Imports `../storage.mjs`, `../fx.mjs`, `mastermind.mjs`, `game-tour.mjs`; exports the state setters the tour uses. |
-| `game-tour.mjs` | Seven guided-tour steps, spotlight rendering, demo actions, temporary game-state replacement/restoration, seen-state persistence. Imports `../storage.mjs`, `mastermind.mjs`, `game.mjs`. |
-| `mastermind.css` | Solver layout, guesses/solutions, keypad, mobile fixed keypad, dark/contrast behavior, focus, reduced-motion. |
+| `game-model.mjs` | Shared game state, win/loss logic, save validation/restoration, persistence, and pure row helpers. Imports `../storage.mjs` and `mastermind.mjs`. |
+| `game.mjs` | Board/palette rendering, keyboard controls, and animations. Imports `../fx.mjs`, `mastermind.mjs`, `game-model.mjs`, and `game-tour.mjs`; registers the UI renderer with the model. |
+| `game-tour.mjs` | Seven guided-tour steps, spotlight rendering, demo actions, temporary game-state replacement/restoration, seen-state persistence. Imports `../storage.mjs`, `mastermind.mjs`, and `game-model.mjs`. |
+| `mastermind.css` | Solver layout, guesses/solutions, keypad, mobile grid, dark/contrast behavior, focus, reduced-motion. |
 | `game.css` | Guided-tour styling, physical board/peg presentation, feedback grid, palette, responsive controls, dark mode, forced-colors. |
-| `sw.js` | Installable/offline service worker with versioned app shell (`mastermind-v11`) and network-first fetching. |
+| `sw.js` | Installable/offline service worker with versioned app shell (`mastermind-v12`) and network-first fetching. |
 | `manifest.webmanifest` | PWA name, French metadata, standalone display, `game.html` start URL, icon declarations. |
 | `icons/` | `mastermind.svg` (vector artwork), `icon-180.png`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`. |
 
-Model/render separation: game and solver state live in module-scope vars; pure-ish
-model functions are separated from DOM build/render functions. This allows Node
-tests to strip the module syntax (`mjsToClassic`), concatenate sources inside
-`new Function`, export internals, and stub rendering. DOM construction uses
-`createElement()` and `textContent`; `innerHTML` is used only to clear containers.
+Model/render separation: solver state lives in module-scope vars, while regular-game
+state lives in `game_state` inside `game-model.mjs`. Model functions are separated
+from DOM build/render functions. This allows Node tests to strip the module syntax
+(`mjsToClassic`), concatenate sources inside `new Function`, export internals, and
+stub rendering. DOM construction uses `createElement()` and `textContent`;
+`innerHTML` is used only to clear containers.
 
 ## Development conventions
 
@@ -132,8 +134,8 @@ tests to strip the module syntax (`mjsToClassic`), concatenate sources inside
 
 ## Service worker
 
-`sw.js` declares `var CACHE = 'mastermind-v11'`. `APP_SHELL` contains both HTML
-pages, both stylesheets, all three runtime modules, the manifest, shared root
+`sw.js` declares `var CACHE = 'mastermind-v12'`. `APP_SHELL` contains both HTML
+pages, both stylesheets, all four runtime modules, the manifest, shared root
 assets (`../index.css`, `../components.css`, `../fx.mjs`, `../storage.mjs`), and
 all icons. Tests and `sw.js` itself are not in `APP_SHELL`.
 
@@ -142,7 +144,7 @@ only older `mastermind-` caches + `clients.claim()`; every same-origin GET is
 network-first with cache fallback; offline navigations fall back to `./index.html`.
 
 When shell membership changes, update `APP_SHELL`, bump `CACHE`, and update the
-hard-coded cache assertion in `game-tour.test.js`.
+shell wiring assertions in `game-tour.test.js`.
 
 ## Shared root files
 

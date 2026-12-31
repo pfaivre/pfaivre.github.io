@@ -62,6 +62,15 @@ export function completed_tries_text() {
     return i === -1 ? '' : input_text.slice(0, i + 1);
 }
 
+export function parseable_input_text() {
+    if (!input_text || input_text.charAt(input_text.length - 1) === '\n') {
+        return input_text;
+    }
+    var line_start = input_text.lastIndexOf('\n') + 1;
+    var trailing = input_text.slice(line_start).trim().toUpperCase();
+    return TRY_REGEX.test(trailing) ? input_text : input_text.slice(0, line_start);
+}
+
 export function save_solver() {
     save_raw(SOLVER_STORAGE_KEY, completed_tries_text());
 }
@@ -186,13 +195,11 @@ export function minimax_worst(guess, set) {
     return max;
 }
 
-// Ranking the full 1296-code set costs ~160ms, and render() re-ranks on
-// every keystroke while the first try is still being typed (the candidate
-// set only narrows once a complete try is entered), so the opening ranking
-// is computed once and reused: ALL_CODES is fixed and minimax is
-// deterministic, so it never changes. The best opening (AABB-type) leaves
-// at most 256 candidates in the worst case.
+// Ranking is deterministic, so the opening and latest narrowed set can be
+// reused while partial input leaves the completed tries unchanged.
 export var RANKED_ALL_CODES = null;
+var ranked_possible_key = null;
+var ranked_possible = null;
 
 export function rank_solutions(possible) {
     var all = build_all_codes();
@@ -202,7 +209,13 @@ export function rank_solutions(possible) {
         }
         return RANKED_ALL_CODES;
     }
-    return rank_codes(possible);
+    var key = possible.map(code_to_string).join(',');
+    if (key === ranked_possible_key) {
+        return ranked_possible;
+    }
+    ranked_possible = rank_codes(possible);
+    ranked_possible_key = key;
+    return ranked_possible;
 }
 
 // Possible solutions sorted by preference: lowest worst-case first (minimax,
@@ -440,12 +453,20 @@ export function insert_text_animated(text, button) {
     anim.oncancel = land;
 }
 
+function relative_luminance(hex) {
+    var channels = [1, 3, 5].map(function(offset) {
+        var value = parseInt(hex.slice(offset, offset + 2), 16) / 255;
+        return value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+
 // Dark text on light colors, white text on dark colors
 export function key_text_color(hex) {
-    var r = parseInt(hex.slice(1, 3), 16);
-    var g = parseInt(hex.slice(3, 5), 16);
-    var b = parseInt(hex.slice(5, 7), 16);
-    return (0.299 * r + 0.587 * g + 0.114 * b) > 200 ? '#1a1a1a' : '#ffffff';
+    var luminance = relative_luminance(hex);
+    var dark_contrast = (luminance + 0.05) / 0.05;
+    var light_contrast = 1.05 / (luminance + 0.05);
+    return dark_contrast >= light_contrast ? '#000000' : '#ffffff';
 }
 
 // A colored peg showing its letter, used for both entered tries and solutions
@@ -642,13 +663,7 @@ export function render() {
     }
     render_guesses();
     render_input_echo();
-    // Parse only up to the last newline: a trailing line may still be in
-    // progress and must not be reported as malformed.
-    var complete = input_text;
-    if (complete && complete.charAt(complete.length - 1) !== '\n') {
-        complete = complete.slice(0, complete.lastIndexOf('\n') + 1);
-    }
-    var parsed = parse_input(complete);
+    var parsed = parse_input(parseable_input_text());
     var status = document.getElementById('status');
     var label = document.getElementById('solutions-label');
     var list = document.getElementById('solutions');

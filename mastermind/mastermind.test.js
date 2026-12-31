@@ -30,7 +30,7 @@ const storageSrc = mjsToClassic(fs.readFileSync(path.join(__dirname, '..', 'stor
 
 const M = new Function('localStorage', storageSrc + '\n' + src + '\n;return {' +
     'CODE_LENGTH, LETTERS, COLOR_HEX, SHOW_SOLUTIONS,' +
-    'score_fast, code_to_string, parse_input, compute_possible, build_all_codes,' +
+    'score_fast, code_to_string, parse_input, parseable_input_text, compute_possible, build_all_codes,' +
     'minimax_worst, rank_solutions, key_text_color,' +
     'can_insert, insert_text, keypad_backspace,' +
     'get input_text() { return input_text; }, set input_text(v) { input_text = v; },' +
@@ -85,6 +85,19 @@ test('parse_input: malformed lines are collected as invalid, empty lines skipped
     const p = M.parse_input('ABCD12\n\nABC12\nABCD\nABCD123\nEEFF01\n');
     assert.strictEqual(p.tries.length, 2);
     assert.deepStrictEqual(p.invalid, ['ABC12', 'ABCD', 'ABCD123']);
+});
+
+test('parseable_input_text: a complete trailing line remains included after newline backspace', () => {
+    M.input_text = 'AAAA40';
+    assert.strictEqual(M.parseable_input_text(), 'AAAA40');
+    assert.strictEqual(M.compute_possible(M.parse_input(M.parseable_input_text()).tries).length, 1);
+});
+
+test('parseable_input_text: an incomplete trailing line is excluded', () => {
+    M.input_text = 'ABCD12\nEEFF0';
+    assert.strictEqual(M.parseable_input_text(), 'ABCD12\n');
+    M.input_text = 'ABCD12\nEEFF01';
+    assert.strictEqual(M.parseable_input_text(), 'ABCD12\nEEFF01');
 });
 
 /* ---------- compute_possible ---------- */
@@ -150,12 +163,36 @@ test('rank_solutions: small sets are ranked by ascending worst case', () => {
     }
 });
 
+test('rank_solutions: an unchanged narrowed set reuses its ranking', () => {
+    const possible = M.compute_possible(M.parse_input('AAAA00').tries);
+    const first = M.rank_solutions(possible);
+    assert.strictEqual(M.rank_solutions(possible.slice()), first);
+    const other = M.compute_possible(M.parse_input('AAAB30').tries);
+    assert.notStrictEqual(M.rank_solutions(other), first);
+});
+
 /* ---------- key_text_color ---------- */
 
-test('key_text_color: dark text only on very light colors', () => {
-    assert.strictEqual(M.key_text_color('#FFFFFF'), '#1a1a1a');
-    assert.strictEqual(M.key_text_color('#3FA64A'), '#ffffff');
-    assert.strictEqual(M.key_text_color('#E0B000'), '#ffffff'); // luminance 170 < 200
+test('key_text_color: chooses the higher-contrast text color', () => {
+    assert.strictEqual(M.key_text_color('#FFFFFF'), '#000000');
+    assert.strictEqual(M.key_text_color('#000000'), '#ffffff');
+    assert.strictEqual(M.key_text_color('#E0B000'), '#000000');
+    assert.strictEqual(M.key_text_color('#9B45B0'), '#ffffff');
+});
+
+test('key_text_color: every palette color reaches 4.5:1 contrast', () => {
+    function luminance(hex) {
+        const channels = [1, 3, 5].map(offset => parseInt(hex.slice(offset, offset + 2), 16) / 255)
+            .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+        return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+    }
+    for (const color of M.COLOR_HEX) {
+        const text = M.key_text_color(color);
+        const a = luminance(color);
+        const b = luminance(text);
+        const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        assert.ok(ratio >= 4.5, color + ' with ' + text + ' reaches only ' + ratio.toFixed(2) + ':1');
+    }
 });
 
 /* ---------- input model (render stubbed out) ---------- */
@@ -342,5 +379,15 @@ test('persistence: clear_input empties the input and drops the saved tries', () 
     const S2 = load_solver_with_storage(storage);
     S2.render = function() {};
     assert.ok(!S2.load_saved_solver(), 'nothing restored after a clear');
+});
+
+test('mobile solver grid contains the header and keypad without fixed-position overlap', () => {
+    const css = fs.readFileSync(path.join(__dirname, 'mastermind.css'), 'utf8');
+    const mobile = css.slice(css.indexOf('@media screen and (max-width: 480px)'));
+    assert.match(mobile, /#game-section > \.section-head\s*\{\s*grid-area: title;/);
+    assert.match(mobile, /"guesses results"\s*"keypad keypad"/);
+    assert.match(mobile, /#keypad\s*\{\s*grid-area: keypad;/);
+    assert.doesNotMatch(mobile, /position:\s*fixed/);
+    assert.doesNotMatch(mobile, /padding-bottom:\s*calc\(120px/);
 });
 
