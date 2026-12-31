@@ -368,10 +368,9 @@ a:focus-visible {
         height: 100%;
         display: grid;
         grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-        grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+        grid-template-rows: auto auto minmax(0, 1fr) auto;
         grid-template-areas:
             "title  title"
-            "switch switch"
             "hint   hint"
             "guesses results"
             "keypad keypad";
@@ -380,11 +379,6 @@ a:focus-visible {
 
     #game-section > .section-head {
         grid-area: title;
-    }
-
-    #game-section .mode-switch {
-        grid-area: switch;
-        margin: 0;
     }
 
     #game-section > .info-label {

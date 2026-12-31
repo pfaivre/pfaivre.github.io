@@ -454,20 +454,12 @@ export function insert_text_animated(text, button) {
     anim.oncancel = land;
 }
 
-function relative_luminance(hex) {
-    var channels = [1, 3, 5].map(function(offset) {
-        var value = parseInt(hex.slice(offset, offset + 2), 16) / 255;
-        return value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
-    });
-    return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
-}
-
 // Dark text on light colors, white text on dark colors
 export function key_text_color(hex) {
-    var luminance = relative_luminance(hex);
-    var dark_contrast = (luminance + 0.05) / 0.05;
-    var light_contrast = 1.05 / (luminance + 0.05);
-    return dark_contrast >= light_contrast ? '#000000' : '#ffffff';
+    var r = parseInt(hex.slice(1, 3), 16);
+    var g = parseInt(hex.slice(3, 5), 16);
+    var b = parseInt(hex.slice(5, 7), 16);
+    return (0.299 * r + 0.587 * g + 0.114 * b) > 200 ? '#1a1a1a' : '#ffffff';
 }
 
 // A colored peg showing its letter, used for both entered tries and solutions

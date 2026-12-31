@@ -305,3 +305,18 @@ test('both pages include the accessible dialog and offline release modules', () 
         assert.ok(sw.includes("'./" + file + "'"), file + ' belongs to the offline shell');
     }
 });
+
+test('mode-switch links share the header with release notes', () => {
+    const css = fs.readFileSync(path.join(__dirname, 'mastermind-modal.css'), 'utf8');
+    assert.ok(css.includes('.header-notes-link + .header-notes-link'));
+    assert.match(css, /@media screen and \(max-width: 480px\)\s*\{\s*header h1\s*\{/);
+    for (const [file, href] of [['index.html', 'game.html'], ['game.html', 'index.html']]) {
+        const html = fs.readFileSync(path.join(__dirname, file), 'utf8');
+        const header = html.slice(html.indexOf('<header>'), html.indexOf('</header>'));
+        const mode = header.indexOf('class="header-notes-link header-mode-switch"');
+        const notes = header.indexOf('id="btn-release-notes"');
+        assert.ok(mode >= 0 && notes > mode, file + ' places the mode link before Nouveautés');
+        assert.ok(header.includes('href="' + href + '"'), file + ' keeps its mode destination');
+        assert.ok(!html.includes('class="mode-switch"'), file + ' removes the old body link');
+    }
+});
