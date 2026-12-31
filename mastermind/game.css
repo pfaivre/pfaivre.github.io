@@ -66,8 +66,22 @@ header .header-back {
 }
 
 .mastermind-tour-spotlight {
-    outline: 3px solid #d4a017;
-    outline-offset: 2px;
+    --spotlight: #b8860b;
+    --spotlight-glow: rgba(184, 134, 11, 0.55);
+    outline: 3px solid var(--spotlight);
+    outline-offset: 3px;
+    filter: drop-shadow(0 0 6px var(--spotlight-glow));
+}
+
+@keyframes spotlight-pulse {
+    0%, 100% { filter: drop-shadow(0 0 6px var(--spotlight-glow)); }
+    50% { filter: drop-shadow(0 0 14px var(--spotlight-glow)); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .mastermind-tour-spotlight {
+        animation: spotlight-pulse 1.8s ease-in-out infinite;
+    }
 }
 
 #game-section.mastermind-tour-active .peg-hole.editable {
@@ -505,6 +519,12 @@ a:focus-visible {
         border: 2px solid CanvasText;
     }
 
+    .mastermind-tour-spotlight {
+        outline-color: CanvasText;
+        filter: none;
+        animation: none;
+    }
+
     .peg-hole,
     .fb-hole,
     .secret-lid {
@@ -522,6 +542,11 @@ a:focus-visible {
 /* ---------- Dark mode: darker plastic board ---------- */
 
 @media (prefers-color-scheme: dark) {
+    .mastermind-tour-spotlight {
+        --spotlight: #f5b82e;
+        --spotlight-glow: rgba(245, 184, 46, 0.55);
+    }
+
     #board {
         --board-bg: 56, 50, 42;
         --lid-bg: 28, 24, 19;

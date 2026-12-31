@@ -55,8 +55,9 @@ stub.
   editing, persistence, contrast, mobile layout.
 - `game.test.js` — 23 tests: placement/removal, submission, feedback, win/loss,
   row mapping, persistence, save validation, keyboard controls.
-- `game-tour.test.js` — 4 tests: tour state isolation/restoration, navigation,
-  demo actions, HTML/module/service-worker wiring checks.
+- `game-tour.test.js` — 5 tests: tour state isolation/restoration, navigation,
+  demo actions, pulsing spotlight accessibility, and HTML/module/service-worker
+  wiring checks.
 - `sw.test.js` — 2 tests: network-response cache-write lifetime and cache-error
   fallback.
 
