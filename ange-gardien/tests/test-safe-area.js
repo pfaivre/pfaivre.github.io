@@ -15,7 +15,7 @@ const renderSrc = ['src/core/levels.mjs', 'src/core/engine.mjs', 'src/ui/layout.
     'src/generated/font-metrics-data.mjs',
     'src/render/text.mjs', 'src/render/particles.mjs', 'src/render/effects.mjs',
     'src/render/toudou.mjs', 'src/render/butterfly.mjs', 'src/render/background.mjs',
-    'src/render/ui.mjs', 'src/ui/frame.mjs']
+    'src/render/seasonal-button-cache.mjs', 'src/render/ui.mjs', 'src/ui/frame.mjs']
     .map(f => mjsToClassic(read_src(f))).join('\n');
 const R = new Function(renderSrc + '\n;return { Renderer: Renderer, RENDER_W: RENDER_W, RENDER_H: RENDER_H,' +
     ' AGLayout: AGLayout, AGIntroLayout: AGIntroLayout, AGFrame: AGFrame,' +

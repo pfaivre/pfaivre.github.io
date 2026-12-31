@@ -231,7 +231,7 @@ test('font: every display string literal is covered by the charset (audit)', () 
         'src/render/camera.mjs', 'src/render/sprites.mjs', 'src/ui/frame.mjs',
         'src/render/toudou.mjs', 'src/render/butterfly.mjs',
         'src/render/particles.mjs', 'src/render/text.mjs',
-        'src/render/ui.mjs', 'src/render/grass.mjs',
+        'src/render/seasonal-button-cache.mjs', 'src/render/ui.mjs', 'src/render/grass.mjs',
         'src/render/background.mjs', 'src/render/board.mjs',
         'src/render/effects.mjs', 'src/render/transition.mjs', 'src/audio/engine.mjs', 'src/ui/input.mjs', 'src/ui/keyboard.mjs', 'src/ui/pointer.mjs', 'src/ui/widgets.mjs', 'src/ui/widget-flow.mjs', 'src/ui/accessibility.mjs',
         'src/ui/menu-screens.mjs', 'src/ui/overlay-screens.mjs', 'src/ui/game-screen.mjs',

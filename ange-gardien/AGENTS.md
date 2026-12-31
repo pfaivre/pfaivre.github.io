@@ -113,6 +113,7 @@ scope; Node tools, tests, and standalone debug pages stay outside `src/`.
 | `src/render/grass.mjs` | Procedural grass and meadow field bakers (`bake_grass_field`, `bake_meadow_field`) and color ladders |
 | `src/render/themes.mjs` | Pure data: environment themes (meadow/autumn/winter per 6-level band, SPEC §3.4), `theme_for_tier`, per-sprite-rect recolor rules — leaf module, zero imports |
 | `src/render/` — `background.mjs`, `board.mjs`, `text.mjs`, `ui.mjs`, `particles.mjs`, `toudou.mjs`, `butterfly.mjs`, `effects.mjs` | Focused drawing and effect modules (extend `Renderer.prototype`) |
+| `src/render/seasonal-button-cache.mjs` | Seasonal level-button artwork, clip-safe bounded raster caches, and wood-face presentation policy |
 | `src/render/transition.mjs` | Screen-transition state machine (dithered fade, iris wipe, parallax menu push), Bayer dither tiles, content-layer capture, `AGTransition`, and the `Renderer.prototype.draw` wrap that composites the frames |
 | `src/core/version.mjs` | Build-version single source for the service-worker cache and title text |
 | `src/generated/sprites-pixel-data.mjs` | Generated native module exporting `SPRITES_ATLAS` and `SPRITES` |

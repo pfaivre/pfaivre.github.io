@@ -7,7 +7,7 @@ const renderSrc = ['src/core/levels.mjs', 'src/core/engine.mjs', 'src/ui/layout.
     'src/generated/font-metrics-data.mjs',
     'src/render/text.mjs', 'src/render/particles.mjs', 'src/render/effects.mjs',
     'src/render/toudou.mjs', 'src/render/butterfly.mjs', 'src/render/background.mjs',
-    'src/render/ui.mjs', 'src/ui/frame.mjs']
+    'src/render/seasonal-button-cache.mjs', 'src/render/ui.mjs', 'src/ui/frame.mjs']
     .map(f => mjsToClassic(read_src(f))).join('\n');
 const R = new Function(renderSrc + '\n;return { Renderer: Renderer, anim_duration: anim_duration, ANIMS: ANIMS,'
     + ' make_rng: make_rng, bake_wood_texture: bake_wood_texture, WOOD_TEXTURE_PALETTE: WOOD_TEXTURE_PALETTE, bake_pond_water: bake_pond_water,'
@@ -787,7 +787,7 @@ test('render: seasonal button face cache keys cover artwork inputs and scale', (
         for (let seed = 100; seed < 140; seed++) {
             h.r.draw_button(Object.assign({}, scaled, { wood_seed: seed }));
         }
-        assertTrue(Object.keys(h.r._seasonalButtonFaces.entries).length <= 32,
+        assertTrue(Object.keys(h.r._seasonalButtonCache.face.entries).length <= 32,
             'the face cache remains bounded');
     } finally {
         h.restore();
@@ -962,7 +962,7 @@ test('render: integer DPR with a fractional CTM uses device details, not a full-
         assertEqual(h.canvases.length, 1, 'the fractional CTM uses one details bake');
         assertDeepEqual([h.canvases[0].canvas.width, h.canvases[0].canvas.height], [83, 20],
             'the integer-DPR transition path uses cropped device details');
-        assertEqual(h.r._seasonalButtonFaces, undefined, 'the legacy full-face cache is not selected');
+        assertEqual(h.r._seasonalButtonCache.face, null, 'the legacy full-face cache is not selected');
         assertTrue(h.mainCalls.some(c => c.type === 'drawImage' && c.args.length === 5),
             'wood is still drawn directly under the fractional CTM');
     } finally {
@@ -1008,23 +1008,189 @@ test('render: fractional seasonal device caches remain bounded', () => {
             h.r.draw_button(b);
             h.r.draw_button(b);
         }
-        assertTrue(Object.keys(h.r._seasonalButtonDeviceFaces.entries).length <= 16,
+        const cache = h.r._seasonalButtonCache.device;
+        assertTrue(Object.keys(cache.entries).length <= 16,
             'device artwork entries remain bounded');
-        assertTrue(Object.keys(h.r._seasonalButtonDeviceFaces.positions).length <= 64,
+        assertTrue(Object.keys(cache.positions).length <= 64,
             'position bookkeeping remains bounded');
-        assertEqual(Object.keys(h.r._seasonalButtonDeviceFaces.positions).length, 16,
+        assertEqual(Object.keys(cache.positions).length, 64,
             'the position-cache eviction path is exercised');
         const beforeOversized = h.canvases.length;
-        assertEqual(h.r.seasonal_button_face(5000, 5000, 'winter', 1, 1, 1), null,
-            'oversized legacy artwork is rejected before allocation');
-        assertEqual(h.r.seasonal_button_details_device(5000, 5000, 'autumn', 1, 1, 1, 24, 140), null,
-            'the first oversized device call remains a direct fallback');
-        assertEqual(h.r.seasonal_button_details_device(5000, 5000, 'autumn', 1, 1, 1, 24, 140), null,
-            'the settled oversized device call is rejected before allocation');
+        const entriesBefore = Object.keys(cache.entries).sort();
+        const positionsBefore = JSON.stringify(cache.positions);
+        const oversized = Object.assign({}, base, { w: 5000, h: 5000, theme: 'autumn', wood_seed: 1 });
+        h.r.draw_button(oversized);
+        h.r.draw_button(oversized);
         assertEqual(h.canvases.length, beforeOversized, 'oversized entries allocate no canvas');
+        assertDeepEqual(Object.keys(cache.entries).sort(), entriesBefore,
+            'oversized device calls preserve every artwork key');
+        assertEqual(JSON.stringify(cache.positions), positionsBefore,
+            'oversized device calls preserve position history');
     } finally {
         h.restore();
     }
+});
+
+test('render: oversized legacy artwork preserves the previous cache generation', () => {
+    const h = seasonal_face_harness();
+    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
+    try {
+        h.r.draw_button(base);
+        const cache = h.r._seasonalButtonCache.face;
+        const entriesBefore = Object.keys(cache.entries).sort();
+        const positionsBefore = JSON.stringify(h.r._seasonalButtonCache.device);
+        const scaleBefore = cache.scale;
+        const beforeOversized = h.canvases.length;
+        const oversized = Object.assign({}, base, { w: 5000, h: 5000, theme: 'autumn', wood_seed: 14 });
+        h.r.draw_button(oversized);
+        assertEqual(h.canvases.length, beforeOversized, 'oversized legacy artwork allocates no canvas');
+        assertDeepEqual(Object.keys(cache.entries).sort(), entriesBefore,
+            'oversized legacy artwork preserves existing entries');
+        assertEqual(cache.scale, scaleBefore, 'oversized artwork does not invalidate the scale generation');
+        assertEqual(JSON.stringify(h.r._seasonalButtonCache.device), positionsBefore,
+            'oversized legacy artwork leaves device history untouched');
+    } finally {
+        h.restore();
+    }
+});
+
+function fail_seasonal_canvas(h, mode) {
+    const original = globalThis.document.createElement;
+    globalThis.document.createElement = function() {
+        if (mode === 'create') { throw new Error('forced canvas allocation failure'); }
+        return { width: 0, height: 0, getContext: function() {
+            if (mode === 'context') { throw new Error('forced context failure'); }
+            return { fillStyle: '', globalAlpha: 1, imageSmoothingEnabled: true,
+                fillRect: function() { throw new Error('forced bake failure'); },
+                drawImage: function() {}, setTransform: function() {} };
+        } };
+    };
+    return function() { globalThis.document.createElement = original; };
+}
+
+test('render: legacy seasonal cache publication is failure atomic', () => {
+    const h = seasonal_face_harness();
+    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
+    let restoreFailure = function() {};
+    try {
+        h.r.draw_button(base);
+        const cache = h.r._seasonalButtonCache.face;
+        const key = Object.keys(cache.entries)[0];
+        const entry = cache.entries[key];
+        for (const mode of ['create', 'context', 'bake']) {
+            const before = Object.keys(cache.entries).sort();
+            restoreFailure = fail_seasonal_canvas(h, mode);
+            h.r.draw_button(Object.assign({}, base, { wood_seed: 20 + before.length }));
+            restoreFailure(); restoreFailure = function() {};
+            assertEqual(h.r._seasonalButtonCache.face, cache, mode + ': cache owner is unchanged');
+            assertDeepEqual(Object.keys(cache.entries).sort(), before, mode + ': entries are unchanged');
+            assertEqual(cache.entries[key], entry, mode + ': the previous canvas is retained');
+        }
+        const scale = cache.scale;
+        h.r.uiLayout = { scale: 2 };
+        restoreFailure = fail_seasonal_canvas(h, 'create');
+        h.r.draw_button(Object.assign({}, base, { x: 48, y: 280, w: 152, h: 112, wood_seed: 30 }));
+        restoreFailure(); restoreFailure = function() {};
+        assertEqual(cache.scale, scale, 'a failed scale-change bake keeps the old generation');
+        assertEqual(cache.entries[key], entry, 'a failed scale-change bake keeps the old canvas');
+    } finally {
+        restoreFailure();
+        h.restore();
+    }
+});
+
+test('render: device seasonal cache publication is failure atomic', () => {
+    const h = seasonal_device_harness();
+    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
+    let restoreFailure = function() {};
+    try {
+        h.r.draw_button(base);
+        h.r.draw_button(base);
+        const cache = h.r._seasonalButtonCache.device;
+        const originalKey = Object.keys(cache.entries)[0];
+        const originalEntry = cache.entries[originalKey];
+        for (const mode of ['create', 'context', 'bake']) {
+            const b = Object.assign({}, base, { wood_seed: 40 + mode.length });
+            h.r.draw_button(b); // settled-position history is recorded without a bake
+            const entriesBefore = Object.keys(cache.entries).sort();
+            const positionsBefore = JSON.stringify(cache.positions);
+            restoreFailure = fail_seasonal_canvas(h, mode);
+            h.r.draw_button(b); // stable miss: allocation/bake fails before publication
+            restoreFailure(); restoreFailure = function() {};
+            assertDeepEqual(Object.keys(cache.entries).sort(), entriesBefore, mode + ': artwork keys survive');
+            assertEqual(JSON.stringify(cache.positions), positionsBefore, mode + ': position history survives');
+            assertEqual(cache.entries[originalKey], originalEntry, mode + ': prior artwork survives');
+        }
+        const scale = cache.scale;
+        const entriesBefore = Object.keys(cache.entries).sort();
+        h.r.uiLayout = { scale: 2 };
+        const scaled = Object.assign({}, base, { x: 48, y: 280, w: 152, h: 112, wood_seed: 50 });
+        h.r.draw_button(scaled);
+        const positionsBefore = JSON.stringify(cache.positions);
+        restoreFailure = fail_seasonal_canvas(h, 'create');
+        h.r.draw_button(scaled);
+        restoreFailure(); restoreFailure = function() {};
+        assertEqual(cache.scale, scale, 'a failed device scale change keeps the old generation');
+        assertDeepEqual(Object.keys(cache.entries).sort(), entriesBefore, 'a failed device scale change keeps entries');
+        assertEqual(JSON.stringify(cache.positions), positionsBefore, 'a failed device scale change keeps positions');
+    } finally {
+        restoreFailure();
+        h.restore();
+    }
+});
+
+function enable_fake_clips(h) {
+    h.mainCtx.beginPath = function() {};
+    h.mainCtx.rect = function() {};
+    h.mainCtx.clip = function() {};
+}
+
+test('render: active clips bypass unsafe legacy faces and permit contained faces', () => {
+    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
+    const intersecting = seasonal_face_harness();
+    enable_fake_clips(intersecting);
+    try {
+        const clipped = intersecting.r.clip_rect(0, 100, 300, 40);
+        intersecting.r.draw_button(base);
+        intersecting.r.draw_button(base);
+        assertEqual(intersecting.canvases.length, 0, 'a clip through the face keeps the direct renderer');
+        assertTrue(intersecting.mainCalls.filter(c => c.type === 'fillRect').length > 100,
+            'the clipped fallback really rasterizes seasonal details');
+        intersecting.r.restore_scroll_clip(clipped);
+        intersecting.r.draw_button(base);
+        assertEqual(intersecting.canvases.length, 1, 'removing the clip re-enables the face cache');
+    } finally { intersecting.restore(); }
+
+    const contained = seasonal_face_harness();
+    enable_fake_clips(contained);
+    try {
+        const clipped = contained.r.clip_rect(0, 0, 300, 300);
+        contained.r.draw_button(base);
+        assertEqual(contained.canvases.length, 1, 'a fully contained face retains caching');
+        contained.r.restore_scroll_clip(clipped);
+    } finally { contained.restore(); }
+});
+
+test('render: active clips bypass unsafe device details and permit contained details', () => {
+    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
+    function run(rect) {
+        const h = seasonal_device_harness();
+        enable_fake_clips(h);
+        try {
+            const clipped = h.r.clip_rect(rect[0], rect[1], rect[2], rect[3]);
+            h.r.draw_button(base);
+            h.r.draw_button(base);
+            const result = { canvases: h.canvases.length,
+                fills: h.mainCalls.filter(c => c.type === 'fillRect').length };
+            h.r.restore_scroll_clip(clipped);
+            return result;
+        } finally { h.restore(); }
+    }
+    const intersecting = run([0, 100, 300, 40]);
+    assertEqual(intersecting.canvases, 0, 'a clip through device details keeps the direct renderer');
+    assertTrue(intersecting.fills > 100, 'the device clip fallback rasterizes details directly');
+    const contained = run([0, 0, 300, 300]);
+    assertEqual(contained.canvases, 1, 'fully contained device details retain the settled cache');
 });
 
 test('render: softened corners hold on the raster — corners untouched, overlays painted once', () => {

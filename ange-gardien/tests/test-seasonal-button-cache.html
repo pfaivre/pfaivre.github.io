@@ -1,0 +1,142 @@
+<html lang="fr-FR">
+<head>
+  <meta charset="utf-8">
+  <title>test-seasonal-button-cache</title>
+</head>
+<body>
+  <div id="result">pending</div>
+  <script type="module">
+    import { Renderer } from '../src/render/renderer.mjs';
+    import '../src/render/camera.mjs';
+    import '../src/render/ui.mjs';
+    import '../src/ui/frame.mjs';
+    import { draw_seasonal_button_details } from '../src/render/seasonal-button-cache.mjs';
+
+    const W = 400, H = 500;
+    const button = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
+    const identity = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+    const fractional = { a: 2.625, b: 0, c: 0, d: 2.625, e: 0.25, f: 0.5 };
+    const failures = [];
+    const measurements = [];
+
+    function renderer() {
+      const canvas = document.createElement('canvas');
+      canvas.width = W; canvas.height = H;
+      const r = new Renderer(canvas);
+      r.atlas = null; r.frames = {};
+      r.uiLayout = { scale: 1 };
+      r.dpr = 1; r.renderScale = 1;
+      return r;
+    }
+
+    function begin(r, m, clip, opaque) {
+      const ctx = r.ctx;
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+      if (opaque) {
+        ctx.fillStyle = '#5b8db8';
+        ctx.fillRect(0, 0, W, H);
+      }
+      ctx.restore();
+      ctx.setTransform(m.a, m.b, m.c, m.d, m.e, m.f);
+      if (clip && clip.scroll) {
+        r.ui_frame = r.ui_frame || {};
+        r.ui_frame.w = clip.scroll[1];
+        return r.clip_scroll({ viewportTop: clip.scroll[0], viewportH: clip.scroll[2] });
+      }
+      return clip ? r.clip_rect(clip[0], clip[1], clip[2], clip[3]) : false;
+    }
+
+    function end(r, clipped) {
+      if (clipped) { r.restore_scroll_clip(clipped); }
+      r.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    }
+
+    function cached(r, m, clip, opaque) {
+      // Two settled frames exercise both the bake and the cache hit. Clearing
+      // between frames keeps the final readback independent of the first one.
+      for (let i = 0; i < 2; i++) {
+        const clipped = begin(r, m, clip, opaque);
+        r.draw_button(button);
+        end(r, clipped);
+      }
+    }
+
+    function direct(r, m, clip, opaque) {
+      const clipped = begin(r, m, clip, opaque);
+      r.draw_wood_face(button.x, button.y, button.w, button.h, false, button.wood_seed);
+      draw_seasonal_button_details(r.ctx, button.x, button.y, button.w, button.h,
+        button.theme, r.upx(1), button.wood_seed);
+      end(r, clipped);
+    }
+
+    function compare(a, b) {
+      const aa = a.ctx.getImageData(0, 0, W, H).data;
+      const bb = b.ctx.getImageData(0, 0, W, H).data;
+      let max = 0, changed = 0, total = 0;
+      for (let i = 0; i < aa.length; i += 4) {
+        let different = false;
+        for (let k = 0; k < 4; k++) {
+          const d = Math.abs(aa[i + k] - bb[i + k]);
+          if (d > max) { max = d; }
+          if (d !== 0) { different = true; total += d; }
+        }
+        if (different) { changed++; }
+      }
+      return { max: max, changed: changed, mean: changed ? total / (changed * 4) : 0 };
+    }
+
+    function cacheCount(r, route) {
+      const state = r._seasonalButtonCache;
+      if (!state || !state[route]) { return 0; }
+      return Object.keys(state[route].entries).length;
+    }
+
+    function run(name, route, m, clip, opaque, expectCached) {
+      const got = renderer(), want = renderer();
+      cached(got, m, clip, opaque);
+      direct(want, m, clip, opaque);
+      const delta = compare(got, want);
+      const count = cacheCount(got, route);
+      const limit = expectCached ? 4 : 0;
+      const ok = delta.max <= limit && (expectCached ? count > 0 : count === 0);
+      measurements.push(name + '=' + (ok ? 'PASS' : 'FAIL') +
+        '(max=' + delta.max + ',changed=' + delta.changed + ',cache=' + count + ')');
+      if (!ok) {
+        failures.push(name + ' max=' + delta.max + ' changed=' + delta.changed +
+          ' cache=' + count + ' expectedCached=' + expectCached);
+      }
+    }
+
+    try {
+      // Legacy full-face route: integer CTM, including a fractional clip edge.
+      run('legacy-intersecting-transparent', 'face', identity, [0, 100, 300, 40], false, false);
+      run('legacy-intersecting-opaque', 'face', identity, [0, 100, 300, 40], true, false);
+      run('legacy-fractional-clip-transparent', 'face', identity, [0.25, 100.5, 300, 40.25], false, false);
+      run('legacy-fractional-clip-opaque', 'face', identity, [0.25, 100.5, 300, 40.25], true, false);
+      run('legacy-contained-transparent', 'face', identity, [0, 0, 300, 300], false, true);
+      run('legacy-contained-opaque', 'face', identity, [0, 0, 300, 300], true, true);
+
+      // Fractional device-details route: the clip intersects the translucent
+      // snow in the first pair and contains the complete bitmap in the second.
+      run('device-intersecting-transparent', 'device', fractional, [0, 100, 300, 40], false, false);
+      run('device-intersecting-opaque', 'device', fractional, [0, 100, 300, 40], true, false);
+      run('device-contained-transparent', 'device', fractional, [0, 0, 300, 300], false, true);
+      run('device-contained-opaque', 'device', fractional, [0, 0, 300, 300], true, true);
+
+      // Canonical level-select scroll clips use the same containment rule.
+      run('legacy-scroll-intersecting', 'face', identity, { scroll: [100, 300, 40] }, false, false);
+      run('legacy-scroll-contained', 'face', identity, { scroll: [0, 300, 300] }, true, true);
+      run('device-scroll-intersecting', 'device', fractional, { scroll: [100, 300, 40] }, false, false);
+      run('device-scroll-contained', 'device', fractional, { scroll: [0, 300, 300] }, true, true);
+    } catch (e) {
+      failures.push(e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+    }
+
+    document.getElementById('result').textContent =
+      (failures.length ? 'RESULT FAIL ' : 'RESULT PASS ') +
+      measurements.join(' ') + (failures.length ? ' ERRORS=' + failures.join(' ; ') : '');
+  </script>
+</body>
+</html>

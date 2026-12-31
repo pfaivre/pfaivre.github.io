@@ -36,6 +36,7 @@ const APP_SHELL = [
     './src/render/butterfly.mjs',
     './src/render/particles.mjs',
     './src/render/text.mjs',
+    './src/render/seasonal-button-cache.mjs',
     './src/render/ui.mjs',
     './src/render/grass.mjs',
     './src/render/background.mjs',

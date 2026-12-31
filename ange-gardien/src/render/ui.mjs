@@ -1,5 +1,6 @@
 import { Renderer, CELL } from './renderer.mjs';
 import { font_metrics, text_shadow_style } from './text.mjs';
+import { create_seasonal_button_cache } from './seasonal-button-cache.mjs';
 import { AGLayout } from '../ui/layout.mjs';
 import { autotile_cell_mask, autotile_sprite_name } from '../core/autotile.mjs';
 import { bake_grass_field, GRASS_BASE } from './grass.mjs';
@@ -14,11 +15,6 @@ const WOOD_TEXTURE_PALETTE = {
     light: '#bb9160', hi: '#caa36f', dark: '#8a6240', deep: '#6f4c30'
 };
 const WOOD_TEXTURE_CACHE_MAX = 24;
-const SEASONAL_BUTTON_FACE_CACHE_MAX = 32;
-const SEASONAL_BUTTON_DEVICE_FACE_CACHE_MAX = 16;
-const SEASONAL_BUTTON_DEVICE_POSITION_CACHE_MAX = 64;
-const SEASONAL_BUTTON_CACHE_MAX_DIMENSION = 2048;
-const SEASONAL_BUTTON_CACHE_MAX_PIXELS = 131072;
 
 // Softened chrome corners: every procedural UI frame — buttons, panels,
 // cards, checkboxes, the guide preview frame — leaves its corner pixels
@@ -99,158 +95,7 @@ export function with_alpha(ctx, alpha, fn) {
     }
 }
 
-// --- Seasonal button details (v59) ---
-// Additive decorations drawn on top of the wood face, keyed by the level's
-// environment theme. No color tinting — the wood grain stays untouched.
-
-var SNOW_SEED_XOR = 0x5EED;
-var SNOW_BODY = '#e4f0f8';
-var SNOW_HIGHLIGHT = '#ffffff';
-var SNOW_SHADOW_TONES = ['#dcebf5', '#c2d8e6', '#a8c4d8'];
-var SNOW_CAST_SHADOW_TONES = ['rgba(0,0,0,0.40)', 'rgba(0,0,0,0.25)', 'rgba(0,0,0,0.12)', 'rgba(0,0,0,0.05)'];
-var SNOW_OVERHANG_VPX = 3;
-var SNOW_SIDE_OVERHANG_VPX = 1;
-var SNOW_CAP_BASE_VPX = 6;
-var SNOW_WAVE_AMP_VPX = 2;
-var SNOW_MIN_COL_H_VPX = 3;
-var SNOW_CORNER_RADIUS_VPX = 3;
-var SNOW_DRIP_W_VPX = 2;
-var SNOW_DRIP_H_VPX = 3;
-// Lowest seasonal ink below the button top: the deepest column bottom sits
-// at cap 6 + wave 2 + overhang 3 - overhang 3 = 8 vpX, plus 4 cast-shadow
-// rows (or a 3-vpX drip) -> 12 vpX. Used to bound seasonal detail composites.
-var SNOW_PAD_BOTTOM_VPX = 12;
-
-var LEAF_SEED_XOR = 0xA07;
-var LEAF_BODY_COLORS = ['#c25e22', '#d97e2e', '#eba24a'];
-var LEAF_DARK_COLORS = ['#8f3f1c', '#a05a1e', '#c97e2e'];
-var LEAF_SIZE_VPX = 8;
-var LEAF_MARGIN_VPX = 8;
-var LEAF_COUNT = 3;
-var LEAF_OVAL_ROWS = [2, 4, 6, 8, 8, 6, 4, 2];
-var LEAF_OVAL_OFFSETS = [3, 2, 1, 0, 0, 1, 2, 3];
-var LEAF_CENTER = 3.5;
-
-// Winter: snow cap overhanging the button top, 1 virtual px wider than the
-// button on each side (covers the side borders). Rounded top corners
-// (staircase), wavy bottom edge, 3-tone self-shadow, and a cast shadow on
-// the wood that follows the snow's contour. ALL geometry is computed in
-// VIRTUAL pixels and scaled by u1 at draw time, so every edge lands on the
-// uniform pixel grid at any UI scale (SPEC §7.1) — rounding random offsets
-// in frame px would put columns, drips and leaves half a virtual pixel off
-// the grid at S > 1. fw/fh arrive snapped to the grid (snap_rect).
-// Single pass: each column is computed and drawn in one iteration.
-function draw_winter_snow_cap(c, fx, fy, fw, fh, u1, seed) {
-    var rng = make_rng((seed || 0) ^ SNOW_SEED_XOR);
-    var fwV = Math.round(fw / u1);
-    var innerW = fwV + 2 * SNOW_SIDE_OVERHANG_VPX; // virtual px
-    var snowX = fx - SNOW_SIDE_OVERHANG_VPX * u1;
-    var snowTop = fy - SNOW_OVERHANG_VPX * u1;
-
-    for (var col = 0; col < innerW; col++) {
-        var colX = snowX + col * u1;
-        var t = col / innerW;
-        var wave = Math.sin(t * Math.PI * 3 + seed) * 0.5
-                 + Math.sin(t * Math.PI * 7 + seed * 2.3) * 0.3;
-        var colHV = SNOW_CAP_BASE_VPX + Math.round(wave * SNOW_WAVE_AMP_VPX);
-        if (colHV < SNOW_MIN_COL_H_VPX) { colHV = SNOW_MIN_COL_H_VPX; }
-        var edgeDist = Math.min(col, innerW - 1 - col);
-        var topOffsetV = edgeDist < SNOW_CORNER_RADIUS_VPX ? SNOW_CORNER_RADIUS_VPX - edgeDist : 0;
-        var colTop = snowTop + topOffsetV * u1;
-        var colBottom = snowTop + (colHV + SNOW_OVERHANG_VPX) * u1;
-        var colHeight = colBottom - colTop;
-        if (colHeight <= 0) { continue; }
-
-        // Cast shadow on the wood, following the snow's bottom curve.
-        for (var s = 0; s < SNOW_CAST_SHADOW_TONES.length; s++) {
-            c.fillStyle = SNOW_CAST_SHADOW_TONES[s];
-            c.fillRect(colX, colBottom + s * u1, u1, u1);
-        }
-        // Snow body.
-        c.fillStyle = SNOW_BODY;
-        c.fillRect(colX, colTop, u1, colHeight);
-        // Self-shadow: 3-tone gradient at the bottom for volume.
-        for (var sh = 0; sh < SNOW_SHADOW_TONES.length; sh++) {
-            c.fillStyle = SNOW_SHADOW_TONES[sh];
-            c.fillRect(colX, colBottom - (SNOW_SHADOW_TONES.length - sh) * u1, u1, u1);
-        }
-        // Bright highlight on the top row.
-        c.fillStyle = SNOW_HIGHLIGHT;
-        c.fillRect(colX, colTop, u1, u1);
-    }
-
-    // Snow drips at seed-random positions along the bottom edge. Tiny
-    // buttons (narrower than a drip) skip the drips rather than drawing
-    // them at negative offsets.
-    var dripRangeV = innerW - SNOW_DRIP_W_VPX;
-    if (dripRangeV > 0) {
-        c.fillStyle = SNOW_SHADOW_TONES[0];
-        var dripY = fy + (SNOW_CAP_BASE_VPX + SNOW_WAVE_AMP_VPX) * u1;
-        var drip1X = snowX + Math.floor(rng() * dripRangeV) * u1;
-        var drip2X = snowX + Math.floor(rng() * dripRangeV) * u1;
-        c.fillRect(drip1X, dripY, SNOW_DRIP_W_VPX * u1, SNOW_DRIP_H_VPX * u1);
-        c.fillRect(drip2X, dripY, SNOW_DRIP_W_VPX * u1, SNOW_DRIP_H_VPX * u1);
-    }
-}
-
-// Build the base leaf shape (pointing up) as a list of [x, y, isDark]
-// in an 8x8 virtual-pixel grid. Pointy oval body + center seam + stem.
-function build_leaf_base_pixels() {
-    var pixels = [];
-    for (var row = 0; row < LEAF_SIZE_VPX; row++) {
-        for (var k = 0; k < LEAF_OVAL_ROWS[row]; k++) {
-            pixels.push([LEAF_OVAL_OFFSETS[row] + k, row, false]);
-        }
-    }
-    for (var sy = 1; sy <= 6; sy++) { pixels.push([3, sy, true]); }
-    pixels.push([3, 7, true]);
-    return pixels;
-}
-
-// Autumn: three pointy-oval leaves, each rotated over 360° at a seed-random
-// angle. Rotation is mathematical nearest-neighbor on pixel coordinates,
-// preserving the exact pixel grid — no canvas transforms, no anti-aliasing.
-// Positions are picked in VIRTUAL pixels (scaled by u1 at draw time) so
-// leaves stay on the uniform pixel grid at any UI scale (SPEC §7.1), and
-// buttons too small for the margin + leaf size get no leaves instead of
-// leaves spilling outside the button into neighboring UI.
-function draw_autumn_leaves(c, fx, fy, fw, fh, u1, seed) {
-    var rng = make_rng((seed || 0) ^ LEAF_SEED_XOR);
-    var fwV = Math.round(fw / u1), fhV = Math.round(fh / u1);
-    var rangeX = fwV - 2 * LEAF_MARGIN_VPX - LEAF_SIZE_VPX;
-    var rangeY = fhV - 2 * LEAF_MARGIN_VPX - LEAF_SIZE_VPX;
-    if (rangeX <= 0 || rangeY <= 0) { return; }
-    var basePixels = build_leaf_base_pixels();
-
-    for (var i = 0; i < LEAF_COUNT; i++) {
-        var lx = fx + (LEAF_MARGIN_VPX + Math.floor(rng() * rangeX)) * u1;
-        var ly = fy + (LEAF_MARGIN_VPX + Math.floor(rng() * rangeY)) * u1;
-        var rad = rng() * 360 * Math.PI / 180;
-        var cosA = Math.cos(rad), sinA = Math.sin(rad);
-        var body = LEAF_BODY_COLORS[i % LEAF_BODY_COLORS.length];
-        var dark = LEAF_DARK_COLORS[i % LEAF_DARK_COLORS.length];
-        for (var p = 0; p < basePixels.length; p++) {
-            var dx = basePixels[p][0] - LEAF_CENTER;
-            var dy = basePixels[p][1] - LEAF_CENTER;
-            var rx = Math.round(LEAF_CENTER + dx * cosA - dy * sinA);
-            var ry = Math.round(LEAF_CENTER + dx * sinA + dy * cosA);
-            if (rx < 0 || rx >= LEAF_SIZE_VPX || ry < 0 || ry >= LEAF_SIZE_VPX) { continue; }
-            c.fillStyle = basePixels[p][2] ? dark : body;
-            c.fillRect(lx + rx * u1, ly + ry * u1, u1, u1);
-        }
-    }
-}
-
-// Dispatcher: meadow gets nothing, winter gets snow, autumn gets leaves.
-// u1 is the frame px per virtual px (Renderer.upx(1)); fw/fh are frame px
-// snapped to the virtual grid.
-function draw_seasonal_button_details(c, fx, fy, fw, fh, theme, u1, seed) {
-    if (theme === 'winter') {
-        draw_winter_snow_cap(c, fx, fy, fw, fh, u1, seed);
-    } else if (theme === 'autumn') {
-        draw_autumn_leaves(c, fx, fy, fw, fh, u1, seed);
-    }
-}
+// Seasonal button artwork and cache policy live in seasonal-button-cache.mjs.
 
 export function bake_wood_texture(c, rng, w, h) {
     var P = WOOD_TEXTURE_PALETTE;
@@ -384,178 +229,12 @@ Renderer.prototype.scratch_ctx = function(w, h) {
     return c;
 };
 
-// Allocate a bounded seasonal canvas, returning null so the caller can keep
-// the direct renderer on oversized viewports or allocation failure.
-function seasonal_button_canvas(w, h) {
-    w = Math.ceil(w); h = Math.ceil(h);
-    if (!isFinite(w) || !isFinite(h) || w <= 0 || h <= 0 ||
-            w > SEASONAL_BUTTON_CACHE_MAX_DIMENSION || h > SEASONAL_BUTTON_CACHE_MAX_DIMENSION ||
-            w * h > SEASONAL_BUTTON_CACHE_MAX_PIXELS) { return null; }
-    try {
-        var cv = document.createElement('canvas');
-        cv.width = w; cv.height = h;
-        if (typeof cv.getContext !== 'function') { return null; }
-        var c = cv.getContext('2d');
-        if (!c || typeof c.fillRect !== 'function') { return null; }
-        return { canvas: cv, ctx: c };
-    } catch (e) {
-        return null;
-    }
-}
-
-// Return null when no CTM is available, false for an unsupported CTM, and
-// the matrix for an axis-aligned finite transform. Cache selection uses the
-// actual CTM because menu transitions can move UI even at integer DPR.
-function seasonal_button_transform(ctx) {
-    if (!ctx || typeof ctx.getTransform !== 'function') { return null; }
-    var m;
-    try { m = ctx.getTransform(); } catch (e) { return false; }
-    if (!m || m.b !== 0 || m.c !== 0 || !(m.a > 0) || !(m.d > 0) ||
-            !isFinite(m.a) || !isFinite(m.b) || !isFinite(m.c) ||
-            !isFinite(m.d) || !isFinite(m.e) || !isFinite(m.f)) { return false; }
-    return m;
-}
-
-function seasonal_button_simple_transform(m) {
-    return !!m && m.a === 1 && m.d === 1 && m.b === 0 && m.c === 0 &&
-        m.e === Math.round(m.e) && m.f === Math.round(m.f);
-}
-
-function seasonal_button_state_supported(ctx, disabled) {
-    if (ctx.globalCompositeOperation !== undefined && ctx.globalCompositeOperation !== 'source-over') { return false; }
-    if (ctx.filter !== undefined && ctx.filter !== 'none') { return false; }
-    if (ctx.shadowBlur || ctx.shadowOffsetX || ctx.shadowOffsetY) { return false; }
-    // Enabled direct artwork uses the main context's smoothing setting. The
-    // disabled reference path already forces nearest-neighbor presentation.
-    if (!disabled && ctx.imageSmoothingEnabled !== undefined && ctx.imageSmoothingEnabled !== false) { return false; }
-    return true;
-}
-
-// Seasonal wood faces are position-independent: the caller supplies the
-// snapped frame dimensions and presents the cached canvas at the current
-// button origin. The frame-resolution bake keeps the existing wood and
-// seasonal rasterization order, while the scale in the key prevents a resize
-// from reusing artwork baked for another virtual-pixel grid. A scale change
-// drops the old entries; entry, dimension, and pixel caps bound the cache.
-// Artwork is baked at full opacity so enabled and disabled buttons can share
-// it; the caller applies disabled alpha only when presenting the canvas.
-Renderer.prototype.seasonal_button_face = function(fw, fh, theme, scale, u1, seed) {
-    if (theme !== 'winter' && theme !== 'autumn') { return null; }
-    if (typeof document === 'undefined' || !document.createElement) { return null; }
-    var cache = this._seasonalButtonFaces;
-    if (!cache || cache.scale !== scale) {
-        cache = this._seasonalButtonFaces = { scale: scale, entries: {} };
-    }
-    var key = [fw, fh, theme, scale, u1, seed].join(',');
-    var hit = cache.entries[key];
-    if (hit) { return hit; }
-    if (Object.keys(cache.entries).length >= SEASONAL_BUTTON_FACE_CACHE_MAX) {
-        cache.entries = {};
-    }
-    var winter = theme === 'winter';
-    var padX = winter ? u1 : 0;
-    var padTop = winter ? this.upx(SNOW_OVERHANG_VPX * 2) : 0;
-    var padBottom = winter ? this.upx(SNOW_PAD_BOTTOM_VPX) : 0;
-    var w = Math.ceil(fw + 2 * padX), h = Math.ceil(fh + padTop + padBottom);
-    var baked = seasonal_button_canvas(w, h);
-    if (!baked || typeof baked.ctx.drawImage !== 'function') { return null; }
-    var cv = baked.canvas, c = baked.ctx;
-    c.imageSmoothingEnabled = false;
-    var savedCtx = this.ctx;
-    try {
-        this.ctx = c;
-        this.draw_wood_face(padX, padTop, fw, fh, false, seed);
-        draw_seasonal_button_details(c, padX, padTop, fw, fh, theme, u1, seed);
-    } catch (e) {
-        return null;
-    } finally {
-        this.ctx = savedCtx;
-    }
-    var entry = { canvas: cv, padX: padX, padTop: padTop };
-    cache.entries[key] = entry;
-    return entry;
-};
-
-// Fractional backing stores and CTMs rasterize direct vector edges with a
-// fractional device-pixel phase. Bake enabled seasonal details at that same
-// phase and present them with an identity transform, so the cached bitmap is copied
-// one-to-one rather than resampled a second time. Wood stays on the main
-// context: pre-compositing its transparent corners would change their alpha.
-// The integer part of the position is excluded from the key; only the phase
-// affects the rasterization.
-Renderer.prototype.seasonal_button_details_device = function(fw, fh, theme, scale, u1, seed, fx, fy, transform) {
-    if (theme !== 'winter' && theme !== 'autumn') { return null; }
-    if (typeof document === 'undefined' || !document.createElement) { return null; }
-    var ctx = this.ctx;
-    if (!ctx || typeof ctx.setTransform !== 'function' ||
-            typeof ctx.save !== 'function' || typeof ctx.restore !== 'function' ||
-            (!transform && typeof ctx.getTransform !== 'function')) { return null; }
-    var m = transform;
-    if (!m) { try { m = ctx.getTransform(); } catch (e) { return null; } }
-    if (!m || m.b !== 0 || m.c !== 0 || !(m.a > 0) || !(m.d > 0) ||
-            !isFinite(m.a) || !isFinite(m.b) || !isFinite(m.c) ||
-            !isFinite(m.d) || !isFinite(m.e) || !isFinite(m.f)) { return null; }
-    var winter = theme === 'winter';
-    // Winter ink spans fy - 3*u1 through fy + 12*u1; autumn leaves stay
-    // inside the button. Crop the details layer to those actual bounds
-    // instead of allocating a full-button transparent canvas.
-    var padX = winter ? u1 : 0;
-    var padTop = winter ? SNOW_OVERHANG_VPX * u1 : 0;
-    var localX = fx - padX, localY = fy - padTop;
-    var deviceX = m.a * localX + m.e, deviceY = m.d * localY + m.f;
-    if (!isFinite(deviceX) || !isFinite(deviceY)) { return null; }
-    var baseX = Math.floor(deviceX), baseY = Math.floor(deviceY);
-    var phaseX = deviceX - baseX, phaseY = deviceY - baseY;
-    var margin = 2;
-    var w = Math.ceil(fw + 2 * padX);
-    var h = winter ? Math.ceil((SNOW_OVERHANG_VPX + SNOW_PAD_BOTTOM_VPX) * u1) : Math.ceil(fh);
-    var key = [fw, fh, theme, scale, u1, seed, m.a, m.d, phaseX, phaseY].join(',');
-    var cache = this._seasonalButtonDeviceFaces;
-    if (!cache || cache.scale !== scale) {
-        cache = this._seasonalButtonDeviceFaces = { scale: scale, entries: {}, positions: {} };
-    }
-    if (!cache.positions) { cache.positions = {}; }
-    // A moving button keeps the direct vector path. Besides avoiding a bake
-    // for every intermediate scroll position, this leaves scrolling no slower
-    // than the original renderer; the second settled frame uses the cache.
-    var positionKey = [fw, fh, theme, scale, u1, seed].join(',');
-    var previous = cache.positions[positionKey];
-    if (!previous && Object.keys(cache.positions).length >= SEASONAL_BUTTON_DEVICE_POSITION_CACHE_MAX) {
-        cache.positions = {};
-    }
-    var stable = !!previous && previous.x === fx && previous.y === fy &&
-        previous.a === m.a && previous.d === m.d && previous.e === m.e && previous.f === m.f;
-    cache.positions[positionKey] = { x: fx, y: fy, a: m.a, d: m.d, e: m.e, f: m.f };
-    if (!stable) { return null; }
-    var hit = cache.entries[key];
-    if (!hit) {
-        if (Object.keys(cache.entries).length >= SEASONAL_BUTTON_DEVICE_FACE_CACHE_MAX) {
-            for (var oldKey in cache.entries) {
-                delete cache.entries[oldKey];
-                break;
-            }
-        }
-        var cw = Math.max(1, Math.ceil(m.a * w + phaseX + margin * 2));
-        var ch = Math.max(1, Math.ceil(m.d * h + phaseY + margin * 2));
-        var baked = seasonal_button_canvas(cw, ch);
-        if (!baked || typeof baked.ctx.setTransform !== 'function') { return null; }
-        var cv = baked.canvas, c = baked.ctx;
-        c.imageSmoothingEnabled = false;
-        c.setTransform(m.a, 0, 0, m.d, margin + phaseX, margin + phaseY);
-        try {
-            draw_seasonal_button_details(c, padX, padTop, fw, fh, theme, u1, seed);
-        } catch (e) {
-            return null;
-        }
-        hit = { canvas: cv, margin: margin };
-        cache.entries[key] = hit;
-    }
-    return { canvas: hit.canvas, margin: hit.margin, device: true,
-        x: Math.floor(deviceX) - hit.margin, y: Math.floor(deviceY) - hit.margin };
-};
-
 var DISABLED_BUTTON_ALPHA = 0.35;
 var DISABLED_LABEL_ALPHA = 0.45;
+var seasonalButtonCache = create_seasonal_button_cache({
+    with_alpha: with_alpha,
+    disabled_alpha: DISABLED_BUTTON_ALPHA
+});
 
 Renderer.prototype.draw_button = function(b) {
     var ctx = this.ctx;
@@ -573,87 +252,7 @@ Renderer.prototype.draw_button = function(b) {
     if (wood) {
         var R = snap_rect(x, y + dy, w, h, s);
         fx = R[0]; fy = R[1]; fw = R[2]; fh = R[3];
-        var cachedFace = null;
-        var cacheTransform = b.disabled ? null : seasonal_button_transform(ctx);
-        var simpleTransform = seasonal_button_simple_transform(cacheTransform);
-        // Unknown CTMs are not proof of identity: enabled buttons stay direct.
-        var legacyTransform = b.disabled || simpleTransform;
-        if ((b.theme === 'winter' || b.theme === 'autumn') && !hover &&
-                b.wood_seed !== undefined && seasonal_button_state_supported(ctx, b.disabled) &&
-                typeof ctx.drawImage === 'function' &&
-                (b.disabled || ctx.globalAlpha === undefined || ctx.globalAlpha === 1)) {
-            if (!b.disabled && cacheTransform && !simpleTransform) {
-                cachedFace = this.seasonal_button_details_device(fw, fh, b.theme, s, u1,
-                    b.wood_seed, fx, fy, cacheTransform);
-            } else if (legacyTransform) {
-                cachedFace = this.seasonal_button_face(fw, fh, b.theme, s, u1, b.wood_seed);
-            }
-        }
-        if (cachedFace && cachedFace.device) {
-            this.draw_wood_face(fx, fy, fw, fh, false, b.wood_seed);
-            ctx.save();
-            try {
-                ctx.setTransform(1, 0, 0, 1, 0, 0);
-                ctx.imageSmoothingEnabled = false;
-                ctx.drawImage(cachedFace.canvas, cachedFace.x, cachedFace.y);
-            } finally {
-                ctx.restore();
-            }
-        } else if (cachedFace) {
-            var faceW = cachedFace.canvas.width, faceH = cachedFace.canvas.height;
-            var savedFaceSmoothing = ctx.imageSmoothingEnabled;
-            ctx.imageSmoothingEnabled = false;
-            if (b.disabled) {
-                with_alpha(ctx, DISABLED_BUTTON_ALPHA, function() {
-                    ctx.drawImage(cachedFace.canvas, 0, 0, faceW, faceH,
-                        fx - cachedFace.padX, fy - cachedFace.padTop, faceW, faceH);
-                });
-            } else {
-                ctx.drawImage(cachedFace.canvas, 0, 0, faceW, faceH,
-                    fx - cachedFace.padX, fy - cachedFace.padTop, faceW, faceH);
-            }
-            ctx.imageSmoothingEnabled = savedFaceSmoothing;
-        } else if (b.disabled) {
-            // Uniform see-through for disabled wood buttons: draw the wood
-            // face + seasonal details at FULL opacity into the shared
-            // scratch canvas, then composite the whole thing once at reduced
-            // alpha. Independent translucent draws would stack their alphas
-            // (wood grain showing through the snow cap). The scratch is
-            // padded for the snow's side overhang, top overhang and the
-            // cast shadow / drips below the button.
-            var winter = b.theme === 'winter';
-            var padX = winter ? u1 : 0;
-            var padTop = winter ? this.upx(SNOW_OVERHANG_VPX * 2) : 0;
-            var padBottom = winter ? this.upx(SNOW_PAD_BOTTOM_VPX) : 0;
-            var offW = Math.ceil(fw + 2 * padX), offH = Math.ceil(fh + padTop + padBottom);
-            var offCtx = this.scratch_ctx(offW, offH);
-            var scratchCv = this._scratch;
-            var savedCtx = this.ctx;
-            try {
-                this.ctx = offCtx;
-                this.draw_wood_face(padX, padTop, fw, fh, false, b.wood_seed);
-                if (b.theme && b.theme !== 'meadow') {
-                    draw_seasonal_button_details(offCtx, padX, padTop, fw, fh, b.theme,
-                        u1, b.wood_seed);
-                }
-            } finally {
-                this.ctx = savedCtx;
-            }
-            var savedSmoothing = ctx.imageSmoothingEnabled;
-            ctx.imageSmoothingEnabled = false;
-            with_alpha(ctx, DISABLED_BUTTON_ALPHA, function() {
-                ctx.drawImage(scratchCv, 0, 0, offW, offH, fx - padX, fy - padTop, offW, offH);
-            });
-            ctx.imageSmoothingEnabled = savedSmoothing;
-        } else {
-            this.draw_wood_face(fx, fy, fw, fh, hover, b.wood_seed);
-            // Seasonal details (v59): snow caps for winter, leaves for
-            // autumn. Drawn on top of the wood face, before overlays.
-            if (b.theme && b.theme !== 'meadow') {
-                draw_seasonal_button_details(ctx, fx, fy, fw, fh, b.theme,
-                    u1, b.wood_seed);
-            }
-        }
+        seasonalButtonCache.draw_wood(this, b, fx, fy, fw, fh, u1, s);
     } else {
         var drawFlatFace = function(c, bx, by) {
             // Danger face keeps WCAG AA contrast with the cream label in
@@ -881,6 +480,8 @@ Renderer.prototype.clip_scroll = function(layout) {
     ctx.beginPath();
     ctx.rect(0, layout.viewportTop, this.ui_frame.w, layout.viewportH);
     ctx.clip();
+    seasonalButtonCache.push_clip(this, ctx,
+        [0, layout.viewportTop, this.ui_frame.w, layout.viewportH]);
     return true;
 };
 // Generic rectangular clip (modal content regions clip to the modal, not
@@ -892,10 +493,14 @@ Renderer.prototype.clip_rect = function(x, y, w, h) {
     ctx.beginPath();
     ctx.rect(x, y, w, h);
     ctx.clip();
+    seasonalButtonCache.push_clip(this, ctx, [x, y, w, h]);
     return true;
 };
 Renderer.prototype.restore_scroll_clip = function(clipped) {
-    if (clipped) { this.ctx.restore(); }
+    if (clipped) {
+        try { this.ctx.restore(); }
+        finally { seasonalButtonCache.pop_clip(this, this.ctx); }
+    }
 };
 
 Renderer.prototype._guide_grass_field = function(cols, rows) {

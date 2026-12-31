@@ -69,6 +69,7 @@ import * as toudouModule from '../src/render/toudou.mjs';
 import * as butterflyModule from '../src/render/butterfly.mjs';
 import * as boardModule from '../src/render/board.mjs';
 import * as backgroundModule from '../src/render/background.mjs';
+import * as seasonalButtonCacheModule from '../src/render/seasonal-button-cache.mjs';
 import * as uiModule from '../src/render/ui.mjs';
 import * as transitionModule from '../src/render/transition.mjs';
 
@@ -124,6 +125,7 @@ const E = {
     ...butterflyModule,
     ...boardModule,
     ...backgroundModule,
+    ...seasonalButtonCacheModule,
     ...uiModule,
     ...transitionModule,
     ...frameModule,
