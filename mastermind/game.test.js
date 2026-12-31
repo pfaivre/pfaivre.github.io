@@ -28,16 +28,16 @@ function readSource(name) {
     return mjsToClassic(fs.readFileSync(path.join(__dirname, name), 'utf8'));
 }
 
-const M = new Function('localStorage', readSource('../storage.mjs') + '\n' + readSource('../fx.mjs') + '\n' + readSource('mastermind.mjs') + '\n' + readSource('game-tour.mjs') + '\n' + readSource('game.mjs') + '\n;return {' +
+const M = new Function('localStorage', readSource('../storage.mjs') + '\n' + readSource('../fx.mjs') + '\n' + readSource('mastermind.mjs') + '\n' + readSource('game-model.mjs') + '\n' + readSource('game-tour.mjs') + '\n' + readSource('game.mjs') + '\n;return {' +
     'CODE_LENGTH, LETTERS, MAX_ROWS, score_fast, code_to_string, feedback_pegs,' +
     'random_code, new_game, can_place, place_color, remove_last_peg, remove_peg_at,' +
     'can_submit, submit_guess, remaining_rows, row_pegs, on_game_keydown, submit_current_animated,' +
-    'get secret_code() { return secret_code; },' +
-    'get guess_rows() { return guess_rows; },' +
-    'get current_guess() { return current_guess; },' +
-    'get game_phase() { return game_phase; },' +
+    'get secret_code() { return game_state.secret_code; },' +
+    'get guess_rows() { return game_state.guess_rows; },' +
+    'get current_guess() { return game_state.current_guess; },' +
+    'get game_phase() { return game_state.game_phase; },' +
     'set submit_current_animated(fn) { submit_current_animated = fn; },' +
-    'set render_game(fn) { render_game = fn; }' +
+    'set render_game(fn) { set_game_renderer(fn); }' +
     '};')(undefined);
 
 /* ---------- helpers ---------- */
@@ -274,14 +274,14 @@ function make_storage(initial) {
 // page would after a reload.
 function load_game_with_storage(storage) {
     return new Function('localStorage',
-        readSource('../storage.mjs') + '\n' + readSource('../fx.mjs') + '\n' + readSource('mastermind.mjs') + '\n' + readSource('game-tour.mjs') + '\n' + readSource('game.mjs') + '\n;return {' +
+        readSource('../storage.mjs') + '\n' + readSource('../fx.mjs') + '\n' + readSource('mastermind.mjs') + '\n' + readSource('game-model.mjs') + '\n' + readSource('game-tour.mjs') + '\n' + readSource('game.mjs') + '\n;return {' +
         'CODE_LENGTH, LETTERS, MAX_ROWS, GAME_STORAGE_KEY, new_game, place_color,' +
         'remove_last_peg, submit_guess, load_saved_game,' +
-        'get secret_code() { return secret_code; },' +
-        'get guess_rows() { return guess_rows; },' +
-        'get current_guess() { return current_guess; },' +
-        'get game_phase() { return game_phase; },' +
-        'set render_game(fn) { render_game = fn; }' +
+        'get secret_code() { return game_state.secret_code; },' +
+        'get guess_rows() { return game_state.guess_rows; },' +
+        'get current_guess() { return game_state.current_guess; },' +
+        'get game_phase() { return game_state.game_phase; },' +
+        'set render_game(fn) { set_game_renderer(fn); }' +
         '};')(storage);
 }
 
@@ -356,6 +356,25 @@ test('persistence: malformed saved data is rejected', () => {
         const G = load_game_with_storage(storage);
         G.render_game = function() {};
         assert.ok(!G.load_saved_game(), 'rejected: ' + bad);
+    }
+});
+
+test('persistence: inconsistent saved feedback and phases are rejected', () => {
+    const bads = [
+        { phase: 'won', secret: [0, 1, 2, 3], rows: [{ code: [5, 5, 5, 5], black: 0, white: 0 }], current: [] },
+        { phase: 'playing', secret: [0, 1, 2, 3], rows: [{ code: [0, 1, 2, 3], black: 4, white: 0 }], current: [] },
+        { phase: 'playing', secret: [0, 1, 2, 3], rows: [{ code: [0, 0, 0, 0], black: 0, white: 0 }], current: [] },
+        { phase: 'playing', secret: [0, 1, 2, 3], rows: [
+            { code: [0, 1, 2, 3], black: 4, white: 0 },
+            { code: [0, 0, 0, 0], black: 1, white: 0 }
+        ], current: [] },
+        { phase: 'won', secret: [0, 1, 2, 3], rows: [{ code: [0, 1, 2, 3], black: 4, white: 0 }], current: [0] }
+    ];
+    for (const data of bads) {
+        const storage = make_storage({ 'mastermind-game': JSON.stringify(data) });
+        const G = load_game_with_storage(storage);
+        G.render_game = function() {};
+        assert.ok(!G.load_saved_game(), 'rejected: ' + JSON.stringify(data));
     }
 });
 

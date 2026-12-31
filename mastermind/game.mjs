@@ -8,33 +8,17 @@
  * board, and the next row becomes active. The secret stays under its lid at
  * the top of the board until the game ends (win, or no rows left).
  *
- * This file is headless-safe: the logic below is pure model state and only
- * the render/build functions touch the DOM; the boot block runs only on
- * game.html. Shared helpers (CODE_LENGTH, LETTERS, COLOR_HEX, score_fast,
- * code_to_string, animations_enabled, tap_feedback) are imported from
+ * Board rendering and browser controls live here; game-model.mjs owns game
+ * state, scoring, and persistence. Shared helpers are imported from
  * mastermind.mjs. game.html loads this module as its single entry point:
  * importing game-tour.mjs here guarantees the guided tour is fully
  * evaluated before the boot block below calls mastermind_tour_maybe_open().
  */
 
-import { save_json, load_json, remove_raw } from '../storage.mjs';
 import { fx_jelly_land, make_hover_lean, fx_hover_capable, JELLY_FLIGHT_EASE, JELLY_WHOOSH_ALONG, JELLY_WHOOSH_ACROSS, JELLY_WHOOSH_AT, JELLY_IMPACT_ALONG, JELLY_IMPACT_ACROSS } from '../fx.mjs';
-import { CODE_LENGTH, LETTERS, COLOR_HEX, COLOR_NAMES_FR, score_fast, code_to_string, key_text_color, animations_enabled, tap_feedback, on_press } from './mastermind.mjs';
+import { CODE_LENGTH, LETTERS, COLOR_HEX, COLOR_NAMES_FR, code_to_string, key_text_color, animations_enabled, tap_feedback, on_press } from './mastermind.mjs';
 import { mastermind_tour_active, mastermind_tour_maybe_open } from './game-tour.mjs';
-
-// Number of guess rows on the board, as on a physical Mastermind board
-export var MAX_ROWS = 12;
-
-export var PHASE_PLAYING = 'playing';
-export var PHASE_WON = 'won';
-export var PHASE_LOST = 'lost';
-
-// Secret code (array of COLOR_HEX indices), the submitted rows
-// ({code, black, white}), the pegs placed in the active row, and the phase.
-export var secret_code = null;
-export var guess_rows = [];
-export var current_guess = [];
-export var game_phase = PHASE_PLAYING;
+import { MAX_ROWS, PHASE_PLAYING, PHASE_WON, PHASE_LOST, game_state, load_saved_game, new_game, can_place, place_color, remove_last_peg, remove_peg_at, can_submit, submit_guess, feedback_pegs, row_pegs, set_game_renderer } from './game-model.mjs';
 
 // Palette buttons (disabled once the game is over)
 export var palette_buttons = [];
@@ -46,197 +30,6 @@ export var palette_buttons = [];
 // active_flyer_anim) because mastermind.mjs declares a same-named var: a
 // shared name would let the two UIs clobber each other's flyer tracking.
 export var game_flyer_anim = null;
-
-/* ---------- persistence ----------
-
-   The in-progress game is saved to localStorage when a row is validated
-   (and on new game), so leaving the page mid-game (reload, tab close,
-   navigation) does not lose the submitted rows: the boot block below
-   restores them instead of dealing a new secret. Pegs placed in the active
-   row but not yet validated are not kept. A lost game is dropped (the next
-   visit starts fresh), but a won game stays saved, so the revealed board
-   survives a reload. Storage is optional: headless tests and browsers with
-   storage blocked simply play without persistence. */
-
-export var GAME_STORAGE_KEY = 'mastermind-game';
-export var game_save_suspended = false;
-
-// Setters for the guided tour (game-tour.mjs): ES module imports are
-// read-only live bindings, so the tour reads the game state through the
-// imported bindings and replaces it through these setters while a demo
-// step runs (mastermind_tour_install_step / mastermind_tour_restore).
-export function set_secret_code(v) { secret_code = v; }
-export function set_guess_rows(v) { guess_rows = v; }
-export function set_current_guess(v) { current_guess = v; }
-export function set_game_phase(v) { game_phase = v; }
-export function set_game_save_suspended(v) { game_save_suspended = v; }
-
-export function save_game() {
-    if (!secret_code) {
-        return;
-    }
-    save_json(GAME_STORAGE_KEY, {
-        secret: secret_code,
-        rows: guess_rows,
-        current: current_guess,
-        phase: game_phase
-    });
-}
-
-export function clear_saved_game() {
-    remove_raw(GAME_STORAGE_KEY);
-}
-
-// Persist on validation (submit) and new game only — not on every placed
-// peg. Playing and won games are saved (a won board is worth resuming);
-// a lost game is dropped, so the next visit starts fresh.
-export function persist_game() {
-    if (game_save_suspended) {
-        return;
-    }
-    if (game_phase === PHASE_LOST) {
-        clear_saved_game();
-    } else {
-        save_game();
-    }
-}
-
-export function valid_color(v) {
-    return Number.isInteger(v) && v >= 0 && v < LETTERS.length;
-}
-
-// Load and strictly validate a saved game; returns true when a saved game
-// (in progress, or won) was restored, false when there is nothing valid to
-// resume. Anything malformed is ignored, and the caller starts fresh.
-// The raw read + JSON.parse live in ../storage.mjs.
-export function load_saved_game() {
-    var data = load_json(GAME_STORAGE_KEY);
-    if (!data || (data.phase !== PHASE_PLAYING && data.phase !== PHASE_WON) ||
-        !Array.isArray(data.secret) ||
-        data.secret.length !== CODE_LENGTH || !data.secret.every(valid_color) ||
-        !Array.isArray(data.rows) || data.rows.length > MAX_ROWS ||
-        (data.phase === PHASE_WON && data.rows.length === 0) ||
-        (data.phase === PHASE_PLAYING && data.rows.length >= MAX_ROWS) ||
-        !Array.isArray(data.current) || data.current.length > CODE_LENGTH ||
-        !data.current.every(valid_color)) {
-        return false;
-    }
-    for (var r = 0; r < data.rows.length; r++) {
-        var row = data.rows[r];
-        if (!row || !Array.isArray(row.code) || row.code.length !== CODE_LENGTH ||
-            !row.code.every(valid_color) ||
-            !Number.isInteger(row.black) || !Number.isInteger(row.white) ||
-            row.black < 0 || row.white < 0 || row.black + row.white > CODE_LENGTH) {
-            return false;
-        }
-    }
-    secret_code = data.secret.slice();
-    guess_rows = data.rows;
-    current_guess = data.current;
-    game_phase = data.phase;
-    return true;
-}
-
-export function random_code() {
-    var code = [];
-    for (var i = 0; i < CODE_LENGTH; i++) {
-        code.push(Math.floor(Math.random() * LETTERS.length));
-    }
-    return code;
-}
-
-// Start a new game. `secret` is injectable for tests; random otherwise.
-export function new_game(secret) {
-    secret_code = secret ? secret.slice() : random_code();
-    guess_rows = [];
-    current_guess = [];
-    game_phase = PHASE_PLAYING;
-    persist_game();
-    render_game();
-}
-
-export function can_place() {
-    return game_phase === PHASE_PLAYING && current_guess.length < CODE_LENGTH;
-}
-
-// Put a peg of the given color in the next hole of the active row
-export function place_color(index) {
-    if (index < 0 || index >= LETTERS.length || !can_place()) {
-        return false;
-    }
-    current_guess.push(index);
-    render_game();
-    return true;
-}
-
-// Lift the last placed peg out of the active row
-export function remove_last_peg() {
-    if (game_phase !== PHASE_PLAYING || current_guess.length === 0) {
-        return false;
-    }
-    current_guess.pop();
-    render_game();
-    return true;
-}
-
-// Lift the peg at position `at` out, along with every peg to its right
-export function remove_peg_at(at) {
-    if (game_phase !== PHASE_PLAYING || at < 0 || at >= current_guess.length) {
-        return false;
-    }
-    current_guess.length = at;
-    render_game();
-    return true;
-}
-
-export function can_submit() {
-    return game_phase === PHASE_PLAYING && current_guess.length === CODE_LENGTH;
-}
-
-// Validate the active row: score it against the secret, lock it in, and
-// move to the next row (or end the game). Returns the locked row, or null.
-export function submit_guess() {
-    if (!can_submit()) {
-        return null;
-    }
-    var key = score_fast(secret_code, current_guess);
-    var row = {
-        code: current_guess.slice(),
-        black: Math.floor(key / 10),
-        white: key % 10
-    };
-    guess_rows.push(row);
-    current_guess = [];
-    if (row.black === CODE_LENGTH) {
-        game_phase = PHASE_WON;
-    } else if (guess_rows.length >= MAX_ROWS) {
-        game_phase = PHASE_LOST;
-    }
-    persist_game();
-    render_game();
-    return row;
-}
-
-export function remaining_rows() {
-    return MAX_ROWS - guess_rows.length;
-}
-
-// Contents of the 2x2 feedback grid: black pegs first, then white, then
-// empty slots (black + white never exceeds CODE_LENGTH)
-export function feedback_pegs(black, white) {
-    var pegs = [];
-    var i;
-    for (i = 0; i < black; i++) {
-        pegs.push('black');
-    }
-    for (i = 0; i < white; i++) {
-        pegs.push('white');
-    }
-    while (pegs.length < CODE_LENGTH) {
-        pegs.push('empty');
-    }
-    return pegs;
-}
 
 /* ---------- Board UI ---------- */
 
@@ -280,47 +73,35 @@ export function build_row_shell(row_index) {
     return { row: row, holes: holes, fb: fb };
 }
 
-// Which pegs board row `i` displays: locked rows show their submitted code,
-// the active row shows the pegs being placed, and rows below it stay empty
-export function row_pegs(i) {
-    if (i < guess_rows.length) {
-        return guess_rows[i].code;
-    }
-    if (i === guess_rows.length && game_phase === PHASE_PLAYING) {
-        return current_guess;
-    }
-    return [];
-}
-
 export function render_rows() {
     var box = document.getElementById('rows');
     box.innerHTML = '';
     for (var i = 0; i < MAX_ROWS; i++) {
         var shell = build_row_shell(i);
         var row = shell.row;
-        var submitted = i < guess_rows.length;
-        var is_current = !submitted && i === guess_rows.length && game_phase === PHASE_PLAYING;
+        var submitted = i < game_state.guess_rows.length;
+        var is_current = !submitted && i === game_state.guess_rows.length && game_state.game_phase === PHASE_PLAYING;
         if (submitted) {
             row.classList.add('locked');
         }
         if (is_current) {
             row.classList.add('current');
         }
-        if (submitted && game_phase === PHASE_WON && i === guess_rows.length - 1) {
+        if (submitted && game_state.game_phase === PHASE_WON && i === game_state.guess_rows.length - 1) {
             row.classList.add('winning');
         }
         if (is_current) {
             // spell the placed pegs (code_to_string pads to CODE_LENGTH, so
-            // build the partial label from current_guess directly)
+            // build the partial label from game_state.current_guess directly)
             var placed = '';
-            for (var p = 0; p < current_guess.length; p++) {
-                placed += (p > 0 ? ' ' : '') + LETTERS[current_guess[p]];
+            for (var p = 0; p < game_state.current_guess.length; p++) {
+                placed += (p > 0 ? ' ' : '') + LETTERS[game_state.current_guess[p]];
             }
             row.setAttribute('aria-label', 'Essai ' + (i + 1) + ' en cours' +
                 (placed ? ' : ' + placed : ''));
         }
         if (submitted) {
-            var g = guess_rows[i];
+            var g = game_state.guess_rows[i];
             row.setAttribute('aria-label', 'Essai ' + (i + 1) + ' : ' + code_to_string(g.code) +
                 ' — ' + g.black + ' bien placé' + (g.black > 1 ? 's' : '') +
                 ', ' + g.white + ' mal placé' + (g.white > 1 ? 's' : ''));
@@ -334,13 +115,13 @@ export function render_rows() {
             }
             if (is_current) {
                 hole.classList.add('editable');
-                if (k === current_guess.length) {
+                if (k === game_state.current_guess.length) {
                     hole.classList.add('next');
                 }
                 // Clicking a placed peg lifts it (and the ones after it) out
                 (function(pos, h) {
                     h.addEventListener('click', function() {
-                        if (!mastermind_tour_active && pos < current_guess.length) {
+                        if (!mastermind_tour_active && pos < game_state.current_guess.length) {
                             tap_feedback();
                             remove_peg_at(pos);
                         }
@@ -349,7 +130,7 @@ export function render_rows() {
             }
             shell.holes.appendChild(hole);
         }
-        var fb_pegs = submitted ? feedback_pegs(guess_rows[i].black, guess_rows[i].white)
+        var fb_pegs = submitted ? feedback_pegs(game_state.guess_rows[i].black, game_state.guess_rows[i].white)
                                  : feedback_pegs(0, 0);
         for (var f = 0; f < CODE_LENGTH; f++) {
             var fb_hole = document.createElement('span');
@@ -369,7 +150,7 @@ export function render_rows() {
     // board, not at the bottom).
     var board = document.getElementById('board');
     var row_els = box.querySelectorAll('.board-row');
-    var active_index = game_phase === PHASE_PLAYING ? guess_rows.length : guess_rows.length - 1;
+    var active_index = game_state.game_phase === PHASE_PLAYING ? game_state.guess_rows.length : game_state.guess_rows.length - 1;
     var active_row = active_index >= 0 ? row_els[active_index] : null;
     if (active_row) {
         var board_rect = board.getBoundingClientRect();
@@ -391,54 +172,54 @@ export function render_secret() {
     for (var i = 0; i < CODE_LENGTH; i++) {
         var hole = document.createElement('span');
         hole.className = 'peg-hole';
-        hole.appendChild(make_board_peg(secret_code[i]));
+        hole.appendChild(make_board_peg(game_state.secret_code[i]));
         holes.appendChild(hole);
     }
-    var revealed = game_phase !== PHASE_PLAYING;
+    var revealed = game_state.game_phase !== PHASE_PLAYING;
     row.classList.toggle('revealed', revealed);
     row.setAttribute('aria-label', revealed ?
-        'Code secret : ' + code_to_string(secret_code) : 'Code secret caché');
+        'Code secret : ' + code_to_string(game_state.secret_code) : 'Code secret caché');
 }
 
 export function render_status() {
     var el = document.getElementById('game-status');
-    if (game_phase === PHASE_WON) {
-        el.textContent = 'Gagné en ' + guess_rows.length + ' essai' +
-            (guess_rows.length > 1 ? 's' : '') + ' — le code était ' +
-            code_to_string(secret_code) + '.';
-    } else if (game_phase === PHASE_LOST) {
+    if (game_state.game_phase === PHASE_WON) {
+        el.textContent = 'Gagné en ' + game_state.guess_rows.length + ' essai' +
+            (game_state.guess_rows.length > 1 ? 's' : '') + ' — le code était ' +
+            code_to_string(game_state.secret_code) + '.';
+    } else if (game_state.game_phase === PHASE_LOST) {
         el.textContent = 'Perdu, il ne reste plus de ligne — le code était ' +
-            code_to_string(secret_code) + '.';
+            code_to_string(game_state.secret_code) + '.';
     } else {
         var msg = '';
-        if (guess_rows.length > 0) {
-            var last = guess_rows[guess_rows.length - 1];
+        if (game_state.guess_rows.length > 0) {
+            var last = game_state.guess_rows[game_state.guess_rows.length - 1];
             msg += 'Dernier essai : ' + last.black + ' bien placé' + (last.black > 1 ? 's' : '') +
                 ', ' + last.white + ' mal placé' + (last.white > 1 ? 's' : '') + ' — ';
         }
-        msg += 'Essai ' + (guess_rows.length + 1) + ' / ' + MAX_ROWS + ' : ';
-        if (current_guess.length === 0) {
+        msg += 'Essai ' + (game_state.guess_rows.length + 1) + ' / ' + MAX_ROWS + ' : ';
+        if (game_state.current_guess.length === 0) {
             msg += 'placez ' + CODE_LENGTH + ' pions dans la palette';
-        } else if (current_guess.length < CODE_LENGTH) {
-            var left = CODE_LENGTH - current_guess.length;
+        } else if (game_state.current_guess.length < CODE_LENGTH) {
+            var left = CODE_LENGTH - game_state.current_guess.length;
             msg += 'encore ' + left + ' pion' + (left > 1 ? 's' : '');
         } else {
             msg += 'validez votre essai';
         }
         el.textContent = msg;
     }
-    el.classList.toggle('won', game_phase === PHASE_WON);
-    el.classList.toggle('lost', game_phase === PHASE_LOST);
+    el.classList.toggle('won', game_state.game_phase === PHASE_WON);
+    el.classList.toggle('lost', game_state.game_phase === PHASE_LOST);
 }
 
 export function update_controls() {
-    var playing = game_phase === PHASE_PLAYING && !mastermind_tour_active;
+    var playing = game_state.game_phase === PHASE_PLAYING && !mastermind_tour_active;
     var active = document.activeElement;
     for (var i = 0; i < palette_buttons.length; i++) {
         palette_buttons[i].disabled = !playing;
     }
     document.getElementById('btn-submit').disabled = !playing || !can_submit();
-    document.getElementById('btn-back').disabled = !playing || current_guess.length === 0;
+    document.getElementById('btn-back').disabled = !playing || game_state.current_guess.length === 0;
     document.getElementById('btn-new-game').disabled = mastermind_tour_active;
     document.getElementById('btn-mastermind-tour').disabled = mastermind_tour_active;
     // A focused control that just became disabled (game over, or backspace
@@ -524,7 +305,7 @@ export function jelly_peg(peg, from_rect, to_rect) {
    wipes it. */
 export var hover_lean = make_hover_lean({
     elements: function() { return palette_buttons; },
-    movable: function(el) { return game_phase === PHASE_PLAYING && !el.disabled; }
+    movable: function(el) { return game_state.game_phase === PHASE_PLAYING && !el.disabled; }
 });
 
 export function hover_capable() { return fx_hover_capable(); }
@@ -561,8 +342,8 @@ export function place_color_animated(index, button) {
     var from = button ? button.getBoundingClientRect() : null;
     // The active row is the first unsubmitted one; the peg lands in the
     // slot at the current fill level
-    var row_index = guess_rows.length;
-    var peg_index = current_guess.length;
+    var row_index = game_state.guess_rows.length;
+    var peg_index = game_state.current_guess.length;
     place_color(index);
     if (!from || !animations_enabled()) {
         return;
@@ -644,7 +425,7 @@ export function submit_current_animated() {
         shake_button(document.getElementById('btn-submit'));
         return;
     }
-    var row_index = guess_rows.length;
+    var row_index = game_state.guess_rows.length;
     var row = submit_guess();
     if (!row || !animations_enabled()) {
         return;
@@ -698,6 +479,7 @@ export function on_game_keydown(e) {
 // skipped when globalThis.__MASTERMIND_NO_BOOT__ is set.
 if (typeof document !== 'undefined' && !globalThis.__MASTERMIND_NO_BOOT__ &&
     document.getElementById('board')) {
+    set_game_renderer(render_game);
     document.addEventListener('keydown', on_game_keydown);
     build_palette();
     var palette_el = document.getElementById('palette');

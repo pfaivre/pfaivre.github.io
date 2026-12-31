@@ -1,12 +1,6 @@
-// Guided tour for the Mastermind regular game (game.html). Imported by
-// game.mjs, which guarantees this module is fully evaluated before its own
-// boot block runs. The tour temporarily replaces the game state, so it
-// imports that state from game.mjs (circular import, resolved through live
-// bindings: nothing here calls into game.mjs at evaluation time). ES module
-// imports are read-only, so state replacement goes through the setters.
 import { save_raw, load_raw } from '../storage.mjs';
 import { CODE_LENGTH, LETTERS, code_to_string, tap_feedback } from './mastermind.mjs';
-import { PHASE_PLAYING, PHASE_WON, secret_code, guess_rows, current_guess, game_phase, game_save_suspended, set_secret_code, set_guess_rows, set_current_guess, set_game_phase, set_game_save_suspended, can_submit, place_color, remove_last_peg, submit_guess, render_game } from './game.mjs';
+import { PHASE_PLAYING, PHASE_WON, game_state, can_submit, place_color, remove_last_peg, submit_guess, request_render } from './game-model.mjs';
 
 export var MASTERMIND_TOUR_STORAGE_KEY = 'mastermind-game-guided-tour-seen';
 
@@ -20,8 +14,8 @@ export var MASTERMIND_TOUR_STEPS = [
         },
         highlights: [{ id: 'secret-row' }, { id: 'game-status' }],
         verify: function() {
-            return code_to_string(secret_code) === 'ABCD' && guess_rows.length === 0 &&
-                current_guess.length === 0 && game_phase === PHASE_PLAYING;
+            return code_to_string(game_state.secret_code) === 'ABCD' && game_state.guess_rows.length === 0 &&
+                game_state.current_guess.length === 0 && game_state.game_phase === PHASE_PLAYING;
         }
     },
     {
@@ -36,7 +30,7 @@ export var MASTERMIND_TOUR_STEPS = [
             mastermind_tour_place('ABCD');
         },
         verify: function() {
-            return mastermind_tour_current_is('ABCD') && can_submit() && guess_rows.length === 0;
+            return mastermind_tour_current_is('ABCD') && can_submit() && game_state.guess_rows.length === 0;
         }
     },
     {
@@ -53,7 +47,7 @@ export var MASTERMIND_TOUR_STEPS = [
             }
         },
         verify: function() {
-            return mastermind_tour_current_is('ABC') && !can_submit() && guess_rows.length === 0;
+            return mastermind_tour_current_is('ABC') && !can_submit() && game_state.guess_rows.length === 0;
         }
     },
     {
@@ -68,10 +62,10 @@ export var MASTERMIND_TOUR_STEPS = [
             mastermind_tour_submit();
         },
         verify: function() {
-            var row = guess_rows[0];
-            return guess_rows.length === 1 && row && code_to_string(row.code) === 'AABC' &&
-                row.black === 1 && row.white === 2 && current_guess.length === 0 &&
-                game_phase === PHASE_PLAYING;
+            var row = game_state.guess_rows[0];
+            return game_state.guess_rows.length === 1 && row && code_to_string(row.code) === 'AABC' &&
+                row.black === 1 && row.white === 2 && game_state.current_guess.length === 0 &&
+                game_state.game_phase === PHASE_PLAYING;
         }
     },
     {
@@ -83,10 +77,10 @@ export var MASTERMIND_TOUR_STEPS = [
         },
         highlights: [{ row: 0, feedback: true }],
         verify: function() {
-            var row = guess_rows[0];
-            return guess_rows.length === 1 && row && code_to_string(row.code) === 'AABC' &&
-                row.black === 1 && row.white === 2 && current_guess.length === 0 &&
-                game_phase === PHASE_PLAYING;
+            var row = game_state.guess_rows[0];
+            return game_state.guess_rows.length === 1 && row && code_to_string(row.code) === 'AABC' &&
+                row.black === 1 && row.white === 2 && game_state.current_guess.length === 0 &&
+                game_state.game_phase === PHASE_PLAYING;
         }
     },
     {
@@ -101,9 +95,9 @@ export var MASTERMIND_TOUR_STEPS = [
             mastermind_tour_submit();
         },
         verify: function() {
-            var row = guess_rows[0];
-            return guess_rows.length === 1 && row && code_to_string(row.code) === 'AAAA' &&
-                row.black === 1 && row.white === 0 && game_phase === PHASE_PLAYING;
+            var row = game_state.guess_rows[0];
+            return game_state.guess_rows.length === 1 && row && code_to_string(row.code) === 'AAAA' &&
+                row.black === 1 && row.white === 0 && game_state.game_phase === PHASE_PLAYING;
         }
     },
     {
@@ -118,9 +112,9 @@ export var MASTERMIND_TOUR_STEPS = [
             mastermind_tour_submit();
         },
         verify: function() {
-            var row = guess_rows[0];
-            return game_phase === PHASE_WON && guess_rows.length === 1 && row &&
-                row.black === CODE_LENGTH && row.white === 0 && current_guess.length === 0;
+            var row = game_state.guess_rows[0];
+            return game_state.game_phase === PHASE_WON && game_state.guess_rows.length === 1 && row &&
+                row.black === CODE_LENGTH && row.white === 0 && game_state.current_guess.length === 0;
         }
     }
 ];
@@ -162,11 +156,11 @@ export function mastermind_tour_row(text, black, white) {
 
 export function mastermind_tour_current_is(text) {
     var expected = mastermind_tour_code(text);
-    if (current_guess.length !== expected.length) {
+    if (game_state.current_guess.length !== expected.length) {
         return false;
     }
     for (var i = 0; i < expected.length; i++) {
-        if (current_guess[i] !== expected[i]) {
+        if (game_state.current_guess[i] !== expected[i]) {
             return false;
         }
     }
@@ -245,20 +239,20 @@ export function mastermind_tour_render_panel() {
 }
 
 export function mastermind_tour_begin() {
-    if (mastermind_tour_active || !secret_code) {
+    if (mastermind_tour_active || !game_state.secret_code) {
         return false;
     }
     mastermind_tour_saved = {
-        secret_code: secret_code,
-        guess_rows: guess_rows,
-        current_guess: current_guess,
-        game_phase: game_phase,
-        save_suspended: game_save_suspended
+        secret_code: game_state.secret_code,
+        guess_rows: game_state.guess_rows,
+        current_guess: game_state.current_guess,
+        game_phase: game_state.game_phase,
+        save_suspended: game_state.game_save_suspended
     };
     mastermind_tour_active = true;
     mastermind_tour_action_complete = false;
     mastermind_tour_completed = false;
-    set_game_save_suspended(true);
+    game_state.game_save_suspended = true;
     return true;
 }
 
@@ -267,16 +261,16 @@ export function mastermind_tour_install_step(index) {
     mastermind_tour_action_complete = false;
     mastermind_tour_completed = false;
     var spec = MASTERMIND_TOUR_STEPS[mastermind_tour_step_index].setup();
-    set_secret_code(mastermind_tour_code(spec.secret));
-    if (secret_code.length !== CODE_LENGTH) {
+    game_state.secret_code = mastermind_tour_code(spec.secret);
+    if (game_state.secret_code.length !== CODE_LENGTH) {
         throw new Error('Code secret de démonstration incomplet.');
     }
-    set_guess_rows((spec.rows || []).map(function(row) {
+    game_state.guess_rows = (spec.rows || []).map(function(row) {
         return { code: row.code.slice(), black: row.black, white: row.white };
-    }));
-    set_current_guess(mastermind_tour_code(spec.current || ''));
-    set_game_phase(PHASE_PLAYING);
-    render_game();
+    });
+    game_state.current_guess = mastermind_tour_code(spec.current || '');
+    game_state.game_phase = PHASE_PLAYING;
+    request_render();
     mastermind_tour_apply_highlight();
     mastermind_tour_render_panel();
 }
@@ -286,11 +280,11 @@ export function mastermind_tour_restore() {
         return;
     }
     var saved = mastermind_tour_saved;
-    set_secret_code(saved.secret_code);
-    set_guess_rows(saved.guess_rows);
-    set_current_guess(saved.current_guess);
-    set_game_phase(saved.game_phase);
-    set_game_save_suspended(saved.save_suspended);
+    game_state.secret_code = saved.secret_code;
+    game_state.guess_rows = saved.guess_rows;
+    game_state.current_guess = saved.current_guess;
+    game_state.game_phase = saved.game_phase;
+    game_state.game_save_suspended = saved.save_suspended;
     mastermind_tour_active = false;
     mastermind_tour_action_complete = false;
     mastermind_tour_completed = false;
@@ -323,7 +317,7 @@ export function mastermind_tour_close() {
     document.getElementById('mastermind-tour-panel').classList.add('hidden');
     document.getElementById('game-section').classList.remove('mastermind-tour-active');
     mastermind_tour_apply_highlight();
-    render_game();
+    request_render();
     if (mastermind_tour_last_focus && mastermind_tour_last_focus !== document.body &&
         document.contains(mastermind_tour_last_focus)) {
         mastermind_tour_last_focus.focus();
