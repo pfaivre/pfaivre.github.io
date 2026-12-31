@@ -27,14 +27,20 @@ function mjsToClassic(src) {
 const src = mjsToClassic(fs.readFileSync(path.join(__dirname, 'mastermind.mjs'), 'utf8'));
 // storage.mjs is imported by mastermind.mjs; mirror that here
 const storageSrc = mjsToClassic(fs.readFileSync(path.join(__dirname, '..', 'storage.mjs'), 'utf8'));
+const versionSrc = mjsToClassic(fs.readFileSync(path.join(__dirname, 'mastermind-version.mjs'), 'utf8'));
+const releaseNotesSrc = mjsToClassic(fs.readFileSync(path.join(__dirname, 'mastermind-release-notes.mjs'), 'utf8'));
+const modalSrc = mjsToClassic(fs.readFileSync(path.join(__dirname, 'mastermind-modal.mjs'), 'utf8'));
+const runtimeSrc = storageSrc + '\n' + versionSrc + '\n' + releaseNotesSrc + '\n' + modalSrc;
 
-const M = new Function('localStorage', storageSrc + '\n' + src + '\n;return {' +
+const M = new Function('localStorage', runtimeSrc + '\n' + src + '\n;return {' +
     'CODE_LENGTH, LETTERS, COLOR_HEX, SHOW_SOLUTIONS,' +
     'score_fast, code_to_string, parse_input, parseable_input_text, compute_possible, build_all_codes,' +
     'minimax_worst, rank_solutions, key_text_color,' +
-    'can_insert, insert_text, keypad_backspace,' +
+    'can_insert, insert_text, keypad_backspace, on_solver_keydown,' +
     'get input_text() { return input_text; }, set input_text(v) { input_text = v; },' +
     'get solutions_blocked() { return solutions_blocked; }, set solutions_blocked(v) { solutions_blocked = v; },' +
+    'get insert_text_animated() { return insert_text_animated; },' +
+    'set insert_text_animated(fn) { insert_text_animated = fn; },' +
     'set render(fn) { render = fn; }' +
     '};')(undefined);
 
@@ -319,7 +325,7 @@ function make_storage(initial) {
 // Load the solver in a fresh module scope with a localStorage stub, like
 // the page would after a reload.
 function load_solver_with_storage(storage) {
-    return new Function('localStorage', storageSrc + '\n' + src + '\n;return {' +
+    return new Function('localStorage', runtimeSrc + '\n' + src + '\n;return {' +
         'CODE_LENGTH, LETTERS, SOLVER_STORAGE_KEY, can_insert, insert_text, keypad_backspace,' +
         'clear_input, load_saved_solver, completed_tries_text,' +
         'get input_text() { return input_text; }, set input_text(v) { input_text = v; },' +
@@ -389,5 +395,33 @@ test('mobile solver grid contains the header and keypad without fixed-position o
     assert.match(mobile, /#keypad\s*\{\s*grid-area: keypad;/);
     assert.doesNotMatch(mobile, /position:\s*fixed/);
     assert.doesNotMatch(mobile, /padding-bottom:\s*calc\(120px/);
+});
+
+test('solver keyboard yields while the release-notes modal is open', () => {
+    const previousDocument = globalThis.document;
+    const original = M.insert_text_animated;
+    const overlay = { classList: { contains: () => false } };
+    let inserts = 0;
+    let prevented = 0;
+    globalThis.document = {
+        getElementById: id => id === 'release-notes-modal' ? overlay : null
+    };
+    M.insert_text_animated = () => { inserts++; };
+    try {
+        M.on_solver_keydown({ key: 'A', preventDefault: () => { prevented++; } });
+        assert.strictEqual(inserts, 0);
+        assert.strictEqual(prevented, 0);
+        overlay.classList.contains = () => true;
+        M.on_solver_keydown({ key: 'A', preventDefault: () => { prevented++; } });
+        assert.strictEqual(inserts, 1);
+        assert.strictEqual(prevented, 1);
+    } finally {
+        M.insert_text_animated = original;
+        if (previousDocument === undefined) {
+            delete globalThis.document;
+        } else {
+            globalThis.document = previousDocument;
+        }
+    }
 });
 

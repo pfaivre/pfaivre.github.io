@@ -1,6 +1,7 @@
 import { save_raw, load_raw } from '../storage.mjs';
 import { CODE_LENGTH, LETTERS, code_to_string, tap_feedback } from './mastermind.mjs';
 import { PHASE_PLAYING, PHASE_WON, game_state, can_submit, place_color, remove_last_peg, submit_guess, request_render } from './game-model.mjs';
+import { any_modal_open } from './mastermind-modal.mjs';
 
 export var MASTERMIND_TOUR_STORAGE_KEY = 'mastermind-game-guided-tour-seen';
 
@@ -386,6 +387,14 @@ export function on_mastermind_tour_previous() {
         mastermind_tour_step_index : mastermind_tour_step_index - 1);
 }
 
+export function on_mastermind_tour_keydown(event) {
+    if (event.key === 'Escape' && mastermind_tour_active && !any_modal_open()) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        mastermind_tour_close();
+    }
+}
+
 // Wire the tour buttons only in the browser (this module is imported by
 // game.mjs, loaded solely on game.html). Tests strip the module syntax and
 // run headless; globalThis.__MASTERMIND_NO_BOOT__ skips the wiring too.
@@ -397,11 +406,5 @@ if (typeof document !== 'undefined' && !globalThis.__MASTERMIND_NO_BOOT__) {
     document.getElementById('btn-mastermind-tour-exit').addEventListener('click', mastermind_tour_close);
     document.getElementById('btn-mastermind-tour-previous').addEventListener('click', on_mastermind_tour_previous);
     document.getElementById('btn-mastermind-tour-next').addEventListener('click', on_mastermind_tour_next);
-    document.addEventListener('keydown', function(event) {
-        if (event.key === 'Escape' && mastermind_tour_active) {
-            event.preventDefault();
-            event.stopImmediatePropagation();
-            mastermind_tour_close();
-        }
-    });
+    document.addEventListener('keydown', on_mastermind_tour_keydown);
 }
