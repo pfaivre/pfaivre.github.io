@@ -32,7 +32,7 @@
       'disabled-identity-transparent': 4000, 'disabled-fractional-transparent': 20000, 'disabled-rotated-transparent': 3000,
       'disabled-raw-clip': 9000, 'disabled-unknown-outer': 4000, 'tiny-autumn-fractional': 1314,
       'dimension-truncation-mutant': 20000, 'coverage-truncation-mutant': 20000,
-      'coverage-shape-mutant': 20000,
+      'coverage-shape-mutant': 20000, 'later-coverage-mutant': 20000,
       'non-uniform-transparent': 17866,
       'non-uniform-primed-transparent': 17866, 'low-dpr-seed14-transparent': 2579, 'low-dpr-seed17-transparent': 2580,
       'large-phase-scale2-opaque': 124510, 'cold-oversized': 1000, 'cold-overflow': 1000
@@ -180,6 +180,13 @@
       delta.oracleWidth = want.width; delta.oracleHeight = want.height;
       return delta;
     }
+    // Both real-case and traced-control paths share output and coverage guards.
+    function compareFrameCanvases(frame, output, oracle, blank) {
+      frame.delta = compareOutputCanvases(output, oracle);
+      frame.oracleCoverage = compareOutputCanvases(oracle, blank);
+      frame.oracleNonblank = comparableDelta(frame.oracleCoverage) &&
+        frame.oracleCoverage.changed > 0 && frame.oracleCoverage.max > 0;
+    }
     function compareCanvases(a, b) { return compareOutputCanvases(a.canvas, b.canvas); }
     const { cacheCount, cacheSnapshot, cacheSnapshotEqual, cacheRecords,
       woodSnapshot, prewarmWood, traceFrame, classifyRealFrame,
@@ -194,17 +201,19 @@
         delta.max <= EXACT_BUDGET.limit && delta.changed <= EXACT_BUDGET.maxChanged &&
         delta.mean <= EXACT_BUDGET.maxMean;
     }
-    function verdict(name, frames, route, expectCached, disabled, directDelta, minDirect, primed, record) {
+    function verdict(name, frames, route, expectCached, disabled, minDirect, primed, record) {
       const expected = expectedRoutes(route, expectCached, disabled);
       if (!expected) { throw new Error('invalid cached route in case ' + name + ': ' + route); }
       const sequence = validateSequence(frames, route, expectCached, disabled);
       const results = frames.map((frame, i) => {
         const cachedFrame = expected[i] === 'face';
         const override = primed && !cachedFrame ? frame.cacheUnchanged : undefined;
-        return passes(frame.delta, frame.count, cachedFrame, directDelta, minDirect, override);
+        // Apply the coverage floor to this frame, not only the first frame.
+        return passes(frame.delta, frame.count, cachedFrame, frame.oracleCoverage, minDirect, override);
       });
       const ok = sequence.ok && results.every(Boolean);
-      if (record === false) { return ok; }
+      if (record === false) { return { ok: ok, sequence: sequence, results: results }; }
+      const directDelta = frames[0].oracleCoverage;
       const max = Math.max.apply(null, frames.map(frame => frame.delta.max));
       const changed = Math.max.apply(null, frames.map(frame => frame.delta.changed));
       const mean = Math.max.apply(null, frames.map(frame => frame.delta.mean));
@@ -223,7 +232,7 @@
           ' minDirect=' + minDirect + ' frames=' + frameText +
           ' route=' + (sequence.error || 'ok') + ' pixelFrames=' + results.join('/'));
       }
-      return ok;
+      return { ok: ok, sequence: sequence, results: results };
     }
     function normalButtonFrame(r, o, m, clip, opaque) {
       const restores = begin(r, m, clip, opaque);
@@ -256,16 +265,13 @@
         const traced = gotFrame(got, i), wantCanvas = wantFrame(want, i);
         const blankCanvas = blankFrame(blank);
         const frame = classifyRealFrame(traced, got, initial, initialWood, knownRecords, knownScratch);
-        frame.delta = compareOutputCanvases(traced.output, wantCanvas);
-        frame.oracleCoverage = compareOutputCanvases(wantCanvas, blankCanvas);
-        frame.oracleNonblank = comparableDelta(frame.oracleCoverage) &&
-          frame.oracleCoverage.changed > 0 && frame.oracleCoverage.max > 0;
+        compareFrameCanvases(frame, traced.output, wantCanvas, blankCanvas);
         frames.push(frame);
       }
-      const directDelta = frames[0].oracleCoverage;
-      const ok = verdict(name, frames, route, expectCached, disabled, directDelta,
+      const evaluation = verdict(name, frames, route, expectCached, disabled,
         minimumDirect(name), !!o.primed, record);
-      return { ok: ok, frames: frames };
+      return { ok: evaluation.ok, frames: frames,
+        sequence: evaluation.sequence, results: evaluation.results };
     }
     function run(name, m, clip, opaque, expectCached, overrides) {
       const o = options(overrides), got = renderer(o), want = renderer(o), blank = renderer(o);
@@ -358,7 +364,8 @@
         { max: 0, changed: 0, mean: 0, lengthMismatch: true },
         { max: 0, changed: 0, mean: 0, dimensionMismatch: true }
       ];
-      const mismatchGuards = mismatchedCoverage.every(delta =>
+      const exactMismatchGuards = mismatchedOutput.every(delta => !exactDelta(delta));
+      const mismatchGuards = exactMismatchGuards && mismatchedCoverage.every(delta =>
         !passes(zero, 1, true, delta, minimum)) && mismatchedOutput.every(delta =>
         !passes(delta, 1, true, reference, minimum));
       const ok = geometryRejected && exactCachedPass && mismatchGuards &&
@@ -372,15 +379,15 @@
         'wholly=' + controls.map(c => c.wholly.changed).join('/') +
         ',partial=' + controls.map(c => c.partial.changed).join('/') +
         ',exactCachedPass=' + exactCachedPass + ',mismatchGuards=' + mismatchGuards +
-        ',lowContrast/count/nonzero=rejected');
+        ',exactMismatchGuards=' + exactMismatchGuards + ',lowContrast/count/nonzero=rejected');
     }
     // Real trace -> classification -> cache snapshots; no fabricated route fields.
-    function tracedSequence(r, button, m, callbacks) {
+    function tracedSequence(r, button, m, callbacks, blankRenderer) {
       prewarmWood(r, button);
       const initial = cacheSnapshot(r), initialWood = woodSnapshot(r);
       const knownRecords = cacheRecords(initial), knownScratch = [];
       const oracle = renderer(options({ button: button }));
-      const blank = renderer(options({ button: button }));
+      const blank = blankRenderer || renderer(options({ button: button }));
       if (r._scratch) { knownScratch.push(r._scratch); }
       const frames = [];
       for (let i = 0; i < 4; i++) {
@@ -394,10 +401,7 @@
         try { drawDirect(oracle, button); } finally { end(oracle, oracleRestores); }
         // Every control frame, especially the fourth settled verification
         // frame, is compared to an independent direct oracle byte-for-byte.
-        frame.delta = compareOutputCanvases(traced.output, oracle.canvas);
-        frame.oracleCoverage = compareOutputCanvases(oracle.canvas, blank.canvas);
-        frame.oracleNonblank = comparableDelta(frame.oracleCoverage) &&
-          frame.oracleCoverage.changed > 0 && frame.oracleCoverage.max > 0;
+        compareFrameCanvases(frame, traced.output, oracle.canvas, blank.canvas);
         frames.push(frame);
       }
       return frames;
@@ -619,6 +623,62 @@
         rejectedCoverage(shape, 'coverage-shape-mutant', 400, 250, 200, 500, false),
         'frames=' + shape.frames.length + ',rejected=' + !shape.ok + ',' + details(shape));
     }
+    function runLaterCoverageNegativeControl() {
+      const o = options(), got = renderer(o), want = renderer(o), blank = renderer(o);
+      let gotIndex = 0, wantIndex = 0;
+      const gotWood = got.draw_wood_face, wantWood = want.draw_wood_face;
+      got.draw_wood_face = function(x, y, w, h, hover, seed) {
+        return gotWood.call(this, x + (gotIndex === 0 ? 0 : -75), y, w, h, hover, seed);
+      };
+      want.draw_wood_face = function(x, y, w, h, hover, seed) {
+        return wantWood.call(this, x + (wantIndex === 0 ? 0 : -75), y, w, h, hover, seed);
+      };
+      const result = validateCase('later-coverage-mutant', 'face', false, false,
+        o, got, want, blank,
+        (r, i) => { gotIndex = i; return normalButtonFrame(r, o, fractional, null, false); },
+        (r, i) => { wantIndex = i; return normalOracleFrame(r, o, fractional, null, false, false); },
+        r => normalBlankFrame(r, o, fractional, null, false), false);
+      const minimum = minimumDirect('later-coverage-mutant');
+      const sequence = validateSequence(result.frames, 'face', false, false);
+      const results = result.results || [];
+      const cleanFrames = result.frames.length === 4 && result.frames.every(frame =>
+        frame.route === 'direct' && frame.count === 0 && frame.unrecognizedBlits.length === 0 &&
+        frame.integrityErrors.length === 0 && exactDelta(frame.delta) &&
+        comparableDelta(frame.oracleCoverage) && frame.oracleNonblank);
+      const rejected = !result.ok && sequence.ok && cleanFrames && results.length === 4 &&
+        results[0] === true && results.slice(1).every(value => value === false) &&
+        result.frames[0].oracleCoverage.changed >= minimum && result.frames.slice(1).every(frame =>
+          frame.oracleCoverage.changed > 0 && frame.oracleCoverage.changed < minimum);
+      check('later-coverage-negative-control', rejected,
+        'coverage=' + result.frames.map(frame => frame.oracleCoverage.changed).join('/') +
+        ',results=' + results.join('/') + ',sequence=' + sequence.ok + ',minimum=' + minimum);
+    }
+    function runTracedCoverageNegativeControl() {
+      const button = Object.assign({}, defaultButton);
+      const normal = r => r.draw_button(button);
+      function run(width, height, lengthMismatch) {
+        const blank = renderer(options({ button: button }));
+        blank.canvas.width = width; blank.canvas.height = height;
+        const frames = tracedSequence(renderer(options({ button: button })), button, fractional,
+          [normal, normal, normal, normal], blank);
+        const sequence = validateSequence(frames, 'face', false, false);
+        const ok = sequenceErrorsExactly(sequence, [
+          'oracle/blank dimensions or byte lengths differ', 'has a blank independent oracle'
+        ]) && frames.length === 4 && frames.every(frame =>
+          frame.route === 'direct' && frame.count === 0 && frame.unrecognizedBlits.length === 0 &&
+          frame.integrityErrors.length === 0 && exactDelta(frame.delta) &&
+          frame.oracleCoverage.dimensionMismatch &&
+          !!frame.oracleCoverage.lengthMismatch === lengthMismatch &&
+          frame.oracleCoverage.changed >= minimumDirect('fractional-unclipped') &&
+          frame.oracleCoverage.max > 0 && !frame.oracleNonblank);
+        return { ok: ok, frames: frames };
+      }
+      const length = run(400, 250, true), shape = run(500, 400, false);
+      check('traced-coverage-negative-control', length.ok && shape.ok,
+        'length=' + length.ok + ',shape=' + shape.ok + ',coverage=' +
+        length.frames.map(frame => frame.oracleCoverage.changed).join('/') + '/' +
+        shape.frames.map(frame => frame.oracleCoverage.changed).join('/'));
+    }
     function runFailureAtomicity() {
       // Native wood failure during bake and direct fallback preserves cold/primed owners.
       for (const primed of [false, true]) {
@@ -642,8 +702,8 @@
           cacheSnapshotEqual(before, cacheSnapshot(r)) + ',entries=' + cacheCount(r));
       }
       // Cold allocation fallback is exact and preserves the undefined owner.
-      {
-        const o = options(), got = renderer(o), want = renderer(o), before = cacheSnapshot(got);
+      function coldAllocation(o, differentShape) {
+        const got = renderer(o), want = renderer(o), before = cacheSnapshot(got);
         const originalCreate = document.createElement;
         let createCalls = 0, thrown;
         document.createElement = function(tag) {
@@ -653,12 +713,30 @@
         try { thrown = attemptButton(got, identity, o.button); }
         finally { document.createElement = originalCreate; }
         direct(want, o, identity, null, false);
+        if (differentShape) {
+          // Both are blank and have 800000 RGBA bytes, but different shapes.
+          got.canvas.width = 400; got.canvas.height = 500;
+          want.canvas.width = 500; want.canvas.height = 400;
+        }
         const delta = compareCanvases(got, want);
         const unchanged = cacheSnapshotEqual(before, cacheSnapshot(got));
-        check('cold-allocation-fallback-atomic',
-          !thrown && unchanged && before.owner === undefined && exactDelta(delta),
-          'thrown=' + thrown + ',createCalls=' + createCalls + ',ownerUnchanged=' + unchanged +
-          ',max=' + delta.max + ',changed=' + delta.changed);
+        return { thrown: thrown, createCalls: createCalls, before: before, unchanged: unchanged, delta: delta,
+          accepted: !thrown && unchanged && before.owner === undefined && exactDelta(delta) };
+      }
+      {
+        const result = coldAllocation(options(), false);
+        check('cold-allocation-fallback-atomic', result.accepted,
+          'thrown=' + result.thrown + ',createCalls=' + result.createCalls +
+          ',ownerUnchanged=' + result.unchanged + ',max=' + result.delta.max + ',changed=' + result.delta.changed);
+      }
+      {
+        const result = coldAllocation(options(), true);
+        check('cold-allocation-dimension-negative-control',
+          !result.accepted && result.unchanged && !result.thrown && result.before.owner === undefined &&
+          result.delta.dimensionMismatch && !result.delta.lengthMismatch &&
+          result.delta.max === 0 && result.delta.changed === 0,
+          'accepted=' + result.accepted + ',dimension=' + result.delta.dimensionMismatch +
+          ',length=' + !!result.delta.lengthMismatch + ',max=' + result.delta.max + ',changed=' + result.delta.changed);
       }
       // Cold face presentation failure happens after a real staged bake.
       {
@@ -767,6 +845,8 @@
       runIntegrityNegativeControls();
       runDimensionNegativeControl();
       runCoverageNegativeControls();
+      runLaterCoverageNegativeControl();
+      runTracedCoverageNegativeControl();
       // Exact direct scale/phase/season regressions; no fractional speedup claim.
       const fractionalTranslation = { a: 1, b: 0, c: 0, d: 1, e: 0.25, f: 0.5 };
       const matrixTransforms = [
