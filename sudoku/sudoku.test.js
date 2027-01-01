@@ -936,15 +936,45 @@ test('hint finders: none apply on an empty grid', () => {
     assert.strictEqual(M.find_x_wing(board, candidates), null);
 });
 
-test('explain_hint: flags a visible duplicate, naming the player cell', () => {
+test('explain_hint: flags a duplicate of a given, naming the player cell', () => {
     reset_engine();
     load_puzzle(SIMPLE_PUZZLE);
     // Cell 1 (given) holds 3; place another 3 at cell 3 in the same row.
+    // The player digit duplicates a given, so it is provably wrong.
     M.place_value(3, 3);
     const result = M.explain_hint();
     assert.strictEqual(result.type, 'error');
     assert.strictEqual(result.cell, 3);
+    assert.deepStrictEqual(result.cells, [3]);
     assert.ok(result.text.indexOf('répète') !== -1);
+});
+
+test('explain_hint: highlights a player-vs-player duplicate without blame', () => {
+    reset_engine();
+    load_puzzle(SIMPLE_PUZZLE);
+    // Two player-placed digits that duplicate each other, with no given
+    // involved: the board proves they conflict, not which one is wrong.
+    M.grid = new Array(81).fill(0);
+    M.given = new Array(81).fill(false);
+    M.place_value(0, 5);
+    M.place_value(1, 5);
+    const result = M.explain_hint();
+    assert.strictEqual(result.type, 'error');
+    assert.strictEqual(result.cell, -1);
+    assert.deepStrictEqual(result.cells, [0, 1]);
+    assert.ok(result.text.indexOf('ne permet pas de dire') !== -1);
+});
+
+test('hint_text: formats an X-Wing explanation in both modes', () => {
+    // Cells spanning rows 1/3 and columns 1/3 (0-based rows 0/2, cols 0/2).
+    const cells = [0, 2, 18, 20];
+    const row_text = M.hint_text({ technique: M.TECHNIQUE_X_WING, digit: 5, cells: cells, mode: 'row' });
+    assert.ok(row_text.indexOf('X-Wing') === 0);
+    assert.ok(row_text.indexOf('lignes 1 et 3') !== -1);
+    assert.ok(row_text.indexOf('colonnes 1 et 3') !== -1);
+    assert.ok(row_text.indexOf('ces colonnes') !== -1);
+    const col_text = M.hint_text({ technique: M.TECHNIQUE_X_WING, digit: 5, cells: cells, mode: 'col' });
+    assert.ok(col_text.indexOf('ces lignes') !== -1);
 });
 
 test('explain_hint: flags an empty cell with zero candidates', () => {

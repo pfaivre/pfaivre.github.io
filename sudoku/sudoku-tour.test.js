@@ -56,6 +56,7 @@ function load_tour(storage) {
         'on_sudoku_tour_next, on_sudoku_tour_previous,' +
         'sudoku_tour_clamp_index,' +
         'new_game, place_value, undo, explain_hint, clear_hint,' +
+        'set_hint_cell, set_hint_value, set_hint_info,' +
         'get puzzle() { return puzzle; },' +
         'get solution() { return solution; },' +
         'get grid() { return grid; },' +
@@ -158,6 +159,27 @@ test('tour: restore brings back the original game state', () => {
     assert.strictEqual(M.highlights_enabled, false);
     assert.strictEqual(M.sudoku_tour_active, false);
     assert.strictEqual(M.save_suspended, false);
+});
+
+test('tour: restore brings back the hint display with its ghost', () => {
+    const M = load_tour(make_storage());
+    M.new_game('easy');
+    // An active hint before the tour: ghost state plus hint line message.
+    M.set_hint_cell(40);
+    M.set_hint_value(5);
+    M.set_hint_info({ type: 'check', text: 'Aucun conflit visible.' });
+
+    M.sudoku_tour_begin();
+    M.sudoku_tour_install_step(0);
+    // The demo clobbers the transient hint state.
+    assert.strictEqual(M.hint_cell, -1);
+    assert.strictEqual(M.hint_info, null);
+
+    M.sudoku_tour_restore();
+    // Both pieces come back together: no orphan ghost without explanation.
+    assert.strictEqual(M.hint_cell, 40);
+    assert.strictEqual(M.hint_value, 5);
+    assert.deepStrictEqual(M.hint_info, { type: 'check', text: 'Aucun conflit visible.' });
 });
 
 /* ---------- install_step ---------- */

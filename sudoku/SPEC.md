@@ -32,8 +32,9 @@ Boxes (3×3 subgrids) are numbered 1–9 left to right, top to bottom.
 
 A digit `d` (1–9) may be placed in an empty, non-given cell only if `d` does not
 already appear in the same row, the same column, or the same 3×3 box. The game
-does not prevent illegal placements — conflicts are highlighted in red, and the
-status bar reports the number of conflicts. The player is free to experiment.
+does not prevent illegal placements — conflicts are revealed on demand via the
+**Vérifier** button (see 2.4), never automatically. The player is free to
+experiment.
 
 Placing a digit in a cell that already contains a player-filled digit replaces it
 (the previous value is recorded in the undo history). Placing the same digit that
@@ -283,6 +284,19 @@ already the current game keeps the player's progress (or announces it as
 completed); a regular **Nouvelle partie** leaves the daily challenge. The
 daily date is stored in the game save (`daily_date`) and restored on reload.
 
+### 5.8 Release notes
+
+The header « Nouveautés » button opens the release-notes modal. The button
+stays orange (class `has-news`) while the current version is newer than the
+last version the player has seen. Opening the modal shows every entry newer
+than the seen version and records the newest as seen, so the button loses its
+orange state on close; when nothing is newer, the newest entry is shown
+display-only without moving the seen marker (an older tab cannot overwrite a
+newer tab's recorded version). Entries live in `sudoku-release-notes.mjs`,
+newest first; the newest entry's version is the running version and must match
+the `CACHE` name in `sw.js`. The modal traps focus and closes on Escape or
+« Fermer ».
+
 ## 6. Screens and user interface
 
 The game presents a single screen:
@@ -324,8 +338,8 @@ the repository:
 - **Peer cells:** very light blue background.
 - **Same-value cells:** light blue background, bold text.
 - **Conflict cells:** red text (#c0392b) on light red background (#fdeae8).
-- **Number pad:** outlined buttons with accent-colored digits. Disabled digits
-  (placed 9 times) are dimmed.
+- **Number pad:** outlined buttons with accent-colored digits. Digits are never
+  blocked by placement count — conflict feedback is on demand via **Vérifier**.
 
 ### 7.2 Dark mode
 

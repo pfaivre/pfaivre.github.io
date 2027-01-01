@@ -48,7 +48,7 @@ graph provides. Every top-level declaration is exported through a getter or
 setter (reassigned bindings like `grid` or `phase` read live). A `localStorage`
 stub is injected for persistence tests.
 
-The 116 tests cover: coordinate helpers (row/col/box/peer indices), placement
+The 118 tests cover: coordinate helpers (row/col/box/peer indices), placement
 validation, solution validation, on-demand conflict detection, the backtracking
 solver (MRV heuristic), solution counting, candidate computation (bitmask), the
 human-style logical solver (naked/hidden singles, locked candidates, naked/
@@ -64,7 +64,7 @@ persistence round-trips, plus the version/release-notes helpers (version
 parsing and comparison, unseen-entry filter, seen-version persistence,
 RELEASE_NOTES format, sw.js CACHE sync, HTML/SW wiring).
 
-The 22 tour tests cover: step definitions, state save/restore, step installation,
+The 23 tour tests cover: step definitions, state save/restore, step installation,
 navigation (next/previous), action execution, completion detection, first-run
 detection, and persistence suspension during the tour.
 

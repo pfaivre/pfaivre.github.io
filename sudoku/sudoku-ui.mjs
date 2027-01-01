@@ -115,7 +115,11 @@ function update_board() {
         var is_hint_error = false;
         if (hint_info) {
             if (hint_info.type === 'error') {
-                is_hint_error = (hint_info.cell >= 0 && i === hint_info.cell);
+                // `cells` lists every cell to highlight; `cell` is the blamed
+                // cell (-1 when the board proves only a conflict, not a culprit).
+                var err_cells = hint_info.cells ||
+                    (hint_info.cell >= 0 ? [hint_info.cell] : []);
+                is_hint_error = err_cells.indexOf(i) !== -1;
             } else if (hint_info.type === 'technique') {
                 // The target cell dominates; the other involved cells are
                 // context (dimmer ring).
@@ -150,7 +154,7 @@ function update_board() {
         if (has_conflict) label += ' (conflit)';
         if (is_hint_target) label += ' (case liée à l\'indice)';
         if (is_hint_focus) label += ' (case de l\'indice)';
-        if (is_hint_error) label += ' (erreur)';
+        if (is_hint_error) label += hint_info.cell >= 0 ? ' (erreur)' : ' (chiffre en double)';
         btn.setAttribute('aria-label', label);
         btn.setAttribute('aria-selected', is_selected ? 'true' : 'false');
     }
@@ -263,7 +267,7 @@ export function reset_win_animation() {
     }
 }
 
-function update_hint_button() {
+export function update_hint_button() {
     if (typeof document === 'undefined') return;
     if (!hint_button) hint_button = document.getElementById('btn-hint');
     if (hint_button) {
@@ -416,6 +420,8 @@ function on_check_click() {
     if (n === 0) {
         // A clean check must give visible feedback too: show the result on
         // the hint line (cleared on the next grid interaction, like hints).
+        // Clear the engine ghost so no orphan digit remains under the message.
+        clear_hint();
         hint_info = { type: 'check', text: 'Aucun conflit visible.' };
         announce('Aucun conflit visible.');
     } else {
@@ -434,7 +440,7 @@ function on_hint_click() {
         // the erroneous cell or the placement target.
         if (result.type === 'error') {
             if (result.cell >= 0) set_selected(result.cell);
-        } else if (result.explanation.action === 'place') {
+        } else if (result.type === 'technique' && result.explanation.action === 'place') {
             set_selected(result.explanation.target);
         }
     }

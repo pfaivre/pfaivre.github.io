@@ -716,11 +716,13 @@ export function hint_text(expl) {
 
 // Teachable hint: explain the next logical step on the player's current
 // grid. Returns one of:
-//   { type: 'error', cell, text }           a board-provable contradiction
+//   { type: 'error', cell, cells, text }    a board-provable contradiction
 //   { type: 'technique', explanation, text } the first applicable technique
 //   { type: 'fallback', text }               no logical step applies
-// Returns null when hints are disabled, there is no solution, or the game
-// is over. Side effect: for 'place' techniques, the ghost hint state
+// For 'error', `cell` is the blamed cell (-1 when the board proves only
+// that cells conflict, not which one is wrong) and `cells` lists every
+// cell to highlight. Returns null when hints are disabled or the game is
+// over. Side effect: for 'place' techniques, the ghost hint state
 // (hint_cell/hint_value) is set.
 //
 // Error checks never compare against the solution: they only flag
@@ -729,23 +731,39 @@ export function hint_text(expl) {
 // techniques, which are sound). A wrong move that nothing proves yet stays
 // silent, so a hint cannot reveal future information.
 export function explain_hint() {
-    if (phase !== PHASE_PLAYING || !solution || !hints_enabled) return null;
+    if (phase !== PHASE_PLAYING || !hints_enabled) return null;
 
-    // 1) Visible duplicates. Name the player-placed cell when possible
-    //    (a given cell is never the one to blame).
+    // 1) Visible duplicates. A player digit that duplicates a GIVEN is
+    //    provably wrong and is named. Two player digits that duplicate each
+    //    other prove only that they conflict, not which one is wrong: the
+    //    cells are highlighted without assigning blame.
     var conflicts = find_conflicts(grid);
     if (conflicts.size > 0) {
         var conflict_list = Array.from(conflicts);
-        var cell = conflict_list[0];
-        for (var c = 0; c < conflict_list.length; c++) {
-            if (!given[conflict_list[c]]) { cell = conflict_list[c]; break; }
+        var blamed = -1;
+        for (var c = 0; c < conflict_list.length && blamed < 0; c++) {
+            var idx = conflict_list[c];
+            if (given[idx]) continue;
+            var peers = peer_indices(idx);
+            for (var p = 0; p < peers.length; p++) {
+                if (given[peers[p]] && grid[peers[p]] === grid[idx]) { blamed = idx; break; }
+            }
         }
         clear_hint();
+        if (blamed >= 0) {
+            return {
+                type: 'error',
+                cell: blamed,
+                cells: [blamed],
+                text: 'Attention : la case ' + cell_name(blamed) +
+                    ' répète un chiffre donné dans sa ligne, sa colonne ou son bloc.'
+            };
+        }
         return {
             type: 'error',
-            cell: cell,
-            text: 'Attention : la case ' + cell_name(cell) +
-                ' répète un chiffre déjà présent dans sa ligne, sa colonne ou son bloc.'
+            cell: -1,
+            cells: conflict_list,
+            text: 'Attention : des chiffres placés se répètent dans une ligne, une colonne ou un bloc — la grille ne permet pas de dire lequel est incorrect.'
         };
     }
 
@@ -757,6 +775,7 @@ export function explain_hint() {
             return {
                 type: 'error',
                 cell: i,
+                cells: [i],
                 text: 'Attention : la case ' + cell_name(i) +
                     ' n\'a plus aucun candidat possible — un chiffre placé plus tôt est incorrect.'
             };
@@ -770,6 +789,7 @@ export function explain_hint() {
         return {
             type: 'error',
             cell: -1,
+            cells: [],
             text: 'Attention : les techniques logiques mènent à une impasse — un chiffre placé plus tôt est incorrect.'
         };
     }

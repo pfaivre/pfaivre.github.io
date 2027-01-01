@@ -357,7 +357,9 @@ body {
     z-index: 2;
 }
 
-/* A placed digit that contradicts the solution. */
+/* Board-provable error cells named by the teachable hint: a blamed cell
+   (player digit duplicating a given) or cells in a player-vs-player
+   duplicate, highlighted without assigning blame. */
 #board .sudoku-cell.hint-error {
     outline: 3px solid #c0392b;
     outline-offset: -3px;
