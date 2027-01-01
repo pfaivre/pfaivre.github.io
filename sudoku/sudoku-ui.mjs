@@ -12,12 +12,13 @@
 import {
     CELL_COUNT, EMPTY, DIFFICULTIES,
     PHASE_PLAYING, PHASE_WON,
-    grid, given, phase, selected,
+    grid, given, phase, selected, difficulty, daily_date,
     hints_enabled, validity_enabled, highlights_enabled, hint_cell, hint_value,
     set_selected,
     row_of, col_of, peer_indices,
     find_conflicts,
-    new_game, place_value, undo, redo, erase_cell, request_hint, clear_hint,
+    new_game, new_daily_game, date_string,
+    place_value, undo, redo, erase_cell, request_hint, clear_hint,
     restore_game
 } from './sudoku-engine.mjs';
 import {
@@ -176,9 +177,12 @@ function render_status() {
     if (!status_el) return;
 
     if (phase === PHASE_WON) {
-        status_el.textContent = 'Bravo ! Grille complétée.';
+        var won_msg = daily_date
+            ? 'Bravo ! Défi du jour terminé.'
+            : 'Bravo ! Grille complétée.';
+        status_el.textContent = won_msg;
         status_el.className = 'status-won';
-        announce('Bravo ! Grille complétée.');
+        announce(won_msg);
     } else {
         var conflicts = conflict_set.size;
         if (conflicts > 0) {
@@ -189,7 +193,8 @@ function render_status() {
             for (var i = 0; i < CELL_COUNT; i++) {
                 if (grid[i] === EMPTY) empty_count++;
             }
-            status_el.textContent = empty_count + ' case' + (empty_count > 1 ? 's' : '') + ' restante' + (empty_count > 1 ? 's' : '') + '.';
+            var remaining = empty_count + ' case' + (empty_count > 1 ? 's' : '') + ' restante' + (empty_count > 1 ? 's' : '') + '.';
+            status_el.textContent = (daily_date ? 'Défi du jour : ' : '') + remaining;
             status_el.className = '';
         }
     }
@@ -369,6 +374,25 @@ function on_hint_click() {
 function on_new_game_click() {
     if (sudoku_tour_active) return;
     open_modal();
+}
+
+function on_daily_click() {
+    if (sudoku_tour_active) return;
+    var today = date_string(new Date());
+    if (daily_date === today) {
+        // Today's challenge is already the current game: keep progress.
+        announce(phase === PHASE_WON
+            ? 'Défi du jour déjà terminé.'
+            : 'Défi du jour en cours.');
+        render_board();
+        return;
+    }
+    conflict_set = new Set();
+    reset_win_animation();
+    new_daily_game(today);
+    update_hint_button();
+    render_board();
+    announce('Défi du jour : ' + DIFFICULTIES[difficulty].name);
 }
 
 /* ---------- modal ---------- */
@@ -570,6 +594,9 @@ function boot() {
     // Wire up controls.
     var btn_new = document.getElementById('btn-new-game');
     if (btn_new) btn_new.addEventListener('click', on_new_game_click);
+
+    var btn_daily = document.getElementById('btn-daily');
+    if (btn_daily) btn_daily.addEventListener('click', on_daily_click);
 
     var btn_undo = document.getElementById('btn-undo');
     if (btn_undo) btn_undo.addEventListener('click', on_undo_click);

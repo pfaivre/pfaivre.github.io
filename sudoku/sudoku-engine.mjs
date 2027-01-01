@@ -88,6 +88,8 @@ export var phase = PHASE_PLAYING;
 export var selected = -1;
 // Difficulty of the current game.
 export var difficulty = 'medium';
+// Date ('YYYY-MM-DD') of the current daily challenge, null for regular games.
+export var daily_date = null;
 // Whether hints are enabled for this game.
 export var hints_enabled = true;
 // Whether validity checking (conflict detection) is enabled.
@@ -111,6 +113,7 @@ export function set_redo_stack(v) { redo_stack = v; }
 export function set_phase(v) { phase = v; }
 export function set_selected(v) { selected = v; }
 export function set_difficulty(v) { difficulty = v; }
+export function set_daily_date(v) { daily_date = v; }
 export function set_hints_enabled(v) { hints_enabled = v; }
 export function set_validity_enabled(v) { validity_enabled = v; }
 export function set_highlights_enabled(v) { highlights_enabled = v; }
@@ -333,16 +336,18 @@ function solve_in_place(work) {
 /* ---------- puzzle generation ---------- */
 
 // Generate a complete, valid, random Sudoku solution grid.
-export function generate_solution() {
+// `rng` defaults to Math.random; pass a seeded PRNG (make_rng) for
+// deterministic generation (daily challenge).
+export function generate_solution(rng) {
     var board = new Array(CELL_COUNT).fill(EMPTY);
-    fill_diagonal_boxes(board);
+    fill_diagonal_boxes(board, rng);
     solve_in_place(board);
     return board;
 }
 
 // Fill the three diagonal 3x3 boxes with random valid digits.
 // This seeds the solver so each generated solution is distinct.
-function fill_diagonal_boxes(board) {
+function fill_diagonal_boxes(board, rng) {
     for (var box = 0; box < 9; box += 4) {
         var br = Math.floor(box / 3) * 3;
         var bc = (box % 3) * 3;
@@ -353,22 +358,64 @@ function fill_diagonal_boxes(board) {
             }
         }
         var digits = [1, 2, 3, 4, 5, 6, 7, 8, 9];
-        shuffle(digits);
+        shuffle(digits, rng);
         for (var i = 0; i < 9; i++) {
             board[cells[i]] = digits[i];
         }
     }
 }
 
-// Fisher-Yates shuffle in place.
-export function shuffle(arr) {
+// Fisher-Yates shuffle in place. `rng` defaults to Math.random.
+export function shuffle(arr, rng) {
+    var rand = rng || Math.random;
     for (var i = arr.length - 1; i > 0; i--) {
-        var j = Math.floor(Math.random() * (i + 1));
+        var j = Math.floor(rand() * (i + 1));
         var tmp = arr[i];
         arr[i] = arr[j];
         arr[j] = tmp;
     }
     return arr;
+}
+
+/* ---------- daily challenge (deterministic generation) ---------- */
+
+// Deterministic PRNG (mulberry32): the same seed always produces the
+// same sequence, so a seeded generation yields the same puzzle.
+export function make_rng(seed) {
+    var a = seed >>> 0;
+    return function() {
+        a |= 0;
+        a = a + 0x6D2B79F5 | 0;
+        var t = Math.imul(a ^ a >>> 15, 1 | a);
+        t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+        return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+}
+
+// FNV-1a hash of a date string into a 32-bit seed.
+export function daily_seed(date_str) {
+    var h = 2166136261;
+    for (var i = 0; i < date_str.length; i++) {
+        h ^= date_str.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+}
+
+// The daily challenge rotates through the three difficulty tiers,
+// one per day, deterministically from the date.
+export function daily_difficulty(date_str) {
+    var parts = date_str.split('-');
+    var day_number = Math.floor(Date.UTC(+parts[0], +parts[1] - 1, +parts[2]) / 86400000);
+    var tiers = ['easy', 'medium', 'hard'];
+    return tiers[((day_number % 3) + 3) % 3];
+}
+
+// Format a Date as 'YYYY-MM-DD' in local time (the daily challenge key).
+export function date_string(d) {
+    var m = d.getMonth() + 1;
+    var day = d.getDate();
+    return d.getFullYear() + '-' + (m < 10 ? '0' : '') + m + '-' + (day < 10 ? '0' : '') + day;
 }
 
 // Dig holes progressively from a solution, rating at every step.
@@ -379,11 +426,11 @@ export function shuffle(arr) {
 // Note: some solutions cannot produce puzzles in certain technique ranges
 // at any clue count (the rating jumps discontinuously, e.g. from 2 to 99).
 // Rating at every dig ensures we never skip a transient in-range state.
-function dig_and_rate(sol, config) {
+function dig_and_rate(sol, config, rng) {
     var puz = sol.slice();
     var indices = [];
     for (var i = 0; i < CELL_COUNT; i++) indices.push(i);
-    shuffle(indices);
+    shuffle(indices, rng);
 
     var best_puz = null;
     var best_score = -1;
@@ -457,8 +504,9 @@ function dig_and_rate(sol, config) {
 // any clue count (the difficulty rating jumps discontinuously as clues
 // are removed). Trying more solutions increases the chance of finding
 // one that can hit the target range.
-// Returns { puzzle, solution }.
-export function generate_puzzle(diff) {
+// Returns { puzzle, solution }. `rng` defaults to Math.random; pass a
+// seeded PRNG (make_rng) for deterministic generation (daily challenge).
+export function generate_puzzle(diff, rng) {
     if (!DIFFICULTIES[diff]) diff = 'medium';
     var config = DIFFICULTIES[diff];
     var max_solutions = 16;
@@ -467,8 +515,8 @@ export function generate_puzzle(diff) {
     var best_score = -1;
 
     for (var attempt = 0; attempt < max_solutions; attempt++) {
-        var sol = generate_solution();
-        var result = dig_and_rate(sol, config);
+        var sol = generate_solution(rng);
+        var result = dig_and_rate(sol, config, rng);
 
         if (result.match) {
             return { puzzle: result.puzzle, solution: sol };
@@ -486,9 +534,8 @@ export function generate_puzzle(diff) {
 
 /* ---------- game lifecycle ---------- */
 
-export function new_game(diff, options) {
-    if (!DIFFICULTIES[diff]) diff = 'medium';
-    var gen = generate_puzzle(diff);
+// Shared setup for a fresh game (regular or daily challenge).
+function start_game(gen, diff, options) {
     puzzle = gen.puzzle;
     solution = gen.solution;
     grid = gen.puzzle.slice();
@@ -503,6 +550,23 @@ export function new_game(diff, options) {
     highlights_enabled = !options || options.highlights_enabled !== false;
     hint_cell = -1;
     hint_value = 0;
+}
+
+export function new_game(diff, options) {
+    if (!DIFFICULTIES[diff]) diff = 'medium';
+    daily_date = null;
+    start_game(generate_puzzle(diff), diff, options);
+    persist_game();
+}
+
+// Start the daily challenge for the given date ('YYYY-MM-DD'): the same
+// grid for every player, with a difficulty that rotates daily. Generation
+// is seeded from the date, so the puzzle is identical on every device.
+export function new_daily_game(date_str) {
+    var diff = daily_difficulty(date_str);
+    var gen = generate_puzzle(diff, make_rng(daily_seed(date_str)));
+    start_game(gen, diff, null);
+    daily_date = date_str;
     persist_game();
 }
 
@@ -611,6 +675,7 @@ function serialize() {
         redo_stack: redo_stack,
         phase: phase,
         difficulty: difficulty,
+        daily_date: daily_date,
         hints_enabled: hints_enabled,
         validity_enabled: validity_enabled,
         highlights_enabled: highlights_enabled
@@ -637,6 +702,11 @@ export function restore_game() {
     if (!Array.isArray(data.history)) return false;
     if (!DIFFICULTIES[data.difficulty]) return false;
     if (data.phase !== PHASE_PLAYING && data.phase !== PHASE_WON) return false;
+    // Daily challenge date: absent/null in regular games and older saves.
+    if (data.daily_date !== undefined && data.daily_date !== null) {
+        if (typeof data.daily_date !== 'string' ||
+            !/^\d{4}-\d{2}-\d{2}$/.test(data.daily_date)) return false;
+    }
 
     // Validate cell values are integers in [0, 9].
     if (!valid_cell_values(data.puzzle)) return false;
@@ -699,6 +769,7 @@ export function restore_game() {
     redo_stack = data.redo_stack || [];
     phase = data.phase;
     difficulty = data.difficulty;
+    daily_date = data.daily_date || null;
     hints_enabled = data.hints_enabled !== false;
     validity_enabled = data.validity_enabled !== false;
     highlights_enabled = data.highlights_enabled !== false;

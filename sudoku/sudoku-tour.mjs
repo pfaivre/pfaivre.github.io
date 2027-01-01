@@ -14,10 +14,10 @@
 import { save_raw, load_raw } from '../storage.mjs';
 import {
     EMPTY, PHASE_PLAYING, PHASE_WON,
-    puzzle, solution, grid, given, history, redo_stack, phase, selected, difficulty,
+    puzzle, solution, grid, given, history, redo_stack, phase, selected, difficulty, daily_date,
     hints_enabled, validity_enabled, highlights_enabled, hint_cell, hint_value, save_suspended,
     set_puzzle, set_solution, set_grid, set_given, set_history, set_redo_stack,
-    set_phase, set_selected, set_difficulty,
+    set_phase, set_selected, set_difficulty, set_daily_date,
     set_hints_enabled, set_validity_enabled, set_highlights_enabled,
     set_hint_cell, set_hint_value, set_save_suspended,
     place_value, undo, clear_hint, request_hint
@@ -264,6 +264,7 @@ export function sudoku_tour_begin() {
         phase: phase,
         selected: selected,
         difficulty: difficulty,
+        daily_date: daily_date,
         hints_enabled: hints_enabled,
         validity_enabled: validity_enabled,
         highlights_enabled: highlights_enabled,
@@ -293,6 +294,7 @@ export function sudoku_tour_install_step(index) {
     set_phase(PHASE_PLAYING);
     set_selected(spec.selected !== undefined ? spec.selected : -1);
     set_difficulty('easy');
+    set_daily_date(null);
     set_hint_cell(-1);
     set_hint_value(0);
     set_hints_enabled(true);
@@ -327,6 +329,7 @@ export function sudoku_tour_restore() {
     set_phase(saved.phase);
     set_selected(saved.selected);
     set_difficulty(saved.difficulty);
+    set_daily_date(saved.daily_date || null);
     set_hints_enabled(saved.hints_enabled);
     set_validity_enabled(saved.validity_enabled);
     set_highlights_enabled(saved.highlights_enabled);

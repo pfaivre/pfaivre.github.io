@@ -59,7 +59,8 @@ const M = new Function('localStorage',
     'count_solutions, solve_board, generate_solution, generate_puzzle, shuffle,' +
     'compute_candidates, compute_all_candidates, popcount9,' +
     'logical_solve, rate_difficulty,' +
-    'new_game, place_value, undo, redo, erase_cell, request_hint, clear_hint,' +
+    'new_game, new_daily_game, date_string, daily_seed, make_rng, daily_difficulty,' +
+    'place_value, undo, redo, erase_cell, request_hint, clear_hint,' +
     'persist_game, clear_saved_game, restore_game, GAME_STORAGE_KEY,' +
     'get puzzle() { return puzzle; },' +
     'get solution() { return solution; },' +
@@ -70,6 +71,7 @@ const M = new Function('localStorage',
     'get phase() { return phase; },' +
     'get selected() { return selected; },' +
     'get difficulty() { return difficulty; },' +
+    'get daily_date() { return daily_date; },' +
     'get hints_enabled() { return hints_enabled; },' +
     'get validity_enabled() { return validity_enabled; },' +
     'get highlights_enabled() { return highlights_enabled; },' +
@@ -84,6 +86,7 @@ const M = new Function('localStorage',
     'set phase(v) { phase = v; },' +
     'set selected(v) { selected = v; },' +
     'set difficulty(v) { difficulty = v; },' +
+    'set daily_date(v) { daily_date = v; },' +
     'set hints_enabled(v) { hints_enabled = v; },' +
     'set validity_enabled(v) { validity_enabled = v; },' +
     'set highlights_enabled(v) { highlights_enabled = v; },' +
@@ -129,6 +132,7 @@ function reset_engine() {
     M.phase = 'playing';
     M.selected = -1;
     M.difficulty = 'medium';
+    M.daily_date = null;
     M.hints_enabled = true;
     M.validity_enabled = true;
     M.highlights_enabled = true;
@@ -144,6 +148,7 @@ function load_puzzle(puz, sol) {
     M.given = puz.map(v => v !== 0);
     M.history = [];
     M.redo_stack = [];
+    M.daily_date = null;
     M.phase = 'playing';
     M.selected = -1;
     M.hint_cell = -1;
@@ -737,6 +742,80 @@ test('persistence: round-trips the redo stack', () => {
     assert.strictEqual(M.redo_stack.length, 1);
     assert.strictEqual(M.redo(), true);
     assert.strictEqual(M.grid[2], 4);
+});
+
+/* ---------- daily challenge ---------- */
+
+test('daily: same date always yields the same puzzle', () => {
+    reset_engine();
+    M.new_daily_game('2027-01-14');
+    const first_puzzle = M.puzzle.slice();
+    const first_solution = M.solution.slice();
+    assert.strictEqual(M.daily_date, '2027-01-14');
+    assert.strictEqual(M.difficulty, 'easy');
+    M.new_daily_game('2027-01-14');
+    assert.deepStrictEqual(M.puzzle, first_puzzle);
+    assert.deepStrictEqual(M.solution, first_solution);
+});
+
+test('daily: different dates yield different puzzles', () => {
+    reset_engine();
+    M.new_daily_game('2027-01-14');
+    const first = M.puzzle.slice();
+    M.new_daily_game('2027-01-17');
+    assert.notDeepStrictEqual(M.puzzle, first);
+});
+
+test('daily: difficulty rotates daily through the three tiers', () => {
+    assert.strictEqual(M.daily_difficulty('2027-01-14'), 'easy');
+    assert.strictEqual(M.daily_difficulty('2027-01-15'), 'medium');
+    assert.strictEqual(M.daily_difficulty('2027-01-16'), 'hard');
+    assert.strictEqual(M.daily_difficulty('2027-01-17'), 'easy');
+});
+
+test('daily: seeded generation is deterministic', () => {
+    const a = M.generate_puzzle('easy', M.make_rng(42));
+    const b = M.generate_puzzle('easy', M.make_rng(42));
+    assert.deepStrictEqual(a.puzzle, b.puzzle);
+    assert.deepStrictEqual(a.solution, b.solution);
+});
+
+test('daily: new_game clears the daily date', () => {
+    reset_engine();
+    M.new_daily_game('2027-01-14');
+    assert.strictEqual(M.daily_date, '2027-01-14');
+    M.new_game('easy');
+    assert.strictEqual(M.daily_date, null);
+});
+
+test('daily: persists and restores the daily date', () => {
+    reset_engine();
+    M.new_daily_game('2027-01-14');
+    // Simulate reload.
+    M.puzzle = null;
+    M.solution = null;
+    M.grid = null;
+    M.given = null;
+    M.history = [];
+    M.redo_stack = [];
+    M.phase = 'playing';
+    M.daily_date = null;
+    assert.strictEqual(M.restore_game(), true);
+    assert.strictEqual(M.daily_date, '2027-01-14');
+});
+
+test('persistence: rejects an invalid daily date', () => {
+    reset_engine();
+    M.new_game('easy');
+    const saved = JSON.parse(localStorage_stub.getItem(M.GAME_STORAGE_KEY));
+    saved.daily_date = 'not-a-date';
+    localStorage_stub.setItem(M.GAME_STORAGE_KEY, JSON.stringify(saved));
+    assert.strictEqual(M.restore_game(), false);
+});
+
+test('date_string: formats a Date as YYYY-MM-DD in local time', () => {
+    assert.strictEqual(M.date_string(new Date(2027, 0, 5)), '2027-01-05');
+    assert.strictEqual(M.date_string(new Date(2027, 11, 31)), '2027-12-31');
 });
 
 /* ---------- erase_cell ---------- */
