@@ -20,7 +20,7 @@ import {
     set_phase, set_selected, set_difficulty, set_daily_date,
     set_hints_enabled, set_highlights_enabled,
     set_hint_cell, set_hint_value, set_save_suspended,
-    place_value, undo, clear_hint, request_hint, find_conflicts
+    place_value, undo, clear_hint, explain_hint, find_conflicts
 } from './sudoku-engine.mjs';
 import { render_board, reset_win_animation, set_conflict_set, conflict_set, set_hint_info } from './sudoku-ui.mjs';
 
@@ -141,16 +141,17 @@ export var SUDOKU_TOUR_STEPS = [
     {
         id: 'indices',
         title: 'Utilisez les indices',
-        text: 'Le bouton « Indice » propose un chiffre sans le placer : un fantôme semi-transparent apparaît dans une case vide. Cliquez sur « Jouer et continuer » pour demander un indice. Le fantôme disparaît dès que vous interagissez avec la grille.',
+        text: 'Le bouton « Indice » explique la prochaine étape logique : un texte sous la grille décrit une technique simple, la case concernée est surlignée et un fantôme du chiffre à placer apparaît. Cliquez sur « Jouer et continuer » pour demander un indice. Le fantôme disparaît dès que vous interagissez avec la grille.',
         setup: function() {
             return { puzzle: DEMO_PUZZLE, solution: DEMO_SOLUTION };
         },
         highlights: [{ id: 'btn-hint' }],
         action: function() {
-            var result = request_hint();
-            if (!result) {
+            var result = explain_hint();
+            if (!result || result.type !== 'technique') {
                 throw new Error('Indice de démonstration impossible.');
             }
+            set_hint_info(result);
         },
         verify: function() {
             return hint_cell >= 0 && hint_value >= 1 && hint_value <= 9;

@@ -757,9 +757,12 @@ export function find_x_wing(board, candidates) {
 }
 
 // Solve a board using only human-style logical techniques.
-// Returns { solved, hardest_technique, steps }.
+// Returns { solved, contradiction, hardest_technique, steps }.
 // hardest_technique is the highest technique level that was needed.
-// If solved is false, the puzzle requires backtracking (or is invalid).
+// contradiction is true when the techniques derive an impossible state
+// (an empty cell with zero candidates): the board is provably wrong using
+// only these sound techniques. If solved is false and contradiction is
+// false, the solver is simply stuck (the puzzle requires backtracking).
 //
 // Note: after a placement technique, candidates are recomputed from scratch,
 // which discards prior eliminations. This is a conservative trade-off: the
@@ -773,13 +776,13 @@ export function logical_solve(board) {
 
     while (steps < max_steps) {
         if (is_complete(work)) {
-            return { solved: true, hardest_technique: hardest, steps: steps };
+            return { solved: true, contradiction: false, hardest_technique: hardest, steps: steps };
         }
 
         // Check for contradiction: any empty cell with zero candidates
         for (var i = 0; i < CELL_COUNT; i++) {
             if (work[i] === EMPTY && candidates[i] === 0) {
-                return { solved: false, hardest_technique: TECHNIQUE_BACKTRACKING, steps: steps };
+                return { solved: false, contradiction: true, hardest_technique: TECHNIQUE_BACKTRACKING, steps: steps };
             }
         }
 
@@ -830,6 +833,7 @@ export function logical_solve(board) {
 
     return {
         solved: is_complete(work),
+        contradiction: false,
         hardest_technique: hardest,
         steps: steps
     };

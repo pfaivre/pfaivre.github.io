@@ -18,7 +18,7 @@ import {
     row_of, col_of, peer_indices,
     find_conflicts,
     new_game, new_daily_game, date_string,
-    place_value, undo, redo, erase_cell, request_hint, explain_hint, clear_hint,
+    place_value, undo, redo, erase_cell, explain_hint, clear_hint,
     restore_game
 } from './sudoku-engine.mjs';
 import {
@@ -114,15 +114,13 @@ function update_board() {
         var is_hint_error = false;
         if (hint_info) {
             if (hint_info.type === 'error') {
-                is_hint_error = (i === hint_info.cell);
+                is_hint_error = (hint_info.cell >= 0 && i === hint_info.cell);
             } else if (hint_info.type === 'technique') {
                 // The target cell dominates; the other involved cells are
                 // context (dimmer ring).
                 is_hint_focus = (i === hint_info.explanation.target);
                 is_hint_target = !is_hint_focus &&
                     hint_info.explanation.cells.indexOf(i) !== -1;
-            } else if (hint_info.type === 'fallback') {
-                is_hint_focus = (i === hint_info.index);
             }
         }
 
@@ -415,7 +413,7 @@ function on_check_click() {
     render_board();
     var n = conflict_set.size;
     if (n === 0) {
-        announce('Aucun conflit détecté.');
+        announce('Aucun conflit visible.');
     } else {
         announce(n + ' conflit' + (n > 1 ? 's' : '') + ' détecté' + (n > 1 ? 's' : '') + '.');
     }
@@ -427,12 +425,10 @@ function on_hint_click() {
     hint_info = result;
     if (result) {
         announce(result.text);
-        // Draw attention to the relevant cell: the placement target, the
-        // fallback cell, or the erroneous cell.
+        // Draw attention to the relevant cell when the hint names one:
+        // the erroneous cell or the placement target.
         if (result.type === 'error') {
-            set_selected(result.cell);
-        } else if (result.type === 'fallback') {
-            set_selected(result.index);
+            if (result.cell >= 0) set_selected(result.cell);
         } else if (result.explanation.action === 'place') {
             set_selected(result.explanation.target);
         }

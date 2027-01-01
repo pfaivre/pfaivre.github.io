@@ -55,7 +55,7 @@ function load_tour(storage) {
         'sudoku_tour_open, sudoku_tour_close, sudoku_tour_maybe_open,' +
         'on_sudoku_tour_next, on_sudoku_tour_previous,' +
         'sudoku_tour_clamp_index,' +
-        'new_game, place_value, undo, request_hint, clear_hint,' +
+        'new_game, place_value, undo, explain_hint, clear_hint,' +
         'get puzzle() { return puzzle; },' +
         'get solution() { return solution; },' +
         'get grid() { return grid; },' +
@@ -65,6 +65,7 @@ function load_tour(storage) {
         'get selected() { return selected; },' +
         'get hint_cell() { return hint_cell; },' +
         'get hint_value() { return hint_value; },' +
+        'get hint_info() { return hint_info; },' +
         'get save_suspended() { return save_suspended; },' +
         'get highlights_enabled() { return highlights_enabled; },' +
         'set highlights_enabled(v) { highlights_enabled = v; },' +
@@ -247,7 +248,7 @@ test('tour: next on conflict step creates and reveals a conflict', () => {
     assert.ok(M.conflict_set.size > 0);
 });
 
-test('tour: next on hint step sets ghost state', () => {
+test('tour: next on hint step sets ghost state and hint info', () => {
     const M = load_tour(make_storage());
     M.new_game('easy');
     M.sudoku_tour_begin();
@@ -255,6 +256,8 @@ test('tour: next on hint step sets ghost state', () => {
     M.on_sudoku_tour_next();
     assert.ok(M.hint_cell >= 0);
     assert.ok(M.hint_value >= 1 && M.hint_value <= 9);
+    // The demo shows a teachable hint, not a bare solution digit.
+    assert.strictEqual(M.hint_info.type, 'technique');
 });
 
 test('tour: next on undo step reverts the pre-placed move', () => {

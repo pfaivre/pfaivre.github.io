@@ -63,7 +63,7 @@ const M = new Function('localStorage',
     'compute_candidates, compute_all_candidates, popcount9,' +
     'logical_solve, rate_difficulty,' +
     'new_game, new_daily_game, date_string, daily_seed, make_rng, daily_difficulty,' +
-    'place_value, undo, redo, erase_cell, request_hint, clear_hint,' +
+    'place_value, undo, redo, erase_cell, explain_hint, clear_hint,' +
     'persist_game, clear_saved_game, restore_game, GAME_STORAGE_KEY,' +
     'get puzzle() { return puzzle; },' +
     'get solution() { return solution; },' +
@@ -417,6 +417,7 @@ test('popcount9: counts bits correctly', () => {
 test('logical_solve: solves a complete board trivially', () => {
     const result = M.logical_solve(VALID_SOLUTION);
     assert.strictEqual(result.solved, true);
+    assert.strictEqual(result.contradiction, false);
     assert.strictEqual(result.hardest_technique, M.TECHNIQUE_NONE);
 });
 
@@ -424,6 +425,7 @@ test('logical_solve: solves an easy puzzle with singles only', () => {
     // SIMPLE_PUZZLE should be solvable with naked/hidden singles
     const result = M.logical_solve(SIMPLE_PUZZLE);
     assert.strictEqual(result.solved, true);
+    assert.strictEqual(result.contradiction, false);
     assert.ok(result.hardest_technique <= M.TECHNIQUE_HIDDEN_SINGLE,
         'expected singles-only, got technique ' + result.hardest_technique);
 });
@@ -453,6 +455,17 @@ test('logical_solve: detects contradiction (zero candidates)', () => {
     // Cell 0 now has zero candidates (row has 2-9, col has 1)
     const result = M.logical_solve(bad);
     assert.strictEqual(result.solved, false);
+    assert.strictEqual(result.contradiction, true);
+});
+
+test('logical_solve: stuck is not a contradiction', () => {
+    // An empty board solves nothing and contradicts nothing: the solver is
+    // simply stuck (no technique applies), which must not be reported as a
+    // provable contradiction.
+    const empty = new Array(81).fill(0);
+    const result = M.logical_solve(empty);
+    assert.strictEqual(result.solved, false);
+    assert.strictEqual(result.contradiction, false);
 });
 
 /* ---------- generate_puzzle (technique-based) ---------- */
@@ -784,7 +797,7 @@ test('daily: hints are disabled on the daily challenge', () => {
     reset_engine();
     M.new_daily_game('2027-01-14');
     assert.strictEqual(M.hints_enabled, false);
-    assert.strictEqual(M.request_hint(), null);
+    assert.strictEqual(M.explain_hint(), null);
     // Persisted: a reload keeps hints off.
     M.puzzle = null;
     M.solution = null;
@@ -923,15 +936,57 @@ test('hint finders: none apply on an empty grid', () => {
     assert.strictEqual(M.find_x_wing(board, candidates), null);
 });
 
-test('explain_hint: points out a wrong placed digit', () => {
+test('explain_hint: flags a visible duplicate, naming the player cell', () => {
     reset_engine();
     load_puzzle(SIMPLE_PUZZLE);
-    // Cell 2 is empty in the puzzle; its solution digit is 4. Place 5.
-    M.place_value(2, 5);
+    // Cell 1 (given) holds 3; place another 3 at cell 3 in the same row.
+    M.place_value(3, 3);
     const result = M.explain_hint();
     assert.strictEqual(result.type, 'error');
-    assert.strictEqual(result.cell, 2);
-    assert.ok(result.text.indexOf('incorrect') !== -1);
+    assert.strictEqual(result.cell, 3);
+    assert.ok(result.text.indexOf('répète') !== -1);
+});
+
+test('explain_hint: flags an empty cell with zero candidates', () => {
+    reset_engine();
+    load_puzzle(SIMPLE_PUZZLE);
+    // Row 0 holds 2-9 and column 0 holds 1: cell 0 has no candidate left.
+    const bad = new Array(81).fill(0);
+    for (let c = 1; c < 9; c++) bad[c] = c + 1;
+    bad[9] = 1;
+    M.grid = bad;
+    M.given = new Array(81).fill(false);
+    const result = M.explain_hint();
+    assert.strictEqual(result.type, 'error');
+    assert.strictEqual(result.cell, 0);
+    assert.ok(result.text.indexOf('candidat') !== -1);
+});
+
+test('explain_hint: flags a logical impasse without naming a cell', () => {
+    reset_engine();
+    load_puzzle(SIMPLE_PUZZLE);
+    // Cell 2 accepts {1, 2, 4} and the solution has 4: placing 1 is legal
+    // (no duplicate) but the taught techniques derive an impasse.
+    M.place_value(2, 1);
+    const result = M.explain_hint();
+    assert.strictEqual(result.type, 'error');
+    assert.strictEqual(result.cell, -1);
+    assert.ok(result.text.indexOf('impasse') !== -1);
+});
+
+test('explain_hint: stays silent on a wrong move nothing proves yet', () => {
+    reset_engine();
+    load_puzzle(SIMPLE_PUZZLE);
+    // Sparse grid with one wrong player digit (the solution has 5 at
+    // cell 0). No duplicate, no zero-candidate cell, and the techniques
+    // get stuck: the hint must not reveal that the digit contradicts the
+    // solution. This guards against reintroducing solution comparison.
+    M.grid = new Array(81).fill(0);
+    M.given = new Array(81).fill(false);
+    M.place_value(0, 1);
+    const result = M.explain_hint();
+    assert.strictEqual(result.type, 'fallback');
+    assert.strictEqual(result.text.indexOf('incorrect'), -1);
 });
 
 test('explain_hint: explains a placement technique on a fresh puzzle', () => {
@@ -951,7 +1006,7 @@ test('explain_hint: explains a placement technique on a fresh puzzle', () => {
     assert.ok(result.text.indexOf('Single nu') === 0);
 });
 
-test('explain_hint: falls back to a ghost when no technique applies', () => {
+test('explain_hint: fallback reveals no digit when no technique applies', () => {
     reset_engine();
     load_puzzle(SIMPLE_PUZZLE);
     // Empty grid: no technique applies anywhere.
@@ -959,9 +1014,12 @@ test('explain_hint: falls back to a ghost when no technique applies', () => {
     M.given = new Array(81).fill(false);
     const result = M.explain_hint();
     assert.strictEqual(result.type, 'fallback');
-    assert.ok(M.hint_cell >= 0);
-    assert.strictEqual(M.hint_value, M.solution[M.hint_cell]);
+    assert.strictEqual(result.index, undefined);
+    assert.strictEqual(result.value, undefined);
     assert.ok(result.text.indexOf('hypothèse') !== -1);
+    // No ghost state is set.
+    assert.strictEqual(M.hint_cell, -1);
+    assert.strictEqual(M.hint_value, 0);
 });
 
 test('explain_hint: returns null when hints are disabled', () => {
@@ -988,48 +1046,13 @@ test('erase_cell: fails on given cell', () => {
     assert.strictEqual(M.grid[0], 5);
 });
 
-/* ---------- request_hint (ghost preview) ---------- */
-
-test('request_hint: returns { index, value } for an empty cell without modifying grid', () => {
-    reset_engine();
-    load_puzzle(SIMPLE_PUZZLE);
-    const gridBefore = M.grid.slice();
-    const result = M.request_hint();
-    assert.ok(result !== null);
-    assert.ok(result.index >= 0);
-    assert.strictEqual(result.value, VALID_SOLUTION[result.index]);
-    // Grid is NOT modified — hint is a ghost preview only.
-    assert.deepStrictEqual(M.grid, gridBefore);
-    // Ghost state is set.
-    assert.strictEqual(M.hint_cell, result.index);
-    assert.strictEqual(M.hint_value, result.value);
-});
-
-test('request_hint: returns null when no empty cells remain', () => {
-    reset_engine();
-    load_puzzle(VALID_SOLUTION);
-    assert.strictEqual(M.request_hint(), null);
-});
-
-test('request_hint: returns null when phase is won', () => {
-    reset_engine();
-    load_puzzle(SIMPLE_PUZZLE);
-    M.phase = 'won';
-    assert.strictEqual(M.request_hint(), null);
-});
-
-test('request_hint: returns null when hints are disabled', () => {
-    reset_engine();
-    load_puzzle(SIMPLE_PUZZLE);
-    M.hints_enabled = false;
-    assert.strictEqual(M.request_hint(), null);
-});
+/* ---------- ghost hint state ---------- */
 
 test('clear_hint: resets ghost state', () => {
     reset_engine();
     load_puzzle(SIMPLE_PUZZLE);
-    M.request_hint();
-    assert.ok(M.hint_cell >= 0);
+    M.hint_cell = 40;
+    M.hint_value = 5;
     M.clear_hint();
     assert.strictEqual(M.hint_cell, -1);
     assert.strictEqual(M.hint_value, 0);
@@ -1038,8 +1061,8 @@ test('clear_hint: resets ghost state', () => {
 test('place_value: clears the ghost hint', () => {
     reset_engine();
     load_puzzle(SIMPLE_PUZZLE);
-    M.request_hint();
-    assert.ok(M.hint_cell >= 0);
+    M.hint_cell = 40;
+    M.hint_value = 5;
     // Place a value somewhere — should clear the ghost.
     M.place_value(2, 4);
     assert.strictEqual(M.hint_cell, -1);
@@ -1050,8 +1073,8 @@ test('undo: clears the ghost hint', () => {
     reset_engine();
     load_puzzle(SIMPLE_PUZZLE);
     M.place_value(2, 4);
-    M.request_hint();
-    assert.ok(M.hint_cell >= 0);
+    M.hint_cell = 40;
+    M.hint_value = 5;
     M.undo();
     assert.strictEqual(M.hint_cell, -1);
 });

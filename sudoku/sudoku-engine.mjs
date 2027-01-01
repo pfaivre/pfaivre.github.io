@@ -645,25 +645,6 @@ export function erase_cell(index) {
     return place_value(index, EMPTY);
 }
 
-// Request a hint: sets the ghost hint state (hint_cell, hint_value) and
-// returns { index, value } for a random empty cell without modifying the
-// grid. The caller displays it as a ghost preview.
-// Returns null if hints are disabled, no solution, or no empty cells.
-// The side effect on hint_cell/hint_value is intentional: the engine owns
-// the ghost state, and the UI reads it via live bindings for rendering.
-export function request_hint() {
-    if (phase !== PHASE_PLAYING || !solution || !hints_enabled) return null;
-    var empty_cells = [];
-    for (var i = 0; i < CELL_COUNT; i++) {
-        if (!given[i] && grid[i] === EMPTY) empty_cells.push(i);
-    }
-    if (empty_cells.length === 0) return null;
-    var idx = empty_cells[Math.floor(Math.random() * empty_cells.length)];
-    hint_cell = idx;
-    hint_value = solution[idx];
-    return { index: idx, value: solution[idx] };
-}
-
 /* ---------- teachable hints ---------- */
 
 // French cell name: 'ligne X, colonne Y' (1-based).
@@ -735,29 +716,66 @@ export function hint_text(expl) {
 
 // Teachable hint: explain the next logical step on the player's current
 // grid. Returns one of:
-//   { type: 'error', cell, text }           a placed digit contradicts the solution
+//   { type: 'error', cell, text }           a board-provable contradiction
 //   { type: 'technique', explanation, text } the first applicable technique
-//   { type: 'fallback', index, value, text } no logical step: ghost a solution digit
+//   { type: 'fallback', text }               no logical step applies
 // Returns null when hints are disabled, there is no solution, or the game
-// is over. Side effect: for 'place' techniques and the fallback, the ghost
-// hint state (hint_cell/hint_value) is set, like request_hint.
+// is over. Side effect: for 'place' techniques, the ghost hint state
+// (hint_cell/hint_value) is set.
+//
+// Error checks never compare against the solution: they only flag
+// contradictions provable from the current board (visible duplicates, an
+// empty cell with zero candidates, or an impasse derived by the taught
+// techniques, which are sound). A wrong move that nothing proves yet stays
+// silent, so a hint cannot reveal future information.
 export function explain_hint() {
     if (phase !== PHASE_PLAYING || !solution || !hints_enabled) return null;
 
-    // Wrong move first: a player-placed digit that contradicts the solution.
+    // 1) Visible duplicates. Name the player-placed cell when possible
+    //    (a given cell is never the one to blame).
+    var conflicts = find_conflicts(grid);
+    if (conflicts.size > 0) {
+        var conflict_list = Array.from(conflicts);
+        var cell = conflict_list[0];
+        for (var c = 0; c < conflict_list.length; c++) {
+            if (!given[conflict_list[c]]) { cell = conflict_list[c]; break; }
+        }
+        clear_hint();
+        return {
+            type: 'error',
+            cell: cell,
+            text: 'Attention : la case ' + cell_name(cell) +
+                ' répète un chiffre déjà présent dans sa ligne, sa colonne ou son bloc.'
+        };
+    }
+
+    // 2) An empty cell with zero candidates on the current board.
+    var candidates = compute_all_candidates(grid);
     for (var i = 0; i < CELL_COUNT; i++) {
-        if (!given[i] && grid[i] !== EMPTY && grid[i] !== solution[i]) {
+        if (grid[i] === EMPTY && candidates[i] === 0) {
+            clear_hint();
             return {
                 type: 'error',
                 cell: i,
-                text: 'Attention : la case ' + cell_name(i) + ' contient un chiffre incorrect.'
+                text: 'Attention : la case ' + cell_name(i) +
+                    ' n\'a plus aucun candidat possible — un chiffre placé plus tôt est incorrect.'
             };
         }
     }
 
+    // 3) An impasse derived by the taught techniques. No cell is named:
+    //    the proof does not identify a single culprit.
+    if (logical_solve(grid).contradiction) {
+        clear_hint();
+        return {
+            type: 'error',
+            cell: -1,
+            text: 'Attention : les techniques logiques mènent à une impasse — un chiffre placé plus tôt est incorrect.'
+        };
+    }
+
     // First applicable technique, easiest first, on the current grid.
     var work = grid.slice();
-    var candidates = compute_all_candidates(work);
     var finders = [find_naked_single, find_hidden_single, find_locked_candidates,
         find_naked_pair, find_hidden_pair, find_x_wing];
     for (var f = 0; f < finders.length; f++) {
@@ -771,22 +789,11 @@ export function explain_hint() {
         }
     }
 
-    // No logical step applies: fall back to ghosting a solution digit,
-    // flagged as a guess (the situation may require backtracking).
-    var empty_cells = [];
-    for (var i = 0; i < CELL_COUNT; i++) {
-        if (!given[i] && grid[i] === EMPTY) empty_cells.push(i);
-    }
-    if (empty_cells.length === 0) return null;
-    var idx = empty_cells[Math.floor(Math.random() * empty_cells.length)];
-    hint_cell = idx;
-    hint_value = solution[idx];
+    // No logical step applies: say so without revealing any digit.
+    clear_hint();
     return {
         type: 'fallback',
-        index: idx,
-        value: solution[idx],
-        text: 'Indice : ' + cell_name(idx) + ' = ' + solution[idx] +
-            ' (cette situation demande une hypothèse).'
+        text: 'Aucune technique simple ne s\'applique ici — cette situation demande une hypothèse.'
     };
 }
 

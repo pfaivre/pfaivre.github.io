@@ -51,7 +51,10 @@ win and the completed board remains visible.
 Conflicts are checked on demand: the **Vérifier** button scans the grid for
 any two cells in the same row, column, or box that contain the same digit.
 Conflicting cells are highlighted with a red background and red text, and the
-status bar shows the count of conflicting cells. Conflicts do not block play —
+status bar shows the count of conflicting cells. A clean check announces
+« Aucun conflit visible. » — the button only sees visible duplicates on the
+current board, never the solution, so its verdict says nothing about whether
+the placed digits are correct. Conflicts do not block play —
 they are visual feedback only. The highlighting is cleared whenever the grid
 changes (placement, erasure, undo, redo, new game), so a shown check never
 goes stale.
@@ -191,8 +194,13 @@ redoing the winning move wins the game again.
 The **Indice** button explains the next logical step on the current grid
 instead of just revealing a digit:
 
-- If a placed digit contradicts the solution, the hint points out the
-  erroneous cell (row, column) without revealing the correct digit.
+- Error detection never compares against the solution, so a hint cannot
+  reveal a wrong move before the player could prove it. Only
+  board-provable contradictions are flagged, most visible first: a visible
+  duplicate (the player-placed cell is named), an empty cell with zero
+  candidates, or an impasse derived by the taught techniques (no cell
+  named — the proof identifies no single culprit). A wrong move that
+  nothing proves yet stays silent.
 - Otherwise the first applicable logical technique — naked single, hidden
   single, locked candidates, naked pair, hidden pair, X-Wing, easiest
   first — is explained in French on a hint line under the board. The
@@ -200,8 +208,8 @@ instead of just revealing a digit:
   ring plus a light wash) than the supporting cells (dim ring). Placement
   techniques also ghost the digit in the target cell — only the glyph is
   faded, never the whole cell.
-- If no technique applies, the hint falls back to ghosting a solution
-  digit, flagged as a situation requiring a guess.
+- If no technique applies, the hint says so without revealing any digit:
+  the situation requires a guess.
 
 The explanation is announced to screen readers and cleared on the next
 interaction (selection, placement, erasure, undo, redo, new game). Hints
