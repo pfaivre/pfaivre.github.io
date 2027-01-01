@@ -204,7 +204,7 @@ instead of just revealing a digit:
 The explanation is announced to screen readers and cleared on the next
 interaction (selection, placement, erasure, undo, redo, new game). Hints
 are unlimited across all difficulty tiers, but disabled on the daily
-challenge (see 5.8) — the **Indice** button is hidden there.
+challenge (see 5.7) — the **Indice** button is hidden there.
 
 ### 5.3 New game
 
@@ -214,7 +214,7 @@ new puzzle at that tier. The current game is discarded without confirmation.
 The modal also offers two option checkboxes, both enabled by default:
 hints (« Activer les indices ») and peer/same-value highlights
 (« Surligner les cases liées et les mêmes chiffres »), plus a
-**Défi du jour** button that starts the daily challenge (see 5.8).
+**Défi du jour** button that starts the daily challenge (see 5.7).
 
 ### 5.4 Status and announcements
 
@@ -258,19 +258,7 @@ lifted above its neighbours so the glow is never clipped or covered; the fixed
 keypad's ring is likewise drawn inside on mobile, where the pad spans the full
 viewport width.
 
-### 5.7 Release notes
-
-The **Nouveautés** button in the header opens the « Notes de version » modal,
-which lists the releases newer than the last one the player consulted
-(newest first); once every release has been consulted, it shows the latest
-release's notes. The button stays orange while the running version is newer
-than the last one the player consulted; opening the modal records the newest
-shown version as seen (storage key: `sudoku-version-seen`, kept separate from
-the game save). The running version is derived from the newest entry of
-`RELEASE_NOTES` in `sudoku-release-notes.mjs` and must match the `CACHE` name
-in `sw.js` (a test polices that pair).
-
-### 5.8 Daily challenge
+### 5.7 Daily challenge
 
 The **Défi du jour** button in the new-game modal starts the daily challenge:
 a puzzle generated deterministically from the current date (seeded PRNG),
