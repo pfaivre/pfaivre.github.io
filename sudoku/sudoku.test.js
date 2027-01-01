@@ -59,13 +59,14 @@ const M = new Function('localStorage',
     'count_solutions, solve_board, generate_solution, generate_puzzle, shuffle,' +
     'compute_candidates, compute_all_candidates, popcount9,' +
     'logical_solve, rate_difficulty,' +
-    'new_game, place_value, undo, erase_cell, request_hint, clear_hint,' +
+    'new_game, place_value, undo, redo, erase_cell, request_hint, clear_hint,' +
     'persist_game, clear_saved_game, restore_game, GAME_STORAGE_KEY,' +
     'get puzzle() { return puzzle; },' +
     'get solution() { return solution; },' +
     'get grid() { return grid; },' +
     'get given() { return given; },' +
     'get history() { return history; },' +
+    'get redo_stack() { return redo_stack; },' +
     'get phase() { return phase; },' +
     'get selected() { return selected; },' +
     'get difficulty() { return difficulty; },' +
@@ -79,6 +80,7 @@ const M = new Function('localStorage',
     'set grid(v) { grid = v; },' +
     'set given(v) { given = v; },' +
     'set history(v) { history = v; },' +
+    'set redo_stack(v) { redo_stack = v; },' +
     'set phase(v) { phase = v; },' +
     'set selected(v) { selected = v; },' +
     'set difficulty(v) { difficulty = v; },' +
@@ -123,6 +125,7 @@ function reset_engine() {
     M.grid = null;
     M.given = null;
     M.history = [];
+    M.redo_stack = [];
     M.phase = 'playing';
     M.selected = -1;
     M.difficulty = 'medium';
@@ -140,6 +143,7 @@ function load_puzzle(puz, sol) {
     M.grid = puz.slice();
     M.given = puz.map(v => v !== 0);
     M.history = [];
+    M.redo_stack = [];
     M.phase = 'playing';
     M.selected = -1;
     M.hint_cell = -1;
@@ -651,6 +655,88 @@ test('undo: multiple undos revert multiple moves', () => {
     assert.strictEqual(M.grid[2], 0);
     assert.strictEqual(M.grid[3], 0);
     assert.strictEqual(M.grid[5], 0);
+});
+
+/* ---------- redo ---------- */
+
+test('redo: reapplies the last undone move', () => {
+    reset_engine();
+    load_puzzle(SIMPLE_PUZZLE);
+    M.place_value(2, 4);
+    M.undo();
+    assert.strictEqual(M.grid[2], 0);
+    assert.strictEqual(M.redo(), true);
+    assert.strictEqual(M.grid[2], 4);
+    assert.strictEqual(M.history.length, 1);
+    assert.strictEqual(M.redo_stack.length, 0);
+});
+
+test('redo: returns false when the redo stack is empty', () => {
+    reset_engine();
+    load_puzzle(SIMPLE_PUZZLE);
+    assert.strictEqual(M.redo(), false);
+    M.place_value(2, 4);
+    assert.strictEqual(M.redo(), false);
+});
+
+test('redo: a new move clears the redo stack', () => {
+    reset_engine();
+    load_puzzle(SIMPLE_PUZZLE);
+    M.place_value(2, 4);
+    M.undo();
+    assert.strictEqual(M.redo_stack.length, 1);
+    M.place_value(3, 6);
+    assert.strictEqual(M.redo_stack.length, 0);
+    assert.strictEqual(M.redo(), false);
+});
+
+test('redo: multiple undos can be redone in order', () => {
+    reset_engine();
+    load_puzzle(SIMPLE_PUZZLE);
+    M.place_value(2, 4);
+    M.place_value(3, 6);
+    M.undo();
+    M.undo();
+    assert.strictEqual(M.redo(), true);
+    assert.strictEqual(M.grid[2], 4);
+    assert.strictEqual(M.grid[3], 0);
+    assert.strictEqual(M.redo(), true);
+    assert.strictEqual(M.grid[3], 6);
+    assert.strictEqual(M.redo(), false);
+});
+
+test('redo: reapplying the winning move restores the won phase', () => {
+    reset_engine();
+    const almost_done = VALID_SOLUTION.slice();
+    almost_done[0] = 0;
+    load_puzzle(almost_done);
+    M.place_value(0, 5);
+    assert.strictEqual(M.phase, 'won');
+    M.undo();
+    assert.strictEqual(M.phase, 'playing');
+    assert.strictEqual(M.redo(), true);
+    assert.strictEqual(M.phase, 'won');
+    assert.strictEqual(M.grid[0], 5);
+});
+
+test('persistence: round-trips the redo stack', () => {
+    reset_engine();
+    load_puzzle(SIMPLE_PUZZLE);
+    M.place_value(2, 4);
+    M.undo();
+    assert.strictEqual(M.redo_stack.length, 1);
+    // Simulate reload.
+    M.puzzle = null;
+    M.solution = null;
+    M.grid = null;
+    M.given = null;
+    M.history = [];
+    M.redo_stack = [];
+    M.phase = 'playing';
+    assert.strictEqual(M.restore_game(), true);
+    assert.strictEqual(M.redo_stack.length, 1);
+    assert.strictEqual(M.redo(), true);
+    assert.strictEqual(M.grid[2], 4);
 });
 
 /* ---------- erase_cell ---------- */

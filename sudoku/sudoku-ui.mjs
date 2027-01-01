@@ -17,7 +17,7 @@ import {
     set_selected,
     row_of, col_of, peer_indices,
     find_conflicts,
-    new_game, place_value, undo, erase_cell, request_hint, clear_hint,
+    new_game, place_value, undo, redo, erase_cell, request_hint, clear_hint,
     restore_game
 } from './sudoku-engine.mjs';
 import {
@@ -346,6 +346,14 @@ function on_undo_click() {
     render_board();
 }
 
+function on_redo_click() {
+    if (sudoku_tour_active) return;
+    if (redo()) {
+        announce('Coup rétabli.');
+    }
+    render_board();
+}
+
 function on_hint_click() {
     if (sudoku_tour_active) return;
     var result = request_hint();
@@ -565,6 +573,9 @@ function boot() {
 
     var btn_undo = document.getElementById('btn-undo');
     if (btn_undo) btn_undo.addEventListener('click', on_undo_click);
+
+    var btn_redo = document.getElementById('btn-redo');
+    if (btn_redo) btn_redo.addEventListener('click', on_redo_click);
 
     if (hint_button) hint_button.addEventListener('click', on_hint_click);
 

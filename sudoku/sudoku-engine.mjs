@@ -80,6 +80,8 @@ export var grid = null;
 export var given = null;
 // Undo stack: array of { index, prev, next } moves.
 export var history = [];
+// Redo stack: moves popped by undo(), cleared by any new move.
+export var redo_stack = [];
 // Current game phase.
 export var phase = PHASE_PLAYING;
 // Currently selected cell index (-1 = none).
@@ -105,6 +107,7 @@ export function set_solution(v) { solution = v; }
 export function set_grid(v) { grid = v; }
 export function set_given(v) { given = v; }
 export function set_history(v) { history = v; }
+export function set_redo_stack(v) { redo_stack = v; }
 export function set_phase(v) { phase = v; }
 export function set_selected(v) { selected = v; }
 export function set_difficulty(v) { difficulty = v; }
@@ -491,6 +494,7 @@ export function new_game(diff, options) {
     grid = gen.puzzle.slice();
     given = gen.puzzle.map(function(v) { return v !== EMPTY; });
     history = [];
+    redo_stack = [];
     phase = PHASE_PLAYING;
     selected = -1;
     difficulty = diff;
@@ -520,6 +524,8 @@ export function place_value(index, value) {
     var prev = grid[index];
     grid[index] = value;
     history.push({ index: index, prev: prev, next: value });
+    // A new move invalidates any undone moves.
+    redo_stack = [];
 
     // Check for win: board complete and matches solution.
     if (is_complete(grid) && is_valid_solution(grid)) {
@@ -535,7 +541,24 @@ export function undo() {
     clear_hint();
     var move = history.pop();
     grid[move.index] = move.prev;
+    redo_stack.push(move);
     if (phase === PHASE_WON) phase = PHASE_PLAYING;
+    persist_game();
+    return true;
+}
+
+// Redo the last undone move. Returns true if a move was redone.
+export function redo() {
+    if (phase !== PHASE_PLAYING) return false;
+    if (redo_stack.length === 0) return false;
+    clear_hint();
+    var move = redo_stack.pop();
+    grid[move.index] = move.next;
+    history.push(move);
+    // Re-check for win: the redone move may complete the grid.
+    if (is_complete(grid) && is_valid_solution(grid)) {
+        phase = PHASE_WON;
+    }
     persist_game();
     return true;
 }
@@ -585,6 +608,7 @@ function serialize() {
         grid: grid,
         given: given,
         history: history,
+        redo_stack: redo_stack,
         phase: phase,
         difficulty: difficulty,
         hints_enabled: hints_enabled,
@@ -653,11 +677,26 @@ export function restore_game() {
         if (Math.floor(move.prev) !== move.prev || Math.floor(move.next) !== move.next) return false;
     }
 
+    // Validate redo stack entries (absent in saves from older versions).
+    if (data.redo_stack !== undefined) {
+        if (!Array.isArray(data.redo_stack)) return false;
+        for (var r = 0; r < data.redo_stack.length; r++) {
+            var rm = data.redo_stack[r];
+            if (!rm || typeof rm !== 'object') return false;
+            if (typeof rm.index !== 'number' || rm.index < 0 || rm.index >= CELL_COUNT) return false;
+            if (Math.floor(rm.index) !== rm.index) return false;
+            if (typeof rm.prev !== 'number' || rm.prev < 0 || rm.prev > 9) return false;
+            if (typeof rm.next !== 'number' || rm.next < 0 || rm.next > 9) return false;
+            if (Math.floor(rm.prev) !== rm.prev || Math.floor(rm.next) !== rm.next) return false;
+        }
+    }
+
     puzzle = data.puzzle;
     solution = data.solution;
     grid = data.grid;
     given = data.given;
     history = data.history;
+    redo_stack = data.redo_stack || [];
     phase = data.phase;
     difficulty = data.difficulty;
     hints_enabled = data.hints_enabled !== false;
