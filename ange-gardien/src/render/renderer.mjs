@@ -75,6 +75,32 @@ export function shortest_angle_delta(from, to) {
     return d;
 }
 
+function normalize_render_quality(setting) {
+    return setting === 'auto' || setting === 'performance' ? setting : 'native';
+}
+
+// Resolve presentation independently of canvas CTMs: a final fractional CSS
+// upscale is invisible to those CTMs. reducedPresentation forces cosmetic
+// reduction; false preserves the existing CTM-based routes rather than
+// guaranteeing that every effect is enabled. Native is the compatibility
+// default until the automatic fractional path is approved on a real device.
+export function resolve_render_policy(setting, dpr) {
+    var quality = normalize_render_quality(setting);
+    var ratio = typeof dpr === 'number' && isFinite(dpr) && dpr > 0 ? dpr : 1;
+    var integer = ratio >= 1 && ratio === Math.round(ratio);
+    var renderScale = integer ? ratio : 1;
+    var reduced = false;
+    if (quality === 'performance') {
+        renderScale = Math.max(1, ratio);
+        reduced = true;
+    } else if (quality === 'auto' && ratio > 1 && !integer) {
+        renderScale = ratio;
+        reduced = true;
+    }
+    return { quality: quality, dpr: ratio, renderScale: renderScale,
+        reducedPresentation: reduced };
+}
+
 
 // Minimum imports to construct a Renderer:
 //   import { Renderer } from './renderer.mjs';
@@ -84,8 +110,9 @@ export function shortest_angle_delta(from, to) {
 // Pages that also call frame(), set_map(), draw(), or sync_theme_to_screen()
 // need the full extension set (sprites, text, particles, effects, toudou,
 // butterfly, board, background, ui, transition) — see src/ui/app.mjs for the
-// canonical import list.
-export function Renderer(canvas) {
+// canonical import list. The optional second argument applies a saved render
+// policy before the constructor's initial resize.
+export function Renderer(canvas, renderQuality) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     if (typeof track_clip_context === 'function') { track_clip_context(this.ctx, false); }
@@ -192,6 +219,8 @@ export function Renderer(canvas) {
     this.ui_frame = { x: 0, y: 0, w: 0, h: 0 };
     this.dpr = 1;
     this.renderScale = 1;
+    this.renderQuality = renderQuality || 'native';
+    this.reducedPresentation = false;
     this.zoom = 1;
     this.boardZoom = 1; // world scale; defaults to zoom, user can zoom out (camera.mjs)
     this.zoomAnim = null; // running detent step / snap animation (camera.mjs)
@@ -277,24 +306,17 @@ Renderer.prototype.resize = function() {
     var wasDefaultZoom = this.boardZoom === this.zoom;
     var boardZoom = wasDefaultZoom ? zoom : this.boardZoom;
 
-    var renderScale = 1;
-    if (typeof window !== 'undefined') {
-        // Integer resampling chain (the desktop "pixel line on one sprite
-        // edge" bug): the in-canvas scale baseScale = dpr/renderScale and the
-        // CSS upscale of the canvas (factor renderScale, via image-rendering:
-        // pixelated) must BOTH be whole numbers — otherwise nearest-neighbor
-        // sampling lands on half-texel offsets and duplicates one edge column.
-        // renderScale = dpr gives baseScale = 1 (backing store = CSS px, the
-        // CSS upscales by the integer dpr): the smallest backing store with an
-        // all-integer chain, and exactly what iOS already used. A fractional
-        // dpr (Windows display scaling) cannot be factored into whole numbers:
-        // renderScale = 1 renders at device px (no CSS resampling at all);
-        // sprite() still snaps dest rects to the backing grid (below).
-        var rdpr = Math.round(dpr);
-        renderScale = (dpr >= 1 && dpr === rdpr) ? rdpr : 1;
-    }
+    // Native preserves the historical integer/fractional split. Opt-in
+    // reduced policies may deliberately move fractional resampling to the
+    // final CSS upscale; the explicit flag also reaches cosmetic policies
+    // that cannot see that final scale through the canvas CTM.
+    var policy = resolve_render_policy(this.renderQuality, dpr);
+    dpr = policy.dpr;
+    var renderScale = policy.renderScale;
+    var qualityChanged = policy.quality !== this.renderQuality ||
+        policy.reducedPresentation !== this.reducedPresentation;
 
-    if (w === this.viewW && h === this.viewH && dpr === this.dpr &&
+    if (!qualityChanged && w === this.viewW && h === this.viewH && dpr === this.dpr &&
         renderScale === this.renderScale && zoom === this.zoom &&
         boardZoom === this.boardZoom &&
         F.x === this.ui_frame.x && F.y === this.ui_frame.y &&
@@ -305,6 +327,8 @@ Renderer.prototype.resize = function() {
     this.ui_frame = F;
     this.dpr = dpr;
     this.renderScale = renderScale;
+    this.renderQuality = policy.quality;
+    this.reducedPresentation = policy.reducedPresentation;
     this.zoom = zoom;
     this.boardZoom = boardZoom;
     this.canvas.width = Math.max(1, Math.round(w * dpr / renderScale));

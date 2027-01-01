@@ -378,11 +378,14 @@ export function create_seasonal_button_cache(deps) {
         var seasonal = d.theme === 'winter' || d.theme === 'autumn';
         var info = seasonal ? transform_info(ctx) : null;
         // One policy decision drives cache exclusion and the shared fallback.
+        // The renderer flag covers final CSS scaling, which the CTM cannot see;
+        // the matrix check retains the existing fractional-CTM usability route.
         // Keep the descriptor immutable so disabled padding and cache identity
         // retain their original meaning; only seasonal detail dispatch is omitted.
         // Locked buttons retain the legacy padded scratch composite because
         // bypassing it would change fractional resampling, not just remove ink.
-        var degraded = seasonal && info.supported && non_integer_scale(info.matrix);
+        var degraded = seasonal && info.supported &&
+            (r.reducedPresentation === true || non_integer_scale(info.matrix));
         var g = degraded ? null : artwork_geometry(d);
         var eligible = seasonal && !degraded && !d.hover && d.seed !== undefined &&
             state_supported(ctx, d.disabled) && typeof ctx.drawImage === 'function' &&

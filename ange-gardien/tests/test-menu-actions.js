@@ -1,6 +1,6 @@
 function menuActionsSave() {
     return {
-        settings: { sound: true, music: false },
+        settings: { sound: true, music: false, render_quality: 'native' },
         vegetable_levels: { '1': 'radis' }, vegetables: [],
         unlocked_level: 3, coin_wallet: 100, total_score: 0
     };
@@ -76,7 +76,9 @@ function menuActionsFixture(options) {
         AGModalFlow, AGNavigation, AGGuideFlow, AGGameActions, AGAttemptFlow, AGWidgetFlow,
         audio,
         announce: message => { calls.push(['announce', message]); },
-        refresh_hover: () => { calls.push(['refresh_hover']); }
+        refresh_hover: () => { calls.push(['refresh_hover']); },
+        RENDER_QUALITY_CYCLE: E.RENDER_QUALITY_CYCLE,
+        apply_render_quality: value => { calls.push(['apply_render_quality', value]); }
     });
     return {
         api, calls,
@@ -155,6 +157,44 @@ test('menu actions: timer accessibility toggle persists and announces both state
         ['save_json', 'save-key', 0],
         ['announce', 'Minuteur activé.']
     ]);
+});
+
+test('menu actions: render quality cycles, applies, persists, and announces each mode', () => {
+    const f = menuActionsFixture({});
+    f.api.activate('cycle_render_quality');
+    assertEqual(f.getSave().settings.render_quality, 'auto');
+    assertDeepEqual(f.calls, [
+        ['apply_render_quality', 'auto'], ['save_json', 'save-key', 0],
+        ['announce', 'Rendu : Automatique.']
+    ]);
+    f.calls.length = 0;
+    f.api.activate('cycle_render_quality');
+    assertEqual(f.getSave().settings.render_quality, 'performance');
+    assertDeepEqual(f.calls, [
+        ['apply_render_quality', 'performance'], ['save_json', 'save-key', 0],
+        ['announce', 'Rendu : Performance.']
+    ]);
+    f.calls.length = 0;
+    f.api.activate('cycle_render_quality');
+    assertEqual(f.getSave().settings.render_quality, 'native');
+    assertDeepEqual(f.calls, [
+        ['apply_render_quality', 'native'], ['save_json', 'save-key', 0],
+        ['announce', 'Rendu : Natif.']
+    ]);
+    f.getSave().settings.render_quality = 'invalid';
+    f.calls.length = 0;
+    f.api.activate('cycle_render_quality');
+    assertEqual(f.getSave().settings.render_quality, 'native', 'invalid current value restarts the cycle');
+});
+
+test('menu actions: reset restores and applies the native render quality', () => {
+    const save = menuActionsSave();
+    save.settings.render_quality = 'performance';
+    const f = menuActionsFixture({ save: save, freshSave: menuActionsSave() });
+    f.api.do_reset_save();
+    assertEqual(f.getSave().settings.render_quality, 'native');
+    assertTrue(f.calls.some(call => call[0] === 'apply_render_quality' && call[1] === 'native'),
+        'reset applies the restored default to the renderer');
 });
 
 test('menu actions: modal, navigation, reset, and launch dispatch preserve callback order', () => {

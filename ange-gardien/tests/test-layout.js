@@ -669,13 +669,14 @@ test('layout: settings scroll height reaches the reset button at the end', funct
         'equal side margins');
     assertTrue(layout.reset.y >= layout.panel.y && layout.reset.y + layout.reset.h <= layout.panel.y + layout.panel.h,
         'reset inside the panel vertically');
-    assertEqual(layout.rows.length, 3);
+    assertEqual(layout.rows.length, 4);
     assertDeepEqual(layout.rows.map(row => row.action),
-        ['toggle_sound', 'toggle_music', 'toggle_timer']);
+        ['toggle_sound', 'toggle_music', 'toggle_timer', 'cycle_render_quality']);
     assertDeepEqual(layout.rows.map(row => row.setting),
-        ['sound', 'music', 'timer_disabled']);
-    assertTrue(layout.rules.y >= layout.rows[2].rect.y + layout.rows[2].rect.h,
-        'links below the toggle rows');
+        ['sound', 'music', 'timer_disabled', 'render_quality']);
+    assertEqual(layout.rows[3].kind, 'choice', 'render quality uses a choice row');
+    assertTrue(layout.rules.y >= layout.rows[3].rect.y + layout.rows[3].rect.h,
+        'links below the toggle and render-choice rows');
     assertTrue(layout.notes.y >= layout.rules.y + layout.rules.h, 'notes below the guide link');
     assertTrue(layout.reset.y >= layout.notes.y + layout.notes.h, 'reset below the links');
 });
@@ -690,7 +691,7 @@ test('layout: settings panel respects responsive margins', function() {
     assertEqual(narrow.panel.w, 320 - 32, 'narrow frame shrinks the panel');
     assertEqual(narrow.panel.x, 16, '16px margin kept on narrow frames');
     // Rows, links and reset follow the panel on every frame, and the panel
-    // hugs its stacked content (no dead space): pad 12 + three 24px rows and
+    // hugs its stacked content (no dead space): pad 12 + four 24px rows and
     // two 24px links with 2px gaps + gap 6 + reset 36 + pad 12.
     [wide, narrow].forEach(function(layout) {
         const s = layout === wide ? 1.5 : 1;
@@ -700,7 +701,7 @@ test('layout: settings panel respects responsive margins', function() {
             assertTrue(row.rect.x >= layout.panel.x && row.rect.x + row.rect.w <= layout.panel.x + layout.panel.w,
                 'rows inside the panel horizontally');
         });
-        assertEqual(layout.panel.h, Math.round((12 + 24 + 2 + 24 + 2 + 24 + 2 + 24 + 2 + 24 + 6 + 36 + 12) * s),
+        assertEqual(layout.panel.h, Math.round((12 + 24 + 2 + 24 + 2 + 24 + 2 + 24 + 2 + 24 + 2 + 24 + 6 + 36 + 12) * s),
             'panel hugs its stacked content');
         [layout.rules, layout.notes].forEach(function(w) {
             assertEqual(w.w, layout.panel.w, 'links span the panel');
@@ -708,8 +709,8 @@ test('layout: settings panel respects responsive margins', function() {
         });
         assertEqual(layout.reset.w, layout.panel.w - 2 * Math.round(20 * s),
             'reset keeps 20 virtual px side margins');
-        // The five list items sit tighter together than the reset button.
-        const itemGap = layout.rules.y - (layout.rows[2].rect.y + layout.rows[2].rect.h);
+        // The six list items sit tighter together than the reset button.
+        const itemGap = layout.rules.y - (layout.rows[3].rect.y + layout.rows[3].rect.h);
         assertEqual(itemGap, Math.round(2 * s), 'list items keep a 2 virtual px gap');
         assertEqual(layout.notes.y - (layout.rules.y + layout.rules.h), itemGap,
             'the two links share the item gap');

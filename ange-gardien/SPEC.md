@@ -555,12 +555,21 @@ viewport height (integer cap, never above S) so short frames stay readable; and 
 per-font text shadow keeps a flat unscaled offset/blur (1px small font, 2px big font) —
 finer than the glyph grid at S > 1, a deliberate look.
 
+The `Rendu` setting selects the presentation policy. `Natif` (the initial default)
+preserves the rules above. `Performance` forces reduced presentation on every DPR;
+`Automatique` applies that reduction only for non-integer DPR above 1 and otherwise
+preserves `Natif`. For DPR >= 1, reduced presentation uses `renderScale = dpr`, hence a
+CSS-pixel backing store and `baseScale = 1`; the final CSS upscale may be fractional and
+pixel widths may be uneven. This is an explicit usability-over-eye-candy exception, not
+a change to gameplay geometry, pointer mapping, text content, or dynamic chrome.
+
 Seasonal level-button snow and leaf ink has a usability exception: when the button's
-axis-aligned CTM has a non-integer x or y scale, only the wood face and dynamic chrome
-are drawn. The artwork theme and legacy disabled geometry are retained; locked buttons
-use the same padded scratch composite with seasonal detail dispatch omitted. Integer-scale
-and fractional-translation behavior is unchanged; unknown and rotated CTMs retain their
-legacy fallback path.
+supported axis-aligned CTM has a non-integer x or y scale, or when reduced presentation
+is explicit, only the wood face and dynamic chrome are drawn. The artwork theme and
+legacy disabled geometry are retained; locked buttons use the same padded scratch
+composite with seasonal detail dispatch omitted. Under `Natif`, integer-scale and
+fractional-translation behavior is unchanged; unknown and rotated CTMs retain their
+legacy fallback path under every policy.
 
 **Softened corners.** Every procedural UI frame — buttons, panels, modal and
 shop cards, checkboxes, the guide preview frame — leaves its four corner

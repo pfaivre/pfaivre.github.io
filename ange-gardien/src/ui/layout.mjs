@@ -402,17 +402,17 @@ const AGLayout = (function() {
         // Responsive margins: the panel is capped at 360 virtual px and never
         // closer than 16 virtual px to the frame edges, so narrow screens get
         // a narrower panel instead of clipped content. ONE panel holds all
-        // the content, stacked vertically: the three toggle rows, the Guide and
-        // Notes de version links (full panel width), then the red-tinted
-        // reset button as the LAST content element. Retour stays fixed at the
-        // bottom, outside the scroll region.
+        // the content, stacked vertically: three toggle rows, one render-choice
+        // row, the Guide and Notes de version links (full panel width), then
+        // the red-tinted reset button as the LAST content element. Retour stays
+        // fixed at the bottom, outside the scroll region.
         var margin = ux(scale, 16);
         var pw = Math.min(ux(scale, 360), w - 2 * margin);
         var px = Math.round((w - pw) / 2);
         var titleH = ux(scale, 56);
         var padY = ux(scale, 12), rowH = ux(scale, 24), gap = ux(scale, 6);
-        // The five list items (toggles and links) sit tighter together than
-        // the reset button, which keeps a larger gap as a separate action.
+        // The six list items (toggles, render choice and links) sit tighter
+        // together than the reset button, which keeps a larger gap as a separate action.
         // Rows hug their content (14px checkbox / label) so the checkboxes
         // read as one compact list instead of floating in tall rows.
         var itemGap = ux(scale, 2);
@@ -422,6 +422,7 @@ const AGLayout = (function() {
         var soundY = y; y += rowH + itemGap;
         var musicY = y; y += rowH + itemGap;
         var timerY = y; y += rowH + itemGap;
+        var renderY = y; y += rowH + itemGap;
         var rulesY = y; y += linkH + itemGap;
         var notesY = y; y += linkH + gap;
         var resetY = y;
@@ -431,8 +432,12 @@ const AGLayout = (function() {
         var rows = [
             { action: 'toggle_sound', setting: 'sound', label: 'Son', rect: rect(px, soundY, pw, rowH) },
             { action: 'toggle_music', setting: 'music', label: 'Musique', rect: rect(px, musicY, pw, rowH) },
-            { action: 'toggle_timer', setting: 'timer_disabled', label: 'Minuteur désactivé', rect: rect(px, timerY, pw, rowH) }
+            { action: 'toggle_timer', setting: 'timer_disabled', label: 'Minuteur désactivé', rect: rect(px, timerY, pw, rowH) },
+            { action: 'cycle_render_quality', setting: 'render_quality', label: 'Rendu',
+                kind: 'choice', rect: rect(px, renderY, pw, rowH) }
         ];
+        // The render choice uses two short lines rather than a checkbox and
+        // a potentially long value beside it, so narrow panels remain readable.
         // Sized like the other pages' nav buttons and lowered to 12 virtual px
         // above the bottom edge — the same bottom_back geometry as the
         // boutique's Retour.
