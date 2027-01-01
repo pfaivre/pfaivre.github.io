@@ -6,9 +6,9 @@ gradient background, separators, digits centered in their cells with a bold
 sans font), transformed by the same rotate/zoom/anchor. Keep both files in
 sync — the SVG is the design source (header logo, favicon, home page).
 
-The maskable PNG is a generator-only variant: same full-size board
-composition, but the white grid surface and thin lines extend beyond the
-board frame to cover the whole canvas (no background around the board)."""
+The maskable PNG is a generator-only variant: the regular icon composition
+with the board zoomed out to MASKABLE_ZOOM while keeping the same top-left
+corner anchor, so more of the grid is visible with the background around it."""
 
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 import math
@@ -62,23 +62,23 @@ BOARD_RADIUS = 26.0
 DIGIT_FONT_SIZE = 32.0
 
 
-def board_affine(size, origin=(0.0, 0.0)):
+def board_affine(size, zoom=ZOOM):
     """PIL AFFINE coefficients mapping output pixels of a size x size icon
-    back to board-layer pixels. `origin` is the reference-space coordinate
-    of the layer's top-left pixel (the standard layer has origin (0, 0) and
-    spans 512 units; the extended maskable layer has origin
-    (-GRID_EXT, -GRID_EXT))."""
-    k = BOARD_SS * 512.0 / (ZOOM * size)
+    back to board-layer pixels (the layer is 512*BOARD_SS square, origin at
+    reference (0, 0)). `zoom` defaults to the regular icon's ZOOM; the
+    maskable variant passes its own zoom while keeping the same anchor."""
+    ra = _rot(ANCHOR_X, ANCHOR_Y)
+    tx = CORNER_X - zoom * ra[0]
+    ty = CORNER_Y - zoom * ra[1]
+    k = BOARD_SS * 512.0 / (zoom * size)
     # output (X, Y) -> reference p' = (X, Y) * 512 / size, then the inverse
-    # transform p = R^-1((p' - T) / ZOOM) with R^-1(x, y) = (x*cos + y*sin,
-    # -x*sin + y*cos), then layer coords = (p - origin) * BOARD_SS:
-    #   layer_x = k*(X*cos + Y*sin) - BOARD_SS*(TX*cos + TY*sin)/ZOOM - SS*origin_x
-    #   layer_y = k*(-X*sin + Y*cos) + BOARD_SS*(TX*sin - TY*cos)/ZOOM - SS*origin_y
+    # transform p = R^-1((p' - T) / zoom) with R^-1(x, y) = (x*cos + y*sin,
+    # -x*sin + y*cos), then layer coords = p * BOARD_SS:
+    #   layer_x = k*(X*cos + Y*sin) - BOARD_SS*(tx*cos + ty*sin)/zoom
+    #   layer_y = k*(-X*sin + Y*cos) + BOARD_SS*(tx*sin - ty*cos)/zoom
     return (
-        k * _COS, k * _SIN,
-        -BOARD_SS * (TX * _COS + TY * _SIN) / ZOOM - BOARD_SS * origin[0],
-        -k * _SIN, k * _COS,
-        BOARD_SS * (TX * _SIN - TY * _COS) / ZOOM - BOARD_SS * origin[1],
+        k * _COS, k * _SIN, -BOARD_SS * (tx * _COS + ty * _SIN) / zoom,
+        -k * _SIN, k * _COS, BOARD_SS * (tx * _SIN - ty * _COS) / zoom,
     )
 
 
@@ -231,60 +231,12 @@ def create_board_layer():
 # every output size.
 BOARD_LAYER = create_board_layer()
 
-# Maskable variant: the white board surface and the thin grid lines continue
-# past the board's edges to cover the whole canvas, so no background shows
-# around the board. The layer's origin is (-GRID_EXT, -GRID_EXT) in reference
-# units; the standard board layer is composited on top at (GRID_EXT, GRID_EXT).
-GRID_EXT = 32
-
-
-def create_extended_grid_layer():
-    """White surface + thin grid lines covering reference range
-    [-GRID_EXT, 512+GRID_EXT] (layer origin at (-GRID_EXT, -GRID_EXT)).
-    The board's vertical gradient is clamped outside its y range, and the
-    thin line pattern continues past the board edges with the same spacing."""
-    ss = BOARD_SS
-    units = 512 + 2 * GRID_EXT
-    layer = Image.new('RGBA', (units * ss, units * ss), (0, 0, 0, 0))
-
-    # Vertical gradient white -> #f0f2f6 over the board's y range, clamped.
-    top = (255, 255, 255)
-    bottom = (240, 242, 246)
-    grad = Image.new('RGBA', (1, units * ss))
-    for j in range(units * ss):
-        y = j / ss - GRID_EXT
-        t = min(1.0, max(0.0, (y - BOARD_Y) / BOARD_SIZE))
-        grad.putpixel((0, j), tuple(
-            int(round(top[c] + (bottom[c] - top[c]) * t)) for c in range(3)
-        ) + (255,))
-    layer.paste(grad.resize((units * ss, units * ss)), (0, 0))
-
-    # Thin grid lines continuing the board's pattern in both directions.
-    draw = ImageDraw.Draw(layer)
-    cell = BOARD_SIZE / 9.0
-    thin_color = (192, 196, 204, 255)  # #c0c4cc
-    thin_width = max(1, int(1.5 * ss))
-
-    def P(x, y):
-        return ((x + GRID_EXT) * ss, (y + GRID_EXT) * ss)
-
-    lo, hi = -GRID_EXT, 512 + GRID_EXT
-    i = math.floor((lo - BOARD_X) / cell)
-    while BOARD_X + i * cell <= hi:
-        x = BOARD_X + i * cell
-        draw.line([P(x, lo), P(x, hi)], fill=thin_color, width=thin_width)
-        i += 1
-    i = math.floor((lo - BOARD_Y) / cell)
-    while BOARD_Y + i * cell <= hi:
-        y = BOARD_Y + i * cell
-        draw.line([P(lo, y), P(hi, y)], fill=thin_color, width=thin_width)
-        i += 1
-    return layer
-
-
-EXTENDED_LAYER = create_extended_grid_layer()
-MASKABLE_LAYER = EXTENDED_LAYER.copy()
-MASKABLE_LAYER.paste(BOARD_LAYER, (GRID_EXT * BOARD_SS, GRID_EXT * BOARD_SS), BOARD_LAYER)
+# Maskable variant: the board zoomed out to MASKABLE_ZOOM (regular icon uses
+# ZOOM), keeping the same top-left corner anchor — more of the grid is
+# visible than in the regular icon, with the background around it. At 2.25
+# the same six digits stay fully inside the canvas (verified numerically:
+# no digit is cut at the canvas edges).
+MASKABLE_ZOOM = 2.25
 
 
 def background_gradient(size, res=64):
@@ -354,27 +306,26 @@ def create_sudoku_icon(size):
     return img
 
 def create_maskable_icon(size):
-    """Maskable variant: the same full-size board composition as the regular
-    icon (same board size, corner apex at 50% left / 20% top, frame, shadow
-    and digits), with the white grid surface and thin lines extended beyond
-    the board frame to cover the whole canvas — no background shows around
-    the board, so launcher masks only ever crop continuous grid. All six
-    digits and the corner apex lie inside the maskable safe circle (farthest
-    digit center at r~194 px at 512, safe radius 204.8)."""
-    return MASKABLE_LAYER.transform(
-        (size, size), Image.AFFINE,
-        board_affine(size, origin=(-GRID_EXT, -GRID_EXT)),
-        resample=Image.BICUBIC, fillcolor=(255, 255, 255, 255))
+    """Maskable variant: start from the regular icon (same background) and
+    render the board zoomed out to MASKABLE_ZOOM, keeping the same top-left
+    corner anchor (50% left, 20% top) — more of the grid is visible than in
+    the regular 512 icon, with the background around it."""
+    img = create_background(size)
+    board = BOARD_LAYER.transform(
+        (size, size), Image.AFFINE, board_affine(size, zoom=MASKABLE_ZOOM),
+        resample=Image.BICUBIC, fillcolor=(0, 0, 0, 0))
+    return Image.alpha_composite(img, board)
 
 # Generate all icons
-for size in SIZES:
-    icon = create_sudoku_icon(size)
-    icon.save(f'icon-{size}.png', 'PNG')
-    print(f'Generated icon-{size}.png')
+if __name__ == "__main__":
+    for size in SIZES:
+        icon = create_sudoku_icon(size)
+        icon.save(f'icon-{size}.png', 'PNG')
+        print(f'Generated icon-{size}.png')
 
-# Maskable icon
-maskable = create_maskable_icon(512)
-maskable.save('icon-maskable-512.png', 'PNG')
-print('Generated icon-maskable-512.png')
+    # Maskable icon
+    maskable = create_maskable_icon(512)
+    maskable.save('icon-maskable-512.png', 'PNG')
+    print('Generated icon-maskable-512.png')
 
-print('All icons generated successfully!')
+    print('All icons generated successfully!')
