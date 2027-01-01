@@ -47,23 +47,34 @@ export var EMPTY = 0;
 // Difficulty tiers defined by the range of techniques required.
 // min_technique/max_technique bound the hardest technique the puzzle may need.
 // min_clues/max_clues bound the digging range (stop conditions).
+//
+// The technique ranges are LITERAL values matching the solver's TECHNIQUE_*
+// constants (1 naked single, 2 hidden single, 3 locked candidates, 4 naked
+// pair, 5 hidden pair, 6 X-Wing, 99 backtracking) — keep in sync with
+// sudoku-logic-solver.mjs. They cannot reference the constants directly:
+// the engine and the solver form a circular import (the solver imports
+// coordinate helpers from the engine), and in the browser the engine's
+// module body evaluates BEFORE the solver's, so imported bindings would
+// still be undefined here and every difficulty would generate the same
+// easy fallback puzzle. Cross-module access must happen at call time,
+// never at module-evaluation time.
 export var DIFFICULTIES = {
     easy: {
         name: 'Facile',
-        min_technique: TECHNIQUE_NAKED_SINGLE,
-        max_technique: TECHNIQUE_HIDDEN_SINGLE,
+        min_technique: 1,   // TECHNIQUE_NAKED_SINGLE
+        max_technique: 2,   // TECHNIQUE_HIDDEN_SINGLE
         min_clues: 32, max_clues: 50
     },
     medium: {
         name: 'Moyen',
-        min_technique: TECHNIQUE_LOCKED_CANDIDATES,
-        max_technique: TECHNIQUE_HIDDEN_PAIR,
+        min_technique: 3,   // TECHNIQUE_LOCKED_CANDIDATES
+        max_technique: 5,   // TECHNIQUE_HIDDEN_PAIR
         min_clues: 24, max_clues: 38
     },
     hard: {
         name: 'Difficile',
-        min_technique: TECHNIQUE_NAKED_PAIR,
-        max_technique: TECHNIQUE_BACKTRACKING,
+        min_technique: 4,   // TECHNIQUE_NAKED_PAIR
+        max_technique: 99,  // TECHNIQUE_BACKTRACKING
         min_clues: 22, max_clues: 32
     }
 };

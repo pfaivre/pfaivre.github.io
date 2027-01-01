@@ -1222,6 +1222,36 @@ test('version: is_newer_version compares version numbers', () => {
     assert.strictEqual(M.is_newer_version('v4', ''), true, 'never-seen counts as older');
 });
 
+/* ---------- module evaluation order (browser circular import) ---------- */
+
+// In the browser the engine and the solver form a circular import (the
+// solver imports coordinate helpers from the engine), so the ENGINE module
+// body evaluates before the SOLVER's. Loading the sources in that order
+// reproduces the browser initialization: any evaluation-time read of a
+// solver binding from the engine (e.g. DIFFICULTIES capturing TECHNIQUE_*
+// constants) would see undefined and silently break difficulty generation —
+// every difficulty would generate the same easy fallback puzzle. The main
+// loader above concatenates solver-first and cannot catch that class of bug.
+test('modules: DIFFICULTIES is initialized in browser evaluation order', () => {
+    const M2 = new Function('localStorage',
+        readSource('../storage.mjs') + '\n' +
+        readSource('sudoku-version.mjs') + '\n' +
+        readSource('sudoku-release-notes.mjs') + '\n' +
+        readSource('sudoku-engine.mjs') + '\n' + // engine BEFORE solver: browser order
+        readSource('sudoku-logic-solver.mjs') + '\n' +
+        'return { DIFFICULTIES, TECHNIQUE_NAKED_SINGLE, TECHNIQUE_HIDDEN_SINGLE,' +
+        'TECHNIQUE_LOCKED_CANDIDATES, TECHNIQUE_NAKED_PAIR, TECHNIQUE_HIDDEN_PAIR,' +
+        'TECHNIQUE_X_WING, TECHNIQUE_BACKTRACKING };'
+    )(make_localStorage_stub());
+    // Ranges must be defined (not undefined) and match the solver constants.
+    assert.strictEqual(M2.DIFFICULTIES.easy.min_technique, M2.TECHNIQUE_NAKED_SINGLE);
+    assert.strictEqual(M2.DIFFICULTIES.easy.max_technique, M2.TECHNIQUE_HIDDEN_SINGLE);
+    assert.strictEqual(M2.DIFFICULTIES.medium.min_technique, M2.TECHNIQUE_LOCKED_CANDIDATES);
+    assert.strictEqual(M2.DIFFICULTIES.medium.max_technique, M2.TECHNIQUE_HIDDEN_PAIR);
+    assert.strictEqual(M2.DIFFICULTIES.hard.min_technique, M2.TECHNIQUE_NAKED_PAIR);
+    assert.strictEqual(M2.DIFFICULTIES.hard.max_technique, M2.TECHNIQUE_BACKTRACKING);
+});
+
 test('version: SUDOKU_VERSION matches the sw.js CACHE name', () => {
     const sw = fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8');
     const m = /var CACHE = 'sudoku-(v\d+)'/.exec(sw);

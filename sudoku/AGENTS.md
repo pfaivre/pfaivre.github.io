@@ -48,7 +48,7 @@ graph provides. Every top-level declaration is exported through a getter or
 setter (reassigned bindings like `grid` or `phase` read live). A `localStorage`
 stub is injected for persistence tests.
 
-The 115 tests cover: coordinate helpers (row/col/box/peer indices), placement
+The 116 tests cover: coordinate helpers (row/col/box/peer indices), placement
 validation, solution validation, on-demand conflict detection, the backtracking
 solver (MRV heuristic), solution counting, candidate computation (bitmask), the
 human-style logical solver (naked/hidden singles, locked candidates, naked/
@@ -57,7 +57,8 @@ hidden pairs, X-Wing), technique-based difficulty rating, puzzle generation
 undo, redo, erase, hint ghost), game options (hints/highlights toggles), the
 daily challenge (seeded determinism, difficulty rotation, persistence),
 teachable hints (finder explanations, walker solving generated puzzles with
-explanations only, error detection, fallback), and
+explanations only, error detection, fallback), module evaluation order
+(DIFFICULTIES initialized in browser order), and
 persistence round-trips, plus the version/release-notes helpers (version
 parsing and comparison, unseen-entry filter, seen-version persistence,
 RELEASE_NOTES format, sw.js CACHE sync, HTML/SW wiring).
@@ -88,6 +89,14 @@ from the solver). The tour and UI also form a circular import (the tour imports
 `render_board` from the UI; the UI imports tour controls from the tour). Both
 are safe because all cross-module access happens at call time, never at
 module-evaluation time — same pattern as ataxx, mastermind, and rummikub.
+**Evaluation-order constraint**: in the browser the engine's module body
+evaluates before the solver's (the solver imports the engine, so the engine's
+graph evaluates first), which means imported `var` bindings are still
+undefined while the engine body runs. `DIFFICULTIES` therefore uses literal
+technique ranges instead of the solver's `TECHNIQUE_*` constants (see the
+comment in sudoku-engine.mjs); a regression test loads the modules in browser
+order (engine before solver) to guard this. The node test loader concatenates
+solver-first and cannot catch evaluation-order bugs on its own.
 The engine is headless (pure logic, no DOM); the UI module owns all DOM access
 and boots on `DOMContentLoaded`, guarded by `typeof document !== 'undefined' &&
 !globalThis.__SUDOKU_NO_BOOT__`.
@@ -107,7 +116,7 @@ and boots on `DOMContentLoaded`, guarded by `typeof document !== 'undefined' &&
 | `SPEC.md` | Product specification: rules, generation algorithm, difficulty rating, controls, accessibility. |
 | `icons/` | `sudoku.svg`, `icon-180.png`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`. |
 | `icons/generate-icons.py` | Python/PIL script that renders the PNG icons from the SVG design. Run `python3 generate-icons.py` from `icons/` to regenerate. Requires `pillow` (`pip install pillow`). The board transform (rotate/zoom/anchor constants) and the digit positions are duplicated in `sudoku.svg` and this script — keep both in sync when changing the design. The maskable PNG is a generator-only variant: the regular composition with the board zoomed out to `MASKABLE_ZOOM` (2.25) while keeping the same top-left corner anchor, so more grid is visible with the background around it. |
-| `sudoku.test.js` | 115 `node:test` cases with the inline `mjsToClassic` module loader. |
+| `sudoku.test.js` | 116 `node:test` cases with the inline `mjsToClassic` module loader. |
 | `sudoku-tour.test.js` | 22 `node:test` cases for the guided tour (step definitions, state save/restore, navigation, persistence suspension). |
 
 ### Engine details

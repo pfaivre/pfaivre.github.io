@@ -15,6 +15,7 @@ export var RELEASE_NOTES = [
             'Rétablir : le bouton « Rétablir » rétablit le dernier coup annulé, tant qu\'aucun nouveau coup n\'a été joué.',
             'Vérifier : les conflits ne sont plus surlignés automatiquement ; le bouton « Vérifier » les révèle à la demande.',
             'Indices pédagogiques : le bouton « Indice » explique désormais la technique logique à appliquer (single nu, single caché, candidats verrouillés, paires, X-Wing), surligne les cases concernées et signale les chiffres incorrects.',
+            'Correction : la génération des grilles respecte désormais la difficulté choisie — les grilles « Difficile » sont réellement difficiles.',
             'Icône : grille en gros plan inclinée à 45° sur un fond bleu dégradé, avec une variante « maskable » qui montre davantage de grille.',
             'Nouveautés : consultez les notes de version depuis le bouton « Nouveautés » en haut de la page.',
             'Le bouton « Nouveautés » reste orange tant que les nouveautés de la version en cours n\'ont pas été consultées.'
