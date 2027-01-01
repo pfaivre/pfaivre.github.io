@@ -35,8 +35,9 @@ export var conflict_set = new Set();
 export var pending_announcement = '';
 export var number_buttons = [];
 export var win_animation_played = false;
-// Current teachable-hint result (from explain_hint): drives the hint line
-// and the gold/error cell highlights. Cleared on any grid interaction.
+// Message on the hint line: a teachable-hint result (from explain_hint,
+// drives the gold/error cell highlights) or a clean Vérifier result
+// ({ type: 'check' }, text only). Cleared on any grid interaction.
 export var hint_info = null;
 
 // Cached DOM elements (populated during boot, never change).
@@ -222,10 +223,11 @@ function render_status() {
     }
 }
 
-// Visible explanation line under the board for the current teachable hint.
-// Not a live region itself: announcements go through announce() (move-echo).
-// The line keeps its fixed height whether empty or not (CSS :empty hides it
-// visually), so showing a hint never shifts the layout.
+// Visible message line under the board: the current teachable hint or a
+// clean Vérifier result. Not a live region itself: announcements go through
+// announce() (move-echo). The line keeps its fixed height whether empty or
+// not (CSS :empty hides it visually), so showing a message never shifts
+// the layout.
 function render_hint_line() {
     if (typeof document === 'undefined') return;
     var line = document.getElementById('hint-line');
@@ -410,13 +412,16 @@ function on_redo_click() {
 function on_check_click() {
     if (sudoku_tour_active) return;
     conflict_set = find_conflicts(grid);
-    render_board();
     var n = conflict_set.size;
     if (n === 0) {
+        // A clean check must give visible feedback too: show the result on
+        // the hint line (cleared on the next grid interaction, like hints).
+        hint_info = { type: 'check', text: 'Aucun conflit visible.' };
         announce('Aucun conflit visible.');
     } else {
         announce(n + ' conflit' + (n > 1 ? 's' : '') + ' détecté' + (n > 1 ? 's' : '') + '.');
     }
+    render_board();
 }
 
 function on_hint_click() {

@@ -51,8 +51,10 @@ win and the completed board remains visible.
 Conflicts are checked on demand: the **Vérifier** button scans the grid for
 any two cells in the same row, column, or box that contain the same digit.
 Conflicting cells are highlighted with a red background and red text, and the
-status bar shows the count of conflicting cells. A clean check announces
-« Aucun conflit visible. » — the button only sees visible duplicates on the
+status bar shows the count of conflicting cells. A clean check shows
+« Aucun conflit visible. » on the hint line under the board (and announces
+it to screen readers); the message clears on the next grid interaction,
+like a hint. The button only sees visible duplicates on the
 current board, never the solution, so its verdict says nothing about whether
 the placed digits are correct. Conflicts do not block play —
 they are visual feedback only. The highlighting is cleared whenever the grid
