@@ -95,7 +95,7 @@ and boots on `DOMContentLoaded`, guarded by `typeof document !== 'undefined' &&
 | `manifest.webmanifest` | Standalone PWA metadata and icon declarations. |
 | `SPEC.md` | Product specification: rules, generation algorithm, difficulty rating, controls, accessibility. |
 | `icons/` | `sudoku.svg`, `icon-180.png`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`. |
-| `icons/generate-icons.py` | Python/PIL script that renders the PNG icons from the SVG design. Run `python3 generate-icons.py` from `icons/` to regenerate. Requires `pillow` (`pip install pillow`). The board transform (rotate/zoom/anchor constants) and the digit positions are duplicated in `sudoku.svg` and this script — keep both in sync when changing the design. |
+| `icons/generate-icons.py` | Python/PIL script that renders the PNG icons from the SVG design. Run `python3 generate-icons.py` from `icons/` to regenerate. Requires `pillow` (`pip install pillow`). The board transform (rotate/zoom/anchor constants) and the digit positions are duplicated in `sudoku.svg` and this script — keep both in sync when changing the design. The maskable PNG is a generator-only variant: same full-size composition, with the white grid surface and thin lines extended beyond the board frame to cover the whole canvas (no background around the board). |
 | `sudoku.test.js` | 82 `node:test` cases with the inline `mjsToClassic` module loader. |
 | `sudoku-tour.test.js` | 21 `node:test` cases for the guided tour (step definitions, state save/restore, navigation, persistence suspension). |
 
