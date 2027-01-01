@@ -50,31 +50,31 @@ setter (reassigned bindings like `grid` or `phase` read live). A `localStorage`
 stub is injected for persistence tests. Test files bind `reset_engine()` /
 `load_puzzle()` closures over their own module instance.
 
-The suites, 144 tests total:
+The suites:
 
-- `sudoku-engine.test.js` (59): coordinate helpers (row/col/box/peer indices),
+- `sudoku-engine.test.js`: coordinate helpers (row/col/box/peer indices),
   placement and solution validation, on-demand conflict detection, game
   lifecycle (new game, place, undo, redo, erase), game options
   (hints/highlights toggles), persistence round-trips, difficulty tiers.
-- `sudoku-solver.test.js` (34): the backtracking solver (MRV heuristic),
+- `sudoku-solver.test.js`: the backtracking solver (MRV heuristic),
   solution counting, candidate computation (bitmask), the human-style logical
   solver (naked/hidden singles, locked candidates, naked/hidden pairs, X-Wing),
   technique-based difficulty rating, puzzle generation (tier matching,
   uniqueness, subset property), the daily challenge (seeded determinism,
   difficulty rotation, persistence).
-- `sudoku-hints.test.js` (12): teachable hints — finder explanations, walker
+- `sudoku-hints.test.js`: teachable hints — finder explanations, walker
   solving generated puzzles with explanations only (via the canonical
   `apply_explanation`), board-provable error detection (never solution
   comparison) and a digit-free fallback, French explanation formatting.
-- `sudoku-ui.test.js` (6): command-level UI handler tests, headless — the
+- `sudoku-ui.test.js`: command-level UI handler tests, headless — the
   hint/check click handlers run without a DOM (render is a no-op) while engine
   and UI state changes are real. Covers the fallback path, technique target
   selection, no-blame duplicates, and clean/conflict check behavior.
-- `sudoku-meta.test.js` (10): version/release-notes helpers (parsing,
+- `sudoku-meta.test.js`: version/release-notes helpers (parsing,
   comparison, unseen-entry filter, seen-version persistence, RELEASE_NOTES
   format), module evaluation order (DIFFICULTIES initialized in browser
   order), sw.js CACHE sync, HTML/SW wiring.
-- `sudoku-tour.test.js` (23): step definitions, state save/restore, step
+- `sudoku-tour.test.js`: step definitions, state save/restore, step
   installation, navigation (next/previous), action execution, completion
   detection, first-run detection, persistence suspension during the tour.
 
