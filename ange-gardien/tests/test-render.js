@@ -920,20 +920,24 @@ function assert_direct_seasonal_frames(h, base, count, message, expectedFills) {
     }
 }
 
-test('render: enabled non-simple seasonal transforms allocate nothing and render direct every frame', () => {
+test('render: non-integer seasonal scales degrade to wood while other transforms retain details', () => {
     const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
     const cases = [
-        ['fractional', { a: 2.625, b: 0, c: 0, d: 2.625, e: 0.25, f: 0.5 }],
-        ['non-uniform', { a: 2.625, b: 0, c: 0, d: 1.5, e: 0.25, f: 0.5 }],
-        ['low-DPR', { a: 0.75, b: 0, c: 0, d: 0.75, e: 0.1, f: 0.9 }],
-        ['fractional-translation', { a: 1, b: 0, c: 0, d: 1, e: 0.25, f: 0.5 }],
-        ['rotated', { a: 0.7, b: 0.7, c: -0.7, d: 0.7, e: 100.25, f: 50.5 }]
+        ['fractional', { a: 2.625, b: 0, c: 0, d: 2.625, e: 0.25, f: 0.5 }, 0],
+        ['non-uniform', { a: 2.625, b: 0, c: 0, d: 1.5, e: 0.25, f: 0.5 }, 0],
+        ['x-integer-y-fractional', { a: 2, b: 0, c: 0, d: 1.5, e: 20, f: -10 }, 0],
+        ['x-fractional-y-integer', { a: 2.625, b: 0, c: 0, d: 2, e: 20, f: -10 }, 0],
+        ['low-DPR', { a: 0.75, b: 0, c: 0, d: 0.75, e: 0.1, f: 0.9 }, 0],
+        ['fractional-translation', { a: 1, b: 0, c: 0, d: 1, e: 0.25, f: 0.5 }, 704],
+        ['integer-scale', { a: 2, b: 0, c: 0, d: 2, e: 0.25, f: 0.5 }, 704],
+        ['integer-scale-integer-translation', { a: 2, b: 0, c: 0, d: 2, e: 20, f: -10 }, 704],
+        ['rotated', { a: 0.7, b: 0.7, c: -0.7, d: 0.7, e: 100.25, f: 50.5 }, 704]
     ];
     for (const item of cases) {
         const h = seasonal_transform_harness();
         try {
             h.setTransform(item[1]);
-            assert_direct_seasonal_frames(h, base, 3, item[0], 704);
+            assert_direct_seasonal_frames(h, base, 3, item[0], item[2]);
             assertEqual(h.r._seasonalButtonCache, undefined, item[0] + ': cold owner stays undefined');
         } finally { h.restore(); }
     }
@@ -959,9 +963,36 @@ test('render: enabled fractional seasonal draws preserve a primed stale face wit
         h.r.draw_button(base);
         assertEqual(h.canvases.length, 1, 'identity primes one face');
         h.setTransform({ a: 2.625, b: 0, c: 0, d: 2.625, e: 0.25, f: 0.5 });
-        assert_direct_seasonal_frames(h, base, 3, 'primed fractional fallback');
+        assert_direct_seasonal_frames(h, base, 3, 'primed fractional fallback', 0);
         assertEqual(Object.keys(h.r._seasonalButtonCache.face.entries).length, 1,
             'the stale face entry is retained but never presented');
+        h.setTransform({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 });
+        h.r.draw_button(base);
+        assertEqual(h.canvases.length, 1, 'returning to integer scale reuses the seasonal face');
+        assertEqual(h.mainCalls.filter(c => c.type === 'drawImage').pop().args.length, 9,
+            'the restored integer route presents the cached full face');
+    } finally { h.restore(); }
+});
+
+test('render: degraded fractional buttons keep labels, focus, hover and pressed state dynamic', () => {
+    const h = seasonal_transform_harness();
+    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
+    const labels = [];
+    h.r.draw_text_left = function(x, y, text) { labels.push(text); };
+    try {
+        h.setTransform({ a: 2.625, b: 0, c: 0, d: 2.625, e: 0.25, f: 0.5 });
+        h.r.draw_button(Object.assign({}, base, { label: '13', focused: true, pressed: true }));
+        h.r.draw_button(Object.assign({}, base, { label: '14', focused: true, pressed: true, hover: true }));
+        assertDeepEqual(labels, ['13', '14'], 'labels are still drawn for every degraded frame');
+        assertEqual(h.mainCalls.filter(c => c.type === 'strokeRect').length, 4,
+            'focus rings remain dynamic on both degraded frames');
+        const fills = h.mainCalls.filter(c => c.type === 'fillRect');
+        assertTrue(fills.some(c => c.style === 'rgba(255,255,255,0.10)'),
+            'the hover wash is retained without seasonal details');
+        assertEqual(fills.filter(c => c.style === '#e4f0f8').length, 0,
+            'snow is omitted from the degraded direct path');
+        assertEqual(h.r._seasonalButtonCache, undefined, 'dynamic degraded draws allocate no seasonal owner');
+        assertEqual(h.canvases.length, 0, 'dynamic degraded draws allocate no face canvas');
     } finally { h.restore(); }
 });
 
@@ -1042,10 +1073,10 @@ test('render: disabled rotated seasonal buttons retain legacy scratch geometry',
     } finally { h.restore(); }
 });
 
-test('render: disabled supported axis-aligned CTMs keep the shared face cache', () => {
+test('render: disabled supported integer axis-aligned CTMs keep the shared face cache', () => {
     const transforms = [
-        { a: 2.625, b: 0, c: 0, d: 2.625, e: 0.25, f: 0.5 },
-        { a: 2.625, b: 0, c: 0, d: 1.5, e: 0.25, f: 0.5 }
+        { a: 2, b: 0, c: 0, d: 2, e: 20, f: -10 },
+        { a: 2, b: 0, c: 0, d: 1, e: 0.25, f: 0.5 }
     ];
     for (const m of transforms) {
         const h = seasonal_transform_harness();
@@ -1064,6 +1095,67 @@ test('render: disabled supported axis-aligned CTMs keep the shared face cache', 
                 'disabled behavior publishes one shared face entry');
         } finally { h.restore(); }
     }
+});
+
+test('render: disabled non-integer seasonal scales preserve legacy wood geometry without seasonal cache', () => {
+    const transforms = [
+        { a: 2.625, b: 0, c: 0, d: 2.625, e: 0.25, f: 0.5 },
+        { a: 3.75, b: 0, c: 0, d: 1.5, e: -20.75, f: 30.25 },
+        { a: 2, b: 0, c: 0, d: 1.5, e: 20, f: -10 },
+        { a: 2.625, b: 0, c: 0, d: 2, e: 20, f: -10 }
+    ];
+    for (const m of transforms) {
+        const h = seasonal_transform_harness();
+        const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13,
+            theme: 'winter', disabled: true };
+        try {
+            h.setTransform(m);
+            h.r.draw_button(base);
+            assertEqual(h.r._seasonalButtonCache, undefined, 'degraded disabled draw publishes no seasonal owner');
+            assertEqual(h.canvases.length, 1, 'only the shared disabled scratch is allocated');
+            const scratch = h.canvases[0].canvas;
+            assertDeepEqual([scratch.width, scratch.height], [78, 74],
+                'original winter padding is retained when only seasonal ink is omitted');
+            assertEqual(h.canvases[0].calls.filter(c => c.type === 'fillRect').length, 0,
+                'the degraded scratch contains no seasonal raster fills');
+            const draw = h.mainCalls.filter(c => c.type === 'drawImage').pop();
+            assertDeepEqual(draw.args.slice(1), [0, 0, 78, 74, 23, 134, 78, 74],
+                'the wood-only scratch preserves legacy source and destination geometry');
+            assertEqual(draw.alpha, 0.35, 'disabled alpha is still composited once');
+            const before = seasonal_cache_snapshot(h.r);
+            h.r.draw_button(base);
+            assertEqual(h.canvases.length, 1, 'the shared scratch is reused on the next frame');
+            assert_seasonal_cache_unchanged(before, h.r, 'degraded disabled repeat');
+            assertEqual(h.mainCtx.globalAlpha, 1, 'disabled alpha is restored');
+            assertEqual(h.r.ctx, h.mainCtx, 'the main context is restored');
+        } finally { h.restore(); }
+    }
+});
+
+test('render: disabled fractional degradation preserves a primed seasonal face', () => {
+    const h = seasonal_transform_harness();
+    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13,
+        theme: 'winter', disabled: true };
+    try {
+        h.setTransform({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 });
+        h.r.draw_button(base);
+        const owner = h.r._seasonalButtonCache;
+        const key = Object.keys(owner.face.entries)[0], entry = owner.face.entries[key];
+        const before = seasonal_cache_snapshot(h.r);
+        h.setTransform({ a: 2.625, b: 0, c: 0, d: 2.625, e: 0.25, f: 0.5 });
+        h.r.draw_button(base);
+        assert_seasonal_cache_unchanged(before, h.r, 'primed disabled fractional fallback');
+        assertEqual(h.canvases.length, 2, 'the fallback adds only the shared scratch');
+        const degradedDraw = h.mainCalls.filter(c => c.type === 'drawImage').pop();
+        assertEqual(degradedDraw.args[0], h.r._scratch,
+            'the stale seasonal face is not presented at fractional scale');
+        assertEqual(degradedDraw.alpha, 0.35, 'disabled alpha is retained on the scratch');
+        h.setTransform({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 });
+        h.r.draw_button(base);
+        assertEqual(h.canvases.length, 2, 'returning to integer scale reuses the primed face');
+        assertEqual(h.mainCalls.filter(c => c.type === 'drawImage').pop().args[0], entry.canvas,
+            'the original seasonal face is restored at integer scale');
+    } finally { h.restore(); }
 });
 
 test('render: seasonal cache rejects unsupported context state without allocation', () => {
@@ -1088,8 +1180,30 @@ test('render: unknown CTM keeps enabled seasonal buttons direct', () => {
     const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
     try {
         h.mainCtx.getTransform = undefined;
-        assert_direct_seasonal_frames(h, base, 3, 'unknown CTM');
+        assert_direct_seasonal_frames(h, base, 3, 'unknown CTM', 704);
         assertEqual(h.r._seasonalButtonCache, undefined, 'unknown CTM leaves the cold owner undefined');
+    } finally { h.restore(); }
+});
+
+test('render: unknown CTM keeps disabled seasonal buttons on detailed legacy scratch', () => {
+    const h = seasonal_transform_harness();
+    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13,
+        theme: 'winter', disabled: true };
+    try {
+        h.mainCtx.getTransform = undefined;
+        h.r.draw_button(base);
+        assertEqual(h.r._seasonalButtonCache, undefined, 'unknown disabled CTM publishes no seasonal owner');
+        assertEqual(h.canvases.length, 1, 'unknown disabled CTM allocates only the legacy scratch');
+        const scratch = h.canvases[0].canvas;
+        assertDeepEqual([scratch.width, scratch.height], [78, 74],
+            'unknown disabled CTM retains winter padding');
+        assertEqual(h.canvases[0].calls.filter(c => c.type === 'fillRect').length, 704,
+            'unknown disabled CTM retains all seasonal detail fills');
+        const draw = h.mainCalls.filter(c => c.type === 'drawImage').pop();
+        assertDeepEqual(draw.args.slice(1), [0, 0, 78, 74, 23, 134, 78, 74],
+            'unknown disabled CTM retains legacy blit geometry');
+        assertEqual(draw.alpha, 0.35, 'unknown disabled CTM retains disabled alpha');
+        assertEqual(h.mainCtx.globalAlpha, 1, 'unknown disabled CTM restores alpha');
     } finally { h.restore(); }
 });
 

@@ -192,6 +192,13 @@ function simple_transform(m) {
         m.e === Math.round(m.e) && m.f === Math.round(m.f);
 }
 
+// Usability fallback for fractional device/CTM scaling: retain the wood and
+// dynamic chrome, but omit seasonal ink rather than rasterizing it at a
+// non-integer scale. Unknown and rotated CTMs retain their legacy fallback path.
+function non_integer_scale(m) {
+    return !!m && (m.a !== Math.round(m.a) || m.d !== Math.round(m.d));
+}
+
 function state_supported(ctx, disabled) {
     if (!ctx) { return false; }
     if (ctx.globalCompositeOperation !== undefined && ctx.globalCompositeOperation !== 'source-over') { return false; }
@@ -323,7 +330,7 @@ function present_face(r, d, prepared, withAlpha, alpha) {
     if (prepared.staged) { commit_face(r, d, prepared); }
 }
 
-function draw_disabled_scratch(r, d, withAlpha, alpha) {
+function draw_disabled_scratch(r, d, withAlpha, alpha, degraded) {
     var g = legacy_disabled_geometry(r, d), ctx = r.ctx;
     var w = Math.ceil(g.face.w), h = Math.ceil(g.face.h);
     var offCtx = r.scratch_ctx(w, h), scratchCv = r._scratch;
@@ -331,7 +338,7 @@ function draw_disabled_scratch(r, d, withAlpha, alpha) {
     try {
         r.ctx = offCtx;
         r.draw_wood_face(g.faceOrigin.x, g.faceOrigin.y, d.w, d.h, false, d.seed);
-        if (d.theme && d.theme !== 'meadow') {
+        if (!degraded && d.theme && d.theme !== 'meadow') {
             draw_seasonal_button_details(offCtx, g.faceOrigin.x, g.faceOrigin.y,
                 d.w, d.h, d.theme, d.unit, d.seed);
         }
@@ -350,9 +357,9 @@ function draw_disabled_scratch(r, d, withAlpha, alpha) {
     }
 }
 
-function draw_direct(r, d) {
+function draw_direct(r, d, degraded) {
     r.draw_wood_face(d.x, d.y, d.w, d.h, d.hover, d.seed);
-    if (d.theme && d.theme !== 'meadow') {
+    if (!degraded && d.theme && d.theme !== 'meadow') {
         draw_seasonal_button_details(r.ctx, d.x, d.y, d.w, d.h, d.theme, d.unit, d.seed);
     }
 }
@@ -367,14 +374,21 @@ export function create_seasonal_button_cache(deps) {
     var disabledAlpha = deps.disabled_alpha === undefined ? 0.35 : deps.disabled_alpha;
 
     function draw_wood(r, b, geometry) {
-        var d = describe(b, geometry), ctx = r.ctx, g = artwork_geometry(d);
+        var d = describe(b, geometry), ctx = r.ctx;
         var seasonal = d.theme === 'winter' || d.theme === 'autumn';
-        var eligible = seasonal && !d.hover && d.seed !== undefined &&
+        var info = seasonal ? transform_info(ctx) : null;
+        // One policy decision drives cache exclusion and the shared fallback.
+        // Keep the descriptor immutable so disabled padding and cache identity
+        // retain their original meaning; only seasonal detail dispatch is omitted.
+        // Locked buttons retain the legacy padded scratch composite because
+        // bypassing it would change fractional resampling, not just remove ink.
+        var degraded = seasonal && info.supported && non_integer_scale(info.matrix);
+        var g = degraded ? null : artwork_geometry(d);
+        var eligible = seasonal && !degraded && !d.hover && d.seed !== undefined &&
             state_supported(ctx, d.disabled) && typeof ctx.drawImage === 'function' &&
             (d.disabled || ctx.globalAlpha === undefined || ctx.globalAlpha === 1);
         if (eligible) {
-            var info = transform_info(ctx);
-            if (info.supported && (d.disabled || simple_transform(info.matrix))) {
+            if (info && info.supported && (d.disabled || simple_transform(info.matrix))) {
                 if (clip_allows_local(ctx, g.face, info.matrix, CLIP_SAFETY_PX)) {
                     var face = prepare_face(r, d, g);
                     if (face) {
@@ -385,9 +399,9 @@ export function create_seasonal_button_cache(deps) {
             }
         }
         if (d.disabled) {
-            draw_disabled_scratch(r, d, withAlpha, disabledAlpha);
+            draw_disabled_scratch(r, d, withAlpha, disabledAlpha, degraded);
         } else {
-            draw_direct(r, d);
+            draw_direct(r, d, degraded);
         }
     }
 
