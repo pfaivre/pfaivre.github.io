@@ -52,9 +52,10 @@ BOARD_X = 81.0
 BOARD_Y = 81.0
 BOARD_SIZE = 350.0
 BOARD_RADIUS = 26.0
-# Digit font size in reference units: small enough that a digit fits inside
-# its cell even once rotated 45 degrees (rotated bbox (w+h)/sqrt(2) < cell).
-DIGIT_FONT_SIZE = 40.0
+# Digit font size in reference units: small enough that a digit sits
+# comfortably inside its cell even once rotated 45 degrees (rotated bbox
+# (w+h)/sqrt(2) well under the cell size).
+DIGIT_FONT_SIZE = 32.0
 
 
 def board_affine(size):
@@ -226,9 +227,9 @@ def background_gradient(size, res=64):
     """Diagonal background gradient of the SVG #bg linearGradient
     (x1=0 y1=0 x2=1 y2=1), in the app's main blue (#2e6da4, the light-theme
     entered-number color) and its kamaieu tints/shades:
-    #588ab6 -> #2e6da4 at 45% -> #1c4162. Rendered small and upscaled — the
+    #82a7c8 -> #588ab6 at 45% -> #2e6da4. Rendered small and upscaled — the
     gradient is smooth, so this is near-exact."""
-    stops = [(0.0, (88, 138, 182)), (0.45, (46, 109, 164)), (1.0, (28, 65, 98))]
+    stops = [(0.0, (130, 167, 200)), (0.45, (88, 138, 182)), (1.0, (46, 109, 164))]
     small = Image.new('RGBA', (res, res))
     px = small.load()
     for j in range(res):
@@ -271,7 +272,7 @@ def create_background(size):
     img = background_gradient(size)
     img = Image.alpha_composite(img, radial_blob(size, 130, 90, 230, (213, 226, 237), 0.45))
     img = Image.alpha_composite(img, radial_blob(size, 400, 40, 180, (171, 197, 219), 0.5))
-    img = Image.alpha_composite(img, radial_blob(size, 480, 220, 200, (37, 87, 131), 0.4))
+    img = Image.alpha_composite(img, radial_blob(size, 480, 220, 200, (37, 87, 131), 0.25))
     img = Image.alpha_composite(img, radial_blob(size, 40, 260, 180, (88, 138, 182), 0.45))
     return img
 
@@ -289,15 +290,19 @@ def create_sudoku_icon(size):
     return img
 
 def create_maskable_icon(size):
-    """Create a maskable icon: full-bleed background with the board graphic
-    scaled to the 80% safe zone, centered (the board anchor lands at 50%
-    left, 30% top of the full canvas, inside the safe circle)."""
-    inner_size = int(size * 0.8)
+    """Create a maskable icon: full-bleed background with the whole board
+    composition scaled down and centered so that all of it — board edges,
+    border and digits — lies inside the maskable safe zone (the central
+    circle of diameter 80% of the icon, radius 0.4*size). At scale 0.52 the
+    composition's farthest content (the board's bottom corners) sits at
+    radius ~0.37*size, safely inside; launchers that mask to a circle or
+    squircle therefore never crop the grid."""
+    inner = int(round(size * 0.52))
     img = create_background(size)
     board = BOARD_LAYER.transform(
-        (inner_size, inner_size), Image.AFFINE, board_affine(inner_size),
+        (inner, inner), Image.AFFINE, board_affine(inner),
         resample=Image.BICUBIC, fillcolor=(0, 0, 0, 0))
-    offset = (size - inner_size) // 2
+    offset = (size - inner) // 2
     img.paste(board, (offset, offset), board)
     return img
 
