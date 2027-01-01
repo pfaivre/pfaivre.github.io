@@ -3,7 +3,7 @@ import {
     W_BASE, W_DEEP, W_CREST, W_CREST_HI, MENU_SWAY_FRAC
 } from './renderer.mjs';
 import {
-    bake_grass_field, bake_meadow_field,
+    bake_grass_field_canvas, bake_meadow_field,
     MEADOW_HILL_A, MEADOW_HILL_B, MEADOW_SEED
 } from './grass.mjs';
 import { make_rng } from '../core/engine.mjs';
@@ -474,31 +474,34 @@ Renderer.prototype.draw_menu_screen = function(ctx, dt, sway) {
     ctx.restore();
 };
 
+function grass_field_inputs(r) {
+    var map = r.map, theme = theme_by_id(r.theme && r.theme.id);
+    var w = map.w * CELL, h = map.h * CELL;
+    return { key: [(map.seed >>> 0), theme.id, w, h].join(','), w: w, h: h,
+        seed: (map.seed >>> 0) ^ 0x6a55, palette: theme.grass };
+}
+
+Renderer.prototype.sync_grass_field_to_screen = function() {
+    // Navigation clears non-island exposure and restores only a key-matching
+    // cached field. This boundary never bakes or retains a stale themed field.
+    if (this.active_bg_kind() !== 'island') { this.grassField = null; return; }
+    var cache = this.grassFieldCache;
+    this.grassField = cache && cache.key === grass_field_inputs(this).key ? cache.canvas : null;
+};
+
 Renderer.prototype.build_grass_field = function() {
     // The grass field belongs to the island kind: no island backdrop (menu
-    // or intro screens, map-less game), no field. Keep the cached canvas
-    // across screen switches, but never expose it as the current field there.
+    // or intro screens, map-less game), no field.
     if (this.active_bg_kind() !== 'island') { this.grassField = null; return; }
-    var map = this.map;
-    var theme = theme_by_id(this.theme && this.theme.id);
-    var w = map.w * CELL, h = map.h * CELL;
-    var key = [(map.seed >>> 0), theme.id, w, h].join(',');
-    var cache = this.grassFieldCache;
-    if (cache && cache.key === key) {
+    var inputs = grass_field_inputs(this), cache = this.grassFieldCache;
+    if (cache && cache.key === inputs.key) {
         this.grassField = cache.canvas;
         return;
     }
-    var gf = document.createElement('canvas');
-    gf.width = w;
-    gf.height = h;
-    var c = gf.getContext('2d');
-    c.imageSmoothingEnabled = false;
-    // This fresh, unclipped identity canvas can use the image-row fast path.
-    bake_grass_field(c, make_rng((map.seed >>> 0) ^ 0x6a55), 0, 0, gf.width, gf.height,
-        theme.grass, true);
+    var gf = bake_grass_field_canvas(inputs.w, inputs.h, inputs.seed, inputs.palette);
     // One entry bounds memory to a single board field. Publish only after a
     // successful bake so a failed replacement preserves the previous field.
-    this.grassFieldCache = { key: key, canvas: gf };
+    this.grassFieldCache = { key: inputs.key, canvas: gf };
     this.grassField = gf;
 };
 

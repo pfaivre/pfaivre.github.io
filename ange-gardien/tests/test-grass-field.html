@@ -6,7 +6,7 @@
 <div id="result">pending</div>
 <script type="module">
 import { make_rng } from '../src/core/engine.mjs';
-import { bake_grass_field } from '../src/render/grass.mjs';
+import { bake_grass_field, bake_grass_field_canvas } from '../src/render/grass.mjs';
 import { THEMES } from '../src/render/themes.mjs';
 import { Renderer, CELL } from '../src/render/renderer.mjs';
 import '../src/render/camera.mjs';
@@ -33,6 +33,13 @@ function makeContext(w, h, setup, blank) {
   ctx.putImageData = function() { puts++; return put.apply(null, arguments); };
   return { canvas: canvas, ctx: ctx, puts: () => puts };
 }
+function contextState(ctx) {
+  const m = ctx.getTransform();
+  return { fillStyle: ctx.fillStyle, alpha: ctx.globalAlpha,
+    composite: ctx.globalCompositeOperation, filter: ctx.filter,
+    shadowBlur: ctx.shadowBlur, shadowX: ctx.shadowOffsetX, shadowY: ctx.shadowOffsetY,
+    smoothing: ctx.imageSmoothingEnabled, transform: [m.a, m.b, m.c, m.d, m.e, m.f] };
+}
 function diff(a, b) {
   const aa = a.ctx.getImageData(0, 0, a.canvas.width, a.canvas.height).data;
   const bb = b.ctx.getImageData(0, 0, b.canvas.width, b.canvas.height).data;
@@ -43,29 +50,71 @@ function diff(a, b) {
   }
   return { changed: changed, max: max };
 }
-function compare(test) {
-  const cw = Math.max(1, Math.ceil(Math.max(0, test.x0 + test.w) + 5));
-  const ch = Math.max(1, Math.ceil(Math.max(0, test.y0 + test.h) + 5));
+function freshCall(test) {
+  const proto = CanvasRenderingContext2D.prototype;
+  const create = proto.createImageData, put = proto.putImageData;
+  let puts = 0, thrown = null, canvas = null;
+  proto.putImageData = function() {
+    puts++;
+    if (test.failPut) { throw new Error('forced putImageData failure'); }
+    return put.apply(this, arguments);
+  };
+  if (test.failCreate) {
+    proto.createImageData = function() { throw new Error('forced createImageData failure'); };
+  } else if (test.nullCreate) {
+    proto.createImageData = function() { return null; };
+  }
+  try { canvas = bake_grass_field_canvas(test.w, test.h, test.seed, test.palette); }
+  catch (error) { thrown = error; }
+  finally { proto.createImageData = create; proto.putImageData = put; }
+  return { canvas: canvas, ctx: canvas && canvas.getContext('2d'), puts: puts, thrown: thrown };
+}
+function compareFresh(test) {
+  const a = makeContext(test.w, test.h);
+  bake_grass_field(a.ctx, make_rng(test.seed), 0, 0, test.w, test.h, test.palette);
+  const b = freshCall(test);
+  const result = { name: test.name, thrown: !!b.thrown, puts: b.puts,
+    expectedPuts: test.expectedPuts };
+  if (!b.thrown) {
+    const delta = diff(a, b);
+    result.changed = delta.changed; result.max = delta.max;
+    result.stateEqual = JSON.stringify(contextState(a.ctx)) === JSON.stringify(contextState(b.ctx));
+  }
+  result.ok = !b.thrown && result.changed === 0 && result.stateEqual &&
+    b.puts === test.expectedPuts;
+  return result;
+}
+function compareLegacy(test) {
+  const cw = test.canvasW || Math.max(1, Math.ceil(Math.max(0, test.x0 + test.w) + 5));
+  const ch = test.canvasH || Math.max(1, Math.ceil(Math.max(0, test.y0 + test.h) + 5));
   const a = makeContext(cw, ch, test.setup), b = makeContext(cw, ch, test.setup);
   const ra = make_rng(test.seed), rb = make_rng(test.seed);
-  bake_grass_field(a.ctx, ra, test.x0, test.y0, test.w, test.h, test.palette, false);
+  bake_grass_field(a.ctx, ra, test.x0, test.y0, test.w, test.h, test.palette);
+  // The removed public fast argument is ignored; clipped callers stay legacy.
   bake_grass_field(b.ctx, rb, test.x0, test.y0, test.w, test.h, test.palette, true);
   const delta = diff(a, b), nextA = ra(), nextB = rb();
   const result = { name: test.name, changed: delta.changed, max: delta.max,
-    rngEqual: nextA === nextB, styleEqual: a.ctx.fillStyle === b.ctx.fillStyle,
-    puts: b.puts(), expectedPuts: test.expectedPuts };
-  result.ok = delta.changed === 0 && result.rngEqual && result.styleEqual &&
-    result.puts === test.expectedPuts;
+    rngEqual: nextA === nextB,
+    stateEqual: JSON.stringify(contextState(a.ctx)) === JSON.stringify(contextState(b.ctx)),
+    puts: a.puts() + b.puts() };
+  if (test.clip) {
+    const unclipped = makeContext(cw, ch);
+    bake_grass_field(unclipped.ctx, make_rng(test.seed), test.x0, test.y0,
+      test.w, test.h, test.palette);
+    result.clipEffect = diff(a, unclipped).changed;
+  }
+  result.ok = delta.changed === 0 && result.rngEqual && result.stateEqual && result.puts === 0 &&
+    (!test.clip || result.clipEffect > 0);
   return result;
 }
 function compareRenderer() {
   const r = new Renderer(document.getElementById('renderer'));
-  r.screen_name = 'game'; r.map = { tier: 0, seed: 42, w: 4, h: 3 };
+  r.screen_name = 'game'; r.map = { tier: 12, seed: 42, w: 4, h: 3 };
   r.build_grass_field();
   const first = r.grassField;
   const expected = makeContext(4 * CELL, 3 * CELL, null, true);
   bake_grass_field(expected.ctx, make_rng(42 ^ 0x6a55), 0, 0, 4 * CELL, 3 * CELL,
-    THEMES.meadow.grass, false);
+    THEMES.meadow.grass);
   const firstDelta = diff({ canvas: first, ctx: first.getContext('2d') }, expected);
   r.build_grass_field();
   const hit = r.grassField === first;
@@ -74,67 +123,93 @@ function compareRenderer() {
   const winter = r.grassField;
   const expectedWinter = makeContext(4 * CELL, 3 * CELL, null, true);
   bake_grass_field(expectedWinter.ctx, make_rng(42 ^ 0x6a55), 0, 0, 4 * CELL, 3 * CELL,
-    THEMES.winter.grass, false);
+    THEMES.winter.grass);
   const winterDelta = diff({ canvas: winter, ctx: winter.getContext('2d') }, expectedWinter);
   const themeOk = winter !== first && winterDelta.changed === 0;
-  r.screen_name = 'levels'; r.build_grass_field();
+  r.screen_name = 'levels'; r.sync_theme_to_screen();
   const guarded = r.grassField === null && r.grassFieldCache.canvas === winter;
-  r.screen_name = 'game'; r.build_grass_field();
+  r.screen_name = 'game'; r.sync_theme_to_screen();
   const returnHit = r.grassField === winter;
-  const previous = r.grassField, previousCache = r.grassFieldCache;
-  const originalCreate = document.createElement;
-  let thrown = false;
-  document.createElement = function(tag) {
-    const canvas = originalCreate.call(document, tag);
-    if (String(tag).toLowerCase() === 'canvas') {
-      const getContext = canvas.getContext.bind(canvas);
-      canvas.getContext = function() {
-        const ctx = getContext.apply(null, arguments);
-        ctx.putImageData = function() { throw new Error('forced grass publication failure'); };
-        return ctx;
-      };
-    }
-    return canvas;
-  };
-  r.map = { tier: 0, seed: 99, w: 4, h: 3 };
-  try { r.build_grass_field(); } catch (e) { thrown = true; }
-  finally { document.createElement = originalCreate; }
-  const atomic = thrown && r.grassField === previous && r.grassFieldCache === previousCache;
-  return { name: 'renderer-cache', ok: firstDelta.changed === 0 && hit && themeOk && guarded && returnHit && atomic,
-    firstChanged: firstDelta.changed, winterChanged: winterDelta.changed,
-    hit: hit, themeOk: themeOk, guarded: guarded, returnHit: returnHit, atomic: atomic };
+
+  function replacement(seed, failFill) {
+    const previous = r.grassField, previousCache = r.grassFieldCache;
+    const originalCreate = document.createElement;
+    let thrown = false;
+    document.createElement = function(tag) {
+      const canvas = originalCreate.call(document, tag);
+      if (String(tag).toLowerCase() === 'canvas') {
+        const getContext = canvas.getContext.bind(canvas);
+        canvas.getContext = function() {
+          const ctx = getContext.apply(null, arguments);
+          ctx.putImageData = function() { throw new Error('forced image write failure'); };
+          if (failFill) { ctx.fillRect = function() { throw new Error('forced legacy failure'); }; }
+          return ctx;
+        };
+      }
+      return canvas;
+    };
+    r.map = { tier: 12, seed: seed, w: 4, h: 3 };
+    try { r.build_grass_field(); } catch (error) { thrown = true; }
+    finally { document.createElement = originalCreate; }
+    return { previous: previous, previousCache: previousCache, thrown: thrown };
+  }
+  const recovered = replacement(98, false);
+  const recoveredOk = !recovered.thrown && r.grassField !== recovered.previous &&
+    r.grassFieldCache !== recovered.previousCache;
+  const expectedRecovery = makeContext(4 * CELL, 3 * CELL, null, true);
+  bake_grass_field(expectedRecovery.ctx, make_rng(98 ^ 0x6a55), 0, 0, 4 * CELL, 3 * CELL,
+    THEMES.winter.grass);
+  const recoveryDelta = diff({ canvas: r.grassField, ctx: r.grassField.getContext('2d') }, expectedRecovery);
+  const failed = replacement(99, true);
+  const atomic = failed.thrown && r.grassField === failed.previous &&
+    r.grassFieldCache === failed.previousCache;
+  const ok = firstDelta.changed === 0 && hit && themeOk && guarded && returnHit &&
+    recoveredOk && recoveryDelta.changed === 0 && atomic;
+  return { name: 'renderer-cache', ok: ok, firstChanged: firstDelta.changed,
+    winterChanged: winterDelta.changed, hit: hit, themeOk: themeOk, guarded: guarded,
+    returnHit: returnHit, recoveredOk: recoveredOk, recoveryChanged: recoveryDelta.changed,
+    atomic: atomic };
 }
 try {
-  const cases = [
-    { name: 'meadow-tiny', w: 1, h: 1, x0: 0, y0: 0, seed: 0, expectedPuts: 1 },
-    { name: 'autumn-offset', w: 17, h: 13, x0: 3, y0: 2, seed: 1,
-      palette: THEMES.autumn.grass, expectedPuts: 1 },
-    { name: 'winter-negative-origin', w: 19, h: 11, x0: -3, y0: -2, seed: 4294967295,
-      palette: THEMES.winter.grass, expectedPuts: 1 },
-    { name: 'meadow-large', w: 480, h: 320, x0: 0, y0: 0, seed: 42,
-      palette: THEMES.meadow.grass, expectedPuts: 1 },
-    { name: 'autumn-large', w: 480, h: 320, x0: 0, y0: 0, seed: 43,
-      palette: THEMES.autumn.grass, expectedPuts: 1 },
-    { name: 'winter-large', w: 480, h: 320, x0: 0, y0: 0, seed: 44,
-      palette: THEMES.winter.grass, expectedPuts: 1 },
-    { name: 'transform-fallback', w: 16, h: 12, x0: 1, y0: 1, seed: 7, expectedPuts: 0,
-      setup: ctx => ctx.setTransform(2, 0, 0, 2, 0, 0) },
-    { name: 'alpha-fallback', w: 16, h: 12, x0: 0, y0: 0, seed: 8, expectedPuts: 0,
-      setup: ctx => { ctx.globalAlpha = 0.5; } },
-    { name: 'composite-fallback', w: 16, h: 12, x0: 0, y0: 0, seed: 9, expectedPuts: 0,
-      setup: ctx => { ctx.globalCompositeOperation = 'multiply'; } },
-    { name: 'fractional-origin-fallback', w: 16, h: 12, x0: 0.5, y0: 0, seed: 10, expectedPuts: 0 },
-    { name: 'create-image-fallback', w: 16, h: 12, x0: 0, y0: 0, seed: 11, expectedPuts: 0,
-      setup: ctx => { ctx.createImageData = function() { throw new Error('forced'); }; } },
-    { name: 'null-image-fallback', w: 16, h: 12, x0: 0, y0: 0, seed: 13, expectedPuts: 0,
-      setup: ctx => { ctx.createImageData = function() { return null; }; } }
+  const badIndex = Object.assign({}, THEMES.meadow.grass);
+  badIndex.index = Object.assign({}, badIndex.index);
+  delete badIndex.index[badIndex.base];
+  const badRed = Object.assign({}, THEMES.meadow.grass);
+  badRed.base = 'red'; badRed.ladder = badRed.ladder.slice(); badRed.ladder[4] = 'red';
+  badRed.index = Object.assign({}, badRed.index); badRed.index.red = 4; delete badRed.index['#5cb544'];
+  const fresh = [
+    { name: 'meadow-tiny', w: 1, h: 1, seed: 0, expectedPuts: 1 },
+    { name: 'meadow-lattice-24', w: 24, h: 24, seed: 1, expectedPuts: 1 },
+    { name: 'autumn-lattice-48', w: 48, h: 47, seed: 2, palette: THEMES.autumn.grass, expectedPuts: 1 },
+    { name: 'winter-lattice-96', w: 96, h: 97, seed: 3, palette: THEMES.winter.grass, expectedPuts: 1 },
+    { name: 'meadow-large', w: 480, h: 320, seed: 42, palette: THEMES.meadow.grass, expectedPuts: 1 },
+    { name: 'autumn-large', w: 480, h: 320, seed: 43, palette: THEMES.autumn.grass, expectedPuts: 1 },
+    { name: 'winter-large', w: 480, h: 320, seed: 44, palette: THEMES.winter.grass, expectedPuts: 1 },
+    { name: 'create-image-fallback', w: 16, h: 12, seed: 11, failCreate: true, expectedPuts: 0 },
+    { name: 'null-image-fallback', w: 16, h: 12, seed: 13, nullCreate: true, expectedPuts: 0 },
+    { name: 'put-image-fallback', w: 16, h: 12, seed: 14, failPut: true, expectedPuts: 1 },
+    { name: 'palette-index-fallback', w: 16, h: 12, seed: 42, palette: badIndex, expectedPuts: 0 },
+    { name: 'palette-string-fallback', w: 16, h: 12, seed: 12, palette: badRed, expectedPuts: 0 },
+    { name: 'budget-fallback', w: 513, h: 512, seed: 15, expectedPuts: 0 }
   ];
-  const bad = Object.assign({}, THEMES.meadow.grass);
-  bad.base = 'red'; bad.ladder = bad.ladder.slice(); bad.ladder[4] = 'red';
-  bad.index = Object.assign({}, bad.index); bad.index.red = 4; delete bad.index['#5cb544'];
-  cases.push({ name: 'palette-fallback', w: 16, h: 12, x0: 0, y0: 0, seed: 12,
-    palette: bad, expectedPuts: 0 });
-  const results = cases.map(compare);
+  const legacy = [
+    { name: 'autumn-offset', w: 17, h: 13, x0: 3, y0: 2, seed: 1, palette: THEMES.autumn.grass },
+    { name: 'winter-negative-origin', w: 19, h: 11, x0: -3, y0: -2, seed: 4294967295,
+      palette: THEMES.winter.grass },
+    { name: 'transform-legacy', w: 16, h: 12, x0: 1, y0: 1, seed: 7,
+      setup: ctx => ctx.setTransform(2, 0, 0, 2, 0, 0) },
+    { name: 'alpha-legacy', w: 16, h: 12, x0: 0, y0: 0, seed: 8,
+      setup: ctx => { ctx.globalAlpha = 0.5; } },
+    { name: 'composite-legacy', w: 16, h: 12, x0: 0, y0: 0, seed: 9,
+      setup: ctx => { ctx.globalCompositeOperation = 'multiply'; } },
+    { name: 'fractional-origin-legacy', w: 16, h: 12, x0: 0.5, y0: 0, seed: 10 },
+    { name: 'signed-long-offset-legacy', w: 4, h: 4, x0: 2147483648, y0: 0, seed: 16,
+      canvasW: 16, canvasH: 16 },
+    { name: 'clip-legacy', w: 5, h: 4, x0: 3, y0: 3, seed: 42, clip: true,
+      setup: ctx => { ctx.beginPath(); ctx.rect(0, 0, 2, 2); ctx.clip(); } },
+    { name: 'palette-string-legacy', w: 16, h: 12, x0: 0, y0: 0, seed: 12, palette: badRed }
+  ];
+  const results = fresh.map(compareFresh).concat(legacy.map(compareLegacy));
   results.push(compareRenderer());
   const ok = results.every(result => result.ok);
   document.getElementById('result').textContent = (ok ? 'RESULT PASS ' : 'RESULT FAIL ') +

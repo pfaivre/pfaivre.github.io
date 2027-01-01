@@ -1,4 +1,4 @@
-import { rand_int } from '../core/engine.mjs';
+import { rand_int, make_rng } from '../core/engine.mjs';
 
 
 
@@ -48,16 +48,17 @@ export function emit_tone_row(c, x0, y, w, toneAt) {
     }
 }
 
-// Optional image-row route for a fresh, unclipped identity canvas. The board
-// field opts in explicitly; other callers retain the fillRect path. State and
-// palette checks make accidental reuse fall back before any pixels are written.
-function grass_image_colors(c, x0, y0, w, h, palette) {
+// Image rows are available only through bake_grass_field_canvas below, which
+// creates the fresh, unclipped canvas itself. This bounds temporary memory and
+// keeps clipped/transformed caller contexts on the legacy fillRect path.
+var GRASS_FAST_MAX_PIXELS = 262144;
+
+function grass_image_colors(c, w, h, palette) {
     if (!c || typeof c.createImageData !== 'function' ||
         typeof c.putImageData !== 'function' || typeof c.getTransform !== 'function' ||
         typeof Float64Array !== 'function' || typeof Int32Array !== 'function') { return null; }
-    if (!(w > 0 && h > 0) || !isFinite(w) || !isFinite(h) || !isFinite(x0) || !isFinite(y0) ||
-        w !== Math.round(w) || h !== Math.round(h) ||
-        x0 !== Math.round(x0) || y0 !== Math.round(y0) ||
+    if (!(w > 0 && h > 0) || !isFinite(w) || !isFinite(h) ||
+        w !== Math.round(w) || h !== Math.round(h) || w * h > GRASS_FAST_MAX_PIXELS ||
         c.globalAlpha !== 1 || c.globalCompositeOperation !== 'source-over' ||
         (c.filter !== undefined && c.filter !== 'none') ||
         c.shadowBlur || c.shadowOffsetX || c.shadowOffsetY) { return null; }
@@ -67,11 +68,14 @@ function grass_image_colors(c, x0, y0, w, h, palette) {
         return null;
     }
     var p = palette || DEFAULT_GRASS_PALETTE;
-    var names = [p.base, p.shade, p.deep, p.sun, p.hi].concat(p.ladder || []);
+    if (!Array.isArray(p.ladder) || !p.ladder.length || !p.index) { return null; }
+    var names = [p.base, p.shade, p.deep, p.sun, p.hi].concat(p.ladder);
     var colors = {};
     for (var i = 0; i < names.length; i++) {
-        var name = names[i];
-        if (typeof name !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(name)) { return null; }
+        var name = names[i], index = p.index[name];
+        if (typeof name !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(name) ||
+            typeof index !== 'number' || index !== Math.round(index) ||
+            index < 0 || index >= p.ladder.length || p.ladder[index] !== name) { return null; }
         if (!colors[name]) {
             colors[name] = [parseInt(name.slice(1, 3), 16), parseInt(name.slice(3, 5), 16),
                 parseInt(name.slice(5, 7), 16), 255];
@@ -80,9 +84,7 @@ function grass_image_colors(c, x0, y0, w, h, palette) {
     return colors;
 }
 
-function emit_tone_rows_image(c, x0, y0, w, h, toneAt, colors) {
-    var image;
-    try { image = c.createImageData(w, h); } catch (e) { return false; }
+function emit_tone_rows_image(c, w, h, toneAt, colors, image) {
     if (!image || !image.data) { return false; }
     var data = image.data, lastColor = null;
     for (var y = 0; y < h; y++) {
@@ -92,7 +94,7 @@ function emit_tone_rows_image(c, x0, y0, w, h, toneAt, colors) {
             if (x === w - 1 && y === h - 1) { lastColor = color; }
         }
     }
-    c.putImageData(image, x0, y0);
+    c.putImageData(image, 0, 0);
     // fillRect leaves the last base-row tone selected when no detail follows.
     c.fillStyle = lastColor;
     return true;
@@ -106,7 +108,7 @@ const DEFAULT_GRASS_PALETTE = { base: GRASS_BASE, shade: GRASS_SHADE,
     shade2: GRASS_SHADE2, base2: GRASS_BASE2, sun2: GRASS_SUN2,
     ladder: GRASS_LADDER, index: GRASS_INDEX };
 
-export function bake_grass_field_body(c, rng, x0, y0, w, h, sample, palette, imageColors) {
+function bake_grass_field_body_impl(c, rng, x0, y0, w, h, sample, palette, imageColors, image) {
     if (!palette) { palette = DEFAULT_GRASS_PALETTE; }
     var patchAt = sample;
     var noiseSeed = (rng() * 4294967296) | 0;
@@ -125,7 +127,8 @@ export function bake_grass_field_body(c, rng, x0, y0, w, h, sample, palette, ima
         if (h > 0.82) { return palette.ladder[Math.min(last, i + 1)]; }
         return tone;
     }
-    var emitted = imageColors && emit_tone_rows_image(c, x0, y0, w, h, toneAt, imageColors);
+    var emitted = imageColors && image && x0 === 0 && y0 === 0 &&
+        emit_tone_rows_image(c, w, h, toneAt, imageColors, image);
     if (!emitted) {
         for (var y = 0; y < h; y++) {
             emit_tone_row(c, x0, y0 + y, w, function(px) { return toneAt(px, y); });
@@ -187,6 +190,10 @@ export function bake_grass_field_body(c, rng, x0, y0, w, h, sample, palette, ima
     }
 }
 
+export function bake_grass_field_body(c, rng, x0, y0, w, h, sample, palette) {
+    bake_grass_field_body_impl(c, rng, x0, y0, w, h, sample, palette, null, null);
+}
+
 function grass_sample_octave(o, x, y) {
     var ix = o.xi[x], iy = o.yi[y], sx = o.xs[x], sy = o.ys[y];
     var row = iy * o.cols + ix;
@@ -236,22 +243,44 @@ function make_grass_field_samples(w, h, seed) {
     return out;
 }
 
-// `fast` is reserved for the fresh, unclipped identity canvas in
-// background.mjs. Unsupported states and palettes retain the original baker.
-export function bake_grass_field(c, rng, x0, y0, w, h, palette, fast) {
+function bake_grass_field_fast(c, rng, w, h, palette) {
+    var imageColors = grass_image_colors(c, w, h, palette);
+    if (!imageColors) { return null; }
+    var image;
+    try { image = c.createImageData(w, h); } catch (e) { return null; }
+    if (!image || !image.data) { return null; }
+    // Preflight allocation precedes every RNG draw and sample allocation.
     var seed = (rng() * 4294967296) | 0;
-    var imageColors = fast ? grass_image_colors(c, x0, y0, w, h, palette) : null;
-    var sample;
-    if (imageColors) {
-        var samples = make_grass_field_samples(w, h, seed);
-        sample = function(px, py) { return samples[py * w + px]; };
-    } else {
-        sample = function(px, py) {
-            var v = (grass_fbm(px, py, seed) - 0.5) * 3.5;
-            return v < -1.2 ? -1.2 : (v > 1.2 ? 1.2 : v);
-        };
+    var samples = make_grass_field_samples(w, h, seed);
+    var sample = function(px, py) { return samples[py * w + px]; };
+    bake_grass_field_body_impl(c, rng, 0, 0, w, h, sample, palette, imageColors, image);
+    return true;
+}
+
+export function bake_grass_field(c, rng, x0, y0, w, h, palette) {
+    var seed = (rng() * 4294967296) | 0;
+    bake_grass_field_body(c, rng, x0, y0, w, h, function(px, py) {
+        var v = (grass_fbm(px, py, seed) - 0.5) * 3.5;
+        return v < -1.2 ? -1.2 : (v > 1.2 ? 1.2 : v);
+    }, palette);
+}
+
+// The fast route owns a fresh canvas and a numeric seed, so callers cannot
+// supply a clip or a partially consumed RNG. A failed fast attempt gets one
+// clean legacy retry; a legacy failure still propagates to the cache owner.
+export function bake_grass_field_canvas(w, h, seed, palette) {
+    var canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    var c = canvas.getContext('2d');
+    c.imageSmoothingEnabled = false;
+    var result;
+    try { result = bake_grass_field_fast(c, make_rng(seed), w, h, palette); }
+    catch (e) { result = false; }
+    if (result !== true) {
+        if (result === false) { c.clearRect(0, 0, w, h); }
+        bake_grass_field(c, make_rng(seed), 0, 0, w, h, palette);
     }
-    bake_grass_field_body(c, rng, x0, y0, w, h, sample, palette, imageColors);
+    return canvas;
 }
 
 
