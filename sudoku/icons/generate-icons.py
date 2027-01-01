@@ -16,7 +16,7 @@ SIZES = [180, 192, 512]
 # and anchored so the board point (ANCHOR_X, ANCHOR_Y) — the grid's top-left
 # corner, which is the topmost point after a 45-degree clockwise rotation —
 # sits at (CORNER_X, CORNER_Y) of the 512x512 reference canvas (50% from the
-# left, 25% from the top). The board fills the canvas below the two 45-degree
+# left, 20% from the top). The board fills the canvas below the two 45-degree
 # edges that meet at that point. Forward map in reference units (SVG:
 # transform="translate(TX, TY) scale(ZOOM) rotate(ROT_DEG)", applied
 # right-to-left, i.e. rotate about the origin, then scale, then translate):
@@ -25,7 +25,7 @@ SIZES = [180, 192, 512]
 ROT_DEG = 45.0
 ZOOM = 3.0
 CORNER_X = 256.0        # 50% of 512
-CORNER_Y = 128.0        # 25% of 512
+CORNER_Y = 102.4        # 20% of 512
 ANCHOR_X = 81.0         # grid's top-left corner (board left edge)
 ANCHOR_Y = 81.0         # grid's top-left corner (board top edge)
 
@@ -41,7 +41,7 @@ def _rot(x, y):
 
 _ra = _rot(ANCHOR_X, ANCHOR_Y)
 TX = CORNER_X - ZOOM * _ra[0]   # 256.0
-TY = CORNER_Y - ZOOM * _ra[1]   # -215.6539
+TY = CORNER_Y - ZOOM * _ra[1]   # -241.2539
 
 # The zoom magnifies the board, so it is rendered supersampled on its own
 # transparent layer and affine-mapped onto the icon.
@@ -102,16 +102,16 @@ def create_board_layer():
     board_bottom = board_y + board_size
     corner_radius = int(BOARD_RADIUS * s)
 
-    # Drop shadow: rounded rect offset (0, +4) under the board, #1c2029 at
-    # 0.18 opacity, blurred (SVG: feGaussianBlur stdDeviation="6").
+    # Drop shadow: rounded rect offset (0, +6) under the board, #1c2029 at
+    # 0.26 opacity, blurred (SVG: feGaussianBlur stdDeviation="8").
     shadow = Image.new('RGBA', layer.size, (0, 0, 0, 0))
     sd = ImageDraw.Draw(shadow)
     sd.rounded_rectangle(
-        [board_x, board_y + 4 * s, board_right, board_bottom + 4 * s],
+        [board_x, board_y + 6 * s, board_right, board_bottom + 6 * s],
         radius=corner_radius,
-        fill=(28, 32, 41, 46)
+        fill=(28, 32, 41, 66)
     )
-    shadow = shadow.filter(ImageFilter.GaussianBlur(6 * s))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(8 * s))
     layer = Image.alpha_composite(layer, shadow)
     draw = ImageDraw.Draw(layer)
 
@@ -178,24 +178,26 @@ def create_board_layer():
     layer.paste((44, 49, 60, 255), (0, 0), ring)
 
     # Digits centered inside their cells (cell centers in reference units) —
-    # keep in sync with sudoku.svg. (x, y, digit, color)
+    # keep in sync with sudoku.svg. Six digits sit in the cells visible in
+    # the icon crop, the rest fully outside it (no half-cut numbers).
+    # (x, y, digit, color)
     dark = (26, 29, 36, 255)    # #1a1d24 - given digits
     blue = (46, 109, 164, 255)   # #2e6da4 - player digits
     digits = [
-        (139.33, 100.44, '5', dark),   # cell (1,0)
-        (178.22, 100.44, '4', blue),   # cell (2,0)
+        (100.44, 100.44, '5', dark),   # cell (0,0) — visible
+        (139.33, 100.44, '4', blue),   # cell (1,0) — visible
+        (100.44, 139.33, '9', dark),   # cell (0,1) — visible
+        (139.33, 139.33, '6', blue),   # cell (1,1) — visible
+        (178.22, 139.33, '7', dark),   # cell (2,1) — visible
+        (139.33, 178.22, '2', blue),   # cell (1,2) — visible
         (294.89, 100.44, '3', dark),   # cell (5,0)
-        (372.67, 139.33, '7', dark),   # cell (7,1)
-        (100.44, 178.22, '6', dark),   # cell (0,2)
+        (372.67, 139.33, '6', dark),   # cell (7,1)
         (333.78, 178.22, '8', blue),   # cell (6,2)
-        (178.22, 256.00, '2', blue),   # cell (2,4)
-        (372.67, 217.11, '5', blue),   # cell (7,3)
-        (217.11, 217.11, '9', dark),   # cell (3,3)
-        (256.00, 256.00, '6', blue),   # cell (4,4)
-        (333.78, 256.00, '1', dark),   # cell (6,4)
-        (139.33, 294.89, '8', dark),   # cell (1,5)
+        (256.00, 256.00, '1', dark),   # cell (4,4)
+        (178.22, 294.89, '8', dark),   # cell (2,5)
         (100.44, 333.78, '3', blue),   # cell (0,6)
-        (256.00, 333.78, '4', dark),   # cell (4,6)
+        (294.89, 333.78, '4', dark),   # cell (5,6)
+        (411.56, 217.11, '5', blue),   # cell (8,3)
         (372.67, 372.67, '2', dark),   # cell (7,7)
     ]
 
@@ -222,9 +224,11 @@ BOARD_LAYER = create_board_layer()
 
 def background_gradient(size, res=64):
     """Diagonal background gradient of the SVG #bg linearGradient
-    (x1=0 y1=0 x2=1 y2=1): #f7fafd -> #eaeff7 at 55% -> #dbe4f1. Rendered
-    small and upscaled — the gradient is smooth, so this is near-exact."""
-    stops = [(0.0, (247, 250, 253)), (0.55, (234, 239, 247)), (1.0, (219, 228, 241))]
+    (x1=0 y1=0 x2=1 y2=1), in the app's main blue (#2e6da4, the light-theme
+    entered-number color) and its kamaieu tints/shades:
+    #588ab6 -> #2e6da4 at 45% -> #1c4162. Rendered small and upscaled — the
+    gradient is smooth, so this is near-exact."""
+    stops = [(0.0, (88, 138, 182)), (0.45, (46, 109, 164)), (1.0, (28, 65, 98))]
     small = Image.new('RGBA', (res, res))
     px = small.load()
     for j in range(res):
@@ -261,11 +265,14 @@ def radial_blob(size, cx, cy, r, color, max_alpha, res=64):
 
 
 def create_background(size):
-    """Icon background: diagonal gradient plus the two soft radial blobs
-    (blue top-left, gold bottom-right), as in sudoku.svg."""
+    """Icon background: diagonal gradient in the app's main blue plus a
+    kamaieu of soft radial blobs (tints and shades of #2e6da4), as in
+    sudoku.svg."""
     img = background_gradient(size)
-    img = Image.alpha_composite(img, radial_blob(size, 44, 48, 160, (46, 109, 164), 0.14))
-    img = Image.alpha_composite(img, radial_blob(size, 468, 464, 160, (214, 137, 16), 0.12))
+    img = Image.alpha_composite(img, radial_blob(size, 130, 90, 230, (213, 226, 237), 0.45))
+    img = Image.alpha_composite(img, radial_blob(size, 400, 40, 180, (171, 197, 219), 0.5))
+    img = Image.alpha_composite(img, radial_blob(size, 480, 220, 200, (37, 87, 131), 0.4))
+    img = Image.alpha_composite(img, radial_blob(size, 40, 260, 180, (88, 138, 182), 0.45))
     return img
 
 
