@@ -263,19 +263,19 @@ var VOICES = {
         for (var bar = 0; bar < TOTAL_BARS; bar++) {
             var at = bar * BEATS_PER_BAR;
             [0, 2].forEach(function(offset) {
-                var kick = make_note(null, at + offset, 0.25, 'tick', 0.13, 1, 0.09);
+                var kick = make_note(null, at + offset, 0.25, 'tick', 0.24, 1, 0.12);
                 kick.f = 90;
                 kick.slide_to = 42;
                 notes.push(kick);
             });
             [1, 3].forEach(function(offset) {
-                var snare = make_note(null, at + offset, 0.25, 'tick', 0.10, 1, 0.12);
+                var snare = make_note(null, at + offset, 0.25, 'tick', 0.19, 1, 0.15);
                 snare.f = 190;
                 snare.noise = 'snare';
                 notes.push(snare);
             });
             [0.5, 1.5, 2.5, 3.5].forEach(function(offset) {
-                var hat = make_note(null, at + offset, 0.125, 'tick', 0.045, 1, 0.03);
+                var hat = make_note(null, at + offset, 0.125, 'tick', 0.10, 1, 0.05);
                 hat.f = 3000;
                 hat.noise = 'hat';
                 notes.push(hat);
