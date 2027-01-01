@@ -14,67 +14,67 @@
  * implements a human-style logical solver (naked/hidden singles, locked
  * candidates, pairs, X-Wing) following the Sudoku Explainer approach.
  *
- * Headless-safe: imports only ../storage.mjs and ./sudoku-logic-solver.mjs,
- * no DOM touches at module evaluation time. Circular import with the logic
- * solver is safe: all cross-module access happens at call time.
+ * Headless-safe: imports ../storage.mjs, the leaf modules
+ * ./sudoku-board.mjs (geometry) and ./sudoku-techniques.mjs (technique
+ * constants), and ./sudoku-logic-solver.mjs. No DOM access. The leaf
+ * modules have no imports, so their bindings are always initialized
+ * before this module body runs; the solver is only read at call time.
  */
 
 import { save_json, load_json, remove_raw } from '../storage.mjs';
 import {
     TECHNIQUE_NONE, TECHNIQUE_NAKED_SINGLE, TECHNIQUE_HIDDEN_SINGLE,
     TECHNIQUE_LOCKED_CANDIDATES, TECHNIQUE_NAKED_PAIR, TECHNIQUE_HIDDEN_PAIR,
-    TECHNIQUE_X_WING, TECHNIQUE_BACKTRACKING,
+    TECHNIQUE_X_WING, TECHNIQUE_BACKTRACKING
+} from './sudoku-techniques.mjs';
+import {
+    CELL_COUNT, EMPTY,
+    row_of, col_of, box_of, row_indices, col_indices, box_indices,
+    peer_indices, is_complete
+} from './sudoku-board.mjs';
+import {
     compute_candidates, compute_all_candidates, popcount9,
-    logical_solve, rate_difficulty,
+    logical_solve, rate_difficulty, apply_explanation,
     find_naked_single, find_hidden_single, find_locked_candidates,
     find_naked_pair, find_hidden_pair, find_x_wing
 } from './sudoku-logic-solver.mjs';
 
-// Re-export logic-solver symbols for consumers that import from the engine.
+// Re-export leaf and solver symbols for consumers that import from the engine.
 export {
     TECHNIQUE_NONE, TECHNIQUE_NAKED_SINGLE, TECHNIQUE_HIDDEN_SINGLE,
     TECHNIQUE_LOCKED_CANDIDATES, TECHNIQUE_NAKED_PAIR, TECHNIQUE_HIDDEN_PAIR,
     TECHNIQUE_X_WING, TECHNIQUE_BACKTRACKING,
+    CELL_COUNT, EMPTY,
+    row_of, col_of, box_of, row_indices, col_indices, box_indices,
+    peer_indices, is_complete,
     compute_candidates, compute_all_candidates, popcount9,
-    logical_solve, rate_difficulty,
+    logical_solve, rate_difficulty, apply_explanation,
     find_naked_single, find_hidden_single, find_locked_candidates,
     find_naked_pair, find_hidden_pair, find_x_wing
 };
 
-export var CELL_COUNT = 81;
-export var EMPTY = 0;
-
 // Difficulty tiers defined by the range of techniques required.
 // min_technique/max_technique bound the hardest technique the puzzle may need.
 // min_clues/max_clues bound the digging range (stop conditions).
-//
-// The technique ranges are LITERAL values matching the solver's TECHNIQUE_*
-// constants (1 naked single, 2 hidden single, 3 locked candidates, 4 naked
-// pair, 5 hidden pair, 6 X-Wing, 99 backtracking) — keep in sync with
-// sudoku-logic-solver.mjs. They cannot reference the constants directly:
-// the engine and the solver form a circular import (the solver imports
-// coordinate helpers from the engine), and in the browser the engine's
-// module body evaluates BEFORE the solver's, so imported bindings would
-// still be undefined here and every difficulty would generate the same
-// easy fallback puzzle. Cross-module access must happen at call time,
-// never at module-evaluation time.
+// The technique constants come from the leaf module sudoku-techniques.mjs
+// (no imports), so they are always initialized before this module body runs.
 export var DIFFICULTIES = {
     easy: {
         name: 'Facile',
-        min_technique: 1,   // TECHNIQUE_NAKED_SINGLE
-        max_technique: 2,   // TECHNIQUE_HIDDEN_SINGLE
+        min_technique: TECHNIQUE_NAKED_SINGLE,
+        max_technique: TECHNIQUE_HIDDEN_SINGLE,
         min_clues: 32, max_clues: 50
     },
     medium: {
         name: 'Moyen',
-        min_technique: 3,   // TECHNIQUE_LOCKED_CANDIDATES
-        max_technique: 5,   // TECHNIQUE_HIDDEN_PAIR
+        min_technique: TECHNIQUE_LOCKED_CANDIDATES,
+        max_technique: TECHNIQUE_HIDDEN_PAIR,
         min_clues: 24, max_clues: 38
     },
     hard: {
         name: 'Difficile',
-        min_technique: 4,   // TECHNIQUE_NAKED_PAIR
-        max_technique: 99,  // TECHNIQUE_BACKTRACKING
+        min_technique: TECHNIQUE_NAKED_PAIR,
+        max_technique: TECHNIQUE_BACKTRACKING,
         min_clues: 22, max_clues: 32
     }
 };
@@ -109,10 +109,6 @@ export var daily_date = null;
 export var hints_enabled = true;
 // Whether peer and same-value highlights are shown.
 export var highlights_enabled = true;
-// Ghost hint: cell index (-1 = none) and proposed value (0 = none).
-// The ghost is a visual preview only — it does not modify the grid.
-export var hint_cell = -1;
-export var hint_value = 0;
 // Save suspension flag (used by the guided tour to avoid persisting demo state).
 export var save_suspended = false;
 
@@ -129,73 +125,7 @@ export function set_difficulty(v) { difficulty = v; }
 export function set_daily_date(v) { daily_date = v; }
 export function set_hints_enabled(v) { hints_enabled = v; }
 export function set_highlights_enabled(v) { highlights_enabled = v; }
-export function set_hint_cell(v) { hint_cell = v; }
-export function set_hint_value(v) { hint_value = v; }
 export function set_save_suspended(v) { save_suspended = v; }
-
-/* ---------- pure helpers ---------- */
-
-export function row_of(index) { return Math.floor(index / 9); }
-export function col_of(index) { return index % 9; }
-export function box_of(index) {
-    return Math.floor(row_of(index) / 3) * 3 + Math.floor(col_of(index) / 3);
-}
-
-// All 9 indices of the row containing `index`.
-export function row_indices(index) {
-    var r = row_of(index);
-    var out = [];
-    for (var c = 0; c < 9; c++) out.push(r * 9 + c);
-    return out;
-}
-
-// All 9 indices of the column containing `index`.
-export function col_indices(index) {
-    var c = col_of(index);
-    var out = [];
-    for (var r = 0; r < 9; r++) out.push(r * 9 + c);
-    return out;
-}
-
-// All 9 indices of the 3x3 box containing `index`.
-export function box_indices(index) {
-    var b = box_of(index);
-    var br = Math.floor(b / 3) * 3;
-    var bc = (b % 3) * 3;
-    var out = [];
-    for (var r = 0; r < 3; r++) {
-        for (var c = 0; c < 3; c++) {
-            out.push((br + r) * 9 + (bc + c));
-        }
-    }
-    return out;
-}
-
-// Cached peer indices: deterministic per cell, computed once on first use.
-var PEER_CACHE = null;
-
-// All 20 peer indices (same row, column, or box, excluding self).
-export function peer_indices(index) {
-    if (!PEER_CACHE) {
-        PEER_CACHE = new Array(CELL_COUNT);
-        for (var i = 0; i < CELL_COUNT; i++) {
-            var seen = {};
-            var peers = [];
-            var groups = [row_indices(i), col_indices(i), box_indices(i)];
-            for (var g = 0; g < groups.length; g++) {
-                for (var j = 0; j < groups[g].length; j++) {
-                    var idx = groups[g][j];
-                    if (idx !== i && !seen[idx]) {
-                        seen[idx] = true;
-                        peers.push(idx);
-                    }
-                }
-            }
-            PEER_CACHE[i] = peers;
-        }
-    }
-    return PEER_CACHE[index];
-}
 
 /* ---------- grid validation ---------- */
 
@@ -241,14 +171,6 @@ export function find_conflicts(board) {
         }
     }
     return conflicts;
-}
-
-// Check if the board is completely filled.
-export function is_complete(board) {
-    for (var i = 0; i < CELL_COUNT; i++) {
-        if (board[i] === EMPTY) return false;
-    }
-    return true;
 }
 
 /* ---------- solver (backtracking with mrv heuristic) ---------- */
@@ -559,8 +481,6 @@ function start_game(gen, diff, options) {
     difficulty = diff;
     hints_enabled = !options || options.hints_enabled !== false;
     highlights_enabled = !options || options.highlights_enabled !== false;
-    hint_cell = -1;
-    hint_value = 0;
 }
 
 export function new_game(diff, options) {
@@ -583,12 +503,6 @@ export function new_daily_game(date_str) {
     persist_game();
 }
 
-// Clear the ghost hint preview.
-export function clear_hint() {
-    hint_cell = -1;
-    hint_value = 0;
-}
-
 // Place a value at a cell. Returns true if the move was accepted.
 export function place_value(index, value) {
     if (phase !== PHASE_PLAYING) return false;
@@ -597,7 +511,6 @@ export function place_value(index, value) {
     if (value < 0 || value > 9) return false;
     if (grid[index] === value) return false;
 
-    clear_hint();
     var prev = grid[index];
     grid[index] = value;
     history.push({ index: index, prev: prev, next: value });
@@ -615,7 +528,6 @@ export function place_value(index, value) {
 // Undo the last move. Returns true if a move was undone.
 export function undo() {
     if (history.length === 0) return false;
-    clear_hint();
     var move = history.pop();
     grid[move.index] = move.prev;
     redo_stack.push(move);
@@ -628,7 +540,6 @@ export function undo() {
 export function redo() {
     if (phase !== PHASE_PLAYING) return false;
     if (redo_stack.length === 0) return false;
-    clear_hint();
     var move = redo_stack.pop();
     grid[move.index] = move.next;
     history.push(move);
@@ -715,15 +626,16 @@ export function hint_text(expl) {
 }
 
 // Teachable hint: explain the next logical step on the player's current
-// grid. Returns one of:
+// grid. Pure: no side effects on the engine state — the UI derives the
+// ghost digit and the cell highlights from the returned object.
+// Returns one of:
 //   { type: 'error', cell, cells, text }    a board-provable contradiction
 //   { type: 'technique', explanation, text } the first applicable technique
 //   { type: 'fallback', text }               no logical step applies
 // For 'error', `cell` is the blamed cell (-1 when the board proves only
 // that cells conflict, not which one is wrong) and `cells` lists every
 // cell to highlight. Returns null when hints are disabled or the game is
-// over. Side effect: for 'place' techniques, the ghost hint state
-// (hint_cell/hint_value) is set.
+// over.
 //
 // Error checks never compare against the solution: they only flag
 // contradictions provable from the current board (visible duplicates, an
@@ -749,7 +661,6 @@ export function explain_hint() {
                 if (given[peers[p]] && grid[peers[p]] === grid[idx]) { blamed = idx; break; }
             }
         }
-        clear_hint();
         if (blamed >= 0) {
             return {
                 type: 'error',
@@ -771,7 +682,6 @@ export function explain_hint() {
     var candidates = compute_all_candidates(grid);
     for (var i = 0; i < CELL_COUNT; i++) {
         if (grid[i] === EMPTY && candidates[i] === 0) {
-            clear_hint();
             return {
                 type: 'error',
                 cell: i,
@@ -785,7 +695,6 @@ export function explain_hint() {
     // 3) An impasse derived by the taught techniques. No cell is named:
     //    the proof does not identify a single culprit.
     if (logical_solve(grid).contradiction) {
-        clear_hint();
         return {
             type: 'error',
             cell: -1,
@@ -801,16 +710,11 @@ export function explain_hint() {
     for (var f = 0; f < finders.length; f++) {
         var expl = finders[f](work, candidates);
         if (expl) {
-            if (expl.action === 'place') {
-                hint_cell = expl.target;
-                hint_value = expl.digit;
-            }
             return { type: 'technique', explanation: expl, text: hint_text(expl) };
         }
     }
 
     // No logical step applies: say so without revealing any digit.
-    clear_hint();
     return {
         type: 'fallback',
         text: 'Aucune technique simple ne s\'applique ici — cette situation demande une hypothèse.'
@@ -938,7 +842,5 @@ export function restore_game() {
     hints_enabled = data.hints_enabled !== false;
     highlights_enabled = data.highlights_enabled !== false;
     selected = -1;
-    hint_cell = -1;
-    hint_value = 0;
     return true;
 }

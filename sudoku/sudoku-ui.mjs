@@ -13,12 +13,12 @@ import {
     CELL_COUNT, EMPTY, DIFFICULTIES,
     PHASE_PLAYING, PHASE_WON,
     grid, given, phase, selected, difficulty, daily_date,
-    hints_enabled, highlights_enabled, hint_cell, hint_value,
+    hints_enabled, highlights_enabled,
     set_selected,
     row_of, col_of, peer_indices,
     find_conflicts,
     new_game, new_daily_game, date_string,
-    place_value, undo, redo, erase_cell, explain_hint, clear_hint,
+    place_value, undo, redo, erase_cell, explain_hint,
     restore_game
 } from './sudoku-engine.mjs';
 import {
@@ -108,7 +108,16 @@ function update_board() {
             peers.indexOf(i) !== -1;
         var is_same_value = highlights_enabled && selected >= 0 && v !== EMPTY &&
             grid[selected] === v && !is_selected;
-        var is_hint_ghost = (i === hint_cell && v === EMPTY);
+        // The ghost digit derives from the current hint message: a placement
+        // technique ghosts its digit in the target cell. No separate engine
+        // state — replacing or clearing hint_info removes the ghost.
+        var is_hint_ghost = false;
+        var ghost_value = 0;
+        if (hint_info && hint_info.type === 'technique' &&
+            hint_info.explanation.action === 'place') {
+            is_hint_ghost = (i === hint_info.explanation.target && v === EMPTY);
+            ghost_value = hint_info.explanation.digit;
+        }
         var is_player_filled = !is_given && v !== EMPTY;
         var is_hint_target = false;
         var is_hint_focus = false;
@@ -129,7 +138,7 @@ function update_board() {
             }
         }
 
-        btn.textContent = v === EMPTY ? (is_hint_ghost ? String(hint_value) : '') : String(v);
+        btn.textContent = v === EMPTY ? (is_hint_ghost ? String(ghost_value) : '') : String(v);
         btn.className = 'sudoku-cell';
         var r = row_of(i);
         var c = col_of(i);
@@ -149,7 +158,7 @@ function update_board() {
 
         var label = 'Ligne ' + (r + 1) + ', colonne ' + (c + 1);
         if (v !== EMPTY) label += ', ' + v;
-        else if (is_hint_ghost) label += ', indice ' + hint_value;
+        else if (is_hint_ghost) label += ', indice ' + ghost_value;
         if (is_given) label += ' (donné)';
         if (has_conflict) label += ' (conflit)';
         if (is_hint_target) label += ' (case liée à l\'indice)';
@@ -385,9 +394,9 @@ function deselect() {
     render_board();
 }
 
-// Clear the ghost hint and the teachable-hint display together.
+// Clear the hint display: the ghost derives from hint_info, so clearing
+// the message removes the ghost digit and the cell highlights together.
 function clear_hint_display() {
-    clear_hint();
     hint_info = null;
 }
 
@@ -413,15 +422,16 @@ function on_redo_click() {
     render_board();
 }
 
-function on_check_click() {
+// Exported for headless command-level tests (sudoku-ui.test.js).
+export function on_check_click() {
     if (sudoku_tour_active) return;
     conflict_set = find_conflicts(grid);
     var n = conflict_set.size;
     if (n === 0) {
         // A clean check must give visible feedback too: show the result on
         // the hint line (cleared on the next grid interaction, like hints).
-        // Clear the engine ghost so no orphan digit remains under the message.
-        clear_hint();
+        // Replacing hint_info also removes any previous hint ghost, which
+        // derives from it.
         hint_info = { type: 'check', text: 'Aucun conflit visible.' };
         announce('Aucun conflit visible.');
     } else {
@@ -430,7 +440,7 @@ function on_check_click() {
     render_board();
 }
 
-function on_hint_click() {
+export function on_hint_click() {
     if (sudoku_tour_active) return;
     var result = explain_hint();
     hint_info = result;

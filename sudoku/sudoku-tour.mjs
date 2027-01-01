@@ -15,12 +15,12 @@ import { save_raw, load_raw } from '../storage.mjs';
 import {
     EMPTY, PHASE_PLAYING, PHASE_WON,
     puzzle, solution, grid, given, history, redo_stack, phase, selected, difficulty, daily_date,
-    hints_enabled, highlights_enabled, hint_cell, hint_value, save_suspended,
+    hints_enabled, highlights_enabled, save_suspended,
     set_puzzle, set_solution, set_grid, set_given, set_history, set_redo_stack,
     set_phase, set_selected, set_difficulty, set_daily_date,
     set_hints_enabled, set_highlights_enabled,
-    set_hint_cell, set_hint_value, set_save_suspended,
-    place_value, undo, clear_hint, explain_hint, find_conflicts
+    set_save_suspended,
+    place_value, undo, explain_hint, find_conflicts
 } from './sudoku-engine.mjs';
 import { render_board, reset_win_animation, set_conflict_set, conflict_set, set_hint_info, hint_info, update_hint_button } from './sudoku-ui.mjs';
 
@@ -154,7 +154,10 @@ export var SUDOKU_TOUR_STEPS = [
             set_hint_info(result);
         },
         verify: function() {
-            return hint_cell >= 0 && hint_value >= 1 && hint_value <= 9;
+            // The demo hint is a placement technique: the UI derives the
+            // ghost digit from hint_info.
+            return !!hint_info && hint_info.type === 'technique' &&
+                hint_info.explanation.action === 'place';
         }
     },
     {
@@ -166,7 +169,6 @@ export var SUDOKU_TOUR_STEPS = [
         },
         highlights: [{ id: 'btn-undo' }],
         action: function() {
-            clear_hint();
             if (!undo()) {
                 throw new Error('Annulation de démonstration impossible.');
             }
@@ -270,8 +272,6 @@ export function sudoku_tour_begin() {
         daily_date: daily_date,
         hints_enabled: hints_enabled,
         highlights_enabled: highlights_enabled,
-        hint_cell: hint_cell,
-        hint_value: hint_value,
         hint_info: hint_info,
         save_suspended: save_suspended
     };
@@ -300,8 +300,6 @@ export function sudoku_tour_install_step(index) {
     set_selected(spec.selected !== undefined ? spec.selected : -1);
     set_difficulty('easy');
     set_daily_date(null);
-    set_hint_cell(-1);
-    set_hint_value(0);
     set_hints_enabled(true);
     set_highlights_enabled(true);
     // The demo enables hints even on a daily game: sync the button visibility.
@@ -338,8 +336,6 @@ export function sudoku_tour_restore() {
     set_daily_date(saved.daily_date || null);
     set_hints_enabled(saved.hints_enabled);
     set_highlights_enabled(saved.highlights_enabled);
-    set_hint_cell(saved.hint_cell);
-    set_hint_value(saved.hint_value);
     set_save_suspended(saved.save_suspended);
     // Demo conflicts must not linger on the restored player board.
     set_conflict_set(new Set());

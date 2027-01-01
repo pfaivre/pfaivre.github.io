@@ -17,6 +17,8 @@ var APP_SHELL = [
     './sudoku.css',
     './sudoku-version.mjs',
     './sudoku-release-notes.mjs',
+    './sudoku-techniques.mjs',
+    './sudoku-board.mjs',
     './sudoku-engine.mjs',
     './sudoku-logic-solver.mjs',
     './sudoku-tour.mjs',

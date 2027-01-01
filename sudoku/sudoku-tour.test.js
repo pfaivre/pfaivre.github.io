@@ -43,6 +43,8 @@ function make_storage() {
 function load_tour(storage) {
     return new Function('localStorage',
         readModule('../storage.mjs') + '\n' +
+        readModule('sudoku-techniques.mjs') + '\n' +
+        readModule('sudoku-board.mjs') + '\n' +
         readModule('sudoku-logic-solver.mjs') + '\n' +
         readModule('sudoku-engine.mjs') + '\n' +
         readModule('sudoku-version.mjs') + '\n' +
@@ -55,8 +57,8 @@ function load_tour(storage) {
         'sudoku_tour_open, sudoku_tour_close, sudoku_tour_maybe_open,' +
         'on_sudoku_tour_next, on_sudoku_tour_previous,' +
         'sudoku_tour_clamp_index,' +
-        'new_game, place_value, undo, explain_hint, clear_hint,' +
-        'set_hint_cell, set_hint_value, set_hint_info,' +
+        'new_game, place_value, undo, explain_hint,' +
+        'set_hint_info,' +
         'get puzzle() { return puzzle; },' +
         'get solution() { return solution; },' +
         'get grid() { return grid; },' +
@@ -64,8 +66,6 @@ function load_tour(storage) {
         'get history() { return history; },' +
         'get phase() { return phase; },' +
         'get selected() { return selected; },' +
-        'get hint_cell() { return hint_cell; },' +
-        'get hint_value() { return hint_value; },' +
         'get hint_info() { return hint_info; },' +
         'get save_suspended() { return save_suspended; },' +
         'get highlights_enabled() { return highlights_enabled; },' +
@@ -161,24 +161,19 @@ test('tour: restore brings back the original game state', () => {
     assert.strictEqual(M.save_suspended, false);
 });
 
-test('tour: restore brings back the hint display with its ghost', () => {
+test('tour: restore brings back the hint display', () => {
     const M = load_tour(make_storage());
     M.new_game('easy');
-    // An active hint before the tour: ghost state plus hint line message.
-    M.set_hint_cell(40);
-    M.set_hint_value(5);
+    // An active hint message before the tour (the UI derives the ghost
+    // digit and highlights from hint_info).
     M.set_hint_info({ type: 'check', text: 'Aucun conflit visible.' });
 
     M.sudoku_tour_begin();
     M.sudoku_tour_install_step(0);
     // The demo clobbers the transient hint state.
-    assert.strictEqual(M.hint_cell, -1);
     assert.strictEqual(M.hint_info, null);
 
     M.sudoku_tour_restore();
-    // Both pieces come back together: no orphan ghost without explanation.
-    assert.strictEqual(M.hint_cell, 40);
-    assert.strictEqual(M.hint_value, 5);
     assert.deepStrictEqual(M.hint_info, { type: 'check', text: 'Aucun conflit visible.' });
 });
 
@@ -270,16 +265,15 @@ test('tour: next on conflict step creates and reveals a conflict', () => {
     assert.ok(M.conflict_set.size > 0);
 });
 
-test('tour: next on hint step sets ghost state and hint info', () => {
+test('tour: next on hint step sets a teachable hint', () => {
     const M = load_tour(make_storage());
     M.new_game('easy');
     M.sudoku_tour_begin();
     M.sudoku_tour_install_step(5);
     M.on_sudoku_tour_next();
-    assert.ok(M.hint_cell >= 0);
-    assert.ok(M.hint_value >= 1 && M.hint_value <= 9);
-    // The demo shows a teachable hint, not a bare solution digit.
+    // The demo shows a teachable placement hint, not a bare solution digit.
     assert.strictEqual(M.hint_info.type, 'technique');
+    assert.strictEqual(M.hint_info.explanation.action, 'place');
 });
 
 test('tour: next on undo step reverts the pre-placed move', () => {

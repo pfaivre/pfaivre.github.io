@@ -33,40 +33,50 @@ HTTP(S) origin: `file://` play is not supported.
 Node 26 or newer is required. No `npm install` is needed.
 
 ```bash
-# From the repository root
-node --test sudoku/sudoku.test.js
+# From the repository root (all sudoku suites)
+node --test sudoku/*.test.js
 
-# Or from sudoku/
-node --test sudoku.test.js
+# Or a single suite, from sudoku/
+node --test sudoku-engine.test.js
 ```
 
-The suite uses Node's built-in `node:test` with `node:assert/strict` (CommonJS).
-The test file reads the `.mjs` sources directly, strips the module syntax with
-the `mjsToClassic` helper, concatenates them in dependency order, and evaluates
+The suites use Node's built-in `node:test` with `node:assert/strict` (CommonJS).
+`sudoku-test-helpers.js` reads the `.mjs` sources directly, strips the module
+syntax with the `mjsToClassic` helper, concatenates them in dependency order
+(leaf modules first — their `var` bindings initialize in order), and evaluates
 them in one shared function scope via `new Function` — what the browser's module
-graph provides. Every top-level declaration is exported through a getter or
+graph provides. Every top-level declaration is exposed through a getter or
 setter (reassigned bindings like `grid` or `phase` read live). A `localStorage`
-stub is injected for persistence tests.
+stub is injected for persistence tests. Test files bind `reset_engine()` /
+`load_puzzle()` closures over their own module instance.
 
-The 118 tests cover: coordinate helpers (row/col/box/peer indices), placement
-validation, solution validation, on-demand conflict detection, the backtracking
-solver (MRV heuristic), solution counting, candidate computation (bitmask), the
-human-style logical solver (naked/hidden singles, locked candidates, naked/
-hidden pairs, X-Wing), technique-based difficulty rating, puzzle generation
-(tier matching, uniqueness, subset property), game lifecycle (new game, place,
-undo, redo, erase, hint ghost), game options (hints/highlights toggles), the
-daily challenge (seeded determinism, difficulty rotation, persistence),
-teachable hints (finder explanations, walker solving generated puzzles with
-explanations only, board-provable error detection — never solution
-comparison — and a digit-free fallback), module evaluation order
-(DIFFICULTIES initialized in browser order), and
-persistence round-trips, plus the version/release-notes helpers (version
-parsing and comparison, unseen-entry filter, seen-version persistence,
-RELEASE_NOTES format, sw.js CACHE sync, HTML/SW wiring).
+The suites, 144 tests total:
 
-The 23 tour tests cover: step definitions, state save/restore, step installation,
-navigation (next/previous), action execution, completion detection, first-run
-detection, and persistence suspension during the tour.
+- `sudoku-engine.test.js` (59): coordinate helpers (row/col/box/peer indices),
+  placement and solution validation, on-demand conflict detection, game
+  lifecycle (new game, place, undo, redo, erase), game options
+  (hints/highlights toggles), persistence round-trips, difficulty tiers.
+- `sudoku-solver.test.js` (34): the backtracking solver (MRV heuristic),
+  solution counting, candidate computation (bitmask), the human-style logical
+  solver (naked/hidden singles, locked candidates, naked/hidden pairs, X-Wing),
+  technique-based difficulty rating, puzzle generation (tier matching,
+  uniqueness, subset property), the daily challenge (seeded determinism,
+  difficulty rotation, persistence).
+- `sudoku-hints.test.js` (12): teachable hints — finder explanations, walker
+  solving generated puzzles with explanations only (via the canonical
+  `apply_explanation`), board-provable error detection (never solution
+  comparison) and a digit-free fallback, French explanation formatting.
+- `sudoku-ui.test.js` (6): command-level UI handler tests, headless — the
+  hint/check click handlers run without a DOM (render is a no-op) while engine
+  and UI state changes are real. Covers the fallback path, technique target
+  selection, no-blame duplicates, and clean/conflict check behavior.
+- `sudoku-meta.test.js` (10): version/release-notes helpers (parsing,
+  comparison, unseen-entry filter, seen-version persistence, RELEASE_NOTES
+  format), module evaluation order (DIFFICULTIES initialized in browser
+  order), sw.js CACHE sync, HTML/SW wiring.
+- `sudoku-tour.test.js` (23): step definitions, state save/restore, step
+  installation, navigation (next/previous), action execution, completion
+  detection, first-run detection, persistence suspension during the tour.
 
 **Test-loader constraints**: declare only one name per top-level
 `var`/`let`/`const` statement (the name scraper reads the first name only), and
@@ -79,25 +89,23 @@ ES modules, no bundler. `index.html` loads the modules in document order:
 
 ```text
 ../storage.mjs → sudoku-version.mjs → sudoku-release-notes.mjs
+              → sudoku-techniques.mjs → sudoku-board.mjs   (leaf modules)
               → sudoku-logic-solver.mjs → sudoku-engine.mjs
               → sudoku-tour.mjs → sudoku-ui.mjs (DOM boot on DOMContentLoaded)
 ```
 
-Dependency direction: storage → version → release notes → logic solver → engine → tour → UI boot. The logic
-solver and engine form a circular import (the solver imports coordinate helpers
-from the engine; the engine imports technique constants and `rate_difficulty`
-from the solver). The tour and UI also form a circular import (the tour imports
-`render_board` from the UI; the UI imports tour controls from the tour). Both
-are safe because all cross-module access happens at call time, never at
-module-evaluation time — same pattern as ataxx, mastermind, and rummikub.
-**Evaluation-order constraint**: in the browser the engine's module body
-evaluates before the solver's (the solver imports the engine, so the engine's
-graph evaluates first), which means imported `var` bindings are still
-undefined while the engine body runs. `DIFFICULTIES` therefore uses literal
-technique ranges instead of the solver's `TECHNIQUE_*` constants (see the
-comment in sudoku-engine.mjs); a regression test loads the modules in browser
-order (engine before solver) to guard this. The node test loader concatenates
-solver-first and cannot catch evaluation-order bugs on its own.
+Dependency direction: storage → version → release notes → leaves → solver →
+engine → tour → UI boot. The leaf modules (`sudoku-techniques.mjs`,
+`sudoku-board.mjs`) have no imports, so their bindings always initialize
+before any consumer's module body runs — this is what lets `DIFFICULTIES`
+reference the `TECHNIQUE_*` constants directly at evaluation time. The engine
+and the solver no longer import each other (the former circular import is
+broken by the leaf modules); a regression test still loads the modules in
+browser order (engine before solver) to guard evaluation-order regressions.
+The tour and UI still form a circular import (the tour imports `render_board`
+from the UI; the UI imports tour controls from the tour), safe because all
+cross-module access happens at call time, never at module-evaluation time —
+same pattern as ataxx, mastermind, and rummikub.
 The engine is headless (pure logic, no DOM); the UI module owns all DOM access
 and boots on `DOMContentLoaded`, guarded by `typeof document !== 'undefined' &&
 !globalThis.__SUDOKU_NO_BOOT__`.
@@ -107,10 +115,13 @@ and boots on `DOMContentLoaded`, guarded by `typeof document !== 'undefined' &&
 | `index.html` | Game DOM, PWA metadata, ordered module scripts, SW registration. |
 | `sudoku-version.mjs` | Version comparison helpers (`version_number`, `is_newer_version`) and last-version-seen persistence (`sudoku-version-seen` key). DOM-free. |
 | `sudoku-release-notes.mjs` | Release notes data (`RELEASE_NOTES`, newest first), `SUDOKU_VERSION` derived from the newest entry, and the pure `filter_release_notes()`. DOM-free. |
-| `sudoku-logic-solver.mjs` | Human-style logical solver for difficulty rating. Technique constants (`TECHNIQUE_*`), candidate computation (9-bit masks), 6 technique functions (naked/hidden singles, locked candidates, naked/hidden pairs, X-Wing), `logical_solve()` (returns a `contradiction` flag distinguishing a provable impasse from being simply stuck), `rate_difficulty()`. Also exports non-mutating `find_*` functions (one per technique) that locate the first applicable instance and return an explanation object for teachable hints — their scan logic duplicates the `apply_*` functions, keep both in sync. Imports coordinate helpers from the engine. Pure and DOM-free. |
-| `sudoku-engine.mjs` | Rules, 81-element numeric board (0–9, 0 = empty), puzzle generation (diagonal-box seeding + backtracking solver + uniqueness-checked digging with technique-based rating; optional seeded PRNG for the daily challenge), pure on-demand conflict detection (`find_conflicts`), undo history and redo stack, teachable hints (`explain_hint` + `hint_text`: board-provable error detection only — duplicates, zero-candidate cells, technique-derived impasse, never solution comparison — first applicable technique with French explanation, digit-free fallback), persistence. Owns `puzzle`/`solution`/`grid`/`given`/`history`/`redo_stack`/`phase`/`selected`/`difficulty`/`daily_date`/`hints_enabled`/`highlights_enabled`/`hint_cell`/`hint_value`/`save_suspended` + their setters. Re-exports logic-solver symbols. Pure and DOM-free. |
+| `sudoku-techniques.mjs` | Leaf module (no imports): the `TECHNIQUE_*` constants. Always initialized before any consumer's module body runs. |
+| `sudoku-board.mjs` | Leaf module (no imports): board constants (`CELL_COUNT`, `EMPTY`) and pure geometry helpers (`row_of`/`col_of`/`box_of`, unit index lists, `peer_indices`, `is_complete`). Breaking the former engine↔solver circular import. |
+| `sudoku-logic-solver.mjs` | Human-style logical solver for difficulty rating and hints. Candidate computation (9-bit masks), the canonical non-mutating `find_*` scanners (one per technique: naked/hidden singles, locked candidates, naked/hidden pairs, X-Wing — first applicable instance as an explanation object), `apply_explanation()` (the single canonical way a technique modifies board/candidates), `logical_solve()` (find-apply loop; returns a `contradiction` flag distinguishing a provable impasse from being simply stuck), `rate_difficulty()`. Imports only the leaf modules. Pure and DOM-free. |
+| `sudoku-engine.mjs` | Rules, 81-element numeric board (0–9, 0 = empty), puzzle generation (diagonal-box seeding + backtracking solver + uniqueness-checked digging with technique-based rating; optional seeded PRNG for the daily challenge), pure on-demand conflict detection (`find_conflicts`), undo history and redo stack, teachable hints (`explain_hint` + `hint_text`: board-provable error detection only — duplicates, zero-candidate cells, technique-derived impasse, never solution comparison — first applicable technique with French explanation, digit-free fallback), persistence. Owns `puzzle`/`solution`/`grid`/`given`/`history`/`redo_stack`/`phase`/`selected`/`difficulty`/`daily_date`/`hints_enabled`/`highlights_enabled`/`save_suspended` + their setters. `explain_hint` is pure (no side effects): the UI derives the ghost digit and highlights from its result. Re-exports leaf and solver symbols. Pure and DOM-free. |
 | `sudoku-tour.mjs` | 8-step interactive guided tour with demo puzzle, highlights, simulated actions, fake-game save/restore, first-run seen persistence. Imports game state and setters from the engine, `render_board` from the UI. |
-| `sudoku-ui.mjs` | DOM rendering (board, number pad, status, message line under the board), click/keyboard input, new-game modal (difficulty, options, daily challenge button), release-notes modal (header button, focus trap, seen-version tracking), controls (joined undo/redo group, hint, check — conflicts shown on demand via « Vérifier », cleared when the grid changes; a clean check shows « Aucun conflit visible. » on the message line), guided tour wiring, boot (on `DOMContentLoaded`). Owns `cell_buttons`/`conflict_set`/`pending_announcement`/`number_buttons`/`hint_info` + setters, and `modal_last_focus` (internal to the modal focus restore). Loaded last. |
+| `sudoku-ui.mjs` | DOM rendering (board, number pad, status, message line under the board), click/keyboard input, new-game modal (difficulty, options, daily challenge button), release-notes modal (header button, focus trap, seen-version tracking), controls (joined undo/redo group, hint, check — conflicts shown on demand via « Vérifier », cleared when the grid changes; a clean check shows « Aucun conflit visible. » on the message line), guided tour wiring, boot (on `DOMContentLoaded`). Owns `cell_buttons`/`conflict_set`/`pending_announcement`/`number_buttons`/`hint_info` + setters, and `modal_last_focus` (internal to the modal focus restore). The hint ghost derives from `hint_info` (placement techniques ghost their digit in the target cell) — there is no separate engine ghost state. Exports `on_hint_click`/`on_check_click` for headless command tests. Loaded last. |
+| `sudoku-test-helpers.js` | Shared test loader: `mjsToClassic`, module concatenation in dependency order, `localStorage` stub, fixtures, `reset_engine`/`load_puzzle`. Not a test file itself. |
 | `sudoku.css` | Board grid, cells, number pad, status, modal, release notes, tour panel, accessibility styles, dark mode, reduced motion, forced colors. |
 | `sw.js` | Versioned offline cache (`sudoku-v4`) and network-first fetch handler. |
 | `manifest.webmanifest` | Standalone PWA metadata and icon declarations. |
