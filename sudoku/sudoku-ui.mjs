@@ -489,9 +489,8 @@ export function build_release_notes_content(shown) {
 
 export function open_release_notes_modal() {
     if (typeof document === 'undefined') return;
-    if (sudoku_tour_active) {
-        return;
-    }
+    // No tour guard: the notes modal opens above the guided tour too (the
+    // overlay covers the panel); Escape closes the modal first, then the tour.
     var shown = filter_release_notes(RELEASE_NOTES, load_last_version_seen());
     if (shown.length > 0) {
         // Genuinely newer entries: record the newest as seen.
@@ -606,17 +605,18 @@ function boot() {
         }
     });
 
-    // Escape closes modal, tour, or deselects.
+    // Escape closes the topmost layer: an open modal (either one) first,
+    // then the guided tour, then the cell selection.
     document.addEventListener('keydown', function(e) {
         if (e.key === 'Escape') {
-            if (sudoku_tour_active) {
-                e.preventDefault();
-                e.stopImmediatePropagation();
-                sudoku_tour_close();
-            } else if (is_new_game_modal_open()) {
+            if (is_new_game_modal_open()) {
                 close_modal();
             } else if (is_release_notes_modal_open()) {
                 close_release_notes_modal();
+            } else if (sudoku_tour_active) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                sudoku_tour_close();
             } else if (selected >= 0) {
                 deselect();
             }

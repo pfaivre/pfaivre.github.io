@@ -18,7 +18,9 @@ body {
 }
 
 /* Release notes header button: orange while there are unseen news, neutral
-   once consulted. Same pattern as ataxx and mastermind. */
+   once consulted. Same pattern as ataxx and mastermind, but the color follows
+   the header's own text (white in both modes, like .header-back and the h1)
+   rather than the page ink, which is black on the light-mode gray header. */
 .header-notes-link {
     margin-left: auto;
     padding: 0 10px;
@@ -28,7 +30,7 @@ body {
     font-family: inherit;
     font-size: 13px;
     font-weight: 600;
-    color: rgba(var(--ink-color), 0.8);
+    color: rgba(255, 255, 255, 0.85);
     text-decoration: underline;
     text-underline-offset: 3px;
     cursor: pointer;
