@@ -12,83 +12,43 @@
     import '../src/ui/frame.mjs';
     import { AGTransition } from '../src/render/transition.mjs';
     import { draw_seasonal_button_details } from '../src/render/seasonal-button-cache.mjs';
-
     const defaultButton = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
     const identity = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
     const fractional = { a: 2.625, b: 0, c: 0, d: 2.625, e: 0.25, f: 0.5 };
-    // Grouped offscreen compositing is not byte-identical to direct
-    // per-primitive compositing at fractional phases. These explicit,
-    // scenario-specific regression budgets are not universal equivalence
-    // proofs. Every case also bounds changed-pixel count and mean channel
-    // delta; all unspecified cases and every fallback are exact. Real-device
-    // visual sign-off remains a separate release gate.
+    // All cases are exact; fractional direct regressions claim no cache speedup.
     const EXACT_BUDGET = { limit: 0, maxChanged: 0, maxMean: 0 };
-    const FOCUSED_DEVICE_BUDGET = { limit: 4, maxChanged: 5000, maxMean: 1 };
-    const MATRIX_DEVICE_BUDGET = { limit: 5, maxChanged: 6000, maxMean: 1 };
-    // Only the new independent actual-base observations below use this
-    // owner-approved waiver. These are scenario regressions, not universal
-    // bounds, and do not weaken any pre-existing case or fallback budget.
-    const REVIEWED_WAIVER_BUDGET = { limit: 7, maxChanged: 6000, maxMean: 1.1 };
     const failures = [], measurements = [];
-
-    // Direct-vs-blank coverage floors pin each intended visible region. New
-    // floors are the measured nonblank reference counts; existing floors stay
-    // conservative. A missing entry fails instead of allowing a vacuous or
-    // mostly off-canvas reference to pass with only one changed pixel.
+    // Direct-vs-blank floors prevent blank or mostly off-canvas oracles passing vacuously.
     const directMinimums = {
-      'legacy-intersecting-transparent': 200, 'legacy-intersecting-opaque': 200,
-      'legacy-fractional-clip-transparent': 250, 'legacy-fractional-clip-opaque': 250,
-      'legacy-contained-transparent': 4000, 'legacy-contained-opaque': 4000,
-      'device-intersecting-transparent': 1200, 'device-intersecting-opaque': 1200,
-      'device-contained-transparent': 20000, 'device-contained-opaque': 20000,
-      'legacy-scroll-intersecting': 200, 'legacy-scroll-contained': 4000,
-      'device-scroll-intersecting': 1200, 'device-scroll-contained': 20000,
-      'legacy-raw-transparent': 1400, 'legacy-raw-opaque': 1400,
-      'device-raw-transparent': 9000, 'device-raw-opaque': 9000,
-      'legacy-unknown-outer': 4000, 'device-unknown-outer': 20000,
-      'legacy-unclipped': 4000, 'device-unclipped': 20000,
-      'legacy-capture-intersecting': 200, 'device-capture-intersecting': 1200,
-      'legacy-capture-contained': 4000, 'device-capture-contained': 20000,
-      'production-capture-intersecting': 12000, 'production-capture-contained': 100000,
-      'matrix-capture-winter-translation': 10000, 'matrix-capture-autumn-translation': 10000,
-      'disabled-identity-transparent': 4000, 'disabled-identity-opaque': 4000,
-      'disabled-fractional-transparent': 20000, 'disabled-fractional-opaque': 20000,
-      'disabled-rotated-transparent': 3000, 'disabled-rotated-opaque': 3000,
-      'disabled-raw-clip': 9000, 'disabled-unknown-outer': 4000,
-      // Measured from the actual nonblank direct references in Chromium.
-      'device-non-uniform-transparent': 17866, 'device-non-uniform-opaque': 17866,
-      'device-non-uniform-primed-transparent': 17866,
-      'reviewed-winter-14-scale1-transparent': 2579,
-      'reviewed-winter-14-scale1-opaque': 2579,
-      'reviewed-winter-17-scale1-transparent': 2580,
-      'reviewed-winter-13-scale2-opaque': 124510
+      'legacy-intersecting-transparent': 200, 'legacy-fractional-clip-transparent': 250, 'legacy-contained-transparent': 4000,
+      'fractional-intersecting-transparent': 1200, 'fractional-contained-transparent': 20000, 'legacy-scroll-intersecting': 200,
+      'legacy-scroll-contained': 4000, 'fractional-scroll-intersecting': 1200, 'fractional-scroll-contained': 20000,
+      'legacy-raw-transparent': 1400, 'fractional-raw-transparent': 9000, 'legacy-unknown-outer': 4000,
+      'fractional-unknown-outer': 20000, 'legacy-unclipped': 4000, 'fractional-unclipped': 20000,
+      'integer-translation-contained-transparent': 4000, 'legacy-capture-intersecting': 200, 'fractional-capture-intersecting': 1200,
+      'legacy-capture-contained': 4000, 'fractional-capture-contained': 20000, 'production-capture-intersecting': 12000,
+      'production-capture-contained': 100000, 'matrix-capture-winter-translation': 10000, 'matrix-capture-autumn-translation': 10000,
+      'disabled-identity-transparent': 4000, 'disabled-fractional-transparent': 20000, 'disabled-rotated-transparent': 3000,
+      'disabled-raw-clip': 9000, 'disabled-unknown-outer': 4000, 'non-uniform-transparent': 17866,
+      'non-uniform-primed-transparent': 17866, 'low-dpr-seed14-transparent': 2579, 'low-dpr-seed17-transparent': 2580,
+      'large-phase-scale2-opaque': 124510, 'cold-oversized': 1000, 'cold-overflow': 1000
     };
-
     function options(overrides) {
-      return Object.assign({ width: 400, height: 500, scale: 1, button: defaultButton }, overrides || {});
-    }
-
+      return Object.assign({ width: 400, height: 500, scale: 1, button: defaultButton }, overrides || {}); }
     function disabledButton(overrides) {
-      return Object.assign({}, defaultButton, { disabled: true }, overrides || {});
-    }
-
+      return Object.assign({}, defaultButton, { disabled: true }, overrides || {}); }
     function renderer(o) {
       const dpr = o.dpr === undefined ? 1 : o.dpr;
       const backingW = o.backingW || o.width, backingH = o.backingH || o.height;
       const expectedRenderScale = dpr >= 1 && dpr === Math.round(dpr) ? dpr : 1;
-      const canvas = document.createElement('canvas');
-      canvas.width = backingW; canvas.height = backingH;
-      // Renderer.resize() uses the CSS rect, not the requested backing-store
-      // attributes. A detached canvas otherwise has a 0x0 rect and silently
-      // falls back to 544x384, invalidating both comparisons and coverage.
+      const canvas = document.createElement('canvas'); canvas.width = backingW; canvas.height = backingH;
+      // Pin the CSS rect: a detached canvas otherwise falls back to 544x384.
       canvas.getBoundingClientRect = function() {
         return { x: 0, y: 0, left: 0, top: 0, right: o.width, bottom: o.height,
           width: o.width, height: o.height };
       };
-      // Pin DPR only during the synchronous constructor resize so the host
-      // browser cannot change the requested CSS/backing-store geometry.
-      const dprDescriptor = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio');
-      let r;
+      // Pin DPR only during the synchronous constructor resize.
+      const dprDescriptor = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio'); let r;
       try {
         Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: dpr });
         r = new Renderer(canvas);
@@ -105,29 +65,22 @@
           r.canvas.width + 'x' + r.canvas.height + ', dpr ' + r.dpr +
           ', renderScale ' + r.renderScale);
       }
-      r.atlas = null; r.frames = {};
-      r.uiLayout = { scale: o.scale };
+      r.atlas = null; r.frames = {}; r.uiLayout = { scale: o.scale };
       r.ui_frame = { x: 0, y: 0, w: o.frameW || o.width, h: o.frameH || o.height };
       return r;
     }
-
     function minimumDirect(name) {
-      const minimum = directMinimums[name];
+      let minimum = directMinimums[name];
+      if (minimum === undefined) {
+        minimum = directMinimums[name.replace(/-(transparent|opaque)$/, '-transparent')]; }
       if (minimum === undefined) { throw new Error('missing direct coverage floor for ' + name); }
-      return minimum;
-    }
-
-    function budgetFor(o) {
-      return o.budget || EXACT_BUDGET;
-    }
-
+      return minimum; }
     function snapped(r, b) {
       const s = r.uiLayout.scale;
       const x = Math.round(b.x), y = Math.round(b.y), w = Math.round(b.w), h = Math.round(b.h);
       return { x: Math.round(x / s) * s, y: Math.round(y / s) * s,
         w: Math.max(1, Math.round(w / s)) * s, h: Math.max(1, Math.round(h / s)) * s };
     }
-
     function applyClip(r, clip) {
       const ctx = r.ctx, restores = [];
       function raw(rect) {
@@ -152,7 +105,6 @@
       }
       return restores;
     }
-
     function begin(r, m, clip, opaque) {
       const ctx = r.ctx, w = r.canvas.width, h = r.canvas.height;
       ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -162,27 +114,17 @@
       ctx.setTransform(m.a, m.b, m.c, m.d, m.e, m.f);
       return applyClip(r, clip);
     }
-
     function restoreClips(r, restores) {
-      for (let i = restores.length - 1; i >= 0; i--) { restores[i](); }
-    }
-
+      for (let i = restores.length - 1; i >= 0; i--) { restores[i](); } }
     function end(r, restores) {
-      restoreClips(r, restores);
-      r.ctx.setTransform(1, 0, 0, 1, 0, 0);
-    }
-
+      restoreClips(r, restores); r.ctx.setTransform(1, 0, 0, 1, 0, 0); }
     function drawDirect(r, b) {
       const f = snapped(r, b);
       r.draw_wood_face(f.x, f.y, f.w, f.h, false, b.wood_seed);
       draw_seasonal_button_details(r.ctx, f.x, f.y, f.w, f.h,
         b.theme, r.upx(1), b.wood_seed);
     }
-
-    // Independent oracle for base ui.mjs's disabled wood path. In particular,
-    // do not substitute the enabled direct renderer or the tight cache bounds:
-    // legacy transparent padding and independent upx rounding affect rotated
-    // resampling even though they are invisible at identity.
+    // Independent disabled oracle: legacy padding/rounding affect rotated resampling.
     function drawLegacyDisabled(r, b) {
       const f = snapped(r, b), ctx = r.ctx, winter = b.theme === 'winter';
       const padX = winter ? r.upx(1) : 0;
@@ -209,26 +151,23 @@
         ctx.imageSmoothingEnabled = savedSmoothing;
       }
     }
-
-    // Setup only for priming and failure-atomicity checks. Evidence cases
-    // below trace and validate every frame instead of using this helper.
-    function cached(r, o, m, clip, opaque) {
+    // Setup only; evidence cases trace and validate every frame.
+    function repeatButton(r, o, m, clip, opaque) {
       for (let i = 0; i < 3; i++) {
         const restores = begin(r, m, clip, opaque);
         try { r.draw_button(o.button); } finally { end(r, restores); }
       }
     }
-
     function direct(r, o, m, clip, opaque) {
       const restores = begin(r, m, clip, opaque);
       try { drawDirect(r, o.button); } finally { end(r, restores); }
     }
-
-    function directLegacyDisabled(r, o, m, clip, opaque) {
-      const restores = begin(r, m, clip, opaque);
-      try { drawLegacyDisabled(r, o.button); } finally { end(r, restores); }
+    function attemptButton(r, m, button) {
+      const restores = begin(r, m, null, false);
+      try { r.draw_button(button); return false; }
+      catch (e) { return true; }
+      finally { end(r, restores); }
     }
-
     function compareData(aa, bb) {
       let max = 0, changed = 0, total = 0;
       for (let i = 0; i < aa.length; i += 4) {
@@ -242,115 +181,69 @@
       }
       return { max: max, changed: changed, mean: changed ? total / (changed * 4) : 0 };
     }
-
     function canvasData(canvas) {
-      return canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
-    }
-
-    function imageData(r) {
-      return canvasData(r.canvas);
-    }
-
-    function compareCanvases(a, b) {
-      return compareData(imageData(a), imageData(b));
-    }
-
-    function compareLayers(a, b) {
-      return compareData(canvasData(a), canvasData(b));
-    }
-
-    function cacheCount(r, route) {
+      return canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data; }
+    function imageData(r) { return canvasData(r.canvas); }
+    function compareCanvases(a, b) { return compareData(imageData(a), imageData(b)); }
+    function cacheCount(r) {
       const state = r._seasonalButtonCache;
-      return state && state[route] ? Object.keys(state[route].entries).length : 0;
-    }
-
-    // Snapshots retain object/canvas identity as well as values. This lets a
-    // fallback prove that both routes, their scales, entries and position
-    // history are untouched, rather than merely comparing a caller-named count.
-    function snapshotRoute(cache) {
-      if (!cache) { return null; }
-      const entries = cache.entries || {}, positions = cache.positions;
+      return state && state.face && state.face.entries ? Object.keys(state.face.entries).length : 0; }
+    // Snapshots retain complete face-only owner/generation/entry/canvas identity.
+    function snapshotFace(cache) {
+      if (cache === undefined || cache === null) { return cache; }
+      const entries = cache.entries || {};
       return {
-        owner: cache, scale: cache.scale,
+        owner: cache, fields: Object.assign({}, cache), keys: Object.keys(cache).sort(),
+        scale: cache.scale,
         entries: Object.keys(entries).sort().map(key => {
           const entry = entries[key];
           return { key: key, entry: entry, canvas: entry && entry.canvas,
             fields: Object.assign({}, entry) };
-        }),
-        positionsOwner: positions || null,
-        positions: positions ? Object.keys(positions).sort().map(key => {
-          const value = positions[key];
-          return { key: key, value: value, fields: Object.assign({}, value) };
-        }) : null
+        })
       };
     }
-
     function cacheSnapshot(r) {
       const state = r._seasonalButtonCache;
-      return { owner: state, face: snapshotRoute(state && state.face),
-        device: snapshotRoute(state && state.device) };
+      return { owner: state, ownerFields: state ? Object.assign({}, state) : null,
+        ownerKeys: state ? Object.keys(state).sort() : null,
+        face: snapshotFace(state ? state.face : undefined) };
     }
-
     function fieldsEqual(a, b) {
       const ak = Object.keys(a || {}), bk = Object.keys(b || {});
-      return ak.length === bk.length && ak.every(key =>
-        Object.prototype.hasOwnProperty.call(b, key) && a[key] === b[key]);
-    }
-
-    function routeSnapshotEqual(a, b) {
-      if (a === null || b === null) { return a === b; }
-      if (a.owner !== b.owner || a.scale !== b.scale ||
-          a.positionsOwner !== b.positionsOwner ||
+      return ak.length === bk.length && ak.every(key => Object.prototype.hasOwnProperty.call(b, key) && a[key] === b[key]); }
+    function faceSnapshotEqual(a, b) {
+      if (a === undefined || b === undefined || a === null || b === null) { return a === b; }
+      if (a.owner !== b.owner || !fieldsEqual(a.fields, b.fields) ||
+          a.keys.join(',') !== b.keys.join(',') || a.scale !== b.scale ||
           a.entries.length !== b.entries.length) { return false; }
       for (let i = 0; i < a.entries.length; i++) {
         const aa = a.entries[i], bb = b.entries[i];
         if (aa.key !== bb.key || aa.entry !== bb.entry || aa.canvas !== bb.canvas ||
             !fieldsEqual(aa.fields, bb.fields)) { return false; }
       }
-      if ((a.positions === null) !== (b.positions === null)) { return false; }
-      if (a.positions) {
-        if (a.positions.length !== b.positions.length) { return false; }
-        for (let i = 0; i < a.positions.length; i++) {
-          const aa = a.positions[i], bb = b.positions[i];
-          if (aa.key !== bb.key || aa.value !== bb.value ||
-              !fieldsEqual(aa.fields, bb.fields)) { return false; }
-        }
-      }
       return true;
     }
-
     function cacheSnapshotEqual(a, b) {
-      return a.owner === b.owner && routeSnapshotEqual(a.face, b.face) &&
-        routeSnapshotEqual(a.device, b.device);
+      const ownerKeysEqual = a.ownerKeys === null || b.ownerKeys === null ?
+        a.ownerKeys === b.ownerKeys : a.ownerKeys.join(',') === b.ownerKeys.join(',');
+      return a.owner === b.owner && fieldsEqual(a.ownerFields, b.ownerFields) &&
+        ownerKeysEqual && faceSnapshotEqual(a.face, b.face);
     }
-
     function cacheRecords(snapshot) {
-      const records = [];
-      ['face', 'device'].forEach(route => {
-        const cache = snapshot[route];
-        if (cache) {
-          cache.entries.forEach(entry => records.push({ route: route, key: entry.key,
-            entry: entry.entry, canvas: entry.canvas }));
-        }
-      });
-      return records;
-    }
-
+      const records = [], face = snapshot.face;
+      if (face) { face.entries.forEach(entry => records.push({ route: 'face', key: entry.key,
+        entry: entry.entry, canvas: entry.canvas })); }
+      return records; }
     function sameRecord(a, b) {
-      return a.route === b.route && a.key === b.key && a.entry === b.entry &&
-        a.canvas === b.canvas;
-    }
-
+      return a.route === b.route && a.key === b.key && a.entry === b.entry && a.canvas === b.canvas; }
     function addRecord(records, record) {
-      if (!records.some(existing => sameRecord(existing, record))) { records.push(record); }
-    }
-
-    // Instrument the real canvas prototypes for one complete button draw or
-    // capture. Every operation records its destination context canvas, source
-    // canvas and operation type; the originals are restored in finally.
+      if (!records.some(existing => sameRecord(existing, record))) { records.push(record); } }
+    function woodCanvases(r) {
+      const textures = r._woodTextures || {}; return Object.keys(textures).map(key => textures[key]).filter(Boolean); }
+    // Trace real canvas operations; restore both prototypes in finally.
     function traceFrame(r, draw) {
       const before = cacheSnapshot(r), scratchBefore = r._scratch || null, ops = [];
-      const proto = CanvasRenderingContext2D.prototype;
+      const woodBefore = woodCanvases(r), proto = CanvasRenderingContext2D.prototype;
       const originalDrawImage = proto.drawImage, originalFillRect = proto.fillRect;
       proto.drawImage = function(source) {
         const sourceCanvas = source && typeof source.getContext === 'function' ? source : null;
@@ -365,21 +258,28 @@
       };
       let output;
       try { output = draw(); }
-      finally {
-        proto.drawImage = originalDrawImage;
-        proto.fillRect = originalFillRect;
-      }
+      finally { proto.drawImage = originalDrawImage; proto.fillRect = originalFillRect; }
       return { before: before, after: cacheSnapshot(r), scratchBefore: scratchBefore,
-        scratchAfter: r._scratch || null, ops: ops, output: output };
+        scratchAfter: r._scratch || null, woodBefore: woodBefore, woodAfter: woodCanvases(r),
+        ops: ops, output: output, outputCanvas: r.canvas };
     }
-
     function classifyFrame(traced, knownRecords, knownScratch) {
       const beforeRecords = cacheRecords(traced.before), afterRecords = cacheRecords(traced.after);
       const records = knownRecords.slice();
-      afterRecords.forEach(record => addRecord(records, record));
-      beforeRecords.forEach(record => addRecord(records, record));
+      afterRecords.forEach(record => addRecord(records, record)); beforeRecords.forEach(record => addRecord(records, record));
+      const wood = traced.woodBefore.concat(traced.woodAfter).filter((canvas, index, all) =>
+        canvas && all.indexOf(canvas) === index);
+      const sourceCanvases = traced.ops.filter(op => op.type === 'drawImage' && op.source)
+        .map(op => op.source).filter((canvas, index, all) => all.indexOf(canvas) === index);
       const presentations = traced.ops.filter(op => op.destination === traced.output);
-      const presented = [];
+      const wrongOutputOps = traced.output === traced.outputCanvas ? [] : traced.ops.filter(op =>
+        op.destination === traced.outputCanvas);
+      // Offscreen work is valid only when its canvas is a drawImage source; this admits wood/face/scratch bakes and rejects discarded rebakes.
+      const discardedOps = traced.ops.filter(op =>
+        (op.type === 'fillRect' || op.type === 'drawImage') && op.destination &&
+        op.destination !== traced.output && op.destination !== traced.outputCanvas &&
+        sourceCanvases.indexOf(op.destination) < 0);
+      const presented = [], directBlits = [], unrecognizedBlits = [];
       function present(record, op) {
         const existing = presented.find(item => sameRecord(item, record));
         if (existing) { existing.operations++; return; }
@@ -392,138 +292,117 @@
             (record.route === 'disabled-scratch' && traced.scratchAfter === record.canvas) });
       }
       presentations.forEach(op => {
-        if (op.type !== 'drawImage' || !op.source) { return; }
-        records.forEach(record => { if (record.canvas === op.source) { present(record, op); } });
-        if (op.source === traced.scratchBefore || op.source === traced.scratchAfter ||
-            knownScratch.indexOf(op.source) >= 0) {
-          present({ route: 'disabled-scratch', key: null, entry: null, canvas: op.source }, op);
+        if (op.type !== 'drawImage') { return; }
+        let recognized = false;
+        if (op.source && op.args.length === 8) {
+          records.forEach(record => {
+            if (record.canvas === op.source) { present(record, op); recognized = true; }
+          });
+          if (op.source === traced.scratchBefore || op.source === traced.scratchAfter ||
+              knownScratch.indexOf(op.source) >= 0) {
+            present({ route: 'disabled-scratch', key: null, entry: null, canvas: op.source }, op);
+            recognized = true;
+          }
         }
+        // Direct wood is source plus four args; all other blits are invalid.
+        if (!recognized && op.source && op.args.length === 4 && wood.indexOf(op.source) >= 0) {
+          directBlits.push(op); recognized = true;
+        }
+        if (!recognized) { unrecognizedBlits.push(op); }
       });
       const directFills = presentations.filter(op => op.type === 'fillRect').length;
       const face = presented.some(p => p.route === 'face');
-      const device = presented.some(p => p.route === 'device');
       const scratch = presented.some(p => p.route === 'disabled-scratch');
-      let route;
-      if ((face ? 1 : 0) + (device ? 1 : 0) + (scratch ? 1 : 0) > 1 ||
-          ((face || device || scratch) && directFills > 0)) { route = 'mixed'; }
-      else if (face) { route = 'face'; }
-      else if (device) { route = 'device'; }
-      else if (scratch) { route = 'disabled-scratch'; }
-      else if (presentations.length) { route = 'direct'; }
-      else { route = 'blank'; }
+      const direct = directBlits.length > 0 || directFills > 0;
+      const invalid = unrecognizedBlits.length > 0 || discardedOps.length > 0 || wrongOutputOps.length > 0;
+      const route = invalid || (face ? 1 : 0) + (scratch ? 1 : 0) + (direct ? 1 : 0) > 1 ? 'mixed' :
+        face ? 'face' : scratch ? 'disabled-scratch' : direct ? 'direct' : 'blank';
       return Object.assign({}, traced, { presentations: presentations, presented: presented,
-        directFills: directFills, route: route });
+        directFills: directFills, directBlits: directBlits, unrecognizedBlits: unrecognizedBlits,
+        discardedOps: discardedOps, wrongOutputOps: wrongOutputOps, route: route });
     }
-
+    function classifyRealFrame(traced, r, initial, knownRecords, knownScratch) {
+      const frame = classifyFrame(traced, knownRecords, knownScratch);
+      frame.count = cacheCount(r);
+      frame.cacheUnchanged = cacheSnapshotEqual(initial, frame.after);
+      frame.stable = cacheSnapshotEqual(frame.before, frame.after);
+      cacheRecords(frame.after).forEach(record => addRecord(knownRecords, record));
+      if (r._scratch && knownScratch.indexOf(r._scratch) < 0) { knownScratch.push(r._scratch); }
+      return frame;
+    }
     function expectedRoutes(route, expectCached, disabled) {
-      if (!expectCached) {
-        const fallback = disabled ? 'disabled-scratch' : 'direct';
-        return [fallback, fallback, fallback];
-      }
-      return route === 'device' ? ['direct', 'device', 'device'] : ['face', 'face', 'face'];
-    }
-
+      if (!expectCached) { const fallback = disabled ? 'disabled-scratch' : 'direct';
+        return [fallback, fallback, fallback]; }
+      return route === 'face' ? ['face', 'face', 'face'] : null; }
     function presentationFor(frame, route) {
       const matches = frame.presented.filter(p => p.route === route);
-      return matches.length === 1 ? matches[0] : null;
-    }
-
+      return matches.length === 1 ? matches[0] : null; }
     function samePresentation(a, b) {
-      return !!a && !!b && a.key === b.key && a.entry === b.entry && a.canvas === b.canvas;
-    }
-
+      return !!a && !!b && a.key === b.key && a.entry === b.entry && a.canvas === b.canvas; }
     function sequenceError(message) { return { ok: false, error: message }; }
-
     function validateSequence(frames, route, expectCached, disabled) {
       const expected = expectedRoutes(route, expectCached, disabled);
+      if (!expected) { return sequenceError('unknown cached route ' + route); }
       if (frames.length !== 3) { return sequenceError('expected three frames'); }
       for (let i = 0; i < 3; i++) {
-        const frame = frames[i];
+        const frame = frames[i], prefix = 'frame' + (i + 1);
         if (frame.route !== expected[i]) {
-          return sequenceError('frame' + (i + 1) + ' route ' + frame.route + ' != ' + expected[i]);
+          return sequenceError(prefix + ' route ' + frame.route + ' != ' + expected[i] +
+            ' (unrecognized=' + frame.unrecognizedBlits.length +
+            ',discarded=' + frame.discardedOps.length + ')');
         }
-        if (expected[i] === 'direct' && (frame.directFills === 0 || frame.presented.length !== 0)) {
-          return sequenceError('frame' + (i + 1) + ' is not an unassisted direct draw');
+        if (frame.unrecognizedBlits.length || frame.discardedOps.length || frame.wrongOutputOps.length) {
+          return sequenceError(prefix + ' contains invalid or discarded canvas work');
         }
-        if (expected[i] === 'disabled-scratch' &&
-            (!presentationFor(frame, 'disabled-scratch') || frame.presented.some(p =>
-              p.route === 'face' || p.route === 'device'))) {
-          return sequenceError('frame' + (i + 1) + ' is not an independent disabled scratch draw');
+        if (expected[i] === 'direct') {
+          if (frame.directFills === 0 || frame.presented.length !== 0 || frame.directBlits.length !== 1) {
+            return sequenceError(prefix + ' is not one direct wood blit plus seasonal fills');
+          }
         }
-        if (!expectCached && (!frame.cacheUnchanged || !frame.stable)) {
-          return sequenceError('frame' + (i + 1) + ' changed fallback cache state');
+        if (expected[i] === 'disabled-scratch') {
+          const scratch = presentationFor(frame, 'disabled-scratch');
+          if (!scratch || scratch.operations !== 1 || scratch.destinationOps === 0 || !scratch.current) {
+            return sequenceError(prefix + ' is not an independent disabled scratch draw');
+          }
         }
-        if (expectCached && !frame.otherCacheUnchanged) {
-          return sequenceError('frame' + (i + 1) + ' changed the other cache route');
+        if (expected[i] !== 'face' && (!frame.cacheUnchanged || !frame.stable)) {
+          return sequenceError(prefix + ' changed fallback face cache state');
         }
       }
       if (!expectCached) { return { ok: true }; }
-      if (route === 'face') {
-        const first = presentationFor(frames[0], 'face');
-        if (!first || first.operations !== 1 || first.destinationOps === 0 ||
-            first.existedBefore || !first.current || frames[0].stable) {
-          return sequenceError('face frame1 did not stage and present one new entry');
-        }
-        let previous = first;
-        for (let i = 1; i < 3; i++) {
-          const current = presentationFor(frames[i], 'face');
-          if (!current || current.operations !== 1 || current.destinationOps !== 0 ||
-              !current.existedBefore || !current.current || !frames[i].stable ||
-              !samePresentation(previous, current)) {
-            return sequenceError('face frame' + (i + 1) + ' did not hit the same entry without rebake');
-          }
-          previous = current;
-        }
-        return { ok: true };
+      const first = presentationFor(frames[0], 'face');
+      if (!first || first.operations !== 1 || first.destinationOps === 0 ||
+          first.existedBefore || !first.current || frames[0].stable || frames[0].count !== 1 ||
+          frames[0].after.ownerKeys.join(',') !== 'face') {
+        return sequenceError('face frame1 did not stage and present one new face-only entry');
       }
-      if (route === 'device') {
-        if (!frames[0].positionChanged) {
-          return sequenceError('device frame1 did not record moving position history');
+      let previous = first;
+      for (let i = 1; i < 3; i++) {
+        const current = presentationFor(frames[i], 'face');
+        if (!current || current.operations !== 1 || current.destinationOps !== 0 ||
+            !current.existedBefore || !current.current || !frames[i].stable ||
+            frames[i].count !== 1 || !samePresentation(previous, current)) {
+          return sequenceError('face frame' + (i + 1) + ' did not hit the same entry without rebake');
         }
-        const second = presentationFor(frames[1], 'device');
-        if (!second || second.operations !== 1 || !second.current) {
-          return sequenceError('device frame2 did not present one current entry');
-        }
-        if (second.destinationOps === 0) {
-          if (!second.existedBefore || !frames[1].stable) {
-            return sequenceError('device frame2 was not a stable hit or a staged bake');
-          }
-        } else if (frames[1].stable) {
-          return sequenceError('device frame2 rebaked without a cache transition');
-        }
-        const third = presentationFor(frames[2], 'device');
-        if (!third || third.operations !== 1 || third.destinationOps !== 0 ||
-            !third.existedBefore || !third.current || !frames[2].stable ||
-            !samePresentation(second, third)) {
-          return sequenceError('device frame3 did not hit frame2 entry without destination/rebake ops');
-        }
-        return { ok: true };
+        previous = current;
       }
-      return sequenceError('unknown cached route ' + route);
+      return { ok: true };
     }
-
-    function passes(delta, count, expectCached, budget, directDelta, minDirect, cacheOverride) {
-      const exactBudget = budget.limit === 0 && budget.maxChanged === 0 && budget.maxMean === 0;
+    function passes(delta, count, expectCached, directDelta, minDirect, cacheOverride) {
       const cacheOk = cacheOverride === undefined ?
         (expectCached ? count > 0 : count === 0) : cacheOverride;
-      // Coverage and contrast are independent of the cached comparison. The
-      // reference must meet its case-specific floor and contain contrast
-      // greater than the waiver limit, so a nearly blank cache cannot pass.
-      const directVisible = directDelta.changed >= minDirect && directDelta.max > budget.limit;
-      return directVisible && (expectCached || exactBudget) && cacheOk &&
-        delta.max <= budget.limit && delta.changed <= budget.maxChanged &&
-        delta.mean <= budget.maxMean;
+      const directVisible = directDelta.changed >= minDirect && directDelta.max > EXACT_BUDGET.limit;
+      return directVisible && cacheOk && delta.max <= EXACT_BUDGET.limit &&
+        delta.changed <= EXACT_BUDGET.maxChanged && delta.mean <= EXACT_BUDGET.maxMean;
     }
-
-    function verdict(name, frames, route, expectCached, disabled, budget, directDelta, minDirect, primed) {
+    function verdict(name, frames, route, expectCached, disabled, directDelta, minDirect, primed) {
       const expected = expectedRoutes(route, expectCached, disabled);
+      if (!expected) { throw new Error('invalid cached route in case ' + name + ': ' + route); }
       const sequence = validateSequence(frames, route, expectCached, disabled);
       const results = frames.map((frame, i) => {
-        const cachedFrame = expected[i] === 'face' || expected[i] === 'device';
-        const frameBudget = cachedFrame ? budget : EXACT_BUDGET;
-        const override = primed && !expectCached ? frame.cacheUnchanged : undefined;
-        return passes(frame.delta, frame.count, cachedFrame, frameBudget, directDelta,
-          minDirect, override);
+        const cachedFrame = expected[i] === 'face';
+        const override = primed && !cachedFrame ? frame.cacheUnchanged : undefined;
+        return passes(frame.delta, frame.count, cachedFrame, directDelta, minDirect, override);
       });
       const ok = sequence.ok && results.every(Boolean);
       const max = Math.max.apply(null, frames.map(frame => frame.delta.max));
@@ -531,62 +410,42 @@
       const mean = Math.max.apply(null, frames.map(frame => frame.delta.mean));
       const frameText = frames.map((frame, i) => frame.route + ':' + frame.delta.max + '/' +
         frame.delta.changed + '/' + frame.delta.mean.toFixed(3) + (results[i] ? '' : '!')).join(',');
-      const budgetText = frames.map((frame, i) =>
-        (expected[i] === 'face' || expected[i] === 'device' ? budget : EXACT_BUDGET).limit).join('/');
       measurements.push(name + '=' + (ok ? 'PASS' : 'FAIL') +
         '(max=' + max + ',changed=' + changed + ',mean=' + mean.toFixed(3) +
-        ',frames=' + frameText + ',limits=' + budgetText +
-        ',cache=' + frames[frames.length - 1].count + ',direct=' + directDelta.changed +
-        ',directMax=' + directDelta.max + ',minDirect=' + minDirect +
-        ',limit=' + budget.limit + ',maxChanged=' + budget.maxChanged +
-        ',maxMean=' + budget.maxMean + (sequence.ok ? '' : ',routeError=' + sequence.error) + ')');
+        ',frames=' + frameText + ',cache=' + frames[frames.length - 1].count +
+        ',direct=' + directDelta.changed + ',directMax=' + directDelta.max +
+        ',minDirect=' + minDirect + ',limit=0,maxChanged=0,maxMean=0' +
+        (sequence.ok ? '' : ',routeError=' + sequence.error) + ')');
       if (!ok) {
         failures.push(name + ' max=' + max + ' changed=' + changed + ' mean=' + mean +
           ' cache=' + frames[frames.length - 1].count + ' expectedCached=' + expectCached +
-          ' limit=' + budget.limit + ' maxChanged=' + budget.maxChanged +
-          ' maxMean=' + budget.maxMean + ' directChanged=' + directDelta.changed +
-          ' directMax=' + directDelta.max + ' minDirect=' + minDirect +
-          ' frames=' + frameText + ' route=' + (sequence.error || 'ok') +
-          ' pixelFrames=' + results.join('/'));
+          ' directChanged=' + directDelta.changed + ' directMax=' + directDelta.max +
+          ' minDirect=' + minDirect + ' frames=' + frameText +
+          ' route=' + (sequence.error || 'ok') + ' pixelFrames=' + results.join('/'));
       }
     }
-
-    function normalCachedFrame(r, o, m, clip, opaque) {
+    function normalButtonFrame(r, o, m, clip, opaque) {
       const restores = begin(r, m, clip, opaque);
-      try {
-        return traceFrame(r, function() { r.draw_button(o.button); return r.canvas; });
-      } finally { end(r, restores); }
+      try { return traceFrame(r, function() { r.draw_button(o.button); return r.canvas; }); }
+      finally { end(r, restores); }
     }
-
     function normalOracleFrame(r, o, m, clip, opaque, disabled) {
       const restores = begin(r, m, clip, opaque);
-      try {
-        if (disabled) { drawLegacyDisabled(r, o.button); } else { drawDirect(r, o.button); }
-        return r.canvas;
-      } finally { end(r, restores); }
+      try { if (disabled) { drawLegacyDisabled(r, o.button); } else { drawDirect(r, o.button); }
+        return r.canvas; } finally { end(r, restores); }
     }
-
     function normalBlankFrame(r, o, m, clip, opaque) {
       const restores = begin(r, m, clip, opaque);
       try { return r.canvas; } finally { end(r, restores); }
     }
-
     function captureTracedFrame(r) {
-      return traceFrame(r, function() { return AGTransition.capture_content(r); });
-    }
-
+      return traceFrame(r, function() { return AGTransition.capture_content(r); }); }
     function captureFrame(r) { return AGTransition.capture_content(r); }
-
-    function primeCaches(r, button) {
-      const o = options({ button: button });
-      let restores = begin(r, identity, null, false);
-      try { r.draw_button(button); } finally { end(r, restores); }
-      cached(r, o, fractional, null, false);
-    }
-
+    function primeFace(r, button) {
+      repeatButton(r, options({ button: button }), identity, null, false); }
     function validateCase(name, route, expectCached, disabled, o, got, want, blank,
         gotFrame, wantFrame, blankFrame) {
-      if (o.primed) { primeCaches(got, o.button); }
+      if (o.primed) { primeFace(got, o.button); }
       const initial = cacheSnapshot(got), knownRecords = cacheRecords(initial), knownScratch = [];
       if (got._scratch) { knownScratch.push(got._scratch); }
       const frames = [];
@@ -595,32 +454,21 @@
         const traced = gotFrame(got, i), wantCanvas = wantFrame(want, i);
         const wantData = canvasData(wantCanvas);
         if (i === 0) { firstWantData = wantData; }
-        const frame = classifyFrame(traced, knownRecords, knownScratch);
+        const frame = classifyRealFrame(traced, got, initial, knownRecords, knownScratch);
         frame.delta = compareData(canvasData(traced.output), wantData);
-        frame.count = cacheCount(got, route);
-        frame.cacheUnchanged = cacheSnapshotEqual(initial, frame.after);
-        frame.stable = cacheSnapshotEqual(frame.before, frame.after);
-        frame.positionChanged = !routeSnapshotEqual(frame.before.device, frame.after.device);
-        const other = route === 'face' ? 'device' : 'face';
-        frame.otherCacheUnchanged = routeSnapshotEqual(initial[other], frame.after[other]);
         frames.push(frame);
-        cacheRecords(frame.after).forEach(record => addRecord(knownRecords, record));
-        if (got._scratch && knownScratch.indexOf(got._scratch) < 0) { knownScratch.push(got._scratch); }
       }
       const directDelta = compareData(firstWantData, canvasData(blankFrame(blank)));
-      verdict(name, frames, route, expectCached, disabled, budgetFor(o), directDelta,
-        minimumDirect(name), !!o.primed);
+      verdict(name, frames, route, expectCached, disabled, directDelta, minimumDirect(name), !!o.primed);
     }
-
-    function run(name, route, m, clip, opaque, expectCached, overrides) {
+    function run(name, m, clip, opaque, expectCached, overrides) {
       const o = options(overrides), got = renderer(o), want = renderer(o), blank = renderer(o);
-      validateCase(name, route, expectCached, false, o, got, want, blank,
-        r => normalCachedFrame(r, o, m, clip, opaque),
+      validateCase(name, 'face', expectCached, false, o, got, want, blank,
+        r => normalButtonFrame(r, o, m, clip, opaque),
         r => normalOracleFrame(r, o, m, clip, opaque, false),
         r => normalBlankFrame(r, o, m, clip, opaque));
     }
-
-    function runCapture(name, route, m, clip, expectCached, overrides) {
+    function runCapture(name, m, clip, expectCached, overrides) {
       const o = options(overrides), got = renderer(o), want = renderer(o), blank = renderer(o);
       got.ui_draw = function(self) {
         const restores = begin(self, m, clip, false);
@@ -634,23 +482,19 @@
         const restores = begin(self, m, clip, false);
         try {} finally { end(self, restores); }
       };
-      validateCase(name, route, expectCached, false, o, got, want, blank,
+      validateCase(name, 'face', expectCached, false, o, got, want, blank,
         captureTracedFrame, captureFrame, captureFrame);
     }
-
     function runDisabled(name, m, clip, opaque, expectCached, overrides) {
       const o = options(overrides), got = renderer(o), want = renderer(o), blank = renderer(o);
       validateCase(name, 'face', expectCached, true, o, got, want, blank,
-        r => normalCachedFrame(r, o, m, clip, opaque),
+        r => normalButtonFrame(r, o, m, clip, opaque),
         r => normalOracleFrame(r, o, m, clip, opaque, true),
         r => normalBlankFrame(r, o, m, clip, opaque));
     }
-
-    function runProductionCapture(name, clip, expectCached, overrides) {
+    function runProductionCapture(name, clip, overrides) {
       const o = options(overrides), got = renderer(o), want = renderer(o), blank = renderer(o);
       function draw(self, mode) {
-        // capture_content() owns this transform. Never call begin() or
-        // setTransform() here: assert its real baseScale instead of replacing it.
         const m = self.ctx.getTransform(), base = self.dpr / self.renderScale;
         if (!m || m.a !== base || m.d !== base || m.b !== 0 || m.c !== 0 ||
             m.e !== 0 || m.f !== 0) {
@@ -666,15 +510,12 @@
       got.ui_draw = function(self) { draw(self, 'cached'); };
       want.ui_draw = function(self) { draw(self, 'direct'); };
       blank.ui_draw = function(self) { draw(self, 'blank'); };
-      validateCase(name, 'device', expectCached, false, o, got, want, blank,
+      validateCase(name, 'face', false, false, o, got, want, blank,
         captureTracedFrame, captureFrame, captureFrame);
     }
-
     function check(name, ok, details) {
       measurements.push(name + '=' + (ok ? 'PASS' : 'FAIL') + '(' + details + ')');
-      if (!ok) { failures.push(name + ' ' + details); }
-    }
-
+      if (!ok) { failures.push(name + ' ' + details); } }
     function runVerdictNegativeControls() {
       function referenceAt(x, opaque) {
         const o = options({ button: Object.assign({}, defaultButton, { x: x }) }), r = renderer(o);
@@ -691,246 +532,266 @@
       const minimum = minimumDirect('legacy-unclipped');
       const geometryRejected = controls.every(c =>
         c.wholly.changed === 0 && c.partial.changed > 0 &&
-        !passes(zero, 1, true, EXACT_BUDGET, c.wholly, minimum) &&
-        !passes(zero, 1, true, EXACT_BUDGET, c.partial, minimum));
-      const ok = geometryRejected &&
-        !passes(zero, 1, true, FOCUSED_DEVICE_BUDGET,
-          { max: 4, changed: 5000, mean: 0.5 }, minimum) &&
-        !passes(zero, 0, false, FOCUSED_DEVICE_BUDGET, reference, minimum) &&
-        !passes({ max: 0, changed: 5001, mean: 0 }, 1, true,
-          FOCUSED_DEVICE_BUDGET, reference, minimum) &&
-        !passes({ max: 0, changed: 1, mean: 1.001 }, 1, true,
-          FOCUSED_DEVICE_BUDGET, reference, minimum) &&
-        !passes({ max: 5, changed: 1, mean: 0.25 }, 1, true,
-          FOCUSED_DEVICE_BUDGET, reference, minimum) &&
-        !passes({ max: 1, changed: 1, mean: 0.25 }, 0, false,
-          EXACT_BUDGET, reference, minimum) &&
-        !passes(zero, 0, true, EXACT_BUDGET, reference, minimum) &&
-        !passes(zero, 1, false, EXACT_BUDGET, reference, minimum);
+        !passes(zero, 1, true, c.wholly, minimum) &&
+        !passes(zero, 1, true, c.partial, minimum));
+      const exactCachedPass = passes(zero, 1, true, reference, minimum);
+      const ok = geometryRejected && exactCachedPass &&
+        !passes(zero, 1, false, reference, minimum) &&
+        !passes(zero, 0, true, reference, minimum) &&
+        !passes({ max: 1, changed: 0, mean: 0 }, 1, true, reference, minimum) &&
+        !passes({ max: 0, changed: 1, mean: 0 }, 1, true, reference, minimum) &&
+        !passes({ max: 0, changed: 0, mean: 0.01 }, 1, true, reference, minimum) &&
+        !passes(zero, 1, true, { max: 0, changed: 5000, mean: 0 }, minimum);
       check('verdict-negative-controls', ok,
         'wholly=' + controls.map(c => c.wholly.changed).join('/') +
         ',partial=' + controls.map(c => c.partial.changed).join('/') +
-        ',lowContrast/fallback/changed/mean/max/exactNonzero/count=rejected');
+        ',exactCachedPass=' + exactCachedPass + ',lowContrast/count/nonzero=rejected');
     }
-
+    // Real trace -> classification -> cache snapshots; no fabricated route fields.
+    function tracedSequence(r, button, m, callbacks) {
+      const initial = cacheSnapshot(r), knownRecords = cacheRecords(initial), knownScratch = [];
+      if (r._scratch) { knownScratch.push(r._scratch); }
+      const frames = [];
+      for (let i = 0; i < 3; i++) {
+        const restores = begin(r, m, null, false);
+        let traced;
+        try {
+          traced = traceFrame(r, function() { callbacks[i](r, i); return r.canvas; });
+        } finally { end(r, restores); }
+        frames.push(classifyRealFrame(traced, r, initial, knownRecords, knownScratch));
+      }
+      return frames;
+    }
     function runRouteNegativeControls() {
-      const faceCanvas = {}, faceEntry = { canvas: faceCanvas };
-      const deviceCanvas = {}, deviceEntry = { canvas: deviceCanvas };
-      function cachedFrame(route, entry, canvas, staged, stable, existedBefore) {
-        return { route: route, directFills: 0, count: 1, stable: stable,
-          cacheUnchanged: true, otherCacheUnchanged: true,
-          presented: [{ route: route, key: 'art', entry: entry, canvas: canvas,
-            operations: 1, destinationOps: staged ? 1 : 0,
-            existedBefore: existedBefore, current: true }] };
-      }
-      function directFrame(stable) {
-        return { route: 'direct', directFills: 12, presented: [], count: 1,
-          stable: stable, cacheUnchanged: stable, otherCacheUnchanged: true,
-          positionChanged: true };
-      }
-      const goodDevice = [directFrame(false),
-        cachedFrame('device', deviceEntry, deviceCanvas, true, false, false),
-        cachedFrame('device', deviceEntry, deviceCanvas, false, true, true)];
-      const goodFace = [
-        cachedFrame('face', faceEntry, faceCanvas, true, false, false),
-        cachedFrame('face', faceEntry, faceCanvas, false, true, true),
-        cachedFrame('face', faceEntry, faceCanvas, false, true, true)];
-      const staleDirect = goodDevice.slice();
-      staleDirect[2] = directFrame(true); // count remains 1: a stale entry is not evidence.
-      const wrongRoute = goodDevice.slice();
-      wrongRoute[2] = cachedFrame('face', faceEntry, faceCanvas, false, true, true);
-      const reference = { max: 255, changed: 5000, mean: 0.5 };
-      const staleCountPixelPass = passes({ max: 0, changed: 0, mean: 0 }, 1, true,
-        EXACT_BUDGET, reference, minimumDirect('legacy-unclipped'));
-      const ok = validateSequence(goodDevice, 'device', true, false).ok &&
-        validateSequence(goodFace, 'face', true, false).ok && staleCountPixelPass &&
-        !validateSequence(staleDirect, 'device', true, false).ok &&
-        !validateSequence(wrongRoute, 'device', true, false).ok;
+      const button = Object.assign({}, defaultButton);
+      const normal = r => r.draw_button(button);
+      const goodRenderer = renderer(options({ button: button }));
+      const goodFace = tracedSequence(goodRenderer, button, identity, [normal, normal, normal]);
+      const goodFaceResult = validateSequence(goodFace, 'face', true, false);
+      const directRenderer = renderer(options({ button: button }));
+      const goodDirect = tracedSequence(directRenderer, button, fractional, [normal, normal, normal]);
+      const goodDirectResult = validateSequence(goodDirect, 'face', false, false);
+      const wrongRenderer = renderer(options({ button: button }));
+      const wrongRoute = tracedSequence(wrongRenderer, button, identity, [normal, normal, r => {
+        r.ctx.setTransform(fractional.a, fractional.b, fractional.c,
+          fractional.d, fractional.e, fractional.f);
+        r.draw_button(button);
+      }]);
+      const wrongResult = validateSequence(wrongRoute, 'face', true, false);
+      const mixedRenderer = renderer(options({ button: button }));
+      const mixedRoute = tracedSequence(mixedRenderer, button, identity, [normal, normal, r => {
+        r.draw_button(button);
+        const rogue = document.createElement('canvas'); rogue.width = 8; rogue.height = 8;
+        const c = rogue.getContext('2d'); c.fillStyle = '#ffffff'; c.fillRect(0, 0, 8, 8);
+        r.ctx.drawImage(rogue, 0, 0, 8, 8);
+      }]);
+      const mixedResult = validateSequence(mixedRoute, 'face', true, false);
+      const staleRenderer = renderer(options({ button: button }));
+      const staleCanvas = tracedSequence(staleRenderer, button, identity, [normal, normal, r => {
+        r.draw_button(button);
+        const face = r._seasonalButtonCache.face, key = Object.keys(face.entries)[0];
+        const replacement = document.createElement('canvas');
+        replacement.width = face.entries[key].width; replacement.height = face.entries[key].height;
+        face.entries[key] = Object.assign({}, face.entries[key], { canvas: replacement });
+      }]);
+      const staleResult = validateSequence(staleCanvas, 'face', true, false);
+      const rebakeRenderer = renderer(options({ button: button }));
+      const rebake = tracedSequence(rebakeRenderer, button, fractional, [normal, normal, r => {
+        r.draw_button(button);
+        const discarded = document.createElement('canvas'); discarded.width = 78; discarded.height = 59;
+        const c = discarded.getContext('2d');
+        draw_seasonal_button_details(c, 1, 3, 76, 56, 'winter', 1, 13);
+      }]);
+      const rebakeResult = validateSequence(rebake, 'face', false, false);
+      const deviceStructural = validateSequence(goodFace, 'device', true, false);
+      const ok = goodFaceResult.ok && goodDirectResult.ok && !wrongResult.ok &&
+        !mixedResult.ok && !staleResult.ok && !rebakeResult.ok && !deviceStructural.ok &&
+        mixedRoute[2].unrecognizedBlits.length === 1 && rebake[2].discardedOps.length > 0 &&
+        staleCanvas[2].presented.some(p => p.route === 'face' && !p.current);
       check('route-negative-controls', ok,
-        'valid=device/face,staleCountPixelPass=' + staleCountPixelPass +
-        ',finalDirect/wrongRoute=rejected');
+        'real=trace/classify/snapshot,goodFace=' + goodFaceResult.ok +
+        ',goodDirect=' + goodDirectResult.ok + ',deviceStructural=' + deviceStructural.ok +
+        ',wrong=' + wrongRoute.map(f => f.route).join('/') +
+        ',mixed=' + mixedRoute.map(f => f.route).join('/') +
+        ',stale=' + staleCanvas.map(f => f.route).join('/') +
+        ',rebake=' + rebake.map(f => f.route).join('/') +
+        ',errors=' + [wrongResult, mixedResult, staleResult, rebakeResult].map(r => r.error).join('|'));
     }
-
-    function runNativeWoodFailure() {
-      const o = options(), got = renderer(o);
-      const nextButton = Object.assign({}, o.button, { wood_seed: 14 });
-      const nextM = { a: 2.625, b: 0, c: 0, d: 2.625, e: 0.5, f: 0.75 };
-      cached(got, o, fractional, null, false);
-      let restores = begin(got, nextM, null, false);
-      got.draw_button(nextButton); // moving direct frame succeeds
-      end(got, restores);
-      const state = got._seasonalButtonCache.device;
-      const entriesBefore = Object.keys(state.entries).sort().join(',');
-      const positionsBefore = JSON.stringify(state.positions);
-      const scaleBefore = state.scale;
-      got._woodTextures = {}; // deterministic native wood-cache miss
-      const originalCreate = document.createElement;
-      let createCalls = 0, thrown = false;
-      document.createElement = function(tag) {
-        if (tag === 'canvas') {
-          createCalls++;
-          // Call 1 is the staged seasonal details canvas. Call 2 is the
-          // native wood texture allocation and must fail before cache commit.
-          if (createCalls === 2) { throw new Error('forced native wood allocation failure'); }
-        }
-        return originalCreate.call(document, tag);
-      };
-      restores = begin(got, nextM, null, false);
-      try { got.draw_button(nextButton); } catch (e) { thrown = true; }
-      finally {
-        document.createElement = originalCreate;
-        end(got, restores);
+    function runFailureAtomicity() {
+      // Native wood failure during bake and direct fallback preserves cold/primed owners.
+      for (const primed of [false, true]) {
+        const o = options(), r = renderer(o), next = Object.assign({}, o.button, { wood_seed: 14 });
+        if (primed) { primeFace(r, o.button); }
+        const before = cacheSnapshot(r), originalCreate = document.createElement;
+        let createCalls = 0, thrown;
+        r._woodTextures = {};
+        document.createElement = function(tag) {
+          if (tag === 'canvas') {
+            createCalls++;
+            if (createCalls > 1) { throw new Error('forced native wood allocation failure'); }
+          }
+          return originalCreate.call(document, tag);
+        };
+        try { thrown = attemptButton(r, identity, next); }
+        finally { document.createElement = originalCreate; }
+        const ok = thrown && createCalls === 3 && cacheSnapshotEqual(before, cacheSnapshot(r));
+        check((primed ? 'primed' : 'cold') + '-native-wood-failure-atomic', ok,
+          'thrown=' + thrown + ',createCalls=' + createCalls + ',ownerUnchanged=' +
+          cacheSnapshotEqual(before, cacheSnapshot(r)) + ',entries=' + cacheCount(r));
       }
-      const ok = thrown && createCalls === 2 && state.scale === scaleBefore &&
-        Object.keys(state.entries).sort().join(',') === entriesBefore &&
-        JSON.stringify(state.positions) === positionsBefore;
-      check('native-wood-failure-atomic', ok,
-        'thrown=' + thrown + ',createCalls=' + createCalls + ',entries=' +
-        Object.keys(state.entries).length + ',scale=' + state.scale);
+      // Cold allocation fallback is exact and preserves the undefined owner.
+      {
+        const o = options(), got = renderer(o), want = renderer(o), before = cacheSnapshot(got);
+        const originalCreate = document.createElement;
+        let createCalls = 0, thrown;
+        document.createElement = function(tag) {
+          if (tag === 'canvas' && createCalls++ === 0) { throw new Error('forced cold seasonal allocation'); }
+          return originalCreate.call(document, tag);
+        };
+        try { thrown = attemptButton(got, identity, o.button); }
+        finally { document.createElement = originalCreate; }
+        direct(want, o, identity, null, false);
+        const delta = compareCanvases(got, want);
+        const unchanged = cacheSnapshotEqual(before, cacheSnapshot(got));
+        check('cold-allocation-fallback-atomic',
+          !thrown && unchanged && before.owner === undefined && delta.max === 0 && delta.changed === 0,
+          'thrown=' + thrown + ',createCalls=' + createCalls + ',ownerUnchanged=' + unchanged +
+          ',max=' + delta.max + ',changed=' + delta.changed);
+      }
+      // Cold face presentation failure happens after a real staged bake.
+      {
+        const o = options(), r = renderer(o), before = cacheSnapshot(r), original = r.ctx.drawImage;
+        let thrown;
+        r.ctx.drawImage = function() { throw new Error('forced cold face presentation'); };
+        try { thrown = attemptButton(r, identity, o.button); }
+        finally { r.ctx.drawImage = original; }
+        const unchanged = cacheSnapshotEqual(before, cacheSnapshot(r));
+        check('cold-presentation-failure-atomic', thrown && unchanged && before.owner === undefined,
+          'thrown=' + thrown + ',ownerUnchanged=' + unchanged + ',owner=' + r._seasonalButtonCache);
+      }
+      // Direct failure is atomic for both a cold owner and a primed stale face.
+      for (const primed of [false, true]) {
+        const o = options(), r = renderer(o);
+        if (primed) { primeFace(r, o.button); }
+        const before = cacheSnapshot(r), original = r.ctx.drawImage;
+        let thrown;
+        r.ctx.drawImage = function() { throw new Error('forced direct presentation'); };
+        try { thrown = attemptButton(r, fractional, o.button); }
+        finally { r.ctx.drawImage = original; }
+        const unchanged = cacheSnapshotEqual(before, cacheSnapshot(r));
+        check((primed ? 'primed' : 'cold') + '-direct-failure-atomic', thrown && unchanged,
+          'thrown=' + thrown + ',ownerUnchanged=' + unchanged + ',entries=' + cacheCount(r));
+      }
+      // Successful cold presentation creates exactly one face generation/entry.
+      {
+        const o = options(), r = renderer(o);
+        const restores = begin(r, identity, null, false);
+        try { r.draw_button(o.button); } finally { end(r, restores); }
+        const owner = r._seasonalButtonCache, face = owner && owner.face;
+        const key = face && Object.keys(face.entries)[0], entry = face && face.entries[key];
+        const secondRestores = begin(r, identity, null, false);
+        try { r.draw_button(o.button); } finally { end(r, secondRestores); }
+        const ok = owner && Object.keys(owner).join(',') === 'face' && face &&
+          Object.keys(face).sort().join(',') === 'entries,scale' &&
+          Object.keys(face.entries).length === 1 && face.entries[key] === entry && cacheCount(r) === 1;
+        check('cold-face-publication-shape', !!ok,
+          'ownerKeys=' + (owner ? Object.keys(owner).join('/') : 'undefined') +
+          ',entries=' + cacheCount(r) + ',sameEntry=' + !!(face && face.entries[key] === entry));
+      }
     }
-
     try {
-      run('legacy-intersecting-transparent', 'face', identity, [0, 100, 300, 40], false, false);
-      run('legacy-intersecting-opaque', 'face', identity, [0, 100, 300, 40], true, false);
-      run('legacy-fractional-clip-transparent', 'face', identity, [0.25, 100.5, 300, 40.25], false, false);
-      run('legacy-fractional-clip-opaque', 'face', identity, [0.25, 100.5, 300, 40.25], true, false);
-      run('legacy-contained-transparent', 'face', identity, [0, 0, 300, 300], false, true);
-      run('legacy-contained-opaque', 'face', identity, [0, 0, 300, 300], true, true);
-      run('device-intersecting-transparent', 'device', fractional, [0, 100, 300, 40], false, false);
-      run('device-intersecting-opaque', 'device', fractional, [0, 100, 300, 40], true, false);
-      run('device-contained-transparent', 'device', fractional, [0, 0, 300, 300], false, true,
-        { budget: FOCUSED_DEVICE_BUDGET });
-      run('device-contained-opaque', 'device', fractional, [0, 0, 300, 300], true, true,
-        { budget: FOCUSED_DEVICE_BUDGET });
-      run('legacy-scroll-intersecting', 'face', identity, { scroll: [100, 300, 40] }, false, false);
-      run('legacy-scroll-contained', 'face', identity, { scroll: [0, 300, 300] }, true, true);
-      run('device-scroll-intersecting', 'device', fractional, { scroll: [100, 300, 40] }, false, false);
-      run('device-scroll-contained', 'device', fractional, { scroll: [0, 300, 300] }, true, true,
-        { budget: FOCUSED_DEVICE_BUDGET });
-
+      run('legacy-intersecting-transparent', identity, [0, 100, 300, 40], false, false);
+      run('legacy-intersecting-opaque', identity, [0, 100, 300, 40], true, false);
+      run('legacy-fractional-clip-transparent', identity, [0.25, 100.5, 300, 40.25], false, false);
+      run('legacy-fractional-clip-opaque', identity, [0.25, 100.5, 300, 40.25], true, false);
+      run('legacy-contained-transparent', identity, [0, 0, 300, 300], false, true);
+      run('legacy-contained-opaque', identity, [0, 0, 300, 300], true, true);
+      run('fractional-intersecting-transparent', fractional, [0, 100, 300, 40], false, false);
+      run('fractional-intersecting-opaque', fractional, [0, 100, 300, 40], true, false);
+      run('fractional-contained-transparent', fractional, [0, 0, 300, 300], false, false);
+      run('fractional-contained-opaque', fractional, [0, 0, 300, 300], true, false);
+      run('legacy-scroll-intersecting', identity, { scroll: [100, 300, 40] }, false, false);
+      run('legacy-scroll-contained', identity, { scroll: [0, 300, 300] }, true, true);
+      run('fractional-scroll-intersecting', fractional, { scroll: [100, 300, 40] }, false, false);
+      run('fractional-scroll-contained', fractional, { scroll: [0, 300, 300] }, true, false);
       // Raw clips and unknown outer clips must never be treated as clip-free.
-      run('legacy-raw-transparent', 'face', identity, { raw: [0.5, 140.5, 300, 20.25] }, false, false);
-      run('legacy-raw-opaque', 'face', identity, { raw: [0.5, 140.5, 300, 20.25] }, true, false);
-      run('device-raw-transparent', 'device', fractional, { raw: [0.5, 140.5, 300, 20.25] }, false, false);
-      run('device-raw-opaque', 'device', fractional, { raw: [0.5, 140.5, 300, 20.25] }, true, false);
-      run('legacy-unknown-outer', 'face', identity,
-        { outerRaw: [0.5, 100.5, 300, 100], inner: [-1000, -1000, 3000, 3000] }, false, false);
-      run('device-unknown-outer', 'device', fractional,
-        { outerRaw: [0.5, 100.5, 300, 100], inner: [-1000, -1000, 3000, 3000] }, false, false);
-      run('legacy-unclipped', 'face', identity, null, false, true);
-      run('device-unclipped', 'device', fractional, null, false, true,
-        { budget: FOCUSED_DEVICE_BUDGET });
-
-      // Enabled non-uniform axis-aligned CTMs are outside the approved
-      // device-cache family and must remain exact direct draws. The primed
-      // case proves that stale face/device entries and position history cannot
-      // hide a wrong route or a cache write during fallback.
+      run('legacy-raw-transparent', identity, { raw: [0.5, 140.5, 300, 20.25] }, false, false);
+      run('legacy-raw-opaque', identity, { raw: [0.5, 140.5, 300, 20.25] }, true, false);
+      run('fractional-raw-transparent', fractional, { raw: [0.5, 140.5, 300, 20.25] }, false, false);
+      run('fractional-raw-opaque', fractional, { raw: [0.5, 140.5, 300, 20.25] }, true, false);
+      run('legacy-unknown-outer', identity, { outerRaw: [0.5, 100.5, 300, 100], inner: [-1000, -1000, 3000, 3000] }, false, false);
+      run('fractional-unknown-outer', fractional, { outerRaw: [0.5, 100.5, 300, 100], inner: [-1000, -1000, 3000, 3000] }, false, false);
+      run('legacy-unclipped', identity, null, false, true);
+      run('fractional-unclipped', fractional, null, false, false);
+      // Identity scale with integer translation remains a real face-cache hit.
+      const integerTranslation = { a: 1, b: 0, c: 0, d: 1, e: 20, f: -10 };
+      run('integer-translation-contained-transparent', integerTranslation, [-1000, -1000, 3000, 3000], false, true);
+      run('integer-translation-contained-opaque', integerTranslation, [-1000, -1000, 3000, 3000], true, true);
+      // Enabled non-simple CTMs always render direct, including with a primed stale face. Every frame has an exact oracle and an unchanged snapshot.
       const nonUniform = { a: 2.625, b: 0, c: 0, d: 1.5, e: 0.25, f: 0.5 };
-      run('device-non-uniform-transparent', 'device', nonUniform, null, false, false);
-      run('device-non-uniform-opaque', 'device', nonUniform, null, true, false);
-      run('device-non-uniform-primed-transparent', 'device', nonUniform, null, false, false,
-        { primed: true });
-
+      run('non-uniform-transparent', nonUniform, null, false, false);
+      run('non-uniform-opaque', nonUniform, null, true, false);
+      run('non-uniform-primed-transparent', nonUniform, null, false, false, { primed: true });
       // Actual transparent transition layers, including the context swap.
-      runCapture('legacy-capture-intersecting', 'face', identity, [0, 100, 300, 40], false);
-      runCapture('device-capture-intersecting', 'device', fractional, [0, 100, 300, 40], false);
-      runCapture('legacy-capture-contained', 'face', identity, [0, 0, 300, 300], true);
-      runCapture('device-capture-contained', 'device', fractional, [0, 0, 300, 300], true,
-        { budget: FOCUSED_DEVICE_BUDGET });
-
-      // Real production geometry: capture_content() establishes DPR 2.625 and
-      // these callbacks preserve and assert it instead of installing a synthetic CTM.
+      runCapture('legacy-capture-intersecting', identity, [0, 100, 300, 40], false);
+      runCapture('fractional-capture-intersecting', fractional, [0, 100, 300, 40], false);
+      runCapture('legacy-capture-contained', identity, [0, 0, 300, 300], true);
+      runCapture('fractional-capture-contained', fractional, [0, 0, 300, 300], false);
+      // Real 390x844 DPR 2.625 capture geometry; never replace its CTM.
       const productionGeometry = { width: 390, height: 844, backingW: 1024, backingH: 2216,
         dpr: 2.625, scale: 2, frameW: 390, frameH: 844 };
-      runProductionCapture('production-capture-intersecting', { scroll: [0, 390, 740] }, false,
-        Object.assign({}, productionGeometry, { button:
-          { x: 32, y: 732, w: 152, h: 112, wood: true, wood_seed: 13, theme: 'winter' } }));
-      runProductionCapture('production-capture-contained', { scroll: [0, 390, 740] }, true,
-        Object.assign({}, productionGeometry, { budget: FOCUSED_DEVICE_BUDGET, button:
-          { x: 32, y: 140, w: 152, h: 112, wood: true, wood_seed: 13, theme: 'winter' } }));
-
+      [['intersecting', 732], ['contained', 140]].forEach(test => {
+        runProductionCapture('production-capture-' + test[0], { scroll: [0, 390, 740] },
+          Object.assign({}, productionGeometry, { button:
+            { x: 32, y: test[1], w: 152, h: 112, wood: true, wood_seed: 13, theme: 'winter' } })); });
       // Disabled buttons use an independent legacy-base oracle and exact zero.
-      runDisabled('disabled-identity-transparent', identity, null, false, true,
-        { button: disabledButton() });
-      runDisabled('disabled-identity-opaque', identity, null, true, true,
-        { button: disabledButton() });
-      runDisabled('disabled-fractional-transparent', fractional, null, false, true,
-        { button: disabledButton() });
-      runDisabled('disabled-fractional-opaque', fractional, null, true, true,
-        { button: disabledButton() });
+      runDisabled('disabled-identity-transparent', identity, null, false, true, { button: disabledButton() });
+      runDisabled('disabled-identity-opaque', identity, null, true, true, { button: disabledButton() });
+      runDisabled('disabled-fractional-transparent', fractional, null, false, true, { button: disabledButton() });
+      runDisabled('disabled-fractional-opaque', fractional, null, true, true, { button: disabledButton() });
       const rotated = { a: 0.7, b: 0.7, c: -0.7, d: 0.7, e: 100.25, f: 50.5 };
-      runDisabled('disabled-rotated-transparent', rotated, null, false, false,
-        { button: disabledButton() });
-      runDisabled('disabled-rotated-opaque', rotated, null, true, false,
-        { button: disabledButton() });
-      runDisabled('disabled-raw-clip', fractional, { raw: [0.5, 140.5, 300, 20.25] }, false, false,
-        { button: disabledButton() });
-      runDisabled('disabled-unknown-outer', identity,
-        { outerRaw: [0.5, 100.5, 300, 100], inner: [-1000, -1000, 3000, 3000] }, false, false,
-        { button: disabledButton() });
-
-      runNativeWoodFailure();
+      runDisabled('disabled-rotated-transparent', rotated, null, false, false, { button: disabledButton() });
+      runDisabled('disabled-rotated-opaque', rotated, null, true, false, { button: disabledButton() });
+      runDisabled('disabled-raw-clip', fractional, { raw: [0.5, 140.5, 300, 20.25] }, false, false, { button: disabledButton() });
+      runDisabled('disabled-unknown-outer', identity, { outerRaw: [0.5, 100.5, 300, 100], inner: [-1000, -1000, 3000, 3000] }, false, false, { button: disabledButton() });
+      // Cold dimension/pixel-cap rejection is a direct, owner-preserving fallback.
+      run('cold-oversized', identity, null, false, false, { button: { x: 24, y: 140, w: 5000, h: 56, wood: true, wood_seed: 13, theme: 'winter' } });
+      run('cold-overflow', identity, null, false, false, { button: { x: 24, y: 140, w: 400, h: 400, wood: true, wood_seed: 13, theme: 'winter' } });
+      runFailureAtomicity();
       runVerdictNegativeControls();
       runRouteNegativeControls();
-
-      // Production-like scale/phase/season matrix. Only intended cached routes
-      // receive the matrix budget; capacity and every other fallback stay exact.
-      // Index 3 is the common integer-DPR fractional menu-push translation and
-      // is explicitly included in the residual waiver scope.
+      // Exact direct scale/phase/season regressions; no fractional speedup claim.
       const fractionalTranslation = { a: 1, b: 0, c: 0, d: 1, e: 0.25, f: 0.5 };
       const matrixTransforms = [
         { a: 1.5, b: 0, c: 0, d: 1.5, e: 0.25, f: 0.5 },
         { a: 2.625, b: 0, c: 0, d: 2.625, e: 0.75, f: 0.25 },
-        { a: 3.75, b: 0, c: 0, d: 3.75, e: 0.5, f: 0.75 },
-        fractionalTranslation
-      ];
+        { a: 3.75, b: 0, c: 0, d: 3.75, e: 0.5, f: 0.75 }, fractionalTranslation];
       const matrixMinimums = [30000, 90000, 200000, 10000];
       ['winter', 'autumn'].forEach(theme => {
         matrixTransforms.forEach((m, index) => {
           [false, true].forEach(opaque => {
-            // Autumn at 3.75x exceeds the device-canvas pixel cap and must
-            // retain the exact direct fallback instead of publishing an entry.
-            const expectCached = !(theme === 'autumn' && index === 2);
             const name = 'matrix-' + theme + '-' + index + '-' + (opaque ? 'opaque' : 'transparent');
             directMinimums[name] = matrixMinimums[index];
-            run(name, 'device', m, [-1000, -1000, 3000, 3000], opaque, expectCached,
-              { width: 700, height: 1000, scale: 2,
-                budget: expectCached ? MATRIX_DEVICE_BUDGET : EXACT_BUDGET,
-                button: { x: 32, y: 140, w: 152, h: 112, wood: true, wood_seed: 13, theme: theme } });
+            run(name, m, [-1000, -1000, 3000, 3000], opaque, false,
+              { width: 700, height: 1000, scale: 2, button: { x: 32, y: 140, w: 152, h: 112, wood: true, wood_seed: 13, theme: theme } });
           });
         });
       });
       ['winter', 'autumn'].forEach(theme => {
-        runCapture('matrix-capture-' + theme + '-translation', 'device', fractionalTranslation,
-          [-1000, -1000, 3000, 3000], true,
-          { width: 700, height: 1000, scale: 2, budget: MATRIX_DEVICE_BUDGET,
-            button: { x: 32, y: 140, w: 152, h: 112, wood: true, wood_seed: 13, theme: theme } });
+        runCapture('matrix-capture-' + theme + '-translation', fractionalTranslation, [-1000, -1000, 3000, 3000], false,
+          { width: 700, height: 1000, scale: 2, button: { x: 32, y: 140, w: 152, h: 112, wood: true, wood_seed: 13, theme: theme } });
       });
-
-      // Owner-approved independent actual-base scenario regressions, not
-      // universal bounds. Independent observations include max 7 / 386 /
-      // 1.048 (seed 14 transparent), max 7 / 569 / 0.856 (seed 14 opaque),
-      // max 6 / 375 / 1.067 (seed 17 transparent), and max 4 / 5884 / 0.526
-      // (seed 13 at UI scale 2, opaque). Only these cases use the separate
-      // REVIEWED_WAIVER_BUDGET; every direct/fallback frame remains exact.
-      const reviewedSmall = { a: 0.75, b: 0, c: 0, d: 0.75, e: 0.1, f: 0.9 };
-      run('reviewed-winter-14-scale1-transparent', 'device', reviewedSmall, null, false, true,
-        { budget: REVIEWED_WAIVER_BUDGET,
-          button: Object.assign({}, defaultButton, { wood_seed: 14 }) });
-      run('reviewed-winter-14-scale1-opaque', 'device', reviewedSmall, null, true, true,
-        { budget: REVIEWED_WAIVER_BUDGET,
-          button: Object.assign({}, defaultButton, { wood_seed: 14 }) });
-      run('reviewed-winter-17-scale1-transparent', 'device', reviewedSmall, null, false, true,
-        { budget: REVIEWED_WAIVER_BUDGET,
-          button: Object.assign({}, defaultButton, { wood_seed: 17 }) });
-      const reviewedLarge = { a: 2.625, b: 0, c: 0, d: 2.625, e: 0.9, f: 0.1 };
-      run('reviewed-winter-13-scale2-opaque', 'device', reviewedLarge, null, true, true,
-        { width: 700, height: 1000, scale: 2, budget: REVIEWED_WAIVER_BUDGET,
-          button: { x: 32, y: 140, w: 152, h: 112, wood: true, wood_seed: 13, theme: 'winter' } });
+      // Previous low-DPR/phase scenarios remain as direct regressions.
+      const lowDpr = { a: 0.75, b: 0, c: 0, d: 0.75, e: 0.1, f: 0.9 };
+      run('low-dpr-seed14-transparent', lowDpr, null, false, false, { button: Object.assign({}, defaultButton, { wood_seed: 14 }) });
+      run('low-dpr-seed14-opaque', lowDpr, null, true, false, { button: Object.assign({}, defaultButton, { wood_seed: 14 }) });
+      run('low-dpr-seed17-transparent', lowDpr, null, false, false, { button: Object.assign({}, defaultButton, { wood_seed: 17 }) });
+      const largePhase = { a: 2.625, b: 0, c: 0, d: 2.625, e: 0.9, f: 0.1 };
+      run('large-phase-scale2-opaque', largePhase, null, true, false,
+        { width: 700, height: 1000, scale: 2, button: { x: 32, y: 140, w: 152, h: 112, wood: true, wood_seed: 13, theme: 'winter' } });
     } catch (e) {
       failures.push(e.message + ' @ ' + (e.stack || '').split('\n')[1]);
     }
-
     document.getElementById('result').textContent =
       (failures.length ? 'RESULT FAIL ' : 'RESULT PASS ') +
       measurements.join(' ') + (failures.length ? ' ERRORS=' + failures.join(' ; ') : '');

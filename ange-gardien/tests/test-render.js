@@ -816,7 +816,7 @@ test('render: hovered seasonal buttons keep the direct wood-wash and detail orde
     }
 });
 
-function seasonal_device_harness() {
+function seasonal_transform_harness() {
     const mainCalls = [], canvases = [], stack = [];
     let transform = { a: 2.625, b: 0, c: 0, d: 2.625, e: 0.25, f: 0.5 };
     const mainCtx = { fillStyle: '', globalAlpha: 1, imageSmoothingEnabled: false,
@@ -834,21 +834,19 @@ function seasonal_device_harness() {
         translate: function() {}, rotate: function() {} };
     const origDocument = globalThis.document;
     globalThis.document = { createElement: function() {
-        const calls = [], transforms = [];
+        const calls = [];
         const ctx = { fillStyle: '', globalAlpha: 1, imageSmoothingEnabled: true,
             fillRect: function() { calls.push({ type: 'fillRect', style: this.fillStyle, args: Array.prototype.slice.call(arguments) }); },
             clearRect: function() { calls.push({ type: 'clearRect', args: Array.prototype.slice.call(arguments) }); },
             drawImage: function() { calls.push({ type: 'drawImage', args: Array.prototype.slice.call(arguments) }); },
-            setTransform: function(a, b, c, d, e, f) { transforms.push([a, b, c, d, e, f]); },
             strokeRect: function() {}, save: function() {}, restore: function() {},
             translate: function() {}, rotate: function() {} };
         const canvas = { width: 0, height: 0, getContext: function() { return ctx; } };
-        canvases.push({ canvas, ctx, calls, transforms });
+        canvases.push({ canvas, ctx, calls });
         return canvas;
     } };
     const r = new R.Renderer({ width: 0, height: 0, getContext: function() { return mainCtx; } });
     r.atlas = null; r.frames = {};
-    r.dpr = 2.625; r.renderScale = 1;
     r.uiLayout = { scale: 1 };
     r.wood_texture = function(w, h) { return { width: w, height: h }; };
     return { r, mainCtx, mainCalls, canvases,
@@ -856,207 +854,219 @@ function seasonal_device_harness() {
         restore: function() { globalThis.document = origDocument; } };
 }
 
-test('render: fractional seasonal faces use settled phase-baked device blits', () => {
-    const h = seasonal_device_harness();
+function seasonal_cache_snapshot(r) {
+    const owner = r._seasonalButtonCache;
+    const face = owner ? owner.face : undefined;
+    const entries = face && face.entries ? face.entries : {};
+    return {
+        owner: owner, ownerFields: owner ? Object.assign({}, owner) : null,
+        ownerKeys: owner ? Object.keys(owner).sort() : null,
+        face: face, faceFields: face ? Object.assign({}, face) : null,
+        faceKeys: face ? Object.keys(face).sort() : null,
+        scale: face ? face.scale : undefined,
+        entries: Object.keys(entries).sort().map(key => {
+            const entry = entries[key];
+            return { key: key, entry: entry, canvas: entry && entry.canvas,
+                fields: Object.assign({}, entry) };
+        })
+    };
+}
+
+function seasonal_fields_equal(a, b) {
+    const ak = Object.keys(a || {}), bk = Object.keys(b || {});
+    return ak.length === bk.length && ak.every(key =>
+        Object.prototype.hasOwnProperty.call(b, key) && a[key] === b[key]);
+}
+
+function assert_seasonal_cache_unchanged(before, r, message) {
+    const after = seasonal_cache_snapshot(r);
+    assertEqual(after.owner, before.owner, message + ': owner identity');
+    assertDeepEqual(after.ownerKeys, before.ownerKeys, message + ': owner shape');
+    assertTrue(seasonal_fields_equal(after.ownerFields, before.ownerFields), message + ': owner fields');
+    assertEqual(after.face, before.face, message + ': face generation identity');
+    assertDeepEqual(after.faceKeys, before.faceKeys, message + ': face generation shape');
+    assertTrue(seasonal_fields_equal(after.faceFields, before.faceFields), message + ': face generation fields');
+    assertEqual(after.scale, before.scale, message + ': generation scale');
+    assertEqual(after.entries.length, before.entries.length, message + ': entry count');
+    for (let i = 0; i < before.entries.length; i++) {
+        const a = before.entries[i], b = after.entries[i];
+        assertEqual(b.key, a.key, message + ': entry key ' + i);
+        assertEqual(b.entry, a.entry, message + ': entry identity ' + i);
+        assertEqual(b.canvas, a.canvas, message + ': canvas identity ' + i);
+        assertTrue(seasonal_fields_equal(b.fields, a.fields), message + ': entry fields ' + i);
+    }
+}
+
+function assert_direct_draw_calls(h, callBefore, message) {
+    const calls = h.mainCalls.slice(callBefore);
+    const fills = calls.filter(c => c.type === 'fillRect').length;
+    assertTrue(fills > 100, message + ': direct seasonal rasterization (fills=' + fills + ')');
+    const blits = calls.filter(c => c.type === 'drawImage');
+    assertEqual(blits.length, 1, message + ': exactly one direct wood blit');
+    assertEqual(blits[0].args.length, 5, message + ': direct wood uses source plus four arguments');
+}
+
+function assert_direct_seasonal_frames(h, base, count, message) {
+    for (let i = 0; i < count; i++) {
+        const before = seasonal_cache_snapshot(h.r);
+        const canvasBefore = h.canvases.length, callBefore = h.mainCalls.length;
+        h.r.draw_button(base);
+        const frame = message + ' frame ' + (i + 1);
+        assert_seasonal_cache_unchanged(before, h.r, frame);
+        assertEqual(h.canvases.length, canvasBefore, frame + ': no seasonal canvas allocation');
+        assert_direct_draw_calls(h, callBefore, frame);
+    }
+}
+
+test('render: enabled non-simple seasonal transforms allocate nothing and render direct every frame', () => {
     const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
-    const draws = () => h.mainCalls.filter(c => c.type === 'drawImage' && c.args.length === 3);
+    const cases = [
+        ['fractional', { a: 2.625, b: 0, c: 0, d: 2.625, e: 0.25, f: 0.5 }],
+        ['non-uniform', { a: 2.625, b: 0, c: 0, d: 1.5, e: 0.25, f: 0.5 }],
+        ['low-DPR', { a: 0.75, b: 0, c: 0, d: 0.75, e: 0.1, f: 0.9 }],
+        ['fractional-translation', { a: 1, b: 0, c: 0, d: 1, e: 0.25, f: 0.5 }],
+        ['rotated', { a: 0.7, b: 0.7, c: -0.7, d: 0.7, e: 100.25, f: 50.5 }]
+    ];
+    for (const item of cases) {
+        const h = seasonal_transform_harness();
+        try {
+            h.setTransform(item[1]);
+            assert_direct_seasonal_frames(h, base, 3, item[0]);
+            assertEqual(h.r._seasonalButtonCache, undefined, item[0] + ': cold owner stays undefined');
+        } finally { h.restore(); }
+    }
+});
+
+test('render: enabled fractional seasonal draws preserve a primed stale face without writes', () => {
+    const h = seasonal_transform_harness();
+    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
+    try {
+        h.setTransform({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 });
+        h.r.draw_button(base);
+        assertEqual(h.canvases.length, 1, 'identity primes one face');
+        h.setTransform({ a: 2.625, b: 0, c: 0, d: 2.625, e: 0.25, f: 0.5 });
+        assert_direct_seasonal_frames(h, base, 3, 'primed fractional fallback');
+        assertEqual(Object.keys(h.r._seasonalButtonCache.face.entries).length, 1,
+            'the stale face entry is retained but never presented');
+    } finally { h.restore(); }
+});
+
+test('render: successful cold integer-translation presentation creates one lazy face generation', () => {
+    const h = seasonal_transform_harness();
+    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
+    try {
+        h.setTransform({ a: 1, b: 0, c: 0, d: 1, e: 20, f: -10 });
+        assertEqual(h.r._seasonalButtonCache, undefined, 'cold owner begins undefined');
+        h.r.draw_button(base);
+        const owner = h.r._seasonalButtonCache, face = owner.face;
+        assertDeepEqual(Object.keys(owner), ['face'], 'the owner has a face-only shape');
+        assertDeepEqual(Object.keys(face).sort(), ['entries', 'scale'], 'the generation has no auxiliary history');
+        assertEqual(Object.keys(face.entries).length, 1, 'cold success publishes exactly one entry');
+        assertEqual(h.canvases.length, 1, 'cold success allocates exactly one seasonal canvas');
+        const key = Object.keys(face.entries)[0], entry = face.entries[key];
+        const before = seasonal_cache_snapshot(h.r), callBefore = h.mainCalls.length;
+        h.r.draw_button(base);
+        assert_seasonal_cache_unchanged(before, h.r, 'integer-translation cache hit');
+        assertEqual(h.canvases.length, 1, 'the integer-translation hit does not rebake');
+        assertEqual(face.entries[key], entry, 'the hit retains the same entry');
+        const blits = h.mainCalls.slice(callBefore).filter(c => c.type === 'drawImage');
+        assertEqual(blits.length, 1, 'the hit presents one face blit');
+        assertEqual(blits[0].args.length, 9, 'the face blit retains its full source/destination shape');
+        assertEqual(blits[0].args[0], entry.canvas, 'the hit presents the published canvas');
+    } finally { h.restore(); }
+});
+
+test('render: cold re-entrant face presentation cannot publish a stale generation', () => {
+    const h = seasonal_face_harness();
+    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
+    const originalDraw = h.mainCtx.drawImage;
+    let reentered = false;
+    h.mainCtx.drawImage = function() {
+        if (!reentered) {
+            reentered = true;
+            h.r.draw_button(Object.assign({}, base, { wood_seed: 14 }));
+        }
+        return originalDraw.apply(this, arguments);
+    };
     try {
         h.r.draw_button(base);
-        assertEqual(h.canvases.length, 0, 'the first position frame keeps the direct path');
-        assertTrue(h.mainCalls.filter(c => c.type === 'fillRect').length > 100,
-            'the moving fallback retains seasonal rasterization');
-
-        h.r.draw_button(base);
-        assertEqual(h.canvases.length, 1, 'the second settled frame bakes one device face');
-        const face = h.canvases[0].canvas;
-        const bakeCalls = h.canvases[0].calls.length;
-        assertDeepEqual([face.width, face.height], [210, 44],
-            'the bake covers the cropped details at backing resolution');
-        assertDeepEqual(h.canvases[0].transforms[0], [2.625, 0, 0, 2.625, 2.625, 2.125],
-            'the bake preserves the fractional device phase');
-        assertDeepEqual(draws()[0].args.slice(1), [58, 358],
-            'presentation uses the integer device origin');
-        assertDeepEqual(draws()[0].transform, { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 },
-            'presentation is a one-to-one identity blit');
-
-        h.r.draw_button(base);
-        assertEqual(h.canvases.length, 1, 'a settled repeat is a cache hit');
-        assertEqual(h.canvases[0].calls.length, bakeCalls, 'a hit does not rebake');
-
-        const moved = Object.assign({}, base, { x: 32, y: 148 });
-        h.r.draw_button(moved);
-        assertEqual(h.canvases.length, 1, 'a changed position uses the direct path for one frame');
-        h.r.draw_button(moved);
-        assertEqual(h.canvases.length, 1, 'the same phase at a new integer position shares artwork');
-        assertEqual(draws()[draws().length - 1].args[0], face, 'the moved button reuses the same canvas');
-        assertDeepEqual(draws()[draws().length - 1].args.slice(1), [79, 379],
-            'only the presentation origin changes with position');
-
-        const shifted = Object.assign({}, base, { x: 33, y: 148 });
-        h.r.draw_button(shifted);
-        h.r.draw_button(shifted);
-        assertEqual(h.canvases.length, 2, 'a different fractional phase has a distinct bake');
-
-        h.setTransform({ a: 1.5, b: 0, c: 0, d: 1.5, e: 0, f: 0 });
-        h.r.draw_button(base);
-        h.r.draw_button(base);
-        assertEqual(h.canvases.length, 3, 'backing scale is part of the device cache key');
-
-        const beforeFallback = h.canvases.length;
-        h.setTransform({ a: 2.625, b: 1, c: 0, d: 2.625, e: 0.25, f: 0.5 });
-        h.r.draw_button(Object.assign({}, base, { x: 100, y: 200 }));
-        assertEqual(h.canvases.length, beforeFallback, 'rotated transforms retain the direct fallback');
+        assertTrue(reentered, 'the presentation really re-entered the renderer');
+        const owner = h.r._seasonalButtonCache;
+        assertDeepEqual(Object.keys(owner), ['face'], 're-entrancy still creates a face-only owner');
+        assertDeepEqual(Object.keys(owner.face.entries), ['76,56,winter,14'],
+            'the outer stale preparation cannot overwrite the current generation');
+        assertEqual(h.canvases.length, 2, 'both real presentations staged their own bake');
     } finally {
+        h.mainCtx.drawImage = originalDraw;
         h.restore();
     }
 });
 
 test('render: disabled rotated seasonal buttons retain legacy scratch geometry', () => {
-    const h = seasonal_device_harness();
+    const h = seasonal_transform_harness();
     const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13,
         theme: 'winter', disabled: true };
     try {
         h.setTransform({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 });
         h.r.draw_button(base);
         assertEqual(h.canvases.length, 1, 'identity primes the shared face cache');
+        const before = seasonal_cache_snapshot(h.r);
         h.setTransform({ a: 0.7, b: 0.7, c: -0.7, d: 0.7, e: 100.25, f: 50.5 });
         h.r.draw_button(base);
+        assert_seasonal_cache_unchanged(before, h.r, 'disabled rotation');
         assertEqual(h.canvases.length, 2, 'rotation allocates only the legacy shared scratch');
         const scratch = h.canvases[1].canvas;
         assertEqual(h.r._scratch, scratch, 'the fallback uses the renderer-owned scratch');
         assertDeepEqual([scratch.width, scratch.height], [78, 74],
             'legacy padX=1, padTop=6 and padBottom=12 survive rotation fallback');
-        assertEqual(Object.keys(h.r._seasonalButtonCache.face.entries).length, 1,
-            'rotation does not publish a tight rotated face');
-        assertEqual(h.r._seasonalButtonCache.device, null,
-            'disabled rotation never enters the enabled device-cache route');
         const draw = h.mainCalls.filter(c => c.type === 'drawImage').pop();
         assertDeepEqual(draw.args.slice(1), [0, 0, 78, 74, 23, 134, 78, 74],
             'legacy source and destination are preserved under rotation');
         assertEqual(draw.alpha, 0.35, 'disabled alpha is still composited once');
         assertEqual(h.mainCtx.globalAlpha, 1, 'disabled alpha is restored');
         assertEqual(h.r.ctx, h.mainCtx, 'the main context is restored');
-    } finally {
-        h.restore();
+    } finally { h.restore(); }
+});
+
+test('render: disabled supported axis-aligned CTMs keep the shared face cache', () => {
+    const transforms = [
+        { a: 2.625, b: 0, c: 0, d: 2.625, e: 0.25, f: 0.5 },
+        { a: 2.625, b: 0, c: 0, d: 1.5, e: 0.25, f: 0.5 }
+    ];
+    for (const m of transforms) {
+        const h = seasonal_transform_harness();
+        const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13,
+            theme: 'winter', disabled: true };
+        try {
+            h.setTransform(m);
+            h.r.draw_button(base);
+            h.r.draw_button(base);
+            assertEqual(h.canvases.length, 1, 'supported disabled draws share one face bake');
+            assertDeepEqual([h.canvases[0].canvas.width, h.canvases[0].canvas.height], [78, 59],
+                'the supported cache retains canonical tight artwork bounds');
+            assertDeepEqual(Object.keys(h.r._seasonalButtonCache), ['face'],
+                'disabled caching publishes no auxiliary route');
+            assertEqual(Object.keys(h.r._seasonalButtonCache.face.entries).length, 1,
+                'disabled behavior publishes one shared face entry');
+        } finally { h.restore(); }
     }
 });
 
-test('render: disabled supported fractional CTM keeps the shared face cache', () => {
-    const h = seasonal_device_harness();
-    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13,
-        theme: 'winter', disabled: true };
-    try {
-        h.r.draw_button(base);
-        h.r.draw_button(base);
-        assertEqual(h.canvases.length, 1, 'supported disabled fractional draws share one face bake');
-        assertDeepEqual([h.canvases[0].canvas.width, h.canvases[0].canvas.height], [78, 59],
-            'the supported cache retains canonical tight artwork bounds');
-        assertEqual(h.r._seasonalButtonCache.device, null,
-            'disabled fractional draws do not enter the enabled device route');
-    } finally {
-        h.restore();
-    }
-});
-
-test('render: seasonal cache tracks CTM movement and rejects unsupported state', () => {
-    const h = seasonal_device_harness();
+test('render: seasonal cache rejects unsupported context state without allocation', () => {
+    const h = seasonal_transform_harness();
     const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
-    const draws = () => h.mainCalls.filter(c => c.type === 'drawImage' && c.args.length === 3);
     try {
-        h.r.draw_button(base);
-        h.r.draw_button(base);
-        assertEqual(h.canvases.length, 1, 'the initial settled face is cached');
-        const face = h.canvases[0].canvas;
-        const fills = h.mainCalls.filter(c => c.type === 'fillRect').length;
-
-        // The widget stays at the same coordinates; only the CTM translation
-        // changes, by an integer number of device pixels (the phase is unchanged).
-        h.setTransform({ a: 2.625, b: 0, c: 0, d: 2.625, e: 21.25, f: 0.5 });
-        h.r.draw_button(base);
-        assertEqual(h.canvases.length, 1, 'CTM-only movement uses the direct path');
-        assertTrue(h.mainCalls.filter(c => c.type === 'fillRect').length > fills,
-            'the CTM-moving frame really redraws seasonal details');
-        h.r.draw_button(base);
-        assertEqual(h.canvases.length, 1, 'the settled CTM reuses the same-phase artwork');
-        assertEqual(draws()[draws().length - 1].args[0], face, 'CTM movement does not duplicate the face');
-        assertDeepEqual(draws()[draws().length - 1].args.slice(1), [79, 358],
-            'the new CTM translation is applied at presentation');
-
-        const beforeState = h.canvases.length;
+        h.setTransform({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 });
         h.mainCtx.globalCompositeOperation = 'multiply';
-        h.r.draw_button(Object.assign({}, base, { x: 100, y: 200 }));
-        h.r.draw_button(Object.assign({}, base, { x: 100, y: 200 }));
-        assertEqual(h.canvases.length, beforeState, 'non-default compositing bypasses the cache');
+        assert_direct_seasonal_frames(h, base, 2, 'non-default compositing');
         h.mainCtx.globalCompositeOperation = 'source-over';
         h.mainCtx.filter = 'blur(1px)';
-        h.r.draw_button(Object.assign({}, base, { x: 120, y: 220 }));
-        h.r.draw_button(Object.assign({}, base, { x: 120, y: 220 }));
-        assertEqual(h.canvases.length, beforeState, 'non-default filters bypass the cache');
+        assert_direct_seasonal_frames(h, base, 2, 'non-default filter');
         h.mainCtx.filter = 'none';
         h.mainCtx.imageSmoothingEnabled = true;
-        h.r.draw_button(Object.assign({}, base, { x: 140, y: 240 }));
-        h.r.draw_button(Object.assign({}, base, { x: 140, y: 240 }));
-        assertEqual(h.canvases.length, beforeState, 'enabled smoothing mismatches bypass the cache');
-    } finally {
-        h.restore();
-    }
-});
-
-test('render: integer DPR with a fractional CTM uses device details, not a full-face blit', () => {
-    const h = seasonal_device_harness();
-    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
-    try {
-        h.r.dpr = 3; h.r.renderScale = 3;
-        h.setTransform({ a: 1, b: 0, c: 0, d: 1, e: 0.25, f: 0.5 });
-        h.r.draw_button(base);
-        h.r.draw_button(base);
-        assertEqual(h.canvases.length, 1, 'the fractional CTM uses one details bake');
-        assertDeepEqual([h.canvases[0].canvas.width, h.canvases[0].canvas.height], [83, 20],
-            'the integer-DPR transition path uses cropped device details');
-        assertEqual(h.r._seasonalButtonCache.face, null, 'the legacy full-face cache is not selected');
-        assertTrue(h.mainCalls.some(c => c.type === 'drawImage' && c.args.length === 5),
-            'wood is still drawn directly under the fractional CTM');
-    } finally {
-        h.restore();
-    }
-});
-
-test('render: non-uniform enabled seasonal CTMs stay direct without cache writes', () => {
-    const h = seasonal_device_harness();
-    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
-    try {
-        h.setTransform({ a: 2.625, b: 0, c: 0, d: 1.5, e: 0.25, f: 0.5 });
-        h.r.draw_button(base);
-        h.r.draw_button(base);
-        h.r.draw_button(base);
-        assertEqual(h.canvases.length, 0, 'non-uniform enabled transforms allocate no seasonal bake');
-        assertEqual(h.r._seasonalButtonCache, undefined,
-            'non-uniform enabled transforms publish neither face nor device state');
-        assertTrue(h.mainCalls.filter(c => c.type === 'fillRect').length > 100,
-            'every non-uniform enabled frame retains direct seasonal rasterization');
-        assertEqual(h.mainCalls.filter(c => c.type === 'drawImage' && c.args.length === 3).length, 0,
-            'no device-entry presentation is emitted for a non-uniform enabled CTM');
-    } finally {
-        h.restore();
-    }
-});
-
-test('render: disabled non-uniform axis-aligned CTM keeps the shared face cache', () => {
-    const h = seasonal_device_harness();
-    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13,
-        theme: 'winter', disabled: true };
-    try {
-        h.setTransform({ a: 2.625, b: 0, c: 0, d: 1.5, e: 0.25, f: 0.5 });
-        h.r.draw_button(base);
-        h.r.draw_button(base);
-        assertEqual(h.canvases.length, 1, 'disabled non-uniform supported CTM retains one face bake');
-        assertEqual(Object.keys(h.r._seasonalButtonCache.face.entries).length, 1,
-            'disabled behavior still publishes the shared face entry');
-        assertEqual(h.r._seasonalButtonCache.device, null,
-            'disabled non-uniform CTM never enters the enabled device route');
-    } finally {
-        h.restore();
-    }
+        assert_direct_seasonal_frames(h, base, 2, 'enabled smoothing mismatch');
+        assertEqual(h.r._seasonalButtonCache, undefined, 'unsupported state never creates an owner');
+    } finally { h.restore(); }
 });
 
 test('render: unknown CTM keeps enabled seasonal buttons direct', () => {
@@ -1064,60 +1074,18 @@ test('render: unknown CTM keeps enabled seasonal buttons direct', () => {
     const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
     try {
         h.mainCtx.getTransform = undefined;
-        h.r.draw_button(base);
-        h.r.draw_button(base);
-        assertEqual(h.canvases.length, 0, 'an unavailable CTM never proves the legacy path safe');
-        assertTrue(h.mainCalls.filter(c => c.type === 'fillRect').length > 100,
-            'unknown CTM retains the direct seasonal renderer');
-    } finally {
-        h.restore();
-    }
+        assert_direct_seasonal_frames(h, base, 3, 'unknown CTM');
+        assertEqual(h.r._seasonalButtonCache, undefined, 'unknown CTM leaves the cold owner undefined');
+    } finally { h.restore(); }
 });
 
 test('render: omitted seasonal seeds keep the direct fallback', () => {
     const h = seasonal_face_harness();
     const base = { x: 24, y: 140, w: 76, h: 56, wood: true, theme: 'winter' };
     try {
-        h.r.draw_button(base);
-        h.r.draw_button(base);
-        assertEqual(h.canvases.length, 0, 'an omitted seed is not normalized into different cached artwork');
-        assertTrue(h.mainCalls.filter(c => c.type === 'fillRect').length > 100,
-            'the omitted-seed path remains the original direct renderer');
-    } finally {
-        h.restore();
-    }
-});
-
-test('render: fractional seasonal device caches remain bounded', () => {
-    const h = seasonal_device_harness();
-    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, theme: 'winter' };
-    try {
-        for (let seed = 100; seed < 180; seed++) {
-            const b = Object.assign({}, base, { wood_seed: seed });
-            h.r.draw_button(b);
-            h.r.draw_button(b);
-        }
-        const cache = h.r._seasonalButtonCache.device;
-        assertTrue(Object.keys(cache.entries).length <= 16,
-            'device artwork entries remain bounded');
-        assertTrue(Object.keys(cache.positions).length <= 64,
-            'position bookkeeping remains bounded');
-        assertEqual(Object.keys(cache.positions).length, 64,
-            'the position-cache eviction path is exercised');
-        const beforeOversized = h.canvases.length;
-        const entriesBefore = Object.keys(cache.entries).sort();
-        const positionsBefore = JSON.stringify(cache.positions);
-        const oversized = Object.assign({}, base, { w: 5000, h: 5000, theme: 'autumn', wood_seed: 1 });
-        h.r.draw_button(oversized);
-        h.r.draw_button(oversized);
-        assertEqual(h.canvases.length, beforeOversized, 'oversized entries allocate no canvas');
-        assertDeepEqual(Object.keys(cache.entries).sort(), entriesBefore,
-            'oversized device calls preserve every artwork key');
-        assertEqual(JSON.stringify(cache.positions), positionsBefore,
-            'oversized device calls preserve position history');
-    } finally {
-        h.restore();
-    }
+        assert_direct_seasonal_frames(h, base, 3, 'omitted seed');
+        assertEqual(h.r._seasonalButtonCache, undefined, 'omitted seeds leave the cold owner undefined');
+    } finally { h.restore(); }
 });
 
 test('render: oversized legacy artwork preserves the previous cache generation', () => {
@@ -1125,22 +1093,11 @@ test('render: oversized legacy artwork preserves the previous cache generation',
     const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
     try {
         h.r.draw_button(base);
-        const cache = h.r._seasonalButtonCache.face;
-        const entriesBefore = Object.keys(cache.entries).sort();
-        const positionsBefore = JSON.stringify(h.r._seasonalButtonCache.device);
-        const scaleBefore = cache.scale;
-        const beforeOversized = h.canvases.length;
-        const oversized = Object.assign({}, base, { w: 5000, h: 5000, theme: 'autumn', wood_seed: 14 });
-        h.r.draw_button(oversized);
-        assertEqual(h.canvases.length, beforeOversized, 'oversized legacy artwork allocates no canvas');
-        assertDeepEqual(Object.keys(cache.entries).sort(), entriesBefore,
-            'oversized legacy artwork preserves existing entries');
-        assertEqual(cache.scale, scaleBefore, 'oversized artwork does not invalidate the scale generation');
-        assertEqual(JSON.stringify(h.r._seasonalButtonCache.device), positionsBefore,
-            'oversized legacy artwork leaves device history untouched');
-    } finally {
-        h.restore();
-    }
+        const before = seasonal_cache_snapshot(h.r);
+        const oversized = Object.assign({}, base, { w: 5000, h: 56, wood_seed: 14 });
+        assert_direct_seasonal_frames(h, oversized, 1, 'primed oversized fallback');
+        assert_seasonal_cache_unchanged(before, h.r, 'oversized legacy artwork');
+    } finally { h.restore(); }
 });
 
 function fail_seasonal_canvas(h, mode) {
@@ -1151,11 +1108,48 @@ function fail_seasonal_canvas(h, mode) {
             if (mode === 'context') { throw new Error('forced context failure'); }
             return { fillStyle: '', globalAlpha: 1, imageSmoothingEnabled: true,
                 fillRect: function() { throw new Error('forced bake failure'); },
-                drawImage: function() {}, setTransform: function() {} };
+                drawImage: function() {} };
         } };
     };
     return function() { globalThis.document.createElement = original; };
 }
+
+test('render: cold seasonal allocation failures preserve the undefined owner', () => {
+    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
+    for (const mode of ['create', 'context', 'bake']) {
+        const h = seasonal_face_harness();
+        let restoreFailure = function() {};
+        try {
+            const before = seasonal_cache_snapshot(h.r), callBefore = h.mainCalls.length;
+            restoreFailure = fail_seasonal_canvas(h, mode);
+            let thrown = false;
+            try { h.r.draw_button(base); } catch (e) { thrown = true; }
+            restoreFailure(); restoreFailure = function() {};
+            assertTrue(!thrown, mode + ': the direct fallback succeeds');
+            assert_seasonal_cache_unchanged(before, h.r, 'cold allocation ' + mode);
+            assertEqual(before.owner, undefined, mode + ': the complete cold snapshot starts undefined');
+            assert_direct_draw_calls(h, callBefore, 'cold allocation ' + mode);
+        } finally {
+            restoreFailure();
+            h.restore();
+        }
+    }
+});
+
+test('render: cold oversized and overflow fallbacks preserve the undefined owner', () => {
+    const sizes = [[5000, 56], [400, 400]];
+    for (const size of sizes) {
+        const h = seasonal_face_harness();
+        const base = { x: 24, y: 140, w: size[0], h: size[1], wood: true, wood_seed: 13, theme: 'winter' };
+        try {
+            const before = seasonal_cache_snapshot(h.r);
+            assert_direct_seasonal_frames(h, base, 2, 'cold size ' + size.join('x'));
+            assert_seasonal_cache_unchanged(before, h.r, 'cold size ' + size.join('x'));
+            assertEqual(h.canvases.length, 0, 'rejected dimensions allocate no seasonal canvas');
+            assertEqual(h.r._seasonalButtonCache, undefined, 'rejected dimensions publish no owner');
+        } finally { h.restore(); }
+    }
+});
 
 test('render: legacy seasonal cache publication is failure atomic', () => {
     const h = seasonal_face_harness();
@@ -1163,68 +1157,66 @@ test('render: legacy seasonal cache publication is failure atomic', () => {
     let restoreFailure = function() {};
     try {
         h.r.draw_button(base);
-        const cache = h.r._seasonalButtonCache.face;
-        const key = Object.keys(cache.entries)[0];
-        const entry = cache.entries[key];
         for (const mode of ['create', 'context', 'bake']) {
-            const before = Object.keys(cache.entries).sort();
+            const before = seasonal_cache_snapshot(h.r);
             restoreFailure = fail_seasonal_canvas(h, mode);
-            h.r.draw_button(Object.assign({}, base, { wood_seed: 20 + before.length }));
+            h.r.draw_button(Object.assign({}, base, { wood_seed: 20 + before.entries.length }));
             restoreFailure(); restoreFailure = function() {};
-            assertEqual(h.r._seasonalButtonCache.face, cache, mode + ': cache owner is unchanged');
-            assertDeepEqual(Object.keys(cache.entries).sort(), before, mode + ': entries are unchanged');
-            assertEqual(cache.entries[key], entry, mode + ': the previous canvas is retained');
+            assert_seasonal_cache_unchanged(before, h.r, 'primed allocation ' + mode);
         }
-        const scale = cache.scale;
         h.r.uiLayout = { scale: 2 };
+        const beforeScale = seasonal_cache_snapshot(h.r);
         restoreFailure = fail_seasonal_canvas(h, 'create');
         h.r.draw_button(Object.assign({}, base, { x: 48, y: 280, w: 152, h: 112, wood_seed: 30 }));
         restoreFailure(); restoreFailure = function() {};
-        assertEqual(cache.scale, scale, 'a failed scale-change bake keeps the old generation');
-        assertEqual(cache.entries[key], entry, 'a failed scale-change bake keeps the old canvas');
+        assert_seasonal_cache_unchanged(beforeScale, h.r, 'failed scale-change bake');
     } finally {
         restoreFailure();
         h.restore();
     }
 });
 
-test('render: device seasonal cache publication is failure atomic', () => {
-    const h = seasonal_device_harness();
+test('render: cold full-face presentation failure preserves the undefined owner', () => {
+    const h = seasonal_face_harness();
     const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
-    let restoreFailure = function() {};
+    const originalDraw = h.mainCtx.drawImage;
     try {
-        h.r.draw_button(base);
-        h.r.draw_button(base);
-        const cache = h.r._seasonalButtonCache.device;
-        const originalKey = Object.keys(cache.entries)[0];
-        const originalEntry = cache.entries[originalKey];
-        for (const mode of ['create', 'context', 'bake']) {
-            const b = Object.assign({}, base, { wood_seed: 40 + mode.length });
-            h.r.draw_button(b); // moving direct draw succeeds, then records position
-            const entriesBefore = Object.keys(cache.entries).sort();
-            const positionsBefore = JSON.stringify(cache.positions);
-            restoreFailure = fail_seasonal_canvas(h, mode);
-            h.r.draw_button(b); // stable miss: allocation/bake fails before publication
-            restoreFailure(); restoreFailure = function() {};
-            assertDeepEqual(Object.keys(cache.entries).sort(), entriesBefore, mode + ': artwork keys survive');
-            assertEqual(JSON.stringify(cache.positions), positionsBefore, mode + ': position history survives');
-            assertEqual(cache.entries[originalKey], originalEntry, mode + ': prior artwork survives');
-        }
-        const scale = cache.scale;
-        const entriesBefore = Object.keys(cache.entries).sort();
-        h.r.uiLayout = { scale: 2 };
-        const scaled = Object.assign({}, base, { x: 48, y: 280, w: 152, h: 112, wood_seed: 50 });
-        h.r.draw_button(scaled);
-        const positionsBefore = JSON.stringify(cache.positions);
-        restoreFailure = fail_seasonal_canvas(h, 'create');
-        h.r.draw_button(scaled);
-        restoreFailure(); restoreFailure = function() {};
-        assertEqual(cache.scale, scale, 'a failed device scale change keeps the old generation');
-        assertDeepEqual(Object.keys(cache.entries).sort(), entriesBefore, 'a failed device scale change keeps entries');
-        assertEqual(JSON.stringify(cache.positions), positionsBefore, 'a failed device scale change keeps positions');
+        const before = seasonal_cache_snapshot(h.r);
+        h.mainCtx.drawImage = function() { throw new Error('forced cold face presentation failure'); };
+        let thrown = false;
+        try { h.r.draw_button(base); } catch (e) { thrown = true; }
+        assertTrue(thrown, 'the cold presentation error reaches the caller');
+        assertEqual(h.canvases.length, 1, 'the cold staged face bake really happened');
+        assert_seasonal_cache_unchanged(before, h.r, 'cold presentation failure');
+        assertEqual(h.r._seasonalButtonCache, undefined, 'cold presentation failure installs no owner');
     } finally {
-        restoreFailure();
+        h.mainCtx.drawImage = originalDraw;
         h.restore();
+    }
+});
+
+test('render: cold direct draw failures preserve the complete owner snapshot', () => {
+    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
+    for (const preparedFallback of [false, true]) {
+        const h = preparedFallback ? seasonal_face_harness() : seasonal_transform_harness();
+        const originalDraw = h.mainCtx.drawImage;
+        let restoreFailure = function() {};
+        try {
+            const before = seasonal_cache_snapshot(h.r);
+            if (preparedFallback) { restoreFailure = fail_seasonal_canvas(h, 'create'); }
+            h.mainCtx.drawImage = function() { throw new Error('forced cold direct draw failure'); };
+            let thrown = false;
+            try { h.r.draw_button(base); } catch (e) { thrown = true; }
+            assertTrue(thrown, 'preparedFallback=' + preparedFallback + ': direct error reaches caller');
+            assert_seasonal_cache_unchanged(before, h.r,
+                'cold direct failure preparedFallback=' + preparedFallback);
+            assertEqual(h.r._seasonalButtonCache, undefined,
+                'preparedFallback=' + preparedFallback + ': owner remains undefined');
+        } finally {
+            restoreFailure();
+            h.mainCtx.drawImage = originalDraw;
+            h.restore();
+        }
     }
 });
 
@@ -1234,90 +1226,18 @@ test('render: full-face presentation failure does not publish its staged bake', 
     const originalDraw = h.mainCtx.drawImage;
     try {
         h.r.draw_button(base);
-        const cache = h.r._seasonalButtonCache.face;
-        const before = Object.keys(cache.entries).sort();
-        const canvasBefore = h.canvases.length;
+        const before = seasonal_cache_snapshot(h.r), canvasBefore = h.canvases.length;
         h.mainCtx.drawImage = function() { throw new Error('forced face presentation failure'); };
         let thrown = false;
         try { h.r.draw_button(Object.assign({}, base, { wood_seed: 14 })); }
         catch (e) { thrown = true; }
         assertTrue(thrown, 'the presentation error reaches the caller');
         assertEqual(h.canvases.length, canvasBefore + 1, 'the staged face bake really happened');
-        assertDeepEqual(Object.keys(cache.entries).sort(), before,
-            'a failed presentation publishes no face entry');
+        assert_seasonal_cache_unchanged(before, h.r, 'primed presentation failure');
     } finally {
         h.mainCtx.drawImage = originalDraw;
         h.restore();
     }
-});
-
-test('render: moving position publication waits for direct draw success', () => {
-    const h = seasonal_device_harness();
-    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, theme: 'winter' };
-    const originalDraw = h.mainCtx.drawImage;
-    try {
-        for (let seed = 100; seed < 180; seed++) {
-            const b = Object.assign({}, base, { wood_seed: seed });
-            h.r.draw_button(b); h.r.draw_button(b);
-        }
-        const cache = h.r._seasonalButtonCache.device;
-        assertEqual(Object.keys(cache.entries).length, 16, 'artwork cache is at capacity');
-        assertEqual(Object.keys(cache.positions).length, 64, 'position cache is at capacity');
-        const entriesBefore = Object.keys(cache.entries).sort();
-        const positionsBefore = JSON.stringify(cache.positions);
-        h.mainCtx.drawImage = function() { throw new Error('forced direct presentation failure'); };
-        let thrown = false;
-        try { h.r.draw_button(Object.assign({}, base, { wood_seed: 200 })); }
-        catch (e) { thrown = true; }
-        assertTrue(thrown, 'the direct presentation error reaches the caller');
-        assertDeepEqual(Object.keys(cache.entries).sort(), entriesBefore,
-            'failed direct draw leaves artwork untouched');
-        assertEqual(JSON.stringify(cache.positions), positionsBefore,
-            'failed direct draw neither evicts nor adds position history');
-    } finally {
-        h.mainCtx.drawImage = originalDraw;
-        h.restore();
-    }
-});
-
-test('render: staged device bake followed by wood failure is atomic', () => {
-    function run(scaleChange) {
-        const h = seasonal_device_harness();
-        const base = { x: 24, y: 140, w: 76, h: 56, wood: true, theme: 'winter' };
-        try {
-            for (let seed = 100; seed < 180; seed++) {
-                const b = Object.assign({}, base, { wood_seed: seed });
-                h.r.draw_button(b); h.r.draw_button(b);
-            }
-            const cache = h.r._seasonalButtonCache.device;
-            let b = Object.assign({}, base, { wood_seed: 200 });
-            if (scaleChange) {
-                h.r.uiLayout = { scale: 2 };
-                b = Object.assign({}, b, { x: 48, y: 280, w: 152, h: 112 });
-            }
-            h.r.draw_button(b); // moving direct draw succeeds and records position
-            const entriesBefore = Object.keys(cache.entries).sort();
-            const positionsBefore = JSON.stringify(cache.positions);
-            const scaleBefore = cache.scale;
-            const canvasBefore = h.canvases.length;
-            h.r.wood_texture = function() { throw new Error('forced direct wood failure'); };
-            let thrown = false;
-            try { h.r.draw_button(b); } catch (e) { thrown = true; }
-            assertTrue(thrown, 'scaleChange=' + scaleChange + ': wood error reaches caller');
-            assertEqual(h.canvases.length, canvasBefore + 1,
-                'scaleChange=' + scaleChange + ': seasonal details staged a real bake');
-            assertEqual(h.r._seasonalButtonCache.device, cache,
-                'scaleChange=' + scaleChange + ': cache owner is unchanged');
-            assertEqual(cache.scale, scaleBefore,
-                'scaleChange=' + scaleChange + ': generation is unchanged');
-            assertDeepEqual(Object.keys(cache.entries).sort(), entriesBefore,
-                'scaleChange=' + scaleChange + ': no entry is evicted or published');
-            assertEqual(JSON.stringify(cache.positions), positionsBefore,
-                'scaleChange=' + scaleChange + ': positions are unchanged');
-        } finally { h.restore(); }
-    }
-    run(false);
-    run(true);
 });
 
 function enable_fake_clips(h) {
@@ -1389,28 +1309,6 @@ test('render: active clips bypass unsafe legacy faces and permit contained faces
         assertEqual(contained.canvases.length, 1, 'a fully contained face retains caching');
         contained.r.restore_scroll_clip(clipped);
     } finally { contained.restore(); }
-});
-
-test('render: active clips bypass unsafe device details and permit contained details', () => {
-    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
-    function run(rect) {
-        const h = seasonal_device_harness();
-        enable_fake_clips(h);
-        try {
-            const clipped = h.r.clip_rect(rect[0], rect[1], rect[2], rect[3]);
-            h.r.draw_button(base);
-            h.r.draw_button(base);
-            const result = { canvases: h.canvases.length,
-                fills: h.mainCalls.filter(c => c.type === 'fillRect').length };
-            h.r.restore_scroll_clip(clipped);
-            return result;
-        } finally { h.restore(); }
-    }
-    const intersecting = run([0, 100, 300, 40]);
-    assertEqual(intersecting.canvases, 0, 'a clip through device details keeps the direct renderer');
-    assertTrue(intersecting.fills > 100, 'the device clip fallback rasterizes details directly');
-    const contained = run([0, 0, 300, 300]);
-    assertEqual(contained.canvases, 1, 'fully contained device details retain the settled cache');
 });
 
 test('render: softened corners hold on the raster — corners untouched, overlays painted once', () => {

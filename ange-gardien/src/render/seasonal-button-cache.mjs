@@ -1,5 +1,5 @@
 import { make_rng } from '../core/engine.mjs';
-import { clip_allows, clip_allows_local, read_axis_aligned_matrix } from './clip-state.mjs';
+import { clip_allows_local, read_axis_aligned_matrix } from './clip-state.mjs';
 
 // Seasonal level-button artwork and its raster cache. This module owns the
 // artwork geometry, cache keys, bounded publication, clip safety and the
@@ -155,11 +155,8 @@ export function draw_seasonal_button_details(c, fx, fy, fw, fh, theme, u1, seed)
 }
 
 var FACE_CACHE_MAX = 32;
-var DEVICE_FACE_CACHE_MAX = 16;
-var DEVICE_POSITION_CACHE_MAX = 64;
 var CACHE_MAX_DIMENSION = 2048;
 var CACHE_MAX_PIXELS = 131072;
-var DEVICE_MARGIN = 2;
 // A cached composite is presented through the destination clip once, while
 // direct rendering clips every primitive. Keep the complete presented bitmap
 // away from clip edges; intersecting or unknown clips use the direct path.
@@ -195,14 +192,6 @@ function simple_transform(m) {
         m.e === Math.round(m.e) && m.f === Math.round(m.f);
 }
 
-// read_axis_aligned_matrix has already established finite positive
-// axis-aligned scale/translation. Enabled device bakes are approved only for
-// the uniform production transform family; disabled face/scratch behavior is
-// deliberately independent of this predicate.
-function device_transform_supported(m, disabled) {
-    return !disabled && m.a === m.d;
-}
-
 function state_supported(ctx, disabled) {
     if (!ctx) { return false; }
     if (ctx.globalCompositeOperation !== undefined && ctx.globalCompositeOperation !== 'source-over') { return false; }
@@ -212,10 +201,9 @@ function state_supported(ctx, disabled) {
     return true;
 }
 
+// Preparation is read-only. Only a successful presentation may create the
+// owner or replace its face generation in commit_face().
 function cache_state(r) {
-    if (!r._seasonalButtonCache) {
-        r._seasonalButtonCache = { face: null, device: null };
-    }
     return r._seasonalButtonCache;
 }
 
@@ -245,9 +233,8 @@ function artwork_geometry(d) {
         h: (SNOW_OVERHANG_VPX + SNOW_PAD_BOTTOM_VPX) * d.unit
     } : wood;
     var face = union_rect(wood, ink);
-    return { wood: wood, ink: ink, face: face, details: ink,
-        faceOrigin: { x: d.x - face.x, y: d.y - face.y },
-        detailOrigin: { x: d.x - ink.x, y: d.y - ink.y } };
+    return { wood: wood, ink: ink, face: face,
+        faceOrigin: { x: d.x - face.x, y: d.y - face.y } };
 }
 
 // The disabled scratch fallback retains the legacy scratch contract,
@@ -266,16 +253,6 @@ function legacy_disabled_geometry(r, d) {
 
 function artwork_key(d) {
     return [d.w, d.h, d.theme, d.seed].join(',');
-}
-
-function device_key(d, m, g) {
-    return artwork_key(d) + ',' + [m.a, m.d, g.phaseX, g.phaseY].join(',');
-}
-
-function position_key(d) {
-    // Position history intentionally survives a pending artwork-generation
-    // change, so its independent generation rule includes scale here only.
-    return d.scale + ',' + artwork_key(d);
 }
 
 function publish(entries, key, entry, max) {
@@ -305,7 +282,7 @@ function bake_face(r, d, g) {
 }
 
 function prepare_face(r, d, g) {
-    var state = cache_state(r), cache = state.face, key = artwork_key(d);
+    var state = cache_state(r), cache = state ? state.face : undefined, key = artwork_key(d);
     if (cache && cache.scale === d.scale && cache.entries[key]) {
         return { cache: cache, key: key, entry: cache.entries[key], staged: false };
     }
@@ -314,9 +291,10 @@ function prepare_face(r, d, g) {
 }
 
 function commit_face(r, d, prepared) {
-    var state = cache_state(r);
-    // Do not publish into a generation replaced re-entrantly during drawing.
-    if (prepared.cache !== state.face) { return; }
+    var state = cache_state(r), current = state ? state.face : undefined;
+    // Do not create state or publish into a generation replaced re-entrantly.
+    if (prepared.cache !== current) { return; }
+    if (!state) { state = r._seasonalButtonCache = { face: null }; }
     var cache = state.face;
     if (!cache || cache.scale !== d.scale) {
         cache = state.face = { scale: d.scale, entries: {} };
@@ -343,120 +321,6 @@ function present_face(r, d, prepared, withAlpha, alpha) {
     }
     // Publication is after every fallible canvas operation.
     if (prepared.staged) { commit_face(r, d, prepared); }
-}
-
-function device_geometry(d, m, g) {
-    var rect = g.details;
-    if (!m || !isFinite(d.w) || !isFinite(d.h) || !isFinite(d.unit) ||
-            d.w <= 0 || d.h <= 0 || d.unit <= 0 ||
-            !isFinite(rect.x) || !isFinite(rect.y) || !isFinite(rect.w) || !isFinite(rect.h)) {
-        return null;
-    }
-    var deviceX = m.a * rect.x + m.e, deviceY = m.d * rect.y + m.f;
-    if (!isFinite(deviceX) || !isFinite(deviceY)) { return null; }
-    var baseX = Math.floor(deviceX), baseY = Math.floor(deviceY);
-    var phaseX = deviceX - baseX, phaseY = deviceY - baseY;
-    var localW = Math.ceil(rect.w), localH = Math.ceil(rect.h);
-    var cw = Math.max(1, Math.ceil(m.a * localW + phaseX + DEVICE_MARGIN * 2));
-    var ch = Math.max(1, Math.ceil(m.d * localH + phaseY + DEVICE_MARGIN * 2));
-    // Validate before reading or changing position history or cache entries.
-    if (!isFinite(cw) || !isFinite(ch) || cw <= 0 || ch <= 0 ||
-            cw > CACHE_MAX_DIMENSION || ch > CACHE_MAX_DIMENSION ||
-            cw * ch > CACHE_MAX_PIXELS) { return null; }
-    var left = baseX - DEVICE_MARGIN, top = baseY - DEVICE_MARGIN;
-    return { baseX: baseX, baseY: baseY, phaseX: phaseX, phaseY: phaseY,
-        cw: cw, ch: ch, originX: g.detailOrigin.x, originY: g.detailOrigin.y,
-        bounds: { left: left, top: top, right: left + cw, bottom: top + ch } };
-}
-
-function bake_device(d, m, g) {
-    var baked = seasonal_canvas(g.cw, g.ch);
-    if (!baked || typeof baked.ctx.setTransform !== 'function') { return null; }
-    var c = baked.ctx;
-    try {
-        c.imageSmoothingEnabled = false;
-        c.setTransform(m.a, 0, 0, m.d, DEVICE_MARGIN + g.phaseX, DEVICE_MARGIN + g.phaseY);
-        draw_seasonal_button_details(c, g.originX, g.originY,
-            d.w, d.h, d.theme, d.unit, d.seed);
-    } catch (e) {
-        return null;
-    }
-    return { canvas: baked.canvas, margin: DEVICE_MARGIN };
-}
-
-function prepare_device(r, d, m, g) {
-    var state = cache_state(r), cache = state.device;
-    var pKey = position_key(d);
-    var previous = cache && cache.positions ? cache.positions[pKey] : null;
-    var current = { x: d.x, y: d.y, a: m.a, d: m.d, e: m.e, f: m.f };
-    var stable = !!previous && previous.x === d.x && previous.y === d.y &&
-        previous.a === m.a && previous.d === m.d && previous.e === m.e && previous.f === m.f;
-    var artworkCurrent = !!cache && cache.scale === d.scale;
-    var key = device_key(d, m, g);
-    var hit = artworkCurrent ? cache.entries[key] : null;
-    if (stable && hit) {
-        return { cache: cache, key: key, pKey: pKey, current: current, geometry: g,
-            entry: hit, staged: false, moving: false };
-    }
-    if (!stable) {
-        // No history write yet: the direct draw must succeed first.
-        return { cache: cache, key: key, pKey: pKey, current: current, geometry: g,
-            entry: null, staged: false, moving: true };
-    }
-    // Stable miss: stage the bake without changing artwork or positions.
-    var entry = bake_device(d, m, g);
-    return entry ? { cache: cache, key: key, pKey: pKey, current: current, geometry: g,
-        entry: entry, staged: true, moving: false } : null;
-}
-
-function commit_device(r, d, prepared) {
-    var state = cache_state(r);
-    if (prepared.cache !== state.device) { return; }
-    var cache = state.device;
-    var positions = cache && cache.positions ? cache.positions : {};
-    if (!cache || cache.scale !== d.scale) {
-        cache = state.device = { scale: d.scale, entries: {}, positions: positions };
-    }
-    if (!cache.positions) { cache.positions = {}; }
-    publish(cache.entries, prepared.key, prepared.entry, DEVICE_FACE_CACHE_MAX);
-}
-
-function record_position(cache, key, value) {
-    if (!cache.positions) { cache.positions = {}; }
-    if (!cache.positions[key] && Object.keys(cache.positions).length >= DEVICE_POSITION_CACHE_MAX) {
-        delete cache.positions[Object.keys(cache.positions)[0]];
-    }
-    cache.positions[key] = value;
-}
-
-function commit_position(r, prepared) {
-    var state = cache_state(r);
-    if (prepared.cache !== state.device) { return; }
-    var cache = state.device;
-    if (!cache) { cache = state.device = { scale: null, entries: {}, positions: {} }; }
-    record_position(cache, prepared.pKey, prepared.current);
-}
-
-function present_device(r, d, prepared) {
-    var g = prepared.geometry, entry = prepared.entry;
-    if (entry) {
-        // Direct wood is part of the fallible transaction and precedes commit.
-        r.draw_wood_face(d.x, d.y, d.w, d.h, false, d.seed);
-        var ctx = r.ctx;
-        ctx.save();
-        try {
-            ctx.setTransform(1, 0, 0, 1, 0, 0);
-            ctx.imageSmoothingEnabled = false;
-            ctx.drawImage(entry.canvas, g.baseX - entry.margin, g.baseY - entry.margin);
-        } finally {
-            ctx.restore();
-        }
-        if (prepared.staged) { commit_device(r, d, prepared); }
-        return;
-    }
-    draw_direct(r, d);
-    // A moving position becomes settled only after its direct draw succeeds.
-    if (prepared.moving) { commit_position(r, prepared); }
 }
 
 function draw_disabled_scratch(r, d, withAlpha, alpha) {
@@ -515,17 +379,6 @@ export function create_seasonal_button_cache(deps) {
                     var face = prepare_face(r, d, g);
                     if (face) {
                         present_face(r, d, face, withAlpha, disabledAlpha);
-                        return;
-                    }
-                }
-            } else if (info.supported && device_transform_supported(info.matrix, d.disabled) &&
-                    typeof ctx.setTransform === 'function' &&
-                    typeof ctx.save === 'function' && typeof ctx.restore === 'function') {
-                var deviceGeometry = device_geometry(d, info.matrix, g);
-                if (deviceGeometry && clip_allows(ctx, deviceGeometry.bounds, CLIP_SAFETY_PX)) {
-                    var device = prepare_device(r, d, info.matrix, deviceGeometry);
-                    if (device) {
-                        present_device(r, d, device);
                         return;
                     }
                 }
