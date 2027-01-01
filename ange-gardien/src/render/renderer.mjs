@@ -75,6 +75,32 @@ export function shortest_angle_delta(from, to) {
     return d;
 }
 
+function normalize_render_quality(setting) {
+    return setting === 'auto' || setting === 'performance' ? setting : 'native';
+}
+
+// Resolve presentation independently of canvas CTMs: a final fractional CSS
+// upscale is invisible to those CTMs. reducedPresentation forces cosmetic
+// reduction; false preserves the existing CTM-based routes rather than
+// guaranteeing that every effect is enabled. Native is the compatibility
+// default until the automatic fractional path is approved on a real device.
+export function resolve_render_policy(setting, dpr) {
+    var quality = normalize_render_quality(setting);
+    var ratio = typeof dpr === 'number' && isFinite(dpr) && dpr > 0 ? dpr : 1;
+    var integer = ratio >= 1 && ratio === Math.round(ratio);
+    var renderScale = integer ? ratio : 1;
+    var reduced = false;
+    if (quality === 'performance') {
+        renderScale = Math.max(1, ratio);
+        reduced = true;
+    } else if (quality === 'auto' && ratio > 1 && !integer) {
+        renderScale = ratio;
+        reduced = true;
+    }
+    return { quality: quality, dpr: ratio, renderScale: renderScale,
+        reducedPresentation: reduced };
+}
+
 
 // Minimum imports to construct a Renderer:
 //   import { Renderer } from './renderer.mjs';

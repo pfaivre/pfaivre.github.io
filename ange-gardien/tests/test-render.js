@@ -2034,6 +2034,32 @@ test('render: sprite_glow direct path sets the live shadowBlur in backing px (re
     assertEqual(ctx.shadowBlur, 3, 'blur clamped to GLOW_SHADOW_BLUR_MIN at small scales');
 });
 
+test('render: presentation policy resolver pins native compatibility and opt-in reduction', () => {
+    const cases = [
+        ['native integer', 'native', 3, 'native', 3, 3, false],
+        ['native fractional', 'native', 2.625, 'native', 2.625, 1, false],
+        ['native low DPR', 'native', 0.75, 'native', 0.75, 1, false],
+        ['auto integer', 'auto', 3, 'auto', 3, 3, false],
+        ['auto fractional', 'auto', 2.625, 'auto', 2.625, 2.625, true],
+        ['auto low DPR keeps native', 'auto', 0.75, 'auto', 0.75, 1, false],
+        ['performance integer', 'performance', 3, 'performance', 3, 3, true],
+        ['performance fractional', 'performance', 2.625, 'performance', 2.625, 2.625, true],
+        ['performance low DPR does not enlarge backing', 'performance', 0.75, 'performance', 0.75, 1, true],
+        ['missing setting stays native', undefined, 2, 'native', 2, 2, false],
+        ['invalid setting stays native', 'invalid', 2.625, 'native', 2.625, 1, false]
+    ];
+    for (const c of cases) {
+        assertDeepEqual(E.resolve_render_policy(c[1], c[2]), {
+            quality: c[3], dpr: c[4], renderScale: c[5], reducedPresentation: c[6]
+        }, c[0]);
+    }
+    for (const dpr of [undefined, null, NaN, Infinity, 0, -2]) {
+        assertDeepEqual(E.resolve_render_policy('native', dpr), {
+            quality: 'native', dpr: 1, renderScale: 1, reducedPresentation: false
+        }, 'invalid DPR falls back to 1: ' + String(dpr));
+    }
+});
+
 test('render: resize keeps an all-integer resampling chain (desktop edge-line bug)', () => {
     // baseScale = dpr/renderScale (in-canvas) and renderScale (CSS upscale of
     // the canvas) must both be whole numbers, or nearest-neighbor sampling
@@ -2066,6 +2092,15 @@ test('render: resize keeps an all-integer resampling chain (desktop edge-line bu
     t = makeWithDpr(1.5);
     assertEqual(t.r.renderScale, 1, 'fractional dpr -> renderScale 1 (no CSS resampling)');
     assertEqual(t.cv.width, 1200, 'backing store = device px (800 * 1.5)');
+    t = makeWithDpr(2.625);
+    assertEqual(t.r.renderScale, 1, 'DPR 2.625 keeps the native fractional path');
+    assertEqual(t.cv.width, 2100, 'DPR 2.625 backing width = 800 * 2.625');
+    assertEqual(t.cv.height, 1575, 'DPR 2.625 backing height = 600 * 2.625');
+    assertEqual(t.r.dpr / t.r.renderScale, 2.625, 'native fractional baseScale');
+    t = makeWithDpr(0.75);
+    assertEqual(t.r.renderScale, 1, 'DPR below 1 keeps the current path');
+    assertEqual(t.cv.width, 600, 'DPR 0.75 backing width = 800 * 0.75');
+    assertEqual(t.cv.height, 450, 'DPR 0.75 backing height = 600 * 0.75');
 });
 
 test('render: sprite snaps its dest rect to the backing-pixel grid', () => {
