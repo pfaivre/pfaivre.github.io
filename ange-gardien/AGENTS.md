@@ -152,7 +152,7 @@ scope; Node tools, tests, and standalone debug pages stay outside `src/`.
 | `src/ui/game-screen.mjs` | Native game chrome and deck rendering with explicit run, map, selection, widget, and scaling dependencies |
 | `src/ui/game-actions.mjs` | Native placement, launch, and stop orchestration with explicit run, selection, renderer, engine, audio, and state-change dependencies |
 | `src/ui/app.mjs` | Event wiring, boot, and app composition — imports all runtime modules |
-| `src/audio/engine.mjs` | Native audio factory with injectable audio-context and timer dependencies |
+| `src/audio/engine.mjs` | Native audio factory with injectable audio-context and timer dependencies; SPC700-style music voices (duty-cycle pulse waves via cached PeriodicWave, ADSR envelopes, per-voice vibrato LFO into note detune, filtered feedback-delay echo with per-voice sends, noise-buffer percussion) stamped on the score by the `VOICES` recipes with per-arrangement `CONFIG` overrides |
 | `sw.mjs` | Offline application-shell caching |
 
 Keep game-rule decisions in the engine rather than duplicating them in UI or rendering.

@@ -1,8 +1,9 @@
 export function createAudioDebug({ AGAUDIO }) {
     function perc_score(c) {
         return c.perc.map(function(n) {
-            var kick = n.f < 200;
-            return { n: kick ? 'KICK' : 'HAT', m: kick ? 36 : 96, at: n.at, b: n.b };
+            if (n.noise === 'snare') { return { n: 'SNARE', m: 38, at: n.at, b: n.b }; }
+            if (n.noise === 'hat') { return { n: 'HAT', m: 96, at: n.at, b: n.b }; }
+            return { n: 'KICK', m: 36, at: n.at, b: n.b };
         });
     }
 

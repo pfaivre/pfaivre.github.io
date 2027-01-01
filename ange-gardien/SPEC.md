@@ -679,6 +679,15 @@ Generative music has navigation, placement, and running arrangements. Running mu
 a faster arrangement aligned with Toudou's movement. Audio starts only after user
 interaction. Sound and music can be controlled independently and their settings persist.
 
+The music engine is SPC700-style: lead and harmony voices play duty-cycle pulse waves
+(12.5% / 25%, cached Fourier PeriodicWaves), notes carry ADSR envelopes, the lead adds
+vibrato from a shared per-voice LFO fading into each note's detune, and a filtered
+feedback delay on the music bus gives per-voice echo sends with a delay time of one
+eighth note per arrangement. Running percussion mixes a pitched kick with a pitch drop
+and filtered noise snares and hats from a shared white-noise buffer. Voice recipes live
+in the engine's `VOICES` table with per-arrangement overrides in `CONFIG`; sound
+effects keep the plain oscillator path.
+
 ## 8. Accessibility and platforms
 
 - The full game is playable by keyboard with visible focus.
