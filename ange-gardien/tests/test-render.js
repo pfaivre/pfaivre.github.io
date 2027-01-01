@@ -612,8 +612,8 @@ test('render: seasonal details stay on the virtual pixel grid at every UI scale 
     });
     // Small-button guard: a button narrower than margin*2 + leaf size gets
     // NO leaves rather than leaves spilling into neighboring UI.
-    const tinyAutumn = seasonalFills('autumn', 7, 1, 20, 20);
-    assertEqual(tinyAutumn.length, 0, 'autumn button too small for leaves gets none');
+    const tinyAutumn = seasonalFills('autumn', 7, 1, 16, 12);
+    assertEqual(tinyAutumn.length, 0, 'minimum-size 16x12 autumn button intentionally gets no leaves');
     // Winter side overhang stays bounded on tiny buttons (1 vpX each side).
     const tinyWinter = seasonalFills('winter', 13, 1, 4, 12);
     tinyWinter.forEach(f => {
@@ -897,16 +897,18 @@ function assert_seasonal_cache_unchanged(before, r, message) {
     }
 }
 
-function assert_direct_draw_calls(h, callBefore, message) {
+function assert_direct_draw_calls(h, callBefore, message, expectedFills) {
     const calls = h.mainCalls.slice(callBefore);
-    const fills = calls.filter(c => c.type === 'fillRect').length;
-    assertTrue(fills > 100, message + ': direct seasonal rasterization (fills=' + fills + ')');
     const blits = calls.filter(c => c.type === 'drawImage');
     assertEqual(blits.length, 1, message + ': exactly one direct wood blit');
     assertEqual(blits[0].args.length, 5, message + ': direct wood uses source plus four arguments');
+    if (expectedFills !== undefined) {
+        const fills = calls.filter(c => c.type === 'fillRect').length;
+        assertEqual(fills, expectedFills, message + ': exact direct seasonal fill count');
+    }
 }
 
-function assert_direct_seasonal_frames(h, base, count, message) {
+function assert_direct_seasonal_frames(h, base, count, message, expectedFills) {
     for (let i = 0; i < count; i++) {
         const before = seasonal_cache_snapshot(h.r);
         const canvasBefore = h.canvases.length, callBefore = h.mainCalls.length;
@@ -914,7 +916,7 @@ function assert_direct_seasonal_frames(h, base, count, message) {
         const frame = message + ' frame ' + (i + 1);
         assert_seasonal_cache_unchanged(before, h.r, frame);
         assertEqual(h.canvases.length, canvasBefore, frame + ': no seasonal canvas allocation');
-        assert_direct_draw_calls(h, callBefore, frame);
+        assert_direct_draw_calls(h, callBefore, frame, expectedFills);
     }
 }
 
@@ -931,10 +933,22 @@ test('render: enabled non-simple seasonal transforms allocate nothing and render
         const h = seasonal_transform_harness();
         try {
             h.setTransform(item[1]);
-            assert_direct_seasonal_frames(h, base, 3, item[0]);
+            assert_direct_seasonal_frames(h, base, 3, item[0], 704);
             assertEqual(h.r._seasonalButtonCache, undefined, item[0] + ': cold owner stays undefined');
         } finally { h.restore(); }
     }
+});
+
+test('render: tiny fractional autumn buttons allow zero detail fills with direct wood and unchanged state', () => {
+    const h = seasonal_transform_harness();
+    const base = { x: 24, y: 140, w: 16, h: 12, wood: true, wood_seed: 7, theme: 'autumn' };
+    try {
+        h.setTransform({ a: 2.625, b: 0, c: 0, d: 2.625, e: 0.25, f: 0.5 });
+        assert_direct_seasonal_frames(h, base, 3, 'tiny autumn', 0);
+        assertEqual(h.r._seasonalButtonCache, undefined, 'tiny autumn leaves the cold owner undefined');
+        assertEqual(h.mainCalls.filter(c => c.type === 'fillRect').length, 0,
+            '16x12 autumn intentionally emits no leaf fills');
+    } finally { h.restore(); }
 });
 
 test('render: enabled fractional seasonal draws preserve a primed stale face without writes', () => {

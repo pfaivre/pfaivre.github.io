@@ -12,6 +12,7 @@
     import '../src/ui/frame.mjs';
     import { AGTransition } from '../src/render/transition.mjs';
     import { draw_seasonal_button_details } from '../src/render/seasonal-button-cache.mjs';
+    import { compareData, canvasData, createSeasonalCacheTracer } from './seasonal-cache-tracer.mjs';
     const defaultButton = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
     const identity = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
     const fractional = { a: 2.625, b: 0, c: 0, d: 2.625, e: 0.25, f: 0.5 };
@@ -29,7 +30,8 @@
       'legacy-capture-contained': 4000, 'fractional-capture-contained': 20000, 'production-capture-intersecting': 12000,
       'production-capture-contained': 100000, 'matrix-capture-winter-translation': 10000, 'matrix-capture-autumn-translation': 10000,
       'disabled-identity-transparent': 4000, 'disabled-fractional-transparent': 20000, 'disabled-rotated-transparent': 3000,
-      'disabled-raw-clip': 9000, 'disabled-unknown-outer': 4000, 'non-uniform-transparent': 17866,
+      'disabled-raw-clip': 9000, 'disabled-unknown-outer': 4000, 'tiny-autumn-fractional': 1314,
+      'non-uniform-transparent': 17866,
       'non-uniform-primed-transparent': 17866, 'low-dpr-seed14-transparent': 2579, 'low-dpr-seed17-transparent': 2580,
       'large-phase-scale2-opaque': 124510, 'cold-oversized': 1000, 'cold-overflow': 1000
     };
@@ -168,226 +170,12 @@
       catch (e) { return true; }
       finally { end(r, restores); }
     }
-    function compareData(aa, bb) {
-      let max = 0, changed = 0, total = 0;
-      for (let i = 0; i < aa.length; i += 4) {
-        let different = false;
-        for (let k = 0; k < 4; k++) {
-          const d = Math.abs(aa[i + k] - bb[i + k]);
-          if (d > max) { max = d; }
-          if (d !== 0) { different = true; total += d; }
-        }
-        if (different) { changed++; }
-      }
-      return { max: max, changed: changed, mean: changed ? total / (changed * 4) : 0 };
-    }
-    function canvasData(canvas) {
-      return canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data; }
     function imageData(r) { return canvasData(r.canvas); }
     function compareCanvases(a, b) { return compareData(imageData(a), imageData(b)); }
-    function cacheCount(r) {
-      const state = r._seasonalButtonCache;
-      return state && state.face && state.face.entries ? Object.keys(state.face.entries).length : 0; }
-    // Snapshots retain complete face-only owner/generation/entry/canvas identity.
-    function snapshotFace(cache) {
-      if (cache === undefined || cache === null) { return cache; }
-      const entries = cache.entries || {};
-      return {
-        owner: cache, fields: Object.assign({}, cache), keys: Object.keys(cache).sort(),
-        scale: cache.scale,
-        entries: Object.keys(entries).sort().map(key => {
-          const entry = entries[key];
-          return { key: key, entry: entry, canvas: entry && entry.canvas,
-            fields: Object.assign({}, entry) };
-        })
-      };
-    }
-    function cacheSnapshot(r) {
-      const state = r._seasonalButtonCache;
-      return { owner: state, ownerFields: state ? Object.assign({}, state) : null,
-        ownerKeys: state ? Object.keys(state).sort() : null,
-        face: snapshotFace(state ? state.face : undefined) };
-    }
-    function fieldsEqual(a, b) {
-      const ak = Object.keys(a || {}), bk = Object.keys(b || {});
-      return ak.length === bk.length && ak.every(key => Object.prototype.hasOwnProperty.call(b, key) && a[key] === b[key]); }
-    function faceSnapshotEqual(a, b) {
-      if (a === undefined || b === undefined || a === null || b === null) { return a === b; }
-      if (a.owner !== b.owner || !fieldsEqual(a.fields, b.fields) ||
-          a.keys.join(',') !== b.keys.join(',') || a.scale !== b.scale ||
-          a.entries.length !== b.entries.length) { return false; }
-      for (let i = 0; i < a.entries.length; i++) {
-        const aa = a.entries[i], bb = b.entries[i];
-        if (aa.key !== bb.key || aa.entry !== bb.entry || aa.canvas !== bb.canvas ||
-            !fieldsEqual(aa.fields, bb.fields)) { return false; }
-      }
-      return true;
-    }
-    function cacheSnapshotEqual(a, b) {
-      const ownerKeysEqual = a.ownerKeys === null || b.ownerKeys === null ?
-        a.ownerKeys === b.ownerKeys : a.ownerKeys.join(',') === b.ownerKeys.join(',');
-      return a.owner === b.owner && fieldsEqual(a.ownerFields, b.ownerFields) &&
-        ownerKeysEqual && faceSnapshotEqual(a.face, b.face);
-    }
-    function cacheRecords(snapshot) {
-      const records = [], face = snapshot.face;
-      if (face) { face.entries.forEach(entry => records.push({ route: 'face', key: entry.key,
-        entry: entry.entry, canvas: entry.canvas })); }
-      return records; }
-    function sameRecord(a, b) {
-      return a.route === b.route && a.key === b.key && a.entry === b.entry && a.canvas === b.canvas; }
-    function addRecord(records, record) {
-      if (!records.some(existing => sameRecord(existing, record))) { records.push(record); } }
-    function woodCanvases(r) {
-      const textures = r._woodTextures || {}; return Object.keys(textures).map(key => textures[key]).filter(Boolean); }
-    // Trace real canvas operations; restore both prototypes in finally.
-    function traceFrame(r, draw) {
-      const before = cacheSnapshot(r), scratchBefore = r._scratch || null, ops = [];
-      const woodBefore = woodCanvases(r), proto = CanvasRenderingContext2D.prototype;
-      const originalDrawImage = proto.drawImage, originalFillRect = proto.fillRect;
-      proto.drawImage = function(source) {
-        const sourceCanvas = source && typeof source.getContext === 'function' ? source : null;
-        ops.push({ type: 'drawImage', destination: this.canvas, source: sourceCanvas,
-          alpha: this.globalAlpha, args: Array.prototype.slice.call(arguments, 1) });
-        return originalDrawImage.apply(this, arguments);
-      };
-      proto.fillRect = function() {
-        ops.push({ type: 'fillRect', destination: this.canvas, source: null,
-          style: this.fillStyle, args: Array.prototype.slice.call(arguments) });
-        return originalFillRect.apply(this, arguments);
-      };
-      let output;
-      try { output = draw(); }
-      finally { proto.drawImage = originalDrawImage; proto.fillRect = originalFillRect; }
-      return { before: before, after: cacheSnapshot(r), scratchBefore: scratchBefore,
-        scratchAfter: r._scratch || null, woodBefore: woodBefore, woodAfter: woodCanvases(r),
-        ops: ops, output: output, outputCanvas: r.canvas };
-    }
-    function classifyFrame(traced, knownRecords, knownScratch) {
-      const beforeRecords = cacheRecords(traced.before), afterRecords = cacheRecords(traced.after);
-      const records = knownRecords.slice();
-      afterRecords.forEach(record => addRecord(records, record)); beforeRecords.forEach(record => addRecord(records, record));
-      const wood = traced.woodBefore.concat(traced.woodAfter).filter((canvas, index, all) =>
-        canvas && all.indexOf(canvas) === index);
-      const sourceCanvases = traced.ops.filter(op => op.type === 'drawImage' && op.source)
-        .map(op => op.source).filter((canvas, index, all) => all.indexOf(canvas) === index);
-      const presentations = traced.ops.filter(op => op.destination === traced.output);
-      const wrongOutputOps = traced.output === traced.outputCanvas ? [] : traced.ops.filter(op =>
-        op.destination === traced.outputCanvas);
-      // Offscreen work is valid only when its canvas is a drawImage source; this admits wood/face/scratch bakes and rejects discarded rebakes.
-      const discardedOps = traced.ops.filter(op =>
-        (op.type === 'fillRect' || op.type === 'drawImage') && op.destination &&
-        op.destination !== traced.output && op.destination !== traced.outputCanvas &&
-        sourceCanvases.indexOf(op.destination) < 0);
-      const presented = [], directBlits = [], unrecognizedBlits = [];
-      function present(record, op) {
-        const existing = presented.find(item => sameRecord(item, record));
-        if (existing) { existing.operations++; return; }
-        presented.push({ route: record.route, key: record.key, entry: record.entry,
-          canvas: record.canvas, operations: 1,
-          destinationOps: traced.ops.filter(item => item.destination === record.canvas).length,
-          existedBefore: beforeRecords.some(item => sameRecord(item, record)) ||
-            (record.route === 'disabled-scratch' && traced.scratchBefore === record.canvas),
-          current: afterRecords.some(item => sameRecord(item, record)) ||
-            (record.route === 'disabled-scratch' && traced.scratchAfter === record.canvas) });
-      }
-      presentations.forEach(op => {
-        if (op.type !== 'drawImage') { return; }
-        let recognized = false;
-        if (op.source && op.args.length === 8) {
-          records.forEach(record => {
-            if (record.canvas === op.source) { present(record, op); recognized = true; }
-          });
-          if (op.source === traced.scratchBefore || op.source === traced.scratchAfter ||
-              knownScratch.indexOf(op.source) >= 0) {
-            present({ route: 'disabled-scratch', key: null, entry: null, canvas: op.source }, op);
-            recognized = true;
-          }
-        }
-        // Direct wood is source plus four args; all other blits are invalid.
-        if (!recognized && op.source && op.args.length === 4 && wood.indexOf(op.source) >= 0) {
-          directBlits.push(op); recognized = true;
-        }
-        if (!recognized) { unrecognizedBlits.push(op); }
-      });
-      const directFills = presentations.filter(op => op.type === 'fillRect').length;
-      const face = presented.some(p => p.route === 'face');
-      const scratch = presented.some(p => p.route === 'disabled-scratch');
-      const direct = directBlits.length > 0 || directFills > 0;
-      const invalid = unrecognizedBlits.length > 0 || discardedOps.length > 0 || wrongOutputOps.length > 0;
-      const route = invalid || (face ? 1 : 0) + (scratch ? 1 : 0) + (direct ? 1 : 0) > 1 ? 'mixed' :
-        face ? 'face' : scratch ? 'disabled-scratch' : direct ? 'direct' : 'blank';
-      return Object.assign({}, traced, { presentations: presentations, presented: presented,
-        directFills: directFills, directBlits: directBlits, unrecognizedBlits: unrecognizedBlits,
-        discardedOps: discardedOps, wrongOutputOps: wrongOutputOps, route: route });
-    }
-    function classifyRealFrame(traced, r, initial, knownRecords, knownScratch) {
-      const frame = classifyFrame(traced, knownRecords, knownScratch);
-      frame.count = cacheCount(r);
-      frame.cacheUnchanged = cacheSnapshotEqual(initial, frame.after);
-      frame.stable = cacheSnapshotEqual(frame.before, frame.after);
-      cacheRecords(frame.after).forEach(record => addRecord(knownRecords, record));
-      if (r._scratch && knownScratch.indexOf(r._scratch) < 0) { knownScratch.push(r._scratch); }
-      return frame;
-    }
-    function expectedRoutes(route, expectCached, disabled) {
-      if (!expectCached) { const fallback = disabled ? 'disabled-scratch' : 'direct';
-        return [fallback, fallback, fallback]; }
-      return route === 'face' ? ['face', 'face', 'face'] : null; }
-    function presentationFor(frame, route) {
-      const matches = frame.presented.filter(p => p.route === route);
-      return matches.length === 1 ? matches[0] : null; }
-    function samePresentation(a, b) {
-      return !!a && !!b && a.key === b.key && a.entry === b.entry && a.canvas === b.canvas; }
-    function sequenceError(message) { return { ok: false, error: message }; }
-    function validateSequence(frames, route, expectCached, disabled) {
-      const expected = expectedRoutes(route, expectCached, disabled);
-      if (!expected) { return sequenceError('unknown cached route ' + route); }
-      if (frames.length !== 3) { return sequenceError('expected three frames'); }
-      for (let i = 0; i < 3; i++) {
-        const frame = frames[i], prefix = 'frame' + (i + 1);
-        if (frame.route !== expected[i]) {
-          return sequenceError(prefix + ' route ' + frame.route + ' != ' + expected[i] +
-            ' (unrecognized=' + frame.unrecognizedBlits.length +
-            ',discarded=' + frame.discardedOps.length + ')');
-        }
-        if (frame.unrecognizedBlits.length || frame.discardedOps.length || frame.wrongOutputOps.length) {
-          return sequenceError(prefix + ' contains invalid or discarded canvas work');
-        }
-        if (expected[i] === 'direct') {
-          if (frame.directFills === 0 || frame.presented.length !== 0 || frame.directBlits.length !== 1) {
-            return sequenceError(prefix + ' is not one direct wood blit plus seasonal fills');
-          }
-        }
-        if (expected[i] === 'disabled-scratch') {
-          const scratch = presentationFor(frame, 'disabled-scratch');
-          if (!scratch || scratch.operations !== 1 || scratch.destinationOps === 0 || !scratch.current) {
-            return sequenceError(prefix + ' is not an independent disabled scratch draw');
-          }
-        }
-        if (expected[i] !== 'face' && (!frame.cacheUnchanged || !frame.stable)) {
-          return sequenceError(prefix + ' changed fallback face cache state');
-        }
-      }
-      if (!expectCached) { return { ok: true }; }
-      const first = presentationFor(frames[0], 'face');
-      if (!first || first.operations !== 1 || first.destinationOps === 0 ||
-          first.existedBefore || !first.current || frames[0].stable || frames[0].count !== 1 ||
-          frames[0].after.ownerKeys.join(',') !== 'face') {
-        return sequenceError('face frame1 did not stage and present one new face-only entry');
-      }
-      let previous = first;
-      for (let i = 1; i < 3; i++) {
-        const current = presentationFor(frames[i], 'face');
-        if (!current || current.operations !== 1 || current.destinationOps !== 0 ||
-            !current.existedBefore || !current.current || !frames[i].stable ||
-            frames[i].count !== 1 || !samePresentation(previous, current)) {
-          return sequenceError('face frame' + (i + 1) + ' did not hit the same entry without rebake');
-        }
-        previous = current;
-      }
-      return { ok: true };
-    }
+    const { cacheCount, cacheSnapshot, cacheSnapshotEqual, cacheRecords,
+      woodSnapshot, prewarmWood, traceFrame, classifyRealFrame,
+      expectedRoutes, exactDelta, validateSequence } =
+      createSeasonalCacheTracer({ snapped: snapped });
     function passes(delta, count, expectCached, directDelta, minDirect, cacheOverride) {
       const cacheOk = cacheOverride === undefined ?
         (expectCached ? count > 0 : count === 0) : cacheOverride;
@@ -446,19 +234,21 @@
     function validateCase(name, route, expectCached, disabled, o, got, want, blank,
         gotFrame, wantFrame, blankFrame) {
       if (o.primed) { primeFace(got, o.button); }
-      const initial = cacheSnapshot(got), knownRecords = cacheRecords(initial), knownScratch = [];
+      prewarmWood(got, o.button);
+      const initial = cacheSnapshot(got), initialWood = woodSnapshot(got);
+      const knownRecords = cacheRecords(initial), knownScratch = [];
       if (got._scratch) { knownScratch.push(got._scratch); }
       const frames = [];
-      let firstWantData = null;
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < 4; i++) {
         const traced = gotFrame(got, i), wantCanvas = wantFrame(want, i);
-        const wantData = canvasData(wantCanvas);
-        if (i === 0) { firstWantData = wantData; }
-        const frame = classifyRealFrame(traced, got, initial, knownRecords, knownScratch);
+        const wantData = canvasData(wantCanvas), blankData = canvasData(blankFrame(blank));
+        const frame = classifyRealFrame(traced, got, initial, initialWood, knownRecords, knownScratch);
         frame.delta = compareData(canvasData(traced.output), wantData);
+        frame.oracleCoverage = compareData(wantData, blankData);
+        frame.oracleNonblank = frame.oracleCoverage.changed > 0 && frame.oracleCoverage.max > 0;
         frames.push(frame);
       }
-      const directDelta = compareData(firstWantData, canvasData(blankFrame(blank)));
+      const directDelta = frames[0].oracleCoverage;
       verdict(name, frames, route, expectCached, disabled, directDelta, minimumDirect(name), !!o.primed);
     }
     function run(name, m, clip, opaque, expectCached, overrides) {
@@ -549,73 +339,160 @@
     }
     // Real trace -> classification -> cache snapshots; no fabricated route fields.
     function tracedSequence(r, button, m, callbacks) {
-      const initial = cacheSnapshot(r), knownRecords = cacheRecords(initial), knownScratch = [];
+      prewarmWood(r, button);
+      const initial = cacheSnapshot(r), initialWood = woodSnapshot(r);
+      const knownRecords = cacheRecords(initial), knownScratch = [];
+      const oracle = renderer(options({ button: button }));
+      const blankData = canvasData(renderer(options({ button: button })).canvas);
       if (r._scratch) { knownScratch.push(r._scratch); }
       const frames = [];
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < 4; i++) {
         const restores = begin(r, m, null, false);
         let traced;
         try {
           traced = traceFrame(r, function() { callbacks[i](r, i); return r.canvas; });
         } finally { end(r, restores); }
-        frames.push(classifyRealFrame(traced, r, initial, knownRecords, knownScratch));
+        const frame = classifyRealFrame(traced, r, initial, initialWood, knownRecords, knownScratch);
+        const oracleRestores = begin(oracle, m, null, false);
+        try { drawDirect(oracle, button); } finally { end(oracle, oracleRestores); }
+        // Every control frame, especially the fourth settled verification
+        // frame, is compared to an independent direct oracle byte-for-byte.
+        const oracleData = canvasData(oracle.canvas);
+        frame.delta = compareData(canvasData(traced.output), oracleData);
+        frame.oracleCoverage = compareData(oracleData, blankData);
+        frame.oracleNonblank = frame.oracleCoverage.changed > 0 && frame.oracleCoverage.max > 0;
+        frames.push(frame);
       }
       return frames;
     }
     function runRouteNegativeControls() {
       const button = Object.assign({}, defaultButton);
       const normal = r => r.draw_button(button);
-      const goodRenderer = renderer(options({ button: button }));
-      const goodFace = tracedSequence(goodRenderer, button, identity, [normal, normal, normal]);
+      const goodFace = tracedSequence(renderer(options({ button: button })), button, identity,
+        [normal, normal, normal, normal]);
       const goodFaceResult = validateSequence(goodFace, 'face', true, false);
-      const directRenderer = renderer(options({ button: button }));
-      const goodDirect = tracedSequence(directRenderer, button, fractional, [normal, normal, normal]);
+      const goodDirect = tracedSequence(renderer(options({ button: button })), button, fractional,
+        [normal, normal, normal, normal]);
       const goodDirectResult = validateSequence(goodDirect, 'face', false, false);
-      const wrongRenderer = renderer(options({ button: button }));
-      const wrongRoute = tracedSequence(wrongRenderer, button, identity, [normal, normal, r => {
-        r.ctx.setTransform(fractional.a, fractional.b, fractional.c,
-          fractional.d, fractional.e, fractional.f);
-        r.draw_button(button);
-      }]);
+      const tinyButton = { x: 24, y: 140, w: 16, h: 12, wood: true, wood_seed: 7, theme: 'autumn' };
+      const tinyNormal = r => r.draw_button(tinyButton);
+      const goodTiny = tracedSequence(renderer(options({ button: tinyButton })), tinyButton, fractional,
+        [tinyNormal, tinyNormal, tinyNormal, tinyNormal]);
+      const goodTinyResult = validateSequence(goodTiny, 'face', false, false);
+      const wrongRoute = tracedSequence(renderer(options({ button: button })), button, identity,
+        [normal, normal, r => {
+          r.ctx.setTransform(fractional.a, fractional.b, fractional.c,
+            fractional.d, fractional.e, fractional.f);
+          r.draw_button(button);
+        }, normal]);
       const wrongResult = validateSequence(wrongRoute, 'face', true, false);
-      const mixedRenderer = renderer(options({ button: button }));
-      const mixedRoute = tracedSequence(mixedRenderer, button, identity, [normal, normal, r => {
-        r.draw_button(button);
-        const rogue = document.createElement('canvas'); rogue.width = 8; rogue.height = 8;
-        const c = rogue.getContext('2d'); c.fillStyle = '#ffffff'; c.fillRect(0, 0, 8, 8);
-        r.ctx.drawImage(rogue, 0, 0, 8, 8);
-      }]);
+      const mixedRoute = tracedSequence(renderer(options({ button: button })), button, identity,
+        [normal, normal, r => {
+          r.draw_button(button);
+          const rogue = document.createElement('canvas'); rogue.width = 8; rogue.height = 8;
+          const c = rogue.getContext('2d'); c.fillStyle = '#ffffff'; c.fillRect(0, 0, 8, 8);
+          r.ctx.drawImage(rogue, 0, 0, 8, 8);
+        }, normal]);
       const mixedResult = validateSequence(mixedRoute, 'face', true, false);
-      const staleRenderer = renderer(options({ button: button }));
-      const staleCanvas = tracedSequence(staleRenderer, button, identity, [normal, normal, r => {
-        r.draw_button(button);
-        const face = r._seasonalButtonCache.face, key = Object.keys(face.entries)[0];
-        const replacement = document.createElement('canvas');
-        replacement.width = face.entries[key].width; replacement.height = face.entries[key].height;
-        face.entries[key] = Object.assign({}, face.entries[key], { canvas: replacement });
-      }]);
+      const staleCanvas = tracedSequence(renderer(options({ button: button })), button, identity,
+        [normal, normal, r => {
+          r.draw_button(button);
+          const face = r._seasonalButtonCache.face, key = Object.keys(face.entries)[0];
+          const replacement = document.createElement('canvas');
+          replacement.width = face.entries[key].width; replacement.height = face.entries[key].height;
+          face.entries[key] = Object.assign({}, face.entries[key], { canvas: replacement });
+        }, normal]);
       const staleResult = validateSequence(staleCanvas, 'face', true, false);
-      const rebakeRenderer = renderer(options({ button: button }));
-      const rebake = tracedSequence(rebakeRenderer, button, fractional, [normal, normal, r => {
-        r.draw_button(button);
-        const discarded = document.createElement('canvas'); discarded.width = 78; discarded.height = 59;
-        const c = discarded.getContext('2d');
-        draw_seasonal_button_details(c, 1, 3, 76, 56, 'winter', 1, 13);
-      }]);
+      const rebake = tracedSequence(renderer(options({ button: button })), button, fractional,
+        [normal, normal, r => {
+          r.draw_button(button);
+          const discarded = document.createElement('canvas'); discarded.width = 78; discarded.height = 59;
+          const c = discarded.getContext('2d');
+          draw_seasonal_button_details(c, 1, 3, 76, 56, 'winter', 1, 13);
+        }, normal]);
       const rebakeResult = validateSequence(rebake, 'face', false, false);
       const deviceStructural = validateSequence(goodFace, 'device', true, false);
-      const ok = goodFaceResult.ok && goodDirectResult.ok && !wrongResult.ok &&
-        !mixedResult.ok && !staleResult.ok && !rebakeResult.ok && !deviceStructural.ok &&
-        mixedRoute[2].unrecognizedBlits.length === 1 && rebake[2].discardedOps.length > 0 &&
+      const goodControlsExact = [goodFace, goodDirect, goodTiny].every(frames =>
+        frames.length === 4 && exactDelta(frames[3].delta));
+      const ok = goodFaceResult.ok && goodDirectResult.ok && goodTinyResult.ok && goodControlsExact &&
+        goodTiny.every(frame => frame.directFills === 0) &&
+        !wrongResult.ok && !mixedResult.ok && !staleResult.ok && !rebakeResult.ok && !deviceStructural.ok &&
+        mixedRoute[2].unrecognizedBlits.length === 1 &&
+        rebake[2].unexpectedAllocations.length === 1 && rebake[2].disconnected.length === 1 &&
         staleCanvas[2].presented.some(p => p.route === 'face' && !p.current);
       check('route-negative-controls', ok,
-        'real=trace/classify/snapshot,goodFace=' + goodFaceResult.ok +
-        ',goodDirect=' + goodDirectResult.ok + ',deviceStructural=' + deviceStructural.ok +
+        'real=trace/classify/content,goodFace=' + goodFaceResult.ok +
+        ',goodDirect=' + goodDirectResult.ok + ',goodTinyZeroFill=' + goodTinyResult.ok +
+        ',fourthExact=' + goodControlsExact + ',deviceStructural=' + deviceStructural.ok +
         ',wrong=' + wrongRoute.map(f => f.route).join('/') +
         ',mixed=' + mixedRoute.map(f => f.route).join('/') +
         ',stale=' + staleCanvas.map(f => f.route).join('/') +
         ',rebake=' + rebake.map(f => f.route).join('/') +
         ',errors=' + [wrongResult, mixedResult, staleResult, rebakeResult].map(r => r.error).join('|'));
+    }
+    function runIntegrityNegativeControls() {
+      const button = Object.assign({}, defaultButton);
+      function mutant(m, expectCached, mutate) {
+        const normal = r => r.draw_button(button);
+        const frames = tracedSequence(renderer(options({ button: button })), button, m,
+          [normal, normal, r => { normal(r); mutate(r); }, normal]);
+        return { frames: frames, result: validateSequence(frames, 'face', expectCached, false) };
+      }
+      // Frame 3 direct presentation followed by a write to the presented wood.
+      const wood = mutant(fractional, false, r => {
+        const textures = r._woodTextures, canvas = textures[Object.keys(textures)[0]];
+        const c = canvas.getContext('2d'); c.fillStyle = '#ff00ff'; c.fillRect(0, 0, 1, 1);
+      });
+      function faceMutant(mode) {
+        return mutant(identity, true, r => {
+          const face = r._seasonalButtonCache.face, entry = face.entries[Object.keys(face.entries)[0]];
+          const canvas = entry.canvas, c = canvas.getContext('2d');
+          if (mode === 'clearRect') { c.clearRect(0, 0, canvas.width, canvas.height); }
+          else if (mode === 'putImageData') {
+            const image = c.createImageData(1, 1);
+            image.data[0] = 255; image.data[1] = 0; image.data[2] = 255; image.data[3] = 255;
+            c.putImageData(image, 0, 0);
+          } else if (mode === 'reset') { canvas.width = canvas.width; }
+          else { c.reset(); }
+        });
+      }
+      const clear = faceMutant('clearRect'), put = faceMutant('putImageData'), reset = faceMutant('reset');
+      const contextReset = faceMutant('contextReset');
+      // Frame 3 direct output plus a disconnected A -> B -> A offscreen cycle.
+      const cycle = mutant(fractional, false, r => {
+        const a = document.createElement('canvas'), b = document.createElement('canvas');
+        a.width = 4; a.height = 4; b.width = 4; b.height = 4;
+        const ac = a.getContext('2d'), bc = b.getContext('2d');
+        ac.fillStyle = '#ffffff'; bc.fillStyle = '#000000';
+        ac.fillRect(0, 0, 4, 4); bc.fillRect(0, 0, 4, 4);
+        ac.drawImage(b, 0, 0); bc.drawImage(a, 0, 0);
+      });
+      const mutants = [wood, clear, put, reset, contextReset, cycle];
+      const fourthSnapshotsPresent = mutants.every(item => item.frames.length === 4 && !!item.frames[3].delta);
+      const ok = fourthSnapshotsPresent && mutants.every(item => !item.result.ok) &&
+        wood.frames[2].postUseWrites.some(op => op.type === 'fillRect') &&
+        wood.frames[2].prewarmedWoodWrites.length > 0 &&
+        !wood.frames[2].woodUnchanged && wood.frames[2].contentErrors.length > 0 &&
+        clear.frames[2].postUseWrites.some(op => op.type === 'clearRect') &&
+        clear.frames[2].contentErrors.length > 0 && !clear.frames[2].stable &&
+        put.frames[2].postUseWrites.some(op => op.type === 'putImageData') &&
+        put.frames[2].contentErrors.length > 0 &&
+        reset.frames[2].postUseWrites.some(op => op.type === 'reset') &&
+        reset.frames[2].contentErrors.length > 0 &&
+        contextReset.frames[2].postUseWrites.some(op => op.type === 'contextReset') &&
+        contextReset.frames[2].contentErrors.length > 0 &&
+        cycle.frames[2].unexpectedAllocations.length === 2 &&
+        cycle.frames[2].disconnected.length === 2 && cycle.frames[2].cycle;
+      check('integrity-negative-controls', ok,
+        'fourthSnapshots=' + fourthSnapshotsPresent +
+        ',woodPostFill=' + wood.frames[2].integrityErrors.join(',') +
+        ',faceClear=' + clear.frames[2].integrityErrors.join(',') +
+        ',facePut=' + put.frames[2].integrityErrors.join(',') +
+        ',faceReset=' + reset.frames[2].integrityErrors.join(',') +
+        ',contextReset=' + contextReset.frames[2].integrityErrors.join(',') +
+        ',cycle=allocations:' + cycle.frames[2].unexpectedAllocations.length +
+        ',disconnected:' + cycle.frames[2].disconnected.length + ',cycle:' + cycle.frames[2].cycle +
+        ',errors=' + mutants.map(item => item.result.error).join('|'));
     }
     function runFailureAtomicity() {
       // Native wood failure during bake and direct fallback preserves cold/primed owners.
@@ -723,6 +600,8 @@
       run('fractional-unknown-outer', fractional, { outerRaw: [0.5, 100.5, 300, 100], inner: [-1000, -1000, 3000, 3000] }, false, false);
       run('legacy-unclipped', identity, null, false, true);
       run('fractional-unclipped', fractional, null, false, false);
+      run('tiny-autumn-fractional', fractional, null, false, false,
+        { button: { x: 24, y: 140, w: 16, h: 12, wood: true, wood_seed: 7, theme: 'autumn' } });
       // Identity scale with integer translation remains a real face-cache hit.
       const integerTranslation = { a: 1, b: 0, c: 0, d: 1, e: 20, f: -10 };
       run('integer-translation-contained-transparent', integerTranslation, [-1000, -1000, 3000, 3000], false, true);
@@ -760,6 +639,7 @@
       runFailureAtomicity();
       runVerdictNegativeControls();
       runRouteNegativeControls();
+      runIntegrityNegativeControls();
       // Exact direct scale/phase/season regressions; no fractional speedup claim.
       const fractionalTranslation = { a: 1, b: 0, c: 0, d: 1, e: 0.25, f: 0.5 };
       const matrixTransforms = [
