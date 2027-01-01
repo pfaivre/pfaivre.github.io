@@ -29,7 +29,9 @@ var VOICE_NAMES = ['lead', 'harmony', 'tick', 'bass'];
 // SPC700-style voice recipes: duty-cycle pulse wave (Fourier PeriodicWave),
 // ADSR envelope, vibrato (shared per-voice LFO into the note detune) and an
 // echo send level into the music-bus feedback delay. CONFIG voice overrides
-// replace whole nested objects (env / vibrato) per arrangement.
+// merge field-wise, so an arrangement only repeats the fields it changes.
+// Recipes are resolved at emission time from the active arrangement; score
+// entries stay pure pitch/rhythm data.
 var VOICES = {
     lead: {
         wave: 0.25, type: 'triangle',
@@ -138,29 +140,22 @@ var VOICES = {
         navigation: {
             label: 'Navigation — thème complet', beat: 0.88,
             leadVol: 0.28, arpVol: 0.055, bassVol: 0.15,
-            echoSeconds: 0.44,
             voice: {},
             pattern: 'lead pulse 25 % vibrato écho, arpège lent racine - quinte - tierce - quinte, basse triangle'
         },
         placing: {
             label: 'Placement — motif espacé', beat: 0.88,
             leadVol: 0.23, arpVol: 0.045, bassVol: 0.12,
-            echoSeconds: 0.44,
             voice: {},
             pattern: 'motif espacé, lead pulse 25 % vibrato écho, arpège en début de phrase, basse tenue'
         },
         running: {
             label: 'Course — double tempo', beat: 0.44,
             leadVol: 0.22, arpVol: 0.04, bassVol: 0.14,
-            echoSeconds: 0.22,
             voice: {
-                lead: { wave: 0.125, type: 'triangle',
-                    env: { a: 0.01, d: 0.09, s: 0.65, r: 0.15 },
-                    vibrato: { rate: 6.5, depth: 14, delay: 0.1, fade: 0.18 },
-                    echo: 0.35 },
-                harmony: { wave: 0.25, type: 'sine',
-                    env: { a: 0.005, d: 0.05, s: 0.5, r: 0.08 },
-                    vibrato: null, echo: 0.12 }
+                lead: { wave: 0.125,
+                    vibrato: { rate: 6.5, depth: 14, delay: 0.1, fade: 0.18 } },
+                harmony: { wave: 0.25 }
             },
             pattern: 'double tempo : lead pulse 12,5 % vibrato rapide, arpège de croches, basse temps 1/3, kick snare hat bruités'
         }
@@ -169,41 +164,45 @@ var VOICES = {
     function freq_midi(freq) {
         return Math.round(69 + 12 * Math.log(freq / 440) / Math.LN2);
     }
-    // Merge a VOICES recipe with the arrangement's CONFIG voice override
-    // (nested objects such as env / vibrato are replaced whole).
+    // Merge a VOICES recipe with the arrangement's CONFIG voice override.
+    // Nested recipes (env, vibrato) merge field-wise so an arrangement only
+    // repeats the fields it actually changes.
     function merge_voice(name, cfg) {
         var base = VOICES[name], over = (cfg.voice || {})[name] || {};
         var m = {};
         for (var k in base) { m[k] = base[k]; }
-        for (var k2 in over) { m[k2] = over[k2]; }
+        for (var k2 in over) {
+            var bv = base[k2], ov = over[k2];
+            if (bv && ov && typeof bv === 'object' && typeof ov === 'object') {
+                var merged = {};
+                for (var k3 in bv) { merged[k3] = bv[k3]; }
+                for (var k4 in ov) { merged[k4] = ov[k4]; }
+                m[k2] = merged;
+            } else {
+                m[k2] = ov;
+            }
+        }
         return m;
     }
-    // Stamps the voice recipe onto the note: effective oscillator type
-    // ('custom' when a duty-cycle pulse wave replaces it), wave duty, ADSR
-    // envelope and vibrato spec travel with the note to the scheduler.
-    function make_note(name, at, beats, voice, spec, vol, gate, seconds) {
+    // Score entries stay pure pitch/rhythm data: the voice recipe is
+    // resolved at emission time from the active arrangement (music_tone),
+    // never stamped onto the notes.
+    function make_note(name, at, beats, voice, vol, gate, seconds) {
         var freq = name && name !== 'R' ? note_freq(name) : 0;
-        var note = {
+        return {
             n: freq ? name : null, m: freq ? freq_midi(freq) : null,
             f: freq, at: at, b: beats, voice: voice,
-            type: spec && spec.wave ? 'custom' : (spec ? spec.type : 'sine'),
             vol: vol, gate: gate === undefined ? 0.8 : gate, seconds: seconds || 0
         };
-        if (spec) {
-            if (spec.wave) { note.wave = spec.wave; }
-            if (spec.env) { note.env = spec.env; }
-            if (spec.vibrato) { note.vib = spec.vibrato; }
-        }
-        return note;
     }
-    function parse_lead(name, cfg, spec) {
+    function parse_lead(name, cfg) {
         var notes = [];
         LEAD[name].forEach(function(line, bar) {
             var at = bar * BEATS_PER_BAR;
             line.trim().split(/\s+/).forEach(function(tok) {
                 var parts = tok.split(':');
                 var beats = parseFloat(parts[1]);
-                notes.push(make_note(parts[0], at, beats, 'lead', spec, cfg.leadVol, 0.82));
+                notes.push(make_note(parts[0], at, beats, 'lead', cfg.leadVol, 0.82));
                 at += beats;
             });
         });
@@ -218,21 +217,21 @@ var VOICES = {
             });
         });
     }
-    function build_bass(name, cfg, spec) {
+    function build_bass(name, cfg) {
         var notes = [];
         each_segment(function(seg, at) {
             var chord = CHORDS[seg.chord];
             if (name === 'running') {
                 for (var offset = 0; offset < seg.beats; offset += 2) {
-                    notes.push(make_note(chord.bass, at + offset, 1, 'bass', spec, cfg.bassVol, 0.78));
+                    notes.push(make_note(chord.bass, at + offset, 1, 'bass', cfg.bassVol, 0.78));
                 }
             } else {
-                notes.push(make_note(chord.bass, at, seg.beats, 'bass', spec, cfg.bassVol, 0.94));
+                notes.push(make_note(chord.bass, at, seg.beats, 'bass', cfg.bassVol, 0.94));
             }
         });
         return notes;
     }
-    function build_arp(name, cfg, spec) {
+    function build_arp(name, cfg) {
         var notes = [];
         each_segment(function(seg, at, bar) {
             if (name === 'placing' && bar % 4 !== 0) { return; }
@@ -241,13 +240,13 @@ var VOICES = {
                 var count = seg.beats * 2;
                 for (var i = 0; i < count; i++) {
                     notes.push(make_note(chord.fast[i % 4], at + i * 0.5, 0.5,
-                        'harmony', spec, cfg.arpVol, 0.62));
+                        'harmony', cfg.arpVol, 0.62));
                 }
             } else {
                 var pattern = name === 'placing' ? chord.fast : chord.slow;
                 for (var q = 0; q < seg.beats; q++) {
                     notes.push(make_note(pattern[q % 4], at + q, 1,
-                        'harmony', spec, cfg.arpVol, 0.68));
+                        'harmony', cfg.arpVol, 0.68));
                 }
             }
         });
@@ -256,26 +255,27 @@ var VOICES = {
     // Running percussion, SPC700 noise channel style: pitched kick with a
     // pitch drop on 1 and 3, bandpassed noise snare on 2 and 4, highpassed
     // noise hats on the offbeats. The nominal f keeps the score sortable and
-    // auditable; the noise kind routes the emit to the buffer source.
-    function build_perc(name, spec) {
+    // auditable; the noise kind and slide are performance data resolved at
+    // emission time (noise_hit / music_tone).
+    function build_perc(name) {
         var notes = [];
         if (name !== 'running') { return notes; }
         for (var bar = 0; bar < TOTAL_BARS; bar++) {
             var at = bar * BEATS_PER_BAR;
             [0, 2].forEach(function(offset) {
-                var kick = make_note(null, at + offset, 0.25, 'tick', spec, 0.05, 1, 0.09);
+                var kick = make_note(null, at + offset, 0.25, 'tick', 0.05, 1, 0.09);
                 kick.f = 90;
                 kick.slide_to = 42;
                 notes.push(kick);
             });
             [1, 3].forEach(function(offset) {
-                var snare = make_note(null, at + offset, 0.25, 'tick', spec, 0.035, 1, 0.12);
+                var snare = make_note(null, at + offset, 0.25, 'tick', 0.035, 1, 0.12);
                 snare.f = 190;
                 snare.noise = 'snare';
                 notes.push(snare);
             });
             [0.5, 1.5, 2.5, 3.5].forEach(function(offset) {
-                var hat = make_note(null, at + offset, 0.125, 'tick', spec, 0.014, 1, 0.03);
+                var hat = make_note(null, at + offset, 0.125, 'tick', 0.014, 1, 0.03);
                 hat.f = 3000;
                 hat.noise = 'hat';
                 notes.push(hat);
@@ -290,10 +290,10 @@ var VOICES = {
         var cfg = CONFIG[name];
         var specs = {};
         VOICE_NAMES.forEach(function(v) { specs[v] = merge_voice(v, cfg); });
-        var lead = parse_lead(name, cfg, specs.lead);
-        var bass = build_bass(name, cfg, specs.bass);
-        var arp = build_arp(name, cfg, specs.harmony);
-        var perc = build_perc(name, specs.tick);
+        var lead = parse_lead(name, cfg);
+        var bass = build_bass(name, cfg);
+        var arp = build_arp(name, cfg);
+        var perc = build_perc(name);
         var totalBeats = TOTAL_BARS * BEATS_PER_BAR;
         var pitches = sounding(lead).map(function(n) { return n.m; });
         var events = [];
@@ -311,7 +311,7 @@ var VOICES = {
             durationSeconds: totalBeats * cfg.beat,
             coreSeconds: 8 * BEATS_PER_BAR * cfg.beat,
             score: lead, bass: bass, arp: arp, perc: perc,
-            voices: specs, echoSeconds: cfg.echoSeconds,
+            voices: specs, echoSeconds: cfg.beat / 2,
             lo: Math.min.apply(null, pitches), hi: Math.max.apply(null, pitches),
             leadNotes: sounding(lead).length, arpNotes: arp.length,
             bassNotes: bass.length, percNotes: perc.length,
@@ -330,6 +330,51 @@ var VOICES = {
     // null until title boot or the first user gesture. Autoplay policy may
     // leave the context suspended even after it has been created.
     function ac() { return ctx; }
+
+    // Echo bus (SPC700 echo firmware shape): per-voice sends sum into a delay
+    // whose output feeds back through a gain and is darkened by a lowpass
+    // before rejoining the music bus. The chain is built fresh on every
+    // arrangement start so no stale tail bleeds across switches, and faded
+    // out on stop so muting silences buffered echoes immediately.
+    function build_echo() {
+        echo_in = ctx.createGain();
+        echo_delay = ctx.createDelay(1);
+        echo_fb = ctx.createGain();
+        echo_fb.gain.value = ECHO_FEEDBACK;
+        echo_filter = ctx.createBiquadFilter();
+        echo_filter.type = 'lowpass';
+        echo_filter.frequency.value = ECHO_CUTOFF;
+        echo_out = ctx.createGain();
+        echo_out.gain.value = ECHO_OUTPUT;
+        echo_in.connect(echo_delay);
+        echo_delay.connect(echo_fb);
+        echo_fb.connect(echo_delay);
+        echo_delay.connect(echo_filter);
+        echo_filter.connect(echo_out);
+        echo_out.connect(music_gain);
+        echo_send = {};
+        VOICE_NAMES.forEach(function(v) {
+            var s = ctx.createGain();
+            s.gain.value = 0;
+            voice_bus[v].connect(s);
+            s.connect(echo_in);
+            echo_send[v] = s;
+        });
+    }
+    function teardown_echo() {
+        if (!echo_in) { return; }
+        [echo_in, echo_delay, echo_fb, echo_filter, echo_out].forEach(function(n) {
+            try { n.disconnect(); } catch (e) { /* already disconnected */ }
+        });
+        VOICE_NAMES.forEach(function(v) {
+            if (echo_send && echo_send[v]) {
+                try { voice_bus[v].disconnect(echo_send[v]); } catch (e) { /* already disconnected */ }
+                try { echo_send[v].disconnect(); } catch (e2) { /* already disconnected */ }
+            }
+        });
+        echo_in = null; echo_delay = null; echo_fb = null;
+        echo_filter = null; echo_out = null; echo_send = null;
+    }
 
     // Safe to call at title boot and from pointer/key gestures. Returns a
     // promise settling after resume(); music starts only once ctx is running.
@@ -353,32 +398,6 @@ var VOICES = {
                 g.gain.value = voice_gain_values[v];
                 g.connect(music_gain);
                 voice_bus[v] = g;
-            });
-            // Echo: sends sum into a delay whose output feeds back through a
-            // gain and is darkened by a lowpass before rejoining the music
-            // bus — the SPC700 echo firmware shape.
-            echo_in = ctx.createGain();
-            echo_delay = ctx.createDelay(1);
-            echo_fb = ctx.createGain();
-            echo_fb.gain.value = ECHO_FEEDBACK;
-            echo_filter = ctx.createBiquadFilter();
-            echo_filter.type = 'lowpass';
-            echo_filter.frequency.value = ECHO_CUTOFF;
-            echo_out = ctx.createGain();
-            echo_out.gain.value = ECHO_OUTPUT;
-            echo_in.connect(echo_delay);
-            echo_delay.connect(echo_fb);
-            echo_fb.connect(echo_delay);
-            echo_delay.connect(echo_filter);
-            echo_filter.connect(echo_out);
-            echo_out.connect(music_gain);
-            echo_send = {};
-            VOICE_NAMES.forEach(function(v) {
-                var s = ctx.createGain();
-                s.gain.value = 0;
-                voice_bus[v].connect(s);
-                s.connect(echo_in);
-                echo_send[v] = s;
             });
             // Shared white-noise buffer for the noise percussion.
             noise_buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.5), ctx.sampleRate);
@@ -414,67 +433,97 @@ var VOICES = {
         return pulse_waves[duty];
     }
 
-    function tone(freq, t0, dur, type, vol, dest, slide_to, opts) {
-        // Mute is enforced HERE, at the single SFX boundary: every effect
-        // routes through tone() with the sfx_gain destination, so no call
-        // site can bypass it (v60 thermos finding — the carrot chime
-        // regressed exactly through an unguarded direct tone() call).
-        // Music voices (voice bus / music_gain destinations) keep their own
-        // music_on policy and are never muted by sound_on.
+    // SFX path: plain oscillators with the original fixed attack/decay curve.
+    // Mute is enforced HERE, at the single SFX boundary: every effect
+    // routes through tone() with the sfx_gain destination, so no call
+    // site can bypass it (v60 thermos finding — the carrot chime
+    // regressed exactly through an unguarded direct tone() call).
+    function tone(freq, t0, dur, type, vol, dest, slide_to) {
         var d = dest || sfx_gain;
         if (d === sfx_gain && !sound_on) { return; }
-        opts = opts || {};
         var o = ctx.createOscillator();
         var g = ctx.createGain();
-        if (opts.wave) { o.setPeriodicWave(pulse_wave(opts.wave)); }
-        else { o.type = type; }
+        o.type = type;
         o.frequency.setValueAtTime(freq, t0);
         if (slide_to) { o.frequency.exponentialRampToValueAtTime(Math.max(30, slide_to), t0 + dur); }
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.exponentialRampToValueAtTime(vol, t0 + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+        o.connect(g);
+        g.connect(d);
+        o.start(t0);
+        o.stop(t0 + dur + 0.05);
+        if (d !== sfx_gain) {
+            var voice = { o: o, g: g };
+            music_voices.push(voice);
+            o.onended = function() {
+                var i = music_voices.indexOf(voice);
+                if (i >= 0) { music_voices.splice(i, 1); }
+            };
+        }
+    }
+
+    // Music voice renderer. The recipe is resolved here, once per emission,
+    // from the active arrangement (active.voices) — score entries never
+    // carry synthesis fields, so the two cannot drift apart. Synthesizes the
+    // duty-cycle pulse wave, ADSR envelope, pitch slide and vibrato, and
+    // disconnects the whole subgraph (both directions of the vibrato tap)
+    // when the note ends.
+    function music_tone(ev, t0, dur, dest) {
+        var spec = (active && active.voices[ev.voice]) || VOICES[ev.voice];
+        var o = ctx.createOscillator();
+        var g = ctx.createGain();
+        if (spec.wave) { o.setPeriodicWave(pulse_wave(spec.wave)); }
+        else { o.type = spec.type; }
+        o.frequency.setValueAtTime(ev.f, t0);
+        if (ev.slide_to) { o.frequency.exponentialRampToValueAtTime(Math.max(30, ev.slide_to), t0 + dur); }
         var stop_at = t0 + dur + 0.05;
-        if (opts.env) {
+        if (spec.env) {
             // ADSR: attack to the peak, decay to the sustain level, hold
             // until the note-off, then release over e.r seconds.
-            var e = opts.env;
-            var sus = Math.max(0.0001, vol * e.s);
+            var e = spec.env;
+            var sus = Math.max(0.0001, ev.vol * e.s);
             g.gain.setValueAtTime(0.0001, t0);
-            g.gain.exponentialRampToValueAtTime(vol, t0 + e.a);
+            g.gain.exponentialRampToValueAtTime(ev.vol, t0 + e.a);
             g.gain.exponentialRampToValueAtTime(sus, t0 + e.a + e.d);
             g.gain.setValueAtTime(sus, t0 + dur);
             g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur + e.r);
             stop_at = t0 + dur + e.r + 0.05;
         } else {
             g.gain.setValueAtTime(0.0001, t0);
-            g.gain.exponentialRampToValueAtTime(vol, t0 + 0.012);
+            g.gain.exponentialRampToValueAtTime(ev.vol, t0 + 0.012);
             g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
         }
         o.connect(g);
-        g.connect(d);
+        g.connect(dest);
         // Vibrato: the voice's shared LFO feeds a per-note depth gain into
         // the oscillator detune (cents), silent until the delay elapses then
         // fading in to the full depth.
-        var vib_gain = null;
-        if (opts.vib && opts.voice && voice_lfos && voice_lfos[opts.voice]) {
-            var vb = opts.vib;
+        var vib_gain = null, lfo = null;
+        if (spec.vibrato && voice_lfos && voice_lfos[ev.voice]) {
+            var vb = spec.vibrato;
+            lfo = voice_lfos[ev.voice];
             vib_gain = ctx.createGain();
             vib_gain.gain.setValueAtTime(0, t0);
             vib_gain.gain.setValueAtTime(0, t0 + vb.delay);
             vib_gain.gain.linearRampToValueAtTime(vb.depth, t0 + vb.delay + vb.fade);
-            voice_lfos[opts.voice].connect(vib_gain);
+            lfo.connect(vib_gain);
             vib_gain.connect(o.detune);
         }
         o.start(t0);
         o.stop(stop_at);
-        if (d !== sfx_gain) {
-            var voice = { o: o, g: g, vib: vib_gain };
-            music_voices.push(voice);
-            o.onended = function() {
-                var i = music_voices.indexOf(voice);
-                if (i >= 0) { music_voices.splice(i, 1); }
-                if (vib_gain) {
-                    try { vib_gain.disconnect(); } catch (e2) { /* already gone */ }
-                }
-            };
-        }
+        var voice = { o: o, g: g };
+        music_voices.push(voice);
+        o.onended = function() {
+            var i = music_voices.indexOf(voice);
+            if (i >= 0) { music_voices.splice(i, 1); }
+            try { o.disconnect(); } catch (e1) { /* already disconnected */ }
+            try { g.disconnect(); } catch (e2) { /* already disconnected */ }
+            if (vib_gain) {
+                try { vib_gain.disconnect(); } catch (e3) { /* already disconnected */ }
+                try { lfo.disconnect(vib_gain); } catch (e4) { /* already disconnected */ }
+            }
+        };
     }
 
     function blip(freq, dur, type, vol, slide_to) {
@@ -574,20 +623,23 @@ var VOICES = {
         tone(2637, t + 0.26, 0.3, 'triangle', 0.14, sfx_gain);
     }
 
-    // Noise percussion (SPC700 noise channel approximation): the shared white
-    // noise buffer through a kind-specific filter and a fast decay envelope.
+    // Noise percussion recipes (SPC700 noise channel approximation): the shared
+    // white-noise buffer through a kind-specific filter and a fast decay
+    // envelope. Unknown kinds are refused rather than silently rendered as
+    // another instrument. Each hit disconnects its whole chain when ended.
+    var NOISE_RECIPES = {
+        hat: { filter: 'highpass', freq: 6500, q: 0 },
+        snare: { filter: 'bandpass', freq: 1800, q: 0.9 }
+    };
     function noise_hit(kind, t0, dur, vol, dest) {
+        var recipe = NOISE_RECIPES[kind];
+        if (!recipe) { return; }
         var src = ctx.createBufferSource();
         src.buffer = noise_buf;
         var f = ctx.createBiquadFilter();
-        if (kind === 'hat') {
-            f.type = 'highpass';
-            f.frequency.value = 6500;
-        } else {
-            f.type = 'bandpass';
-            f.frequency.value = 1800;
-            f.Q.value = 0.9;
-        }
+        f.type = recipe.filter;
+        f.frequency.value = recipe.freq;
+        if (recipe.q) { f.Q.value = recipe.q; }
         var g = ctx.createGain();
         g.gain.setValueAtTime(vol, t0);
         g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
@@ -596,11 +648,14 @@ var VOICES = {
         g.connect(dest);
         src.start(t0);
         src.stop(t0 + dur + 0.02);
-        var voice = { o: src, g: g, vib: null };
+        var voice = { o: src, g: g };
         music_voices.push(voice);
         src.onended = function() {
             var i = music_voices.indexOf(voice);
             if (i >= 0) { music_voices.splice(i, 1); }
+            try { src.disconnect(); } catch (e1) { /* already disconnected */ }
+            try { f.disconnect(); } catch (e2) { /* already disconnected */ }
+            try { g.disconnect(); } catch (e3) { /* already disconnected */ }
         };
     }
 
@@ -610,9 +665,7 @@ var VOICES = {
             noise_hit(ev.noise, t0, dur, ev.vol, dest);
             return;
         }
-        tone(ev.f, t0, dur, ev.type, ev.vol, dest, ev.slide_to, {
-            env: ev.env, wave: ev.wave, vib: ev.vib, voice: ev.voice
-        });
+        music_tone(ev, t0, dur, dest);
     }
     function event_time() {
         return music_origin + (loop_index * active.totalBeats + active.events[event_ptr].at) * active.beatSeconds;
@@ -655,8 +708,12 @@ var VOICES = {
         event_ptr = 0;
         loop_index = 0;
         music_origin = ctx.currentTime + 0.1;
+        // Fresh echo chain: no stale tail from the previous arrangement or
+        // session bleeds into this one.
+        teardown_echo();
+        build_echo();
         // One vibrato LFO per voice that uses it in this arrangement; the
-        // per-note depth gains tap into it (created in tone()).
+        // per-note depth gains tap into it (created in music_tone()).
         voice_lfos = {};
         VOICE_NAMES.forEach(function(v) {
             var vb = active.voices[v] && active.voices[v].vibrato;
@@ -692,11 +749,25 @@ var VOICES = {
         active = null;
         event_ptr = 0;
         loop_index = 0;
+        // Fade the wet path so muting silences buffered echoes immediately;
+        // the chain itself is torn down and rebuilt on the next start.
+        if (ctx && echo_out) {
+            var et = ctx.currentTime;
+            try {
+                if (echo_out.gain.cancelAndHoldAtTime) {
+                    echo_out.gain.cancelAndHoldAtTime(et);
+                    echo_out.gain.exponentialRampToValueAtTime(0.0001, et + 0.03);
+                } else {
+                    echo_out.gain.value = 0.0001;
+                }
+            } catch (e) { /* already faded */ }
+        }
         if (voice_lfos) {
             var t = ctx ? ctx.currentTime : 0;
             VOICE_NAMES.forEach(function(v) {
                 if (voice_lfos[v]) {
                     try { voice_lfos[v].stop(t); } catch (e) { /* already stopped */ }
+                    try { voice_lfos[v].disconnect(); } catch (e2) { /* already disconnected */ }
                 }
             });
             voice_lfos = null;

@@ -497,7 +497,8 @@
           document.querySelectorAll('#context-players .lane-perc .score-note'),
           function(el) { return el.textContent === label; }).length;
       }
-      var percLabelsOk = count_perc('KICK') === 32 && count_perc('HAT') === 64 &&
+      var percLabelsOk = count_perc('KICK') === 32 && count_perc('SNARE') === 32 &&
+        count_perc('HAT') === 64 &&
         Array.prototype.every.call(
           document.querySelectorAll('#context-players .lane-perc .score-note'),
           function(el) {
@@ -520,6 +521,7 @@
         ' context_perc=' + document.querySelectorAll('#context-players .lane-perc .score-note').length +
         ' perc_lanes=' + document.querySelectorAll('#context-players .lane-perc').length +
         ' perc_labels_ok=' + percLabelsOk + ' kick_blocks=' + count_perc('KICK') +
+        ' snare_blocks=' + count_perc('SNARE') +
         ' hat_blocks=' + count_perc('HAT') +
         ' fit_scores=' + fitScores +
         ' scroll_only_when_needed=' + (fitScores && sizingOk) +

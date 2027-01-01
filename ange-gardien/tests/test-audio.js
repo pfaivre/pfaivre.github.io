@@ -120,6 +120,7 @@ function fake_audio(context, options) {
     const bufferStarts = [];  // noise buffer starts {t, id, filter, freq}
     const nodes = [];         // every created node/param { _id, kind, ... }
     const edges = [];         // connect() wiring { from, to } (node _ids)
+    const sources = [];       // oscillators + buffer sources, for onended dispatch
     let ac_instance = null;
     let timer_fn = null, timer_id = null, next_id = 1, next_node = 1;
     function param(owner, name) {
@@ -129,7 +130,17 @@ function fake_audio(context, options) {
             setValueAtTime(v, t) { this.value = v; this.calls.push(['set', v, t]); },
             exponentialRampToValueAtTime(v, t) { this.value = v; this.calls.push(['exp', v, t]); },
             linearRampToValueAtTime(v, t) { this.value = v; this.calls.push(['lin', v, t]); },
-            cancelAndHoldAtTime(v) { this.value = v; this.calls.push(['hold', v]); }
+            cancelAndHoldAtTime(v) { this.value = v; this.calls.push(['hold', v]); },
+            // Value at a given time: the target of the last automation event
+            // scheduled at or before t (a ramp target counts once reached).
+            // Direct .value assignments are the fallback before any event.
+            valueAt(t) {
+                let v = this.value;
+                for (const c of this.calls) {
+                    if (c[2] !== undefined && c[2] <= t) { v = c[1]; }
+                }
+                return v;
+            }
         };
         nodes.push(p);
         return p;
@@ -138,7 +149,13 @@ function fake_audio(context, options) {
         const n = Object.assign({
             _id: next_node++, kind: kind,
             connect(dest) { edges.push({ from: this._id, to: dest._id }); },
-            disconnect() {}
+            disconnect(dest) {
+                for (let i = edges.length - 1; i >= 0; i--) {
+                    if (edges[i].from === this._id && (!dest || edges[i].to === dest._id)) {
+                        edges.splice(i, 1);
+                    }
+                }
+            }
         }, extra);
         nodes.push(n);
         return n;
@@ -158,16 +175,17 @@ function fake_audio(context, options) {
         }
         createOscillator() {
             const o = node('osc', {
-                type: 'sine', _wave: null, _stop: null,
+                type: 'sine', _wave: null, _stop: null, _ended: false,
                 setPeriodicWave(w) { this._wave = w; this.type = 'custom'; },
                 start(t) {
-                    starts.push({ t: t, f: this.frequency.value, type: this.type,
+                    starts.push({ t: t, f: this.frequency.valueAt(t), type: this.type,
                         wave: this._wave ? this._wave._id : null, id: this._id });
                 },
                 stop(t) { this._stop = t; }
             });
             o.frequency = param(o, 'frequency');
             o.detune = param(o, 'detune');
+            sources.push(o);
             return o;
         }
         createDelay(max) {
@@ -193,7 +211,7 @@ function fake_audio(context, options) {
         }
         createBufferSource() {
             const s = node('bufferSource', {
-                buffer: null, _firstFilter: null, _stop: null,
+                buffer: null, _firstFilter: null, _stop: null, _ended: false,
                 start(t) {
                     const f = this._firstFilter;
                     bufferStarts.push({ t: t, id: this._id,
@@ -206,6 +224,7 @@ function fake_audio(context, options) {
                 if (!this._firstFilter && dest.kind === 'filter') { this._firstFilter = dest; }
                 origConnect.call(this, dest);
             };
+            sources.push(s);
             return s;
         }
         resume() {
@@ -236,7 +255,17 @@ function fake_audio(context, options) {
                 .concat(bufferStarts.map(b => ({ t: b.t, src: 'noise', filter: b.filter })))
                 .sort((a, b) => a.t - b.t);
         },
-        set_now(t) { ac_instance.currentTime = t; },
+        set_now(t) {
+            ac_instance.currentTime = t;
+            // Advance the clock: sources whose stop time has passed fire
+            // onended, like the real Web Audio lifecycle.
+            for (const s of sources) {
+                if (s._stop !== null && s._stop <= t && !s._ended) {
+                    s._ended = true;
+                    if (typeof s.onended === 'function') { s.onended(); }
+                }
+            }
+        },
         pump() { if (timer_fn) { timer_fn(); } }
     };
 }
@@ -246,7 +275,7 @@ test('audio: move events with a wall toggle route to the toggle sound', () => {
     h.A.set_music(false);
     h.starts.length = 0;
     h.A.sfx('move', { toggle: { x: 1, y: 0, flipped: 2 } });
-    assertDeepEqual(h.starts.map(n => n.f), [340, 90, 520]);
+    assertDeepEqual(h.starts.map(n => n.f), [340, 140, 520]);
     assertDeepEqual(h.starts.map(n => n.t), [0, 0, 0.1]);
 });
 
@@ -259,7 +288,7 @@ test('audio: carrot pickup respects mute and retains its enabled chime', () => {
     assertEqual(h.starts.length, 0, 'muted carrot pickup emits no oscillators');
     h.A.set_sound(true);
     h.A.sfx('move', { carrot: true });
-    assertDeepEqual(h.starts.map(n => n.f), [340, 120, 880]);
+    assertDeepEqual(h.starts.map(n => n.f), [340, 180, 880]);
     assertDeepEqual(h.starts.map(n => n.t), [0, 0, 0.07]);
 });
 
@@ -360,9 +389,10 @@ test('audio: scheduler discards expired loops arithmetically after a large clock
                 if (ev.noise) {
                     expected.push(key(t, 'noise', ev.noise === 'hat' ? 'highpass' : 'bandpass'));
                 } else {
-                    // The fake records the post-automation frequency value:
-                    // a pitch slide leaves the ramp target, not the initial pitch.
-                    expected.push(key(t, 'osc', ev.slide_to ? Math.max(30, ev.slide_to) : ev.f, ev.type));
+                    // The fake records the pitch at the start time; the
+                    // oscillator type is resolved from the voice recipe.
+                    const spec = c.voices[ev.voice];
+                    expected.push(key(t, 'osc', ev.f, spec.wave ? 'custom' : spec.type));
                 }
             }
         }
@@ -399,42 +429,52 @@ test('audio: suspended unlock waits for running and never duplicates the schedul
 
 function near(a, b, eps) { return Math.abs(a - b) < (eps || 1e-9); }
 
-test('audio: SPC700 voice recipes are stamped on the score per arrangement', () => {
+test('audio: voice recipes live on the arrangement, score notes stay pure music data', () => {
     const C = E.AGAUDIO._music.contexts;
     const V = E.AGAUDIO._music.voices;
     assertDeepEqual(Object.keys(V).sort(), ['bass', 'harmony', 'lead', 'tick'], 'four voice recipes');
-    // Navigation: lead pulse 25% + vibrato + ADSR, harmony pulse 12.5%, bass triangle.
+    // Navigation recipes: lead pulse 25% + vibrato + ADSR, harmony 12.5%, bass triangle.
     const nav = C.navigation;
-    assertTrue(nav.score.filter(n => n.f > 0).every(n => n.type === 'custom' && n.wave === 0.25),
-        'navigation lead is a 25% pulse wave');
-    assertTrue(nav.score.filter(n => n.f > 0).every(n => n.env && n.vib && n.vib.rate === 5.5),
-        'navigation lead carries ADSR and 5.5 Hz vibrato');
-    assertTrue(nav.arp.every(n => n.type === 'custom' && n.wave === 0.125 && n.env && !n.vib),
-        'navigation harmony is a 12.5% pulse with ADSR, no vibrato');
-    assertTrue(nav.bass.every(n => n.type === 'triangle' && !n.wave && n.env && !n.vib),
-        'navigation bass is a triangle with ADSR, no wave, no vibrato');
-    assertEqual(nav.echoSeconds, 0.44, 'navigation echo is one eighth note');
-    // Running overrides: brighter lead pulse, faster vibrato, shorter echo.
+    assertEqual(nav.voices.lead.wave, 0.25, 'navigation lead is a 25% pulse wave');
+    assertTrue(nav.voices.lead.env && nav.voices.lead.vibrato.rate === 5.5,
+        'navigation lead recipe carries ADSR and 5.5 Hz vibrato');
+    assertEqual(nav.voices.harmony.wave, 0.125, 'navigation harmony is a 12.5% pulse');
+    assertEqual(nav.voices.harmony.vibrato, null, 'harmony has no vibrato');
+    assertEqual(nav.voices.bass.type, 'triangle', 'bass is a triangle');
+    assertEqual(nav.voices.bass.wave, null, 'bass has no pulse wave');
+    // Running overrides merge field-wise: only the changed fields repeat.
     const run = C.running;
-    assertTrue(run.score.filter(n => n.f > 0).every(n => n.wave === 0.125 && n.vib.rate === 6.5),
-        'running lead is a 12.5% pulse with 6.5 Hz vibrato');
-    assertTrue(run.arp.every(n => n.wave === 0.25), 'running harmony brightens to 25%');
-    assertEqual(run.echoSeconds, 0.22, 'running echo is one eighth at double tempo');
-    // Percussion stamping: pitched kick with a drop, noise snare and hats.
+    assertEqual(run.voices.lead.wave, 0.125, 'running lead brightens to 12.5%');
+    assertEqual(run.voices.lead.vibrato.rate, 6.5, 'running vibrato quickens to 6.5 Hz');
+    assertDeepEqual(run.voices.lead.env, V.lead.env,
+        'running lead inherits the base ADSR unchanged (field-wise merge)');
+    assertEqual(run.voices.lead.echo, V.lead.echo, 'running lead inherits the echo send');
+    assertEqual(run.voices.harmony.wave, 0.25, 'running harmony brightens to 25%');
+    assertDeepEqual(run.voices.harmony.env, V.harmony.env, 'running harmony inherits the base ADSR');
+    // Echo time is derived: one eighth note per arrangement.
+    for (const name of E.AGAUDIO._music.order) {
+        assertTrue(Math.abs(C[name].echoSeconds - C[name].beatSeconds / 2) < 1e-12,
+            name + ': echo is one eighth note');
+        assertDeepEqual(Object.keys(C[name].voices).sort(), ['bass', 'harmony', 'lead', 'tick'],
+            name + ': merged recipes for all four voices');
+    }
+    // Score notes carry no synthesis fields: recipes resolve at emission.
+    for (const name of E.AGAUDIO._music.order) {
+        for (const ev of C[name].events) {
+            assertTrue(!('wave' in ev) && !('env' in ev) && !('vib' in ev) && !('type' in ev),
+                name + ': note at beat ' + ev.at + ' carries no synthesis fields');
+        }
+    }
+    // Percussion performance data: pitched kick with a drop, noise kinds.
     const kicks = run.perc.filter(n => !n.noise);
-    assertTrue(kicks.every(n => n.f === 90 && n.slide_to === 42 && n.type === 'sine'),
-        'kicks are pitched sines with a drop to 42 Hz');
+    assertTrue(kicks.every(n => n.f === 90 && n.slide_to === 42),
+        'kicks are pitched with a drop to 42 Hz');
     assertTrue(run.perc.filter(n => n.noise === 'snare').every(n => n.f === 190),
         'snares keep a nominal score pitch');
     assertTrue(run.perc.filter(n => n.noise === 'hat').every(n => n.f === 3000),
         'hats keep a nominal score pitch');
-    // Every context exposes its merged voice recipes for the echo mixer.
-    for (const name of E.AGAUDIO._music.order) {
-        const specs = C[name].voices;
-        assertDeepEqual(Object.keys(specs).sort(), ['bass', 'harmony', 'lead', 'tick'],
-            name + ': merged recipes for all four voices');
-        assertEqual(typeof specs.lead.echo, 'number', name + ': lead echo send level');
-    }
+    const kinds = new Set(run.perc.map(n => n.noise).filter(Boolean));
+    assertDeepEqual([...kinds].sort(), ['hat', 'snare'], 'noise kinds match the recipe table');
 });
 
 test('audio: ADSR envelope automation on a lead note (attack, decay, sustain, release)', () => {
@@ -448,7 +488,7 @@ test('audio: ADSR envelope automation on a lead note (attack, decay, sustain, re
     assertEqual(start.type, 'custom', 'lead note plays through a periodic wave');
     const gain = h.node(h.out(start.id)[0]);
     assertEqual(gain.kind, 'gain', 'the oscillator feeds one gain envelope');
-    const e = ev.env;
+    const e = c.voices.lead.env;
     const sus = ev.vol * e.s;
     const calls = gain.gain.calls;
     assertEqual(calls.length, 5, 'five automation events: attack, decay, hold, release');
@@ -485,7 +525,7 @@ test('audio: vibrato taps the shared voice LFO through a per-note fading depth g
     });
     assertEqual(vibGains.length, 1, 'exactly one depth gain feeds this note detune');
     const vib = h.node(vibGains[0]);
-    const vb = ev.vib;
+    const vb = c.voices.lead.vibrato;
     assertDeepEqual(vib.gain.calls, [
         ['set', 0, 0.1],
         ['set', 0, 0.1 + vb.delay],
@@ -545,8 +585,9 @@ test('audio: noise percussion routes through filtered buffer sources, kicks keep
     assertEqual(inLoop.filter(b => b.filter === 'bandpass').length, 32, '32 bandpassed snares per loop');
     assertTrue(inLoop.every(b => near(b.freq, b.filter === 'highpass' ? 6500 : 1800)),
         'hat and snare filter frequencies match the recipes');
-    // Kicks stay oscillator-based with the pitch drop automated.
-    const kicks = h.starts.filter(s => near(s.f, 42) && s.type === 'sine' &&
+    // Kicks stay oscillator-based with the pitch drop automated. The fake
+    // records the pitch at the start time (90 Hz), not the ramp target.
+    const kicks = h.starts.filter(s => near(s.f, 90) && s.type === 'sine' &&
         s.t >= 0.1 - 1e-7 && s.t < loopEnd - 1e-7);
     assertEqual(kicks.length, 32, '32 pitched kicks per loop');
     const kick = h.node(kicks[0].id);
@@ -580,20 +621,72 @@ test('audio: duty-cycle pulse waves use cached Fourier PeriodicWaves', () => {
     h.A.set_music(false);
 });
 
-test('audio: switching arrangements retunes the echo delay and the vibrato LFO', () => {
+test('audio: switching arrangements rebuilds the echo chain and retunes the vibrato LFO', () => {
     const h = fake_audio('navigation');
-    const delay = h.nodes.filter(n => n.kind === 'delay')[0];
-    assertTrue(delay.delayTime.calls.some(c => near(c[1], 0.44)), 'navigation echo is 0.44 s');
-    assertTrue(h.starts.some(s => near(s.f, 5.5)), 'navigation vibrato LFO runs at 5.5 Hz');
+    const currentDelay = () => h.nodes.filter(n => n.kind === 'delay').pop();
+    const delay1 = currentDelay();
+    assertTrue(delay1.delayTime.calls.some(c => near(c[1], 0.44)), 'navigation echo is 0.44 s');
+    const lfo1 = h.starts.find(s => near(s.f, 5.5));
+    assertTrue(!!lfo1, 'navigation vibrato LFO runs at 5.5 Hz');
     h.set_now(1);
     h.A.set_context('running');
-    const dtSets = delay.delayTime.calls.filter(c => c[0] === 'set');
+    const delay2 = currentDelay();
+    assertTrue(delay2 !== delay1, 'the switch builds a fresh delay line');
+    assertEqual(h.out(delay1._id).length, 0, 'the old delay line is fully disconnected');
+    const dtSets = delay2.delayTime.calls.filter(c => c[0] === 'set');
     assertTrue(near(dtSets[dtSets.length - 1][1], 0.22), 'running echo retunes to 0.22 s');
+    assertEqual(h.out(lfo1.id).length, 0, 'the old vibrato LFO is disconnected');
     assertTrue(h.starts.some(s => near(s.f, 6.5) && near(s.t, 1)),
         'the running vibrato LFO starts at 6.5 Hz on the switch');
     h.A.set_context('navigation');
-    const dtSets2 = delay.delayTime.calls.filter(c => c[0] === 'set');
+    const delay3 = currentDelay();
+    assertTrue(delay3 !== delay2, 'switching back builds another fresh delay line');
+    const dtSets2 = delay3.delayTime.calls.filter(c => c[0] === 'set');
     assertTrue(near(dtSets2[dtSets2.length - 1][1], 0.44), 'switching back restores 0.44 s');
+    h.A.set_music(false);
+});
+
+test('audio: muting fades the echo wet path and restarting builds a fresh chain', () => {
+    const h = fake_audio('navigation');
+    const delays = () => h.nodes.filter(n => n.kind === 'delay');
+    const wetOut = () => {
+        const filter = h.nodes.filter(n => n.kind === 'filter' && n.type === 'lowpass').pop();
+        return h.node(h.out(filter._id)[0]);
+    };
+    assertEqual(delays().length, 1, 'one delay line while playing');
+    assertTrue(near(wetOut().gain.value, 0.5), 'wet output opens at 0.5');
+    h.A.set_music(false);
+    const fade = wetOut().gain.calls.filter(c => c[0] === 'exp');
+    assertTrue(fade.some(c => near(c[1], 0.0001)), 'muting fades the wet output to silence');
+    h.A.set_music(true);
+    assertEqual(delays().length, 2, 'restarting builds a fresh delay line');
+    assertEqual(h.out(delays()[0]._id).length, 0, 'the muted chain is torn down');
+    assertTrue(near(wetOut().gain.value, 0.5), 'the fresh wet output reopens at 0.5');
+    h.A.set_music(false);
+});
+
+test('audio: ended notes disconnect their whole subgraph, both directions of the vibrato tap', () => {
+    const h = fake_audio('navigation');
+    const c = h.A._music.contexts.navigation;
+    const ev = c.score[0];
+    const noteStart = h.starts.find(s => near(s.t, 0.1) && near(s.f, ev.f));
+    const lfoStart = h.starts.find(s => near(s.f, 5.5) && near(s.t, 0));
+    const vibGainId = h.out(lfoStart.id).find(gid => {
+        const g = h.node(gid);
+        return g.kind === 'gain' && h.out(gid).some(did => {
+            const d = h.node(did);
+            return d.kind === 'param' && d.name === 'detune' && d.owner._id === noteStart.id;
+        });
+    });
+    assertTrue(!!vibGainId, 'the note taps the LFO through a depth gain');
+    const osc = h.node(noteStart.id);
+    const gainId = h.out(noteStart.id)[0];
+    // Advance past the note's stop time: onended fires and cleans up.
+    h.set_now(osc._stop + 0.01);
+    assertEqual(h.out(lfoStart.id).indexOf(vibGainId), -1, 'the LFO tap is disconnected');
+    assertEqual(h.out(vibGainId).length, 0, 'the depth gain output is disconnected');
+    assertEqual(h.out(noteStart.id).length, 0, 'the oscillator output is disconnected');
+    assertEqual(h.out(gainId).length, 0, 'the envelope gain output is disconnected');
     h.A.set_music(false);
 });
 

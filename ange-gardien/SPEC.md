@@ -685,8 +685,10 @@ vibrato from a shared per-voice LFO fading into each note's detune, and a filter
 feedback delay on the music bus gives per-voice echo sends with a delay time of one
 eighth note per arrangement. Running percussion mixes a pitched kick with a pitch drop
 and filtered noise snares and hats from a shared white-noise buffer. Voice recipes live
-in the engine's `VOICES` table with per-arrangement overrides in `CONFIG`; sound
-effects keep the plain oscillator path.
+in the engine's `VOICES` table with per-arrangement overrides in `CONFIG` and are
+resolved at emission time from the active arrangement — score entries stay pure
+pitch/rhythm data. The echo chain is rebuilt on every arrangement start (no stale tails)
+and faded out on mute. Sound effects keep the plain oscillator path.
 
 ## 8. Accessibility and platforms
 
