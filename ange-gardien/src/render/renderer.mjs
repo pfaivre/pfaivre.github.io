@@ -153,6 +153,7 @@ export function Renderer(canvas) {
     this.deck_flash = 0;
     this.decor = [];
     this.grassField = null;
+    this.grassFieldCache = null;
     // Reduced-motion: read once, then track changes live via a single
     // MediaQueryList. A transition in flight when the OS setting flips must
     // cancel instantly (the transition module re-reads this.reduced every

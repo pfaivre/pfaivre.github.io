@@ -58,6 +58,7 @@ For browser-level checks, use:
 - `tests/test-ui.html` for the UI flow;
 - `tests/test-render.html` for rendering;
 - `tests/test-seasonal-button-cache.html` for real-canvas seasonal cache, raw-clip, transition-capture, and scale/phase regressions;
+- `tests/test-grass-field.html` for real-canvas grass baking, RNG/fallback compatibility, and renderer cache identity;
 - `debug/index.html` for the debug-page index and browser harness links;
 - `debug/sprites.html`, `debug/autotile.html`, `debug/audio.html`,
   `debug/particles.html`, `debug/transitions.html`, `debug/glow.html`,

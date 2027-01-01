@@ -48,6 +48,56 @@ export function emit_tone_row(c, x0, y, w, toneAt) {
     }
 }
 
+// Optional image-row route for a fresh, unclipped identity canvas. The board
+// field opts in explicitly; other callers retain the fillRect path. State and
+// palette checks make accidental reuse fall back before any pixels are written.
+function grass_image_colors(c, x0, y0, w, h, palette) {
+    if (!c || typeof c.createImageData !== 'function' ||
+        typeof c.putImageData !== 'function' || typeof c.getTransform !== 'function' ||
+        typeof Float64Array !== 'function' || typeof Int32Array !== 'function') { return null; }
+    if (!(w > 0 && h > 0) || !isFinite(w) || !isFinite(h) || !isFinite(x0) || !isFinite(y0) ||
+        w !== Math.round(w) || h !== Math.round(h) ||
+        x0 !== Math.round(x0) || y0 !== Math.round(y0) ||
+        c.globalAlpha !== 1 || c.globalCompositeOperation !== 'source-over' ||
+        (c.filter !== undefined && c.filter !== 'none') ||
+        c.shadowBlur || c.shadowOffsetX || c.shadowOffsetY) { return null; }
+    var m;
+    try { m = c.getTransform(); } catch (e) { return null; }
+    if (!m || m.a !== 1 || m.d !== 1 || m.b !== 0 || m.c !== 0 || m.e !== 0 || m.f !== 0) {
+        return null;
+    }
+    var p = palette || DEFAULT_GRASS_PALETTE;
+    var names = [p.base, p.shade, p.deep, p.sun, p.hi].concat(p.ladder || []);
+    var colors = {};
+    for (var i = 0; i < names.length; i++) {
+        var name = names[i];
+        if (typeof name !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(name)) { return null; }
+        if (!colors[name]) {
+            colors[name] = [parseInt(name.slice(1, 3), 16), parseInt(name.slice(3, 5), 16),
+                parseInt(name.slice(5, 7), 16), 255];
+        }
+    }
+    return colors;
+}
+
+function emit_tone_rows_image(c, x0, y0, w, h, toneAt, colors) {
+    var image;
+    try { image = c.createImageData(w, h); } catch (e) { return false; }
+    if (!image || !image.data) { return false; }
+    var data = image.data, lastColor = null;
+    for (var y = 0; y < h; y++) {
+        for (var x = 0; x < w; x++) {
+            var color = toneAt(x, y), rgba = colors[color], i = (y * w + x) * 4;
+            data[i] = rgba[0]; data[i + 1] = rgba[1]; data[i + 2] = rgba[2]; data[i + 3] = rgba[3];
+            if (x === w - 1 && y === h - 1) { lastColor = color; }
+        }
+    }
+    c.putImageData(image, x0, y0);
+    // fillRect leaves the last base-row tone selected when no detail follows.
+    c.fillStyle = lastColor;
+    return true;
+}
+
 // The default palette is the meadow: the module constants below. Theme
 // palettes (themes.mjs) carry the same shape — every named role plus the
 // ladder and its tone->position index.
@@ -56,7 +106,7 @@ const DEFAULT_GRASS_PALETTE = { base: GRASS_BASE, shade: GRASS_SHADE,
     shade2: GRASS_SHADE2, base2: GRASS_BASE2, sun2: GRASS_SUN2,
     ladder: GRASS_LADDER, index: GRASS_INDEX };
 
-export function bake_grass_field_body(c, rng, x0, y0, w, h, sample, palette) {
+export function bake_grass_field_body(c, rng, x0, y0, w, h, sample, palette, imageColors) {
     if (!palette) { palette = DEFAULT_GRASS_PALETTE; }
     var patchAt = sample;
     var noiseSeed = (rng() * 4294967296) | 0;
@@ -75,8 +125,11 @@ export function bake_grass_field_body(c, rng, x0, y0, w, h, sample, palette) {
         if (h > 0.82) { return palette.ladder[Math.min(last, i + 1)]; }
         return tone;
     }
-    for (var y = 0; y < h; y++) {
-        emit_tone_row(c, x0, y0 + y, w, function(px) { return toneAt(px, y); });
+    var emitted = imageColors && emit_tone_rows_image(c, x0, y0, w, h, toneAt, imageColors);
+    if (!emitted) {
+        for (var y = 0; y < h; y++) {
+            emit_tone_row(c, x0, y0 + y, w, function(px) { return toneAt(px, y); });
+        }
     }
     var gx, gy;
     for (gy = 0; gy < h; gy += 2) {
@@ -134,12 +187,71 @@ export function bake_grass_field_body(c, rng, x0, y0, w, h, sample, palette) {
     }
 }
 
-export function bake_grass_field(c, rng, x0, y0, w, h, palette) {
+function grass_sample_octave(o, x, y) {
+    var ix = o.xi[x], iy = o.yi[y], sx = o.xs[x], sy = o.ys[y];
+    var row = iy * o.cols + ix;
+    var v00 = o.hashes[row], v10 = o.hashes[row + 1];
+    var v01 = o.hashes[row + o.cols], v11 = o.hashes[row + o.cols + 1];
+    var a = v00 + (v10 - v00) * sx, b = v01 + (v11 - v01) * sx;
+    return a + (b - a) * sy;
+}
+
+// Cache the small hash lattices and interpolation inputs, preserving the
+// original arithmetic order. The resulting samples are shared by base/detail
+// passes instead of recomputing FBM for every detail lookup.
+function make_grass_field_samples(w, h, seed) {
+    if (w <= 0 || h <= 0) { return new Float64Array(0); }
+    var specs = [[96, seed], [48, seed ^ 0x9e37], [24, seed ^ 0x51ab]];
+    var octaves = [];
+    for (var o = 0; o < specs.length; o++) {
+        var cell = specs[o][0], s = specs[o][1];
+        var cols = Math.floor((w - 1) / cell) + 2;
+        var rows = Math.floor((h - 1) / cell) + 2;
+        var hashes = new Float64Array(cols * rows);
+        for (var iy = 0; iy < rows; iy++) {
+            for (var ix = 0; ix < cols; ix++) { hashes[iy * cols + ix] = grass_hash2(ix, iy, s); }
+        }
+        var xi = new Int32Array(w), xs = new Float64Array(w);
+        var yi = new Int32Array(h), ys = new Float64Array(h);
+        for (var x = 0; x < w; x++) {
+            var fx = x / cell, ix = Math.floor(fx), tx = fx - ix;
+            xi[x] = ix; xs[x] = tx * tx * (3 - 2 * tx);
+        }
+        for (var y = 0; y < h; y++) {
+            var fy = y / cell, iy = Math.floor(fy), ty = fy - iy;
+            yi[y] = iy; ys[y] = ty * ty * (3 - 2 * ty);
+        }
+        octaves.push({ cols: cols, hashes: hashes, xi: xi, xs: xs, yi: yi, ys: ys });
+    }
+    var out = new Float64Array(w * h);
+    for (var y = 0; y < h; y++) {
+        for (var x = 0; x < w; x++) {
+            var v = 0.55 * grass_sample_octave(octaves[0], x, y)
+                + 0.30 * grass_sample_octave(octaves[1], x, y)
+                + 0.15 * grass_sample_octave(octaves[2], x, y);
+            v = (v - 0.5) * 3.5;
+            out[y * w + x] = v < -1.2 ? -1.2 : (v > 1.2 ? 1.2 : v);
+        }
+    }
+    return out;
+}
+
+// `fast` is reserved for the fresh, unclipped identity canvas in
+// background.mjs. Unsupported states and palettes retain the original baker.
+export function bake_grass_field(c, rng, x0, y0, w, h, palette, fast) {
     var seed = (rng() * 4294967296) | 0;
-    bake_grass_field_body(c, rng, x0, y0, w, h, function(px, py) {
-        var v = (grass_fbm(px, py, seed) - 0.5) * 3.5;
-        return v < -1.2 ? -1.2 : (v > 1.2 ? 1.2 : v);
-    }, palette);
+    var imageColors = fast ? grass_image_colors(c, x0, y0, w, h, palette) : null;
+    var sample;
+    if (imageColors) {
+        var samples = make_grass_field_samples(w, h, seed);
+        sample = function(px, py) { return samples[py * w + px]; };
+    } else {
+        sample = function(px, py) {
+            var v = (grass_fbm(px, py, seed) - 0.5) * 3.5;
+            return v < -1.2 ? -1.2 : (v > 1.2 ? 1.2 : v);
+        };
+    }
+    bake_grass_field_body(c, rng, x0, y0, w, h, sample, palette, imageColors);
 }
 
 

@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="fr-FR">
+<head><meta charset="utf-8"><title>test-grass-field</title></head>
+<body>
+<canvas id="renderer" width="544" height="384"></canvas>
+<div id="result">pending</div>
+<script type="module">
+import { make_rng } from '../src/core/engine.mjs';
+import { bake_grass_field } from '../src/render/grass.mjs';
+import { THEMES } from '../src/render/themes.mjs';
+import { Renderer, CELL } from '../src/render/renderer.mjs';
+import '../src/render/camera.mjs';
+import '../src/render/sprites.mjs';
+import '../src/render/text.mjs';
+import '../src/render/particles.mjs';
+import '../src/render/effects.mjs';
+import '../src/render/toudou.mjs';
+import '../src/render/butterfly.mjs';
+import '../src/render/board.mjs';
+import '../src/render/background.mjs';
+import '../src/render/transition.mjs';
+import '../src/ui/frame.mjs';
+
+function makeContext(w, h, setup, blank) {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.ceil(w)); canvas.height = Math.max(1, Math.ceil(h));
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+  if (!blank) { ctx.fillStyle = '#123456'; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+  if (setup) { setup(ctx); }
+  let puts = 0;
+  const put = ctx.putImageData.bind(ctx);
+  ctx.putImageData = function() { puts++; return put.apply(null, arguments); };
+  return { canvas: canvas, ctx: ctx, puts: () => puts };
+}
+function diff(a, b) {
+  const aa = a.ctx.getImageData(0, 0, a.canvas.width, a.canvas.height).data;
+  const bb = b.ctx.getImageData(0, 0, b.canvas.width, b.canvas.height).data;
+  let changed = 0, max = 0;
+  for (let i = 0; i < aa.length; i++) {
+    const d = Math.abs(aa[i] - bb[i]);
+    if (d) { changed++; max = Math.max(max, d); }
+  }
+  return { changed: changed, max: max };
+}
+function compare(test) {
+  const cw = Math.max(1, Math.ceil(Math.max(0, test.x0 + test.w) + 5));
+  const ch = Math.max(1, Math.ceil(Math.max(0, test.y0 + test.h) + 5));
+  const a = makeContext(cw, ch, test.setup), b = makeContext(cw, ch, test.setup);
+  const ra = make_rng(test.seed), rb = make_rng(test.seed);
+  bake_grass_field(a.ctx, ra, test.x0, test.y0, test.w, test.h, test.palette, false);
+  bake_grass_field(b.ctx, rb, test.x0, test.y0, test.w, test.h, test.palette, true);
+  const delta = diff(a, b), nextA = ra(), nextB = rb();
+  const result = { name: test.name, changed: delta.changed, max: delta.max,
+    rngEqual: nextA === nextB, styleEqual: a.ctx.fillStyle === b.ctx.fillStyle,
+    puts: b.puts(), expectedPuts: test.expectedPuts };
+  result.ok = delta.changed === 0 && result.rngEqual && result.styleEqual &&
+    result.puts === test.expectedPuts;
+  return result;
+}
+function compareRenderer() {
+  const r = new Renderer(document.getElementById('renderer'));
+  r.screen_name = 'game'; r.map = { tier: 0, seed: 42, w: 4, h: 3 };
+  r.build_grass_field();
+  const first = r.grassField;
+  const expected = makeContext(4 * CELL, 3 * CELL, null, true);
+  bake_grass_field(expected.ctx, make_rng(42 ^ 0x6a55), 0, 0, 4 * CELL, 3 * CELL,
+    THEMES.meadow.grass, false);
+  const firstDelta = diff({ canvas: first, ctx: first.getContext('2d') }, expected);
+  r.build_grass_field();
+  const hit = r.grassField === first;
+  r.theme = THEMES.winter;
+  r.build_grass_field();
+  const winter = r.grassField;
+  const expectedWinter = makeContext(4 * CELL, 3 * CELL, null, true);
+  bake_grass_field(expectedWinter.ctx, make_rng(42 ^ 0x6a55), 0, 0, 4 * CELL, 3 * CELL,
+    THEMES.winter.grass, false);
+  const winterDelta = diff({ canvas: winter, ctx: winter.getContext('2d') }, expectedWinter);
+  const themeOk = winter !== first && winterDelta.changed === 0;
+  r.screen_name = 'levels'; r.build_grass_field();
+  const guarded = r.grassField === null && r.grassFieldCache.canvas === winter;
+  r.screen_name = 'game'; r.build_grass_field();
+  const returnHit = r.grassField === winter;
+  const previous = r.grassField, previousCache = r.grassFieldCache;
+  const originalCreate = document.createElement;
+  let thrown = false;
+  document.createElement = function(tag) {
+    const canvas = originalCreate.call(document, tag);
+    if (String(tag).toLowerCase() === 'canvas') {
+      const getContext = canvas.getContext.bind(canvas);
+      canvas.getContext = function() {
+        const ctx = getContext.apply(null, arguments);
+        ctx.putImageData = function() { throw new Error('forced grass publication failure'); };
+        return ctx;
+      };
+    }
+    return canvas;
+  };
+  r.map = { tier: 0, seed: 99, w: 4, h: 3 };
+  try { r.build_grass_field(); } catch (e) { thrown = true; }
+  finally { document.createElement = originalCreate; }
+  const atomic = thrown && r.grassField === previous && r.grassFieldCache === previousCache;
+  return { name: 'renderer-cache', ok: firstDelta.changed === 0 && hit && themeOk && guarded && returnHit && atomic,
+    firstChanged: firstDelta.changed, winterChanged: winterDelta.changed,
+    hit: hit, themeOk: themeOk, guarded: guarded, returnHit: returnHit, atomic: atomic };
+}
+try {
+  const cases = [
+    { name: 'meadow-tiny', w: 1, h: 1, x0: 0, y0: 0, seed: 0, expectedPuts: 1 },
+    { name: 'autumn-offset', w: 17, h: 13, x0: 3, y0: 2, seed: 1,
+      palette: THEMES.autumn.grass, expectedPuts: 1 },
+    { name: 'winter-negative-origin', w: 19, h: 11, x0: -3, y0: -2, seed: 4294967295,
+      palette: THEMES.winter.grass, expectedPuts: 1 },
+    { name: 'meadow-large', w: 480, h: 320, x0: 0, y0: 0, seed: 42,
+      palette: THEMES.meadow.grass, expectedPuts: 1 },
+    { name: 'autumn-large', w: 480, h: 320, x0: 0, y0: 0, seed: 43,
+      palette: THEMES.autumn.grass, expectedPuts: 1 },
+    { name: 'winter-large', w: 480, h: 320, x0: 0, y0: 0, seed: 44,
+      palette: THEMES.winter.grass, expectedPuts: 1 },
+    { name: 'transform-fallback', w: 16, h: 12, x0: 1, y0: 1, seed: 7, expectedPuts: 0,
+      setup: ctx => ctx.setTransform(2, 0, 0, 2, 0, 0) },
+    { name: 'alpha-fallback', w: 16, h: 12, x0: 0, y0: 0, seed: 8, expectedPuts: 0,
+      setup: ctx => { ctx.globalAlpha = 0.5; } },
+    { name: 'composite-fallback', w: 16, h: 12, x0: 0, y0: 0, seed: 9, expectedPuts: 0,
+      setup: ctx => { ctx.globalCompositeOperation = 'multiply'; } },
+    { name: 'fractional-origin-fallback', w: 16, h: 12, x0: 0.5, y0: 0, seed: 10, expectedPuts: 0 },
+    { name: 'create-image-fallback', w: 16, h: 12, x0: 0, y0: 0, seed: 11, expectedPuts: 0,
+      setup: ctx => { ctx.createImageData = function() { throw new Error('forced'); }; } },
+    { name: 'null-image-fallback', w: 16, h: 12, x0: 0, y0: 0, seed: 13, expectedPuts: 0,
+      setup: ctx => { ctx.createImageData = function() { return null; }; } }
+  ];
+  const bad = Object.assign({}, THEMES.meadow.grass);
+  bad.base = 'red'; bad.ladder = bad.ladder.slice(); bad.ladder[4] = 'red';
+  bad.index = Object.assign({}, bad.index); bad.index.red = 4; delete bad.index['#5cb544'];
+  cases.push({ name: 'palette-fallback', w: 16, h: 12, x0: 0, y0: 0, seed: 12,
+    palette: bad, expectedPuts: 0 });
+  const results = cases.map(compare);
+  results.push(compareRenderer());
+  const ok = results.every(result => result.ok);
+  document.getElementById('result').textContent = (ok ? 'RESULT PASS ' : 'RESULT FAIL ') +
+    JSON.stringify({ checks: results.length, results: results });
+} catch (error) {
+  document.getElementById('result').textContent = 'RESULT FAIL ' + error.message + ' ' + error.stack;
+}
+</script>
+</body>
+</html>

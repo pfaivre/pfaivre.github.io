@@ -476,17 +476,29 @@ Renderer.prototype.draw_menu_screen = function(ctx, dt, sway) {
 
 Renderer.prototype.build_grass_field = function() {
     // The grass field belongs to the island kind: no island backdrop (menu
-    // or intro screens, map-less game), no field.
+    // or intro screens, map-less game), no field. Keep the cached canvas
+    // across screen switches, but never expose it as the current field there.
     if (this.active_bg_kind() !== 'island') { this.grassField = null; return; }
     var map = this.map;
     var theme = theme_by_id(this.theme && this.theme.id);
+    var w = map.w * CELL, h = map.h * CELL;
+    var key = [(map.seed >>> 0), theme.id, w, h].join(',');
+    var cache = this.grassFieldCache;
+    if (cache && cache.key === key) {
+        this.grassField = cache.canvas;
+        return;
+    }
     var gf = document.createElement('canvas');
-    gf.width = map.w * CELL;
-    gf.height = map.h * CELL;
+    gf.width = w;
+    gf.height = h;
     var c = gf.getContext('2d');
     c.imageSmoothingEnabled = false;
+    // This fresh, unclipped identity canvas can use the image-row fast path.
     bake_grass_field(c, make_rng((map.seed >>> 0) ^ 0x6a55), 0, 0, gf.width, gf.height,
-        theme.grass);
+        theme.grass, true);
+    // One entry bounds memory to a single board field. Publish only after a
+    // successful bake so a failed replacement preserves the previous field.
+    this.grassFieldCache = { key: key, canvas: gf };
     this.grassField = gf;
 };
 
