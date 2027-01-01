@@ -82,8 +82,9 @@ function normalize_render_quality(setting) {
 // Resolve presentation independently of canvas CTMs: a final fractional CSS
 // upscale is invisible to those CTMs. reducedPresentation forces cosmetic
 // reduction; false preserves the existing CTM-based routes rather than
-// guaranteeing that every effect is enabled. Native is the compatibility
-// default until the automatic fractional path is approved on a real device.
+// guaranteeing that every effect is enabled. Standalone callers that omit a
+// setting retain native compatibility; the app supplies the validated save
+// setting, whose user-facing default is automatic.
 export function resolve_render_policy(setting, dpr) {
     var quality = normalize_render_quality(setting);
     var ratio = typeof dpr === 'number' && isFinite(dpr) && dpr > 0 ? dpr : 1;
@@ -111,7 +112,8 @@ export function resolve_render_policy(setting, dpr) {
 // need the full extension set (sprites, text, particles, effects, toudou,
 // butterfly, board, background, ui, transition) — see src/ui/app.mjs for the
 // canonical import list. The optional second argument applies a saved render
-// policy before the constructor's initial resize.
+// policy before the constructor's initial resize. Omitting it retains native
+// standalone/debug behavior; the app always passes the validated save setting.
 export function Renderer(canvas, renderQuality) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
