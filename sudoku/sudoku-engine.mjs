@@ -14,35 +14,50 @@
  * implements a human-style logical solver (naked/hidden singles, locked
  * candidates, pairs, X-Wing) following the Sudoku Explainer approach.
  *
- * Headless-safe: imports only ../storage.mjs and ./sudoku-logic-solver.mjs,
- * no DOM touches at module evaluation time. Circular import with the logic
- * solver is safe: all cross-module access happens at call time.
+ * Headless-safe: imports ../storage.mjs, the leaf modules
+ * ./sudoku-board.mjs (geometry) and ./sudoku-techniques.mjs (technique
+ * constants), and ./sudoku-logic-solver.mjs. No DOM access. The leaf
+ * modules have no imports, so their bindings are always initialized
+ * before this module body runs; the solver is only read at call time.
  */
 
 import { save_json, load_json, remove_raw } from '../storage.mjs';
 import {
     TECHNIQUE_NONE, TECHNIQUE_NAKED_SINGLE, TECHNIQUE_HIDDEN_SINGLE,
     TECHNIQUE_LOCKED_CANDIDATES, TECHNIQUE_NAKED_PAIR, TECHNIQUE_HIDDEN_PAIR,
-    TECHNIQUE_X_WING, TECHNIQUE_BACKTRACKING,
+    TECHNIQUE_X_WING, TECHNIQUE_BACKTRACKING
+} from './sudoku-techniques.mjs';
+import {
+    CELL_COUNT, EMPTY,
+    row_of, col_of, box_of, row_indices, col_indices, box_indices,
+    peer_indices, is_complete
+} from './sudoku-board.mjs';
+import {
     compute_candidates, compute_all_candidates, popcount9,
-    logical_solve, rate_difficulty
+    logical_solve, rate_difficulty, apply_explanation,
+    find_naked_single, find_hidden_single, find_locked_candidates,
+    find_naked_pair, find_hidden_pair, find_x_wing
 } from './sudoku-logic-solver.mjs';
 
-// Re-export logic-solver symbols for consumers that import from the engine.
+// Re-export leaf and solver symbols for consumers that import from the engine.
 export {
     TECHNIQUE_NONE, TECHNIQUE_NAKED_SINGLE, TECHNIQUE_HIDDEN_SINGLE,
     TECHNIQUE_LOCKED_CANDIDATES, TECHNIQUE_NAKED_PAIR, TECHNIQUE_HIDDEN_PAIR,
     TECHNIQUE_X_WING, TECHNIQUE_BACKTRACKING,
+    CELL_COUNT, EMPTY,
+    row_of, col_of, box_of, row_indices, col_indices, box_indices,
+    peer_indices, is_complete,
     compute_candidates, compute_all_candidates, popcount9,
-    logical_solve, rate_difficulty
+    logical_solve, rate_difficulty, apply_explanation,
+    find_naked_single, find_hidden_single, find_locked_candidates,
+    find_naked_pair, find_hidden_pair, find_x_wing
 };
-
-export var CELL_COUNT = 81;
-export var EMPTY = 0;
 
 // Difficulty tiers defined by the range of techniques required.
 // min_technique/max_technique bound the hardest technique the puzzle may need.
 // min_clues/max_clues bound the digging range (stop conditions).
+// The technique constants come from the leaf module sudoku-techniques.mjs
+// (no imports), so they are always initialized before this module body runs.
 export var DIFFICULTIES = {
     easy: {
         name: 'Facile',
@@ -80,22 +95,20 @@ export var grid = null;
 export var given = null;
 // Undo stack: array of { index, prev, next } moves.
 export var history = [];
+// Redo stack: moves popped by undo(), cleared by any new move.
+export var redo_stack = [];
 // Current game phase.
 export var phase = PHASE_PLAYING;
 // Currently selected cell index (-1 = none).
 export var selected = -1;
 // Difficulty of the current game.
 export var difficulty = 'medium';
+// Date ('YYYY-MM-DD') of the current daily challenge, null for regular games.
+export var daily_date = null;
 // Whether hints are enabled for this game.
 export var hints_enabled = true;
-// Whether validity checking (conflict detection) is enabled.
-export var validity_enabled = true;
 // Whether peer and same-value highlights are shown.
 export var highlights_enabled = true;
-// Ghost hint: cell index (-1 = none) and proposed value (0 = none).
-// The ghost is a visual preview only — it does not modify the grid.
-export var hint_cell = -1;
-export var hint_value = 0;
 // Save suspension flag (used by the guided tour to avoid persisting demo state).
 export var save_suspended = false;
 
@@ -105,79 +118,14 @@ export function set_solution(v) { solution = v; }
 export function set_grid(v) { grid = v; }
 export function set_given(v) { given = v; }
 export function set_history(v) { history = v; }
+export function set_redo_stack(v) { redo_stack = v; }
 export function set_phase(v) { phase = v; }
 export function set_selected(v) { selected = v; }
 export function set_difficulty(v) { difficulty = v; }
+export function set_daily_date(v) { daily_date = v; }
 export function set_hints_enabled(v) { hints_enabled = v; }
-export function set_validity_enabled(v) { validity_enabled = v; }
 export function set_highlights_enabled(v) { highlights_enabled = v; }
-export function set_hint_cell(v) { hint_cell = v; }
-export function set_hint_value(v) { hint_value = v; }
 export function set_save_suspended(v) { save_suspended = v; }
-
-/* ---------- pure helpers ---------- */
-
-export function row_of(index) { return Math.floor(index / 9); }
-export function col_of(index) { return index % 9; }
-export function box_of(index) {
-    return Math.floor(row_of(index) / 3) * 3 + Math.floor(col_of(index) / 3);
-}
-
-// All 9 indices of the row containing `index`.
-export function row_indices(index) {
-    var r = row_of(index);
-    var out = [];
-    for (var c = 0; c < 9; c++) out.push(r * 9 + c);
-    return out;
-}
-
-// All 9 indices of the column containing `index`.
-export function col_indices(index) {
-    var c = col_of(index);
-    var out = [];
-    for (var r = 0; r < 9; r++) out.push(r * 9 + c);
-    return out;
-}
-
-// All 9 indices of the 3x3 box containing `index`.
-export function box_indices(index) {
-    var b = box_of(index);
-    var br = Math.floor(b / 3) * 3;
-    var bc = (b % 3) * 3;
-    var out = [];
-    for (var r = 0; r < 3; r++) {
-        for (var c = 0; c < 3; c++) {
-            out.push((br + r) * 9 + (bc + c));
-        }
-    }
-    return out;
-}
-
-// Cached peer indices: deterministic per cell, computed once on first use.
-var PEER_CACHE = null;
-
-// All 20 peer indices (same row, column, or box, excluding self).
-export function peer_indices(index) {
-    if (!PEER_CACHE) {
-        PEER_CACHE = new Array(CELL_COUNT);
-        for (var i = 0; i < CELL_COUNT; i++) {
-            var seen = {};
-            var peers = [];
-            var groups = [row_indices(i), col_indices(i), box_indices(i)];
-            for (var g = 0; g < groups.length; g++) {
-                for (var j = 0; j < groups[g].length; j++) {
-                    var idx = groups[g][j];
-                    if (idx !== i && !seen[idx]) {
-                        seen[idx] = true;
-                        peers.push(idx);
-                    }
-                }
-            }
-            PEER_CACHE[i] = peers;
-        }
-    }
-    return PEER_CACHE[index];
-}
 
 /* ---------- grid validation ---------- */
 
@@ -206,11 +154,11 @@ export function is_valid_solution(board) {
 }
 
 // Find all cells on `board` that conflict with a peer (duplicate value
-// in row/col/box). Returns a Set of conflicting indices.
-// Returns an empty Set when validity checking is disabled.
+// in row/col/box). Returns a Set of conflicting indices. Pure: the caller
+// decides when to check (the UI runs it on demand via the « Vérifier »
+// button, not on every render).
 export function find_conflicts(board) {
     var conflicts = new Set();
-    if (!validity_enabled) return conflicts;
     for (var i = 0; i < CELL_COUNT; i++) {
         var v = board[i];
         if (v === EMPTY) continue;
@@ -223,14 +171,6 @@ export function find_conflicts(board) {
         }
     }
     return conflicts;
-}
-
-// Check if the board is completely filled.
-export function is_complete(board) {
-    for (var i = 0; i < CELL_COUNT; i++) {
-        if (board[i] === EMPTY) return false;
-    }
-    return true;
 }
 
 /* ---------- solver (backtracking with mrv heuristic) ---------- */
@@ -330,16 +270,18 @@ function solve_in_place(work) {
 /* ---------- puzzle generation ---------- */
 
 // Generate a complete, valid, random Sudoku solution grid.
-export function generate_solution() {
+// `rng` defaults to Math.random; pass a seeded PRNG (make_rng) for
+// deterministic generation (daily challenge).
+export function generate_solution(rng) {
     var board = new Array(CELL_COUNT).fill(EMPTY);
-    fill_diagonal_boxes(board);
+    fill_diagonal_boxes(board, rng);
     solve_in_place(board);
     return board;
 }
 
 // Fill the three diagonal 3x3 boxes with random valid digits.
 // This seeds the solver so each generated solution is distinct.
-function fill_diagonal_boxes(board) {
+function fill_diagonal_boxes(board, rng) {
     for (var box = 0; box < 9; box += 4) {
         var br = Math.floor(box / 3) * 3;
         var bc = (box % 3) * 3;
@@ -350,22 +292,64 @@ function fill_diagonal_boxes(board) {
             }
         }
         var digits = [1, 2, 3, 4, 5, 6, 7, 8, 9];
-        shuffle(digits);
+        shuffle(digits, rng);
         for (var i = 0; i < 9; i++) {
             board[cells[i]] = digits[i];
         }
     }
 }
 
-// Fisher-Yates shuffle in place.
-export function shuffle(arr) {
+// Fisher-Yates shuffle in place. `rng` defaults to Math.random.
+export function shuffle(arr, rng) {
+    var rand = rng || Math.random;
     for (var i = arr.length - 1; i > 0; i--) {
-        var j = Math.floor(Math.random() * (i + 1));
+        var j = Math.floor(rand() * (i + 1));
         var tmp = arr[i];
         arr[i] = arr[j];
         arr[j] = tmp;
     }
     return arr;
+}
+
+/* ---------- daily challenge (deterministic generation) ---------- */
+
+// Deterministic PRNG (mulberry32): the same seed always produces the
+// same sequence, so a seeded generation yields the same puzzle.
+export function make_rng(seed) {
+    var a = seed >>> 0;
+    return function() {
+        a |= 0;
+        a = a + 0x6D2B79F5 | 0;
+        var t = Math.imul(a ^ a >>> 15, 1 | a);
+        t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+        return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+}
+
+// FNV-1a hash of a date string into a 32-bit seed.
+export function daily_seed(date_str) {
+    var h = 2166136261;
+    for (var i = 0; i < date_str.length; i++) {
+        h ^= date_str.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+}
+
+// The daily challenge rotates through the three difficulty tiers,
+// one per day, deterministically from the date.
+export function daily_difficulty(date_str) {
+    var parts = date_str.split('-');
+    var day_number = Math.floor(Date.UTC(+parts[0], +parts[1] - 1, +parts[2]) / 86400000);
+    var tiers = ['easy', 'medium', 'hard'];
+    return tiers[((day_number % 3) + 3) % 3];
+}
+
+// Format a Date as 'YYYY-MM-DD' in local time (the daily challenge key).
+export function date_string(d) {
+    var m = d.getMonth() + 1;
+    var day = d.getDate();
+    return d.getFullYear() + '-' + (m < 10 ? '0' : '') + m + '-' + (day < 10 ? '0' : '') + day;
 }
 
 // Dig holes progressively from a solution, rating at every step.
@@ -376,11 +360,11 @@ export function shuffle(arr) {
 // Note: some solutions cannot produce puzzles in certain technique ranges
 // at any clue count (the rating jumps discontinuously, e.g. from 2 to 99).
 // Rating at every dig ensures we never skip a transient in-range state.
-function dig_and_rate(sol, config) {
+function dig_and_rate(sol, config, rng) {
     var puz = sol.slice();
     var indices = [];
     for (var i = 0; i < CELL_COUNT; i++) indices.push(i);
-    shuffle(indices);
+    shuffle(indices, rng);
 
     var best_puz = null;
     var best_score = -1;
@@ -454,8 +438,9 @@ function dig_and_rate(sol, config) {
 // any clue count (the difficulty rating jumps discontinuously as clues
 // are removed). Trying more solutions increases the chance of finding
 // one that can hit the target range.
-// Returns { puzzle, solution }.
-export function generate_puzzle(diff) {
+// Returns { puzzle, solution }. `rng` defaults to Math.random; pass a
+// seeded PRNG (make_rng) for deterministic generation (daily challenge).
+export function generate_puzzle(diff, rng) {
     if (!DIFFICULTIES[diff]) diff = 'medium';
     var config = DIFFICULTIES[diff];
     var max_solutions = 16;
@@ -464,8 +449,8 @@ export function generate_puzzle(diff) {
     var best_score = -1;
 
     for (var attempt = 0; attempt < max_solutions; attempt++) {
-        var sol = generate_solution();
-        var result = dig_and_rate(sol, config);
+        var sol = generate_solution(rng);
+        var result = dig_and_rate(sol, config, rng);
 
         if (result.match) {
             return { puzzle: result.puzzle, solution: sol };
@@ -483,29 +468,39 @@ export function generate_puzzle(diff) {
 
 /* ---------- game lifecycle ---------- */
 
-export function new_game(diff, options) {
-    if (!DIFFICULTIES[diff]) diff = 'medium';
-    var gen = generate_puzzle(diff);
+// Shared setup for a fresh game (regular or daily challenge).
+function start_game(gen, diff, options) {
     puzzle = gen.puzzle;
     solution = gen.solution;
     grid = gen.puzzle.slice();
     given = gen.puzzle.map(function(v) { return v !== EMPTY; });
     history = [];
+    redo_stack = [];
     phase = PHASE_PLAYING;
     selected = -1;
     difficulty = diff;
     hints_enabled = !options || options.hints_enabled !== false;
-    validity_enabled = !options || options.validity_enabled !== false;
     highlights_enabled = !options || options.highlights_enabled !== false;
-    hint_cell = -1;
-    hint_value = 0;
+}
+
+export function new_game(diff, options) {
+    if (!DIFFICULTIES[diff]) diff = 'medium';
+    daily_date = null;
+    start_game(generate_puzzle(diff), diff, options);
     persist_game();
 }
 
-// Clear the ghost hint preview.
-export function clear_hint() {
-    hint_cell = -1;
-    hint_value = 0;
+// Start the daily challenge for the given date ('YYYY-MM-DD'): the same
+// grid for every player, with a difficulty that rotates daily. Generation
+// is seeded from the date, so the puzzle is identical on every device.
+// Hints are disabled: every player faces the same grid under the same
+// conditions.
+export function new_daily_game(date_str) {
+    var diff = daily_difficulty(date_str);
+    var gen = generate_puzzle(diff, make_rng(daily_seed(date_str)));
+    start_game(gen, diff, { hints_enabled: false });
+    daily_date = date_str;
+    persist_game();
 }
 
 // Place a value at a cell. Returns true if the move was accepted.
@@ -516,10 +511,11 @@ export function place_value(index, value) {
     if (value < 0 || value > 9) return false;
     if (grid[index] === value) return false;
 
-    clear_hint();
     var prev = grid[index];
     grid[index] = value;
     history.push({ index: index, prev: prev, next: value });
+    // A new move invalidates any undone moves.
+    redo_stack = [];
 
     // Check for win: board complete and matches solution.
     if (is_complete(grid) && is_valid_solution(grid)) {
@@ -532,10 +528,25 @@ export function place_value(index, value) {
 // Undo the last move. Returns true if a move was undone.
 export function undo() {
     if (history.length === 0) return false;
-    clear_hint();
     var move = history.pop();
     grid[move.index] = move.prev;
+    redo_stack.push(move);
     if (phase === PHASE_WON) phase = PHASE_PLAYING;
+    persist_game();
+    return true;
+}
+
+// Redo the last undone move. Returns true if a move was redone.
+export function redo() {
+    if (phase !== PHASE_PLAYING) return false;
+    if (redo_stack.length === 0) return false;
+    var move = redo_stack.pop();
+    grid[move.index] = move.next;
+    history.push(move);
+    // Re-check for win: the redone move may complete the grid.
+    if (is_complete(grid) && is_valid_solution(grid)) {
+        phase = PHASE_WON;
+    }
     persist_game();
     return true;
 }
@@ -545,23 +556,169 @@ export function erase_cell(index) {
     return place_value(index, EMPTY);
 }
 
-// Request a hint: sets the ghost hint state (hint_cell, hint_value) and
-// returns { index, value } for a random empty cell without modifying the
-// grid. The caller displays it as a ghost preview.
-// Returns null if hints are disabled, no solution, or no empty cells.
-// The side effect on hint_cell/hint_value is intentional: the engine owns
-// the ghost state, and the UI reads it via live bindings for rendering.
-export function request_hint() {
-    if (phase !== PHASE_PLAYING || !solution || !hints_enabled) return null;
-    var empty_cells = [];
-    for (var i = 0; i < CELL_COUNT; i++) {
-        if (!given[i] && grid[i] === EMPTY) empty_cells.push(i);
+/* ---------- teachable hints ---------- */
+
+// French cell name: 'ligne X, colonne Y' (1-based).
+function cell_name(index) {
+    return 'ligne ' + (row_of(index) + 1) + ', colonne ' + (col_of(index) + 1);
+}
+
+function unit_name(unit, unit_index) {
+    if (unit === 'row') return 'ligne ' + (unit_index + 1);
+    if (unit === 'col') return 'colonne ' + (unit_index + 1);
+    return 'bloc ' + (unit_index + 1);
+}
+
+// Format the French explanation text for a technique explanation object
+// produced by the solver's find_* functions.
+export function hint_text(expl) {
+    switch (expl.technique) {
+        case TECHNIQUE_NAKED_SINGLE:
+            return 'Single nu : la case ' + cell_name(expl.target) +
+                ' n\'accepte que le ' + expl.digit + '.';
+        case TECHNIQUE_HIDDEN_SINGLE:
+            return 'Single caché : dans la ' + unit_name(expl.unit, expl.unit_index) +
+                ', le ' + expl.digit + ' ne peut aller que dans cette case.';
+        case TECHNIQUE_LOCKED_CANDIDATES:
+            if (expl.mode === 'pointing') {
+                return 'Candidats verrouillés : dans le ' + unit_name('box', expl.unit_index) +
+                    ', le ' + expl.digit + ' n\'apparaît que sur la ' +
+                    unit_name(expl.unit2, expl.unit2_index) +
+                    ' — on peut l\'éliminer du reste de cette ' +
+                    (expl.unit2 === 'row' ? 'ligne' : 'colonne') + '.';
+            }
+            return 'Candidats verrouillés : sur la ' + unit_name(expl.unit, expl.unit_index) +
+                ', le ' + expl.digit + ' n\'apparaît que dans le ' +
+                unit_name('box', expl.unit2_index) +
+                ' — on peut l\'éliminer du reste de ce bloc.';
+        case TECHNIQUE_NAKED_PAIR:
+            return 'Paire nue : les cases ' + cell_name(expl.cells[0]) + ' et ' +
+                cell_name(expl.cells[1]) + ' de la ' + unit_name(expl.unit, expl.unit_index) +
+                ' ne peuvent contenir que le ' + expl.digit + ' et le ' + expl.digit2 +
+                ' — on peut éliminer ces chiffres des autres cases.';
+        case TECHNIQUE_HIDDEN_PAIR:
+            return 'Paire cachée : dans la ' + unit_name(expl.unit, expl.unit_index) +
+                ', le ' + expl.digit + ' et le ' + expl.digit2 +
+                ' ne peuvent aller que dans les cases ' + cell_name(expl.cells[0]) +
+                ' et ' + cell_name(expl.cells[1]) +
+                ' — les autres candidats de ces cases sont éliminés.';
+        case TECHNIQUE_X_WING:
+            var rows = {};
+            var cols = {};
+            for (var i = 0; i < 4; i++) {
+                rows[row_of(expl.cells[i])] = true;
+                cols[col_of(expl.cells[i])] = true;
+            }
+            var row_keys = Object.keys(rows);
+            var col_keys = Object.keys(cols);
+            var lines = 'les lignes ' + (parseInt(row_keys[0]) + 1) + ' et ' +
+                (parseInt(row_keys[1]) + 1) + ' et les colonnes ' +
+                (parseInt(col_keys[0]) + 1) + ' et ' + (parseInt(col_keys[1]) + 1);
+            if (expl.mode === 'row') {
+                return 'X-Wing : le ' + expl.digit + ' forme un rectangle sur ' + lines +
+                    ' — on peut l\'éliminer des autres cases de ces colonnes.';
+            }
+            return 'X-Wing : le ' + expl.digit + ' forme un rectangle sur ' + lines +
+                ' — on peut l\'éliminer des autres cases de ces lignes.';
+        default:
+            return '';
     }
-    if (empty_cells.length === 0) return null;
-    var idx = empty_cells[Math.floor(Math.random() * empty_cells.length)];
-    hint_cell = idx;
-    hint_value = solution[idx];
-    return { index: idx, value: solution[idx] };
+}
+
+// Teachable hint: explain the next logical step on the player's current
+// grid. Pure: no side effects on the engine state — the UI derives the
+// ghost digit and the cell highlights from the returned object.
+// Returns one of:
+//   { type: 'error', cell, cells, text }    a board-provable contradiction
+//   { type: 'technique', explanation, text } the first applicable technique
+//   { type: 'fallback', text }               no logical step applies
+// For 'error', `cell` is the blamed cell (-1 when the board proves only
+// that cells conflict, not which one is wrong) and `cells` lists every
+// cell to highlight. Returns null when hints are disabled or the game is
+// over.
+//
+// Error checks never compare against the solution: they only flag
+// contradictions provable from the current board (visible duplicates, an
+// empty cell with zero candidates, or an impasse derived by the taught
+// techniques, which are sound). A wrong move that nothing proves yet stays
+// silent, so a hint cannot reveal future information.
+export function explain_hint() {
+    if (phase !== PHASE_PLAYING || !hints_enabled) return null;
+
+    // 1) Visible duplicates. A player digit that duplicates a GIVEN is
+    //    provably wrong and is named. Two player digits that duplicate each
+    //    other prove only that they conflict, not which one is wrong: the
+    //    cells are highlighted without assigning blame.
+    var conflicts = find_conflicts(grid);
+    if (conflicts.size > 0) {
+        var conflict_list = Array.from(conflicts);
+        var blamed = -1;
+        for (var c = 0; c < conflict_list.length && blamed < 0; c++) {
+            var idx = conflict_list[c];
+            if (given[idx]) continue;
+            var peers = peer_indices(idx);
+            for (var p = 0; p < peers.length; p++) {
+                if (given[peers[p]] && grid[peers[p]] === grid[idx]) { blamed = idx; break; }
+            }
+        }
+        if (blamed >= 0) {
+            return {
+                type: 'error',
+                cell: blamed,
+                cells: [blamed],
+                text: 'Attention : la case ' + cell_name(blamed) +
+                    ' répète un chiffre donné dans sa ligne, sa colonne ou son bloc.'
+            };
+        }
+        return {
+            type: 'error',
+            cell: -1,
+            cells: conflict_list,
+            text: 'Attention : des chiffres placés se répètent dans une ligne, une colonne ou un bloc — la grille ne permet pas de dire lequel est incorrect.'
+        };
+    }
+
+    // 2) An empty cell with zero candidates on the current board.
+    var candidates = compute_all_candidates(grid);
+    for (var i = 0; i < CELL_COUNT; i++) {
+        if (grid[i] === EMPTY && candidates[i] === 0) {
+            return {
+                type: 'error',
+                cell: i,
+                cells: [i],
+                text: 'Attention : la case ' + cell_name(i) +
+                    ' n\'a plus aucun candidat possible — un chiffre placé plus tôt est incorrect.'
+            };
+        }
+    }
+
+    // 3) An impasse derived by the taught techniques. No cell is named:
+    //    the proof does not identify a single culprit.
+    if (logical_solve(grid).contradiction) {
+        return {
+            type: 'error',
+            cell: -1,
+            cells: [],
+            text: 'Attention : les techniques logiques mènent à une impasse — un chiffre placé plus tôt est incorrect.'
+        };
+    }
+
+    // First applicable technique, easiest first, on the current grid.
+    var work = grid.slice();
+    var finders = [find_naked_single, find_hidden_single, find_locked_candidates,
+        find_naked_pair, find_hidden_pair, find_x_wing];
+    for (var f = 0; f < finders.length; f++) {
+        var expl = finders[f](work, candidates);
+        if (expl) {
+            return { type: 'technique', explanation: expl, text: hint_text(expl) };
+        }
+    }
+
+    // No logical step applies: say so without revealing any digit.
+    return {
+        type: 'fallback',
+        text: 'Aucune technique simple ne s\'applique ici — cette situation demande une hypothèse.'
+    };
 }
 
 /* ---------- persistence ---------- */
@@ -585,10 +742,11 @@ function serialize() {
         grid: grid,
         given: given,
         history: history,
+        redo_stack: redo_stack,
         phase: phase,
         difficulty: difficulty,
+        daily_date: daily_date,
         hints_enabled: hints_enabled,
-        validity_enabled: validity_enabled,
         highlights_enabled: highlights_enabled
     };
 }
@@ -613,6 +771,11 @@ export function restore_game() {
     if (!Array.isArray(data.history)) return false;
     if (!DIFFICULTIES[data.difficulty]) return false;
     if (data.phase !== PHASE_PLAYING && data.phase !== PHASE_WON) return false;
+    // Daily challenge date: absent/null in regular games and older saves.
+    if (data.daily_date !== undefined && data.daily_date !== null) {
+        if (typeof data.daily_date !== 'string' ||
+            !/^\d{4}-\d{2}-\d{2}$/.test(data.daily_date)) return false;
+    }
 
     // Validate cell values are integers in [0, 9].
     if (!valid_cell_values(data.puzzle)) return false;
@@ -653,18 +816,31 @@ export function restore_game() {
         if (Math.floor(move.prev) !== move.prev || Math.floor(move.next) !== move.next) return false;
     }
 
+    // Validate redo stack entries (absent in saves from older versions).
+    if (data.redo_stack !== undefined) {
+        if (!Array.isArray(data.redo_stack)) return false;
+        for (var r = 0; r < data.redo_stack.length; r++) {
+            var rm = data.redo_stack[r];
+            if (!rm || typeof rm !== 'object') return false;
+            if (typeof rm.index !== 'number' || rm.index < 0 || rm.index >= CELL_COUNT) return false;
+            if (Math.floor(rm.index) !== rm.index) return false;
+            if (typeof rm.prev !== 'number' || rm.prev < 0 || rm.prev > 9) return false;
+            if (typeof rm.next !== 'number' || rm.next < 0 || rm.next > 9) return false;
+            if (Math.floor(rm.prev) !== rm.prev || Math.floor(rm.next) !== rm.next) return false;
+        }
+    }
+
     puzzle = data.puzzle;
     solution = data.solution;
     grid = data.grid;
     given = data.given;
     history = data.history;
+    redo_stack = data.redo_stack || [];
     phase = data.phase;
     difficulty = data.difficulty;
+    daily_date = data.daily_date || null;
     hints_enabled = data.hints_enabled !== false;
-    validity_enabled = data.validity_enabled !== false;
     highlights_enabled = data.highlights_enabled !== false;
     selected = -1;
-    hint_cell = -1;
-    hint_value = 0;
     return true;
 }

@@ -22,6 +22,10 @@
   <!-- ES modules: deferred by default — fetched while the HTML parses,
        executed in document order once the DOM is ready. -->
   <script type="module" src="../storage.mjs"></script>
+  <script type="module" src="sudoku-version.mjs"></script>
+  <script type="module" src="sudoku-release-notes.mjs"></script>
+  <script type="module" src="sudoku-techniques.mjs"></script>
+  <script type="module" src="sudoku-board.mjs"></script>
   <script type="module" src="sudoku-logic-solver.mjs"></script>
   <script type="module" src="sudoku-engine.mjs"></script>
   <script type="module" src="sudoku-tour.mjs"></script>
@@ -37,6 +41,7 @@
       <img class="backdrop-glow" src="icons/sudoku.svg" alt="" />
     </div>
     <h1>Sudoku</h1>
+    <button id="btn-release-notes" class="header-notes-link" type="button" aria-haspopup="dialog" title="Découvrir les nouveautés de cette version">Nouveautés</button>
   </header>
 
   <main id="main-content" tabindex="-1">
@@ -70,17 +75,35 @@
         <div id="board" role="grid" aria-label="Grille de Sudoku 9 par 9" aria-describedby="kbd-help"></div>
       </div>
 
+      <div id="hint-line" class="hint-line"></div>
+
       <div id="number-pad" role="group" aria-label="Clavier de chiffres"></div>
 
       <div id="status" role="status" aria-live="polite" aria-atomic="true" tabindex="-1"></div>
       <div id="move-echo" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
       <div id="controls">
-        <button id="btn-undo" class="control-button subtle" type="button" title="Annuler le dernier coup">Annuler</button>
-        <button id="btn-hint" class="control-button subtle" type="button" title="Révéler une case">Indice</button>
+        <div class="btn-group">
+          <button id="btn-undo" class="control-button subtle" type="button" title="Annuler le dernier coup">Annuler</button>
+          <button id="btn-redo" class="control-button subtle" type="button" title="Rétablir le coup annulé">Rétablir</button>
+        </div>
+        <button id="btn-hint" class="control-button subtle" type="button" title="Expliquer la prochaine étape logique">Indice</button>
+        <button id="btn-check" class="control-button subtle" type="button" title="Signaler les cases en conflit">Vérifier</button>
       </div>
     </section>
   </main>
+
+  <div id="release-notes-modal" class="modal-overlay hidden">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="release-notes-title" tabindex="-1">
+      <h2 class="title" id="release-notes-title">Notes de version</h2>
+      <!-- tabindex="0": the scrollable notes are keyboard-focusable so users
+           can scroll long content; included in the modal focus trap -->
+      <div id="release-notes-content" class="release-notes-content" tabindex="0"></div>
+      <div class="modal-buttons">
+        <button id="btn-close-release-notes" class="control-button primary" type="button">Fermer</button>
+      </div>
+    </div>
+  </div>
 
   <div id="new-game-modal" class="modal-overlay hidden">
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="new-game-title" tabindex="-1">
@@ -132,10 +155,6 @@
           Activer les indices
         </label>
         <label class="modal-checkbox">
-          <input type="checkbox" id="opt-validity" checked>
-          Vérification de validité (détection des conflits)
-        </label>
-        <label class="modal-checkbox">
           <input type="checkbox" id="opt-highlights" checked>
           Surligner les cases liées et les mêmes chiffres
         </label>
@@ -143,6 +162,7 @@
 
       <div class="modal-buttons">
         <button id="btn-cancel-new-game" class="control-button subtle" type="button">Annuler</button>
+        <button id="btn-daily" class="control-button subtle" type="button" title="Jouer la grille du jour, identique pour tous, sans indice">Défi du jour</button>
         <button id="btn-start-new-game" class="control-button primary" type="button">Commencer</button>
       </div>
     </div>

@@ -17,6 +17,39 @@ body {
     touch-action: manipulation;
 }
 
+/* Release notes header button: orange while there are unseen news, neutral
+   once consulted. Same pattern as ataxx and mastermind, but the color follows
+   the header's own text (white in both modes, like .header-back and the h1)
+   rather than the page ink, which is black on the light-mode gray header. */
+.header-notes-link {
+    margin-left: auto;
+    padding: 0 10px;
+    border: none;
+    background: none;
+    line-height: var(--header-size, 32px);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.85);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+
+.header-notes-link.has-news {
+    color: #ff9800;
+}
+
+.header-notes-link:hover {
+    opacity: 0.85;
+}
+
+.header-notes-link:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+    border-radius: 4px;
+}
+
 /* ---------- board layout ---------- */
 
 #board-wrap {
@@ -136,10 +169,12 @@ body {
     outline-color: var(--error, #c0392b);
 }
 
-/* Hint ghost: semi-transparent preview of the proposed digit */
-.sudoku-cell.hint-ghost {
-    color: var(--accent, #2e6da4);
-    opacity: 0.4;
+/* Hint ghost: semi-transparent preview of the proposed digit. Only the
+   glyph is faded (semi-transparent color), never the whole cell — the
+   target cell must stay more prominent than the surrounding hint cells.
+   The #board prefix outranks .sudoku-cell.empty:not(.given) (0,3,0). */
+#board .sudoku-cell.hint-ghost {
+    color: rgba(46, 109, 164, 0.5);
     font-style: italic;
     font-weight: 500;
     pointer-events: none;
@@ -249,6 +284,86 @@ body {
     justify-content: center;
     gap: 12px;
     margin-top: 12px;
+}
+
+/* Joined button group (undo + redo), same pattern as the rummikub
+   validate/draw group: the two buttons share a square seam — no radius on
+   the touching edges, just a thin divider. Each button otherwise keeps its
+   own shadow and moves independently on hover/press. */
+.btn-group {
+    display: flex;
+}
+
+.btn-group .control-button {
+    border-radius: 0;
+}
+
+.btn-group .control-button:first-child {
+    border-radius: 8px 0 0 8px;
+}
+
+.btn-group .control-button:last-child {
+    border-radius: 0 8px 8px 0;
+}
+
+/* the seam between the two buttons */
+.btn-group .control-button + .control-button {
+    margin-left: 1px;
+}
+
+/* ---------- teachable hint ---------- */
+
+/* Explanation line under the board for the current teachable hint.
+   Fixed height, always in flow (same reserve-space pattern as #status):
+   showing or clearing a hint never changes the page height. Long texts
+   scroll inside the line instead of growing it. When empty, the :empty
+   rule hides it visually while the space stays reserved. */
+.hint-line {
+    max-width: min(92vw, 480px);
+    height: 76px;
+    overflow-y: auto;
+    margin: 10px auto 0;
+    padding: 8px 12px;
+    border-left: 4px solid var(--accent, #2e6da4);
+    border-radius: 0 8px 8px 0;
+    background-color: rgba(46, 109, 164, 0.08);
+    font-size: 14px;
+    line-height: 1.4;
+    text-align: left;
+}
+
+.hint-line:empty {
+    visibility: hidden;
+    border-left-color: transparent;
+    background-color: transparent;
+}
+
+/* Context cells of the explained technique: dim gold ring, same color
+   family as the guided-tour spotlight (#d4a017), drawn inside the cell
+   like the tour's cell ring so it outranks the cell state outlines. */
+#board .sudoku-cell.hint-target {
+    outline: 2px solid rgba(212, 160, 23, 0.55);
+    outline-offset: -2px;
+    z-index: 1;
+}
+
+/* The hint's target cell: stronger than the context cells — full gold ring
+   plus a light gold wash, so it clearly dominates the hint. The id selector
+   outranks the cell state backgrounds (.selected, .given, ...). */
+#board .sudoku-cell.hint-focus {
+    outline: 3px solid #d4a017;
+    outline-offset: -3px;
+    background-color: rgba(212, 160, 23, 0.16);
+    z-index: 2;
+}
+
+/* Board-provable error cells named by the teachable hint: a blamed cell
+   (player digit duplicating a given) or cells in a player-vs-player
+   duplicate, highlighted without assigning blame. */
+#board .sudoku-cell.hint-error {
+    outline: 3px solid #c0392b;
+    outline-offset: -3px;
+    z-index: 1;
 }
 
 /* ---------- guided tour ---------- */
@@ -461,6 +576,52 @@ body {
     outline-offset: 1px;
 }
 
+/* ---------- release notes ---------- */
+
+.release-notes-content {
+    max-height: 60vh;
+    overflow-y: auto;
+    margin-top: 12px;
+    border-radius: 4px;
+}
+
+/* the content is focusable (tabindex="0") so keyboard users can scroll it:
+   give it a visible focus indicator like the other controls */
+.release-notes-content:focus-visible {
+    outline: 2px solid rgba(var(--ink-color), 0.75);
+    outline-offset: 2px;
+}
+
+.release-notes-entry {
+    margin-bottom: 16px;
+}
+
+.release-notes-entry:last-child {
+    margin-bottom: 0;
+}
+
+.release-notes-version {
+    margin: 0 0 6px;
+    font-size: 14px;
+    font-weight: 700;
+    color: #8a5a1a;
+}
+
+.release-notes-list {
+    margin: 0;
+    padding-left: 20px;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.release-notes-list li {
+    margin-bottom: 4px;
+}
+
+.release-notes-list li:last-child {
+    margin-bottom: 0;
+}
+
 /* ---------- dark mode ---------- */
 
 @media (prefers-color-scheme: dark) {
@@ -519,8 +680,12 @@ body {
         outline-color: #e0655a;
     }
 
-    .sudoku-cell.hint-ghost {
-        color: #6b9bd1;
+    #board .sudoku-cell.hint-ghost {
+        color: rgba(107, 155, 209, 0.55);
+    }
+
+    #board .sudoku-cell.hint-focus {
+        background-color: rgba(212, 160, 23, 0.22);
     }
 
     .number-button {
@@ -552,6 +717,11 @@ body {
     .sudoku-tour-panel {
         background-color: #2a2a2a;
         border-color: #6b9bd1;
+    }
+
+    /* Brighter version heading on dark backgrounds (same as mastermind). */
+    .release-notes-version {
+        color: #ffb74d;
     }
 
     /* Brighter spotlight gold for dark backgrounds. */
