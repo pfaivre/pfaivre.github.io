@@ -41,7 +41,7 @@ var VOICES = {
     },
     harmony: {
         wave: 0.125, type: 'sine',
-        env: { a: 0.005, d: 0.05, s: 0.55, r: 0.08 },
+        env: { a: 0.005, d: 0.05, s: 0.65, r: 0.08 },
         vibrato: null,
         echo: 0.12
     },
@@ -139,19 +139,19 @@ var VOICES = {
     var CONFIG = {
         navigation: {
             label: 'Navigation — thème complet', beat: 0.88,
-            leadVol: 0.24, arpVol: 0.085, bassVol: 0.22,
+            leadVol: 0.17, arpVol: 0.13, bassVol: 0.22,
             voice: {},
             pattern: 'lead pulse 25 % vibrato écho, arpège lent racine - quinte - tierce - quinte, basse triangle'
         },
         placing: {
             label: 'Placement — motif espacé', beat: 0.88,
-            leadVol: 0.20, arpVol: 0.075, bassVol: 0.18,
+            leadVol: 0.15, arpVol: 0.11, bassVol: 0.18,
             voice: {},
             pattern: 'motif espacé, lead pulse 25 % vibrato écho, arpège en début de phrase, basse tenue'
         },
         running: {
             label: 'Course — double tempo', beat: 0.44,
-            leadVol: 0.19, arpVol: 0.07, bassVol: 0.20,
+            leadVol: 0.14, arpVol: 0.10, bassVol: 0.20,
             voice: {
                 lead: { wave: 0.125,
                     vibrato: { rate: 6.5, depth: 14, delay: 0.1, fade: 0.18 } },
