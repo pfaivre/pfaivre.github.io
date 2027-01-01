@@ -378,10 +378,14 @@ export function createSeasonalCacheTracer(deps) {
     return matches.length === 1 ? matches[0] : null; }
   function samePresentation(a, b) {
     return !!a && !!b && a.key === b.key && a.entry === b.entry && a.canvas === b.canvas; }
-  function sequenceError(message) { return { ok: false, error: message }; }
+  function sequenceError(message, errors) {
+    return { ok: false, error: message, errors: errors || [message] };
+  }
+  function comparableDelta(delta) {
+    return !!delta && !delta.lengthMismatch && !delta.dimensionMismatch;
+  }
   function exactDelta(delta) {
-    return !!delta && !delta.lengthMismatch && !delta.dimensionMismatch &&
-      delta.max === 0 && delta.changed === 0 && delta.mean === 0;
+    return comparableDelta(delta) && delta.max === 0 && delta.changed === 0 && delta.mean === 0;
   }
   function validateSequence(frames, route, expectCached, disabled) {
     const expected = expectedRoutes(route, expectCached, disabled);
@@ -415,6 +419,9 @@ export function createSeasonalCacheTracer(deps) {
       if (frame.delta && frame.delta.dimensionMismatch) { reject(prefix + ' output/oracle dimensions differ'); }
       if (frame.delta && frame.delta.lengthMismatch) { reject(prefix + ' output/oracle byte lengths differ'); }
       if (!exactDelta(frame.delta)) { reject(prefix + ' failed independent byte-exact oracle'); }
+      if (!comparableDelta(frame.oracleCoverage)) {
+        reject(prefix + ' oracle/blank dimensions or byte lengths differ');
+      }
       if (!frame.oracleNonblank) { reject(prefix + ' has a blank independent oracle'); }
       if (expected[i] === 'direct') {
         // Zero seasonal fills are valid (tiny autumn). The independent
@@ -435,7 +442,7 @@ export function createSeasonalCacheTracer(deps) {
       }
     }
     if (!expectCached) {
-      return errors.length ? sequenceError(errors.join(' | ')) : { ok: true };
+      return errors.length ? sequenceError(errors.join(' | '), errors) : { ok: true };
     }
     const first = presentationFor(frames[0], 'face');
     if (!first || first.operations !== 1 || first.destinationOps === 0 ||
@@ -458,7 +465,7 @@ export function createSeasonalCacheTracer(deps) {
       }
       if (current) { previous = current; }
     }
-    return errors.length ? sequenceError(errors.join(' | ')) : { ok: true };
+    return errors.length ? sequenceError(errors.join(' | '), errors) : { ok: true };
   }
 
   return {
@@ -471,6 +478,7 @@ export function createSeasonalCacheTracer(deps) {
     traceFrame: traceFrame,
     classifyRealFrame: classifyRealFrame,
     expectedRoutes: expectedRoutes,
+    comparableDelta: comparableDelta,
     exactDelta: exactDelta,
     validateSequence: validateSequence
   };
