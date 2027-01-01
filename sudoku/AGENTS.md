@@ -10,7 +10,8 @@ include puzzle generation with unique solutions, technique-based difficulty
 rating (human-style logical solver), conflict detection, toggleable peer and
 same-value highlights, undo,
 ghost hints, persistent games, keyboard/touch controls, a number pad with
-remaining-count tracking, and an 8-step interactive guided tour.
+remaining-count tracking, a release-notes modal with an unseen-news indicator,
+and an 8-step interactive guided tour.
 
 ## Run locally
 
@@ -45,14 +46,16 @@ graph provides. Every top-level declaration is exported through a getter or
 setter (reassigned bindings like `grid` or `phase` read live). A `localStorage`
 stub is injected for persistence tests.
 
-The 84 engine tests cover: coordinate helpers (row/col/box/peer indices), placement
+The 92 engine tests cover: coordinate helpers (row/col/box/peer indices), placement
 validation, solution validation, conflict detection, the backtracking solver
 (MRV heuristic), solution counting, candidate computation (bitmask), the
 human-style logical solver (naked/hidden singles, locked candidates, naked/
 hidden pairs, X-Wing), technique-based difficulty rating, puzzle generation
 (tier matching, uniqueness, subset property), game lifecycle (new game, place,
 undo, erase, hint ghost), game options (hints/validity/highlights toggles), and
-persistence round-trips.
+persistence round-trips, plus the version/release-notes helpers (version
+parsing and comparison, unseen-entry filter, seen-version persistence,
+RELEASE_NOTES format, sw.js CACHE sync, HTML/SW wiring).
 
 The 22 tour tests cover: step definitions, state save/restore, step installation,
 navigation (next/previous), action execution, completion detection, first-run
@@ -68,11 +71,12 @@ keep `export` prefixes in the form `mjsToClassic` strips — plain
 ES modules, no bundler. `index.html` loads the modules in document order:
 
 ```text
-../storage.mjs → sudoku-logic-solver.mjs → sudoku-engine.mjs
+../storage.mjs → sudoku-version.mjs → sudoku-release-notes.mjs
+              → sudoku-logic-solver.mjs → sudoku-engine.mjs
               → sudoku-tour.mjs → sudoku-ui.mjs (DOM boot on DOMContentLoaded)
 ```
 
-Dependency direction: storage → logic solver → engine → tour → UI boot. The logic
+Dependency direction: storage → version → release notes → logic solver → engine → tour → UI boot. The logic
 solver and engine form a circular import (the solver imports coordinate helpers
 from the engine; the engine imports technique constants and `rate_difficulty`
 from the solver). The tour and UI also form a circular import (the tour imports
@@ -86,18 +90,20 @@ and boots on `DOMContentLoaded`, guarded by `typeof document !== 'undefined' &&
 | File | Responsibility |
 | --- | --- |
 | `index.html` | Game DOM, PWA metadata, ordered module scripts, SW registration. |
+| `sudoku-version.mjs` | Version comparison helpers (`version_number`, `is_newer_version`) and last-version-seen persistence (`sudoku-version-seen` key). DOM-free. |
+| `sudoku-release-notes.mjs` | Release notes data (`RELEASE_NOTES`, newest first), `SUDOKU_VERSION` derived from the newest entry, and the pure `filter_release_notes()`. DOM-free. |
 | `sudoku-logic-solver.mjs` | Human-style logical solver for difficulty rating. Technique constants (`TECHNIQUE_*`), candidate computation (9-bit masks), 6 technique functions (naked/hidden singles, locked candidates, naked/hidden pairs, X-Wing), `logical_solve()`, `rate_difficulty()`. Imports coordinate helpers from the engine. Pure and DOM-free. |
 | `sudoku-engine.mjs` | Rules, 81-element numeric board (0–9, 0 = empty), puzzle generation (diagonal-box seeding + backtracking solver + uniqueness-checked digging with technique-based rating), conflict detection (toggleable), undo history, ghost hint preview, persistence. Owns `puzzle`/`solution`/`grid`/`given`/`history`/`phase`/`selected`/`difficulty`/`hints_enabled`/`validity_enabled`/`highlights_enabled`/`hint_cell`/`hint_value`/`save_suspended` + their setters. Re-exports logic-solver symbols. Pure and DOM-free. |
 | `sudoku-tour.mjs` | 8-step interactive guided tour with demo puzzle, highlights, simulated actions, fake-game save/restore, first-run seen persistence. Imports game state and setters from the engine, `render_board` from the UI. |
-| `sudoku-ui.mjs` | DOM rendering (board, number pad, status), click/keyboard input, new-game modal, controls, guided tour wiring, boot (on `DOMContentLoaded`). Owns `cell_buttons`/`conflict_set`/`pending_announcement`/`number_buttons` + setters. Loaded last. |
-| `sudoku.css` | Board grid, cells, number pad, status, modal, tour panel, accessibility styles, dark mode, reduced motion, forced colors. |
-| `sw.js` | Versioned offline cache (`sudoku-v3`) and network-first fetch handler. |
+| `sudoku-ui.mjs` | DOM rendering (board, number pad, status), click/keyboard input, new-game modal, release-notes modal (header button, focus trap, seen-version tracking), controls, guided tour wiring, boot (on `DOMContentLoaded`). Owns `cell_buttons`/`conflict_set`/`pending_announcement`/`number_buttons` + setters, and `modal_last_focus` (internal to the modal focus restore). Loaded last. |
+| `sudoku.css` | Board grid, cells, number pad, status, modal, release notes, tour panel, accessibility styles, dark mode, reduced motion, forced colors. |
+| `sw.js` | Versioned offline cache (`sudoku-v4`) and network-first fetch handler. |
 | `manifest.webmanifest` | Standalone PWA metadata and icon declarations. |
 | `SPEC.md` | Product specification: rules, generation algorithm, difficulty rating, controls, accessibility. |
 | `icons/` | `sudoku.svg`, `icon-180.png`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`. |
 | `icons/generate-icons.py` | Python/PIL script that renders the PNG icons from the SVG design. Run `python3 generate-icons.py` from `icons/` to regenerate. Requires `pillow` (`pip install pillow`). |
-| `sudoku.test.js` | 82 `node:test` cases with the inline `mjsToClassic` module loader. |
-| `sudoku-tour.test.js` | 21 `node:test` cases for the guided tour (step definitions, state save/restore, navigation, persistence suspension). |
+| `sudoku.test.js` | 92 `node:test` cases with the inline `mjsToClassic` module loader. |
+| `sudoku-tour.test.js` | 22 `node:test` cases for the guided tour (step definitions, state save/restore, navigation, persistence suspension). |
 
 ### Engine details
 
@@ -162,7 +168,7 @@ phase, difficulty, options). Saved on every move and new game; won games are ret
 
 ## Service worker
 
-`sw.js` uses `sudoku-v3` and precaches the game HTML/CSS/manifest, all four
+`sw.js` uses `sudoku-v4` and precaches the game HTML/CSS/manifest, all six
 runtime modules, `SPEC.md`, all icons, and shared root assets (`../index.css`,
 `../components.css`, `../storage.mjs`). The test files are not precached.
 
@@ -188,6 +194,10 @@ referenced.
 
 Sudoku releases follow the same per-version branch workflow as Ataxx (see
 [ataxx/AGENTS.md](../ataxx/AGENTS.md) for the full description): the version is
-the service-worker cache name in `sw.js` (`sudoku-v3` → `sudoku-v4` → …).
-Feature PRs do not touch `sw.js`'s `CACHE`; the bump happens in the
-version-branch-to-`main` release PR.
+the newest `RELEASE_NOTES` entry in `sudoku-release-notes.mjs` — `SUDOKU_VERSION`
+derives from it — and must match the service-worker cache name in `sw.js`
+(`sudoku-v4` → `sudoku-v5` → …); a test polices that pair. Each version is
+prepared on a fresh branch created on top of `main` and named after the version
+(e.g. `sudoku-staging-v4`), which carries the `CACHE` bump and the matching
+newest release-notes entry; feature PRs merge into the version branch, and the
+version-branch-to-`main` release PR compiles the final notes.

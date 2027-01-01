@@ -17,6 +17,39 @@ body {
     touch-action: manipulation;
 }
 
+/* Release notes header button: orange while there are unseen news, neutral
+   once consulted. Same pattern as ataxx and mastermind, but the color follows
+   the header's own text (white in both modes, like .header-back and the h1)
+   rather than the page ink, which is black on the light-mode gray header. */
+.header-notes-link {
+    margin-left: auto;
+    padding: 0 10px;
+    border: none;
+    background: none;
+    line-height: var(--header-size, 32px);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.85);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+
+.header-notes-link.has-news {
+    color: #ff9800;
+}
+
+.header-notes-link:hover {
+    opacity: 0.85;
+}
+
+.header-notes-link:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+    border-radius: 4px;
+}
+
 /* ---------- board layout ---------- */
 
 #board-wrap {
@@ -461,6 +494,52 @@ body {
     outline-offset: 1px;
 }
 
+/* ---------- release notes ---------- */
+
+.release-notes-content {
+    max-height: 60vh;
+    overflow-y: auto;
+    margin-top: 12px;
+    border-radius: 4px;
+}
+
+/* the content is focusable (tabindex="0") so keyboard users can scroll it:
+   give it a visible focus indicator like the other controls */
+.release-notes-content:focus-visible {
+    outline: 2px solid rgba(var(--ink-color), 0.75);
+    outline-offset: 2px;
+}
+
+.release-notes-entry {
+    margin-bottom: 16px;
+}
+
+.release-notes-entry:last-child {
+    margin-bottom: 0;
+}
+
+.release-notes-version {
+    margin: 0 0 6px;
+    font-size: 14px;
+    font-weight: 700;
+    color: #8a5a1a;
+}
+
+.release-notes-list {
+    margin: 0;
+    padding-left: 20px;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.release-notes-list li {
+    margin-bottom: 4px;
+}
+
+.release-notes-list li:last-child {
+    margin-bottom: 0;
+}
+
 /* ---------- dark mode ---------- */
 
 @media (prefers-color-scheme: dark) {
@@ -552,6 +631,11 @@ body {
     .sudoku-tour-panel {
         background-color: #2a2a2a;
         border-color: #6b9bd1;
+    }
+
+    /* Brighter version heading on dark backgrounds (same as mastermind). */
+    .release-notes-version {
+        color: #ffb74d;
     }
 
     /* Brighter spotlight gold for dark backgrounds. */
