@@ -46,7 +46,7 @@ graph provides. Every top-level declaration is exported through a getter or
 setter (reassigned bindings like `grid` or `phase` read live). A `localStorage`
 stub is injected for persistence tests.
 
-The 92 engine tests cover: coordinate helpers (row/col/box/peer indices), placement
+The 92 tests cover: coordinate helpers (row/col/box/peer indices), placement
 validation, solution validation, conflict detection, the backtracking solver
 (MRV heuristic), solution counting, candidate computation (bitmask), the
 human-style logical solver (naked/hidden singles, locked candidates, naked/
@@ -101,7 +101,7 @@ and boots on `DOMContentLoaded`, guarded by `typeof document !== 'undefined' &&
 | `manifest.webmanifest` | Standalone PWA metadata and icon declarations. |
 | `SPEC.md` | Product specification: rules, generation algorithm, difficulty rating, controls, accessibility. |
 | `icons/` | `sudoku.svg`, `icon-180.png`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`. |
-| `icons/generate-icons.py` | Python/PIL script that renders the PNG icons from the SVG design. Run `python3 generate-icons.py` from `icons/` to regenerate. Requires `pillow` (`pip install pillow`). |
+| `icons/generate-icons.py` | Python/PIL script that renders the PNG icons from the SVG design. Run `python3 generate-icons.py` from `icons/` to regenerate. Requires `pillow` (`pip install pillow`). The board transform (rotate/zoom/anchor constants) and the digit positions are duplicated in `sudoku.svg` and this script — keep both in sync when changing the design. The maskable PNG is a generator-only variant: the regular composition with the board zoomed out to `MASKABLE_ZOOM` (2.25) while keeping the same top-left corner anchor, so more grid is visible with the background around it. |
 | `sudoku.test.js` | 92 `node:test` cases with the inline `mjsToClassic` module loader. |
 | `sudoku-tour.test.js` | 22 `node:test` cases for the guided tour (step definitions, state save/restore, navigation, persistence suspension). |
 
