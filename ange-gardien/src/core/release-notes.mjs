@@ -16,6 +16,7 @@ export const RELEASE_NOTES = [
         notes: [
             '- Boutons de niveaux : décors saisonniers mis en cache à l\'échelle 1 et aux translations entières.',
             '- Étoiles, focus, survol et pression restent dynamiques ; les transformations fractionnaires gardent le rendu direct.',
+            '- Échelle fractionnaire : les boutons gardent leur bois et leurs commandes, sans neige ni feuilles.',
         ] },
     { version: 'v60',
         notes: [
