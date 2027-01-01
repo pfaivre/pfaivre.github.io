@@ -13,7 +13,7 @@ import {
     CELL_COUNT, EMPTY, DIFFICULTIES,
     PHASE_PLAYING, PHASE_WON,
     grid, given, phase, selected, difficulty, daily_date,
-    hints_enabled, validity_enabled, highlights_enabled, hint_cell, hint_value,
+    hints_enabled, highlights_enabled, hint_cell, hint_value,
     set_selected,
     row_of, col_of, peer_indices,
     find_conflicts,
@@ -54,7 +54,8 @@ export function render_board() {
     if (!board_el) board_el = document.getElementById('board');
     if (!board_el || !grid) return;
 
-    conflict_set = find_conflicts(grid);
+    // Conflicts are NOT recomputed here: they are only shown on demand
+    // (« Vérifier » button) and cleared whenever the grid changes.
 
     // Build cells once, then update.
     if (cell_buttons.length === 0) {
@@ -158,16 +159,12 @@ function render_number_pad() {
         number_buttons.push(erase_btn);
     }
 
-    // Update disabled state: with validity checking on, a digit is disabled
-    // once all 9 instances are placed; with it off the player enters freely.
-    // Buttons also stay disabled when no editable cell is selected.
-    var counts = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-    for (var i = 0; i < CELL_COUNT; i++) {
-        if (grid[i] !== EMPTY) counts[grid[i]]++;
-    }
+    // Update disabled state: buttons stay disabled when no editable cell
+    // is selected. Digits are never blocked by count — conflict feedback
+    // is on demand via the « Vérifier » button.
     for (var n = 1; n <= 9; n++) {
         var btn = number_buttons[n - 1];
-        btn.disabled = (validity_enabled && counts[n] >= 9) || selected < 0 || given[selected];
+        btn.disabled = selected < 0 || given[selected];
     }
 }
 
@@ -321,6 +318,8 @@ function handle_cell_select(idx) {
 
 function do_place(idx, value) {
     if (place_value(idx, value)) {
+        // The grid changed: any shown conflicts are stale.
+        conflict_set = new Set();
         var r = row_of(idx);
         var c = col_of(idx);
         announce('Ligne ' + (r + 1) + ', colonne ' + (c + 1) + ' : ' + value);
@@ -330,6 +329,7 @@ function do_place(idx, value) {
 
 function do_erase(idx) {
     if (erase_cell(idx)) {
+        conflict_set = new Set();
         announce('Case effacée.');
     }
     render_board();
@@ -346,6 +346,7 @@ function deselect() {
 function on_undo_click() {
     if (sudoku_tour_active) return;
     if (undo()) {
+        conflict_set = new Set();
         announce('Coup annulé.');
     }
     render_board();
@@ -354,9 +355,22 @@ function on_undo_click() {
 function on_redo_click() {
     if (sudoku_tour_active) return;
     if (redo()) {
+        conflict_set = new Set();
         announce('Coup rétabli.');
     }
     render_board();
+}
+
+function on_check_click() {
+    if (sudoku_tour_active) return;
+    conflict_set = find_conflicts(grid);
+    render_board();
+    var n = conflict_set.size;
+    if (n === 0) {
+        announce('Aucun conflit détecté.');
+    } else {
+        announce(n + ' conflit' + (n > 1 ? 's' : '') + ' détecté' + (n > 1 ? 's' : '') + '.');
+    }
 }
 
 function on_hint_click() {
@@ -480,14 +494,13 @@ function on_start_new_game() {
     var selected_diff = document.querySelector('input[name="game-difficulty"]:checked');
     var diff = selected_diff ? selected_diff.value : 'medium';
     var hints_cb = document.getElementById('opt-hints');
-    var validity_cb = document.getElementById('opt-validity');
     var highlights_cb = document.getElementById('opt-highlights');
     var options = {
         hints_enabled: hints_cb ? hints_cb.checked : true,
-        validity_enabled: validity_cb ? validity_cb.checked : true,
         highlights_enabled: highlights_cb ? highlights_cb.checked : true
     };
     close_modal();
+    conflict_set = new Set();
     reset_win_animation();
     new_game(diff, options);
     update_hint_button();
@@ -605,6 +618,9 @@ function boot() {
     if (btn_redo) btn_redo.addEventListener('click', on_redo_click);
 
     if (hint_button) hint_button.addEventListener('click', on_hint_click);
+
+    var btn_check = document.getElementById('btn-check');
+    if (btn_check) btn_check.addEventListener('click', on_check_click);
 
     var btn_cancel = document.getElementById('btn-cancel-new-game');
     if (btn_cancel) btn_cancel.addEventListener('click', close_modal);

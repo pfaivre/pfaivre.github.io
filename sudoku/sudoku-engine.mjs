@@ -92,8 +92,6 @@ export var difficulty = 'medium';
 export var daily_date = null;
 // Whether hints are enabled for this game.
 export var hints_enabled = true;
-// Whether validity checking (conflict detection) is enabled.
-export var validity_enabled = true;
 // Whether peer and same-value highlights are shown.
 export var highlights_enabled = true;
 // Ghost hint: cell index (-1 = none) and proposed value (0 = none).
@@ -115,7 +113,6 @@ export function set_selected(v) { selected = v; }
 export function set_difficulty(v) { difficulty = v; }
 export function set_daily_date(v) { daily_date = v; }
 export function set_hints_enabled(v) { hints_enabled = v; }
-export function set_validity_enabled(v) { validity_enabled = v; }
 export function set_highlights_enabled(v) { highlights_enabled = v; }
 export function set_hint_cell(v) { hint_cell = v; }
 export function set_hint_value(v) { hint_value = v; }
@@ -212,11 +209,11 @@ export function is_valid_solution(board) {
 }
 
 // Find all cells on `board` that conflict with a peer (duplicate value
-// in row/col/box). Returns a Set of conflicting indices.
-// Returns an empty Set when validity checking is disabled.
+// in row/col/box). Returns a Set of conflicting indices. Pure: the caller
+// decides when to check (the UI runs it on demand via the « Vérifier »
+// button, not on every render).
 export function find_conflicts(board) {
     var conflicts = new Set();
-    if (!validity_enabled) return conflicts;
     for (var i = 0; i < CELL_COUNT; i++) {
         var v = board[i];
         if (v === EMPTY) continue;
@@ -546,7 +543,6 @@ function start_game(gen, diff, options) {
     selected = -1;
     difficulty = diff;
     hints_enabled = !options || options.hints_enabled !== false;
-    validity_enabled = !options || options.validity_enabled !== false;
     highlights_enabled = !options || options.highlights_enabled !== false;
     hint_cell = -1;
     hint_value = 0;
@@ -677,7 +673,6 @@ function serialize() {
         difficulty: difficulty,
         daily_date: daily_date,
         hints_enabled: hints_enabled,
-        validity_enabled: validity_enabled,
         highlights_enabled: highlights_enabled
     };
 }
@@ -771,7 +766,6 @@ export function restore_game() {
     difficulty = data.difficulty;
     daily_date = data.daily_date || null;
     hints_enabled = data.hints_enabled !== false;
-    validity_enabled = data.validity_enabled !== false;
     highlights_enabled = data.highlights_enabled !== false;
     selected = -1;
     hint_cell = -1;

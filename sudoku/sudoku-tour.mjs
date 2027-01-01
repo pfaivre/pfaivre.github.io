@@ -15,14 +15,14 @@ import { save_raw, load_raw } from '../storage.mjs';
 import {
     EMPTY, PHASE_PLAYING, PHASE_WON,
     puzzle, solution, grid, given, history, redo_stack, phase, selected, difficulty, daily_date,
-    hints_enabled, validity_enabled, highlights_enabled, hint_cell, hint_value, save_suspended,
+    hints_enabled, highlights_enabled, hint_cell, hint_value, save_suspended,
     set_puzzle, set_solution, set_grid, set_given, set_history, set_redo_stack,
     set_phase, set_selected, set_difficulty, set_daily_date,
-    set_hints_enabled, set_validity_enabled, set_highlights_enabled,
+    set_hints_enabled, set_highlights_enabled,
     set_hint_cell, set_hint_value, set_save_suspended,
-    place_value, undo, clear_hint, request_hint
+    place_value, undo, clear_hint, request_hint, find_conflicts
 } from './sudoku-engine.mjs';
-import { render_board, reset_win_animation } from './sudoku-ui.mjs';
+import { render_board, reset_win_animation, set_conflict_set, conflict_set } from './sudoku-ui.mjs';
 
 export var SUDOKU_TOUR_STORAGE_KEY = 'sudoku-guided-tour-seen';
 
@@ -121,19 +121,21 @@ export var SUDOKU_TOUR_STEPS = [
     {
         id: 'conflits',
         title: 'Détectez les conflits',
-        text: 'Si un chiffre est déjà présent dans la même ligne, colonne ou bloc, la case devient rouge pour signaler le conflit. Ici, placer 3 dans la case sélectionnée crée un conflit avec le 3 voisin. Cliquez sur « Jouer et continuer » pour voir.',
+        text: 'Les conflits ne sont signalés que sur demande : le bouton « Vérifier » colore en rouge les cases en conflit. Ici, placer 3 dans la case sélectionnée crée un conflit avec le 3 voisin, puis « Vérifier » le révèle. Cliquez sur « Jouer et continuer » pour voir.',
         setup: function() {
             return { puzzle: DEMO_PUZZLE, solution: DEMO_SOLUTION, selected: DEMO_CELL_B };
         },
-        highlights: [{ cell: DEMO_CELL_B }, { cell: 1 }],
+        highlights: [{ cell: DEMO_CELL_B }, { cell: 1 }, { id: 'btn-check' }],
         action: function() {
-            // Place 3 at cell B (index 3). Cell 1 already has 3 in the same row.
+            // Place 3 at cell B (index 3). Cell 1 already has 3 in the same row,
+            // then reveal the conflict as the « Vérifier » button would.
             if (!place_value(DEMO_CELL_B, 3)) {
                 throw new Error('Placement de conflit impossible.');
             }
+            set_conflict_set(find_conflicts(grid));
         },
         verify: function() {
-            return grid[DEMO_CELL_B] === 3 && grid[1] === 3;
+            return grid[DEMO_CELL_B] === 3 && grid[1] === 3 && conflict_set.size > 0;
         }
     },
     {
@@ -266,7 +268,6 @@ export function sudoku_tour_begin() {
         difficulty: difficulty,
         daily_date: daily_date,
         hints_enabled: hints_enabled,
-        validity_enabled: validity_enabled,
         highlights_enabled: highlights_enabled,
         hint_cell: hint_cell,
         hint_value: hint_value,
@@ -291,6 +292,7 @@ export function sudoku_tour_install_step(index) {
     set_given(spec.puzzle.map(function(v) { return v !== EMPTY; }));
     set_history([]);
     set_redo_stack([]);
+    set_conflict_set(new Set());
     set_phase(PHASE_PLAYING);
     set_selected(spec.selected !== undefined ? spec.selected : -1);
     set_difficulty('easy');
@@ -298,7 +300,6 @@ export function sudoku_tour_install_step(index) {
     set_hint_cell(-1);
     set_hint_value(0);
     set_hints_enabled(true);
-    set_validity_enabled(true);
     set_highlights_enabled(true);
 
     // Pre-place any demo moves specified by the step.
@@ -331,11 +332,12 @@ export function sudoku_tour_restore() {
     set_difficulty(saved.difficulty);
     set_daily_date(saved.daily_date || null);
     set_hints_enabled(saved.hints_enabled);
-    set_validity_enabled(saved.validity_enabled);
     set_highlights_enabled(saved.highlights_enabled);
     set_hint_cell(saved.hint_cell);
     set_hint_value(saved.hint_value);
     set_save_suspended(saved.save_suspended);
+    // Demo conflicts must not linger on the restored player board.
+    set_conflict_set(new Set());
     sudoku_tour_active = false;
     sudoku_tour_action_complete = false;
     sudoku_tour_completed = false;

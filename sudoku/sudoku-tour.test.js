@@ -72,7 +72,8 @@ function load_tour(storage) {
         'get sudoku_tour_action_complete() { return sudoku_tour_action_complete; },' +
         'get sudoku_tour_completed() { return sudoku_tour_completed; },' +
         'get sudoku_tour_step_index() { return sudoku_tour_step_index; },' +
-        'get sudoku_tour_seen() { return sudoku_tour_seen; }' +
+        'get sudoku_tour_seen() { return sudoku_tour_seen; },' +
+        'get conflict_set() { return conflict_set; }' +
         '};')(storage);
 }
 
@@ -234,15 +235,16 @@ test('tour: next on placement step places the digit', () => {
     assert.strictEqual(M.sudoku_tour_action_complete, true);
 });
 
-test('tour: next on conflict step creates a conflict', () => {
+test('tour: next on conflict step creates and reveals a conflict', () => {
     const M = load_tour(make_storage());
     M.new_game('easy');
     M.sudoku_tour_begin();
     M.sudoku_tour_install_step(4);
     M.on_sudoku_tour_next();
     assert.strictEqual(M.grid[DEMO_CELL_B], 3);
-    // Cell 1 already has 3 — conflict exists.
+    // Cell 1 already has 3 — conflict exists and is revealed (Vérifier).
     assert.strictEqual(M.grid[1], 3);
+    assert.ok(M.conflict_set.size > 0);
 });
 
 test('tour: next on hint step sets ghost state', () => {

@@ -73,7 +73,6 @@ const M = new Function('localStorage',
     'get difficulty() { return difficulty; },' +
     'get daily_date() { return daily_date; },' +
     'get hints_enabled() { return hints_enabled; },' +
-    'get validity_enabled() { return validity_enabled; },' +
     'get highlights_enabled() { return highlights_enabled; },' +
     'get hint_cell() { return hint_cell; },' +
     'get hint_value() { return hint_value; },' +
@@ -88,7 +87,6 @@ const M = new Function('localStorage',
     'set difficulty(v) { difficulty = v; },' +
     'set daily_date(v) { daily_date = v; },' +
     'set hints_enabled(v) { hints_enabled = v; },' +
-    'set validity_enabled(v) { validity_enabled = v; },' +
     'set highlights_enabled(v) { highlights_enabled = v; },' +
     'set hint_cell(v) { hint_cell = v; },' +
     'set hint_value(v) { hint_value = v; }' +
@@ -134,7 +132,6 @@ function reset_engine() {
     M.difficulty = 'medium';
     M.daily_date = null;
     M.hints_enabled = true;
-    M.validity_enabled = true;
     M.highlights_enabled = true;
     M.hint_cell = -1;
     M.hint_value = 0;
@@ -903,48 +900,48 @@ test('undo: clears the ghost hint', () => {
     assert.strictEqual(M.hint_cell, -1);
 });
 
-/* ---------- hints_enabled / validity_enabled ---------- */
+/* ---------- hints_enabled / highlights_enabled ---------- */
 
-test('new_game: accepts options for hints and validity', () => {
+test('new_game: accepts options for hints and highlights', () => {
     reset_engine();
-    M.new_game('easy', { hints_enabled: false, validity_enabled: false });
+    M.new_game('easy', { hints_enabled: false, highlights_enabled: false });
     assert.strictEqual(M.hints_enabled, false);
-    assert.strictEqual(M.validity_enabled, false);
+    assert.strictEqual(M.highlights_enabled, false);
 });
 
-test('new_game: defaults hints and validity to enabled', () => {
+test('new_game: defaults hints and highlights to enabled', () => {
     reset_engine();
     M.new_game('easy');
     assert.strictEqual(M.hints_enabled, true);
-    assert.strictEqual(M.validity_enabled, true);
+    assert.strictEqual(M.highlights_enabled, true);
 });
 
-test('find_conflicts: returns empty set when validity is disabled', () => {
+test('find_conflicts: detects duplicates in row, column and box', () => {
     reset_engine();
     load_puzzle(SIMPLE_PUZZLE);
-    // Create a conflict.
-    M.grid[2] = 5; // Same as M.grid[0] which is 5.
-    M.validity_enabled = true;
-    assert.ok(M.find_conflicts(M.grid).size > 0);
-    M.validity_enabled = false;
+    // No conflicts on a fresh puzzle.
     assert.strictEqual(M.find_conflicts(M.grid).size, 0);
+    // Create a conflict: grid[2] = 5 duplicates grid[0] = 5 (same row).
+    M.grid[2] = 5;
+    const conflicts = M.find_conflicts(M.grid);
+    assert.ok(conflicts.has(0));
+    assert.ok(conflicts.has(2));
 });
 
-test('persistence: round-trips hints_enabled and validity_enabled', () => {
+test('persistence: round-trips hints_enabled', () => {
     reset_engine();
-    M.new_game('medium', { hints_enabled: false, validity_enabled: false });
+    M.new_game('medium', { hints_enabled: false });
     // Simulate reload.
     M.puzzle = null;
     M.solution = null;
     M.grid = null;
     M.given = null;
     M.history = [];
+    M.redo_stack = [];
     M.phase = 'playing';
     M.hints_enabled = true;
-    M.validity_enabled = true;
     assert.strictEqual(M.restore_game(), true);
     assert.strictEqual(M.hints_enabled, false);
-    assert.strictEqual(M.validity_enabled, false);
 });
 
 test('new_game: highlights option defaults on and persists when disabled', () => {
@@ -1119,6 +1116,14 @@ test('version seen: load returns empty string when never recorded, round-trips s
     assert.strictEqual(M.load_last_version_seen(), 'v4');
     assert.strictEqual(localStorage_stub.getItem(M.SUDOKU_VERSION_KEY), 'v4');
     localStorage_stub.removeItem(M.SUDOKU_VERSION_KEY);
+});
+
+test('controls: redo, check and daily buttons are wired in the HTML', () => {
+    const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    assert.match(html, /<button id="btn-redo"[^>]*>Rétablir<\/button>/);
+    assert.match(html, /<button id="btn-check"[^>]*>Vérifier<\/button>/);
+    assert.match(html, /<button id="btn-daily"[^>]*>Défi du jour<\/button>/);
+    assert.ok(!html.includes('opt-validity'), 'the validity checkbox is removed');
 });
 
 test('release notes: HTML controls and offline shell are wired', () => {
