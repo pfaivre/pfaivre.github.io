@@ -11,6 +11,7 @@ import { version_number } from './sudoku-version.mjs';
 export var RELEASE_NOTES = [
     { version: 'v4',
         notes: [
+            'Icône : grille en gros plan inclinée à 45° sur un fond bleu dégradé, avec une variante « maskable » qui montre davantage de grille.',
             'Nouveautés : consultez les notes de version depuis le bouton « Nouveautés » en haut de la page.',
             'Le bouton « Nouveautés » reste orange tant que les nouveautés de la version en cours n\'ont pas été consultées.'
         ] }
