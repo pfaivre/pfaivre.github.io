@@ -12,6 +12,11 @@
 export const RELEASE_NOTES_CAP = 8;
 
 export const RELEASE_NOTES = [
+    { version: 'v61',
+        notes: [
+            '- Boutons de niveaux : décors saisonniers mis en cache à l\'échelle 1 et aux translations entières.',
+            '- Étoiles, focus, survol et pression restent dynamiques ; les transformations fractionnaires gardent le rendu direct.',
+        ] },
     { version: 'v60',
         notes: [
             '- Accessibilité : plateau décrit ligne par ligne et curseur clavier annoncé.',
