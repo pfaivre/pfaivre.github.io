@@ -195,9 +195,11 @@ instead of just revealing a digit:
   erroneous cell (row, column) without revealing the correct digit.
 - Otherwise the first applicable logical technique — naked single, hidden
   single, locked candidates, naked pair, hidden pair, X-Wing, easiest
-  first — is explained in French on a hint line under the board, with the
-  involved cells highlighted in gold; placement techniques also ghost the
-  digit in the target cell.
+  first — is explained in French on a hint line under the board. The
+  involved cells are ringed in gold: the target cell more strongly (full
+  ring plus a light wash) than the supporting cells (dim ring). Placement
+  techniques also ghost the digit in the target cell — only the glyph is
+  faded, never the whole cell.
 - If no technique applies, the hint falls back to ghosting a solution
   digit, flagged as a situation requiring a guess.
 

@@ -110,12 +110,19 @@ function update_board() {
         var is_hint_ghost = (i === hint_cell && v === EMPTY);
         var is_player_filled = !is_given && v !== EMPTY;
         var is_hint_target = false;
+        var is_hint_focus = false;
         var is_hint_error = false;
         if (hint_info) {
             if (hint_info.type === 'error') {
                 is_hint_error = (i === hint_info.cell);
             } else if (hint_info.type === 'technique') {
-                is_hint_target = hint_info.explanation.cells.indexOf(i) !== -1;
+                // The target cell dominates; the other involved cells are
+                // context (dimmer ring).
+                is_hint_focus = (i === hint_info.explanation.target);
+                is_hint_target = !is_hint_focus &&
+                    hint_info.explanation.cells.indexOf(i) !== -1;
+            } else if (hint_info.type === 'fallback') {
+                is_hint_focus = (i === hint_info.index);
             }
         }
 
@@ -134,6 +141,7 @@ function update_board() {
         if (v === EMPTY) btn.classList.add('empty');
         if (is_hint_ghost) btn.classList.add('hint-ghost');
         if (is_hint_target) btn.classList.add('hint-target');
+        if (is_hint_focus) btn.classList.add('hint-focus');
         if (is_hint_error) btn.classList.add('hint-error');
 
         var label = 'Ligne ' + (r + 1) + ', colonne ' + (c + 1);
@@ -141,7 +149,8 @@ function update_board() {
         else if (is_hint_ghost) label += ', indice ' + hint_value;
         if (is_given) label += ' (donné)';
         if (has_conflict) label += ' (conflit)';
-        if (is_hint_target) label += ' (case de l\'indice)';
+        if (is_hint_target) label += ' (case liée à l\'indice)';
+        if (is_hint_focus) label += ' (case de l\'indice)';
         if (is_hint_error) label += ' (erreur)';
         btn.setAttribute('aria-label', label);
         btn.setAttribute('aria-selected', is_selected ? 'true' : 'false');

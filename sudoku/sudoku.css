@@ -169,10 +169,12 @@ body {
     outline-color: var(--error, #c0392b);
 }
 
-/* Hint ghost: semi-transparent preview of the proposed digit */
-.sudoku-cell.hint-ghost {
-    color: var(--accent, #2e6da4);
-    opacity: 0.4;
+/* Hint ghost: semi-transparent preview of the proposed digit. Only the
+   glyph is faded (semi-transparent color), never the whole cell — the
+   target cell must stay more prominent than the surrounding hint cells.
+   The #board prefix outranks .sudoku-cell.empty:not(.given) (0,3,0). */
+#board .sudoku-cell.hint-ghost {
+    color: rgba(46, 109, 164, 0.5);
     font-style: italic;
     font-weight: 500;
     pointer-events: none;
@@ -336,13 +338,23 @@ body {
     background-color: transparent;
 }
 
-/* Cells involved in the explained technique: static gold ring, same color
-   as the guided-tour spotlight (#d4a017), drawn inside the cell like the
-   tour's cell ring so it outranks the cell state outlines. */
+/* Context cells of the explained technique: dim gold ring, same color
+   family as the guided-tour spotlight (#d4a017), drawn inside the cell
+   like the tour's cell ring so it outranks the cell state outlines. */
 #board .sudoku-cell.hint-target {
+    outline: 2px solid rgba(212, 160, 23, 0.55);
+    outline-offset: -2px;
+    z-index: 1;
+}
+
+/* The hint's target cell: stronger than the context cells — full gold ring
+   plus a light gold wash, so it clearly dominates the hint. The id selector
+   outranks the cell state backgrounds (.selected, .given, ...). */
+#board .sudoku-cell.hint-focus {
     outline: 3px solid #d4a017;
     outline-offset: -3px;
-    z-index: 1;
+    background-color: rgba(212, 160, 23, 0.16);
+    z-index: 2;
 }
 
 /* A placed digit that contradicts the solution. */
@@ -666,8 +678,12 @@ body {
         outline-color: #e0655a;
     }
 
-    .sudoku-cell.hint-ghost {
-        color: #6b9bd1;
+    #board .sudoku-cell.hint-ghost {
+        color: rgba(107, 155, 209, 0.55);
+    }
+
+    #board .sudoku-cell.hint-focus {
+        background-color: rgba(212, 160, 23, 0.22);
     }
 
     .number-button {
