@@ -2,7 +2,7 @@
 """Generate Sudoku app PNG icons using PIL.
 
 The PNG icons reproduce the sudoku.svg design: same board graphic (shadow,
-gradient background, separators, digits at the same positions with a bold
+gradient background, separators, digits centered in their cells with a bold
 sans font), transformed by the same rotate/zoom/anchor. Keep both files in
 sync — the SVG is the design source (header logo, favicon, home page)."""
 
@@ -12,22 +12,36 @@ import math
 SIZES = [180, 192, 512]
 
 # --- Board transform (keep in sync with the <g transform> in sudoku.svg) ---
-# The board graphic is rotated 90 degrees clockwise, zoomed ZOOM times, and
-# positioned so the rotated grid's top-left corner sits at (CORNER_X,
-# CORNER_Y) of the 512x512 reference canvas — 50% from the left, 25% from
-# the top. The original bottom-left board corner lands on that point and
-# the grid extends right and down off-canvas. Forward map in reference
-# units (SVG: transform="translate(TX, TY) scale(ZOOM) rotate(90)", applied
+# The board graphic is rotated ROT_DEG degrees clockwise, zoomed ZOOM times,
+# and anchored so the board point (ANCHOR_X, ANCHOR_Y) — the grid's top-left
+# corner, which is the topmost point after a 45-degree clockwise rotation —
+# sits at (CORNER_X, CORNER_Y) of the 512x512 reference canvas (50% from the
+# left, 25% from the top). The board fills the canvas below the two 45-degree
+# edges that meet at that point. Forward map in reference units (SVG:
+# transform="translate(TX, TY) scale(ZOOM) rotate(ROT_DEG)", applied
 # right-to-left, i.e. rotate about the origin, then scale, then translate):
-#   x' = TX - ZOOM * y
-#   y' = ZOOM * x + TY
-ZOOM = 3.5
+#   p' = ZOOM * R(p) + T,  R = clockwise rotation by ROT_DEG
+#   T = (CORNER_X, CORNER_Y) - ZOOM * R(ANCHOR_X, ANCHOR_Y)
+ROT_DEG = 45.0
+ZOOM = 3.0
 CORNER_X = 256.0        # 50% of 512
 CORNER_Y = 128.0        # 25% of 512
-BOARD_CORNER_X = 81.0   # original board left edge
-BOARD_CORNER_Y = 431.0  # original board bottom edge
-TX = CORNER_X + ZOOM * BOARD_CORNER_Y   # 1764.5
-TY = CORNER_Y - ZOOM * BOARD_CORNER_X   # -155.5
+ANCHOR_X = 81.0         # grid's top-left corner (board left edge)
+ANCHOR_Y = 81.0         # grid's top-left corner (board top edge)
+
+_ROT = math.radians(ROT_DEG)
+_COS = math.cos(_ROT)
+_SIN = math.sin(_ROT)
+
+
+def _rot(x, y):
+    """Clockwise rotation by ROT_DEG (screen coords, y down)."""
+    return (x * _COS - y * _SIN, x * _SIN + y * _COS)
+
+
+_ra = _rot(ANCHOR_X, ANCHOR_Y)
+TX = CORNER_X - ZOOM * _ra[0]   # 256.0
+TY = CORNER_Y - ZOOM * _ra[1]   # -215.6539
 
 # The zoom magnifies the board, so it is rendered supersampled on its own
 # transparent layer and affine-mapped onto the icon.
@@ -38,18 +52,24 @@ BOARD_X = 81.0
 BOARD_Y = 81.0
 BOARD_SIZE = 350.0
 BOARD_RADIUS = 26.0
+# Digit font size in reference units: small enough that a digit fits inside
+# its cell even once rotated 45 degrees (rotated bbox (w+h)/sqrt(2) < cell).
+DIGIT_FONT_SIZE = 40.0
 
 
 def board_affine(size):
     """PIL AFFINE coefficients mapping output pixels of a size x size icon
     back to board-layer pixels (the layer is 512*BOARD_SS square)."""
     k = BOARD_SS * 512.0 / (ZOOM * size)
-    # output (X, Y) -> reference (x', y') = (X, Y) * 512 / size, then the
-    # inverse transform x = (y' - TY) / ZOOM, y = (TX - x') / ZOOM, then
-    # layer coords = reference * BOARD_SS:
-    #   layer_x = k * Y - BOARD_SS * TY / ZOOM
-    #   layer_y = -k * X + BOARD_SS * TX / ZOOM
-    return (0, k, -BOARD_SS * TY / ZOOM, -k, 0, BOARD_SS * TX / ZOOM)
+    # output (X, Y) -> reference p' = (X, Y) * 512 / size, then the inverse
+    # transform p = R^-1((p' - T) / ZOOM) with R^-1(x, y) = (x*cos + y*sin,
+    # -x*sin + y*cos), then layer coords = p * BOARD_SS:
+    #   layer_x = k*(X*cos + Y*sin) - BOARD_SS*(TX*cos + TY*sin)/ZOOM
+    #   layer_y = k*(-X*sin + Y*cos) + BOARD_SS*(TX*sin - TY*cos)/ZOOM
+    return (
+        k * _COS, k * _SIN, -BOARD_SS * (TX * _COS + TY * _SIN) / ZOOM,
+        -k * _SIN, k * _COS, BOARD_SS * (TX * _SIN - TY * _COS) / ZOOM,
+    )
 
 
 def load_bold_font(size):
@@ -96,7 +116,8 @@ def create_board_layer():
     draw = ImageDraw.Draw(layer)
 
     # Board background: vertical gradient #ffffff -> #f0f2f6 (SVG boardBg),
-    # clipped to the rounded board rect.
+    # clipped to the rounded board rect. Fill only — the border stroke is
+    # drawn last, on top of the grid lines.
     bw = int(round(board_size))
     top = (255, 255, 255)
     bottom = (240, 242, 246)
@@ -112,18 +133,11 @@ def create_board_layer():
     md.rounded_rectangle([0, 0, bw - 1, bw - 1], radius=corner_radius, fill=255)
     layer.paste(grad, (int(round(board_x)), int(round(board_y))), mask)
 
-    # Board border stroke (#2c313c, 6 units wide).
-    draw.rounded_rectangle(
-        [board_x, board_y, board_right, board_bottom],
-        radius=corner_radius,
-        outline=(44, 49, 60, 255),
-        width=max(1, int(6 * s))
-    )
-
     # Cell size
     cell = board_size / 9.0
 
-    # Thin cell separators
+    # Thin cell separators (gray, drawn first so the dark lines and the
+    # border cover them).
     thin_color = (192, 196, 204, 255)  # #c0c4cc
     thin_width = max(1, int(1.5 * s))
     for i in range(1, 9):
@@ -136,7 +150,7 @@ def create_board_layer():
         y = board_y + i * cell
         draw.line([(board_x, y), (board_right, y)], fill=thin_color, width=thin_width)
 
-    # Thick 3x3 box separators
+    # Thick 3x3 box separators (dark, on top of the thin gray ones).
     thick_color = (44, 49, 60, 255)  # #2c313c
     thick_width = max(1, int(5 * s))
     for i in [3, 6]:
@@ -147,31 +161,45 @@ def create_board_layer():
         y = board_y + i * cell
         draw.line([(board_x, y), (board_right, y)], fill=thick_color, width=thick_width)
 
-    # Digits at the exact positions of the SVG design (centered on grid
-    # intersections, text-anchor="middle" dominant-baseline="central").
-    # (x, y, digit, color) in 512-reference units — keep in sync with
-    # sudoku.svg.
+    # Board border stroke (#2c313c, 6 units, centered on the board path as
+    # in the SVG), drawn on top of the grid lines. Built as a ring mask
+    # (outer rounded rect minus inner rounded rect) so the stroke stays
+    # continuous around the corners — PIL's rounded_rectangle outline
+    # leaves a seam at the arc/edge junctions at this width.
+    w = 6.0 * s
+    ring = Image.new('L', layer.size, 0)
+    rd = ImageDraw.Draw(ring)
+    rd.rounded_rectangle(
+        [board_x - w / 2, board_y - w / 2, board_right + w / 2, board_bottom + w / 2],
+        radius=corner_radius + w / 2, fill=255)
+    rd.rounded_rectangle(
+        [board_x + w / 2, board_y + w / 2, board_right - w / 2, board_bottom - w / 2],
+        radius=max(0.0, corner_radius - w / 2), fill=0)
+    layer.paste((44, 49, 60, 255), (0, 0), ring)
+
+    # Digits centered inside their cells (cell centers in reference units) —
+    # keep in sync with sudoku.svg. (x, y, digit, color)
     dark = (26, 29, 36, 255)    # #1a1d24 - given digits
     blue = (46, 109, 164, 255)   # #2e6da4 - player digits
     digits = [
-        (158.89, 120.11, '5', dark),
-        (275.22, 120.11, '3', dark),
-        (391.67, 158.89, '7', dark),
-        (120.11, 197.67, '6', dark),
-        (236.44, 236.44, '9', dark),
-        (352.89, 275.22, '1', dark),
-        (158.89, 314.33, '8', dark),
-        (275.22, 352.89, '4', dark),
-        (391.67, 391.67, '2', dark),
-        (236.44, 120.11, '4', blue),
-        (158.89, 236.44, '2', blue),
-        (352.89, 197.67, '8', blue),
-        (120.11, 352.89, '3', blue),
-        (275.22, 275.22, '6', blue),
-        (391.67, 236.44, '5', blue),
+        (139.33, 100.44, '5', dark),   # cell (1,0)
+        (178.22, 100.44, '4', blue),   # cell (2,0)
+        (294.89, 100.44, '3', dark),   # cell (5,0)
+        (372.67, 139.33, '7', dark),   # cell (7,1)
+        (100.44, 178.22, '6', dark),   # cell (0,2)
+        (333.78, 178.22, '8', blue),   # cell (6,2)
+        (178.22, 256.00, '2', blue),   # cell (2,4)
+        (372.67, 217.11, '5', blue),   # cell (7,3)
+        (217.11, 217.11, '9', dark),   # cell (3,3)
+        (256.00, 256.00, '6', blue),   # cell (4,4)
+        (333.78, 256.00, '1', dark),   # cell (6,4)
+        (139.33, 294.89, '8', dark),   # cell (1,5)
+        (100.44, 333.78, '3', blue),   # cell (0,6)
+        (256.00, 333.78, '4', dark),   # cell (4,6)
+        (372.67, 372.67, '2', dark),   # cell (7,7)
     ]
 
-    font = load_bold_font(int(52 * s))
+    font = load_bold_font(int(DIGIT_FONT_SIZE * s))
     for x, y, digit, color in digits:
         cx = x * s
         cy = y * s
@@ -255,7 +283,7 @@ def create_sudoku_icon(size):
 
 def create_maskable_icon(size):
     """Create a maskable icon: full-bleed background with the board graphic
-    scaled to the 80% safe zone, centered (the board corner lands at 50%
+    scaled to the 80% safe zone, centered (the board anchor lands at 50%
     left, 30% top of the full canvas, inside the safe circle)."""
     inner_size = int(size * 0.8)
     img = create_background(size)
