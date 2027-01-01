@@ -31,6 +31,7 @@
       'production-capture-contained': 100000, 'matrix-capture-winter-translation': 10000, 'matrix-capture-autumn-translation': 10000,
       'disabled-identity-transparent': 4000, 'disabled-fractional-transparent': 20000, 'disabled-rotated-transparent': 3000,
       'disabled-raw-clip': 9000, 'disabled-unknown-outer': 4000, 'tiny-autumn-fractional': 1314,
+      'dimension-truncation-mutant': 20000,
       'non-uniform-transparent': 17866,
       'non-uniform-primed-transparent': 17866, 'low-dpr-seed14-transparent': 2579, 'low-dpr-seed17-transparent': 2580,
       'large-phase-scale2-opaque': 124510, 'cold-oversized': 1000, 'cold-overflow': 1000
@@ -171,7 +172,14 @@
       finally { end(r, restores); }
     }
     function imageData(r) { return canvasData(r.canvas); }
-    function compareCanvases(a, b) { return compareData(imageData(a), imageData(b)); }
+    function compareOutputCanvases(got, want) {
+      const delta = compareData(canvasData(got), canvasData(want));
+      delta.dimensionMismatch = got.width !== want.width || got.height !== want.height;
+      delta.outputWidth = got.width; delta.outputHeight = got.height;
+      delta.oracleWidth = want.width; delta.oracleHeight = want.height;
+      return delta;
+    }
+    function compareCanvases(a, b) { return compareOutputCanvases(a.canvas, b.canvas); }
     const { cacheCount, cacheSnapshot, cacheSnapshotEqual, cacheRecords,
       woodSnapshot, prewarmWood, traceFrame, classifyRealFrame,
       expectedRoutes, exactDelta, validateSequence } =
@@ -183,7 +191,7 @@
       return directVisible && cacheOk && delta.max <= EXACT_BUDGET.limit &&
         delta.changed <= EXACT_BUDGET.maxChanged && delta.mean <= EXACT_BUDGET.maxMean;
     }
-    function verdict(name, frames, route, expectCached, disabled, directDelta, minDirect, primed) {
+    function verdict(name, frames, route, expectCached, disabled, directDelta, minDirect, primed, record) {
       const expected = expectedRoutes(route, expectCached, disabled);
       if (!expected) { throw new Error('invalid cached route in case ' + name + ': ' + route); }
       const sequence = validateSequence(frames, route, expectCached, disabled);
@@ -193,6 +201,7 @@
         return passes(frame.delta, frame.count, cachedFrame, directDelta, minDirect, override);
       });
       const ok = sequence.ok && results.every(Boolean);
+      if (record === false) { return ok; }
       const max = Math.max.apply(null, frames.map(frame => frame.delta.max));
       const changed = Math.max.apply(null, frames.map(frame => frame.delta.changed));
       const mean = Math.max.apply(null, frames.map(frame => frame.delta.mean));
@@ -211,6 +220,7 @@
           ' minDirect=' + minDirect + ' frames=' + frameText +
           ' route=' + (sequence.error || 'ok') + ' pixelFrames=' + results.join('/'));
       }
+      return ok;
     }
     function normalButtonFrame(r, o, m, clip, opaque) {
       const restores = begin(r, m, clip, opaque);
@@ -232,7 +242,7 @@
     function primeFace(r, button) {
       repeatButton(r, options({ button: button }), identity, null, false); }
     function validateCase(name, route, expectCached, disabled, o, got, want, blank,
-        gotFrame, wantFrame, blankFrame) {
+        gotFrame, wantFrame, blankFrame, record) {
       if (o.primed) { primeFace(got, o.button); }
       prewarmWood(got, o.button);
       const initial = cacheSnapshot(got), initialWood = woodSnapshot(got);
@@ -243,13 +253,15 @@
         const traced = gotFrame(got, i), wantCanvas = wantFrame(want, i);
         const wantData = canvasData(wantCanvas), blankData = canvasData(blankFrame(blank));
         const frame = classifyRealFrame(traced, got, initial, initialWood, knownRecords, knownScratch);
-        frame.delta = compareData(canvasData(traced.output), wantData);
+        frame.delta = compareOutputCanvases(traced.output, wantCanvas);
         frame.oracleCoverage = compareData(wantData, blankData);
         frame.oracleNonblank = frame.oracleCoverage.changed > 0 && frame.oracleCoverage.max > 0;
         frames.push(frame);
       }
       const directDelta = frames[0].oracleCoverage;
-      verdict(name, frames, route, expectCached, disabled, directDelta, minimumDirect(name), !!o.primed);
+      const ok = verdict(name, frames, route, expectCached, disabled, directDelta,
+        minimumDirect(name), !!o.primed, record);
+      return { ok: ok, frames: frames };
     }
     function run(name, m, clip, opaque, expectCached, overrides) {
       const o = options(overrides), got = renderer(o), want = renderer(o), blank = renderer(o);
@@ -358,7 +370,7 @@
         // Every control frame, especially the fourth settled verification
         // frame, is compared to an independent direct oracle byte-for-byte.
         const oracleData = canvasData(oracle.canvas);
-        frame.delta = compareData(canvasData(traced.output), oracleData);
+        frame.delta = compareOutputCanvases(traced.output, oracle.canvas);
         frame.oracleCoverage = compareData(oracleData, blankData);
         frame.oracleNonblank = frame.oracleCoverage.changed > 0 && frame.oracleCoverage.max > 0;
         frames.push(frame);
@@ -493,6 +505,36 @@
         ',cycle=allocations:' + cycle.frames[2].unexpectedAllocations.length +
         ',disconnected:' + cycle.frames[2].disconnected.length + ',cycle:' + cycle.frames[2].cycle +
         ',errors=' + mutants.map(item => item.result.error).join('|'));
+    }
+    function runDimensionNegativeControl() {
+      const o = options(), got = renderer(o), want = renderer(o), blank = renderer(o);
+      got.ui_draw = function(self) {
+        // Deliberately truncate the real capture layer before drawing. The
+        // fractional button is below this shortened layer, so got is blank.
+        self.ctx.canvas.width = 400; self.ctx.canvas.height = 250;
+        const restores = begin(self, fractional, null, false);
+        try { self.draw_button(o.button); } finally { end(self, restores); }
+      };
+      want.ui_draw = function(self) {
+        const restores = begin(self, fractional, null, false);
+        try { drawDirect(self, o.button); } finally { end(self, restores); }
+      };
+      blank.ui_draw = function(self) {
+        const restores = begin(self, fractional, null, false);
+        try {} finally { end(self, restores); }
+      };
+      const result = validateCase('dimension-truncation-mutant', 'face', false, false,
+        o, got, want, blank, captureTracedFrame, captureFrame, captureFrame, false);
+      const rejected = !result.ok && result.frames.length === 4 && result.frames.every(frame =>
+        frame.delta.dimensionMismatch && frame.delta.lengthMismatch &&
+        frame.delta.outputWidth === 400 && frame.delta.outputHeight === 250 &&
+        frame.delta.oracleWidth === 400 && frame.delta.oracleHeight === 500);
+      check('dimension-negative-control', rejected,
+        'frames=' + result.frames.length + ',rejected=' + !result.ok +
+        ',dimensions=' + result.frames.map(frame =>
+          frame.delta.outputWidth + 'x' + frame.delta.outputHeight + '/' +
+          frame.delta.oracleWidth + 'x' + frame.delta.oracleHeight).join(',') +
+        ',lengthMismatch=' + result.frames.map(frame => !!frame.delta.lengthMismatch).join(','));
     }
     function runFailureAtomicity() {
       // Native wood failure during bake and direct fallback preserves cold/primed owners.
@@ -640,6 +682,7 @@
       runVerdictNegativeControls();
       runRouteNegativeControls();
       runIntegrityNegativeControls();
+      runDimensionNegativeControl();
       // Exact direct scale/phase/season regressions; no fractional speedup claim.
       const fractionalTranslation = { a: 1, b: 0, c: 0, d: 1, e: 0.25, f: 0.5 };
       const matrixTransforms = [

@@ -2,6 +2,10 @@
 // seasonal browser harness. Scenario and renderer policy stay in the HTML.
 
 export function compareData(aa, bb) {
+  if (aa.length !== bb.length) {
+    return { max: 255, changed: Math.ceil(Math.max(aa.length, bb.length) / 4),
+      mean: 255, lengthMismatch: true };
+  }
   let max = 0, changed = 0, total = 0;
   for (let i = 0; i < aa.length; i += 4) {
     let different = false;
@@ -26,7 +30,10 @@ export function createSeasonalCacheTracer(deps) {
     const state = r._seasonalButtonCache;
     return state && state.face && state.face.entries ? Object.keys(state.face.entries).length : 0; }
   // Frame-boundary snapshots compare exact bytes, while the pixel-writing
-  // APIs used here are also traced for operation-order integrity.
+  // APIs used here are also traced for operation-order integrity. Saved native
+  // method references or other uninstrumented call paths with perfect byte
+  // restoration are outside the operation-order guarantee; net snapshot changes
+  // still fail.
   function canvasContent(canvas) {
     if (!canvas) { return null; }
     const width = canvas.width, height = canvas.height;
@@ -373,7 +380,8 @@ export function createSeasonalCacheTracer(deps) {
     return !!a && !!b && a.key === b.key && a.entry === b.entry && a.canvas === b.canvas; }
   function sequenceError(message) { return { ok: false, error: message }; }
   function exactDelta(delta) {
-    return !!delta && delta.max === 0 && delta.changed === 0 && delta.mean === 0;
+    return !!delta && !delta.lengthMismatch && !delta.dimensionMismatch &&
+      delta.max === 0 && delta.changed === 0 && delta.mean === 0;
   }
   function validateSequence(frames, route, expectCached, disabled) {
     const expected = expectedRoutes(route, expectCached, disabled);
@@ -404,6 +412,8 @@ export function createSeasonalCacheTracer(deps) {
       if (!frame.woodUnchanged || !frame.woodInitialUnchanged) {
         reject(prefix + ' changed prewarmed wood state or bytes');
       }
+      if (frame.delta && frame.delta.dimensionMismatch) { reject(prefix + ' output/oracle dimensions differ'); }
+      if (frame.delta && frame.delta.lengthMismatch) { reject(prefix + ' output/oracle byte lengths differ'); }
       if (!exactDelta(frame.delta)) { reject(prefix + ' failed independent byte-exact oracle'); }
       if (!frame.oracleNonblank) { reject(prefix + ' has a blank independent oracle'); }
       if (expected[i] === 'direct') {
