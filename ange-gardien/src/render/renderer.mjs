@@ -7,6 +7,7 @@ import { AGLayout } from '../ui/layout.mjs';
 import { AGGestures } from '../ui/gestures.mjs';
 import { anim_frame, anim_duration, ANIMS } from './animations.mjs';
 import { THEMES, theme_for_tier } from './themes.mjs';
+import { track_clip_context, reset_clip_context } from './clip-state.mjs';
 
 // angle_for_dir is defined here (moved from toudou.js) since it is used by
 // renderer.js, toudou.js and effects.js — renderer.mjs is the foundation
@@ -74,18 +75,49 @@ export function shortest_angle_delta(from, to) {
     return d;
 }
 
+function normalize_render_quality(setting) {
+    return setting === 'auto' || setting === 'performance' ? setting : 'native';
+}
+
+// Resolve presentation independently of canvas CTMs: a final fractional CSS
+// upscale is invisible to those CTMs. reducedPresentation forces cosmetic
+// reduction; false preserves the existing CTM-based routes rather than
+// guaranteeing that every effect is enabled. Standalone callers that omit a
+// setting retain native compatibility; the app supplies the validated save
+// setting, whose user-facing default is automatic.
+export function resolve_render_policy(setting, dpr) {
+    var quality = normalize_render_quality(setting);
+    var ratio = typeof dpr === 'number' && isFinite(dpr) && dpr > 0 ? dpr : 1;
+    var integer = ratio >= 1 && ratio === Math.round(ratio);
+    var renderScale = integer ? ratio : 1;
+    var reduced = false;
+    if (quality === 'performance') {
+        renderScale = Math.max(1, ratio);
+        reduced = true;
+    } else if (quality === 'auto' && ratio > 1 && !integer) {
+        renderScale = ratio;
+        reduced = true;
+    }
+    return { quality: quality, dpr: ratio, renderScale: renderScale,
+        reducedPresentation: reduced };
+}
+
 
 // Minimum imports to construct a Renderer:
 //   import { Renderer } from './renderer.mjs';
 //   import '../ui/frame.mjs';    // read_insets, compute_ui_layout (resize calls them)
 //   import '../render/camera.mjs'; // clamp_camera, clamp_board_zoom (resize calls them)
 // The constructor calls this.resize(), which invokes those prototype methods.
-// Pages that also call frame(), set_map(), or draw() need the full extension
-// set (sprites, text, particles, effects, toudou, butterfly, board, background,
-// ui, transition) — see src/ui/app.mjs for the canonical import list.
-export function Renderer(canvas) {
+// Pages that also call frame(), set_map(), draw(), or sync_theme_to_screen()
+// need the full extension set (sprites, text, particles, effects, toudou,
+// butterfly, board, background, ui, transition) — see src/ui/app.mjs for the
+// canonical import list. The optional second argument applies a saved render
+// policy before the constructor's initial resize. Omitting it retains native
+// standalone/debug behavior; the app always passes the validated save setting.
+export function Renderer(canvas, renderQuality) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
+    if (typeof track_clip_context === 'function') { track_clip_context(this.ctx, false); }
     this.ctx.imageSmoothingEnabled = false;
     this.frames = null;
     this.atlas = null;
@@ -151,6 +183,7 @@ export function Renderer(canvas) {
     this.deck_flash = 0;
     this.decor = [];
     this.grassField = null;
+    this.grassFieldCache = null;
     // Reduced-motion: read once, then track changes live via a single
     // MediaQueryList. A transition in flight when the OS setting flips must
     // cancel instantly (the transition module re-reads this.reduced every
@@ -188,6 +221,8 @@ export function Renderer(canvas) {
     this.ui_frame = { x: 0, y: 0, w: 0, h: 0 };
     this.dpr = 1;
     this.renderScale = 1;
+    this.renderQuality = renderQuality || 'native';
+    this.reducedPresentation = false;
     this.zoom = 1;
     this.boardZoom = 1; // world scale; defaults to zoom, user can zoom out (camera.mjs)
     this.zoomAnim = null; // running detent step / snap animation (camera.mjs)
@@ -273,24 +308,17 @@ Renderer.prototype.resize = function() {
     var wasDefaultZoom = this.boardZoom === this.zoom;
     var boardZoom = wasDefaultZoom ? zoom : this.boardZoom;
 
-    var renderScale = 1;
-    if (typeof window !== 'undefined') {
-        // Integer resampling chain (the desktop "pixel line on one sprite
-        // edge" bug): the in-canvas scale baseScale = dpr/renderScale and the
-        // CSS upscale of the canvas (factor renderScale, via image-rendering:
-        // pixelated) must BOTH be whole numbers — otherwise nearest-neighbor
-        // sampling lands on half-texel offsets and duplicates one edge column.
-        // renderScale = dpr gives baseScale = 1 (backing store = CSS px, the
-        // CSS upscales by the integer dpr): the smallest backing store with an
-        // all-integer chain, and exactly what iOS already used. A fractional
-        // dpr (Windows display scaling) cannot be factored into whole numbers:
-        // renderScale = 1 renders at device px (no CSS resampling at all);
-        // sprite() still snaps dest rects to the backing grid (below).
-        var rdpr = Math.round(dpr);
-        renderScale = (dpr >= 1 && dpr === rdpr) ? rdpr : 1;
-    }
+    // Native preserves the historical integer/fractional split. Opt-in
+    // reduced policies may deliberately move fractional resampling to the
+    // final CSS upscale; the explicit flag also reaches cosmetic policies
+    // that cannot see that final scale through the canvas CTM.
+    var policy = resolve_render_policy(this.renderQuality, dpr);
+    dpr = policy.dpr;
+    var renderScale = policy.renderScale;
+    var qualityChanged = policy.quality !== this.renderQuality ||
+        policy.reducedPresentation !== this.reducedPresentation;
 
-    if (w === this.viewW && h === this.viewH && dpr === this.dpr &&
+    if (!qualityChanged && w === this.viewW && h === this.viewH && dpr === this.dpr &&
         renderScale === this.renderScale && zoom === this.zoom &&
         boardZoom === this.boardZoom &&
         F.x === this.ui_frame.x && F.y === this.ui_frame.y &&
@@ -301,10 +329,13 @@ Renderer.prototype.resize = function() {
     this.ui_frame = F;
     this.dpr = dpr;
     this.renderScale = renderScale;
+    this.renderQuality = policy.quality;
+    this.reducedPresentation = policy.reducedPresentation;
     this.zoom = zoom;
     this.boardZoom = boardZoom;
     this.canvas.width = Math.max(1, Math.round(w * dpr / renderScale));
     this.canvas.height = Math.max(1, Math.round(h * dpr / renderScale));
+    if (typeof reset_clip_context === 'function') { reset_clip_context(this.ctx); }
     this.ctx.imageSmoothingEnabled = false;
     this.compute_ui_layout();
     // A running step/snap cannot survive a resize: its anchor and range are
@@ -332,12 +363,13 @@ Renderer.prototype.resize = function() {
 // while the game screen derives from the current map's tier. This is the
 // screen-switch boundary, called by navigation.show_screen after
 // screen_name changes. set_map (below) is a game-screen operation and
-// derives from the new map's tier directly; the atlas swap and cache
-// mechanics live in set_theme (sprites.mjs).
+// derives from the new map's tier directly; the atlas swap lives in
+// set_theme (sprites.mjs), and grass exposure sync lives in background.mjs.
 Renderer.prototype.sync_theme_to_screen = function() {
     var theme = (this.screen_name === 'game' && this.map)
         ? theme_for_tier(this.map.tier) : THEMES.meadow;
     this.set_theme(theme.id);
+    this.sync_grass_field_to_screen();
 };
 
 // set_map additionally calls: set_theme (sprites.mjs — the environment theme

@@ -26,7 +26,7 @@ test('validate_save: valid save normalizes, corrupt saves are rejected', () => {
     assertTrue(mixed !== null);
     assertDeepEqual(Object.keys(mixed.stars), ['1']);
     assertDeepEqual(Object.keys(mixed.best), ['1']);
-    assertDeepEqual(mixed.settings, { sound: true, music: true, timer_disabled: false }, 'default settings');
+    assertDeepEqual(mixed.settings, { sound: true, music: true, timer_disabled: false, render_quality: 'auto' }, 'default settings');
 });
 
 test('validate_save: Jackpotager fields (vegetable_levels / vegetables / jackpotager, A18)', () => {
@@ -109,11 +109,12 @@ test('validate_save: v2 -> v4 migration — wallet + options normalized, sablier
     const good = {
         version: 2, unlocked_level: 2, total_score: 10, coin_wallet: 120,
         options: { fleche_plus: 2, katana_plus: 0, katana_infini: true, sablier: false, aimant: true },
-        settings: { sound: true, music: true, timer_disabled: false }
+        settings: { sound: true, music: true, timer_disabled: false, render_quality: 'native' }
     };
     const v = E.validate_save(good);
     assertTrue(v !== null);
     assertEqual(v.version, 4, 'migrated to the current version');
+    assertEqual(v.settings.render_quality, 'native', 'an explicit native choice survives migration');
     assertEqual(v.coin_wallet, 120);
     assertDeepEqual(v.options,
         { fleche_plus: 2, katana_plus: 0, katana_infini: true, sablier: 0, aimant: true });
@@ -183,6 +184,8 @@ test('validate_save: v3 -> v4 migration — help_seen starts false so old saves 
     assertEqual(v.coin_wallet, 40);
     assertDeepEqual(v.options, v3.options, 'options kept');
     assertEqual(v.settings.sound, false);
+    assertEqual(v.settings.render_quality, 'auto',
+        'an existing v3 save without a render choice adopts the default');
     const inherited = { cut_grass: true, katana: true, mine: true, toggle: true };
     const v1 = E.validate_save({ version: 1, unlocked_level: 2, total_score: 10,
         help_seen: true, mechanics_seen: inherited });
@@ -247,7 +250,7 @@ test('fresh_save: native factory creates a complete valid save from an explicit 
     assertDeepEqual(save.vegetables, []);
     assertEqual(save.jackpotager, false);
     assertDeepEqual(save.options, E.default_options());
-    assertDeepEqual(save.settings, { sound: true, music: true, timer_disabled: false });
+    assertDeepEqual(save.settings, { sound: true, music: true, timer_disabled: false, render_quality: 'auto' });
     assertEqual(save.help_seen, false);
     assertDeepEqual(save.mechanics_seen,
         { cut_grass: false, katana: false, mine: false, toggle: false });
@@ -264,6 +267,35 @@ test('save: timer accessibility setting persists as a normalized boolean', () =>
     assertEqual(E.validate_save(restored).settings.timer_disabled, false);
     delete restored.settings.timer_disabled;
     assertEqual(E.validate_save(restored).settings.timer_disabled, false);
+});
+
+test('save: render quality defaults to auto and preserves explicit choices', () => {
+    const save = E.fresh_save(1);
+    assertEqual(E.DEFAULT_RENDER_QUALITY, 'auto', 'one shared default drives creation and validation');
+    assertEqual(save.settings.render_quality, 'auto', 'fresh saves and resets default to automatic');
+    save.settings.render_quality = 'native';
+    let restored = E.validate_save(JSON.parse(JSON.stringify(save)));
+    assertEqual(restored.settings.render_quality, 'native', 'an explicit native choice persists');
+    restored.settings.render_quality = 'auto';
+    restored = E.validate_save(restored);
+    assertEqual(restored.settings.render_quality, 'auto', 'automatic persists');
+    restored.settings.render_quality = 'performance';
+    restored = E.validate_save(restored);
+    assertEqual(restored.settings.render_quality, 'performance', 'performance persists');
+    restored.settings.render_quality = 'invalid';
+    restored = E.validate_save(restored);
+    assertEqual(restored.settings.render_quality, 'auto', 'invalid value adopts the default');
+    delete restored.settings.render_quality;
+    restored = E.validate_save(restored);
+    assertEqual(restored.settings.render_quality, 'auto', 'missing value adopts the default');
+    const existing = E.validate_save({
+        version: 4, unlocked_level: 1, total_score: 0, coin_wallet: 0,
+        settings: { sound: false, music: true }
+    });
+    assertEqual(existing.settings.render_quality, 'auto',
+        'an existing save without a render choice adopts the default');
+    assertDeepEqual(E.RENDER_QUALITY_CYCLE.map(choice => choice.value),
+        ['native', 'auto', 'performance'], 'one shared cycle drives UI and actions');
 });
 
 test('fresh_save: app composition and menu actions supply a seed at both call sites', () => {

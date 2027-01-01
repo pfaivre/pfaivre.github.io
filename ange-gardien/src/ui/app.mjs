@@ -54,7 +54,7 @@ import { createMenuScreens } from './menu-screens.mjs';
 import { createOverlayScreens } from './overlay-screens.mjs';
 import { createGameScreen } from './game-screen.mjs';
 import { createGameActions } from './game-actions.mjs';
-import { createSave, SAVE_KEY } from '../core/save.mjs';
+import { createSave, SAVE_KEY, RENDER_QUALITY_CYCLE } from '../core/save.mjs';
 import { createAudio } from '../audio/engine.mjs';
 
 (function() {
@@ -301,7 +301,8 @@ import { createAudio } from '../audio/engine.mjs';
         ts: ts,
         scroll_offset: AGWidgetFlow.scroll_offset,
         clamp_current_scroll: AGWidgetFlow.clamp_current_scroll,
-        theme_for_tier: theme_for_tier
+        theme_for_tier: theme_for_tier,
+        RENDER_QUALITY_CYCLE: RENDER_QUALITY_CYCLE
     });
     var AGOverlayScreens = createOverlayScreens({
         guide_title: AGGuide.TITLE,
@@ -369,7 +370,9 @@ import { createAudio } from '../audio/engine.mjs';
         AGWidgetFlow: AGWidgetFlow,
         audio: AGAUDIO,
         announce: AGAccessibility.announce,
-        refresh_hover: refresh_hover
+        refresh_hover: refresh_hover,
+        RENDER_QUALITY_CYCLE: RENDER_QUALITY_CYCLE,
+        apply_render_quality: apply_render_quality
     });
     var AGDebugFlow = createDebugFlow({
         document: document,
@@ -487,6 +490,14 @@ import { createAudio } from '../audio/engine.mjs';
         AGPointer.refresh_hover(pointer_event_state());
     }
 
+    function apply_render_quality(setting) {
+        if (!renderer) { return; }
+        renderer.renderQuality = setting;
+        // Coalesce the backing-store reset with the next repaint, just like
+        // viewport resizes, instead of exposing a cleared canvas between frames.
+        renderer.request_resize();
+    }
+
     function on_context(e) {
         AGPointer.on_context(e, pointer_event_state());
     }
@@ -548,7 +559,7 @@ import { createAudio } from '../audio/engine.mjs';
             mirror: $('board-mirror')
         };
         AGMenuActions.load_save();
-        renderer = new Renderer(els.canvas);
+        renderer = new Renderer(els.canvas, save.settings.render_quality);
         renderer.ui_draw = AGFrameFlow.draw_ui;
         renderer.on_event = function(kind, ev) {
             AGAUDIO.event(kind, ev);

@@ -59,6 +59,7 @@ import * as audioModule from '../src/audio/engine.mjs';
 import * as animationsModule from '../src/render/animations.mjs';
 import * as grassModule from '../src/render/grass.mjs';
 import * as themesModule from '../src/render/themes.mjs';
+import * as clipStateModule from '../src/render/clip-state.mjs';
 import * as rendererModule from '../src/render/renderer.mjs';
 import * as cameraModule from '../src/render/camera.mjs';
 import * as spritesModule from '../src/render/sprites.mjs';
@@ -69,6 +70,7 @@ import * as toudouModule from '../src/render/toudou.mjs';
 import * as butterflyModule from '../src/render/butterfly.mjs';
 import * as boardModule from '../src/render/board.mjs';
 import * as backgroundModule from '../src/render/background.mjs';
+import * as seasonalButtonCacheModule from '../src/render/seasonal-button-cache.mjs';
 import * as uiModule from '../src/render/ui.mjs';
 import * as transitionModule from '../src/render/transition.mjs';
 
@@ -114,6 +116,7 @@ const E = {
     ...animationsModule,
     ...grassModule,
     ...themesModule,
+    ...clipStateModule,
     ...rendererModule,
     ...cameraModule,
     ...spritesModule,
@@ -124,6 +127,7 @@ const E = {
     ...butterflyModule,
     ...boardModule,
     ...backgroundModule,
+    ...seasonalButtonCacheModule,
     ...uiModule,
     ...transitionModule,
     ...frameModule,
@@ -187,6 +191,8 @@ const AGSave = saveModule.createSave({
 });
 E.SAVE_VERSION = saveModule.SAVE_VERSION;
 E.SAVE_KEY = saveModule.SAVE_KEY;
+E.DEFAULT_RENDER_QUALITY = saveModule.DEFAULT_RENDER_QUALITY;
+E.RENDER_QUALITY_CYCLE = saveModule.RENDER_QUALITY_CYCLE;
 E.validate_save = AGSave.validate_save;
 E.apply_win_rewards = AGSave.apply_win_rewards;
 E.fresh_save = AGSave.fresh_save;

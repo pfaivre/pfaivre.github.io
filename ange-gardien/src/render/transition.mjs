@@ -1,6 +1,7 @@
 import { Renderer } from './renderer.mjs';
 import { AGLayout } from '../ui/layout.mjs';
 import { FONT_CHARSET } from './text.mjs';
+import { track_clip_context } from './clip-state.mjs';
 
 // Screen-transition effects (backlog): a dithered fade through the panel cream
 // between the title and the level select, a black iris wipe when entering or
@@ -404,6 +405,7 @@ const AGTransition = (function() {
         layer.width = r.canvas.width;
         layer.height = r.canvas.height;
         var lctx = layer.getContext('2d');
+        if (typeof track_clip_context === 'function') { track_clip_context(lctx); }
         lctx.imageSmoothingEnabled = false;
         var saved = r.ctx;
         r.ctx = lctx;

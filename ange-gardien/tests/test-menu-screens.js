@@ -118,7 +118,8 @@ function menuFixture(options) {
         ts: value => Math.max(1, Math.round(value * scale)),
         scroll_offset: () => scrollOffset,
         clamp_current_scroll: () => clampedOffset,
-        theme_for_tier: E.theme_for_tier
+        theme_for_tier: E.theme_for_tier,
+        RENDER_QUALITY_CYCLE: E.RENDER_QUALITY_CYCLE
     });
     return { screens, renderer, calls: renderer.calls, layout };
 }
@@ -137,7 +138,7 @@ function menuSave(overrides) {
         coin_wallet: 0,
         total_score: 0,
         options: {},
-        settings: { sound: true, music: true, timer_disabled: false }
+        settings: { sound: true, music: true, timer_disabled: false, render_quality: 'native' }
     }, overrides);
 }
 
@@ -457,6 +458,28 @@ test('menu screens: settings preserves toggles, focus rings, links, and panel sc
     assertDeepEqual(menuCalls(f.calls, 'draw_scroll_fade')[0].slice(1), [0, 100, 320, 100, 8, 50]);
 });
 
+test('menu screens: render choice draws its value on a second line and keeps focus', () => {
+    const f = menuFixture({
+        save: menuSave({ settings: { render_quality: 'auto' } }),
+        widgets: [{ action: 'cycle_render_quality', focused: true }],
+        layout: {
+            viewportTop: 100, viewportH: 100, maxScroll: 0,
+            panel: { x: 20, y: 100, w: 200, h: 60 },
+            rows: [{ action: 'cycle_render_quality', setting: 'render_quality', kind: 'choice',
+                label: 'Rendu', rect: { x: 20, y: 120, w: 200, h: 40 } }]
+        }
+    });
+    f.screens.draw_settings(f.renderer);
+    const labels = menuCalls(f.calls, 'draw_text_left')
+        .filter(call => call[3] === 'Rendu' || call[3] === 'Automatique');
+    assertEqual(labels.length, 2, 'label and current value are both drawn');
+    assertDeepEqual(labels.map(call => call[3]), ['Rendu', 'Automatique']);
+    assertDeepEqual(labels.map(call => call[2]), [131, 140], 'two lines are centered in the row');
+    assertDeepEqual(labels.map(call => call[4]), ['#3a2f26', '#8a5a1a']);
+    assertEqual(menuCalls(f.calls, 'draw_checkbox').length, 0, 'choice row is not a boolean checkbox');
+    assertEqual(menuCalls(f.calls, 'strokeRect').length, 2, 'choice row keeps its double focus ring');
+});
+
 test('menu screens: settings checkboxes follow setting keys instead of action-name fallbacks', () => {
     const f = menuFixture({
         save: menuSave({ settings: { sound: false, music: true, timer_disabled: true } }),
@@ -525,7 +548,8 @@ test('menu screens: settings labels wrap instead of clipping on tiny touch frame
     [[200, 220, 2], [240, 320, 2]].forEach(([w, h, scale]) => {
         const at = w + 'x' + h + '@' + scale;
         const layout = E.AGLayout.settings(w, h, scale);
-        const save = { settings: { sound: true, music: false, timer_disabled: true } };
+        const save = { settings: { sound: true, music: false, timer_disabled: true,
+            render_quality: 'auto' } };
         const widgets = E.AGWidgets.build_structural(
             { screen: 'settings', save: save, run: null }, layout, 0);
         const f = menuFixture({
@@ -544,6 +568,10 @@ test('menu screens: settings labels wrap instead of clipping on tiny touch frame
             assertTrue(x + width <= panel.x + panel.w,
                 'label inside the panel at ' + at + ': ' + text);
         });
+        const choice = labels.find(call => call[3] === 'Automatique');
+        assertTrue(choice, 'longest render value is drawn at ' + at);
+        assertTrue(choice[1] + real_small_width(choice[3], choice[5]) <= panel.x + panel.w - 4 * scale,
+            'render value preserves its right inset at ' + at);
         // The timer label specifically must be drawn (wrapped or not).
         const drawn = labels.map(call => call[3]).join(' ');
         assertTrue(/Minuteur/.test(drawn) && /désactivé|activé/.test(drawn),

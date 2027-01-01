@@ -1,7 +1,7 @@
 export function createMenuScreens({
     VEGETABLES, option_level, get_save, get_widgets, widget_by_action, wrap_text,
     current_layout, fw, ux, ts, scroll_offset, clamp_current_scroll,
-    theme_for_tier
+    theme_for_tier, RENDER_QUALITY_CYCLE
 }) {
     function draw_intro(r) {
         var layout = current_layout();
@@ -89,8 +89,11 @@ export function createMenuScreens({
             // Seasonal button details (v59): each level's button carries
             // additive decorations keyed by its environment theme — snow
             // caps for winter levels (13-18), leaf accents for autumn
-            // (7-12), nothing for meadow (1-6). theme_for_tier takes the
-            // 0-based level index and maps it through THEME_BAND_SIZE.
+            // (7-12), nothing for meadow (1-6). Non-integer axis-aligned
+            // CTM scale degrades to wood only for usability; locked buttons
+            // retain their disabled composite and the number and stars below
+            // remain dynamic. theme_for_tier takes the 0-based level index and
+            // maps it through THEME_BAND_SIZE.
             var levelTheme = theme_for_tier(n - 1).id;
             r.draw_button({ x: w.x, y: w.y, w: w.w, h: w.h, disabled: locked, focused: w.focused, pressed: w.pressed, hover: w.hover, wood: true, wood_seed: n, theme: levelTheme });
             // Compact tiers (short frames) drop the best-score line and use
@@ -212,6 +215,28 @@ export function createMenuScreens({
         layout.rows.forEach(function(row) {
             var w = widget_by_action(row.action);
             var ry = row.rect.y - offset;
+            if (row.kind === 'choice') {
+                var value = save.settings[row.setting];
+                var valueLabel = RENDER_QUALITY_CYCLE[0].label;
+                for (var ci = 0; ci < RENDER_QUALITY_CYCLE.length; ci++) {
+                    if (RENDER_QUALITY_CYCLE[ci].value === value) {
+                        valueLabel = RENDER_QUALITY_CYCLE[ci].label;
+                        break;
+                    }
+                }
+                var choiceAvail = Math.max(1, panel.w - ux(24));
+                var labelScale = r.fit_text_scale(row.label, choiceAvail, ts(1), false);
+                var valueScale = r.fit_text_scale(valueLabel, choiceAvail, ts(1), false);
+                var labelH = r.text_line_height(labelScale, false);
+                var valueH = r.text_line_height(valueScale, false);
+                var choiceY = ry + Math.round((row.rect.h - labelH - valueH) / 2);
+                r.draw_text_left(panel.x + ux(20), choiceY, row.label,
+                    '#3a2f26', labelScale, false);
+                r.draw_text_left(panel.x + ux(20), choiceY + labelH, valueLabel,
+                    '#8a5a1a', valueScale, false);
+                if (w && w.focused) { focus_ring(row.rect.x, ry, row.rect.w, row.rect.h); }
+                return;
+            }
             var on = !!save.settings[row.setting];
             // Checkbox and label centered in the row, even margins.
             var boxSize = ux(14);

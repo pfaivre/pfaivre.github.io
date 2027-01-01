@@ -195,6 +195,45 @@ test('render: M12 slice 5 wiring — set_map bakes the field, redraw_board blits
     assertTrue(JSON.stringify(r3.grassField.calls) !== log1, 'new seed -> fresh field');
 });
 
+test('render: grass field cache reuses identical inputs without crossing theme or screen boundaries', () => {
+    const r = new R.Renderer(recording_canvas());
+    r.screen_name = 'game';
+    const map = { tier: 0, seed: 42, w: 4, h: 3 };
+    r.map = map;
+    r.build_grass_field();
+    const first = r.grassField, firstLog = JSON.stringify(first.calls);
+    r.build_grass_field();
+    assertEqual(r.grassField, first, 'same seed/theme/size reuses the canvas');
+    assertEqual(r.grassFieldCache.canvas, first, 'the hit retains the published entry');
+    assertEqual(JSON.stringify(r.grassField.calls), firstLog, 'a hit does not rebake or mutate the field');
+
+    r.map = Object.assign({}, map, { seed: 43 });
+    r.build_grass_field();
+    assertTrue(JSON.stringify(r.grassField.calls) !== firstLog, 'a new seed bakes a different field');
+    r.map = map;
+    r.build_grass_field();
+    assertEqual(JSON.stringify(r.grassField.calls), firstLog, 'restoring the seed restores identical output');
+
+    r.set_theme('winter');
+    r.build_grass_field();
+    assertTrue(JSON.stringify(r.grassField.calls) !== firstLog, 'a new theme cannot reuse the meadow field');
+    r.set_theme('meadow');
+    r.build_grass_field();
+    assertEqual(JSON.stringify(r.grassField.calls), firstLog, 'restoring the theme restores identical output');
+
+    r.map = Object.assign({}, map, { w: 5 });
+    r.build_grass_field();
+    const wide = r.grassField;
+    assertEqual(wide.width, 5 * R.CELL, 'a dimension change rebakes at the new width');
+    r.screen_name = 'levels';
+    r.build_grass_field();
+    assertEqual(r.grassField, null, 'a menu never exposes the retained field');
+    assertEqual(r.grassFieldCache.canvas, wide, 'the menu guard retains the cached canvas');
+    r.screen_name = 'game';
+    r.build_grass_field();
+    assertEqual(r.grassField, wide, 'returning to the same island reuses the retained field');
+});
+
 test('render: M12 slice 2 gen_glitter_column — sun path widens with depth', () => {
     const CX = 528, Y0 = 34, Y1 = 383;
     const out = R.gen_glitter_column(R.make_rng(7), CX, Y0, Y1, 4, 34);

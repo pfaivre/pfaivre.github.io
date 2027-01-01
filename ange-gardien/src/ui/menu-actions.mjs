@@ -6,7 +6,7 @@ export function createMenuActions({
     get_save, set_save, get_modal, get_run, set_selected,
     get_hash, random,
     AGModalFlow, AGNavigation, AGGuideFlow, AGGameActions, AGAttemptFlow, AGWidgetFlow,
-    audio, announce, refresh_hover
+    audio, announce, refresh_hover, RENDER_QUALITY_CYCLE, apply_render_quality
 }) {
     function rand_seed() {
         return (random() * 0x7fffffff) >>> 0;
@@ -48,12 +48,27 @@ export function createMenuActions({
         announce(save.settings.timer_disabled ? 'Minuteur désactivé.' : 'Minuteur activé.');
     }
 
+    function cycle_render_quality() {
+        var save = get_save();
+        var current = save.settings.render_quality;
+        var index = -1;
+        for (var i = 0; i < RENDER_QUALITY_CYCLE.length; i++) {
+            if (RENDER_QUALITY_CYCLE[i].value === current) { index = i; break; }
+        }
+        var next = RENDER_QUALITY_CYCLE[(index + 1) % RENDER_QUALITY_CYCLE.length];
+        save.settings.render_quality = next.value;
+        apply_render_quality(next.value);
+        persist();
+        announce('Rendu : ' + next.label + '.');
+    }
+
     function do_reset_save() {
         remove_raw(SAVE_KEY);
         var save = fresh_save(rand_seed());
         set_save(save);
         audio.set_sound(true);
         audio.set_music(true);
+        apply_render_quality(save.settings.render_quality);
         persist();
         announce('Sauvegarde réinitialisée.');
         AGNavigation.show_screen('intro');
@@ -134,6 +149,7 @@ export function createMenuActions({
         }
         if (action === 'toggle_sound') { toggle_sound(); return; }
         if (action === 'toggle_timer') { toggle_timer(); return; }
+        if (action === 'cycle_render_quality') { cycle_render_quality(); return; }
         if (action === 'toggle_music') {
             var save = get_save();
             save.settings.music = !save.settings.music;
@@ -168,6 +184,7 @@ export function createMenuActions({
         persist: persist,
         toggle_sound: toggle_sound,
         toggle_timer: toggle_timer,
+        cycle_render_quality: cycle_render_quality,
         activate: activate,
         do_reset_save: do_reset_save,
         buy_item: buy_item

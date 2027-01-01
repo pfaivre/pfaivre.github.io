@@ -57,6 +57,8 @@ For browser-level checks, use:
 
 - `tests/test-ui.html` for the UI flow;
 - `tests/test-render.html` for rendering;
+- `tests/test-seasonal-button-cache.html` for real-canvas seasonal cache, raw-clip, transition-capture, and scale/phase regressions;
+- `tests/test-grass-field.html` for real-canvas grass baking, RNG/fallback compatibility, and renderer cache identity;
 - `debug/index.html` for the debug-page index and browser harness links;
 - `debug/sprites.html`, `debug/autotile.html`, `debug/audio.html`,
   `debug/particles.html`, `debug/transitions.html`, `debug/glow.html`,
@@ -105,14 +107,16 @@ scope; Node tools, tests, and standalone debug pages stay outside `src/`.
 | `src/ui/layout.mjs` | Responsive widget geometry, scroll metrics, modal fitting, and pure view geometry (`inset_frame`, `canvas_insets`, `reclaim_bottom` — the bottom-inset reclaim policy, `chrome_rects`, canvas↔frame converters, `pick_widget`) |
 | `src/ui/intro-layout.mjs` | Title-screen (intro) layout split from `layout.mjs` (`AGIntroLayout`): ui scale, title position, the canonical Jouer button band, sprite fit, word wrap and the full `intro_screen` geometry, reusing the `AGLayout` primitives |
 | `src/ui/gestures.mjs` | Explicit scroll/pan state machines and motion physics |
+| `src/render/clip-state.mjs` | Generic canvas clip-state ownership: trusted context registration, raw-clip fallback, rectangular CTM tracking, and reset/restore handling |
 | `src/render/renderer.mjs` | Renderer constructor, frame presentation, board composition, shared constants (`RENDER_W`, `RENDER_H`, `CELL`, etc.), `angle_for_dir`, `ease_in_out`, environment-theme resolution (`sync_theme_to_screen` — the single screen/map → theme boundary); a live run must be driven through the frame flow's simulation callback — `frame()` without it warns once per run |
 | `src/render/camera.mjs` | Visibility, camera bounds/follow/pan, screen-to-world conversion, and the board zoom: range (`min_board_zoom`, `max_board_zoom` = S + 1), detents (`board_zoom_detents`), anchor-preserving apply (`apply_board_zoom`, `set_board_zoom`), animated steps/snap (`step_board_zoom_detent`, `snap_board_zoom`, `animate_board_zoom`, `update_zoom_anim`), clamping and reset (extends `Renderer.prototype`) |
 | `src/render/sprites.mjs` | Atlas loading, sprite drawing/tinting, glow/ground-shadow caches, and the environment-theme atlas bake (`set_theme`, `_theme_atlas` — extends `Renderer.prototype`) |
 | `src/ui/frame.mjs` | Viewport frame wiring: the safe-area probe (`AGFrame.read_safe_insets`), canvas-relative insets, `compute_ui_layout`, and `draw_ui_framed` — the single UI-draw transform choke point every UI-draw path uses (extends `Renderer.prototype`) |
 | `src/render/animations.mjs` | Sprite animation timing and frame selection (`ANIMS`, `anim_frame`, `anim_frames`, `anim_duration`) |
-| `src/render/grass.mjs` | Procedural grass and meadow field bakers (`bake_grass_field`, `bake_meadow_field`) and color ladders |
+| `src/render/grass.mjs` | Procedural grass and meadow field bakers and color ladders; `bake_grass_field_canvas` owns the fresh-canvas accelerated route, while context/RNG callers retain legacy `bake_grass_field` |
 | `src/render/themes.mjs` | Pure data: environment themes (meadow/autumn/winter per 6-level band, SPEC §3.4), `theme_for_tier`, per-sprite-rect recolor rules — leaf module, zero imports |
 | `src/render/` — `background.mjs`, `board.mjs`, `text.mjs`, `ui.mjs`, `particles.mjs`, `toudou.mjs`, `butterfly.mjs`, `effects.mjs` | Focused drawing and effect modules (extend `Renderer.prototype`) |
+| `src/render/seasonal-button-cache.mjs` | Seasonal level-button artwork, clip-safe bounded raster caches, and wood-face presentation policy |
 | `src/render/transition.mjs` | Screen-transition state machine (dithered fade, iris wipe, parallax menu push), Bayer dither tiles, content-layer capture, `AGTransition`, and the `Renderer.prototype.draw` wrap that composites the frames |
 | `src/core/version.mjs` | Build-version single source for the service-worker cache and title text |
 | `src/generated/sprites-pixel-data.mjs` | Generated native module exporting `SPRITES_ATLAS` and `SPRITES` |
@@ -168,8 +172,11 @@ or `src/render/renderer.mjs`, which are already large.
   sampled content snap to whole multiples of S (guide preview scenes). Do not introduce
   fractional cover scales or fixed-CSS-px raster detail. Named exceptions (SPEC §7.1):
   the fractional board zoom between detents, guide/intro modals cap their
-  local scale by viewport height (integer, never above S),
-  and the per-font text shadow stays flat/unscaled.
+  local scale by viewport height (integer, never above S), reduced `Rendu` policies
+  may use a final fractional CSS upscale with uneven pixels, seasonal button ink is
+  omitted for non-integer axis-aligned CTM scale or explicit reduced presentation
+  (wood and dynamic chrome remain; locked buttons retain legacy padded geometry and
+  disabled alpha), and the per-font text shadow stays flat/unscaled.
 - **Softened chrome corners** (SPEC §7.1): procedural UI frames (buttons,
   panels, cards, checkboxes, the guide preview frame) knock `UI_CORNER_R`
   virtual pixels out of each corner via `fill_soft_rect` / `fill_soft_ring`
@@ -195,7 +202,10 @@ or `src/render/renderer.mjs`, which are already large.
   `resize()` returns whether anything changed, so duplicate notifications at an unchanged
   viewport never count), the intro meadow bakes at reduced density (`INTRO_DRAG_DENSITY`,
   part of the intro key via `intro_bg_density()`); the first quiet frame rebakes at full
-  density. One-off resizes keep the full bake.
+  density. One-off resizes keep the full bake. The island grass field has a separate
+  one-entry `grassFieldCache` keyed by seed/theme/dimensions: `set_map` publishes
+  successful bakes atomically, while navigation only clears or restores a key-matching
+  exposure through `sync_grass_field_to_screen()` and never bakes.
 - Gesture changes must preserve explicit ownership and cancellation on new pointers,
   `pointercancel`, screen/map changes, follow mode, and reduced-motion changes. Add
   regression tests for interrupted drags, flings, and snap-back.

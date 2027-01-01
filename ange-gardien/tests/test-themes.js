@@ -402,18 +402,24 @@ test('themes: screen switches re-scope the theme — menus and title keep the me
     r.set_map(hand_map(15, 10, () => E.CELL_EMPTY,
         { tier: 12, start: { x: 7, y: 5, dir: 0 } }), null);
     assertEqual(r.theme.id, 'winter', 'winter map loaded');
+    const field = r.grassField;
     r.screen_name = 'levels';
     r.sync_theme_to_screen();
     assertEqual(r.theme.id, 'meadow', 'level select resets to the meadow');
+    assertEqual(r.grassField, null, 'level select clears current grass exposure');
+    assertEqual(r.grassFieldCache.canvas, field, 'level select retains only the cached canvas');
     r.screen_name = 'intro';
     r.sync_theme_to_screen();
     assertEqual(r.theme.id, 'meadow', 'title keeps the meadow');
+    assertEqual(r.grassField, null, 'title also clears current grass exposure');
     r.screen_name = 'game';
     r.sync_theme_to_screen();
     assertEqual(r.theme.id, 'winter', 'game re-derives from the retained map');
+    assertEqual(r.grassField, field, 'game restores the key-matching cached field without rebaking');
     r.map = null;
     r.sync_theme_to_screen();
     assertEqual(r.theme.id, 'meadow', 'map-less game screen resolves to the meadow');
+    assertEqual(r.grassField, null, 'map-less game clears current grass exposure');
     // set_map itself is a game-screen operation (renderer.mjs contract): its
     // callers enter through show_screen('game'), and navigation re-scopes
     // the theme on every screen switch — derivation is covered above.

@@ -227,11 +227,11 @@ test('font: every display string literal is covered by the charset (audit)', () 
         'src/core/levels.mjs', 'src/core/release-notes.mjs',
         'src/core/autotile.mjs', 'src/core/map-generator.mjs', 'src/ui/guide.mjs', 'src/core/save.mjs',
         'src/ui/layout.mjs', 'src/ui/intro-layout.mjs', 'src/ui/gestures.mjs', 'src/render/themes.mjs',
-        'src/render/renderer.mjs',
+        'src/render/clip-state.mjs', 'src/render/renderer.mjs',
         'src/render/camera.mjs', 'src/render/sprites.mjs', 'src/ui/frame.mjs',
         'src/render/toudou.mjs', 'src/render/butterfly.mjs',
         'src/render/particles.mjs', 'src/render/text.mjs',
-        'src/render/ui.mjs', 'src/render/grass.mjs',
+        'src/render/seasonal-button-cache.mjs', 'src/render/ui.mjs', 'src/render/grass.mjs',
         'src/render/background.mjs', 'src/render/board.mjs',
         'src/render/effects.mjs', 'src/render/transition.mjs', 'src/audio/engine.mjs', 'src/ui/input.mjs', 'src/ui/keyboard.mjs', 'src/ui/pointer.mjs', 'src/ui/widgets.mjs', 'src/ui/widget-flow.mjs', 'src/ui/accessibility.mjs',
         'src/ui/menu-screens.mjs', 'src/ui/overlay-screens.mjs', 'src/ui/game-screen.mjs',
@@ -245,7 +245,8 @@ test('font: every display string literal is covered by the charset (audit)', () 
         'src/core/engine.mjs': ['fleche_plus', 'katana_plus', 'katana_infini', 'off_grid', 'mine_boom', 'auto_launch'],
         'src/ui/guide.mjs': ['cut_grass'],
         'src/core/save.mjs': ['cut_grass'],
-        'src/ui/layout.mjs': ['toggle_sound', 'toggle_music', 'toggle_timer', 'sound', 'music', 'timer_disabled'],
+        'src/ui/layout.mjs': ['toggle_sound', 'toggle_music', 'toggle_timer', 'cycle_render_quality',
+            'sound', 'music', 'timer_disabled', 'render_quality'],
         'src/render/renderer.mjs': ['toudou_idle', 'ambient_tuft', 'ambient_flower_1', 'ambient_flower_2', 'ambient_sun', 'mine_blink', 'coin_spin_', 'fx_arrow_shrink'],
         'src/render/sprites.mjs': ['|'],
         'src/render/text.mjs': ['|', '|sh'],
@@ -264,7 +265,8 @@ test('font: every display string literal is covered by the charset (audit)', () 
         'src/ui/modal-flow.mjs': ['modal_', 'modal_0'],
         'src/ui/game-actions.mjs': ['fx_arrow_shrink', 'fx_arrow_pop'],
         'src/ui/frame-flow.mjs': ['auto_launch'],
-        'src/ui/menu-actions.mjs': ['modal_0', 'modal_1', 'launch_stop', 'toggle_sound', 'toggle_music', 'toggle_timer', 'level_', 'tool_', 'buy_'],
+        'src/ui/menu-actions.mjs': ['modal_0', 'modal_1', 'launch_stop', 'toggle_sound', 'toggle_music',
+            'toggle_timer', 'cycle_render_quality', 'level_', 'tool_', 'buy_'],
         'src/ui/app.mjs': ['auto_launch']
     };
     const inCS = new Set([...CS]);

@@ -1,5 +1,11 @@
 export const SAVE_VERSION = 4;
 export const SAVE_KEY = 'ange-gardien-save-v1';
+export const DEFAULT_RENDER_QUALITY = 'auto';
+export const RENDER_QUALITY_CYCLE = [
+    { value: 'native', label: 'Natif' },
+    { value: 'auto', label: 'Automatique' },
+    { value: 'performance', label: 'Performance' }
+];
 
 export function createSave({
     LEVELS, VEGETABLES, BUYABLES, default_options, credit_coin_wallet,
@@ -21,7 +27,7 @@ export function createSave({
             vegetables: [],
             jackpotager: false,
             options: default_options(),
-            settings: { sound: true, music: true, timer_disabled: false },
+            settings: { sound: true, music: true, timer_disabled: false, render_quality: DEFAULT_RENDER_QUALITY },
             help_seen: false,
             mechanics_seen: default_mechanics_seen()
         };
@@ -129,12 +135,16 @@ export function createSave({
                 }
             }
         }
-        var settings = { sound: true, music: true, timer_disabled: false };
+        var settings = { sound: true, music: true, timer_disabled: false, render_quality: DEFAULT_RENDER_QUALITY };
         if (obj.settings && typeof obj.settings === 'object' && !Array.isArray(obj.settings)) {
             if (typeof obj.settings.sound === 'boolean') { settings.sound = obj.settings.sound; }
             if (typeof obj.settings.music === 'boolean') { settings.music = obj.settings.music; }
             if (typeof obj.settings.timer_disabled === 'boolean') {
                 settings.timer_disabled = obj.settings.timer_disabled;
+            }
+            if (obj.settings.render_quality === 'auto' || obj.settings.render_quality === 'native' ||
+                obj.settings.render_quality === 'performance') {
+                settings.render_quality = obj.settings.render_quality;
             }
         }
         var veg_ids = Object.create(null);
