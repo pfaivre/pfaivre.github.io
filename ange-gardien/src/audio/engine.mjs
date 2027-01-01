@@ -41,7 +41,7 @@ var VOICES = {
     },
     harmony: {
         wave: 0.125, type: 'sine',
-        env: { a: 0.005, d: 0.05, s: 0.5, r: 0.08 },
+        env: { a: 0.005, d: 0.05, s: 0.65, r: 0.08 },
         vibrato: null,
         echo: 0.12
     },
@@ -139,19 +139,19 @@ var VOICES = {
     var CONFIG = {
         navigation: {
             label: 'Navigation — thème complet', beat: 0.88,
-            leadVol: 0.28, arpVol: 0.055, bassVol: 0.15,
+            leadVol: 0.24, arpVol: 0.13, bassVol: 0.22,
             voice: {},
             pattern: 'lead pulse 25 % vibrato écho, arpège lent racine - quinte - tierce - quinte, basse triangle'
         },
         placing: {
             label: 'Placement — motif espacé', beat: 0.88,
-            leadVol: 0.23, arpVol: 0.045, bassVol: 0.12,
+            leadVol: 0.20, arpVol: 0.11, bassVol: 0.18,
             voice: {},
             pattern: 'motif espacé, lead pulse 25 % vibrato écho, arpège en début de phrase, basse tenue'
         },
         running: {
             label: 'Course — double tempo', beat: 0.44,
-            leadVol: 0.22, arpVol: 0.04, bassVol: 0.14,
+            leadVol: 0.19, arpVol: 0.10, bassVol: 0.20,
             voice: {
                 lead: { wave: 0.125,
                     vibrato: { rate: 6.5, depth: 14, delay: 0.1, fade: 0.18 } },
@@ -263,19 +263,19 @@ var VOICES = {
         for (var bar = 0; bar < TOTAL_BARS; bar++) {
             var at = bar * BEATS_PER_BAR;
             [0, 2].forEach(function(offset) {
-                var kick = make_note(null, at + offset, 0.25, 'tick', 0.05, 1, 0.09);
+                var kick = make_note(null, at + offset, 0.25, 'tick', 0.13, 1, 0.09);
                 kick.f = 90;
                 kick.slide_to = 42;
                 notes.push(kick);
             });
             [1, 3].forEach(function(offset) {
-                var snare = make_note(null, at + offset, 0.25, 'tick', 0.035, 1, 0.12);
+                var snare = make_note(null, at + offset, 0.25, 'tick', 0.10, 1, 0.12);
                 snare.f = 190;
                 snare.noise = 'snare';
                 notes.push(snare);
             });
             [0.5, 1.5, 2.5, 3.5].forEach(function(offset) {
-                var hat = make_note(null, at + offset, 0.125, 'tick', 0.014, 1, 0.03);
+                var hat = make_note(null, at + offset, 0.125, 'tick', 0.045, 1, 0.03);
                 hat.f = 3000;
                 hat.noise = 'hat';
                 notes.push(hat);
