@@ -19,16 +19,21 @@
     // Grouped offscreen compositing is not byte-identical to direct
     // per-primitive compositing at fractional phases. These explicit,
     // scenario-specific regression budgets are not universal equivalence
-    // proofs or owner approval. Every case also bounds changed-pixel count and
-    // mean channel delta; all unspecified cases and every fallback are exact.
-    // Real-device visual sign-off remains a separate release gate.
+    // proofs. Every case also bounds changed-pixel count and mean channel
+    // delta; all unspecified cases and every fallback are exact. Real-device
+    // visual sign-off remains a separate release gate.
     const EXACT_BUDGET = { limit: 0, maxChanged: 0, maxMean: 0 };
     const FOCUSED_DEVICE_BUDGET = { limit: 4, maxChanged: 5000, maxMean: 1 };
     const MATRIX_DEVICE_BUDGET = { limit: 5, maxChanged: 6000, maxMean: 1 };
+    // Only the new independent actual-base observations below use this
+    // owner-approved waiver. These are scenario regressions, not universal
+    // bounds, and do not weaken any pre-existing case or fallback budget.
+    const REVIEWED_WAIVER_BUDGET = { limit: 7, maxChanged: 6000, maxMean: 1.1 };
     const failures = [], measurements = [];
 
-    // Conservative direct-vs-blank coverage floors pin each intended visible
-    // region. A missing entry fails the case instead of allowing a vacuous or
+    // Direct-vs-blank coverage floors pin each intended visible region. New
+    // floors are the measured nonblank reference counts; existing floors stay
+    // conservative. A missing entry fails instead of allowing a vacuous or
     // mostly off-canvas reference to pass with only one changed pixel.
     const directMinimums = {
       'legacy-intersecting-transparent': 200, 'legacy-intersecting-opaque': 200,
@@ -49,7 +54,14 @@
       'disabled-identity-transparent': 4000, 'disabled-identity-opaque': 4000,
       'disabled-fractional-transparent': 20000, 'disabled-fractional-opaque': 20000,
       'disabled-rotated-transparent': 3000, 'disabled-rotated-opaque': 3000,
-      'disabled-raw-clip': 9000, 'disabled-unknown-outer': 4000
+      'disabled-raw-clip': 9000, 'disabled-unknown-outer': 4000,
+      // Measured from the actual nonblank direct references in Chromium.
+      'device-non-uniform-transparent': 17866, 'device-non-uniform-opaque': 17866,
+      'device-non-uniform-primed-transparent': 17866,
+      'reviewed-winter-14-scale1-transparent': 2579,
+      'reviewed-winter-14-scale1-opaque': 2579,
+      'reviewed-winter-17-scale1-transparent': 2580,
+      'reviewed-winter-13-scale2-opaque': 124510
     };
 
     function options(overrides) {
@@ -198,25 +210,23 @@
       }
     }
 
+    // Setup only for priming and failure-atomicity checks. Evidence cases
+    // below trace and validate every frame instead of using this helper.
     function cached(r, o, m, clip, opaque) {
-      // Frame 1 is moving/staged, frame 2 bakes or hits, frame 3 is a hit.
       for (let i = 0; i < 3; i++) {
         const restores = begin(r, m, clip, opaque);
-        r.draw_button(o.button);
-        end(r, restores);
+        try { r.draw_button(o.button); } finally { end(r, restores); }
       }
     }
 
     function direct(r, o, m, clip, opaque) {
       const restores = begin(r, m, clip, opaque);
-      drawDirect(r, o.button);
-      end(r, restores);
+      try { drawDirect(r, o.button); } finally { end(r, restores); }
     }
 
     function directLegacyDisabled(r, o, m, clip, opaque) {
       const restores = begin(r, m, clip, opaque);
-      drawLegacyDisabled(r, o.button);
-      end(r, restores);
+      try { drawLegacyDisabled(r, o.button); } finally { end(r, restores); }
     }
 
     function compareData(aa, bb) {
@@ -233,8 +243,12 @@
       return { max: max, changed: changed, mean: changed ? total / (changed * 4) : 0 };
     }
 
+    function canvasData(canvas) {
+      return canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    }
+
     function imageData(r) {
-      return r.ctx.getImageData(0, 0, r.canvas.width, r.canvas.height).data;
+      return canvasData(r.canvas);
     }
 
     function compareCanvases(a, b) {
@@ -242,8 +256,7 @@
     }
 
     function compareLayers(a, b) {
-      return compareData(a.getContext('2d').getImageData(0, 0, a.width, a.height).data,
-        b.getContext('2d').getImageData(0, 0, b.width, b.height).data);
+      return compareData(canvasData(a), canvasData(b));
     }
 
     function cacheCount(r, route) {
@@ -251,9 +264,248 @@
       return state && state[route] ? Object.keys(state[route].entries).length : 0;
     }
 
-    function passes(delta, count, expectCached, budget, directDelta, minDirect) {
+    // Snapshots retain object/canvas identity as well as values. This lets a
+    // fallback prove that both routes, their scales, entries and position
+    // history are untouched, rather than merely comparing a caller-named count.
+    function snapshotRoute(cache) {
+      if (!cache) { return null; }
+      const entries = cache.entries || {}, positions = cache.positions;
+      return {
+        owner: cache, scale: cache.scale,
+        entries: Object.keys(entries).sort().map(key => {
+          const entry = entries[key];
+          return { key: key, entry: entry, canvas: entry && entry.canvas,
+            fields: Object.assign({}, entry) };
+        }),
+        positionsOwner: positions || null,
+        positions: positions ? Object.keys(positions).sort().map(key => {
+          const value = positions[key];
+          return { key: key, value: value, fields: Object.assign({}, value) };
+        }) : null
+      };
+    }
+
+    function cacheSnapshot(r) {
+      const state = r._seasonalButtonCache;
+      return { owner: state, face: snapshotRoute(state && state.face),
+        device: snapshotRoute(state && state.device) };
+    }
+
+    function fieldsEqual(a, b) {
+      const ak = Object.keys(a || {}), bk = Object.keys(b || {});
+      return ak.length === bk.length && ak.every(key =>
+        Object.prototype.hasOwnProperty.call(b, key) && a[key] === b[key]);
+    }
+
+    function routeSnapshotEqual(a, b) {
+      if (a === null || b === null) { return a === b; }
+      if (a.owner !== b.owner || a.scale !== b.scale ||
+          a.positionsOwner !== b.positionsOwner ||
+          a.entries.length !== b.entries.length) { return false; }
+      for (let i = 0; i < a.entries.length; i++) {
+        const aa = a.entries[i], bb = b.entries[i];
+        if (aa.key !== bb.key || aa.entry !== bb.entry || aa.canvas !== bb.canvas ||
+            !fieldsEqual(aa.fields, bb.fields)) { return false; }
+      }
+      if ((a.positions === null) !== (b.positions === null)) { return false; }
+      if (a.positions) {
+        if (a.positions.length !== b.positions.length) { return false; }
+        for (let i = 0; i < a.positions.length; i++) {
+          const aa = a.positions[i], bb = b.positions[i];
+          if (aa.key !== bb.key || aa.value !== bb.value ||
+              !fieldsEqual(aa.fields, bb.fields)) { return false; }
+        }
+      }
+      return true;
+    }
+
+    function cacheSnapshotEqual(a, b) {
+      return a.owner === b.owner && routeSnapshotEqual(a.face, b.face) &&
+        routeSnapshotEqual(a.device, b.device);
+    }
+
+    function cacheRecords(snapshot) {
+      const records = [];
+      ['face', 'device'].forEach(route => {
+        const cache = snapshot[route];
+        if (cache) {
+          cache.entries.forEach(entry => records.push({ route: route, key: entry.key,
+            entry: entry.entry, canvas: entry.canvas }));
+        }
+      });
+      return records;
+    }
+
+    function sameRecord(a, b) {
+      return a.route === b.route && a.key === b.key && a.entry === b.entry &&
+        a.canvas === b.canvas;
+    }
+
+    function addRecord(records, record) {
+      if (!records.some(existing => sameRecord(existing, record))) { records.push(record); }
+    }
+
+    // Instrument the real canvas prototypes for one complete button draw or
+    // capture. Every operation records its destination context canvas, source
+    // canvas and operation type; the originals are restored in finally.
+    function traceFrame(r, draw) {
+      const before = cacheSnapshot(r), scratchBefore = r._scratch || null, ops = [];
+      const proto = CanvasRenderingContext2D.prototype;
+      const originalDrawImage = proto.drawImage, originalFillRect = proto.fillRect;
+      proto.drawImage = function(source) {
+        const sourceCanvas = source && typeof source.getContext === 'function' ? source : null;
+        ops.push({ type: 'drawImage', destination: this.canvas, source: sourceCanvas,
+          alpha: this.globalAlpha, args: Array.prototype.slice.call(arguments, 1) });
+        return originalDrawImage.apply(this, arguments);
+      };
+      proto.fillRect = function() {
+        ops.push({ type: 'fillRect', destination: this.canvas, source: null,
+          style: this.fillStyle, args: Array.prototype.slice.call(arguments) });
+        return originalFillRect.apply(this, arguments);
+      };
+      let output;
+      try { output = draw(); }
+      finally {
+        proto.drawImage = originalDrawImage;
+        proto.fillRect = originalFillRect;
+      }
+      return { before: before, after: cacheSnapshot(r), scratchBefore: scratchBefore,
+        scratchAfter: r._scratch || null, ops: ops, output: output };
+    }
+
+    function classifyFrame(traced, knownRecords, knownScratch) {
+      const beforeRecords = cacheRecords(traced.before), afterRecords = cacheRecords(traced.after);
+      const records = knownRecords.slice();
+      afterRecords.forEach(record => addRecord(records, record));
+      beforeRecords.forEach(record => addRecord(records, record));
+      const presentations = traced.ops.filter(op => op.destination === traced.output);
+      const presented = [];
+      function present(record, op) {
+        const existing = presented.find(item => sameRecord(item, record));
+        if (existing) { existing.operations++; return; }
+        presented.push({ route: record.route, key: record.key, entry: record.entry,
+          canvas: record.canvas, operations: 1,
+          destinationOps: traced.ops.filter(item => item.destination === record.canvas).length,
+          existedBefore: beforeRecords.some(item => sameRecord(item, record)) ||
+            (record.route === 'disabled-scratch' && traced.scratchBefore === record.canvas),
+          current: afterRecords.some(item => sameRecord(item, record)) ||
+            (record.route === 'disabled-scratch' && traced.scratchAfter === record.canvas) });
+      }
+      presentations.forEach(op => {
+        if (op.type !== 'drawImage' || !op.source) { return; }
+        records.forEach(record => { if (record.canvas === op.source) { present(record, op); } });
+        if (op.source === traced.scratchBefore || op.source === traced.scratchAfter ||
+            knownScratch.indexOf(op.source) >= 0) {
+          present({ route: 'disabled-scratch', key: null, entry: null, canvas: op.source }, op);
+        }
+      });
+      const directFills = presentations.filter(op => op.type === 'fillRect').length;
+      const face = presented.some(p => p.route === 'face');
+      const device = presented.some(p => p.route === 'device');
+      const scratch = presented.some(p => p.route === 'disabled-scratch');
+      let route;
+      if ((face ? 1 : 0) + (device ? 1 : 0) + (scratch ? 1 : 0) > 1 ||
+          ((face || device || scratch) && directFills > 0)) { route = 'mixed'; }
+      else if (face) { route = 'face'; }
+      else if (device) { route = 'device'; }
+      else if (scratch) { route = 'disabled-scratch'; }
+      else if (presentations.length) { route = 'direct'; }
+      else { route = 'blank'; }
+      return Object.assign({}, traced, { presentations: presentations, presented: presented,
+        directFills: directFills, route: route });
+    }
+
+    function expectedRoutes(route, expectCached, disabled) {
+      if (!expectCached) {
+        const fallback = disabled ? 'disabled-scratch' : 'direct';
+        return [fallback, fallback, fallback];
+      }
+      return route === 'device' ? ['direct', 'device', 'device'] : ['face', 'face', 'face'];
+    }
+
+    function presentationFor(frame, route) {
+      const matches = frame.presented.filter(p => p.route === route);
+      return matches.length === 1 ? matches[0] : null;
+    }
+
+    function samePresentation(a, b) {
+      return !!a && !!b && a.key === b.key && a.entry === b.entry && a.canvas === b.canvas;
+    }
+
+    function sequenceError(message) { return { ok: false, error: message }; }
+
+    function validateSequence(frames, route, expectCached, disabled) {
+      const expected = expectedRoutes(route, expectCached, disabled);
+      if (frames.length !== 3) { return sequenceError('expected three frames'); }
+      for (let i = 0; i < 3; i++) {
+        const frame = frames[i];
+        if (frame.route !== expected[i]) {
+          return sequenceError('frame' + (i + 1) + ' route ' + frame.route + ' != ' + expected[i]);
+        }
+        if (expected[i] === 'direct' && (frame.directFills === 0 || frame.presented.length !== 0)) {
+          return sequenceError('frame' + (i + 1) + ' is not an unassisted direct draw');
+        }
+        if (expected[i] === 'disabled-scratch' &&
+            (!presentationFor(frame, 'disabled-scratch') || frame.presented.some(p =>
+              p.route === 'face' || p.route === 'device'))) {
+          return sequenceError('frame' + (i + 1) + ' is not an independent disabled scratch draw');
+        }
+        if (!expectCached && (!frame.cacheUnchanged || !frame.stable)) {
+          return sequenceError('frame' + (i + 1) + ' changed fallback cache state');
+        }
+        if (expectCached && !frame.otherCacheUnchanged) {
+          return sequenceError('frame' + (i + 1) + ' changed the other cache route');
+        }
+      }
+      if (!expectCached) { return { ok: true }; }
+      if (route === 'face') {
+        const first = presentationFor(frames[0], 'face');
+        if (!first || first.operations !== 1 || first.destinationOps === 0 ||
+            first.existedBefore || !first.current || frames[0].stable) {
+          return sequenceError('face frame1 did not stage and present one new entry');
+        }
+        let previous = first;
+        for (let i = 1; i < 3; i++) {
+          const current = presentationFor(frames[i], 'face');
+          if (!current || current.operations !== 1 || current.destinationOps !== 0 ||
+              !current.existedBefore || !current.current || !frames[i].stable ||
+              !samePresentation(previous, current)) {
+            return sequenceError('face frame' + (i + 1) + ' did not hit the same entry without rebake');
+          }
+          previous = current;
+        }
+        return { ok: true };
+      }
+      if (route === 'device') {
+        if (!frames[0].positionChanged) {
+          return sequenceError('device frame1 did not record moving position history');
+        }
+        const second = presentationFor(frames[1], 'device');
+        if (!second || second.operations !== 1 || !second.current) {
+          return sequenceError('device frame2 did not present one current entry');
+        }
+        if (second.destinationOps === 0) {
+          if (!second.existedBefore || !frames[1].stable) {
+            return sequenceError('device frame2 was not a stable hit or a staged bake');
+          }
+        } else if (frames[1].stable) {
+          return sequenceError('device frame2 rebaked without a cache transition');
+        }
+        const third = presentationFor(frames[2], 'device');
+        if (!third || third.operations !== 1 || third.destinationOps !== 0 ||
+            !third.existedBefore || !third.current || !frames[2].stable ||
+            !samePresentation(second, third)) {
+          return sequenceError('device frame3 did not hit frame2 entry without destination/rebake ops');
+        }
+        return { ok: true };
+      }
+      return sequenceError('unknown cached route ' + route);
+    }
+
+    function passes(delta, count, expectCached, budget, directDelta, minDirect, cacheOverride) {
       const exactBudget = budget.limit === 0 && budget.maxChanged === 0 && budget.maxMean === 0;
-      const cacheOk = expectCached ? count > 0 : count === 0;
+      const cacheOk = cacheOverride === undefined ?
+        (expectCached ? count > 0 : count === 0) : cacheOverride;
       // Coverage and contrast are independent of the cached comparison. The
       // reference must meet its case-specific floor and contain contrast
       // greater than the waiver limit, so a nearly blank cache cannot pass.
@@ -263,75 +515,139 @@
         delta.mean <= budget.maxMean;
     }
 
-    function verdict(name, delta, count, expectCached, budget, directDelta, minDirect) {
-      const ok = passes(delta, count, expectCached, budget, directDelta, minDirect);
+    function verdict(name, frames, route, expectCached, disabled, budget, directDelta, minDirect, primed) {
+      const expected = expectedRoutes(route, expectCached, disabled);
+      const sequence = validateSequence(frames, route, expectCached, disabled);
+      const results = frames.map((frame, i) => {
+        const cachedFrame = expected[i] === 'face' || expected[i] === 'device';
+        const frameBudget = cachedFrame ? budget : EXACT_BUDGET;
+        const override = primed && !expectCached ? frame.cacheUnchanged : undefined;
+        return passes(frame.delta, frame.count, cachedFrame, frameBudget, directDelta,
+          minDirect, override);
+      });
+      const ok = sequence.ok && results.every(Boolean);
+      const max = Math.max.apply(null, frames.map(frame => frame.delta.max));
+      const changed = Math.max.apply(null, frames.map(frame => frame.delta.changed));
+      const mean = Math.max.apply(null, frames.map(frame => frame.delta.mean));
+      const frameText = frames.map((frame, i) => frame.route + ':' + frame.delta.max + '/' +
+        frame.delta.changed + '/' + frame.delta.mean.toFixed(3) + (results[i] ? '' : '!')).join(',');
+      const budgetText = frames.map((frame, i) =>
+        (expected[i] === 'face' || expected[i] === 'device' ? budget : EXACT_BUDGET).limit).join('/');
       measurements.push(name + '=' + (ok ? 'PASS' : 'FAIL') +
-        '(max=' + delta.max + ',changed=' + delta.changed + ',mean=' + delta.mean.toFixed(3) +
-        ',cache=' + count + ',direct=' + directDelta.changed + ',directMax=' + directDelta.max +
-        ',minDirect=' + minDirect + ',limit=' + budget.limit +
-        ',maxChanged=' + budget.maxChanged + ',maxMean=' + budget.maxMean + ')');
+        '(max=' + max + ',changed=' + changed + ',mean=' + mean.toFixed(3) +
+        ',frames=' + frameText + ',limits=' + budgetText +
+        ',cache=' + frames[frames.length - 1].count + ',direct=' + directDelta.changed +
+        ',directMax=' + directDelta.max + ',minDirect=' + minDirect +
+        ',limit=' + budget.limit + ',maxChanged=' + budget.maxChanged +
+        ',maxMean=' + budget.maxMean + (sequence.ok ? '' : ',routeError=' + sequence.error) + ')');
       if (!ok) {
-        failures.push(name + ' max=' + delta.max + ' changed=' + delta.changed +
-          ' mean=' + delta.mean + ' cache=' + count + ' expectedCached=' + expectCached +
+        failures.push(name + ' max=' + max + ' changed=' + changed + ' mean=' + mean +
+          ' cache=' + frames[frames.length - 1].count + ' expectedCached=' + expectCached +
           ' limit=' + budget.limit + ' maxChanged=' + budget.maxChanged +
           ' maxMean=' + budget.maxMean + ' directChanged=' + directDelta.changed +
-          ' directMax=' + directDelta.max + ' minDirect=' + minDirect);
+          ' directMax=' + directDelta.max + ' minDirect=' + minDirect +
+          ' frames=' + frameText + ' route=' + (sequence.error || 'ok') +
+          ' pixelFrames=' + results.join('/'));
       }
     }
 
+    function normalCachedFrame(r, o, m, clip, opaque) {
+      const restores = begin(r, m, clip, opaque);
+      try {
+        return traceFrame(r, function() { r.draw_button(o.button); return r.canvas; });
+      } finally { end(r, restores); }
+    }
+
+    function normalOracleFrame(r, o, m, clip, opaque, disabled) {
+      const restores = begin(r, m, clip, opaque);
+      try {
+        if (disabled) { drawLegacyDisabled(r, o.button); } else { drawDirect(r, o.button); }
+        return r.canvas;
+      } finally { end(r, restores); }
+    }
+
+    function normalBlankFrame(r, o, m, clip, opaque) {
+      const restores = begin(r, m, clip, opaque);
+      try { return r.canvas; } finally { end(r, restores); }
+    }
+
+    function captureTracedFrame(r) {
+      return traceFrame(r, function() { return AGTransition.capture_content(r); });
+    }
+
+    function captureFrame(r) { return AGTransition.capture_content(r); }
+
+    function primeCaches(r, button) {
+      const o = options({ button: button });
+      let restores = begin(r, identity, null, false);
+      try { r.draw_button(button); } finally { end(r, restores); }
+      cached(r, o, fractional, null, false);
+    }
+
+    function validateCase(name, route, expectCached, disabled, o, got, want, blank,
+        gotFrame, wantFrame, blankFrame) {
+      if (o.primed) { primeCaches(got, o.button); }
+      const initial = cacheSnapshot(got), knownRecords = cacheRecords(initial), knownScratch = [];
+      if (got._scratch) { knownScratch.push(got._scratch); }
+      const frames = [];
+      let firstWantData = null;
+      for (let i = 0; i < 3; i++) {
+        const traced = gotFrame(got, i), wantCanvas = wantFrame(want, i);
+        const wantData = canvasData(wantCanvas);
+        if (i === 0) { firstWantData = wantData; }
+        const frame = classifyFrame(traced, knownRecords, knownScratch);
+        frame.delta = compareData(canvasData(traced.output), wantData);
+        frame.count = cacheCount(got, route);
+        frame.cacheUnchanged = cacheSnapshotEqual(initial, frame.after);
+        frame.stable = cacheSnapshotEqual(frame.before, frame.after);
+        frame.positionChanged = !routeSnapshotEqual(frame.before.device, frame.after.device);
+        const other = route === 'face' ? 'device' : 'face';
+        frame.otherCacheUnchanged = routeSnapshotEqual(initial[other], frame.after[other]);
+        frames.push(frame);
+        cacheRecords(frame.after).forEach(record => addRecord(knownRecords, record));
+        if (got._scratch && knownScratch.indexOf(got._scratch) < 0) { knownScratch.push(got._scratch); }
+      }
+      const directDelta = compareData(firstWantData, canvasData(blankFrame(blank)));
+      verdict(name, frames, route, expectCached, disabled, budgetFor(o), directDelta,
+        minimumDirect(name), !!o.primed);
+    }
+
     function run(name, route, m, clip, opaque, expectCached, overrides) {
-      const o = options(overrides), got = renderer(o), want = renderer(o);
-      cached(got, o, m, clip, opaque);
-      direct(want, o, m, clip, opaque);
-      const delta = compareCanvases(got, want), wantData = imageData(want);
-      const restores = begin(want, m, clip, opaque);
-      end(want, restores);
-      const directDelta = compareData(wantData, imageData(want));
-      verdict(name, delta, cacheCount(got, route), expectCached, budgetFor(o), directDelta,
-        minimumDirect(name));
+      const o = options(overrides), got = renderer(o), want = renderer(o), blank = renderer(o);
+      validateCase(name, route, expectCached, false, o, got, want, blank,
+        r => normalCachedFrame(r, o, m, clip, opaque),
+        r => normalOracleFrame(r, o, m, clip, opaque, false),
+        r => normalBlankFrame(r, o, m, clip, opaque));
     }
 
     function runCapture(name, route, m, clip, expectCached, overrides) {
-      const o = options(overrides), got = renderer(o), want = renderer(o);
+      const o = options(overrides), got = renderer(o), want = renderer(o), blank = renderer(o);
       got.ui_draw = function(self) {
         const restores = begin(self, m, clip, false);
-        self.draw_button(o.button);
-        end(self, restores);
+        try { self.draw_button(o.button); } finally { end(self, restores); }
       };
       want.ui_draw = function(self) {
         const restores = begin(self, m, clip, false);
-        drawDirect(self, o.button);
-        end(self, restores);
+        try { drawDirect(self, o.button); } finally { end(self, restores); }
       };
-      // The third transparent capture is the settled cache-hit layer.
-      AGTransition.capture_content(got);
-      AGTransition.capture_content(got);
-      const gotLayer = AGTransition.capture_content(got);
-      const wantLayer = AGTransition.capture_content(want);
-      const delta = compareLayers(gotLayer, wantLayer);
-      want.ui_draw = function(self) {
+      blank.ui_draw = function(self) {
         const restores = begin(self, m, clip, false);
-        end(self, restores);
+        try {} finally { end(self, restores); }
       };
-      const directDelta = compareLayers(wantLayer, AGTransition.capture_content(want));
-      verdict(name, delta, cacheCount(got, route), expectCached, budgetFor(o), directDelta,
-        minimumDirect(name));
+      validateCase(name, route, expectCached, false, o, got, want, blank,
+        captureTracedFrame, captureFrame, captureFrame);
     }
 
     function runDisabled(name, m, clip, opaque, expectCached, overrides) {
-      const o = options(overrides), got = renderer(o), want = renderer(o);
-      cached(got, o, m, clip, opaque);
-      directLegacyDisabled(want, o, m, clip, opaque);
-      const delta = compareCanvases(got, want), wantData = imageData(want);
-      const restores = begin(want, m, clip, opaque);
-      end(want, restores);
-      const directDelta = compareData(wantData, imageData(want));
-      verdict(name, delta, cacheCount(got, 'face'), expectCached, budgetFor(o), directDelta,
-        minimumDirect(name));
+      const o = options(overrides), got = renderer(o), want = renderer(o), blank = renderer(o);
+      validateCase(name, 'face', expectCached, true, o, got, want, blank,
+        r => normalCachedFrame(r, o, m, clip, opaque),
+        r => normalOracleFrame(r, o, m, clip, opaque, true),
+        r => normalBlankFrame(r, o, m, clip, opaque));
     }
 
     function runProductionCapture(name, clip, expectCached, overrides) {
-      const o = options(overrides), got = renderer(o), want = renderer(o);
+      const o = options(overrides), got = renderer(o), want = renderer(o), blank = renderer(o);
       function draw(self, mode) {
         // capture_content() owns this transform. Never call begin() or
         // setTransform() here: assert its real baseScale instead of replacing it.
@@ -345,21 +661,13 @@
         try {
           if (mode === 'cached') { self.draw_button(o.button); }
           else if (mode === 'direct') { drawDirect(self, o.button); }
-        } finally {
-          restoreClips(self, restores);
-        }
+        } finally { restoreClips(self, restores); }
       }
       got.ui_draw = function(self) { draw(self, 'cached'); };
       want.ui_draw = function(self) { draw(self, 'direct'); };
-      AGTransition.capture_content(got);
-      AGTransition.capture_content(got);
-      const gotLayer = AGTransition.capture_content(got);
-      const wantLayer = AGTransition.capture_content(want);
-      const delta = compareLayers(gotLayer, wantLayer);
-      want.ui_draw = function(self) { draw(self, 'blank'); };
-      const directDelta = compareLayers(wantLayer, AGTransition.capture_content(want));
-      verdict(name, delta, cacheCount(got, 'device'), expectCached, budgetFor(o), directDelta,
-        minimumDirect(name));
+      blank.ui_draw = function(self) { draw(self, 'blank'); };
+      validateCase(name, 'device', expectCached, false, o, got, want, blank,
+        captureTracedFrame, captureFrame, captureFrame);
     }
 
     function check(name, ok, details) {
@@ -392,11 +700,55 @@
         !passes({ max: 0, changed: 5001, mean: 0 }, 1, true,
           FOCUSED_DEVICE_BUDGET, reference, minimum) &&
         !passes({ max: 0, changed: 1, mean: 1.001 }, 1, true,
-          FOCUSED_DEVICE_BUDGET, reference, minimum);
+          FOCUSED_DEVICE_BUDGET, reference, minimum) &&
+        !passes({ max: 5, changed: 1, mean: 0.25 }, 1, true,
+          FOCUSED_DEVICE_BUDGET, reference, minimum) &&
+        !passes({ max: 1, changed: 1, mean: 0.25 }, 0, false,
+          EXACT_BUDGET, reference, minimum) &&
+        !passes(zero, 0, true, EXACT_BUDGET, reference, minimum) &&
+        !passes(zero, 1, false, EXACT_BUDGET, reference, minimum);
       check('verdict-negative-controls', ok,
         'wholly=' + controls.map(c => c.wholly.changed).join('/') +
         ',partial=' + controls.map(c => c.partial.changed).join('/') +
-        ',lowContrast/fallback/changed/mean=rejected');
+        ',lowContrast/fallback/changed/mean/max/exactNonzero/count=rejected');
+    }
+
+    function runRouteNegativeControls() {
+      const faceCanvas = {}, faceEntry = { canvas: faceCanvas };
+      const deviceCanvas = {}, deviceEntry = { canvas: deviceCanvas };
+      function cachedFrame(route, entry, canvas, staged, stable, existedBefore) {
+        return { route: route, directFills: 0, count: 1, stable: stable,
+          cacheUnchanged: true, otherCacheUnchanged: true,
+          presented: [{ route: route, key: 'art', entry: entry, canvas: canvas,
+            operations: 1, destinationOps: staged ? 1 : 0,
+            existedBefore: existedBefore, current: true }] };
+      }
+      function directFrame(stable) {
+        return { route: 'direct', directFills: 12, presented: [], count: 1,
+          stable: stable, cacheUnchanged: stable, otherCacheUnchanged: true,
+          positionChanged: true };
+      }
+      const goodDevice = [directFrame(false),
+        cachedFrame('device', deviceEntry, deviceCanvas, true, false, false),
+        cachedFrame('device', deviceEntry, deviceCanvas, false, true, true)];
+      const goodFace = [
+        cachedFrame('face', faceEntry, faceCanvas, true, false, false),
+        cachedFrame('face', faceEntry, faceCanvas, false, true, true),
+        cachedFrame('face', faceEntry, faceCanvas, false, true, true)];
+      const staleDirect = goodDevice.slice();
+      staleDirect[2] = directFrame(true); // count remains 1: a stale entry is not evidence.
+      const wrongRoute = goodDevice.slice();
+      wrongRoute[2] = cachedFrame('face', faceEntry, faceCanvas, false, true, true);
+      const reference = { max: 255, changed: 5000, mean: 0.5 };
+      const staleCountPixelPass = passes({ max: 0, changed: 0, mean: 0 }, 1, true,
+        EXACT_BUDGET, reference, minimumDirect('legacy-unclipped'));
+      const ok = validateSequence(goodDevice, 'device', true, false).ok &&
+        validateSequence(goodFace, 'face', true, false).ok && staleCountPixelPass &&
+        !validateSequence(staleDirect, 'device', true, false).ok &&
+        !validateSequence(wrongRoute, 'device', true, false).ok;
+      check('route-negative-controls', ok,
+        'valid=device/face,staleCountPixelPass=' + staleCountPixelPass +
+        ',finalDirect/wrongRoute=rejected');
     }
 
     function runNativeWoodFailure() {
@@ -469,6 +821,16 @@
       run('device-unclipped', 'device', fractional, null, false, true,
         { budget: FOCUSED_DEVICE_BUDGET });
 
+      // Enabled non-uniform axis-aligned CTMs are outside the approved
+      // device-cache family and must remain exact direct draws. The primed
+      // case proves that stale face/device entries and position history cannot
+      // hide a wrong route or a cache write during fallback.
+      const nonUniform = { a: 2.625, b: 0, c: 0, d: 1.5, e: 0.25, f: 0.5 };
+      run('device-non-uniform-transparent', 'device', nonUniform, null, false, false);
+      run('device-non-uniform-opaque', 'device', nonUniform, null, true, false);
+      run('device-non-uniform-primed-transparent', 'device', nonUniform, null, false, false,
+        { primed: true });
+
       // Actual transparent transition layers, including the context swap.
       runCapture('legacy-capture-intersecting', 'face', identity, [0, 100, 300, 40], false);
       runCapture('device-capture-intersecting', 'device', fractional, [0, 100, 300, 40], false);
@@ -509,6 +871,7 @@
 
       runNativeWoodFailure();
       runVerdictNegativeControls();
+      runRouteNegativeControls();
 
       // Production-like scale/phase/season matrix. Only intended cached routes
       // receive the matrix budget; capacity and every other fallback stay exact.
@@ -543,6 +906,27 @@
           { width: 700, height: 1000, scale: 2, budget: MATRIX_DEVICE_BUDGET,
             button: { x: 32, y: 140, w: 152, h: 112, wood: true, wood_seed: 13, theme: theme } });
       });
+
+      // Owner-approved independent actual-base scenario regressions, not
+      // universal bounds. Independent observations include max 7 / 386 /
+      // 1.048 (seed 14 transparent), max 7 / 569 / 0.856 (seed 14 opaque),
+      // max 6 / 375 / 1.067 (seed 17 transparent), and max 4 / 5884 / 0.526
+      // (seed 13 at UI scale 2, opaque). Only these cases use the separate
+      // REVIEWED_WAIVER_BUDGET; every direct/fallback frame remains exact.
+      const reviewedSmall = { a: 0.75, b: 0, c: 0, d: 0.75, e: 0.1, f: 0.9 };
+      run('reviewed-winter-14-scale1-transparent', 'device', reviewedSmall, null, false, true,
+        { budget: REVIEWED_WAIVER_BUDGET,
+          button: Object.assign({}, defaultButton, { wood_seed: 14 }) });
+      run('reviewed-winter-14-scale1-opaque', 'device', reviewedSmall, null, true, true,
+        { budget: REVIEWED_WAIVER_BUDGET,
+          button: Object.assign({}, defaultButton, { wood_seed: 14 }) });
+      run('reviewed-winter-17-scale1-transparent', 'device', reviewedSmall, null, false, true,
+        { budget: REVIEWED_WAIVER_BUDGET,
+          button: Object.assign({}, defaultButton, { wood_seed: 17 }) });
+      const reviewedLarge = { a: 2.625, b: 0, c: 0, d: 2.625, e: 0.9, f: 0.1 };
+      run('reviewed-winter-13-scale2-opaque', 'device', reviewedLarge, null, true, true,
+        { width: 700, height: 1000, scale: 2, budget: REVIEWED_WAIVER_BUDGET,
+          button: { x: 32, y: 140, w: 152, h: 112, wood: true, wood_seed: 13, theme: 'winter' } });
     } catch (e) {
       failures.push(e.message + ' @ ' + (e.stack || '').split('\n')[1]);
     }

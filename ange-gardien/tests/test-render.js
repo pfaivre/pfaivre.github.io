@@ -1021,6 +1021,44 @@ test('render: integer DPR with a fractional CTM uses device details, not a full-
     }
 });
 
+test('render: non-uniform enabled seasonal CTMs stay direct without cache writes', () => {
+    const h = seasonal_device_harness();
+    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
+    try {
+        h.setTransform({ a: 2.625, b: 0, c: 0, d: 1.5, e: 0.25, f: 0.5 });
+        h.r.draw_button(base);
+        h.r.draw_button(base);
+        h.r.draw_button(base);
+        assertEqual(h.canvases.length, 0, 'non-uniform enabled transforms allocate no seasonal bake');
+        assertEqual(h.r._seasonalButtonCache, undefined,
+            'non-uniform enabled transforms publish neither face nor device state');
+        assertTrue(h.mainCalls.filter(c => c.type === 'fillRect').length > 100,
+            'every non-uniform enabled frame retains direct seasonal rasterization');
+        assertEqual(h.mainCalls.filter(c => c.type === 'drawImage' && c.args.length === 3).length, 0,
+            'no device-entry presentation is emitted for a non-uniform enabled CTM');
+    } finally {
+        h.restore();
+    }
+});
+
+test('render: disabled non-uniform axis-aligned CTM keeps the shared face cache', () => {
+    const h = seasonal_device_harness();
+    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13,
+        theme: 'winter', disabled: true };
+    try {
+        h.setTransform({ a: 2.625, b: 0, c: 0, d: 1.5, e: 0.25, f: 0.5 });
+        h.r.draw_button(base);
+        h.r.draw_button(base);
+        assertEqual(h.canvases.length, 1, 'disabled non-uniform supported CTM retains one face bake');
+        assertEqual(Object.keys(h.r._seasonalButtonCache.face.entries).length, 1,
+            'disabled behavior still publishes the shared face entry');
+        assertEqual(h.r._seasonalButtonCache.device, null,
+            'disabled non-uniform CTM never enters the enabled device route');
+    } finally {
+        h.restore();
+    }
+});
+
 test('render: unknown CTM keeps enabled seasonal buttons direct', () => {
     const h = seasonal_face_harness();
     const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };

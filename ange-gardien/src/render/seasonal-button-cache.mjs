@@ -195,6 +195,14 @@ function simple_transform(m) {
         m.e === Math.round(m.e) && m.f === Math.round(m.f);
 }
 
+// read_axis_aligned_matrix has already established finite positive
+// axis-aligned scale/translation. Enabled device bakes are approved only for
+// the uniform production transform family; disabled face/scratch behavior is
+// deliberately independent of this predicate.
+function device_transform_supported(m, disabled) {
+    return !disabled && m.a === m.d;
+}
+
 function state_supported(ctx, disabled) {
     if (!ctx) { return false; }
     if (ctx.globalCompositeOperation !== undefined && ctx.globalCompositeOperation !== 'source-over') { return false; }
@@ -510,7 +518,8 @@ export function create_seasonal_button_cache(deps) {
                         return;
                     }
                 }
-            } else if (info.supported && typeof ctx.setTransform === 'function' &&
+            } else if (info.supported && device_transform_supported(info.matrix, d.disabled) &&
+                    typeof ctx.setTransform === 'function' &&
                     typeof ctx.save === 'function' && typeof ctx.restore === 'function') {
                 var deviceGeometry = device_geometry(d, info.matrix, g);
                 if (deviceGeometry && clip_allows(ctx, deviceGeometry.bounds, CLIP_SAFETY_PX)) {
