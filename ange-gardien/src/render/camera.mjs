@@ -1,4 +1,4 @@
-import { Renderer, RENDER_W, RENDER_H, ease_in_out } from './renderer.mjs';
+import { Renderer, RENDER_W, RENDER_H, CELL, ease_in_out } from './renderer.mjs';
 
 // Visible world size: the world viewport divided by the BOARD zoom (not the
 // UI scale — they differ while the user is zoomed out, see below).
@@ -55,6 +55,40 @@ Renderer.prototype.end_pan = function(time, allow_fling) {
 Renderer.prototype.cancel_pan = function() {
     this.pan_gesture.cancel();
     this.clamp_camera();
+};
+
+// Keyboard cursor reveal (SPEC §4.2): arrow keys move the grid cursor, and
+// at board zooms above the whole-grid minimum the cursor can otherwise
+// leave the visible world with no keyboard way to pan after it. The camera
+// LEADS the cursor by up to REVEAL_LEAD_PX (two tiles) per axis: it starts
+// panning when the cursor enters that margin at the view edge instead of
+// waiting for the edge itself, keeping lookahead in the direction of
+// travel. The margin shrinks on viewports too narrow to hold it on both
+// sides, and the world bounds still clamp the pan. The key press owns the
+// camera like start_pan: running pan/zoom motion is cancelled and follow
+// mode yields. Reduced motion snaps instead of gliding. A cursor already
+// outside every margin leaves the camera untouched.
+var REVEAL_LEAD_PX = 2 * CELL;
+Renderer.prototype.reveal_cell = function(cx, cy) {
+    var visW = this.visible_world_w(), visH = this.visible_world_h();
+    var b = this.camera_bounds();
+    var mx = Math.min(REVEAL_LEAD_PX, Math.max(0, (visW - CELL) / 2));
+    var my = Math.min(REVEAL_LEAD_PX, Math.max(0, (visH - CELL) / 2));
+    var x0 = this.ox + cx * CELL, y0 = this.oy + cy * CELL;
+    var tx = this.camera.targetX, ty = this.camera.targetY;
+    if (x0 < tx + mx) { tx = x0 - mx; }
+    else if (x0 + CELL > tx + visW - mx) { tx = x0 + CELL - visW + mx; }
+    if (y0 < ty + my) { ty = y0 - my; }
+    else if (y0 + CELL > ty + visH - my) { ty = y0 + CELL - visH + my; }
+    tx = Math.max(b.minX, Math.min(b.maxX, tx));
+    ty = Math.max(b.minY, Math.min(b.maxY, ty));
+    if (tx === this.camera.targetX && ty === this.camera.targetY) { return; }
+    this.zoomAnim = null;
+    this.pan_gesture.cancel();
+    this.camera.mode = 'manual';
+    this.camera.targetX = tx;
+    this.camera.targetY = ty;
+    if (this.reduced) { this.camera.x = tx; this.camera.y = ty; }
 };
 
 Renderer.prototype.clamp_camera = function() {

@@ -25,6 +25,9 @@ export function createSeasonalCacheTracer(deps) {
   if (!deps || typeof deps.snapped !== 'function') {
     throw new Error('createSeasonalCacheTracer requires snapped(r, button)');
   }
+  // Sources larger than this (capture layers) never feed a content-integrity
+  // check; their mid-draw copies are skipped (see the drawImage wrapper).
+  const SOURCE_COPY_MAX_PIXELS = 1000000;
 
   function cacheCount(r) {
     const state = r._seasonalButtonCache;
@@ -152,7 +155,16 @@ export function createSeasonalCacheTracer(deps) {
         return { type: 'drawImage', destination: ctx.canvas,
           source: source && typeof source.getContext === 'function' ? source : null,
           alpha: ctx.globalAlpha, args: Array.prototype.slice.call(args, 1) };
-      }, op => { if (op.source) { op.sourceContent = canvasContent(op.source); } });
+      }, op => {
+        // Mid-draw source copies feed the content-integrity checks, which only
+        // ever inspect face entries, wood textures and the scratch composite.
+        // Skip very large sources (capture layers): their multi-MB copies are
+        // pure memory churn, and reading them mid-draw can also perturb
+        // GPU-backed rendering (readback demotion mid-frame).
+        if (op.source && op.source.width * op.source.height <= SOURCE_COPY_MAX_PIXELS) {
+          op.sourceContent = canvasContent(op.source);
+        }
+      });
       wrapContext('fillRect', (ctx, args) => ({ type: 'fillRect', destination: ctx.canvas,
         source: null, style: ctx.fillStyle, args: Array.prototype.slice.call(args) }));
       wrapContext('clearRect', (ctx, args) => ({ type: 'clearRect', destination: ctx.canvas,

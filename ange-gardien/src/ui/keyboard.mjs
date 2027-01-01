@@ -5,6 +5,11 @@ export function createKeyboard() {
         var x = Math.max(0, Math.min(state.map.w - 1, c.x + dx));
         var y = Math.max(0, Math.min(state.map.h - 1, c.y + dy));
         state.renderer.set_cursor(x, y);
+        // Keep the keyboard cursor inside the camera view (SPEC §4.2): the
+        // camera leads the cursor by up to two tiles, so at board zooms above
+        // the whole-grid minimum it pans before the selector reaches the
+        // view edge. Placement only — during a run the camera follows Toudou.
+        if (state.run && state.run.state === 'placing') { state.renderer.reveal_cell(x, y); }
         state.update_mirror();
         state.announce('Case ' + state.coord_label(x, y) + '.');
     }

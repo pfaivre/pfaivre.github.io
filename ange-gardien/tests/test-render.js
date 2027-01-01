@@ -2525,18 +2525,15 @@ test('render: M11b FX z-order — ground FX draw under Toudou, energy bursts ove
     }
 });
 
-test('render: M11b slice 5 wiring — confetti anim on win alongside the kept burst', () => {
+test('render: win event spawns the confetti particle stream, shake and win anim (no sprite FX)', () => {
     const r = new R.Renderer(fake_canvas());
     r.run = { dir: 1, state: 'running', x: 0, y: 0, mine_state: {} };
     r.cell_px = function(x, y) { return { x: x * 32, y: y * 32 }; }; // deterministic
     r.apply_events([{ kind: 'won', x: 3, y: 1 }]);
-    const conf = r.fxAnims.filter(function(f) { return f.name === 'fx_confetti'; })[0];
-    assertTrue(!!conf, 'confetti anim started');
-    assertDeepEqual([conf.x, conf.y], [96, 32], 'confetti at the win cell (3*32, 1*32)');
-    assertEqual(conf.layer, 'over', 'confetti is an over-FX (burst layer)');
-    assertTrue(r.particles.length > 0, 'particle burst kept');
+    assertEqual(r.particles.length, 92, 'win spawns the confetti particle stream');
     assertTrue(r.shakeT > 0, 'shake kept');
     assertEqual(r.toudou.anim, 'toudou_win', 'win anim started');
+    assertEqual(r.fxAnims.length, 0, 'no sprite FX anim on win');
 });
 
 test('render: M11 event wiring — move anim priority, final-carrot eat chains into win, poof effects all at the last drawn position', () => {
@@ -2750,6 +2747,63 @@ test('render: camera bounds pan when the world overflows and center when it fits
     assertTrue(bb.maxX > bb.minX, 'portrait still pans horizontally at the default zoom');
     assertEqual(bb.minY, bb.maxY, 'world shorter than the viewport is centered vertically');
     assertEqual(bb.minY, (R.RENDER_H - big.visible_world_h()) / 2, 'centered on the world middle');
+});
+
+test('render: keyboard cursor reveal leads the cursor by two tiles and owns the camera', () => {
+    // 500x300 viewport at zoom 1: visible world 500x252, bounds x [0,44],
+    // y [0,132]. Cells live at world [32 + cx*32, 32 + cy*32]
+    // (BOARD_OX/OY = 32); the reveal leads the cursor by up to 2 tiles
+    // (64 world px) per axis, clamped by the world bounds.
+    const r = new R.Renderer(camera_canvas(500, 300));
+    r.camera.x = r.camera.targetX = 0;
+    r.camera.y = r.camera.targetY = 0;
+    // Cell (0,0) sits inside the left/top lead margin, but the world bound
+    // clamps the pan back to the current target: camera and follow mode
+    // stay untouched.
+    r.camera.mode = 'follow';
+    r.reveal_cell(0, 0);
+    assertEqual(r.camera.mode, 'follow', 'a clamped no-op leaves the camera mode alone');
+    assertEqual(r.camera.targetX, 0, 'edge cell: x target unmoved');
+    assertEqual(r.camera.targetY, 0, 'edge cell: y target unmoved');
+    // The far corner cell (14,9) spans world x [480,512], y [320,352] —
+    // inside the lead margin, so the camera pans, saturated at the bounds.
+    r.reveal_cell(14, 9);
+    assertEqual(r.camera.mode, 'manual', 'a marginal cell yields follow mode');
+    assertEqual(r.camera.targetX, 44, 'x pans to the bound with the 2-tile lead');
+    assertEqual(r.camera.targetY, 132, 'y pans to the bound with the 2-tile lead');
+    // Re-revealing the same cell is a no-op.
+    r.reveal_cell(14, 9);
+    assertEqual(r.camera.targetX, 44, 'same cell: x target unmoved');
+    assertEqual(r.camera.targetY, 132, 'same cell: y target unmoved');
+    // Mid-view lead without clamping: a 900x700 viewport zoomed to 2 shows
+    // 450x326 world px (bounds x [0,94], y [0,58]). Cell (11,5) spans world
+    // x [384,416]: its right edge enters the 64 px lead margin of the
+    // 450 px view, so x pans to 30 — the cell rests exactly 2 tiles from
+    // the right edge — while y stays put (far from the vertical margins).
+    const big = new R.Renderer(camera_canvas(900, 700));
+    big.boardZoom = 2;
+    big.camera.x = big.camera.targetX = 0;
+    big.camera.y = big.camera.targetY = 0;
+    big.reveal_cell(11, 5);
+    assertEqual(big.camera.targetX, 30, 'x pans to keep a 2-tile lead ahead of the cursor');
+    assertEqual(big.camera.targetY, 0, 'y unmoved: the cell is outside the vertical margin');
+    // Cell (10,5) spans world x [352,384]: its right edge stops 66 px short
+    // of the view edge, just outside the 64 px margin — no pan.
+    const edge = new R.Renderer(camera_canvas(900, 700));
+    edge.boardZoom = 2;
+    edge.camera.x = edge.camera.targetX = 0;
+    edge.camera.y = edge.camera.targetY = 0;
+    edge.reveal_cell(10, 5);
+    assertEqual(edge.camera.targetX, 0, 'outside the lead margin: no pan');
+    assertEqual(edge.camera.targetY, 0, 'outside the lead margin: no pan either');
+    // Reduced motion snaps the camera position instantly.
+    const r2 = new R.Renderer(camera_canvas(500, 300));
+    r2.reduced = true;
+    r2.camera.x = r2.camera.targetX = 0;
+    r2.camera.y = r2.camera.targetY = 0;
+    r2.reveal_cell(14, 9);
+    assertEqual(r2.camera.x, 44, 'reduced motion snaps x instantly');
+    assertEqual(r2.camera.y, 132, 'reduced motion snaps y instantly');
 });
 
 test('render: board zoom detents, max level, anchor, snap and animation', () => {

@@ -15,6 +15,7 @@ function keyboardFixture(options) {
             calls.push(['cursor', x, y]);
             state.renderer.cursor = { x, y };
         },
+        reveal_cell: (x, y) => { calls.push(['reveal', x, y]); },
         step_board_zoom_detent: dir => { calls.push(['zoom_detent', dir]); }
     };
     Object.assign(state, {
@@ -151,8 +152,8 @@ test('keyboard: game arrows clamp the cursor and clear widget focus', () => {
     f.press('ArrowRight');
     assertDeepEqual(f.state.renderer.cursor, { x: 1, y: 9 });
     assertDeepEqual(f.calls, [
-        ['unlock'], ['blocked'], ['cursor', 0, 9], ['mirror'], ['announce', 'Case A10.'], ['prevent'],
-        ['unlock'], ['blocked'], ['cursor', 1, 9], ['mirror'], ['announce', 'Case B10.'], ['prevent']
+        ['unlock'], ['blocked'], ['cursor', 0, 9], ['reveal', 0, 9], ['mirror'], ['announce', 'Case A10.'], ['prevent'],
+        ['unlock'], ['blocked'], ['cursor', 1, 9], ['reveal', 1, 9], ['mirror'], ['announce', 'Case B10.'], ['prevent']
     ]);
     const fallback = keyboardFixture({ cursor: null });
     fallback.press('ArrowUp');
@@ -167,6 +168,21 @@ test('keyboard: cursor movement announces coordinates and refreshes the board mi
     const f = keyboardFixture({ cursor: { x: 2, y: 3 }, accessibility: true });
     f.press('ArrowRight');
     assertDeepEqual(f.calls, [
+        ['unlock'], ['blocked'], ['cursor', 3, 3], ['reveal', 3, 3], ['mirror'],
+        ['announce', 'Case D4.'], ['prevent']
+    ]);
+});
+
+test('keyboard: the camera reveal follows the cursor in placement only', () => {
+    const placing = keyboardFixture({ cursor: { x: 2, y: 3 } });
+    placing.press('ArrowRight');
+    assertDeepEqual(placing.calls, [
+        ['unlock'], ['blocked'], ['cursor', 3, 3], ['reveal', 3, 3], ['mirror'],
+        ['announce', 'Case D4.'], ['prevent']
+    ]);
+    const running = keyboardFixture({ run: { state: 'running' }, cursor: { x: 2, y: 3 } });
+    running.press('ArrowRight');
+    assertDeepEqual(running.calls, [
         ['unlock'], ['blocked'], ['cursor', 3, 3], ['mirror'],
         ['announce', 'Case D4.'], ['prevent']
     ]);

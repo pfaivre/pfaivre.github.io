@@ -20,27 +20,41 @@ Renderer.prototype.burst = function(px, py, colors, n, speed, shape) {
 };
 
 const CONFETTI_COLORS = ['#ffd166', '#ff9fb8', '#9cc3f5', '#7ed491', '#c3a6ff'];
+// One unique size for every confetto, smaller than the bush leaves.
+var CONFETTI_SIZE = 1.5;
+// The win shower streams in over half a second instead of bursting at once.
+var CONFETTI_SPAWN_MS = 500;
+var CONFETTI_COUNT = 92;
 Renderer.prototype.confetti_burst = function(px, py, groundY) {
-    var n = this.reduced ? 4 : 46;
+    var n = this.reduced ? 4 : CONFETTI_COUNT;
     for (var i = 0; i < n; i++) {
-        // Paper thrown in the air: initial velocity within 45° of straight
-        // up, drag (p.drag) bleeds the speed off, gravity takes over and the
-        // terminal velocity (p.vmax) keeps the final fall slow. Disappearance
-        // is staged like the bush leaves: full opacity while flying, rest on
-        // groundY once landed, then a 200 ms fade past max life.
+        // Each mote gets a negative life — its spawn delay, staggered evenly
+        // with jitter over CONFETTI_SPAWN_MS — and holds at the spawn point
+        // until its life crosses zero (update_particles). Reduced motion
+        // spawns everything at once. Initial velocity within 45° of straight
+        // up at leaf scale, then the fall flutters like the bush leaves:
+        // sideways sway, capped terminal speed, horizontal drag (vdrag)
+        // diminishing the spread, a per-mote ground line, rest on the floor,
+        // then a 200 ms fade.
         var a = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI / 2;
-        var v = (0.4 + Math.random() * 0.6) * 0.34;
+        var v = (0.4 + Math.random() * 0.6) * 0.14;
+        var delay = this.reduced ? 0 : (i + Math.random()) / n * CONFETTI_SPAWN_MS;
         this.particles.push({
             x: px, y: py,
             vx: Math.cos(a) * v, vy: Math.sin(a) * v,
-            life: 0, max: 500 + Math.random() * 450,
-            size: 1.5 + Math.random() * 2,
+            life: -delay, max: 1e9,
+            size: CONFETTI_SIZE,
             color: CONFETTI_COLORS[(Math.random() * CONFETTI_COLORS.length) | 0],
             shape: Math.random() < 0.3 ? 'star' : 'circle',
-            grav: 0.00045,
-            drag: 0.004,
-            vmax: 0.05,
-            groundY: groundY, landed: false, fade: 0
+            grav: 0.0004,
+            vmax: 0.045,
+            vdrag: 0.004,
+            ph: Math.random() * 6.28,
+            sway: this.reduced ? 0 : 0.02,
+            flutter: true,
+            groundY: groundY - Math.random() * 12,
+            landed: false, landT: 0,
+            rest: 400 + Math.random() * 300, fade: 0
         });
     }
 };
@@ -169,9 +183,19 @@ Renderer.prototype.update_particles = function(dt) {
     for (var i = this.particles.length - 1; i >= 0; i--) {
         var p = this.particles[i];
         p.life += dt;
-        if (p.shape === 'leaf') {
+        // Flutter fall (bush leaves and confetti share it): sway sideways,
+        // fall at the capped terminal speed, land on the per-mote ground
+        // line, rest on the floor, then fade out over 200 ms. Negative life
+        // is a spawn delay (the confetti stream): hold at the spawn point
+        // until the mote's time comes.
+        if (p.shape === 'leaf' || p.flutter) {
+            if (p.life < 0) { continue; }
             if (!p.landed) {
                 p.vy = Math.min(p.vy + p.grav * dt, p.vmax);
+                // Optional horizontal drag (confetti): the sideways speed
+                // diminishes over time instead of drifting at a constant
+                // rate. Leaves keep their gentle constant drift.
+                if (p.vdrag) { p.vx *= Math.max(0, 1 - p.vdrag * dt); }
                 p.x += (p.vx + Math.sin(p.life / 150 + p.ph) * p.sway) * dt;
                 p.y += p.vy * dt;
                 if (p.y >= p.groundY) {
@@ -189,17 +213,7 @@ Renderer.prototype.update_particles = function(dt) {
             p.r = p.r0 + (p.r1 - p.r0) * (Math.max(0, p.life) / p.max);
             continue;
         }
-        if (p.groundY !== undefined) {
-            // Staged disappearance (confetti), like the bush leaves: full
-            // opacity while flying, rest on the ground once landed, then a
-            // 200 ms fade past max life. Airborne motes keep falling while
-            // they fade.
-            if (p.life >= p.max) {
-                p.fade = (p.life - p.max) / 200;
-                if (p.fade >= 1) { this.particles.splice(i, 1); continue; }
-            }
-            if (p.landed) { continue; }
-        } else if (p.life >= p.max) { this.particles.splice(i, 1); continue; }
+        if (p.life >= p.max) { this.particles.splice(i, 1); continue; }
         if (p.shape === 'smoke') {
             p.vy = Math.min(p.vy + p.grav * dt, 0);
             p.x += (p.vx + Math.sin(p.life / 220 + p.ph) * p.sway) * dt;
@@ -209,22 +223,6 @@ Renderer.prototype.update_particles = function(dt) {
         p.x += p.vx * dt;
         p.y += p.vy * dt;
         p.vy += p.grav * dt;
-        // Optional terminal velocity: confetti flutters down instead of
-        // accelerating (leaves use their own capped branch above).
-        if (p.vmax !== undefined && p.vy > p.vmax) { p.vy = p.vmax; }
-        // Optional drag: paper-like speed decay (confetti only).
-        if (p.drag) {
-            var damp = Math.max(0, 1 - p.drag * dt);
-            p.vx *= damp;
-            p.vy *= damp;
-        }
-        // Staged motes land on the ground and rest there until their fade.
-        if (p.groundY !== undefined && p.y >= p.groundY) {
-            p.y = p.groundY;
-            p.landed = true;
-            p.vx = 0;
-            p.vy = 0;
-        }
     }
 };
 
@@ -282,6 +280,9 @@ Renderer.prototype.draw_particles = function() {
     var ctx = this.ctx;
     for (var i = 0; i < this.particles.length; i++) {
         var p = this.particles[i];
+        // Negative life = delayed spawn (confetti stream) or delayed ripple:
+        // not started yet, nothing to draw.
+        if (p.life < 0) { continue; }
         // Snap to the world pixel grid (the simulation stays fractional).
         var px = Math.round(p.x), py = Math.round(p.y);
         if (p.shape === 'leaf') {
@@ -299,7 +300,6 @@ Renderer.prototype.draw_particles = function() {
             continue;
         }
         if (p.shape === 'ring') {
-            if (p.life < 0) { continue; } // delayed ripple: not started yet
             ctx.globalAlpha = Math.max(0, 1 - p.life / p.max);
             this._stroke_pixel_ellipse(ctx, p.color, px, py,
                 Math.max(1, Math.round(p.r)), Math.max(1, Math.round(p.r * 0.45)));
@@ -312,18 +312,20 @@ Renderer.prototype.draw_particles = function() {
             this._fill_pixel_ellipse(ctx, p.color, px, py, sr, sr);
             continue;
         }
-        // Staged motes (confetti) stay fully opaque until their end fade;
-        // other particles keep the continuous life-based fade.
-        var a = p.groundY !== undefined
-            ? (p.life >= p.max ? Math.max(0, Math.min(1, 1 - p.fade)) : 1)
+        // Fluttering motes (confetti) fly fully opaque, rest on the ground
+        // once landed, then fade like the bush leaves; other particles keep
+        // the continuous life-based fade.
+        var a = p.flutter
+            ? (p.landed ? Math.max(0, Math.min(1, 1 - p.fade)) : 1)
             : 1 - p.life / p.max;
         ctx.globalAlpha = a;
         if (p.shape === 'star') {
             var ss = Math.max(1, Math.round(p.size));
             ctx.save();
             ctx.translate(px, py);
-            // 90-degree steps keep the rotated blit on the pixel grid.
-            ctx.rotate(Math.round(p.life / 300 / (Math.PI / 2)) * (Math.PI / 2));
+            // 90-degree steps keep the rotated blit on the pixel grid; a
+            // landed mote keeps the orientation it touched the floor with.
+            ctx.rotate(Math.round((p.landed ? p.landT : p.life) / 300 / (Math.PI / 2)) * (Math.PI / 2));
             this.sprite('star', -Math.floor(ss / 2), -Math.floor(ss / 2), ss, ss);
             ctx.restore();
         } else {

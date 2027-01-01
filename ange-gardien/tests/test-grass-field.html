@@ -212,6 +212,22 @@ try {
   const results = fresh.map(compareFresh).concat(legacy.map(compareLegacy));
   results.push(compareRenderer());
   const ok = results.every(result => result.ok);
+  // Visual proof: the checks above are pixel-exact but draw nothing on
+  // screen by themselves — bake one grass band per environment theme onto
+  // the visible canvas so the page shows the grass it verifies.
+  const view = document.getElementById('renderer');
+  const vctx = view.getContext('2d');
+  vctx.setTransform(1, 0, 0, 1, 0, 0);
+  vctx.imageSmoothingEnabled = false;
+  const bands = [['meadow', THEMES.meadow.grass], ['autumn', THEMES.autumn.grass],
+    ['winter', THEMES.winter.grass]];
+  const bandH = Math.max(1, Math.floor(view.height / bands.length));
+  bands.forEach((band, i) => {
+    vctx.drawImage(bake_grass_field_canvas(view.width, bandH, 42 + i, band[1]), 0, i * bandH);
+    vctx.fillStyle = '#ffffff';
+    vctx.font = '12px monospace';
+    vctx.fillText(band[0], 4, i * bandH + 14);
+  });
   document.getElementById('result').textContent = (ok ? 'RESULT PASS ' : 'RESULT FAIL ') +
     JSON.stringify({ checks: results.length, results: results });
 } catch (error) {

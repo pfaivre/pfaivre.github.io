@@ -255,42 +255,6 @@ function arrowSmallFrame() {
     return rowsToGrid(ARROW_SMALL_ROWS, ARROW_PAL);
 }
 
-// Two frames of scattered confetti pieces in the win-burst party palette;
-// f2 tumbles every piece (orientation swapped + 1px drift). Deterministic
-// coarse-grid scatter, outline-less floating FX. 24x24.
-const CONFETTI_COLORS = ['#ffd166', '#ff9fb8', '#9cc3f5', '#7ed491', '#c3a6ff'];
-const CONFETTI_CHARS = { a: '#ffd166', b: '#ff9fb8', c: '#9cc3f5', d: '#7ed491', e: '#c3a6ff' };
-function confettiFrames() {
-    function blank() {
-        return Array.from({ length: 24 }, function() { return new Array(24).fill(null); });
-    }
-    function stamp(g, x, y, w, h, color) {
-        for (let dy = 0; dy < h; dy++) {
-            for (let dx = 0; dx < w; dx++) {
-                if (y + dy < 24 && x + dx < 24) { g[y + dy][x + dx] = color; }
-            }
-        }
-    }
-    function build(tumble) {
-        const g = blank();
-        for (let gy = 0; gy < 6; gy++) {
-            for (let gx = 0; gx < 6; gx++) {
-                const h = (gx * 7 + gy * 13 + 3) % 7;
-                if (h === 0) { continue; }
-                const x = 1 + gx * 4 + (h % 2);
-                const y = 1 + gy * 4 + ((h >> 1) % 2);
-                const color = CONFETTI_COLORS[(gx + gy * 2 + h) % CONFETTI_COLORS.length];
-                const horiz = ((gx + gy) % 2 === 0) !== tumble;
-                const drift = tumble ? 1 : 0;
-                if (horiz) { stamp(g, x + drift, y, 3, 2, color); }
-                else { stamp(g, x, y + drift, 2, 3, color); }
-            }
-        }
-        return g;
-    }
-    return { f1: build(false), f2: build(true) };
-}
-
 function fxManifest(starGrid, carrotGrid, toggleGrid, arrowGrid) {
     const sparkle = sparkleFrames();
     const veg = vegBurstFrames(starGrid);
@@ -299,7 +263,6 @@ function fxManifest(starGrid, carrotGrid, toggleGrid, arrowGrid) {
     const boom = boomFrames();
     const tthrow = toggleThrowFrames(toggleGrid);
     const arrowSmall = arrowSmallFrame();
-    const confetti = confettiFrames();
     const ROW_SPARKLE = 'sparkle (f1 small / f2 = star.px / f3 X / f4 fade)';
     const ROW_VEG = 'veg-burst (gold + ring r4/r5/r6/r6-dotted)';
     const ROW_CARROT = 'carrot-pop (f1 = carrot.px / f2 / f3)';
@@ -307,7 +270,6 @@ function fxManifest(starGrid, carrotGrid, toggleGrid, arrowGrid) {
     const ROW_BOOM = 'boom (f1 flash / f2 fireball / f3 smoke)';
     const ROW_TOGGLE = 'toggle-throw (f1 = toggle.px / f2 mid / f3 thrown)';
     const ROW_ARROW = 'arrow-small vs arrow.px (pop-in / shrink share it)';
-    const ROW_CONFETTI = 'confetti (f1 / f2 tumbled)';
     return [
         { name: 'sparkle', grid: sparkle.f1, row: ROW_SPARKLE, chars: STAR_PAL,
           desc: 'sparkle burst frame 1/4 (small star)',
@@ -364,13 +326,7 @@ function fxManifest(starGrid, carrotGrid, toggleGrid, arrowGrid) {
           desc: 'half-size golden arrow (pop-in frame 1 / shrink frame 2)',
           long: 'Shared by fx_arrow_pop [arrow-small, arrow] and fx_arrow_shrink [arrow, arrow-small]; rotates per direction like arrow.px.\n# Seal-checked (outline #5b4636).',
           seal: ARROW_OUTLINE },
-        { name: 'arrow', grid: arrowGrid, row: ROW_ARROW, chars: ARROW_PAL, emit: false, alias: true },
-        { name: 'confetti', grid: confetti.f1, row: ROW_CONFETTI, chars: CONFETTI_CHARS,
-          desc: 'win confetti frame 1/2 (scatter)',
-          long: 'Cycle: f1 scatter -> f2 tumbled (every piece orientation-swapped + 1px drift). Win-burst party palette.\n# Outline-less floating FX — no seal check.',
-          seal: null },
-        { name: 'confetti-f2', grid: confetti.f2, row: ROW_CONFETTI, chars: CONFETTI_CHARS,
-          desc: 'win confetti frame 2/2 (tumbled)', seal: null }
+        { name: 'arrow', grid: arrowGrid, row: ROW_ARROW, chars: ARROW_PAL, emit: false, alias: true }
     ];
 }
 

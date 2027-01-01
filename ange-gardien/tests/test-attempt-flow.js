@@ -214,9 +214,9 @@ test('attempt flow: wins persist rewards before delayed modal delivery and next-
         ['persist', f.getSave().total_score]
     ]);
     assertEqual(f.calls.some(call => call[0] === 'announce' && call[1].includes('Légume récolté : Radis ! (1/8)')), true);
-    f.api.open_pending_win(2199);
+    f.api.open_pending_win(3799);
     assertEqual(f.calls.some(call => call[0] === 'open_modal'), false);
-    f.api.open_pending_win(2200);
+    f.api.open_pending_win(3800);
     const open = f.calls.filter(call => call[0] === 'open_modal');
     assertEqual(open.length, 1);
     assertDeepEqual(open[0][1], ['Niveau 1', 'réussi !']);
@@ -233,9 +233,9 @@ test('attempt flow: suppressed pending wins are discarded and final level uses c
     suppressed.api.on_state_change();
     suppressed.calls.length = 0;
     suppressed.setScreen('levels');
-    suppressed.api.open_pending_win(2200);
+    suppressed.api.open_pending_win(3800);
     suppressed.setScreen('game');
-    suppressed.api.open_pending_win(2200);
+    suppressed.api.open_pending_win(3800);
     assertEqual(suppressed.calls.some(call => call[0] === 'open_modal'), false);
     const busy = attemptFixture({ lastTs: 1000 });
     busy.api.new_attempt(1);
@@ -243,7 +243,7 @@ test('attempt flow: suppressed pending wins are discarded and final level uses c
     busy.api.on_state_change();
     busy.setModal({ title: 'Busy' });
     busy.calls.length = 0;
-    busy.api.open_pending_win(2200);
+    busy.api.open_pending_win(3800);
     assertEqual(busy.calls.some(call => call[0] === 'open_modal'), false);
     const lastVeg = E.VEGETABLES[7].id;
     const save = E.fresh_save(1);
@@ -258,7 +258,7 @@ test('attempt flow: suppressed pending wins are discarded and final level uses c
     last.api.on_state_change();
     assertEqual(save.jackpotager, true);
     assertEqual(last.calls.some(call => call[0] === 'announce' && call[1].includes('Jackpotager accompli')), true);
-    last.api.open_pending_win(2200);
+    last.api.open_pending_win(3800);
     const open = last.calls.filter(call => call[0] === 'open_modal');
     assertEqual(open.length, 1);
     assertDeepEqual(open[0][1], ['Partie', 'terminée !']);

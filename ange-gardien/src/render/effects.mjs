@@ -296,7 +296,6 @@ Renderer.prototype.apply_events = function(evs) {
             }
             this.toudou.landed = false;
             var center = this.cell_px(ev.x, ev.y);
-            this.play_fx('fx_confetti', center.x, center.y);
             this.confetti_burst(center.x, center.y - this.cell / 2, center.y + this.cell / 2);
             this.shake(220, 4);
         } else if (ev.kind === 'mine' || ev.kind === 'mine_boom') {

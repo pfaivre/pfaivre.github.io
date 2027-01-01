@@ -341,6 +341,29 @@ test('app: full flow — level select, guide, solution placement, launch, win', 
     }
     assertTrue(A.state().modal_hidden, 'guide dismissed after ' + pages + ' page taps');
 
+    // Keyboard cursor reveal wiring (v61): at a zoomed board the arrow keys
+    // pan the camera to lead the cursor cell by up to two tiles. Exercised
+    // here against the real composition (real renderer, real camera module),
+    // not a fixture — a missing reveal_cell or a broken adapter would throw
+    // here. Geometry: 544x384 canvas at DPR 1 -> S=1, world viewport 544x336,
+    // so '+' steps the board zoom from 1 to the 2 detent (vis 272x168) and
+    // walking the cursor to the far corner (14,9) drives the camera into
+    // its lead margin and pans it to the world bounds.
+    pump_until_idle(A, 90);
+    A.key('+');
+    pump(A, 30);                                   // let the zoom animation finish
+    assertEqual(A.state().board_zoom, 2, 'keyboard + zooms the board one detent');
+    const pick_before = A.pick_fb(272, 192);
+    assertTrue(pick_before && pick_before.type === 'cell', 'center pick hits a cell before the walk');
+    for (let i = 0; i < 14; i++) { A.key('ArrowRight'); pump(A, 4); }
+    for (let j = 0; j < 9; j++) { A.key('ArrowDown'); pump(A, 4); }
+    pump(A, 40);                                   // let the camera glide to the reveal target
+    const pick_after = A.pick_fb(272, 192);
+    assertTrue(pick_after && pick_after.type === 'cell', 'center pick hits a cell after the walk');
+    assertTrue(pick_after.x > pick_before.x || pick_after.y > pick_before.y,
+        'the camera panned after the cursor walked to the far corner: ' +
+        JSON.stringify(pick_before) + ' -> ' + JSON.stringify(pick_after));
+
     // Place the generated solution through the real input actions, launch,
     // and let the frame loop advance the simulation to its conclusion.
     const map = A.state().map;

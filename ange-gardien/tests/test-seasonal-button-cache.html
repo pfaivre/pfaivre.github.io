@@ -13,6 +13,23 @@
     import { AGTransition } from '../src/render/transition.mjs';
     import { draw_seasonal_button_details } from '../src/render/seasonal-button-cache.mjs';
     import { compareData, canvasData, createSeasonalCacheTracer } from './seasonal-cache-tracer.mjs';
+    // Pin every 2D canvas to the CPU backend (willReadFrequently) before any
+    // canvas is created. The byte-exact oracle comparisons below are only
+    // stable on one rasterizer: GPU backends round premultiplied-alpha
+    // round-trips (offscreen bakes blitted back) and fractional-CTM
+    // nearest-neighbor sampling differently than software, and the tracer's
+    // mid-draw getImageData readbacks can demote GPU canvases mid-test,
+    // skewing the traced renderer against the untraced oracle. Desktop GPU
+    // runs failed with max=1..64 pixel deltas (often from frame 3 on, when
+    // the readback demotion kicks in) while software runs pass; pinning the
+    // backend makes traced and oracle renders share one rasterizer.
+    const nativeGetContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function(type, attrs) {
+      if (type === '2d') {
+        return nativeGetContext.call(this, type, Object.assign({ willReadFrequently: true }, attrs));
+      }
+      return nativeGetContext.apply(this, arguments);
+    };
     const defaultButton = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
     const identity = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
     const fractional = { a: 2.625, b: 0, c: 0, d: 2.625, e: 0.25, f: 0.5 };
@@ -183,8 +200,8 @@
       finally { end(r, restores); }
     }
     function imageData(r) { return canvasData(r.canvas); }
-    function compareOutputCanvases(got, want) {
-      const delta = compareData(canvasData(got), canvasData(want));
+    function compareOutputCanvases(got, want, gotData, wantData) {
+      const delta = compareData(gotData || canvasData(got), wantData || canvasData(want));
       delta.dimensionMismatch = got.width !== want.width || got.height !== want.height;
       delta.outputWidth = got.width; delta.outputHeight = got.height;
       delta.oracleWidth = want.width; delta.oracleHeight = want.height;
@@ -192,8 +209,13 @@
     }
     // Both real-case and traced-control paths share output and coverage guards.
     function compareFrameCanvases(frame, output, oracle, blank) {
-      frame.delta = compareOutputCanvases(output, oracle);
-      frame.oracleCoverage = compareOutputCanvases(oracle, blank);
+      // Read each canvas ONCE per frame: full-canvas getImageData copies are
+      // the page's dominant memory churn (multi-MB arrays on the large
+      // matrix/production cases) and the oracle was previously read twice.
+      const outData = canvasData(output), wantData = canvasData(oracle),
+        blankData = canvasData(blank);
+      frame.delta = compareOutputCanvases(output, oracle, outData, wantData);
+      frame.oracleCoverage = compareOutputCanvases(oracle, blank, wantData, blankData);
       frame.oracleNonblank = comparableDelta(frame.oracleCoverage) &&
         frame.oracleCoverage.changed > 0 && frame.oracleCoverage.max > 0;
     }
@@ -748,7 +770,10 @@
         const geometry = result.frames.every(frame => {
           const blits = frame.ops.filter(op => op.type === 'drawImage' &&
             op.destination === got.canvas && op.args.length === 8);
-          return blits.length === 1 && blits[0].alpha === 0.35 &&
+          // Tolerance on the alpha: Firefox reads globalAlpha back at float32
+          // precision (0.34999999403953355 for 0.35), Chromium at float64.
+          // The rendered pixels are byte-identical either way.
+          return blits.length === 1 && Math.abs(blits[0].alpha - 0.35) < 1e-6 &&
             blits[0].args.join(',') === '0,0,154,130,31,134,154,130';
         });
         const fills = result.frames.map(frame =>

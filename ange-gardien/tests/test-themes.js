@@ -172,7 +172,7 @@ test('themes: recolor rules never touch gameplay-critical sprites', () => {
     // contrast) — pinned by the next test, and matched exactly here.
     const CRITICAL = [/^carrot/, /^mine/, /^coin-/, /^veg-/, /^toudou/, /^arrow/,
         /^katana/, /^halo/, /^star$/, /^font/, /^cloud-/, /^sun/, /^butterfly/,
-        /^confetti/, /^sparkle/, /^boom/, /^slash/, /^shop-/, /^title/, /^toggle/,
+        /^sparkle/, /^boom/, /^slash/, /^shop-/, /^title/, /^toggle/,
         /^start$/, /^ui/];
     const names = Object.keys(E.SPRITES);
     assertTrue(names.length > 0, 'the atlas frame list is available');

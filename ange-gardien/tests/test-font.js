@@ -253,7 +253,7 @@ test('font: every display string literal is covered by the charset (audit)', () 
         'src/render/toudou.mjs': ['toudou_hop', 'toudou_poof', 'toudou_idle', 'toudou_blink', 'toudou_win', 'toudou_land'],
         'src/render/butterfly.mjs': ['ambient_butterfly_fly', 'ambient_butterfly_rest'],
         'src/render/board.mjs': ['|mirror', 'fx_toggle_throw'],
-        'src/render/effects.mjs': ['fx_arrow_pop', 'fx_sparkle', 'toudou_eat', 'toudou_turn', 'fx_carrot_pop', 'fx_veg_burst', 'fx_slash', 'fx_arrow_shrink', 'fx_toggle_throw', 'auto_launch', 'toudou_anticipate', 'toudou_win', 'fx_confetti', 'mine_boom', 'fx_boom', 'toudou_dizzy', 'off_grid', 'toudou_idle'],
+        'src/render/effects.mjs': ['fx_arrow_pop', 'fx_sparkle', 'toudou_eat', 'toudou_turn', 'fx_carrot_pop', 'fx_veg_burst', 'fx_slash', 'fx_arrow_shrink', 'fx_toggle_throw', 'auto_launch', 'toudou_anticipate', 'toudou_win', 'mine_boom', 'fx_boom', 'toudou_dizzy', 'off_grid', 'toudou_idle'],
         'src/audio/engine.mjs': ['C#', 'D#', 'F#', 'G#', 'A#', 'auto_launch', 'mine_boom', 'off_grid'],
         'src/ui/pointer.mjs': ['fx_arrow_shrink'],
         'src/ui/keyboard.mjs': ['+', '=', '-', '_'], // key names, never displayed

@@ -9,7 +9,10 @@ export function createAttemptFlow({
 }) {
     var prev_state = 'placing';
     var win_pending = null;
-    var WIN_MODAL_DELAY_MS = 1200;
+    // Long enough for the win celebration to play out — the confetti
+    // streams in over 500 ms, then flutters down, lands, rests on the
+    // floor and fades — before the modal covers the board.
+    var WIN_MODAL_DELAY_MS = 2800;
 
     function start_level(t, origin) {
         set_tier(t);

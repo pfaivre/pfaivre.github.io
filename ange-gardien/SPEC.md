@@ -237,6 +237,11 @@ A hover or focus indicator shows whether the current cell can accept the selecte
 - **1–4:** select an arrow direction.
 - **5:** select the katana.
 - **Arrow keys:** move the grid cursor or navigate the current screen.
+  Moving the grid cursor pans the camera to keep up to two tiles of view
+  ahead of the cursor cell: the camera starts moving when the cursor enters
+  a two-tile margin at the view edge instead of waiting for the edge
+  itself (§4.4, §4.6) — the keyboard counterpart of the pointer pan;
+  during a run the camera keeps following Toudou instead.
 - **Tab:** move focus between on-canvas controls.
 - **Enter:** place, remove, or activate the focused control.
 - **Space:** launch or stop during a level; key auto-repeat is ignored.

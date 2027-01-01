@@ -58,7 +58,7 @@ For browser-level checks, use:
 - `tests/test-ui.html` for the UI flow;
 - `tests/test-render.html` for rendering;
 - `tests/test-seasonal-button-cache.html` for real-canvas seasonal cache, raw-clip, transition-capture, and scale/phase regressions;
-- `tests/test-grass-field.html` for real-canvas grass baking, RNG/fallback compatibility, and renderer cache identity;
+- `tests/test-grass-field.html` for real-canvas grass baking, RNG/fallback compatibility, and renderer cache identity — it also bakes a visible meadow/autumn/winter grass strip on its canvas (the checks themselves are pixel-exact and draw nothing on screen);
 - `debug/index.html` for the debug-page index and browser harness links;
 - `debug/sprites.html`, `debug/autotile.html`, `debug/audio.html`,
   `debug/particles.html`, `debug/transitions.html`, `debug/glow.html`,
@@ -67,6 +67,27 @@ For browser-level checks, use:
   current proportional rendering (both fonts always shown) and inspects the per-glyph metrics.
   `debug/levels.html` is an interactive level generator: pick a tier, seed, and optional vegetable,
   then inspect the map, solution path, arrow budget, and constraint checks.
+
+All of these pages must be served over HTTP from the repository root
+(`python3 -m http.server 8000 --bind 127.0.0.1`, then
+<http://127.0.0.1:8000/ange-gardien/tests/...>): ES modules are CORS-blocked
+on `file://`, which leaves a page stuck on its `pending` placeholder. Each
+page reports `RESULT PASS` / `RESULT FAIL` in its `#result` div. The simple
+server sends no `Cache-Control`, so browsers may heuristically serve a stale
+copy after an edit — hard-refresh or append a query string when iterating.
+`tests/test-seasonal-button-cache.html` is the heaviest page (many canvas
+readbacks — expect seconds, and Chromium can be slower than Firefox); its
+traced-alpha assertions compare with a tolerance because Firefox reads
+`globalAlpha` back at float32 precision (0.34999999403953355 for 0.35) while
+Chromium uses float64 — the rendered pixels are byte-identical either way.
+The page also pins every 2D canvas to the CPU backend (`willReadFrequently`)
+before any canvas is created: the byte-exact oracle comparisons are only
+stable on one rasterizer, because GPU backends round premultiplied-alpha
+round-trips and fractional-CTM nearest-neighbor sampling differently, and the
+tracer's mid-draw `getImageData` readbacks can demote GPU canvases mid-test
+(desktop GPU runs failed with max=1..64 pixel deltas, often from frame 3 on,
+while software runs pass). Expect roughly 1.5-3 GB peak memory — the page
+compares full-canvas pixels across ~100 cases; it is a dev tool, not a leak.
 
 Append `#debug` to the app URL to expose `window.__AG`, which provides frame stepping,
 tapping, keyboard input, widget inspection, and state inspection helpers.
@@ -109,7 +130,7 @@ scope; Node tools, tests, and standalone debug pages stay outside `src/`.
 | `src/ui/gestures.mjs` | Explicit scroll/pan state machines and motion physics |
 | `src/render/clip-state.mjs` | Generic canvas clip-state ownership: trusted context registration, raw-clip fallback, rectangular CTM tracking, and reset/restore handling |
 | `src/render/renderer.mjs` | Renderer constructor, frame presentation, board composition, shared constants (`RENDER_W`, `RENDER_H`, `CELL`, etc.), `angle_for_dir`, `ease_in_out`, environment-theme resolution (`sync_theme_to_screen` — the single screen/map → theme boundary); a live run must be driven through the frame flow's simulation callback — `frame()` without it warns once per run |
-| `src/render/camera.mjs` | Visibility, camera bounds/follow/pan, screen-to-world conversion, and the board zoom: range (`min_board_zoom`, `max_board_zoom` = S + 1), detents (`board_zoom_detents`), anchor-preserving apply (`apply_board_zoom`, `set_board_zoom`), animated steps/snap (`step_board_zoom_detent`, `snap_board_zoom`, `animate_board_zoom`, `update_zoom_anim`), clamping and reset (extends `Renderer.prototype`) |
+| `src/render/camera.mjs` | Visibility, camera bounds/follow/pan, keyboard cursor reveal (`reveal_cell` — leads the arrow-key cursor by up to two tiles so the camera pans before the selector reaches the view edge), screen-to-world conversion, and the board zoom: range (`min_board_zoom`, `max_board_zoom` = S + 1), detents (`board_zoom_detents`), anchor-preserving apply (`apply_board_zoom`, `set_board_zoom`), animated steps/snap (`step_board_zoom_detent`, `snap_board_zoom`, `animate_board_zoom`, `update_zoom_anim`), clamping and reset (extends `Renderer.prototype`) |
 | `src/render/sprites.mjs` | Atlas loading, sprite drawing/tinting, glow/ground-shadow caches, and the environment-theme atlas bake (`set_theme`, `_theme_atlas` — extends `Renderer.prototype`) |
 | `src/ui/frame.mjs` | Viewport frame wiring: the safe-area probe (`AGFrame.read_safe_insets`), canvas-relative insets, `compute_ui_layout`, and `draw_ui_framed` — the single UI-draw transform choke point every UI-draw path uses (extends `Renderer.prototype`) |
 | `src/render/animations.mjs` | Sprite animation timing and frame selection (`ANIMS`, `anim_frame`, `anim_frames`, `anim_duration`) |
@@ -368,7 +389,5 @@ stated only in the code.
 
 ## Backlog
 
-- [x] New map environments styles (purely cosmetic). Every n levels would have a new style (like in the classic Sonic games). — done: every 6 levels, autumn (7–12) and winter (13–18), meadow kept (1–6).
-- [x] Softened UI corners — done: one-virtual-pixel radius on buttons, panels, cards, checkboxes and the guide preview frame; deck slots, bars and focus rings kept square.
 - [ ] Sounds: add a few variations to the click and arrow effects that are selected randomly when used.
 - [ ] Music: rework the music engine to have an atmosphere reminiscent to the Super NES.

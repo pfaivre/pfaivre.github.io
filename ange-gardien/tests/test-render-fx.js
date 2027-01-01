@@ -595,52 +595,80 @@ test('render: M12 slice 4 splash — small droplets in the pond palette, ring ex
     assertEqual(r3.particles.filter((p) => p.shape === 'ring').length, 0, 'reduced: no ring');
 });
 
-test('render: confetti — paper flight, staged disappearance like the bush leaves', () => {
+test('render: confetti — particle stream over 500 ms, leaf-style fall and floor rest', () => {
     const r = new R.Renderer(fake_canvas());
     r.confetti_burst(100, 50, 90);
-    assertEqual(r.particles.length, 46, '46 confetti motes');
-    assertTrue(r.particles.every((p) => p.size >= 1.5 && p.size <= 3.5),
-        'confetti motes are even smaller');
+    assertEqual(r.particles.length, 92, '92 confetti motes');
+    assertTrue(r.particles.every((p) => p.size === 1.5),
+        'every mote shares one unique size, smaller than the bush leaves');
+    assertTrue(r.particles.every((p) => p.shape === 'star' || p.shape === 'circle'),
+        'star and circle mote shapes kept');
     const palette = new Set(['#ffd166', '#ff9fb8', '#9cc3f5', '#7ed491', '#c3a6ff']);
     assertTrue(r.particles.every((p) => palette.has(p.color)), 'confetti palette kept');
+    // Spawn stream: negative life is the spawn delay, staggered over 500 ms.
+    assertTrue(r.particles.every((p) => p.life <= 0 && p.life >= -500),
+        'motes hold at the spawn point until their delay elapses');
+    assertTrue(Math.max.apply(null, r.particles.map((p) => -p.life)) > 400,
+        'the stream really spreads over the period');
     // Initial velocity: within 45° of straight up, pointing upwards.
     assertTrue(r.particles.every((p) => p.vy < 0 &&
         Math.atan2(Math.abs(p.vx), Math.abs(p.vy)) <= Math.PI / 4 + 1e-9),
         'initial velocity within 45° upwards');
-    assertTrue(r.particles.every((p) => p.drag === 0.004 && p.vmax === 0.05),
-        'drag and terminal fall speed set');
-    const vx0 = r.particles.map((p) => Math.abs(p.vx));
-    // Half a second in (the fade only starts at max life, 500 ms at the
-    // earliest): drag has bled speed off, the fall is capped, motes fall back.
+    // Leaf-style fall contract: flutter flag, sway phase, capped terminal
+    // speed, per-mote ground line below the burst point, rest then fade.
+    // The horizontal drag makes the sideways speed diminish over time.
+    assertTrue(r.particles.every((p) => p.flutter === true && p.sway === 0.02 &&
+        p.grav === 0.0004 && p.vmax === 0.045 && p.vdrag === 0.004 && p.drag === undefined),
+        'leaf fall physics with diminishing horizontal speed');
+    assertTrue(r.particles.every((p) => p.ph >= 0 && p.ph < 6.28), 'sway phase randomized');
+    assertTrue(r.particles.every((p) => p.groundY <= 90 && p.groundY > 90 - 12),
+        'each mote lands on its own ground line');
+    assertTrue(r.particles.every((p) => p.rest >= 400 && p.rest <= 700), 'floor rest staged');
+    // Half a second in: the early motes are airborne (the earliest landing
+    // needs the rise plus the fall to the ground line, over 800 ms after
+    // spawn), the late ones still wait for their delay, nothing expired.
     for (let f = 0; f < 30; f++) { r.update_particles(16); }
-    assertEqual(r.particles.length, 46, 'no mote expired before 500 ms');
-    assertTrue(r.particles.every((p) => p.fade === 0), 'no fade before end of life');
-    assertTrue(r.particles.every((p, i) => Math.abs(p.vx) <= vx0[i] + 1e-12),
-        'drag never increases the horizontal speed');
-    assertTrue(r.particles.every((p) => p.vy <= 0.05 + 1e-9),
+    assertEqual(r.particles.length, 92, 'no mote expired within 480 ms');
+    assertTrue(r.particles.every((p) => !p.landed), 'no mote landed within 480 ms');
+    assertTrue(r.particles.some((p) => p.life < 0), 'late motes still wait for their delay');
+    assertTrue(r.particles.every((p) => p.vy <= 0.045 + 1e-9),
         'no mote falls faster than the terminal speed');
     assertTrue(r.particles.some((p) => p.vy > 0), 'motes are falling back down');
-    // Staged disappearance, deterministic: land a mote on the ground, check
-    // the rest, then the fade past max life and the expiry.
-    const m = r.particles[0];
-    m.y = 89; m.vx = 0; m.vy = 0.05;
-    r.update_particles(32);
-    assertTrue(m.landed && m.y === 90 && m.vx === 0 && m.vy === 0,
-        'mote lands on the ground and stops');
-    m.life = m.max - 8;
+    // The sway moves a flying mote sideways even without horizontal speed.
+    const s = r.particles[0];
+    s.vx = 0; s.vy = -0.1; s.ph = 0; s.life = 0;
+    const sx = s.x;
     r.update_particles(16);
-    assertTrue(m.fade > 0 && m.fade < 1, 'fade stage starts past max life');
-    assertTrue(m.y === 90, 'landed mote stays on the ground while fading');
+    assertTrue(s.x !== sx, 'sway drifts the mote sideways');
+    // The horizontal drag diminishes the sideways speed instead of letting
+    // it drift at a constant rate (deterministic: one damped frame).
+    const d = r.particles[2];
+    d.vx = 0.1; d.vy = -0.1; d.sway = 0; d.life = 0;
+    r.update_particles(16);
+    assertTrue(Math.abs(d.vx) < 0.1 && Math.abs(d.vx) > 0,
+        'horizontal speed diminishes over time, vx=' + d.vx);
+    // Staged disappearance, deterministic: land a mote on its ground line,
+    // check the rest, then the fade and the expiry.
+    const m = r.particles[1];
+    m.y = m.groundY - 1; m.vx = 0; m.vy = 0.045; m.sway = 0; m.life = 0;
+    r.update_particles(32);
+    assertTrue(m.landed && m.y === m.groundY, 'mote lands on its ground line');
+    m.life = m.landT + m.rest + 100;
+    r.update_particles(16);
+    assertTrue(m.fade > 0 && m.fade < 1, 'fade stage starts past the floor rest');
+    assertTrue(m.y === m.groundY, 'landed mote stays on the ground while fading');
     r.update_particles(200);
     assertTrue(r.particles.indexOf(m) === -1, 'mote expires after the fade');
-    // Every mote is gone within max life + the 200 ms fade.
+    // Every mote is gone once spawned, landed, rested and faded.
     let guard = 0;
-    while (r.particles.length && guard++ < 200) { r.update_particles(16); }
-    assertEqual(r.particles.length, 0, 'all motes expire after the staged fade');
+    while (r.particles.length && guard++ < 400) { r.update_particles(16); }
+    assertEqual(r.particles.length, 0, 'all motes expire after landing, rest and fade');
     const r2 = new R.Renderer(fake_canvas());
     r2.reduced = true;
     r2.confetti_burst(100, 50, 90);
     assertEqual(r2.particles.length, 4, 'reduced: four motes');
+    assertTrue(r2.particles.every((p) => p.sway === 0), 'reduced: no sway');
+    assertTrue(r2.particles.every((p) => p.life === 0), 'reduced: all spawn at once');
 });
 
 test('render: M12 slice 4 draw — the plunge clock drives Toudou position and the sunk state hides him', () => {

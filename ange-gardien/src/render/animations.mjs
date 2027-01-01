@@ -80,9 +80,6 @@ const ANIMS = {
     fx_arrow_shrink: {
         frames: ['arrow', 'arrow-small'], fps: 12, loop: false
     },
-    fx_confetti: {
-        frames: ['confetti', 'confetti-f2'], fps: 5, loop: false
-    },
     ambient_tuft: {
         frames: ['tuft', 'tuft-f4', 'tuft-f2', 'tuft-f3'], fps: 0.7, loop: true
     },
