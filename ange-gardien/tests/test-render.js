@@ -943,6 +943,21 @@ test('render: non-integer seasonal scales degrade to wood while other transforms
     }
 });
 
+test('render: explicit presentation reduction covers integer CTMs but preserves rotated fallbacks', () => {
+    const h = seasonal_transform_harness();
+    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
+    try {
+        h.r.reducedPresentation = true;
+        h.setTransform({ a: 2, b: 0, c: 0, d: 2, e: 20, f: -10 });
+        assert_direct_seasonal_frames(h, base, 3, 'forced integer scale', 0);
+        h.setTransform({ a: 1, b: 0, c: 0, d: 1, e: 0.25, f: 0.5 });
+        assert_direct_seasonal_frames(h, base, 3, 'forced fractional translation', 0);
+        h.setTransform({ a: 0.7, b: 0.7, c: -0.7, d: 0.7, e: 100.25, f: 50.5 });
+        assert_direct_seasonal_frames(h, base, 3, 'forced policy rotated fallback', 704);
+        assertEqual(h.r._seasonalButtonCache, undefined, 'direct policy routes publish no seasonal owner');
+    } finally { h.restore(); }
+});
+
 test('render: tiny fractional autumn buttons allow zero detail fills with direct wood and unchanged state', () => {
     const h = seasonal_transform_harness();
     const base = { x: 24, y: 140, w: 16, h: 12, wood: true, wood_seed: 7, theme: 'autumn' };
@@ -1130,6 +1145,39 @@ test('render: disabled non-integer seasonal scales preserve legacy wood geometry
             assertEqual(h.r.ctx, h.mainCtx, 'the main context is restored');
         } finally { h.restore(); }
     }
+});
+
+test('render: explicit reduction preserves disabled geometry and unsupported fallback ink', () => {
+    const h = seasonal_transform_harness();
+    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13,
+        theme: 'winter', disabled: true };
+    try {
+        h.r.reducedPresentation = true;
+        h.setTransform({ a: 2, b: 0, c: 0, d: 2, e: 20, f: -10 });
+        h.r.draw_button(base);
+        assertEqual(h.r._seasonalButtonCache, undefined, 'forced disabled reduction publishes no owner');
+        assertEqual(h.canvases.length, 1, 'forced disabled reduction allocates only scratch');
+        const scratch = h.canvases[0].canvas;
+        assertDeepEqual([scratch.width, scratch.height], [78, 74],
+            'forced reduction retains legacy disabled padding');
+        assertEqual(h.canvases[0].calls.filter(c => c.type === 'fillRect').length, 0,
+            'forced disabled scratch omits seasonal ink');
+        let draw = h.mainCalls.filter(c => c.type === 'drawImage').pop();
+        assertDeepEqual(draw.args.slice(1), [0, 0, 78, 74, 23, 134, 78, 74],
+            'forced disabled source and destination stay unchanged');
+        assertEqual(draw.alpha, 0.35, 'forced disabled alpha is retained');
+        const fillCount = h.canvases[0].calls.filter(c => c.type === 'fillRect').length;
+        h.setTransform({ a: 0.7, b: 0.7, c: -0.7, d: 0.7, e: 100.25, f: 50.5 });
+        h.r.draw_button(base);
+        assertEqual(h.canvases.length, 1, 'rotated fallback reuses the same scratch');
+        assertTrue(h.canvases[0].calls.filter(c => c.type === 'fillRect').length > fillCount,
+            'rotated fallback retains its legacy seasonal ink');
+        draw = h.mainCalls.filter(c => c.type === 'drawImage').pop();
+        assertDeepEqual(draw.args.slice(1), [0, 0, 78, 74, 23, 134, 78, 74],
+            'rotated fallback geometry remains unchanged under the policy flag');
+        assertEqual(draw.alpha, 0.35, 'rotated fallback alpha remains unchanged');
+        assertEqual(h.mainCtx.globalAlpha, 1, 'disabled alpha is restored');
+    } finally { h.restore(); }
 });
 
 test('render: disabled fractional degradation preserves a primed seasonal face', () => {
@@ -2060,11 +2108,10 @@ test('render: presentation policy resolver pins native compatibility and opt-in 
     }
 });
 
-test('render: resize keeps an all-integer resampling chain (desktop edge-line bug)', () => {
-    // baseScale = dpr/renderScale (in-canvas) and renderScale (CSS upscale of
-    // the canvas) must both be whole numbers, or nearest-neighbor sampling
-    // lands on half-texel offsets and duplicates one sprite edge column.
-    function makeWithDpr(dpr) {
+test('render: resize preserves native scaling and applies opt-in presentation policies', () => {
+    // Native keeps baseScale = dpr/renderScale (in-canvas) and renderScale
+    // (CSS upscale) whole, avoiding the desktop sprite edge-column bug.
+    function makeWithDpr(dpr, quality) {
         const origWindow = globalThis.window;
         globalThis.window = { devicePixelRatio: dpr, innerWidth: 800, innerHeight: 600 };
         try {
@@ -2074,6 +2121,10 @@ test('render: resize keeps an all-integer resampling chain (desktop edge-line bu
                     return { left: 0, top: 0, width: 800, height: 600, right: 800, bottom: 600 };
                 } };
             const r = new R.Renderer(cv);
+            if (quality !== undefined) {
+                r.renderQuality = quality;
+                r.resize();
+            }
             return { r: r, cv: cv };
         } finally {
             globalThis.window = origWindow;
@@ -2101,6 +2152,62 @@ test('render: resize keeps an all-integer resampling chain (desktop edge-line bu
     assertEqual(t.r.renderScale, 1, 'DPR below 1 keeps the current path');
     assertEqual(t.cv.width, 600, 'DPR 0.75 backing width = 800 * 0.75');
     assertEqual(t.cv.height, 450, 'DPR 0.75 backing height = 600 * 0.75');
+    t = makeWithDpr(2.625, 'auto');
+    assertEqual(t.r.renderScale, 2.625, 'opt-in automatic fractional renderScale');
+    assertEqual(t.r.dpr / t.r.renderScale, 1, 'reduced fractional baseScale is identity');
+    assertEqual(t.cv.width, 800, 'reduced fractional backing width = CSS px');
+    assertEqual(t.cv.height, 600, 'reduced fractional backing height = CSS px');
+    assertEqual(t.r.reducedPresentation, true, 'automatic fractional reduction is explicit');
+    t = makeWithDpr(3, 'performance');
+    assertEqual(t.r.renderScale, 3, 'performance keeps the integer backing chain');
+    assertEqual(t.cv.width, 800, 'performance integer backing remains CSS px');
+    assertEqual(t.r.reducedPresentation, true, 'performance forces reduction at integer DPR');
+    t = makeWithDpr(0.75, 'auto');
+    assertEqual(t.r.renderScale, 1, 'automatic low DPR keeps native scaling');
+    assertEqual(t.r.reducedPresentation, false, 'automatic low DPR does not force reduction');
+    t = makeWithDpr(0.75, 'performance');
+    assertEqual(t.r.renderScale, 1, 'performance low DPR does not enlarge the backing store');
+    assertEqual(t.cv.width, 600, 'performance low DPR retains native backing width');
+    assertEqual(t.r.reducedPresentation, true, 'performance low DPR still forces reduction');
+});
+
+test('render: policy switches reapply resize even when geometry or backing size is unchanged', () => {
+    function withDpr(dpr, run) {
+        const origWindow = globalThis.window;
+        globalThis.window = { devicePixelRatio: dpr, innerWidth: 800, innerHeight: 600 };
+        const cv = { width: 0, height: 0,
+            getContext: function() { return { imageSmoothingEnabled: true }; },
+            getBoundingClientRect: function() {
+                return { left: 0, top: 0, width: 800, height: 600, right: 800, bottom: 600 };
+            } };
+        try {
+            run(new R.Renderer(cv), cv);
+        } finally {
+            globalThis.window = origWindow;
+        }
+    }
+    withDpr(2.625, (r, cv) => {
+        assertEqual(cv.width, 2100, 'native fractional starts at device resolution');
+        r.renderQuality = 'auto';
+        assertEqual(r.resize(), true, 'native to automatic applies a new backing store');
+        assertEqual(cv.width, 800, 'automatic fractional switches to CSS resolution');
+        assertEqual(r.reducedPresentation, true, 'automatic reduction is applied');
+        r.renderQuality = 'native';
+        assertEqual(r.resize(), true, 'automatic to native restores device resolution');
+        assertEqual(cv.width, 2100, 'native fractional backing is restored');
+        assertEqual(r.reducedPresentation, false, 'native clears forced reduction');
+        assertEqual(r.resize(), false, 'an unchanged policy and geometry is a no-op');
+    });
+    withDpr(2, (r, cv) => {
+        const width = cv.width;
+        r.renderQuality = 'performance';
+        assertEqual(r.resize(), true, 'integer policy change applies despite equal backing size');
+        assertEqual(cv.width, width, 'integer performance keeps the same backing width');
+        assertEqual(r.reducedPresentation, true, 'integer performance applies its reduction flag');
+        r.renderQuality = 'native';
+        assertEqual(r.resize(), true, 'integer native restores the full presentation flag');
+        assertEqual(r.reducedPresentation, false, 'integer native clears forced reduction');
+    });
 });
 
 test('render: sprite snaps its dest rect to the backing-pixel grid', () => {
