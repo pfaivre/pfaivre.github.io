@@ -38,7 +38,7 @@ export function createMenuActions({
         audio.set_sound(save.settings.sound);
         persist();
         announce(save.settings.sound ? 'Son activé.' : 'Son coupé.');
-        if (save.settings.sound) { audio.click(); }
+        if (save.settings.sound) { audio.sfx('click'); }
     }
 
     function toggle_timer() {
@@ -78,14 +78,14 @@ export function createMenuActions({
         var save = get_save();
         var r = buy_option(save, id);
         if (r.ok) {
-            audio.buy();
+            audio.sfx('buy');
             persist();
             announce(r.buyable.name + ' acheté pour ' + r.price + ' pièces — il s\'applique dès la prochaine partie !');
         } else if (r.reason === 'funds') {
-            audio.remove();
+            audio.sfx('remove');
             announce('Pas assez de pièces : il en faut ' + r.price + ', vous en avez ' + save.coin_wallet + '.');
         } else {
-            audio.remove();
+            audio.sfx('remove');
             announce('Option déjà au maximum.');
         }
     }
@@ -96,10 +96,10 @@ export function createMenuActions({
             if (action === 'modal_0' || action === 'modal_1') { AGModalFlow.activate_modal_button(action === 'modal_0' ? 0 : 1); }
             return;
         }
-        if (action === 'jouer') { audio.click(); AGNavigation.show_screen('levels'); return; }
-        if (action === 'rules') { audio.click(); AGGuideFlow.open_guide('all', true); return; }
+        if (action === 'jouer') { audio.sfx('click'); AGNavigation.show_screen('levels'); return; }
+        if (action === 'rules') { audio.sfx('click'); AGGuideFlow.open_guide('all', true); return; }
         if (action === 'notes') {
-            audio.click();
+            audio.sfx('click');
             // Release notes modal: one colored header line per version plus
             // its note lines, capped at RELEASE_NOTES_CAP entries (newest
             // first). AGLayout.modal wraps the long note lines; gapBefore
@@ -118,15 +118,15 @@ export function createMenuActions({
             });
             return;
         }
-        if (action === 'settings') { audio.click(); AGNavigation.show_screen('settings'); return; }
-        if (action === 'shop') { audio.click(); AGNavigation.show_screen('shop'); return; }
+        if (action === 'settings') { audio.sfx('click'); AGNavigation.show_screen('settings'); return; }
+        if (action === 'shop') { audio.sfx('click'); AGNavigation.show_screen('shop'); return; }
         if (action === 'back') {
-            audio.click();
+            audio.sfx('click');
             AGNavigation.show_screen('levels');
             return;
         }
         if (action === 'reset') {
-            audio.click();
+            audio.sfx('click');
             AGModalFlow.open_modal({
                 title: 'Réinitialiser ?',
                 text: 'Tout sera effacé : niveaux, étoiles, records, pièces, légumes.',
@@ -143,7 +143,7 @@ export function createMenuActions({
             return;
         }
         if (action === 'levels') {
-            audio.click();
+            audio.sfx('click');
             AGNavigation.show_screen('levels', AGWidgetFlow.widget_center(action));
             return;
         }
@@ -162,7 +162,7 @@ export function createMenuActions({
             var n = parseInt(action.slice(6), 10);
             var levelSave = get_save();
             if (n >= 1 && n <= LEVELS.length && n <= levelSave.unlocked_level) {
-                audio.click();
+                audio.sfx('click');
                 AGAttemptFlow.start_level(n - 1, AGWidgetFlow.widget_center(action));
             }
             return;
@@ -171,7 +171,7 @@ export function createMenuActions({
             var d = parseInt(action.slice(5), 10);
             if (d === 4) { set_selected({ type: 'katana' }); } else { set_selected({ type: 'arrow', dir: d }); }
             refresh_hover();
-            audio.click();
+            audio.sfx('click');
             return;
         }
         if (action.indexOf('buy_') === 0) { buy_item(action.slice(4)); return; }

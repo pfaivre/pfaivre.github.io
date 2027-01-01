@@ -52,6 +52,8 @@ import * as gameActionsModule from '../src/ui/game-actions.mjs';
 
 // ---- Runtime modules: audio ----
 import * as audioModule from '../src/audio/engine.mjs';
+import * as scoreModule from '../src/audio/score.mjs';
+import * as audioDebugModule from '../debug/audio-debug.mjs';
 
 // ---- Runtime modules: render ----
 // Import order matters for Renderer.prototype side effects: renderer.mjs
@@ -145,6 +147,8 @@ E.mjs = {
 
 // ---- UI factory functions ----
 E.createAudio = audioModule.createAudio;
+E.compileArrangement = scoreModule.build_arrangement;
+E.sfxGallery = audioDebugModule.SFX_GALLERY;
 E.createGuideFlow = guideFlowModule.createGuideFlow;
 E.createModalFlow = modalFlowModule.createModalFlow;
 E.createNavigation = navigationModule.createNavigation;

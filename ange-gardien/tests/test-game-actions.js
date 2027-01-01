@@ -23,9 +23,7 @@ function gameActionsFixture(options) {
         }
     };
     const audio = {
-        place: () => { calls.push(['audio_place']); },
-        remove: () => { calls.push(['audio_remove']); },
-        launch_run: () => { calls.push(['audio_launch']); }
+        sfx: kind => { calls.push(['sfx', kind]); }
     };
     const api = E.createGameActions({
         get_run: () => run,
@@ -88,7 +86,7 @@ test('game actions: arrow placement and removal preserve stocks, effects, and an
     assertEqual(f.getRun().stock[1], 0);
     assertDeepEqual(f.calls, [
         ['decision', 1, 1, 'arrow', 1], ['occupied', 1, 1], ['place_arrow', 1, 1, 1],
-        ['sync'], ['mirror'], ['arrow_fx', 1, 1, 'fx_arrow_pop', 1], ['audio_place'],
+        ['sync'], ['mirror'], ['arrow_fx', 1, 1, 'fx_arrow_pop', 1], ['sfx', 'place'],
         ['coord', 1, 1], ['announce', 'Flèche droite posée en B2.']
     ]);
     f.calls.length = 0;
@@ -97,7 +95,7 @@ test('game actions: arrow placement and removal preserve stocks, effects, and an
     assertEqual(f.getRun().stock[1], 1);
     assertDeepEqual(f.calls, [
         ['decision', 1, 1, 'arrow', 1], ['occupied', 1, 1], ['remove_arrow', 1, 1],
-        ['sync'], ['mirror'], ['arrow_fx', 1, 1, 'fx_arrow_shrink', 1], ['audio_remove'],
+        ['sync'], ['mirror'], ['arrow_fx', 1, 1, 'fx_arrow_shrink', 1], ['sfx', 'remove'],
         ['coord', 1, 1], ['announce', 'Flèche retirée en B2.']
     ]);
 });
@@ -122,7 +120,7 @@ test('game actions: katana and arrow swaps preserve refunds and directional effe
     assertEqual(f.getRun().katana_stock, 0);
     assertDeepEqual(f.calls, [
         ['decision', 1, 1, 'katana', undefined], ['occupied', 1, 1], ['place_katana', 1, 1],
-        ['sync'], ['mirror'], ['audio_place'], ['coord', 1, 1],
+        ['sync'], ['mirror'], ['sfx', 'place'], ['coord', 1, 1],
         ['announce', 'Katana posé en B2 — Toudou coupera le buisson devant lui en marchant dessus.']
     ]);
     f.setSelected({ type: 'arrow', dir: 0 });
@@ -133,7 +131,7 @@ test('game actions: katana and arrow swaps preserve refunds and directional effe
     assertEqual(f.getRun().katana_stock, 1);
     assertDeepEqual(f.calls, [
         ['decision', 1, 1, 'arrow', 0], ['occupied', 1, 1], ['place_arrow', 1, 1, 0],
-        ['sync'], ['mirror'], ['arrow_fx', 1, 1, 'fx_arrow_pop', 0], ['audio_place'], ['coord', 1, 1],
+        ['sync'], ['mirror'], ['arrow_fx', 1, 1, 'fx_arrow_pop', 0], ['sfx', 'place'], ['coord', 1, 1],
         ['announce', 'Flèche haut posée en B2 — le katana est retiré (remboursé).']
     ]);
     f.setSelected({ type: 'katana' });
@@ -144,7 +142,7 @@ test('game actions: katana and arrow swaps preserve refunds and directional effe
     assertEqual(f.getRun().stock[0], 1);
     assertDeepEqual(f.calls, [
         ['decision', 1, 1, 'katana', undefined], ['occupied', 1, 1], ['place_katana', 1, 1],
-        ['sync'], ['mirror'], ['arrow_fx', 1, 1, 'fx_arrow_shrink', 0], ['audio_place'], ['coord', 1, 1],
+        ['sync'], ['mirror'], ['arrow_fx', 1, 1, 'fx_arrow_shrink', 0], ['sfx', 'place'], ['coord', 1, 1],
         ['announce', 'Katana posé en B2 — la flèche est retirée (remboursée).']
     ]);
     f.calls.length = 0;
@@ -153,7 +151,7 @@ test('game actions: katana and arrow swaps preserve refunds and directional effe
     assertEqual(f.getRun().katana_stock, 1);
     assertDeepEqual(f.calls, [
         ['decision', 1, 1, 'katana', undefined], ['occupied', 1, 1], ['remove_katana', 1, 1],
-        ['sync'], ['mirror'], ['audio_remove'], ['coord', 1, 1], ['announce', 'Katana retiré en B2.']
+        ['sync'], ['mirror'], ['sfx', 'remove'], ['coord', 1, 1], ['announce', 'Katana retiré en B2.']
     ]);
 });
 
@@ -196,14 +194,14 @@ test('game actions: rejected and failed mutations leave no renderer or audio eff
     assertDeepEqual(running.calls, [['decision', 1, 1, 'arrow', 1], ['occupied', 1, 1]]);
 });
 
-test('game actions: launch preserves guards, camera follow, events, audio, and announcement', () => {
+test('game actions: launch preserves guards, camera follow, events, and announcement', () => {
     const f = gameActionsFixture({});
     f.api.do_launch();
     assertEqual(f.getRun().state, 'running');
     assertEqual(f.renderer.camera.mode, 'follow');
     assertDeepEqual(f.calls, [
         ['launch_run'], ['cancel_pan'], ['events', [{ kind: 'launch' }]],
-        ['audio_launch'], ['announce', 'Toudou est parti !']
+        ['announce', 'Toudou est parti !']
     ]);
     f.calls.length = 0;
     f.api.do_launch();

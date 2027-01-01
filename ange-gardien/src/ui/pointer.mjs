@@ -445,7 +445,7 @@ export function createPointer({
             state.renderer.sync();
             update_mirror();
             state.renderer.arrow_fx(p.x, p.y, 'fx_arrow_shrink', removedDir);
-            audio.remove();
+            audio.sfx('remove');
             announce('Flèche retirée en ' + coord_label(p.x, p.y) + '.');
         }
     }

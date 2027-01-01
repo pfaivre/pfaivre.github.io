@@ -16,11 +16,9 @@ function menuActionsFixture(options) {
     let hash = opts.hash || '';
     let modalConfig = null;
     const audio = {
-        click: () => { calls.push(['click']); },
+        sfx: kind => { calls.push(['sfx', kind]); },
         set_sound: value => { calls.push(['set_sound', value]); },
-        set_music: value => { calls.push(['set_music', value]); },
-        buy: () => { calls.push(['buy']); },
-        remove: () => { calls.push(['remove']); }
+        set_music: value => { calls.push(['set_music', value]); }
     };
     const AGModalFlow = {
         activate_modal_button: index => { calls.push(['activate_modal', index]); },
@@ -134,7 +132,7 @@ test('menu actions: sound and music toggles preserve persistence, announcements,
     f.api.toggle_sound();
     assertDeepEqual(f.calls, [
         ['set_sound', true], ['save_json', 'save-key', 0],
-        ['announce', 'Son activé.'], ['click']
+        ['announce', 'Son activé.'], ['sfx', 'click']
     ]);
     f.calls.length = 0;
     f.api.activate('toggle_music');
@@ -207,12 +205,12 @@ test('menu actions: modal, navigation, reset, and launch dispatch preserve callb
     ['jouer', 'rules', 'settings', 'shop', 'back'].forEach(action => {
         f.calls.length = 0;
         f.api.activate(action);
-        assertEqual(f.calls[0][0], 'click');
+        assertDeepEqual(f.calls[0], ['sfx', 'click']);
         assertEqual(f.calls.length, 2);
     });
     f.calls.length = 0;
     f.api.activate('reset');
-    assertDeepEqual(f.calls, [['click'], ['open_modal', 'Réinitialiser ?']]);
+    assertDeepEqual(f.calls, [['sfx', 'click'], ['open_modal', 'Réinitialiser ?']]);
     f.getModalConfig().buttons[0].fn();
     assertEqual(f.calls.some(call => call[0] === 'remove_raw'), true);
     assertEqual(f.calls.some(call => call[0] === 'fresh_save'), true);
@@ -241,7 +239,7 @@ test('menu actions: notes opens the release notes modal, capped and newest first
         releaseNotesCap: 2
     });
     f.api.activate('notes');
-    assertDeepEqual(f.calls.slice(0, 2), [['click'], ['open_modal', 'Notes de version']]);
+    assertDeepEqual(f.calls.slice(0, 2), [['sfx', 'click'], ['open_modal', 'Notes de version']]);
     const config = f.getModalConfig();
     assertDeepEqual(config.buttons.map(b => b.label), ['Fermer'], 'a single close button');
     // Cap 2: v3 + v2 only, newest first; headers in the subtitle brown,
@@ -260,12 +258,12 @@ test('menu actions: level locks, widget origins, and tool selection preserve act
     const f = menuActionsFixture({});
     f.api.activate('levels');
     assertDeepEqual(f.calls, [
-        ['click'], ['widget_center', 'levels'], ['show_screen', 'levels', { x: 1, y: 2 }]
+        ['sfx', 'click'], ['widget_center', 'levels'], ['show_screen', 'levels', { x: 1, y: 2 }]
     ]);
     f.calls.length = 0;
     f.api.activate('level_2');
     assertDeepEqual(f.calls, [
-        ['click'], ['widget_center', 'level_2'], ['start_level', 1, { x: 1, y: 2 }]
+        ['sfx', 'click'], ['widget_center', 'level_2'], ['start_level', 1, { x: 1, y: 2 }]
     ]);
     f.calls.length = 0;
     f.api.activate('level_4');
@@ -274,13 +272,13 @@ test('menu actions: level locks, widget origins, and tool selection preserve act
     f.api.activate('tool_2');
     assertDeepEqual(f.getSelected(), { type: 'arrow', dir: 2 });
     assertDeepEqual(f.calls, [
-        ['set_selected', { type: 'arrow', dir: 2 }], ['refresh_hover'], ['click']
+        ['set_selected', { type: 'arrow', dir: 2 }], ['refresh_hover'], ['sfx', 'click']
     ]);
     f.calls.length = 0;
     f.api.activate('tool_4');
     assertDeepEqual(f.getSelected(), { type: 'katana' });
     assertDeepEqual(f.calls, [
-        ['set_selected', { type: 'katana' }], ['refresh_hover'], ['click']
+        ['set_selected', { type: 'katana' }], ['refresh_hover'], ['sfx', 'click']
     ]);
     f.calls.length = 0;
     f.api.activate('unknown');
@@ -291,19 +289,19 @@ test('menu actions: purchases and reset preserve success, funds, maximum, and fr
     const success = menuActionsFixture({});
     success.api.activate('buy_fleche_plus');
     assertDeepEqual(success.calls, [
-        ['buy_option', 'fleche_plus'], ['buy'], ['save_json', 'save-key', 0],
+        ['buy_option', 'fleche_plus'], ['sfx', 'buy'], ['save_json', 'save-key', 0],
         ['announce', 'Flèche + acheté pour 50 pièces — il s\'applique dès la prochaine partie !']
     ]);
     const funds = menuActionsFixture({ buyResult: { ok: false, reason: 'funds', price: 500 } });
     funds.api.buy_item('katana_plus');
     assertDeepEqual(funds.calls, [
-        ['buy_option', 'katana_plus'], ['remove'],
+        ['buy_option', 'katana_plus'], ['sfx', 'remove'],
         ['announce', 'Pas assez de pièces : il en faut 500, vous en avez 100.']
     ]);
     const maximum = menuActionsFixture({ buyResult: { ok: false, reason: 'max' } });
     maximum.api.buy_item('katana_infini');
     assertDeepEqual(maximum.calls, [
-        ['buy_option', 'katana_infini'], ['remove'], ['announce', 'Option déjà au maximum.']
+        ['buy_option', 'katana_infini'], ['sfx', 'remove'], ['announce', 'Option déjà au maximum.']
     ]);
     const reset = menuActionsFixture({});
     const previous = reset.getSave();

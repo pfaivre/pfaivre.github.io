@@ -157,7 +157,7 @@ export function createModalFlow({
         var modal = get_modal();
         if (!modal) { return; }
         var b = modal.buttons[i];
-        audio.click();
+        audio.sfx('click');
         var origin = null;
         if (b && b.wantsOrigin) {
             var w = modal.widgets && modal.widgets[i];
