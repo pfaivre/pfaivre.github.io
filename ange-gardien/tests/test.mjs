@@ -191,6 +191,7 @@ const AGSave = saveModule.createSave({
 });
 E.SAVE_VERSION = saveModule.SAVE_VERSION;
 E.SAVE_KEY = saveModule.SAVE_KEY;
+E.DEFAULT_RENDER_QUALITY = saveModule.DEFAULT_RENDER_QUALITY;
 E.RENDER_QUALITY_CYCLE = saveModule.RENDER_QUALITY_CYCLE;
 E.validate_save = AGSave.validate_save;
 E.apply_win_rewards = AGSave.apply_win_rewards;

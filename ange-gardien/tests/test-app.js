@@ -263,18 +263,20 @@ test('app: settings flow — links, release notes modal, reset cancel, and back'
         assertTrue(actions.indexOf(a) >= 0, 'settings widget present: ' + a + ' in ' + actions.join(','));
     });
 
-    assertTrue(A.tap_action('cycle_render_quality'), 'render quality cycles to automatic');
-    pump(A, 1);
-    assertEqual(A.state().save.settings.render_quality, 'auto');
-    assertEqual(A.state().status, 'Rendu : Automatique.');
+    assertEqual(A.state().save.settings.render_quality, 'auto',
+        'a fresh save defaults to automatic rendering');
     assertTrue(A.tap_action('cycle_render_quality'), 'render quality cycles to performance');
     pump(A, 1);
     assertEqual(A.state().save.settings.render_quality, 'performance');
     assertEqual(A.state().status, 'Rendu : Performance.');
-    assertTrue(A.tap_action('cycle_render_quality'), 'render quality returns to native');
+    assertTrue(A.tap_action('cycle_render_quality'), 'render quality cycles to native');
     pump(A, 1);
     assertEqual(A.state().save.settings.render_quality, 'native');
     assertEqual(A.state().status, 'Rendu : Natif.');
+    assertTrue(A.tap_action('cycle_render_quality'), 'render quality returns to automatic');
+    pump(A, 1);
+    assertEqual(A.state().save.settings.render_quality, 'auto');
+    assertEqual(A.state().status, 'Rendu : Automatique.');
 
     // The Notes de version link opens the release notes modal (single Fermer).
     assertTrue(A.tap_action('notes'), 'notes link activated');

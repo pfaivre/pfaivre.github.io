@@ -549,19 +549,21 @@ under the fractional transform, and board floating text detaches from the world
 transform to ride the integer UI grid at an integer scale derived from Z (never below
 1), so glyphs stay crisp. Deliberate exceptions: the fractional board zoom between
 detents; transition motion (iris edge, content slides) stays smooth; fractional
-device-pixel-ratio displays cannot factor into whole numbers (the renderer falls back
-to device-pixel rendering there); guide and intro modals cap their local scale by
+device-pixel-ratio displays cannot factor into whole numbers (`Natif` falls back to
+device-pixel rendering there; reduced policies use the CSS upscale below); guide and intro modals cap their local scale by
 viewport height (integer cap, never above S) so short frames stay readable; and the
 per-font text shadow keeps a flat unscaled offset/blur (1px small font, 2px big font) —
 finer than the glyph grid at S > 1, a deliberate look.
 
-The `Rendu` setting selects the presentation policy. `Natif` (the initial default)
-preserves the rules above. `Performance` forces reduced presentation on every DPR;
-`Automatique` applies that reduction only for non-integer DPR above 1 and otherwise
-preserves `Natif`. For DPR >= 1, reduced presentation uses `renderScale = dpr`, hence a
-CSS-pixel backing store and `baseScale = 1`; the final CSS upscale may be fractional and
-pixel widths may be uneven. This is an explicit usability-over-eye-candy exception, not
-a change to gameplay geometry, pointer mapping, text content, or dynamic chrome.
+The `Rendu` setting selects the presentation policy. `Automatique` is the default for
+fresh saves and for existing saves whose saved value is missing or invalid; explicit
+`Natif` and `Performance` choices are preserved. `Natif` preserves the rules above.
+`Performance` forces reduced presentation on every DPR; `Automatique` applies that
+reduction only for non-integer DPR above 1 and otherwise preserves `Natif`. For DPR >= 1,
+reduced presentation uses `renderScale = dpr`, hence a CSS-pixel backing store and
+`baseScale = 1`; the final CSS upscale may be fractional and pixel widths may be uneven.
+This is an explicit usability-over-eye-candy exception, not a change to gameplay geometry,
+pointer mapping, text content, or dynamic chrome.
 
 Seasonal level-button snow and leaf ink has a usability exception: when the button's
 supported axis-aligned CTM has a non-integer x or y scale, or when reduced presentation

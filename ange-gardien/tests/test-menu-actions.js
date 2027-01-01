@@ -187,13 +187,15 @@ test('menu actions: render quality cycles, applies, persists, and announces each
     assertEqual(f.getSave().settings.render_quality, 'native', 'invalid current value restarts the cycle');
 });
 
-test('menu actions: reset restores and applies the native render quality', () => {
+test('menu actions: reset restores and applies the automatic render quality', () => {
     const save = menuActionsSave();
     save.settings.render_quality = 'performance';
-    const f = menuActionsFixture({ save: save, freshSave: menuActionsSave() });
+    const freshSave = menuActionsSave();
+    freshSave.settings.render_quality = 'auto';
+    const f = menuActionsFixture({ save: save, freshSave: freshSave });
     f.api.do_reset_save();
-    assertEqual(f.getSave().settings.render_quality, 'native');
-    assertTrue(f.calls.some(call => call[0] === 'apply_render_quality' && call[1] === 'native'),
+    assertEqual(f.getSave().settings.render_quality, 'auto');
+    assertTrue(f.calls.some(call => call[0] === 'apply_render_quality' && call[1] === 'auto'),
         'reset applies the restored default to the renderer');
 });
 
