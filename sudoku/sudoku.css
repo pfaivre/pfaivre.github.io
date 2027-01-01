@@ -309,6 +309,41 @@ body {
     margin-left: 1px;
 }
 
+/* ---------- teachable hint ---------- */
+
+/* Explanation line under the board for the current teachable hint. */
+.hint-line {
+    max-width: min(92vw, 480px);
+    margin: 10px auto 0;
+    padding: 8px 12px;
+    border-left: 4px solid var(--accent, #2e6da4);
+    border-radius: 0 8px 8px 0;
+    background-color: rgba(46, 109, 164, 0.08);
+    font-size: 14px;
+    line-height: 1.4;
+    text-align: left;
+}
+
+.hint-line.hidden {
+    display: none;
+}
+
+/* Cells involved in the explained technique: static gold ring, same color
+   as the guided-tour spotlight (#d4a017), drawn inside the cell like the
+   tour's cell ring so it outranks the cell state outlines. */
+#board .sudoku-cell.hint-target {
+    outline: 3px solid #d4a017;
+    outline-offset: -3px;
+    z-index: 1;
+}
+
+/* A placed digit that contradicts the solution. */
+#board .sudoku-cell.hint-error {
+    outline: 3px solid #c0392b;
+    outline-offset: -3px;
+    z-index: 1;
+}
+
 /* ---------- guided tour ---------- */
 
 .sudoku-tour-panel {

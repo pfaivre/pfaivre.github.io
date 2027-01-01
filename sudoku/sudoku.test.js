@@ -54,6 +54,9 @@ const M = new Function('localStorage',
     'TECHNIQUE_NONE, TECHNIQUE_NAKED_SINGLE, TECHNIQUE_HIDDEN_SINGLE,' +
     'TECHNIQUE_LOCKED_CANDIDATES, TECHNIQUE_NAKED_PAIR, TECHNIQUE_HIDDEN_PAIR,' +
     'TECHNIQUE_X_WING, TECHNIQUE_BACKTRACKING,' +
+    'find_naked_single, find_hidden_single, find_locked_candidates,' +
+    'find_naked_pair, find_hidden_pair, find_x_wing,' +
+    'explain_hint, hint_text,' +
     'row_of, col_of, box_of, row_indices, col_indices, box_indices, peer_indices,' +
     'is_valid_placement, is_valid_solution, find_conflicts, is_complete,' +
     'count_solutions, solve_board, generate_solution, generate_puzzle, shuffle,' +
@@ -833,6 +836,141 @@ test('date_string: formats a Date as YYYY-MM-DD in local time', () => {
     assert.strictEqual(M.date_string(new Date(2027, 11, 31)), '2027-12-31');
 });
 
+/* ---------- teachable hints ---------- */
+
+// Apply an elimination explanation to a candidates array (test-side mirror
+// of what the technique means), so finders can be walker-tested end to end.
+function apply_elimination(candidates, expl) {
+    if (expl.technique === M.TECHNIQUE_HIDDEN_PAIR) {
+        const pair_mask = (1 << (expl.digit - 1)) | (1 << (expl.digit2 - 1));
+        for (const idx of expl.cells) candidates[idx] &= pair_mask;
+        return;
+    }
+    let mask = 1 << (expl.digit - 1);
+    if (expl.technique === M.TECHNIQUE_NAKED_PAIR) mask |= 1 << (expl.digit2 - 1);
+    for (const idx of expl.eliminated) candidates[idx] &= ~mask;
+}
+
+// Walk a puzzle using only the find_* explanations (placements applied to
+// the board, eliminations to the candidates). Returns the solved board, or
+// null when no finder applies before completion.
+function walk_with_finders(puzzle) {
+    const finders = [M.find_naked_single, M.find_hidden_single, M.find_locked_candidates,
+        M.find_naked_pair, M.find_hidden_pair, M.find_x_wing];
+    const work = puzzle.slice();
+    let candidates = M.compute_all_candidates(work);
+    for (let step = 0; step < 500; step++) {
+        if (M.is_complete(work)) return work;
+        let applied = false;
+        for (const find of finders) {
+            const expl = find(work, candidates);
+            if (!expl) continue;
+            // Well-formedness of every explanation produced.
+            assert.ok(expl.cells.length > 0, 'explanation highlights cells');
+            assert.ok(expl.digit >= 1 && expl.digit <= 9, 'digit in range');
+            assert.ok(M.hint_text(expl).length > 0, 'explanation has French text');
+            if (expl.action === 'place') {
+                work[expl.target] = expl.digit;
+                candidates = M.compute_all_candidates(work);
+            } else {
+                assert.ok(expl.eliminated.length > 0, 'elimination names cells');
+                apply_elimination(candidates, expl);
+            }
+            applied = true;
+            break;
+        }
+        if (!applied) return null;
+    }
+    return null;
+}
+
+test('hint finders: solve generated puzzles with explanations only', () => {
+    reset_engine();
+    // Seeded generation keeps the test deterministic (ratings: 1, 3, 5).
+    const seeds = { easy: 7, medium: 42, hard: 3 };
+    for (const diff of ['easy', 'medium', 'hard']) {
+        const gen = M.generate_puzzle(diff, M.make_rng(seeds[diff]));
+        if (M.rate_difficulty(gen.puzzle) >= M.TECHNIQUE_BACKTRACKING) continue;
+        const solved = walk_with_finders(gen.puzzle);
+        assert.ok(solved, diff + ' puzzle solvable via explained steps');
+        assert.deepStrictEqual(solved, gen.solution);
+    }
+});
+
+test('hint finders: naked single explanation on a crafted board', () => {
+    // Row 0 holds 1-8; cell 8 is the only cell with a single candidate (9).
+    const board = new Array(81).fill(0);
+    for (let c = 0; c < 8; c++) board[c] = c + 1;
+    const candidates = M.compute_all_candidates(board);
+    const expl = M.find_naked_single(board, candidates);
+    assert.ok(expl);
+    assert.strictEqual(expl.technique, M.TECHNIQUE_NAKED_SINGLE);
+    assert.strictEqual(expl.action, 'place');
+    assert.strictEqual(expl.target, 8);
+    assert.strictEqual(expl.digit, 9);
+    assert.deepStrictEqual(expl.cells, [8]);
+    assert.ok(M.hint_text(expl).indexOf('Single nu') === 0);
+});
+
+test('hint finders: none apply on an empty grid', () => {
+    const board = new Array(81).fill(0);
+    const candidates = M.compute_all_candidates(board);
+    assert.strictEqual(M.find_naked_single(board, candidates), null);
+    assert.strictEqual(M.find_hidden_single(board, candidates), null);
+    assert.strictEqual(M.find_locked_candidates(board, candidates), null);
+    assert.strictEqual(M.find_naked_pair(board, candidates), null);
+    assert.strictEqual(M.find_hidden_pair(board, candidates), null);
+    assert.strictEqual(M.find_x_wing(board, candidates), null);
+});
+
+test('explain_hint: points out a wrong placed digit', () => {
+    reset_engine();
+    load_puzzle(SIMPLE_PUZZLE);
+    // Cell 2 is empty in the puzzle; its solution digit is 4. Place 5.
+    M.place_value(2, 5);
+    const result = M.explain_hint();
+    assert.strictEqual(result.type, 'error');
+    assert.strictEqual(result.cell, 2);
+    assert.ok(result.text.indexOf('incorrect') !== -1);
+});
+
+test('explain_hint: explains a placement technique on a fresh puzzle', () => {
+    reset_engine();
+    load_puzzle(SIMPLE_PUZZLE);
+    const result = M.explain_hint();
+    assert.strictEqual(result.type, 'technique');
+    // Deterministic on SIMPLE_PUZZLE: naked single at row 5, column 5 (index 40).
+    assert.strictEqual(result.explanation.technique, M.TECHNIQUE_NAKED_SINGLE);
+    assert.strictEqual(result.explanation.action, 'place');
+    assert.strictEqual(result.explanation.target, 40);
+    assert.strictEqual(result.explanation.digit, 5);
+    // Ghost set, grid untouched.
+    assert.strictEqual(M.hint_cell, 40);
+    assert.strictEqual(M.hint_value, 5);
+    assert.strictEqual(M.grid[40], 0);
+    assert.ok(result.text.indexOf('Single nu') === 0);
+});
+
+test('explain_hint: falls back to a ghost when no technique applies', () => {
+    reset_engine();
+    load_puzzle(SIMPLE_PUZZLE);
+    // Empty grid: no technique applies anywhere.
+    M.grid = new Array(81).fill(0);
+    M.given = new Array(81).fill(false);
+    const result = M.explain_hint();
+    assert.strictEqual(result.type, 'fallback');
+    assert.ok(M.hint_cell >= 0);
+    assert.strictEqual(M.hint_value, M.solution[M.hint_cell]);
+    assert.ok(result.text.indexOf('hypothèse') !== -1);
+});
+
+test('explain_hint: returns null when hints are disabled', () => {
+    reset_engine();
+    load_puzzle(SIMPLE_PUZZLE);
+    M.hints_enabled = false;
+    assert.strictEqual(M.explain_hint(), null);
+});
+
 /* ---------- erase_cell ---------- */
 
 test('erase_cell: clears a player-placed value', () => {
@@ -1146,6 +1284,8 @@ test('controls: redo, check and daily buttons are wired in the HTML', () => {
         'the daily button belongs to the new-game modal');
     // Undo and redo form a joined visual group.
     assert.match(html, /<div class="btn-group">[\s\S]*id="btn-undo"[\s\S]*id="btn-redo"[\s\S]*<\/div>/);
+    // The teachable-hint explanation line exists under the board.
+    assert.match(html, /<div id="hint-line" class="hint-line hidden"><\/div>/);
     assert.ok(!html.includes('opt-validity'), 'the validity checkbox is removed');
 });
 

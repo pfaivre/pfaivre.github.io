@@ -25,7 +25,9 @@ import {
     TECHNIQUE_LOCKED_CANDIDATES, TECHNIQUE_NAKED_PAIR, TECHNIQUE_HIDDEN_PAIR,
     TECHNIQUE_X_WING, TECHNIQUE_BACKTRACKING,
     compute_candidates, compute_all_candidates, popcount9,
-    logical_solve, rate_difficulty
+    logical_solve, rate_difficulty,
+    find_naked_single, find_hidden_single, find_locked_candidates,
+    find_naked_pair, find_hidden_pair, find_x_wing
 } from './sudoku-logic-solver.mjs';
 
 // Re-export logic-solver symbols for consumers that import from the engine.
@@ -34,7 +36,9 @@ export {
     TECHNIQUE_LOCKED_CANDIDATES, TECHNIQUE_NAKED_PAIR, TECHNIQUE_HIDDEN_PAIR,
     TECHNIQUE_X_WING, TECHNIQUE_BACKTRACKING,
     compute_candidates, compute_all_candidates, popcount9,
-    logical_solve, rate_difficulty
+    logical_solve, rate_difficulty,
+    find_naked_single, find_hidden_single, find_locked_candidates,
+    find_naked_pair, find_hidden_pair, find_x_wing
 };
 
 export var CELL_COUNT = 81;
@@ -647,6 +651,132 @@ export function request_hint() {
     hint_cell = idx;
     hint_value = solution[idx];
     return { index: idx, value: solution[idx] };
+}
+
+/* ---------- teachable hints ---------- */
+
+// French cell name: 'ligne X, colonne Y' (1-based).
+function cell_name(index) {
+    return 'ligne ' + (row_of(index) + 1) + ', colonne ' + (col_of(index) + 1);
+}
+
+function unit_name(unit, unit_index) {
+    if (unit === 'row') return 'ligne ' + (unit_index + 1);
+    if (unit === 'col') return 'colonne ' + (unit_index + 1);
+    return 'bloc ' + (unit_index + 1);
+}
+
+// Format the French explanation text for a technique explanation object
+// produced by the solver's find_* functions.
+export function hint_text(expl) {
+    switch (expl.technique) {
+        case TECHNIQUE_NAKED_SINGLE:
+            return 'Single nu : la case ' + cell_name(expl.target) +
+                ' n\'accepte que le ' + expl.digit + '.';
+        case TECHNIQUE_HIDDEN_SINGLE:
+            return 'Single caché : dans la ' + unit_name(expl.unit, expl.unit_index) +
+                ', le ' + expl.digit + ' ne peut aller que dans cette case.';
+        case TECHNIQUE_LOCKED_CANDIDATES:
+            if (expl.mode === 'pointing') {
+                return 'Candidats verrouillés : dans le ' + unit_name('box', expl.unit_index) +
+                    ', le ' + expl.digit + ' n\'apparaît que sur la ' +
+                    unit_name(expl.unit2, expl.unit2_index) +
+                    ' — on peut l\'éliminer du reste de cette ' +
+                    (expl.unit2 === 'row' ? 'ligne' : 'colonne') + '.';
+            }
+            return 'Candidats verrouillés : sur la ' + unit_name(expl.unit, expl.unit_index) +
+                ', le ' + expl.digit + ' n\'apparaît que dans le ' +
+                unit_name('box', expl.unit2_index) +
+                ' — on peut l\'éliminer du reste de ce bloc.';
+        case TECHNIQUE_NAKED_PAIR:
+            return 'Paire nue : les cases ' + cell_name(expl.cells[0]) + ' et ' +
+                cell_name(expl.cells[1]) + ' de la ' + unit_name(expl.unit, expl.unit_index) +
+                ' ne peuvent contenir que le ' + expl.digit + ' et le ' + expl.digit2 +
+                ' — on peut éliminer ces chiffres des autres cases.';
+        case TECHNIQUE_HIDDEN_PAIR:
+            return 'Paire cachée : dans la ' + unit_name(expl.unit, expl.unit_index) +
+                ', le ' + expl.digit + ' et le ' + expl.digit2 +
+                ' ne peuvent aller que dans les cases ' + cell_name(expl.cells[0]) +
+                ' et ' + cell_name(expl.cells[1]) +
+                ' — les autres candidats de ces cases sont éliminés.';
+        case TECHNIQUE_X_WING:
+            var rows = {};
+            var cols = {};
+            for (var i = 0; i < 4; i++) {
+                rows[row_of(expl.cells[i])] = true;
+                cols[col_of(expl.cells[i])] = true;
+            }
+            var row_keys = Object.keys(rows);
+            var col_keys = Object.keys(cols);
+            var lines = 'les lignes ' + (parseInt(row_keys[0]) + 1) + ' et ' +
+                (parseInt(row_keys[1]) + 1) + ' et les colonnes ' +
+                (parseInt(col_keys[0]) + 1) + ' et ' + (parseInt(col_keys[1]) + 1);
+            if (expl.mode === 'row') {
+                return 'X-Wing : le ' + expl.digit + ' forme un rectangle sur ' + lines +
+                    ' — on peut l\'éliminer des autres cases de ces colonnes.';
+            }
+            return 'X-Wing : le ' + expl.digit + ' forme un rectangle sur ' + lines +
+                ' — on peut l\'éliminer des autres cases de ces lignes.';
+        default:
+            return '';
+    }
+}
+
+// Teachable hint: explain the next logical step on the player's current
+// grid. Returns one of:
+//   { type: 'error', cell, text }           a placed digit contradicts the solution
+//   { type: 'technique', explanation, text } the first applicable technique
+//   { type: 'fallback', index, value, text } no logical step: ghost a solution digit
+// Returns null when hints are disabled, there is no solution, or the game
+// is over. Side effect: for 'place' techniques and the fallback, the ghost
+// hint state (hint_cell/hint_value) is set, like request_hint.
+export function explain_hint() {
+    if (phase !== PHASE_PLAYING || !solution || !hints_enabled) return null;
+
+    // Wrong move first: a player-placed digit that contradicts the solution.
+    for (var i = 0; i < CELL_COUNT; i++) {
+        if (!given[i] && grid[i] !== EMPTY && grid[i] !== solution[i]) {
+            return {
+                type: 'error',
+                cell: i,
+                text: 'Attention : la case ' + cell_name(i) + ' contient un chiffre incorrect.'
+            };
+        }
+    }
+
+    // First applicable technique, easiest first, on the current grid.
+    var work = grid.slice();
+    var candidates = compute_all_candidates(work);
+    var finders = [find_naked_single, find_hidden_single, find_locked_candidates,
+        find_naked_pair, find_hidden_pair, find_x_wing];
+    for (var f = 0; f < finders.length; f++) {
+        var expl = finders[f](work, candidates);
+        if (expl) {
+            if (expl.action === 'place') {
+                hint_cell = expl.target;
+                hint_value = expl.digit;
+            }
+            return { type: 'technique', explanation: expl, text: hint_text(expl) };
+        }
+    }
+
+    // No logical step applies: fall back to ghosting a solution digit,
+    // flagged as a guess (the situation may require backtracking).
+    var empty_cells = [];
+    for (var i = 0; i < CELL_COUNT; i++) {
+        if (!given[i] && grid[i] === EMPTY) empty_cells.push(i);
+    }
+    if (empty_cells.length === 0) return null;
+    var idx = empty_cells[Math.floor(Math.random() * empty_cells.length)];
+    hint_cell = idx;
+    hint_value = solution[idx];
+    return {
+        type: 'fallback',
+        index: idx,
+        value: solution[idx],
+        text: 'Indice : ' + cell_name(idx) + ' = ' + solution[idx] +
+            ' (cette situation demande une hypothèse).'
+    };
 }
 
 /* ---------- persistence ---------- */

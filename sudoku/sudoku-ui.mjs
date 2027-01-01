@@ -18,7 +18,7 @@ import {
     row_of, col_of, peer_indices,
     find_conflicts,
     new_game, new_daily_game, date_string,
-    place_value, undo, redo, erase_cell, request_hint, clear_hint,
+    place_value, undo, redo, erase_cell, request_hint, explain_hint, clear_hint,
     restore_game
 } from './sudoku-engine.mjs';
 import {
@@ -35,6 +35,9 @@ export var conflict_set = new Set();
 export var pending_announcement = '';
 export var number_buttons = [];
 export var win_animation_played = false;
+// Current teachable-hint result (from explain_hint): drives the hint line
+// and the gold/error cell highlights. Cleared on any grid interaction.
+export var hint_info = null;
 
 // Cached DOM elements (populated during boot, never change).
 var board_el = null;
@@ -46,6 +49,7 @@ export function set_cell_buttons(v) { cell_buttons = v; }
 export function set_conflict_set(v) { conflict_set = v; }
 export function set_pending_announcement(v) { pending_announcement = v; }
 export function set_number_buttons(v) { number_buttons = v; }
+export function set_hint_info(v) { hint_info = v; }
 
 /* ---------- rendering ---------- */
 
@@ -64,6 +68,7 @@ export function render_board() {
     update_board();
     render_number_pad();
     render_status();
+    render_hint_line();
     maybe_play_win_animation();
 }
 
@@ -104,6 +109,15 @@ function update_board() {
             grid[selected] === v && !is_selected;
         var is_hint_ghost = (i === hint_cell && v === EMPTY);
         var is_player_filled = !is_given && v !== EMPTY;
+        var is_hint_target = false;
+        var is_hint_error = false;
+        if (hint_info) {
+            if (hint_info.type === 'error') {
+                is_hint_error = (i === hint_info.cell);
+            } else if (hint_info.type === 'technique') {
+                is_hint_target = hint_info.explanation.cells.indexOf(i) !== -1;
+            }
+        }
 
         btn.textContent = v === EMPTY ? (is_hint_ghost ? String(hint_value) : '') : String(v);
         btn.className = 'sudoku-cell';
@@ -119,12 +133,16 @@ function update_board() {
         if (is_same_value) btn.classList.add('same-value');
         if (v === EMPTY) btn.classList.add('empty');
         if (is_hint_ghost) btn.classList.add('hint-ghost');
+        if (is_hint_target) btn.classList.add('hint-target');
+        if (is_hint_error) btn.classList.add('hint-error');
 
         var label = 'Ligne ' + (r + 1) + ', colonne ' + (c + 1);
         if (v !== EMPTY) label += ', ' + v;
         else if (is_hint_ghost) label += ', indice ' + hint_value;
         if (is_given) label += ' (donné)';
         if (has_conflict) label += ' (conflit)';
+        if (is_hint_target) label += ' (case de l\'indice)';
+        if (is_hint_error) label += ' (erreur)';
         btn.setAttribute('aria-label', label);
         btn.setAttribute('aria-selected', is_selected ? 'true' : 'false');
     }
@@ -194,6 +212,21 @@ function render_status() {
             status_el.textContent = (daily_date ? 'Défi du jour : ' : '') + remaining;
             status_el.className = '';
         }
+    }
+}
+
+// Visible explanation line under the board for the current teachable hint.
+// Not a live region itself: announcements go through announce() (move-echo).
+function render_hint_line() {
+    if (typeof document === 'undefined') return;
+    var line = document.getElementById('hint-line');
+    if (!line) return;
+    if (hint_info && hint_info.text) {
+        line.textContent = hint_info.text;
+        line.classList.remove('hidden');
+    } else {
+        line.textContent = '';
+        line.classList.add('hidden');
     }
 }
 
@@ -306,7 +339,7 @@ function on_erase_click() {
 }
 
 function handle_cell_select(idx) {
-    clear_hint();
+    clear_hint_display();
     // Activating the already-selected cell again toggles the selection off.
     set_selected(idx === selected ? -1 : idx);
     if (typeof document !== 'undefined') {
@@ -320,6 +353,7 @@ function do_place(idx, value) {
     if (place_value(idx, value)) {
         // The grid changed: any shown conflicts are stale.
         conflict_set = new Set();
+        hint_info = null;
         var r = row_of(idx);
         var c = col_of(idx);
         announce('Ligne ' + (r + 1) + ', colonne ' + (c + 1) + ' : ' + value);
@@ -330,15 +364,22 @@ function do_place(idx, value) {
 function do_erase(idx) {
     if (erase_cell(idx)) {
         conflict_set = new Set();
+        hint_info = null;
         announce('Case effacée.');
     }
     render_board();
 }
 
 function deselect() {
-    clear_hint();
+    clear_hint_display();
     set_selected(-1);
     render_board();
+}
+
+// Clear the ghost hint and the teachable-hint display together.
+function clear_hint_display() {
+    clear_hint();
+    hint_info = null;
 }
 
 /* ---------- controls ---------- */
@@ -347,6 +388,7 @@ function on_undo_click() {
     if (sudoku_tour_active) return;
     if (undo()) {
         conflict_set = new Set();
+        hint_info = null;
         announce('Coup annulé.');
     }
     render_board();
@@ -356,6 +398,7 @@ function on_redo_click() {
     if (sudoku_tour_active) return;
     if (redo()) {
         conflict_set = new Set();
+        hint_info = null;
         announce('Coup rétabli.');
     }
     render_board();
@@ -375,12 +418,19 @@ function on_check_click() {
 
 function on_hint_click() {
     if (sudoku_tour_active) return;
-    var result = request_hint();
+    var result = explain_hint();
+    hint_info = result;
     if (result) {
-        var r = row_of(result.index);
-        var c = col_of(result.index);
-        announce('Indice : ligne ' + (r + 1) + ', colonne ' + (c + 1) + ' = ' + result.value);
-        set_selected(result.index);
+        announce(result.text);
+        // Draw attention to the relevant cell: the placement target, the
+        // fallback cell, or the erroneous cell.
+        if (result.type === 'error') {
+            set_selected(result.cell);
+        } else if (result.type === 'fallback') {
+            set_selected(result.index);
+        } else if (result.explanation.action === 'place') {
+            set_selected(result.explanation.target);
+        }
     }
     render_board();
 }
@@ -404,6 +454,7 @@ function on_daily_click() {
         return;
     }
     conflict_set = new Set();
+    hint_info = null;
     reset_win_animation();
     new_daily_game(today);
     update_hint_button();
@@ -503,6 +554,7 @@ function on_start_new_game() {
     };
     close_modal();
     conflict_set = new Set();
+    hint_info = null;
     reset_win_animation();
     new_game(diff, options);
     update_hint_button();

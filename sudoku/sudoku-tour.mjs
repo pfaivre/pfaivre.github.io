@@ -22,7 +22,7 @@ import {
     set_hint_cell, set_hint_value, set_save_suspended,
     place_value, undo, clear_hint, request_hint, find_conflicts
 } from './sudoku-engine.mjs';
-import { render_board, reset_win_animation, set_conflict_set, conflict_set } from './sudoku-ui.mjs';
+import { render_board, reset_win_animation, set_conflict_set, conflict_set, set_hint_info } from './sudoku-ui.mjs';
 
 export var SUDOKU_TOUR_STORAGE_KEY = 'sudoku-guided-tour-seen';
 
@@ -293,6 +293,7 @@ export function sudoku_tour_install_step(index) {
     set_history([]);
     set_redo_stack([]);
     set_conflict_set(new Set());
+    set_hint_info(null);
     set_phase(PHASE_PLAYING);
     set_selected(spec.selected !== undefined ? spec.selected : -1);
     set_difficulty('easy');
@@ -338,6 +339,7 @@ export function sudoku_tour_restore() {
     set_save_suspended(saved.save_suspended);
     // Demo conflicts must not linger on the restored player board.
     set_conflict_set(new Set());
+    set_hint_info(null);
     sudoku_tour_active = false;
     sudoku_tour_action_complete = false;
     sudoku_tour_completed = false;

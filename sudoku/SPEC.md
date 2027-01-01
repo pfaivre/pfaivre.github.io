@@ -188,10 +188,23 @@ redoing the winning move wins the game again.
 
 ### 5.2 Hints
 
-The **Indice** button reveals the correct digit for a randomly chosen empty,
-non-given cell. The hint is placed as a normal player move (recorded in undo
-history). Hints are unlimited across all difficulty tiers, but disabled on the
-daily challenge (see 5.8) — the **Indice** button is hidden there.
+The **Indice** button explains the next logical step on the current grid
+instead of just revealing a digit:
+
+- If a placed digit contradicts the solution, the hint points out the
+  erroneous cell (row, column) without revealing the correct digit.
+- Otherwise the first applicable logical technique — naked single, hidden
+  single, locked candidates, naked pair, hidden pair, X-Wing, easiest
+  first — is explained in French on a hint line under the board, with the
+  involved cells highlighted in gold; placement techniques also ghost the
+  digit in the target cell.
+- If no technique applies, the hint falls back to ghosting a solution
+  digit, flagged as a situation requiring a guess.
+
+The explanation is announced to screen readers and cleared on the next
+interaction (selection, placement, erasure, undo, redo, new game). Hints
+are unlimited across all difficulty tiers, but disabled on the daily
+challenge (see 5.8) — the **Indice** button is hidden there.
 
 ### 5.3 New game
 
@@ -283,6 +296,8 @@ The game presents a single screen:
    - **Number pad:** digits 1–9 and an erase button in a 5-column grid.
    - **Status bar:** remaining cells, conflict count after a check, or win
      message.
+   - **Hint line:** teachable-hint explanation under the board (hidden when
+     no hint is active).
    - **Controls:** a joined « Annuler »/« Rétablir » (undo/redo) button
      group, then « Indice » (hint) and « Vérifier » (conflict check)
      buttons.
@@ -342,7 +357,7 @@ normally.
 - The board uses `role="grid"` with `role="gridcell"` cells, `aria-rowindex`,
   `aria-colindex`, and descriptive `aria-label` attributes.
 - A polite live region (`aria-live="polite"`) announces placements, erasures,
-  undos, redos, hints, conflict checks, and wins.
+  undos, redos, hints and their explanations, conflict checks, and wins.
 - The new-game modal uses `role="dialog"` with `aria-modal="true"` and focus
   management.
 - Reduced-motion preferences are respected.
