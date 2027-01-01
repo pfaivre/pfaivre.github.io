@@ -81,9 +81,10 @@ export function shortest_angle_delta(from, to) {
 //   import '../ui/frame.mjs';    // read_insets, compute_ui_layout (resize calls them)
 //   import '../render/camera.mjs'; // clamp_camera, clamp_board_zoom (resize calls them)
 // The constructor calls this.resize(), which invokes those prototype methods.
-// Pages that also call frame(), set_map(), or draw() need the full extension
-// set (sprites, text, particles, effects, toudou, butterfly, board, background,
-// ui, transition) — see src/ui/app.mjs for the canonical import list.
+// Pages that also call frame(), set_map(), draw(), or sync_theme_to_screen()
+// need the full extension set (sprites, text, particles, effects, toudou,
+// butterfly, board, background, ui, transition) — see src/ui/app.mjs for the
+// canonical import list.
 export function Renderer(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
@@ -153,6 +154,7 @@ export function Renderer(canvas) {
     this.deck_flash = 0;
     this.decor = [];
     this.grassField = null;
+    this.grassFieldCache = null;
     // Reduced-motion: read once, then track changes live via a single
     // MediaQueryList. A transition in flight when the OS setting flips must
     // cancel instantly (the transition module re-reads this.reduced every
@@ -335,12 +337,13 @@ Renderer.prototype.resize = function() {
 // while the game screen derives from the current map's tier. This is the
 // screen-switch boundary, called by navigation.show_screen after
 // screen_name changes. set_map (below) is a game-screen operation and
-// derives from the new map's tier directly; the atlas swap and cache
-// mechanics live in set_theme (sprites.mjs).
+// derives from the new map's tier directly; the atlas swap lives in
+// set_theme (sprites.mjs), and grass exposure sync lives in background.mjs.
 Renderer.prototype.sync_theme_to_screen = function() {
     var theme = (this.screen_name === 'game' && this.map)
         ? theme_for_tier(this.map.tier) : THEMES.meadow;
     this.set_theme(theme.id);
+    this.sync_grass_field_to_screen();
 };
 
 // set_map additionally calls: set_theme (sprites.mjs — the environment theme

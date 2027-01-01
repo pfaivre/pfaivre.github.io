@@ -58,6 +58,7 @@ For browser-level checks, use:
 - `tests/test-ui.html` for the UI flow;
 - `tests/test-render.html` for rendering;
 - `tests/test-seasonal-button-cache.html` for real-canvas seasonal cache, raw-clip, transition-capture, and scale/phase regressions;
+- `tests/test-grass-field.html` for real-canvas grass baking, RNG/fallback compatibility, and renderer cache identity;
 - `debug/index.html` for the debug-page index and browser harness links;
 - `debug/sprites.html`, `debug/autotile.html`, `debug/audio.html`,
   `debug/particles.html`, `debug/transitions.html`, `debug/glow.html`,
@@ -112,7 +113,7 @@ scope; Node tools, tests, and standalone debug pages stay outside `src/`.
 | `src/render/sprites.mjs` | Atlas loading, sprite drawing/tinting, glow/ground-shadow caches, and the environment-theme atlas bake (`set_theme`, `_theme_atlas` — extends `Renderer.prototype`) |
 | `src/ui/frame.mjs` | Viewport frame wiring: the safe-area probe (`AGFrame.read_safe_insets`), canvas-relative insets, `compute_ui_layout`, and `draw_ui_framed` — the single UI-draw transform choke point every UI-draw path uses (extends `Renderer.prototype`) |
 | `src/render/animations.mjs` | Sprite animation timing and frame selection (`ANIMS`, `anim_frame`, `anim_frames`, `anim_duration`) |
-| `src/render/grass.mjs` | Procedural grass and meadow field bakers (`bake_grass_field`, `bake_meadow_field`) and color ladders |
+| `src/render/grass.mjs` | Procedural grass and meadow field bakers and color ladders; `bake_grass_field_canvas` owns the fresh-canvas accelerated route, while context/RNG callers retain legacy `bake_grass_field` |
 | `src/render/themes.mjs` | Pure data: environment themes (meadow/autumn/winter per 6-level band, SPEC §3.4), `theme_for_tier`, per-sprite-rect recolor rules — leaf module, zero imports |
 | `src/render/` — `background.mjs`, `board.mjs`, `text.mjs`, `ui.mjs`, `particles.mjs`, `toudou.mjs`, `butterfly.mjs`, `effects.mjs` | Focused drawing and effect modules (extend `Renderer.prototype`) |
 | `src/render/seasonal-button-cache.mjs` | Seasonal level-button artwork, clip-safe bounded raster caches, and wood-face presentation policy |
@@ -200,7 +201,10 @@ or `src/render/renderer.mjs`, which are already large.
   `resize()` returns whether anything changed, so duplicate notifications at an unchanged
   viewport never count), the intro meadow bakes at reduced density (`INTRO_DRAG_DENSITY`,
   part of the intro key via `intro_bg_density()`); the first quiet frame rebakes at full
-  density. One-off resizes keep the full bake.
+  density. One-off resizes keep the full bake. The island grass field has a separate
+  one-entry `grassFieldCache` keyed by seed/theme/dimensions: `set_map` publishes
+  successful bakes atomically, while navigation only clears or restores a key-matching
+  exposure through `sync_grass_field_to_screen()` and never bakes.
 - Gesture changes must preserve explicit ownership and cancellation on new pointers,
   `pointercancel`, screen/map changes, follow mode, and reduced-motion changes. Add
   regression tests for interrupted drags, flings, and snap-back.
