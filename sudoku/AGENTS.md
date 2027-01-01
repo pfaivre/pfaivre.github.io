@@ -10,7 +10,7 @@ include puzzle generation with unique solutions, technique-based difficulty
 rating (human-style logical solver), on-demand conflict checking
 (« Vérifier » button), toggleable peer and same-value highlights, undo/redo,
 ghost hints, a daily challenge (same grid on every device, difficulty rotating
-daily), persistent games, keyboard/touch controls, a number pad, a
+daily, played without hints, started from the new-game modal), persistent games, keyboard/touch controls, a number pad, a
 release-notes modal with an unseen-news indicator, and an 8-step interactive
 guided tour.
 
@@ -47,7 +47,7 @@ graph provides. Every top-level declaration is exported through a getter or
 setter (reassigned bindings like `grid` or `phase` read live). A `localStorage`
 stub is injected for persistence tests.
 
-The 107 tests cover: coordinate helpers (row/col/box/peer indices), placement
+The 108 tests cover: coordinate helpers (row/col/box/peer indices), placement
 validation, solution validation, on-demand conflict detection, the backtracking
 solver (MRV heuristic), solution counting, candidate computation (bitmask), the
 human-style logical solver (naked/hidden singles, locked candidates, naked/
@@ -97,14 +97,14 @@ and boots on `DOMContentLoaded`, guarded by `typeof document !== 'undefined' &&
 | `sudoku-logic-solver.mjs` | Human-style logical solver for difficulty rating. Technique constants (`TECHNIQUE_*`), candidate computation (9-bit masks), 6 technique functions (naked/hidden singles, locked candidates, naked/hidden pairs, X-Wing), `logical_solve()`, `rate_difficulty()`. Imports coordinate helpers from the engine. Pure and DOM-free. |
 | `sudoku-engine.mjs` | Rules, 81-element numeric board (0–9, 0 = empty), puzzle generation (diagonal-box seeding + backtracking solver + uniqueness-checked digging with technique-based rating; optional seeded PRNG for the daily challenge), pure on-demand conflict detection (`find_conflicts`), undo history and redo stack, ghost hint preview, persistence. Owns `puzzle`/`solution`/`grid`/`given`/`history`/`redo_stack`/`phase`/`selected`/`difficulty`/`daily_date`/`hints_enabled`/`highlights_enabled`/`hint_cell`/`hint_value`/`save_suspended` + their setters. Re-exports logic-solver symbols. Pure and DOM-free. |
 | `sudoku-tour.mjs` | 8-step interactive guided tour with demo puzzle, highlights, simulated actions, fake-game save/restore, first-run seen persistence. Imports game state and setters from the engine, `render_board` from the UI. |
-| `sudoku-ui.mjs` | DOM rendering (board, number pad, status), click/keyboard input, new-game modal, release-notes modal (header button, focus trap, seen-version tracking), controls (undo/redo/hint/check/daily — conflicts shown on demand via « Vérifier », cleared when the grid changes), guided tour wiring, boot (on `DOMContentLoaded`). Owns `cell_buttons`/`conflict_set`/`pending_announcement`/`number_buttons` + setters, and `modal_last_focus` (internal to the modal focus restore). Loaded last. |
+| `sudoku-ui.mjs` | DOM rendering (board, number pad, status), click/keyboard input, new-game modal (difficulty, options, daily challenge button), release-notes modal (header button, focus trap, seen-version tracking), controls (joined undo/redo group, hint, check — conflicts shown on demand via « Vérifier », cleared when the grid changes), guided tour wiring, boot (on `DOMContentLoaded`). Owns `cell_buttons`/`conflict_set`/`pending_announcement`/`number_buttons` + setters, and `modal_last_focus` (internal to the modal focus restore). Loaded last. |
 | `sudoku.css` | Board grid, cells, number pad, status, modal, release notes, tour panel, accessibility styles, dark mode, reduced motion, forced colors. |
 | `sw.js` | Versioned offline cache (`sudoku-v4`) and network-first fetch handler. |
 | `manifest.webmanifest` | Standalone PWA metadata and icon declarations. |
 | `SPEC.md` | Product specification: rules, generation algorithm, difficulty rating, controls, accessibility. |
 | `icons/` | `sudoku.svg`, `icon-180.png`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`. |
 | `icons/generate-icons.py` | Python/PIL script that renders the PNG icons from the SVG design. Run `python3 generate-icons.py` from `icons/` to regenerate. Requires `pillow` (`pip install pillow`). The board transform (rotate/zoom/anchor constants) and the digit positions are duplicated in `sudoku.svg` and this script — keep both in sync when changing the design. The maskable PNG is a generator-only variant: the regular composition with the board zoomed out to `MASKABLE_ZOOM` (2.25) while keeping the same top-left corner anchor, so more grid is visible with the background around it. |
-| `sudoku.test.js` | 107 `node:test` cases with the inline `mjsToClassic` module loader. |
+| `sudoku.test.js` | 108 `node:test` cases with the inline `mjsToClassic` module loader. |
 | `sudoku-tour.test.js` | 22 `node:test` cases for the guided tour (step definitions, state save/restore, navigation, persistence suspension). |
 
 ### Engine details

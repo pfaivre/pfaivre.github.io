@@ -777,6 +777,24 @@ test('daily: seeded generation is deterministic', () => {
     assert.deepStrictEqual(a.solution, b.solution);
 });
 
+test('daily: hints are disabled on the daily challenge', () => {
+    reset_engine();
+    M.new_daily_game('2027-01-14');
+    assert.strictEqual(M.hints_enabled, false);
+    assert.strictEqual(M.request_hint(), null);
+    // Persisted: a reload keeps hints off.
+    M.puzzle = null;
+    M.solution = null;
+    M.grid = null;
+    M.given = null;
+    M.history = [];
+    M.redo_stack = [];
+    M.phase = 'playing';
+    M.hints_enabled = true;
+    assert.strictEqual(M.restore_game(), true);
+    assert.strictEqual(M.hints_enabled, false);
+});
+
 test('daily: new_game clears the daily date', () => {
     reset_engine();
     M.new_daily_game('2027-01-14');
@@ -1123,6 +1141,11 @@ test('controls: redo, check and daily buttons are wired in the HTML', () => {
     assert.match(html, /<button id="btn-redo"[^>]*>Rétablir<\/button>/);
     assert.match(html, /<button id="btn-check"[^>]*>Vérifier<\/button>/);
     assert.match(html, /<button id="btn-daily"[^>]*>Défi du jour<\/button>/);
+    // The daily button lives in the new-game modal, not the section head.
+    assert.ok(html.indexOf('id="btn-daily"') > html.indexOf('id="new-game-modal"'),
+        'the daily button belongs to the new-game modal');
+    // Undo and redo form a joined visual group.
+    assert.match(html, /<div class="btn-group">[\s\S]*id="btn-undo"[\s\S]*id="btn-redo"[\s\S]*<\/div>/);
     assert.ok(!html.includes('opt-validity'), 'the validity checkbox is removed');
 });
 

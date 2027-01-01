@@ -558,10 +558,12 @@ export function new_game(diff, options) {
 // Start the daily challenge for the given date ('YYYY-MM-DD'): the same
 // grid for every player, with a difficulty that rotates daily. Generation
 // is seeded from the date, so the puzzle is identical on every device.
+// Hints are disabled: every player faces the same grid under the same
+// conditions.
 export function new_daily_game(date_str) {
     var diff = daily_difficulty(date_str);
     var gen = generate_puzzle(diff, make_rng(daily_seed(date_str)));
-    start_game(gen, diff, null);
+    start_game(gen, diff, { hints_enabled: false });
     daily_date = date_str;
     persist_game();
 }

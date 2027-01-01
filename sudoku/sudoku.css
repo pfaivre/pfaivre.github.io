@@ -284,6 +284,31 @@ body {
     margin-top: 12px;
 }
 
+/* Joined button group (undo + redo), same pattern as the rummikub
+   validate/draw group: the two buttons share a square seam — no radius on
+   the touching edges, just a thin divider. Each button otherwise keeps its
+   own shadow and moves independently on hover/press. */
+.btn-group {
+    display: flex;
+}
+
+.btn-group .control-button {
+    border-radius: 0;
+}
+
+.btn-group .control-button:first-child {
+    border-radius: 8px 0 0 8px;
+}
+
+.btn-group .control-button:last-child {
+    border-radius: 0 8px 8px 0;
+}
+
+/* the seam between the two buttons */
+.btn-group .control-button + .control-button {
+    margin-left: 1px;
+}
+
 /* ---------- guided tour ---------- */
 
 .sudoku-tour-panel {

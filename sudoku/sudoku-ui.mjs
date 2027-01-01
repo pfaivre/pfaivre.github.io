@@ -393,6 +393,8 @@ function on_new_game_click() {
 function on_daily_click() {
     if (sudoku_tour_active) return;
     var today = date_string(new Date());
+    // The button lives in the new-game modal: close it first.
+    if (is_new_game_modal_open()) close_modal();
     if (daily_date === today) {
         // Today's challenge is already the current game: keep progress.
         announce(phase === PHASE_WON
@@ -406,7 +408,7 @@ function on_daily_click() {
     new_daily_game(today);
     update_hint_button();
     render_board();
-    announce('Défi du jour : ' + DIFFICULTIES[difficulty].name);
+    announce('Défi du jour : ' + DIFFICULTIES[difficulty].name + ' (sans indice)');
 }
 
 /* ---------- modal ---------- */

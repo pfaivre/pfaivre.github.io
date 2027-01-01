@@ -11,7 +11,7 @@ import { version_number } from './sudoku-version.mjs';
 export var RELEASE_NOTES = [
     { version: 'v4',
         notes: [
-            'Défi du jour : une nouvelle grille chaque jour, identique sur tous les appareils, avec une difficulté qui alterne (facile, moyen, difficile).',
+            'Défi du jour : une nouvelle grille chaque jour, identique sur tous les appareils, sans indice, avec une difficulté qui alterne (facile, moyen, difficile).',
             'Rétablir : le bouton « Rétablir » rétablit le dernier coup annulé, tant qu\'aucun nouveau coup n\'a été joué.',
             'Vérifier : les conflits ne sont plus surlignés automatiquement ; le bouton « Vérifier » les révèle à la demande.',
             'Icône : grille en gros plan inclinée à 45° sur un fond bleu dégradé, avec une variante « maskable » qui montre davantage de grille.',

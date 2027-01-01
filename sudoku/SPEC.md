@@ -190,7 +190,8 @@ redoing the winning move wins the game again.
 
 The **Indice** button reveals the correct digit for a randomly chosen empty,
 non-given cell. The hint is placed as a normal player move (recorded in undo
-history). Hints are unlimited across all difficulty tiers.
+history). Hints are unlimited across all difficulty tiers, but disabled on the
+daily challenge (see 5.8) — the **Indice** button is hidden there.
 
 ### 5.3 New game
 
@@ -199,7 +200,8 @@ The **Nouvelle partie** button opens a modal with three difficulty options
 new puzzle at that tier. The current game is discarded without confirmation.
 The modal also offers two option checkboxes, both enabled by default:
 hints (« Activer les indices ») and peer/same-value highlights
-(« Surligner les cases liées et les mêmes chiffres »).
+(« Surligner les cases liées et les mêmes chiffres »), plus a
+**Défi du jour** button that starts the daily challenge (see 5.8).
 
 ### 5.4 Status and announcements
 
@@ -257,14 +259,16 @@ in `sw.js` (a test polices that pair).
 
 ### 5.8 Daily challenge
 
-The **Défi du jour** button starts the daily challenge: a puzzle generated
-deterministically from the current date (seeded PRNG), identical on every
-device, with a difficulty that rotates through the three tiers day by day.
-While a daily game is active, the win message becomes « Bravo ! Défi du jour
-terminé. ». Starting the challenge while today's daily game is already the
-current game keeps the player's progress (or announces it as completed); a
-regular **Nouvelle partie** leaves the daily challenge. The daily date is
-stored in the game save (`daily_date`) and restored on reload.
+The **Défi du jour** button in the new-game modal starts the daily challenge:
+a puzzle generated deterministically from the current date (seeded PRNG),
+identical on every device, with a difficulty that rotates through the three
+tiers day by day. Hints are disabled on the daily challenge (the **Indice**
+button is hidden) so every player faces the same grid under the same
+conditions. While a daily game is active, the win message becomes « Bravo !
+Défi du jour terminé. ». Starting the challenge while today's daily game is
+already the current game keeps the player's progress (or announces it as
+completed); a regular **Nouvelle partie** leaves the daily challenge. The
+daily date is stored in the game save (`daily_date`) and restored on reload.
 
 ## 6. Screens and user interface
 
@@ -273,18 +277,18 @@ The game presents a single screen:
 1. **Header:** back link to the home page, app icon, title « Sudoku », and
    the « Nouveautés » button (orange while unseen news exist).
 2. **Game section:**
-   - **Section head:** « Nouvelle partie » and « Défi du jour » buttons and
-     title.
+   - **Section head:** « Nouvelle partie » button and title.
    - **Board:** 9×9 grid with 3×3 box separators (thick borders) and cell
      separators (thin borders).
    - **Number pad:** digits 1–9 and an erase button in a 5-column grid.
    - **Status bar:** remaining cells, conflict count after a check, or win
      message.
-   - **Controls:** « Annuler » (undo), « Rétablir » (redo), « Indice » (hint)
-     and « Vérifier » (conflict check) buttons.
+   - **Controls:** a joined « Annuler »/« Rétablir » (undo/redo) button
+     group, then « Indice » (hint) and « Vérifier » (conflict check)
+     buttons.
 3. **New-game modal:** difficulty radio buttons (Facile/Moyen/Difficile) with
-   bar-chart icons, two option checkboxes (hints, highlights), « Annuler » and
-   « Commencer » buttons.
+   bar-chart icons, two option checkboxes (hints, highlights), and
+   « Annuler », « Défi du jour », « Commencer » buttons.
 4. **Release-notes modal:** « Notes de version » title, scrollable notes
    list, and a « Fermer » button.
 

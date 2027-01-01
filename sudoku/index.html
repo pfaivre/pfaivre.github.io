@@ -47,7 +47,6 @@
       <div class="section-head">
         <div class="section-actions">
           <button id="btn-new-game" class="control-button subtle" type="button" title="Recommencer une partie">Nouvelle partie</button>
-          <button id="btn-daily" class="control-button subtle" type="button" title="Jouer la grille du jour, identique pour tous">Défi du jour</button>
           <button id="btn-sudoku-tour" class="control-button subtle" type="button" title="Découvrir les règles avec une démonstration guidée">Guide</button>
         </div>
         <h2 class="title" id="game-title">Sudoku</h2>
@@ -80,8 +79,10 @@
       <div id="move-echo" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
       <div id="controls">
-        <button id="btn-undo" class="control-button subtle" type="button" title="Annuler le dernier coup">Annuler</button>
-        <button id="btn-redo" class="control-button subtle" type="button" title="Rétablir le coup annulé">Rétablir</button>
+        <div class="btn-group">
+          <button id="btn-undo" class="control-button subtle" type="button" title="Annuler le dernier coup">Annuler</button>
+          <button id="btn-redo" class="control-button subtle" type="button" title="Rétablir le coup annulé">Rétablir</button>
+        </div>
         <button id="btn-hint" class="control-button subtle" type="button" title="Révéler une case">Indice</button>
         <button id="btn-check" class="control-button subtle" type="button" title="Signaler les cases en conflit">Vérifier</button>
       </div>
@@ -157,6 +158,7 @@
 
       <div class="modal-buttons">
         <button id="btn-cancel-new-game" class="control-button subtle" type="button">Annuler</button>
+        <button id="btn-daily" class="control-button subtle" type="button" title="Jouer la grille du jour, identique pour tous, sans indice">Défi du jour</button>
         <button id="btn-start-new-game" class="control-button primary" type="button">Commencer</button>
       </div>
     </div>
