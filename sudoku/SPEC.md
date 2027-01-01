@@ -32,8 +32,9 @@ Boxes (3×3 subgrids) are numbered 1–9 left to right, top to bottom.
 
 A digit `d` (1–9) may be placed in an empty, non-given cell only if `d` does not
 already appear in the same row, the same column, or the same 3×3 box. The game
-does not prevent illegal placements — conflicts are highlighted in red, and the
-status bar reports the number of conflicts. The player is free to experiment.
+does not prevent illegal placements — conflicts are revealed on demand via the
+**Vérifier** button (see 2.4), never automatically. The player is free to
+experiment.
 
 Placing a digit in a cell that already contains a player-filled digit replaces it
 (the previous value is recorded in the undo history). Placing the same digit that
@@ -48,10 +49,18 @@ win and the completed board remains visible.
 
 ### 2.4 Conflict detection
 
-After each placement, the game scans for conflicts: any two cells in the same row,
-column, or box that contain the same digit. Conflicting cells are highlighted with
-a red background and red text. The status bar shows the count of conflicting cells.
-Conflicts do not block play — they are visual feedback only.
+Conflicts are checked on demand: the **Vérifier** button scans the grid for
+any two cells in the same row, column, or box that contain the same digit.
+Conflicting cells are highlighted with a red background and red text, and the
+status bar shows the count of conflicting cells. A clean check shows
+« Aucun conflit visible. » on the hint line under the board (and announces
+it to screen readers); the message clears on the next grid interaction,
+like a hint. The button only sees visible duplicates on the
+current board, never the solution, so its verdict says nothing about whether
+the placed digits are correct. Conflicts do not block play —
+they are visual feedback only. The highlighting is cleared whenever the grid
+changes (placement, erasure, undo, redo, new game), so a shown check never
+goes stale.
 
 ## 3. Puzzle generation and difficulty
 
@@ -139,9 +148,8 @@ closest match is returned.
 Double-tap zoom is disabled on the page (`touch-action: manipulation`);
 panning and pinch-zoom remain available.
 
-The number pad shows digits 1–9 plus an erase button. While validity checking
-is enabled, digits that have been placed 9 times (all instances on the board)
-are disabled; with validity checking off, entry is unrestricted.
+The number pad shows digits 1–9 plus an erase button. Entry is unrestricted —
+conflict feedback is on demand via the **Vérifier** button.
 
 ### 4.2 Keyboard
 
@@ -165,7 +173,8 @@ The board provides visual aids:
   background.
 - **Same-value cells** (cells containing the same digit as the selected cell):
   darker blue background and bold text.
-- **Conflict cells:** red background and red text.
+- **Conflict cells:** red background and red text (shown on demand via
+  **Vérifier**, cleared when the grid changes).
 - **Given cells:** bold dark text on a subtle gray background.
 
 Peer and same-value highlighting can be turned off in the new-game modal
@@ -174,42 +183,67 @@ conflict styling is unaffected.
 
 ## 5. Game features
 
-### 5.1 Undo
+### 5.1 Undo and redo
 
 Every placement and erasure is recorded in an undo history. The **Annuler**
-button (or the undo action) reverts the most recent move. Undo is available
-until the history is empty. Undoing after a win reverts the game to the playing
-state.
+button reverts the most recent move and pushes it onto a redo stack; the
+**Rétablir** button reapplies the last undone move. Any new move clears the
+redo stack. Undo is available until the history is empty, redo until the redo
+stack is empty. Undoing after a win reverts the game to the playing state;
+redoing the winning move wins the game again.
 
 ### 5.2 Hints
 
-The **Indice** button reveals the correct digit for a randomly chosen empty,
-non-given cell. The hint is placed as a normal player move (recorded in undo
-history). Hints are unlimited across all difficulty tiers.
+The **Indice** button explains the next logical step on the current grid
+instead of just revealing a digit:
+
+- Error detection never compares against the solution, so a hint cannot
+  reveal a wrong move before the player could prove it. Only
+  board-provable contradictions are flagged, most visible first: a visible
+  duplicate (the player-placed cell is named), an empty cell with zero
+  candidates, or an impasse derived by the taught techniques (no cell
+  named — the proof identifies no single culprit). A wrong move that
+  nothing proves yet stays silent.
+- Otherwise the first applicable logical technique — naked single, hidden
+  single, locked candidates, naked pair, hidden pair, X-Wing, easiest
+  first — is explained in French on a hint line under the board. The
+  involved cells are ringed in gold: the target cell more strongly (full
+  ring plus a light wash) than the supporting cells (dim ring). Placement
+  techniques also ghost the digit in the target cell — only the glyph is
+  faded, never the whole cell.
+- If no technique applies, the hint says so without revealing any digit:
+  the situation requires a guess.
+
+The explanation is announced to screen readers and cleared on the next
+interaction (selection, placement, erasure, undo, redo, new game). Hints
+are unlimited across all difficulty tiers, but disabled on the daily
+challenge (see 5.7) — the **Indice** button is hidden there.
 
 ### 5.3 New game
 
 The **Nouvelle partie** button opens a modal with three difficulty options
 (Facile, Moyen, Difficile). Selecting a difficulty and confirming generates a
 new puzzle at that tier. The current game is discarded without confirmation.
-The modal also offers three option checkboxes, all enabled by default:
-hints (« Activer les indices »), validity checking (« Vérification de
-validité »), and peer/same-value highlights (« Surligner les cases liées et
-les mêmes chiffres »).
+The modal also offers two option checkboxes, both enabled by default:
+hints (« Activer les indices ») and peer/same-value highlights
+(« Surligner les cases liées et les mêmes chiffres »), plus a
+**Défi du jour** button that starts the daily challenge (see 5.7).
 
 ### 5.4 Status and announcements
 
 - The status bar shows the number of remaining empty cells during play, the
-  number of conflicts when conflicts exist, and a congratulatory message on win.
+  number of conflicts after a **Vérifier** check, and a congratulatory message
+  on win. While a daily challenge is active, the status is prefixed with
+  « Défi du jour ».
 - A screen-reader live region announces each placement (row, column, digit),
-  erasures, undos, hints, and the win.
+  erasures, undos, redos, hints, conflict checks, and the win.
 
 ### 5.5 Persistence
 
 The current game is saved to `localStorage` after every move and on new game.
 The save includes: puzzle, solution, current grid, given-cell mask, undo
-history, game phase, difficulty, hints enabled, validity checking enabled, and
-highlights enabled.
+history, redo stack, game phase, difficulty, daily challenge date, hints
+enabled, and highlights enabled.
 On page load, a valid save is restored automatically. Won games are retained
 (the completed board survives reload). Invalid or corrupt save data is
 discarded and a fresh game is started.
@@ -223,9 +257,9 @@ automatically on first visit (tracked via `sudoku-guided-tour-seen` in
 localStorage) and can be reopened anytime via the **Guide** button.
 
 The tour temporarily replaces the game state with a demo puzzle, walks through
-selecting cells, placing digits, conflict detection, ghost hints, and undo,
-then restores the player's real game. Persistence is suspended during the tour
-so demo moves are never saved.
+selecting cells, placing digits, on-demand conflict checking (**Vérifier**),
+ghost hints, and undo, then restores the player's real game. Persistence is
+suspended during the tour so demo moves are never saved.
 
 Tour steps: objectif → grille → selection → placement → conflits → indices →
 annuler → gagne.
@@ -237,17 +271,31 @@ lifted above its neighbours so the glow is never clipped or covered; the fixed
 keypad's ring is likewise drawn inside on mobile, where the pad spans the full
 viewport width.
 
-### 5.7 Release notes
+### 5.7 Daily challenge
 
-The **Nouveautés** button in the header opens the « Notes de version » modal,
-which lists the releases newer than the last one the player consulted
-(newest first); once every release has been consulted, it shows the latest
-release's notes. The button stays orange while the running version is newer
-than the last one the player consulted; opening the modal records the newest
-shown version as seen (storage key: `sudoku-version-seen`, kept separate from
-the game save). The running version is derived from the newest entry of
-`RELEASE_NOTES` in `sudoku-release-notes.mjs` and must match the `CACHE` name
-in `sw.js` (a test polices that pair).
+The **Défi du jour** button in the new-game modal starts the daily challenge:
+a puzzle generated deterministically from the current date (seeded PRNG),
+identical on every device, with a difficulty that rotates through the three
+tiers day by day. Hints are disabled on the daily challenge (the **Indice**
+button is hidden) so every player faces the same grid under the same
+conditions. While a daily game is active, the win message becomes « Bravo !
+Défi du jour terminé. ». Starting the challenge while today's daily game is
+already the current game keeps the player's progress (or announces it as
+completed); a regular **Nouvelle partie** leaves the daily challenge. The
+daily date is stored in the game save (`daily_date`) and restored on reload.
+
+### 5.8 Release notes
+
+The header « Nouveautés » button opens the release-notes modal. The button
+stays orange (class `has-news`) while the current version is newer than the
+last version the player has seen. Opening the modal shows every entry newer
+than the seen version and records the newest as seen, so the button loses its
+orange state on close; when nothing is newer, the newest entry is shown
+display-only without moving the seen marker (an older tab cannot overwrite a
+newer tab's recorded version). Entries live in `sudoku-release-notes.mjs`,
+newest first; the newest entry's version is the running version and must match
+the `CACHE` name in `sw.js`. The modal traps focus and closes on Escape or
+« Fermer ».
 
 ## 6. Screens and user interface
 
@@ -260,10 +308,17 @@ The game presents a single screen:
    - **Board:** 9×9 grid with 3×3 box separators (thick borders) and cell
      separators (thin borders).
    - **Number pad:** digits 1–9 and an erase button in a 5-column grid.
-   - **Status bar:** remaining cells, conflict count, or win message.
-   - **Controls:** « Annuler » (undo) and « Indice » (hint) buttons.
+   - **Status bar:** remaining cells, conflict count after a check, or win
+     message.
+   - **Hint line:** teachable-hint explanation under the board (fixed height,
+     visually hidden when no hint is active, so showing a hint never shifts
+     the layout).
+   - **Controls:** a joined « Annuler »/« Rétablir » (undo/redo) button
+     group, then « Indice » (hint) and « Vérifier » (conflict check)
+     buttons.
 3. **New-game modal:** difficulty radio buttons (Facile/Moyen/Difficile) with
-   bar-chart icons, « Annuler » and « Commencer » buttons.
+   bar-chart icons, two option checkboxes (hints, highlights), and
+   « Annuler », « Défi du jour », « Commencer » buttons.
 4. **Release-notes modal:** « Notes de version » title, scrollable notes
    list, and a « Fermer » button.
 
@@ -283,8 +338,8 @@ the repository:
 - **Peer cells:** very light blue background.
 - **Same-value cells:** light blue background, bold text.
 - **Conflict cells:** red text (#c0392b) on light red background (#fdeae8).
-- **Number pad:** outlined buttons with accent-colored digits. Disabled digits
-  (placed 9 times) are dimmed.
+- **Number pad:** outlined buttons with accent-colored digits. Digits are never
+  blocked by placement count — conflict feedback is on demand via **Vérifier**.
 
 ### 7.2 Dark mode
 
@@ -302,7 +357,8 @@ The board scales to `min(92vw, 480px)`, clamped to the container width so it
 never overflows on narrow desktop windows, and stays square via `aspect-ratio`.
 The number pad uses a 5-column grid on all screen sizes. Touch targets are at
 least 44px on small screens. On screens up to 480px wide, the number pad and
-the « Annuler »/« Indice » controls leave the flow and form a fixed bottom
+the controls (« Annuler », « Rétablir », « Indice », « Vérifier ») leave the
+flow and form a fixed bottom
 stack (number pad directly above the controls, safe-area aware), with matching
 bottom padding on the page content so nothing hides behind it; the status line
 stays in the scrolling flow, right below the grid. On tall phones the board is
@@ -316,14 +372,14 @@ normally.
 - The board uses `role="grid"` with `role="gridcell"` cells, `aria-rowindex`,
   `aria-colindex`, and descriptive `aria-label` attributes.
 - A polite live region (`aria-live="polite"`) announces placements, erasures,
-  undos, hints, conflicts, and wins.
+  undos, redos, hints and their explanations, conflict checks, and wins.
 - The new-game modal uses `role="dialog"` with `aria-modal="true"` and focus
   management.
 - Reduced-motion preferences are respected.
 - Dark mode and forced-colors (high contrast) modes are supported.
 - The layout adapts to desktop and mobile screens with safe-area insets.
 - The installable PWA launches standalone and caches its application shell
-  for offline play (service worker: `sudoku-v3`).
+  for offline play (service worker: `sudoku-v4`).
 
 ## 9. Scope exclusions
 

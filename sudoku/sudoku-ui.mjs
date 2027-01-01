@@ -12,12 +12,13 @@
 import {
     CELL_COUNT, EMPTY, DIFFICULTIES,
     PHASE_PLAYING, PHASE_WON,
-    grid, given, phase, selected,
-    hints_enabled, validity_enabled, highlights_enabled, hint_cell, hint_value,
+    grid, given, phase, selected, difficulty, daily_date,
+    hints_enabled, highlights_enabled,
     set_selected,
     row_of, col_of, peer_indices,
     find_conflicts,
-    new_game, place_value, undo, erase_cell, request_hint, clear_hint,
+    new_game, new_daily_game, date_string,
+    place_value, undo, redo, erase_cell, explain_hint,
     restore_game
 } from './sudoku-engine.mjs';
 import {
@@ -34,6 +35,10 @@ export var conflict_set = new Set();
 export var pending_announcement = '';
 export var number_buttons = [];
 export var win_animation_played = false;
+// Message on the hint line: a teachable-hint result (from explain_hint,
+// drives the gold/error cell highlights) or a clean Vérifier result
+// ({ type: 'check' }, text only). Cleared on any grid interaction.
+export var hint_info = null;
 
 // Cached DOM elements (populated during boot, never change).
 var board_el = null;
@@ -45,6 +50,7 @@ export function set_cell_buttons(v) { cell_buttons = v; }
 export function set_conflict_set(v) { conflict_set = v; }
 export function set_pending_announcement(v) { pending_announcement = v; }
 export function set_number_buttons(v) { number_buttons = v; }
+export function set_hint_info(v) { hint_info = v; }
 
 /* ---------- rendering ---------- */
 
@@ -53,7 +59,8 @@ export function render_board() {
     if (!board_el) board_el = document.getElementById('board');
     if (!board_el || !grid) return;
 
-    conflict_set = find_conflicts(grid);
+    // Conflicts are NOT recomputed here: they are only shown on demand
+    // (« Vérifier » button) and cleared whenever the grid changes.
 
     // Build cells once, then update.
     if (cell_buttons.length === 0) {
@@ -62,6 +69,7 @@ export function render_board() {
     update_board();
     render_number_pad();
     render_status();
+    render_hint_line();
     maybe_play_win_animation();
 }
 
@@ -100,10 +108,37 @@ function update_board() {
             peers.indexOf(i) !== -1;
         var is_same_value = highlights_enabled && selected >= 0 && v !== EMPTY &&
             grid[selected] === v && !is_selected;
-        var is_hint_ghost = (i === hint_cell && v === EMPTY);
+        // The ghost digit derives from the current hint message: a placement
+        // technique ghosts its digit in the target cell. No separate engine
+        // state — replacing or clearing hint_info removes the ghost.
+        var is_hint_ghost = false;
+        var ghost_value = 0;
+        if (hint_info && hint_info.type === 'technique' &&
+            hint_info.explanation.action === 'place') {
+            is_hint_ghost = (i === hint_info.explanation.target && v === EMPTY);
+            ghost_value = hint_info.explanation.digit;
+        }
         var is_player_filled = !is_given && v !== EMPTY;
+        var is_hint_target = false;
+        var is_hint_focus = false;
+        var is_hint_error = false;
+        if (hint_info) {
+            if (hint_info.type === 'error') {
+                // `cells` lists every cell to highlight; `cell` is the blamed
+                // cell (-1 when the board proves only a conflict, not a culprit).
+                var err_cells = hint_info.cells ||
+                    (hint_info.cell >= 0 ? [hint_info.cell] : []);
+                is_hint_error = err_cells.indexOf(i) !== -1;
+            } else if (hint_info.type === 'technique') {
+                // The target cell dominates; the other involved cells are
+                // context (dimmer ring).
+                is_hint_focus = (i === hint_info.explanation.target);
+                is_hint_target = !is_hint_focus &&
+                    hint_info.explanation.cells.indexOf(i) !== -1;
+            }
+        }
 
-        btn.textContent = v === EMPTY ? (is_hint_ghost ? String(hint_value) : '') : String(v);
+        btn.textContent = v === EMPTY ? (is_hint_ghost ? String(ghost_value) : '') : String(v);
         btn.className = 'sudoku-cell';
         var r = row_of(i);
         var c = col_of(i);
@@ -117,12 +152,18 @@ function update_board() {
         if (is_same_value) btn.classList.add('same-value');
         if (v === EMPTY) btn.classList.add('empty');
         if (is_hint_ghost) btn.classList.add('hint-ghost');
+        if (is_hint_target) btn.classList.add('hint-target');
+        if (is_hint_focus) btn.classList.add('hint-focus');
+        if (is_hint_error) btn.classList.add('hint-error');
 
         var label = 'Ligne ' + (r + 1) + ', colonne ' + (c + 1);
         if (v !== EMPTY) label += ', ' + v;
-        else if (is_hint_ghost) label += ', indice ' + hint_value;
+        else if (is_hint_ghost) label += ', indice ' + ghost_value;
         if (is_given) label += ' (donné)';
         if (has_conflict) label += ' (conflit)';
+        if (is_hint_target) label += ' (case liée à l\'indice)';
+        if (is_hint_focus) label += ' (case de l\'indice)';
+        if (is_hint_error) label += hint_info.cell >= 0 ? ' (erreur)' : ' (chiffre en double)';
         btn.setAttribute('aria-label', label);
         btn.setAttribute('aria-selected', is_selected ? 'true' : 'false');
     }
@@ -157,16 +198,12 @@ function render_number_pad() {
         number_buttons.push(erase_btn);
     }
 
-    // Update disabled state: with validity checking on, a digit is disabled
-    // once all 9 instances are placed; with it off the player enters freely.
-    // Buttons also stay disabled when no editable cell is selected.
-    var counts = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-    for (var i = 0; i < CELL_COUNT; i++) {
-        if (grid[i] !== EMPTY) counts[grid[i]]++;
-    }
+    // Update disabled state: buttons stay disabled when no editable cell
+    // is selected. Digits are never blocked by count — conflict feedback
+    // is on demand via the « Vérifier » button.
     for (var n = 1; n <= 9; n++) {
         var btn = number_buttons[n - 1];
-        btn.disabled = (validity_enabled && counts[n] >= 9) || selected < 0 || given[selected];
+        btn.disabled = selected < 0 || given[selected];
     }
 }
 
@@ -176,9 +213,12 @@ function render_status() {
     if (!status_el) return;
 
     if (phase === PHASE_WON) {
-        status_el.textContent = 'Bravo ! Grille complétée.';
+        var won_msg = daily_date
+            ? 'Bravo ! Défi du jour terminé.'
+            : 'Bravo ! Grille complétée.';
+        status_el.textContent = won_msg;
         status_el.className = 'status-won';
-        announce('Bravo ! Grille complétée.');
+        announce(won_msg);
     } else {
         var conflicts = conflict_set.size;
         if (conflicts > 0) {
@@ -189,10 +229,23 @@ function render_status() {
             for (var i = 0; i < CELL_COUNT; i++) {
                 if (grid[i] === EMPTY) empty_count++;
             }
-            status_el.textContent = empty_count + ' case' + (empty_count > 1 ? 's' : '') + ' restante' + (empty_count > 1 ? 's' : '') + '.';
+            var remaining = empty_count + ' case' + (empty_count > 1 ? 's' : '') + ' restante' + (empty_count > 1 ? 's' : '') + '.';
+            status_el.textContent = (daily_date ? 'Défi du jour : ' : '') + remaining;
             status_el.className = '';
         }
     }
+}
+
+// Visible message line under the board: the current teachable hint or a
+// clean Vérifier result. Not a live region itself: announcements go through
+// announce() (move-echo). The line keeps its fixed height whether empty or
+// not (CSS :empty hides it visually), so showing a message never shifts
+// the layout.
+function render_hint_line() {
+    if (typeof document === 'undefined') return;
+    var line = document.getElementById('hint-line');
+    if (!line) return;
+    line.textContent = hint_info && hint_info.text ? hint_info.text : '';
 }
 
 function maybe_play_win_animation() {
@@ -223,7 +276,7 @@ export function reset_win_animation() {
     }
 }
 
-function update_hint_button() {
+export function update_hint_button() {
     if (typeof document === 'undefined') return;
     if (!hint_button) hint_button = document.getElementById('btn-hint');
     if (hint_button) {
@@ -304,7 +357,7 @@ function on_erase_click() {
 }
 
 function handle_cell_select(idx) {
-    clear_hint();
+    clear_hint_display();
     // Activating the already-selected cell again toggles the selection off.
     set_selected(idx === selected ? -1 : idx);
     if (typeof document !== 'undefined') {
@@ -316,6 +369,9 @@ function handle_cell_select(idx) {
 
 function do_place(idx, value) {
     if (place_value(idx, value)) {
+        // The grid changed: any shown conflicts are stale.
+        conflict_set = new Set();
+        hint_info = null;
         var r = row_of(idx);
         var c = col_of(idx);
         announce('Ligne ' + (r + 1) + ', colonne ' + (c + 1) + ' : ' + value);
@@ -325,15 +381,23 @@ function do_place(idx, value) {
 
 function do_erase(idx) {
     if (erase_cell(idx)) {
+        conflict_set = new Set();
+        hint_info = null;
         announce('Case effacée.');
     }
     render_board();
 }
 
 function deselect() {
-    clear_hint();
+    clear_hint_display();
     set_selected(-1);
     render_board();
+}
+
+// Clear the hint display: the ghost derives from hint_info, so clearing
+// the message removes the ghost digit and the cell highlights together.
+function clear_hint_display() {
+    hint_info = null;
 }
 
 /* ---------- controls ---------- */
@@ -341,19 +405,54 @@ function deselect() {
 function on_undo_click() {
     if (sudoku_tour_active) return;
     if (undo()) {
+        conflict_set = new Set();
+        hint_info = null;
         announce('Coup annulé.');
     }
     render_board();
 }
 
-function on_hint_click() {
+function on_redo_click() {
     if (sudoku_tour_active) return;
-    var result = request_hint();
+    if (redo()) {
+        conflict_set = new Set();
+        hint_info = null;
+        announce('Coup rétabli.');
+    }
+    render_board();
+}
+
+// Exported for headless command-level tests (sudoku-ui.test.js).
+export function on_check_click() {
+    if (sudoku_tour_active) return;
+    conflict_set = find_conflicts(grid);
+    var n = conflict_set.size;
+    if (n === 0) {
+        // A clean check must give visible feedback too: show the result on
+        // the hint line (cleared on the next grid interaction, like hints).
+        // Replacing hint_info also removes any previous hint ghost, which
+        // derives from it.
+        hint_info = { type: 'check', text: 'Aucun conflit visible.' };
+        announce('Aucun conflit visible.');
+    } else {
+        announce(n + ' conflit' + (n > 1 ? 's' : '') + ' détecté' + (n > 1 ? 's' : '') + '.');
+    }
+    render_board();
+}
+
+export function on_hint_click() {
+    if (sudoku_tour_active) return;
+    var result = explain_hint();
+    hint_info = result;
     if (result) {
-        var r = row_of(result.index);
-        var c = col_of(result.index);
-        announce('Indice : ligne ' + (r + 1) + ', colonne ' + (c + 1) + ' = ' + result.value);
-        set_selected(result.index);
+        announce(result.text);
+        // Draw attention to the relevant cell when the hint names one:
+        // the erroneous cell or the placement target.
+        if (result.type === 'error') {
+            if (result.cell >= 0) set_selected(result.cell);
+        } else if (result.type === 'technique' && result.explanation.action === 'place') {
+            set_selected(result.explanation.target);
+        }
     }
     render_board();
 }
@@ -361,6 +460,28 @@ function on_hint_click() {
 function on_new_game_click() {
     if (sudoku_tour_active) return;
     open_modal();
+}
+
+function on_daily_click() {
+    if (sudoku_tour_active) return;
+    var today = date_string(new Date());
+    // The button lives in the new-game modal: close it first.
+    if (is_new_game_modal_open()) close_modal();
+    if (daily_date === today) {
+        // Today's challenge is already the current game: keep progress.
+        announce(phase === PHASE_WON
+            ? 'Défi du jour déjà terminé.'
+            : 'Défi du jour en cours.');
+        render_board();
+        return;
+    }
+    conflict_set = new Set();
+    hint_info = null;
+    reset_win_animation();
+    new_daily_game(today);
+    update_hint_button();
+    render_board();
+    announce('Défi du jour : ' + DIFFICULTIES[difficulty].name + ' (sans indice)');
 }
 
 /* ---------- modal ---------- */
@@ -448,14 +569,14 @@ function on_start_new_game() {
     var selected_diff = document.querySelector('input[name="game-difficulty"]:checked');
     var diff = selected_diff ? selected_diff.value : 'medium';
     var hints_cb = document.getElementById('opt-hints');
-    var validity_cb = document.getElementById('opt-validity');
     var highlights_cb = document.getElementById('opt-highlights');
     var options = {
         hints_enabled: hints_cb ? hints_cb.checked : true,
-        validity_enabled: validity_cb ? validity_cb.checked : true,
         highlights_enabled: highlights_cb ? highlights_cb.checked : true
     };
     close_modal();
+    conflict_set = new Set();
+    hint_info = null;
     reset_win_animation();
     new_game(diff, options);
     update_hint_button();
@@ -563,10 +684,19 @@ function boot() {
     var btn_new = document.getElementById('btn-new-game');
     if (btn_new) btn_new.addEventListener('click', on_new_game_click);
 
+    var btn_daily = document.getElementById('btn-daily');
+    if (btn_daily) btn_daily.addEventListener('click', on_daily_click);
+
     var btn_undo = document.getElementById('btn-undo');
     if (btn_undo) btn_undo.addEventListener('click', on_undo_click);
 
+    var btn_redo = document.getElementById('btn-redo');
+    if (btn_redo) btn_redo.addEventListener('click', on_redo_click);
+
     if (hint_button) hint_button.addEventListener('click', on_hint_click);
+
+    var btn_check = document.getElementById('btn-check');
+    if (btn_check) btn_check.addEventListener('click', on_check_click);
 
     var btn_cancel = document.getElementById('btn-cancel-new-game');
     if (btn_cancel) btn_cancel.addEventListener('click', close_modal);

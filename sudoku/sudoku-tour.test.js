@@ -43,6 +43,8 @@ function make_storage() {
 function load_tour(storage) {
     return new Function('localStorage',
         readModule('../storage.mjs') + '\n' +
+        readModule('sudoku-techniques.mjs') + '\n' +
+        readModule('sudoku-board.mjs') + '\n' +
         readModule('sudoku-logic-solver.mjs') + '\n' +
         readModule('sudoku-engine.mjs') + '\n' +
         readModule('sudoku-version.mjs') + '\n' +
@@ -55,7 +57,8 @@ function load_tour(storage) {
         'sudoku_tour_open, sudoku_tour_close, sudoku_tour_maybe_open,' +
         'on_sudoku_tour_next, on_sudoku_tour_previous,' +
         'sudoku_tour_clamp_index,' +
-        'new_game, place_value, undo, request_hint, clear_hint,' +
+        'new_game, place_value, undo, explain_hint,' +
+        'set_hint_info,' +
         'get puzzle() { return puzzle; },' +
         'get solution() { return solution; },' +
         'get grid() { return grid; },' +
@@ -63,8 +66,7 @@ function load_tour(storage) {
         'get history() { return history; },' +
         'get phase() { return phase; },' +
         'get selected() { return selected; },' +
-        'get hint_cell() { return hint_cell; },' +
-        'get hint_value() { return hint_value; },' +
+        'get hint_info() { return hint_info; },' +
         'get save_suspended() { return save_suspended; },' +
         'get highlights_enabled() { return highlights_enabled; },' +
         'set highlights_enabled(v) { highlights_enabled = v; },' +
@@ -72,7 +74,8 @@ function load_tour(storage) {
         'get sudoku_tour_action_complete() { return sudoku_tour_action_complete; },' +
         'get sudoku_tour_completed() { return sudoku_tour_completed; },' +
         'get sudoku_tour_step_index() { return sudoku_tour_step_index; },' +
-        'get sudoku_tour_seen() { return sudoku_tour_seen; }' +
+        'get sudoku_tour_seen() { return sudoku_tour_seen; },' +
+        'get conflict_set() { return conflict_set; }' +
         '};')(storage);
 }
 
@@ -158,6 +161,22 @@ test('tour: restore brings back the original game state', () => {
     assert.strictEqual(M.save_suspended, false);
 });
 
+test('tour: restore brings back the hint display', () => {
+    const M = load_tour(make_storage());
+    M.new_game('easy');
+    // An active hint message before the tour (the UI derives the ghost
+    // digit and highlights from hint_info).
+    M.set_hint_info({ type: 'check', text: 'Aucun conflit visible.' });
+
+    M.sudoku_tour_begin();
+    M.sudoku_tour_install_step(0);
+    // The demo clobbers the transient hint state.
+    assert.strictEqual(M.hint_info, null);
+
+    M.sudoku_tour_restore();
+    assert.deepStrictEqual(M.hint_info, { type: 'check', text: 'Aucun conflit visible.' });
+});
+
 /* ---------- install_step ---------- */
 
 test('tour: install_step loads demo puzzle', () => {
@@ -234,25 +253,27 @@ test('tour: next on placement step places the digit', () => {
     assert.strictEqual(M.sudoku_tour_action_complete, true);
 });
 
-test('tour: next on conflict step creates a conflict', () => {
+test('tour: next on conflict step creates and reveals a conflict', () => {
     const M = load_tour(make_storage());
     M.new_game('easy');
     M.sudoku_tour_begin();
     M.sudoku_tour_install_step(4);
     M.on_sudoku_tour_next();
     assert.strictEqual(M.grid[DEMO_CELL_B], 3);
-    // Cell 1 already has 3 — conflict exists.
+    // Cell 1 already has 3 — conflict exists and is revealed (Vérifier).
     assert.strictEqual(M.grid[1], 3);
+    assert.ok(M.conflict_set.size > 0);
 });
 
-test('tour: next on hint step sets ghost state', () => {
+test('tour: next on hint step sets a teachable hint', () => {
     const M = load_tour(make_storage());
     M.new_game('easy');
     M.sudoku_tour_begin();
     M.sudoku_tour_install_step(5);
     M.on_sudoku_tour_next();
-    assert.ok(M.hint_cell >= 0);
-    assert.ok(M.hint_value >= 1 && M.hint_value <= 9);
+    // The demo shows a teachable placement hint, not a bare solution digit.
+    assert.strictEqual(M.hint_info.type, 'technique');
+    assert.strictEqual(M.hint_info.explanation.action, 'place');
 });
 
 test('tour: next on undo step reverts the pre-placed move', () => {
