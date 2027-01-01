@@ -45,6 +45,8 @@ function load_tour(storage) {
         readModule('../storage.mjs') + '\n' +
         readModule('sudoku-logic-solver.mjs') + '\n' +
         readModule('sudoku-engine.mjs') + '\n' +
+        readModule('sudoku-version.mjs') + '\n' +
+        readModule('sudoku-release-notes.mjs') + '\n' +
         readModule('sudoku-ui.mjs') + '\n' +
         readModule('sudoku-tour.mjs') + '\n;return {' +
         'CELL_COUNT, EMPTY, PHASE_PLAYING, PHASE_WON,' +

@@ -150,7 +150,8 @@ are disabled; with validity checking off, entry is unrestricted.
 - **Backspace / Delete / 0:** erase the selected cell.
 - **Enter / Space:** select the focused cell, or deselect it if it is already
   selected.
-- **Escape:** close the new-game modal.
+- **Escape:** close the new-game or release-notes modal (or leave the guided
+  tour).
 
 When a digit is placed via keyboard or number pad, the selection stays on the
 same cell.
@@ -228,6 +229,17 @@ so demo moves are never saved.
 
 Tour steps: objectif → grille → selection → placement → conflits → indices →
 annuler → gagne.
+
+### 5.7 Release notes
+
+The **Nouveautés** button in the header opens the « Notes de version » modal,
+which lists the changes of each release (newest first). The button stays
+orange while the running version is newer than the last one the player
+consulted; opening the modal records the newest shown version as seen
+(storage key: `sudoku-version-seen`, kept separate from the game save). The
+running version is derived from the newest entry of `RELEASE_NOTES` in
+`sudoku-release-notes.mjs` and must match the `CACHE` name in `sw.js` (a test
+polices that pair).
 
 The step's target elements carry a gold spotlight ring that pulsates gently,
 with an inset glow and an outer halo of the same color (a brighter gold in

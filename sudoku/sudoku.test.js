@@ -42,10 +42,15 @@ const localStorage_stub = make_localStorage_stub();
 
 const M = new Function('localStorage',
     readSource('../storage.mjs') + '\n' +
+    readSource('sudoku-version.mjs') + '\n' +
+    readSource('sudoku-release-notes.mjs') + '\n' +
     readSource('sudoku-logic-solver.mjs') + '\n' +
     readSource('sudoku-engine.mjs') + '\n' +
     'return {' +
     'CELL_COUNT, EMPTY, DIFFICULTIES, PHASE_PLAYING, PHASE_WON,' +
+    'version_number, is_newer_version, SUDOKU_VERSION_KEY,' +
+    'load_last_version_seen, save_last_version_seen,' +
+    'RELEASE_NOTES, SUDOKU_VERSION, filter_release_notes,' +
     'TECHNIQUE_NONE, TECHNIQUE_NAKED_SINGLE, TECHNIQUE_HIDDEN_SINGLE,' +
     'TECHNIQUE_LOCKED_CANDIDATES, TECHNIQUE_NAKED_PAIR, TECHNIQUE_HIDDEN_PAIR,' +
     'TECHNIQUE_X_WING, TECHNIQUE_BACKTRACKING,' +
@@ -877,4 +882,91 @@ test('DIFFICULTIES: easy tier only allows singles', () => {
 
 test('DIFFICULTIES: hard tier allows backtracking', () => {
     assert.strictEqual(M.DIFFICULTIES.hard.max_technique, M.TECHNIQUE_BACKTRACKING);
+});
+
+/* ---------- version and release notes ---------- */
+
+test('version: version_number parses the numeric part of a version string', () => {
+    assert.strictEqual(M.version_number('v4'), 4);
+    assert.strictEqual(M.version_number('v1'), 1);
+    assert.strictEqual(M.version_number('v123'), 123);
+    assert.strictEqual(M.version_number(''), 0);
+    assert.strictEqual(M.version_number(null), 0);
+    assert.strictEqual(M.version_number(undefined), 0);
+    assert.strictEqual(M.version_number('abc'), 0);
+    assert.strictEqual(M.version_number('4'), 0);
+});
+
+test('version: is_newer_version compares version numbers', () => {
+    assert.strictEqual(M.is_newer_version('v4', 'v3'), true);
+    assert.strictEqual(M.is_newer_version('v3', 'v3'), false);
+    assert.strictEqual(M.is_newer_version('v3', 'v4'), false);
+    assert.strictEqual(M.is_newer_version('v4', ''), true, 'never-seen counts as older');
+});
+
+test('version: SUDOKU_VERSION matches the sw.js CACHE name', () => {
+    const sw = fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8');
+    const m = /var CACHE = 'sudoku-(v\d+)'/.exec(sw);
+    assert.ok(m, 'sw.js declares a sudoku-vN cache');
+    assert.strictEqual(M.SUDOKU_VERSION, m[1], 'version module and SW cache stay in sync');
+});
+
+test('release notes: RELEASE_NOTES is newest-first and well-formed', () => {
+    assert.ok(Array.isArray(M.RELEASE_NOTES));
+    assert.ok(M.RELEASE_NOTES.length > 0, 'at least one entry');
+    let previous = Infinity;
+    for (const entry of M.RELEASE_NOTES) {
+        assert.ok(/^v\d+$/.test(entry.version), entry.version + ' is a vN string');
+        const num = M.version_number(entry.version);
+        assert.ok(num < previous, 'newest first: ' + previous + ' then ' + entry.version);
+        previous = num;
+        assert.ok(Array.isArray(entry.notes) && entry.notes.length > 0, entry.version + ' has notes');
+        for (const note of entry.notes) {
+            assert.strictEqual(typeof note, 'string');
+            assert.ok(note.length > 0, 'note is non-empty');
+            assert.ok(!note.startsWith('- '), 'note has no list marker prefix: ' + note);
+        }
+    }
+});
+
+test('release notes: newest entry matches SUDOKU_VERSION', () => {
+    assert.strictEqual(M.RELEASE_NOTES[0].version, M.SUDOKU_VERSION,
+        'the newest release-notes entry is the current version');
+});
+
+test('release notes: filter_release_notes returns only newer entries', () => {
+    const notes = [
+        { version: 'v3', notes: ['c'] },
+        { version: 'v2', notes: ['b'] },
+        { version: 'v1', notes: ['a'] },
+    ];
+    assert.deepStrictEqual(M.filter_release_notes(notes, '').map(e => e.version), ['v3', 'v2', 'v1']);
+    assert.deepStrictEqual(M.filter_release_notes(notes, 'v1').map(e => e.version), ['v3', 'v2']);
+    assert.deepStrictEqual(M.filter_release_notes(notes, 'v2').map(e => e.version), ['v3']);
+    assert.deepStrictEqual(M.filter_release_notes(notes, 'v3').map(e => e.version), []);
+    assert.deepStrictEqual(M.filter_release_notes(notes, 'v99').map(e => e.version), []);
+});
+
+test('version seen: load returns empty string when never recorded, round-trips saves', () => {
+    localStorage_stub.removeItem(M.SUDOKU_VERSION_KEY);
+    assert.strictEqual(M.load_last_version_seen(), '');
+    M.save_last_version_seen('v4');
+    assert.strictEqual(M.load_last_version_seen(), 'v4');
+    assert.strictEqual(localStorage_stub.getItem(M.SUDOKU_VERSION_KEY), 'v4');
+    localStorage_stub.removeItem(M.SUDOKU_VERSION_KEY);
+});
+
+test('release notes: HTML controls and offline shell are wired', () => {
+    const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    const sw = fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8');
+    assert.match(html, /<button id="btn-release-notes"[^>]*>Nouveautés<\/button>/);
+    assert.match(html, /<div id="release-notes-modal" class="modal-overlay hidden">/);
+    assert.match(html, /<button id="btn-close-release-notes"[^>]*>Fermer<\/button>/);
+    const versionScript = html.indexOf('<script type="module" src="sudoku-version.mjs"></script>');
+    const notesScript = html.indexOf('<script type="module" src="sudoku-release-notes.mjs"></script>');
+    const uiScript = html.indexOf('<script type="module" src="sudoku-ui.mjs"></script>');
+    assert.ok(versionScript >= 0 && versionScript < uiScript, 'the version module loads before the UI boot');
+    assert.ok(notesScript >= 0 && notesScript < uiScript, 'the release notes load before the UI boot');
+    assert.ok(sw.includes("'./sudoku-version.mjs'"), 'the version module belongs to the offline shell');
+    assert.ok(sw.includes("'./sudoku-release-notes.mjs'"), 'the release notes belong to the offline shell');
 });

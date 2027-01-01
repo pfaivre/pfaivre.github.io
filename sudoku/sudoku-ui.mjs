@@ -25,6 +25,8 @@ import {
     sudoku_tour_open, sudoku_tour_close, sudoku_tour_maybe_open,
     on_sudoku_tour_next, on_sudoku_tour_previous
 } from './sudoku-tour.mjs';
+import { SUDOKU_VERSION, RELEASE_NOTES, filter_release_notes } from './sudoku-release-notes.mjs';
+import { is_newer_version, load_last_version_seen, save_last_version_seen } from './sudoku-version.mjs';
 
 // --- Render-state (owned here) ---
 export var cell_buttons = [];
@@ -363,10 +365,44 @@ function on_new_game_click() {
 
 /* ---------- modal ---------- */
 
-function is_modal_open() {
+// Element that had focus before a modal opened, restored on close.
+export var modal_last_focus = null;
+
+function is_new_game_modal_open() {
     if (typeof document === 'undefined') return false;
     var modal = document.getElementById('new-game-modal');
     return modal && !modal.classList.contains('hidden');
+}
+
+function is_release_notes_modal_open() {
+    if (typeof document === 'undefined') return false;
+    var modal = document.getElementById('release-notes-modal');
+    return modal && !modal.classList.contains('hidden');
+}
+
+function is_modal_open() {
+    return is_new_game_modal_open() || is_release_notes_modal_open();
+}
+
+// Focusable elements of the open modal (new-game first, then release
+// notes), for the Tab focus trap.
+function modal_focusables() {
+    if (typeof document === 'undefined') return [];
+    var overlay = document.getElementById('new-game-modal');
+    if (!overlay || overlay.classList.contains('hidden')) {
+        overlay = document.getElementById('release-notes-modal');
+    }
+    if (!overlay || overlay.classList.contains('hidden')) {
+        return [];
+    }
+    var els = overlay.querySelectorAll('button, input, select, a[href], [tabindex="0"]');
+    var items = [];
+    for (var i = 0; i < els.length; i++) {
+        if (!els[i].disabled) {
+            items.push(els[i]);
+        }
+    }
+    return items;
 }
 
 function open_modal() {
@@ -374,6 +410,7 @@ function open_modal() {
     var modal = document.getElementById('new-game-modal');
     if (modal) {
         modal.classList.remove('hidden');
+        modal_last_focus = document.activeElement;
         var dialog = modal.querySelector('.modal');
         if (dialog) dialog.focus();
     }
@@ -383,6 +420,11 @@ function close_modal() {
     if (typeof document === 'undefined') return;
     var modal = document.getElementById('new-game-modal');
     if (modal) modal.classList.add('hidden');
+    if (modal_last_focus && modal_last_focus !== document.body &&
+        document.contains(modal_last_focus)) {
+        modal_last_focus.focus();
+    }
+    modal_last_focus = null;
 }
 
 function on_start_new_game() {
@@ -403,6 +445,82 @@ function on_start_new_game() {
     update_hint_button();
     render_board();
     announce('Nouvelle partie : ' + DIFFICULTIES[diff].name);
+}
+
+/* ---------- release notes modal ---------- */
+
+// Header button state: orange while the running version is newer than the
+// seen one, neutral once consulted. Called at boot and when the modal closes.
+export function update_notes_link() {
+    if (typeof document === 'undefined') return;
+    var link = document.getElementById('btn-release-notes');
+    if (!link) {
+        return;
+    }
+    var unseen = is_newer_version(SUDOKU_VERSION, load_last_version_seen());
+    link.classList.toggle('has-news', unseen);
+    link.setAttribute('aria-label', unseen ? 'Nouveautés, non lues' : 'Nouveautés');
+}
+
+// Build the release-notes DOM from already-filtered entries: one block per
+// entry, a colored version heading followed by its bullet list.
+export function build_release_notes_content(shown) {
+    var content = document.getElementById('release-notes-content');
+    content.textContent = '';
+    for (var i = 0; i < shown.length; i++) {
+        var entry = shown[i];
+        var section = document.createElement('section');
+        section.className = 'release-notes-entry';
+        var heading = document.createElement('h3');
+        heading.className = 'release-notes-version';
+        heading.textContent = entry.version;
+        section.appendChild(heading);
+        var list = document.createElement('ul');
+        list.className = 'release-notes-list';
+        for (var j = 0; j < entry.notes.length; j++) {
+            var item = document.createElement('li');
+            item.textContent = entry.notes[j];
+            list.appendChild(item);
+        }
+        section.appendChild(list);
+        content.appendChild(section);
+    }
+}
+
+export function open_release_notes_modal() {
+    if (typeof document === 'undefined') return;
+    if (sudoku_tour_active) {
+        return;
+    }
+    var shown = filter_release_notes(RELEASE_NOTES, load_last_version_seen());
+    if (shown.length > 0) {
+        // Genuinely newer entries: record the newest as seen.
+        save_last_version_seen(shown[0].version);
+    } else if (RELEASE_NOTES.length > 0) {
+        // Display-only fallback: never moves the seen marker, so an older
+        // tab cannot overwrite a newer tab's recorded version.
+        shown = [RELEASE_NOTES[0]];
+    } else {
+        return; // no release notes at all: nothing to show
+    }
+    build_release_notes_content(shown);
+    var overlay = document.getElementById('release-notes-modal');
+    overlay.classList.remove('hidden');
+    modal_last_focus = document.activeElement;
+    // Focus the scrollable content (tabindex="0") rather than the card, so
+    // keyboard users can scroll long notes immediately.
+    document.getElementById('release-notes-content').focus();
+}
+
+export function close_release_notes_modal() {
+    if (typeof document === 'undefined') return;
+    document.getElementById('release-notes-modal').classList.add('hidden');
+    update_notes_link();
+    if (modal_last_focus && modal_last_focus !== document.body &&
+        document.contains(modal_last_focus)) {
+        modal_last_focus.focus();
+    }
+    modal_last_focus = null;
 }
 
 /* ---------- boot ---------- */
@@ -441,6 +559,14 @@ function boot() {
     var btn_start = document.getElementById('btn-start-new-game');
     if (btn_start) btn_start.addEventListener('click', on_start_new_game);
 
+    var btn_notes = document.getElementById('btn-release-notes');
+    if (btn_notes) btn_notes.addEventListener('click', open_release_notes_modal);
+
+    var btn_close_notes = document.getElementById('btn-close-release-notes');
+    if (btn_close_notes) btn_close_notes.addEventListener('click', close_release_notes_modal);
+
+    update_notes_link();
+
     // Wire up guided tour.
     var btn_tour = document.getElementById('btn-sudoku-tour');
     if (btn_tour) btn_tour.addEventListener('click', sudoku_tour_open);
@@ -459,6 +585,12 @@ function boot() {
     if (modal) {
         modal.addEventListener('click', function(e) {
             if (e.target === modal) close_modal();
+        });
+    }
+    var notes_modal = document.getElementById('release-notes-modal');
+    if (notes_modal) {
+        notes_modal.addEventListener('click', function(e) {
+            if (e.target === notes_modal) close_release_notes_modal();
         });
     }
 
@@ -481,11 +613,36 @@ function boot() {
                 e.preventDefault();
                 e.stopImmediatePropagation();
                 sudoku_tour_close();
-            } else if (is_modal_open()) {
+            } else if (is_new_game_modal_open()) {
                 close_modal();
+            } else if (is_release_notes_modal_open()) {
+                close_release_notes_modal();
             } else if (selected >= 0) {
                 deselect();
             }
+        }
+    });
+
+    // Keep Tab focus cycling inside the open modal (either one); Escape
+    // closes it, handled above.
+    document.addEventListener('keydown', function(e) {
+        if (e.key !== 'Tab' || !is_modal_open()) {
+            return;
+        }
+        var items = modal_focusables();
+        if (items.length === 0) {
+            return;
+        }
+        var first = items[0];
+        var last = items[items.length - 1];
+        var active = document.activeElement;
+        var inside = items.indexOf(active) !== -1;
+        if (e.shiftKey && (!inside || active === first)) {
+            e.preventDefault();
+            last.focus();
+        } else if (!e.shiftKey && (!inside || active === last)) {
+            e.preventDefault();
+            first.focus();
         }
     });
 
