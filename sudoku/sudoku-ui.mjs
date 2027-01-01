@@ -385,7 +385,10 @@ function is_modal_open() {
 }
 
 // Focusable elements of the open modal (new-game first, then release
-// notes), for the Tab focus trap.
+// notes), for the Tab focus trap. A radio group counts as a single Tab
+// stop — the checked radio, or the first radio when none is checked —
+// matching native keyboard navigation (listing every radio would let the
+// trap's first/last logic disagree with the browser and let focus escape).
 function modal_focusables() {
     if (typeof document === 'undefined') return [];
     var overlay = document.getElementById('new-game-modal');
@@ -397,10 +400,23 @@ function modal_focusables() {
     }
     var els = overlay.querySelectorAll('button, input, select, a[href], [tabindex="0"]');
     var items = [];
+    var radio_stop = {};
     for (var i = 0; i < els.length; i++) {
-        if (!els[i].disabled) {
-            items.push(els[i]);
+        var el = els[i];
+        if (el.disabled) {
+            continue;
         }
+        if (el.type === 'radio' && el.name) {
+            if (radio_stop[el.name] === undefined) {
+                radio_stop[el.name] = items.length;
+                items.push(el);
+            }
+            if (el.checked) {
+                items[radio_stop[el.name]] = el;
+            }
+            continue;
+        }
+        items.push(el);
     }
     return items;
 }
@@ -595,6 +611,12 @@ function boot() {
 
     // Deselect when clicking outside the grid, number pad, and controls.
     document.addEventListener('click', function(e) {
+        // Clicks inside a modal overlay (close button, backdrop) must not
+        // reach the deselect logic: the overlay's own click handler has
+        // already hidden it by the time this document-level handler runs,
+        // so is_modal_open() alone cannot tell these clicks apart from
+        // genuine outside clicks.
+        if (e.target && e.target.closest && e.target.closest('.modal-overlay')) return;
         if (is_modal_open() || sudoku_tour_active) return;
         var target = e.target;
         if (board_el && board_el.contains(target)) return;

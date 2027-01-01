@@ -230,17 +230,6 @@ so demo moves are never saved.
 Tour steps: objectif → grille → selection → placement → conflits → indices →
 annuler → gagne.
 
-### 5.7 Release notes
-
-The **Nouveautés** button in the header opens the « Notes de version » modal,
-which lists the changes of each release (newest first). The button stays
-orange while the running version is newer than the last one the player
-consulted; opening the modal records the newest shown version as seen
-(storage key: `sudoku-version-seen`, kept separate from the game save). The
-running version is derived from the newest entry of `RELEASE_NOTES` in
-`sudoku-release-notes.mjs` and must match the `CACHE` name in `sw.js` (a test
-polices that pair).
-
 The step's target elements carry a gold spotlight ring that pulsates gently,
 with an inset glow and an outer halo of the same color (a brighter gold in
 dark mode). On grid cells the ring is drawn inside the cell and the cell is
@@ -248,11 +237,24 @@ lifted above its neighbours so the glow is never clipped or covered; the fixed
 keypad's ring is likewise drawn inside on mobile, where the pad spans the full
 viewport width.
 
+### 5.7 Release notes
+
+The **Nouveautés** button in the header opens the « Notes de version » modal,
+which lists the releases newer than the last one the player consulted
+(newest first); once every release has been consulted, it shows the latest
+release's notes. The button stays orange while the running version is newer
+than the last one the player consulted; opening the modal records the newest
+shown version as seen (storage key: `sudoku-version-seen`, kept separate from
+the game save). The running version is derived from the newest entry of
+`RELEASE_NOTES` in `sudoku-release-notes.mjs` and must match the `CACHE` name
+in `sw.js` (a test polices that pair).
+
 ## 6. Screens and user interface
 
 The game presents a single screen:
 
-1. **Header:** back link to the home page, app icon, and title « Sudoku ».
+1. **Header:** back link to the home page, app icon, title « Sudoku », and
+   the « Nouveautés » button (orange while unseen news exist).
 2. **Game section:**
    - **Section head:** « Nouvelle partie » button and title.
    - **Board:** 9×9 grid with 3×3 box separators (thick borders) and cell
@@ -262,6 +264,8 @@ The game presents a single screen:
    - **Controls:** « Annuler » (undo) and « Indice » (hint) buttons.
 3. **New-game modal:** difficulty radio buttons (Facile/Moyen/Difficile) with
    bar-chart icons, « Annuler » and « Commencer » buttons.
+4. **Release-notes modal:** « Notes de version » title, scrollable notes
+   list, and a « Fermer » button.
 
 ## 7. Presentation
 
