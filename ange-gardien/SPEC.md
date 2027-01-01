@@ -673,11 +673,45 @@ remains available with rubber-band feedback. Gameplay and feedback remain availa
 
 All sound effects and music are synthesized; no recorded audio assets are required.
 Effects cover movement, turning, pickups, cutting, bouncing, toggles, launching, poofs,
-explosions, wins, losses, and UI actions.
+explosions, wins, losses, and UI actions. Every effect — UI sounds and game-event
+sounds alike — plays through the audio module's single `sfx(kind, ev)` entry point;
+the game-event router `event(kind, ev)` additionally switches the music context and
+delegates the event's sound to `sfx` (the launch whoosh rides this path). One game
+step arrives as a single composite `move` event carrying every side effect, so its
+sound case only fans out to atomic kinds (`step`, `turn`, `carrot`, `coin`,
+`vegetable`, `aimant`, `mine_arm`, `toggle`, `cut`) — each effect stays independently auditionable.
 
 Generative music has navigation, placement, and running arrangements. Running music uses
-a faster arrangement aligned with Toudou's movement. Audio starts only after user
+a faster arrangement aligned with Toudou's movement. The navigation theme layers a
+square-wave counter-melody (half notes answering the lead) and a sustained pad (chord
+roots and fifths) over the lead, arpeggio and bass via the score's `extra` tracks.
+Audio starts only after user
 interaction. Sound and music can be controlled independently and their settings persist.
+
+The music engine is SPC700-style: lead and harmony voices play duty-cycle pulse waves
+(12.5% / 25%, cached Fourier PeriodicWaves), notes carry ADSR envelopes, the lead adds
+vibrato from a shared per-voice LFO fading into each note's detune, and a filtered
+feedback delay on the music bus gives per-voice echo sends with a delay time of one
+eighth note per arrangement. Running percussion mixes a pitched kick with a pitch drop
+and filtered noise snares and hats from a shared white-noise buffer. Voice recipes live
+in the score data module's (`src/audio/score-data.mjs`) `VOICES` table with per-score
+overrides in each `SCORES` catalog block and are
+resolved at emission time from the active arrangement — score entries stay pure
+pitch/rhythm data. The voice system is extensible: an instrument is a recipe in
+`VOICES` plus a name in `VOICE_NAMES`, and a score adds composed tracks for more
+instruments through its `extra` list (one `{ voice, lines, gate }` entry per voice,
+volume from the score's `mix` block); the debug gallery auditions every instrument. The echo chain is rebuilt on every arrangement start (no stale tails)
+and faded out on mute. Sound effects keep the plain oscillator path.
+
+Winning a level plays a composed one-shot fanfare (C major, three bars, 2.4 s) through
+the music voices — pulse lead with vibrato, harmony, bass, and a snare roll into the
+final hit — over a fresh echo chain, while the background music stops. The fanfare is
+compiled as a score like the arrangements (same token format, same event shape, same
+voice recipes), except `loop: false`: the shared transport start schedules all its
+events up front instead of running the lookahead loop. After the
+fanfare the music stays silent: the next music plays only when the level is closed —
+the next context selection (leaving the game screen, replaying, launching) resumes it.
+The fanfare is governed by the music toggle like any music.
 
 ## 8. Accessibility and platforms
 

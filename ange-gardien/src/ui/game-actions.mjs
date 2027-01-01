@@ -31,13 +31,13 @@ export function createGameActions({
                     renderer.arrow_fx(x, y, 'fx_arrow_shrink', swapDir);
                 }
                 if (d.action === 'remove') {
-                    audio.remove();
+                    audio.sfx('remove');
                     announce('Katana retiré en ' + coord_label(x, y) + '.');
                 } else if (had === 'arrow') {
-                    audio.place();
+                    audio.sfx('place');
                     announce('Katana posé en ' + coord_label(x, y) + ' — la flèche est retirée (remboursée).');
                 } else {
-                    audio.place();
+                    audio.sfx('place');
                     announce('Katana posé en ' + coord_label(x, y) + ' — Toudou coupera le buisson devant lui en marchant dessus.');
                 }
             }
@@ -52,13 +52,13 @@ export function createGameActions({
             }
             if (d.action === 'remove') {
                 if (prevDir >= 0) { renderer.arrow_fx(x, y, 'fx_arrow_shrink', prevDir); }
-                audio.remove();
+                audio.sfx('remove');
                 announce('Flèche retirée en ' + coord_label(x, y) + '.');
             } else if (had === 'katana') {
-                audio.place();
+                audio.sfx('place');
                 announce('Flèche ' + DIR_LABEL[selected.dir] + ' posée en ' + coord_label(x, y) + ' — le katana est retiré (remboursé).');
             } else {
-                audio.place();
+                audio.sfx('place');
                 announce('Flèche ' + DIR_LABEL[selected.dir] + ' posée en ' + coord_label(x, y) + '.');
             }
         }
@@ -72,7 +72,6 @@ export function createGameActions({
             renderer.cancel_pan();
             renderer.camera.mode = 'follow';
             renderer.apply_events([{ kind: 'launch' }]);
-            audio.launch_run();
             announce('Toudou est parti !');
         }
     }

@@ -44,6 +44,8 @@ const APP_SHELL = [
     './src/render/board.mjs',
     './src/render/effects.mjs',
     './src/render/transition.mjs',
+    './src/audio/score-data.mjs',
+    './src/audio/score.mjs',
     './src/audio/engine.mjs',
     './src/ui/input.mjs',
     './src/ui/keyboard.mjs',

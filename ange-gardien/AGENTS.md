@@ -67,6 +67,14 @@ For browser-level checks, use:
   current proportional rendering (both fonts always shown) and inspects the per-glyph metrics.
   `debug/levels.html` is an interactive level generator: pick a tier, seed, and optional vegetable,
   then inspect the map, solution path, arrow budget, and constraint checks.
+  `debug/audio.html` auditions the SFX (each button shows its waveform, rendered offline through
+  the engine into an `OfflineAudioContext` — see `render_sound` in `debug/audio-debug.mjs` — plus
+  its duration) and every music score (three looping arrangements plus
+  the one-shot win fanfare) with per-voice solo/mute; clicking a score strip restarts that score
+  from the clicked beat (`set_context(name, fromBeat)` / `play_fanfare(fromBeat)` seek by shifting
+  the transport origin). The voice board follows the engine's voice list (`_music.voiceNames`) and
+  can audition each instrument through its recipe (`_dev.audition` — the demo phrase plays through
+  the music path, echo and vibrato included, without ever starting a score transport).
 
 All of these pages must be served over HTTP from the repository root
 (`python3 -m http.server 8000 --bind 127.0.0.1`, then
@@ -152,7 +160,9 @@ scope; Node tools, tests, and standalone debug pages stay outside `src/`.
 | `src/ui/game-screen.mjs` | Native game chrome and deck rendering with explicit run, map, selection, widget, and scaling dependencies |
 | `src/ui/game-actions.mjs` | Native placement, launch, and stop orchestration with explicit run, selection, renderer, engine, audio, and state-change dependencies |
 | `src/ui/app.mjs` | Event wiring, boot, and app composition — imports all runtime modules |
-| `src/audio/engine.mjs` | Native audio factory with injectable audio-context and timer dependencies |
+| `src/audio/score-data.mjs` | Pure score data, no functions and no state, organized in two parts: shared tables drawn on by every score (note table `SEMI`, voice list `VOICE_NAMES` and recipes `VOICES` — adding an instrument means a recipe plus a name here — chord dictionary `CHORDS`, the shared chord `PROGRESSION`, percussion/echo recipe numbers) and the `SCORES` catalog — one self-contained block per score (`navigation`, `placing`, `running`, `fanfare`) with its label, playback policy (`loop`), tempo, lead articulation, mix, voice overrides, length, and note material (composed lines, generated-track styles, or `extra` composed tracks for more instruments) |
+| `src/audio/score.mjs` | Score compiler, no Web Audio and no state: the common score parser (`parseScore` — one `NOTE:beats` token reader shared by every score), note utilities (`note_freq`), and generic builders that read each score's own catalog block with no per-score branching, producing score events (`CONTEXTS` — the looping arrangements; `FANFARE_SCORE` — the one-shot win fanfare) |
+| `src/audio/engine.mjs` | Native audio factory with injectable audio-context and timer dependencies: Web Audio graph (echo bus, voice buses), the shared transport start (`start_score` — fresh echo chain, per-voice vibrato LFOs, echo sends; looping scores run the lookahead scheduler, one-shot scores schedule all events up front; an optional `fromBeat` seeks by shifting the origin), synthesis (`tone` SFX path with the single mute boundary, `music_tone`, `noise_hit`, pulse waves), context switching, and the win fanfare (`play_fanfare` plays `FANFARE_SCORE` once — after it, music stays silent until the next context selection resumes). Every sound effect — UI and game-event alike — plays through the single `sfx(kind, ev)` entry point; `event(kind, ev)` routes game events to music contexts and delegates their sounds to `sfx`. The composite `move` event (one per game step, carrying every side effect) is a thin fan-out to atomic kinds (`step`, `turn`, `carrot`, `coin`, `vegetable`, `aimant`, `mine_arm`, `toggle`, `cut`), each auditionable on its own. Imports sound data from `score-data.mjs` and compiled scores from `score.mjs` |
 | `sw.mjs` | Offline application-shell caching |
 
 Keep game-rule decisions in the engine rather than duplicating them in UI or rendering.

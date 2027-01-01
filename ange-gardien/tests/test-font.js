@@ -233,7 +233,7 @@ test('font: every display string literal is covered by the charset (audit)', () 
         'src/render/particles.mjs', 'src/render/text.mjs',
         'src/render/seasonal-button-cache.mjs', 'src/render/ui.mjs', 'src/render/grass.mjs',
         'src/render/background.mjs', 'src/render/board.mjs',
-        'src/render/effects.mjs', 'src/render/transition.mjs', 'src/audio/engine.mjs', 'src/ui/input.mjs', 'src/ui/keyboard.mjs', 'src/ui/pointer.mjs', 'src/ui/widgets.mjs', 'src/ui/widget-flow.mjs', 'src/ui/accessibility.mjs',
+        'src/render/effects.mjs', 'src/render/transition.mjs', 'src/audio/score-data.mjs', 'src/audio/score.mjs', 'src/audio/engine.mjs', 'src/ui/input.mjs', 'src/ui/keyboard.mjs', 'src/ui/pointer.mjs', 'src/ui/widgets.mjs', 'src/ui/widget-flow.mjs', 'src/ui/accessibility.mjs',
         'src/ui/menu-screens.mjs', 'src/ui/overlay-screens.mjs', 'src/ui/game-screen.mjs',
         'src/ui/guide-flow.mjs', 'src/ui/modal-flow.mjs', 'src/ui/navigation.mjs',
         'src/ui/attempt-flow.mjs', 'src/ui/game-actions.mjs',
@@ -254,7 +254,8 @@ test('font: every display string literal is covered by the charset (audit)', () 
         'src/render/butterfly.mjs': ['ambient_butterfly_fly', 'ambient_butterfly_rest'],
         'src/render/board.mjs': ['|mirror', 'fx_toggle_throw'],
         'src/render/effects.mjs': ['fx_arrow_pop', 'fx_sparkle', 'toudou_eat', 'toudou_turn', 'fx_carrot_pop', 'fx_veg_burst', 'fx_slash', 'fx_arrow_shrink', 'fx_toggle_throw', 'auto_launch', 'toudou_anticipate', 'toudou_win', 'mine_boom', 'fx_boom', 'toudou_dizzy', 'off_grid', 'toudou_idle'],
-        'src/audio/engine.mjs': ['C#', 'D#', 'F#', 'G#', 'A#', 'auto_launch', 'mine_boom', 'off_grid'],
+        'src/audio/score-data.mjs': ['C#', 'D#', 'F#', 'G#', 'A#'],
+        'src/audio/engine.mjs': ['auto_launch', 'mine_arm', 'mine_boom', 'off_grid'],
         'src/ui/pointer.mjs': ['fx_arrow_shrink'],
         'src/ui/keyboard.mjs': ['+', '=', '-', '_'], // key names, never displayed
         'src/ui/widgets.mjs': ['level_', 'tool_', 'launch_stop', 'buy_', '|'],

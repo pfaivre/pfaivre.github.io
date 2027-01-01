@@ -35,7 +35,7 @@ function modalFlowFixture(options) {
     const api = E.createModalFlow({
         AGLayout,
         AGGestures: E.AGGestures,
-        audio: { click: () => { calls.push(['click']); } },
+        audio: { sfx: kind => { calls.push(['sfx', kind]); } },
         get_modal: () => modal,
         set_modal: value => {
             modal = value;
@@ -295,7 +295,7 @@ test('modal flow: activation captures iris origin before clearing and invoking c
     f.api.activate_modal_button(0);
     assertDeepEqual(callbackState, { origin: { x: 19, y: 30 }, modal: null, focus: 'old-focus' });
     assertDeepEqual(f.calls, [
-        ['click'], ['frame'],
+        ['sfx', 'click'], ['frame'],
         ['to_canvas', { x: 14, y: 23 }, { x: 5, y: 7 }],
         ['modal', null]
     ]);
@@ -315,16 +315,16 @@ test('modal flow: keepOpen, missing widgets, and invalid buttons preserve activa
     f.api.activate_modal_button(0);
     assertEqual(f.getModal(), modal);
     assertDeepEqual(origins, [null]);
-    assertDeepEqual(f.calls, [['click']]);
+    assertDeepEqual(f.calls, [['sfx', 'click']]);
     f.calls.length = 0;
     f.api.activate_modal_button(1);
     assertEqual(f.getModal(), null);
     assertDeepEqual(origins, [null, null]);
-    assertDeepEqual(f.calls, [['click'], ['modal', null]]);
+    assertDeepEqual(f.calls, [['sfx', 'click'], ['modal', null]]);
     const invalid = modalFlowFixture({ modal: { buttons: [] } });
     invalid.api.activate_modal_button(4);
     assertEqual(invalid.getModal(), null);
-    assertDeepEqual(invalid.calls, [['click'], ['modal', null]]);
+    assertDeepEqual(invalid.calls, [['sfx', 'click'], ['modal', null]]);
     const idle = modalFlowFixture({});
     idle.api.activate_modal_button(0);
     assertDeepEqual(idle.calls, []);

@@ -12,6 +12,10 @@
   <link rel="stylesheet" href="../ange-gardien.css">
   <style>
     #sfx-board button { margin: 4px; }
+    .sfx-row { display: inline-flex; align-items: center; gap: 8px; margin: 4px; }
+    .sfx-row button { margin: 0; }
+    .sfx-wave { width: 160px; height: 40px; background: rgba(0, 0, 0, 0.25); border-radius: 4px; }
+    .sfx-dur { font: 10px/1.4 monospace; opacity: 0.65; min-width: 44px; }
     .player-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
       padding: 8px 10px; border-radius: 8px; background: rgb(var(--button-background-color)); margin: 6px 0; }
     .player-row .label { font: 13px/1.4 monospace; }
@@ -19,6 +23,8 @@
     .player-row.playing { outline: 3px solid #f2c14e; }
     .play-toggle { display: inline-flex; align-items: center; gap: 6px; }
     .play-toggle svg { width: 14px; height: 14px; flex: none; }
+    .voice-audition { display: inline-flex; align-items: center; justify-content: center; }
+    .voice-audition svg { width: 14px; height: 14px; flex: none; }
     .play-toggle .icon-stop { display: none; }
     .player-row.playing .play-toggle .icon-play { display: none; }
     .player-row.playing .play-toggle .icon-stop { display: block; }
@@ -29,7 +35,8 @@
       background-color: rgb(var(--section-background-color)); }
     .score-scroll { flex-basis: 100%; width: 100%; overflow-x: auto; overflow-y: hidden; margin-top: 6px; border-radius: 6px; }
     .score { position: relative; height: auto; box-sizing: border-box; background-color: rgba(0, 0, 0, 0.25);
-      background-image: repeating-linear-gradient(to right, rgba(255, 255, 255, 0.07) 0 1px, transparent 1px 100%); }
+      background-image: repeating-linear-gradient(to right, rgba(255, 255, 255, 0.07) 0 1px, transparent 1px 100%);
+      cursor: pointer; }
     .lane { position: relative; }
     .lane::after { content: attr(data-label); position: absolute; left: 4px; top: 2px; z-index: 2;
       padding: 0 3px; border-radius: 3px; background: rgba(0, 0, 0, 0.45); color: rgba(255, 255, 255, 0.75);
@@ -45,6 +52,12 @@
     .lane-bass .score-note { height: 12px; font: 8px/10px monospace; background: #b39ddb; }
     .lane-perc .score-note { height: 12px; font: 8px/10px monospace; background: #f48fb1; }
     .score-note.on, .lane-arp .score-note.on, .lane-bass .score-note.on, .lane-perc .score-note.on { background: #f2c14e; }
+    /* Extra composed tracks (counter-melody, pad...): one lane per track,
+       colored through the --note-bg custom property so the amber .on
+       highlight still overrides it. */
+    .lane-extra { height: 44px; border-top: 1px solid rgba(255, 255, 255, 0.15); }
+    .lane-extra .score-note { height: 12px; font: 8px/10px monospace; background: var(--note-bg, #cccccc); }
+    .lane-extra .score-note.on { background: #f2c14e; }
     /* Keep the block visible when its label no longer fits; the title and
        the live readout still expose the full note name. */
     .score-note.label-hidden { color: transparent; }
@@ -83,9 +96,15 @@
       <div class="section-head"><h2 class="title">Musique — contextes du jeu</h2></div>
       <p class="info-label">Les trois arrangements utilisent le moteur et les partitions du jeu.
         Les portées montrent le lead (bleu), l'arpège (vert), la basse (violet) et les
-        percussions (rose), avec des blocs KICK et HAT distincts.
+        percussions (rose), avec des blocs KICK, SNARE et HAT distincts.
+        Le moteur est de style SPC700 : ondes pulse à rapport cyclique, enveloppes ADSR,
+        vibrato sur le lead et écho à rétroaction sur le bus musical.
+        La fanfare de victoire — jouée une seule fois, sans boucle — est listée en
+        quatrième piste ; après elle, la musique ne reprend qu'à la fermeture du niveau.
+        Cliquez sur une portée pour écouter l'arrangement depuis ce point.
         <button type="button" class="control-button subtle" id="stop-all">Tout arrêter</button></p>
       <div id="context-players"></div>
+      <div id="fanfare-player"></div>
     </div>
 
     <div class="section" style="flex-basis: 100%;">
@@ -102,9 +121,12 @@
   <script type="module" src="audio-debug.mjs"></script>
   <script type="module">
     import { createAudio } from '../src/audio/engine.mjs';
-    import { createAudioDebug } from './audio-debug.mjs';
+    import { createAudioDebug, SFX_GALLERY, render_sound } from './audio-debug.mjs';
     var AGAUDIO = createAudio();
     var AGDEBUG = createAudioDebug({ AGAUDIO: AGAUDIO });
+    // Exposed for console poking and headless probes (this is a debug page).
+    window.AGAUDIO = AGAUDIO;
+    window.AGDEBUG = AGDEBUG;
     window.onerror = function(msg, src, line) {
       document.getElementById('result').textContent = 'JSERROR ' + msg + ' @' + (src || '').split('/').pop() + ':' + line;
     };
@@ -118,47 +140,101 @@
       return AGAUDIO.unlock();
     }
 
-    var SOUNDS = [
-      ['Clic UI', function() { AGAUDIO.click(); }],
-      ['Poser une flèche', function() { AGAUDIO.place(); }],
-      ['Retirer une flèche', function() { AGAUDIO.remove(); }],
-      ['Lancer Toudou (whoosh)', function() { AGAUDIO.launch_run(); }],
-      ['Katana (coupe)', function() { AGAUDIO.cut(); }],
-      ['Pas (hop)', function() { AGAUDIO.sfx('move', {}); }],
-      ['Virage sur flèche', function() { AGAUDIO.sfx('move', { turn: 1 }); }],
-      ['Carotte (miam)', function() { AGAUDIO.sfx('move', { carrot: true }); }],
-      ['Pièce verte (10)', function() { AGAUDIO.sfx('move', { coin: 1, coin_value: 10 }); }],
-      ['Pièce bleue (25)', function() { AGAUDIO.sfx('move', { coin: 2, coin_value: 25 }); }],
-      ['Pièce rouge (50)', function() { AGAUDIO.sfx('move', { coin: 3, coin_value: 50 }); }],
-      ['Légume Jackpotager (jingle)', function() { AGAUDIO.sfx('move', { vegetable: 'radis' }); }],
-      ['Pièces aimantées (aimant)', function() { AGAUDIO.sfx('move', { aimant_coins: [{ x: 1, y: 0, tier: 1, value: 10 }] }); }],
-      ['Achat boutique (cha-ching)', function() { AGAUDIO.buy(); }],
-      ['Rebond buisson (boing)', function() { AGAUDIO.sfx('bounce', {}); }],
-      ['Mine armée', function() { AGAUDIO.sfx('move', { mines_armed: [{ x: 1, y: 0 }] }); }],
-      ['Explosion mine', function() { AGAUDIO.sfx('mine', { mine: { x: 1, y: 0 } }); }],
-      ['Mur', function() { AGAUDIO.sfx('wall', {}); }],
-      ['Sortie du plateau', function() { AGAUDIO.sfx('off_grid', {}); }],
-      ['Boucle', function() { AGAUDIO.sfx('loop', {}); }],
-      ['Bascule des murs (clunk)', function() { AGAUDIO.sfx('toggle', { toggle: { flipped: 6 } }); }],
-      ['Auto-lancement à 0 s', function() { AGAUDIO.sfx('auto_launch', {}); }],
-      ['Poof (sortie du plateau)', function() { AGAUDIO.sfx('poof', { reason: 'sortie' }); }],
-      ['Défaite (glissade descendante)', function() { AGAUDIO.sfx('lost', { reason: 'mur' }); }],
-      ['Victoire (arpège)', function() { AGAUDIO.sfx('won', {}); }]
-    ];
     var board = document.getElementById('sfx-board');
-    SOUNDS.forEach(function(pair) {
+    var wave_rows = [];
+    SFX_GALLERY.forEach(function(entry) {
+      var row = document.createElement('span');
+      row.className = 'sfx-row';
       var b = document.createElement('button');
       b.type = 'button';
       b.className = 'control-button subtle';
-      b.textContent = pair[0];
+      b.textContent = entry[0];
       b.addEventListener('click', function() {
-        ensure_audio().then(function() { pair[1](); });
+        ensure_audio().then(function() {
+          if (entry[1] === 'won') { AGAUDIO.event('won', entry[2] || {}); }
+          else { AGAUDIO.sfx(entry[1], entry[2]); }
+        });
       });
-      board.appendChild(b);
+      var canvas = document.createElement('canvas');
+      canvas.className = 'sfx-wave';
+      canvas.width = 160;
+      canvas.height = 40;
+      var dur = document.createElement('span');
+      dur.className = 'sfx-dur';
+      row.appendChild(b);
+      row.appendChild(canvas);
+      row.appendChild(dur);
+      board.appendChild(row);
+      wave_rows.push({ canvas: canvas, dur: dur });
     });
+
+    // Waveforms: each gallery sound is rendered offline through a throwaway
+    // engine instance (render_sound) and drawn as a min/max envelope,
+    // trimmed to its non-silent span and normalized to its own peak, so
+    // every effect is visible at a glance next to its duration. Rendered
+    // sequentially to bound memory; the summary joins the RESULT line
+    // whenever it lands (before or after the load self-check). The window
+    // is 1 s per effect — every effect but the fanfare fits — and 3 s for
+    // the fanfare.
+    var wave_summary = null;
+    function draw_wave(canvas, durEl, samples, rate) {
+      var g = canvas.getContext('2d');
+      var w = canvas.width, h = canvas.height, mid = h / 2;
+      g.clearRect(0, 0, w, h);
+      var first = -1, last = -1, peak = 0;
+      for (var i = 0; i < samples.length; i++) {
+        var a = Math.abs(samples[i]);
+        if (a > 0.001) {
+          if (first < 0) { first = i; }
+          last = i;
+          if (a > peak) { peak = a; }
+        }
+      }
+      if (first < 0 || peak <= 0) {
+        durEl.textContent = 'silence';
+        return false;
+      }
+      var span = last - first + 1;
+      durEl.textContent = (span / rate).toFixed(2) + ' s';
+      g.strokeStyle = '#f2c14e';
+      g.beginPath();
+      for (var x = 0; x < w; x++) {
+        var i0 = first + Math.floor(x * span / w);
+        var i1 = first + Math.floor((x + 1) * span / w);
+        var lo = 1, hi = -1;
+        for (var j = i0; j < i1 && j < samples.length; j++) {
+          if (samples[j] < lo) { lo = samples[j]; }
+          if (samples[j] > hi) { hi = samples[j]; }
+        }
+        if (hi < lo) { continue; }
+        var y0 = mid - (hi / peak) * (mid - 2);
+        var y1 = mid - (lo / peak) * (mid - 2);
+        g.moveTo(x + 0.5, y0);
+        g.lineTo(x + 0.5, Math.max(y1, y0 + 1));
+      }
+      g.stroke();
+      return true;
+    }
+    function render_waves(i, ok) {
+      if (i >= wave_rows.length) {
+        wave_summary = ' sfx_waves=' + ok + '/' + wave_rows.length;
+        var el = document.getElementById('result');
+        if (el.textContent.indexOf('RESULT') === 0 && el.textContent.indexOf('sfx_waves') < 0) {
+          el.textContent += wave_summary;
+        }
+        return;
+      }
+      render_sound(SFX_GALLERY[i], SFX_GALLERY[i][1] === 'won' ? 3 : 1).then(function(res) {
+        var n = ok;
+        if (res && draw_wave(wave_rows[i].canvas, wave_rows[i].dur, res.samples, res.rate)) { n++; }
+        render_waves(i + 1, n);
+      });
+    }
+    render_waves(0, 0);
 
     var MEL_H = 62, MEL_NOTE = 14, ARP_H = 34, ARP_NOTE = 12;
     var BASS_H = 22, BASS_NOTE = 12, PERC_H = 34, PERC_NOTE = 12;
+    var EXTRA_H = 44;
     // Fit the score to its container instead of giving every beat a fixed
     // 160px. The lower bound keeps half-beat melody blocks and labels readable;
     // the upper bound prevents huge notes on wide screens. Labels that do not fit
@@ -186,6 +262,19 @@
       while (s.length < width) { s = ' ' + s; }
       return s.slice(-width);
     }
+    // Voice display data shared by the score lanes, the readouts and the
+    // voice board: [label, color, short lane label]. The gallery follows
+    // the engine's voice list, so new instruments appear automatically.
+    var VOICE_META = {
+      lead: ['mélodie (lead)', '#7fb3d5', 'LEAD'],
+      harmony: ['arpège', '#a5d6a7', 'ARP'],
+      bass: ['basse', '#b39ddb', 'BASSE'],
+      tick: ['percussion', '#f48fb1', 'PERC'],
+      counter: ['contre-chant', '#f4a261', 'CONTRE'],
+      pad: ['nappe', '#4db6ac', 'NAPPE']
+    };
+    var VOICE_NAMES = AGAUDIO._music.voiceNames;
+    function voice_meta(name) { return VOICE_META[name] || [name, '#cccccc', name.toUpperCase()]; }
     function readout_text(row, beat, active) {
       var on = active !== false;
       var e = on ? find_at(row.score, beat) : null;
@@ -198,11 +287,26 @@
       var bass = bs && bs.n ? bs.n : '---';
       var perc = ps && ps.n ? ps.n : '---';
       var position = on ? beat.toFixed(1) : '--.-';
-      return 'lead ' + pad_right(lead, 7) + ' ' + pad_left(freq, 6) + ' Hz' +
+      var text = 'lead ' + pad_right(lead, 7) + ' ' + pad_left(freq, 6) + ' Hz' +
         ' · arp ' + pad_right(arp, 7) +
         ' · basse ' + pad_right(bass, 7) +
-        ' · perc ' + pad_right(perc, 7) +
-        ' · temps ' + pad_left(position, 5) + '/' + pad_left(row.total, 4);
+        ' · perc ' + pad_right(perc, 7);
+      // Extra composed tracks: one fixed-width column per extra voice,
+      // simultaneous same-voice notes joined with '+'.
+      var byVoice = {};
+      (row.extra || []).forEach(function(t) {
+        (byVoice[t.voice] = byVoice[t.voice] || []).push(t.notes);
+      });
+      Object.keys(byVoice).forEach(function(v) {
+        var names = [];
+        byVoice[v].forEach(function(notes) {
+          var n = on ? find_at(notes, beat) : null;
+          if (n && n.n) { names.push(n.n); }
+        });
+        text += ' · ' + voice_meta(v)[2] + ' ' +
+          pad_right(names.length ? names.join('+') : '---', 9);
+      });
+      return text + ' · temps ' + pad_left(position, 5) + '/' + pad_left(row.total, 4);
     }
 
     function build_strip(row, data) {
@@ -230,7 +334,7 @@
         });
         return { lo: lo === Infinity ? 0 : lo, hi: hi === -Infinity ? 0 : hi };
       }
-      function make_lane(className, label, notes, lo, hi, height, noteHeight) {
+      function make_lane(className, label, notes, lo, hi, height, noteHeight, color) {
         var lane = document.createElement('div');
         lane.className = 'lane ' + className;
         lane.setAttribute('data-label', label);
@@ -245,6 +349,7 @@
             el.title = 'silence ' + s.b + ' temps';
           } else {
             el.className = 'score-note';
+            if (color) { el.style.setProperty('--note-bg', color); }
             el.style.width = widthCss(s.b, false);
             el.style.marginLeft = '1px';
             var y = span > 0 ? (s.m - lo) / span : 0.5;
@@ -258,10 +363,23 @@
         strip.appendChild(lane);
       }
       var arpBounds = bounds(data.arp), bassBounds = bounds(data.bass), percBounds = bounds(data.perc);
-      make_lane('lane-melody', 'LEAD', data.score, data.lo, data.hi, MEL_H, MEL_NOTE);
-      make_lane('lane-arp', 'ARP', data.arp, arpBounds.lo, arpBounds.hi, ARP_H, ARP_NOTE);
-      make_lane('lane-bass', 'BASSE', data.bass, bassBounds.lo, bassBounds.hi, BASS_H, BASS_NOTE);
-      make_lane('lane-perc', 'PERC', data.perc, percBounds.lo, percBounds.hi, PERC_H, PERC_NOTE);
+      make_lane('lane-melody', voice_meta('lead')[2], data.score, data.lo, data.hi, MEL_H, MEL_NOTE);
+      make_lane('lane-arp', voice_meta('harmony')[2], data.arp, arpBounds.lo, arpBounds.hi, ARP_H, ARP_NOTE);
+      make_lane('lane-bass', voice_meta('bass')[2], data.bass, bassBounds.lo, bassBounds.hi, BASS_H, BASS_NOTE);
+      make_lane('lane-perc', voice_meta('tick')[2], data.perc, percBounds.lo, percBounds.hi, PERC_H, PERC_NOTE);
+      // One lane per extra voice: several composed lines for the same
+      // instrument (e.g. the pad's roots and fifths) share a single lane.
+      var extraByVoice = {};
+      (data.extra || []).forEach(function(t) {
+        (extraByVoice[t.voice] = extraByVoice[t.voice] || []).push(t.notes);
+      });
+      Object.keys(extraByVoice).forEach(function(v) {
+        var notes = [];
+        extraByVoice[v].forEach(function(list) { notes = notes.concat(list); });
+        var b = bounds(notes);
+        var meta = voice_meta(v);
+        make_lane('lane-extra', meta[2], notes, b.lo, b.hi, EXTRA_H, ARP_NOTE, meta[1]);
+      });
       var playhead = document.createElement('div');
       playhead.className = 'playhead';
       strip.appendChild(playhead);
@@ -318,12 +436,23 @@
       row.appendChild(meta);
       row.appendChild(pattern);
       var built = build_strip(row, info);
+      // Click-to-play: clicking the score restarts the arrangement from
+      // the clicked beat (the engine seeks by shifting its origin).
+      built.strip.addEventListener('click', function(ev) {
+        var rect = built.strip.getBoundingClientRect();
+        var beat = (ev.clientX - rect.left) / rect.width * info.beats;
+        ensure_audio().then(function() {
+          AGDEBUG.play_context(name, beat);
+          refresh();
+        });
+      });
       var readout = document.createElement('div');
       readout.className = 'readout';
       row.appendChild(readout);
       context_rows[name] = { el: row, button: b, buttonLabel: b.querySelector('.btn-label'), entries: built.entries,
         scroll: built.scroll, strip: built.strip,
         score: info.score, arp: info.arp, bass: info.bass, perc: info.perc, total: info.beats,
+        extra: info.extra,
         readout: readout, playhead: built.playhead };
       readout.textContent = readout_text(context_rows[name], 0, false);
       contextBox.appendChild(row);
@@ -348,44 +477,111 @@
       Object.keys(context_rows).forEach(function(name) {
         update_note_labels(context_rows[name]);
       });
+      if (fanfare_row) { update_note_labels(fanfare_row); }
     }
     update_all_note_labels();
     window.addEventListener('resize', update_all_note_labels);
 
-    // Same order and note colors as the score lanes (LEAD, ARP, BASSE, PERC).
-    var VOICES = [
-      ['lead', 'mélodie (lead)', '#7fb3d5'],
-      ['harmony', 'arpège', '#a5d6a7'],
-      ['bass', 'basse', '#b39ddb'],
-      ['tick', 'percussion', '#f48fb1']
-    ];
+    // ---- dedicated win fanfare track ----
+    var fanfare_row = null;
+    var fanfare = AGDEBUG.fanfare_info();
+    var fanfareBox = document.getElementById('fanfare-player');
+    var fanfareRow = document.createElement('div');
+    fanfareRow.className = 'player-row';
+    fanfareRow.setAttribute('data-context', 'fanfare');
+    var flab = document.createElement('span');
+    flab.className = 'label';
+    flab.textContent = fanfare.label;
+    var fmeta = document.createElement('span');
+    fmeta.className = 'meta';
+    fmeta.textContent = '3 mesures · ' + fanfare.durationSeconds.toFixed(1) +
+      ' s · do majeur · reprise à la fermeture du niveau';
+    var fpattern = document.createElement('span');
+    fpattern.className = 'meta';
+    fpattern.textContent = fanfare.pattern;
+    var fb = document.createElement('button');
+    fb.type = 'button';
+    fb.className = 'control-button subtle play-toggle';
+    fb.innerHTML = '<svg class="icon-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>' +
+      '<svg class="icon-stop" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>' +
+      '<span class="btn-label">Écouter</span>';
+    fb.addEventListener('click', function() {
+      ensure_audio().then(function() {
+        if (AGDEBUG.fanfare_beat() >= 0) { AGDEBUG.stop_context(); }
+        else { AGDEBUG.play_fanfare(); }
+        refresh();
+      });
+    });
+    fanfareRow.appendChild(fb);
+    fanfareRow.appendChild(flab);
+    fanfareRow.appendChild(fmeta);
+    fanfareRow.appendChild(fpattern);
+    var fbuilt = build_strip(fanfareRow, fanfare);
+    // Click-to-play: clicking the fanfare score plays it from that beat.
+    fbuilt.strip.addEventListener('click', function(ev) {
+      var rect = fbuilt.strip.getBoundingClientRect();
+      var beat = (ev.clientX - rect.left) / rect.width * fanfare.beats;
+      ensure_audio().then(function() {
+        AGDEBUG.play_fanfare(beat);
+        refresh();
+      });
+    });
+    var freadout = document.createElement('div');
+    freadout.className = 'readout';
+    fanfareRow.appendChild(freadout);
+    fanfare_row = { el: fanfareRow, button: fb, buttonLabel: fb.querySelector('.btn-label'),
+      entries: fbuilt.entries, scroll: fbuilt.scroll, strip: fbuilt.strip,
+      score: fanfare.score, arp: fanfare.arp, bass: fanfare.bass, perc: fanfare.perc,
+      extra: fanfare.extra,
+      total: fanfare.beats, readout: freadout, playhead: fbuilt.playhead };
+    freadout.textContent = readout_text(fanfare_row, 0, false);
+    fanfareBox.appendChild(fanfareRow);
+    update_note_labels(fanfare_row);
+
+    // One row per engine voice — the board follows the engine's voice
+    // list, so new instruments appear here automatically. Labels and
+    // colors come from VOICE_META above; each row can also audition the
+    // instrument through its recipe.
     var voice_state = {}, voice_btns = {};
     function apply_voice_gains() {
-      var any_solo = VOICES.some(function(v) { return voice_state[v[0]].solo; });
-      VOICES.forEach(function(v) {
-        var st = voice_state[v[0]];
-        AGAUDIO._dev.set_voice_gain(v[0], any_solo ? (st.solo ? 1 : 0) : (st.mute ? 0 : 1));
-        voice_btns[v[0]].mute.classList.toggle('active', st.mute);
-        voice_btns[v[0]].solo.classList.toggle('active', st.solo);
+      var any_solo = VOICE_NAMES.some(function(n) { return voice_state[n].solo; });
+      VOICE_NAMES.forEach(function(n) {
+        var st = voice_state[n];
+        AGAUDIO._dev.set_voice_gain(n, any_solo ? (st.solo ? 1 : 0) : (st.mute ? 0 : 1));
+        voice_btns[n].mute.classList.toggle('active', st.mute);
+        voice_btns[n].solo.classList.toggle('active', st.solo);
       });
     }
     var voiceBox = document.getElementById('voice-board');
-    VOICES.forEach(function(v) {
-      var name = v[0];
+    VOICE_NAMES.forEach(function(name) {
+      var meta = voice_meta(name);
       voice_state[name] = { mute: false, solo: false };
       var row = document.createElement('div');
       row.className = 'player-row';
+      row.setAttribute('data-voice', name);
       var swatch = document.createElement('span');
       swatch.className = 'voice-swatch';
-      swatch.style.background = v[2];
+      swatch.style.background = meta[1];
       var lab = document.createElement('span');
       lab.className = 'label';
-      lab.textContent = v[1];
+      lab.textContent = meta[0];
+      var ba = document.createElement('button');
+      ba.type = 'button';
+      ba.className = 'control-button subtle voice-audition';
+      ba.innerHTML = '<svg class="icon-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
+      ba.title = 'Écouter ' + meta[0];
+      ba.addEventListener('click', function() {
+        // Audition only the instrument: enabling the music transport here
+        // would start the current score alongside the demo phrase.
+        ensure_audio().then(function() {
+          AGDEBUG.audition_voice(name);
+        });
+      });
       var bm = document.createElement('button');
       bm.type = 'button';
       bm.className = 'control-button subtle voice-btn';
       bm.textContent = 'M';
-      bm.title = 'Mute ' + v[1];
+      bm.title = 'Mute ' + meta[0];
       bm.addEventListener('click', function() {
         var st = voice_state[name];
         st.mute = !st.mute;
@@ -397,28 +593,31 @@
       bs.type = 'button';
       bs.className = 'control-button subtle voice-btn';
       bs.textContent = 'S';
-      bs.title = 'Solo ' + v[1];
+      bs.title = 'Solo ' + meta[0];
       bs.addEventListener('click', function() {
         var st = voice_state[name];
         st.solo = !st.solo;
         if (st.solo) {
           // one solo at a time across rows, and never solo+mute on a row
           st.mute = false;
-          VOICES.forEach(function(v) {
-            if (v[0] !== name) { voice_state[v[0]].solo = false; }
+          VOICE_NAMES.forEach(function(n) {
+            if (n !== name) { voice_state[n].solo = false; }
           });
         }
         apply_voice_gains();
       });
       voice_btns[name] = { mute: bm, solo: bs };
+      // M and S keep their original first positions; the audition button
+      // follows them so long-time users do not click the wrong control.
       row.appendChild(bm);
       row.appendChild(bs);
+      row.appendChild(ba);
       row.appendChild(swatch);
       row.appendChild(lab);
       voiceBox.appendChild(row);
     });
     document.getElementById('voice-reset').addEventListener('click', function() {
-      VOICES.forEach(function(v) { voice_state[v[0]] = { mute: false, solo: false }; });
+      VOICE_NAMES.forEach(function(n) { voice_state[n] = { mute: false, solo: false }; });
       apply_voice_gains();
     });
 
@@ -435,6 +634,16 @@
         row.playhead.style.display = on >= 0 ? 'block' : 'none';
         if (on >= 0) { row.playhead.style.left = (on / row.total * 100) + '%'; }
       });
+      // Dedicated fanfare track: playhead, note highlights, readout, button.
+      var fbeat = AGDEBUG.fanfare_beat();
+      fanfare_row.entries.forEach(function(e) {
+        e.el.classList.toggle('on', fbeat >= e.at && fbeat < e.at + e.b);
+      });
+      fanfare_row.readout.textContent = readout_text(fanfare_row, fbeat >= 0 ? fbeat : 0, fbeat >= 0);
+      fanfare_row.playhead.style.display = fbeat >= 0 ? 'block' : 'none';
+      if (fbeat >= 0) { fanfare_row.playhead.style.left = (fbeat / fanfare_row.total * 100) + '%'; }
+      fanfareRow.classList.toggle('playing', fbeat >= 0);
+      fanfare_row.buttonLabel.textContent = fbeat >= 0 ? 'Arrêter' : 'Écouter';
     }, 60);
 
     document.getElementById('stop-all').addEventListener('click', function() {
@@ -476,26 +685,34 @@
       var hiddenLabels = Array.prototype.filter.call(noteEls, function(el) {
         return el.classList.contains('label-hidden');
       }).length;
-      var readoutLength = null;
+      // Readout width is constant within each row; rows with extra
+      // instrument tracks carry extra columns, so lengths are per-row.
+      var readoutLengths = {};
       var fixedReadouts = Object.keys(context_rows).every(function(name) {
         var row = context_rows[name];
+        var len = readout_text(row, 0, true).length;
+        readoutLengths[name] = len;
         for (var beat = 0; beat < row.total; beat += 0.5) {
-          var len = readout_text(row, beat, true).length;
-          if (readoutLength === null) { readoutLength = len; }
-          if (len !== readoutLength) { return false; }
+          if (readout_text(row, beat, true).length !== len) { return false; }
         }
-        return readout_text(row, 0, false).length === readoutLength;
+        return readout_text(row, 0, false).length === len;
       });
-      var domReadoutsFixed = Array.prototype.every.call(
-        document.querySelectorAll('#context-players .readout'),
-        function(el) { return el.textContent.length === readoutLength; });
+      readoutLengths.fanfare = readout_text(fanfare_row, 0, true).length;
+      for (var fb2 = 0; fb2 < fanfare_row.total; fb2 += 0.5) {
+        if (readout_text(fanfare_row, fb2, true).length !== readoutLengths.fanfare) { fixedReadouts = false; }
+      }
+      if (readout_text(fanfare_row, 0, false).length !== readoutLengths.fanfare) { fixedReadouts = false; }
+      var domReadoutsFixed = Object.keys(context_rows).every(function(name) {
+        return context_rows[name].readout.textContent.length === readoutLengths[name];
+      }) && freadout.textContent.length === readoutLengths.fanfare;
       fixedReadouts = fixedReadouts && domReadoutsFixed;
       function count_perc(label) {
         return Array.prototype.filter.call(
           document.querySelectorAll('#context-players .lane-perc .score-note'),
           function(el) { return el.textContent === label; }).length;
       }
-      var percLabelsOk = count_perc('KICK') === 32 && count_perc('HAT') === 64 &&
+      var percLabelsOk = count_perc('KICK') === 32 && count_perc('SNARE') === 32 &&
+        count_perc('HAT') === 64 &&
         Array.prototype.every.call(
           document.querySelectorAll('#context-players .lane-perc .score-note'),
           function(el) {
@@ -505,8 +722,15 @@
       var voiceLabelsOk = Array.prototype.every.call(
         document.querySelectorAll('.voice-btn'),
         function(b) { return b.textContent === 'M' || b.textContent === 'S'; });
+      var voiceRowsOk = document.querySelectorAll('#voice-board .player-row').length === VOICE_NAMES.length &&
+        document.querySelectorAll('#voice-board .voice-audition').length === VOICE_NAMES.length &&
+        Array.prototype.every.call(document.querySelectorAll('#voice-board .player-row'), function(row) {
+          // M and S must stay the first two buttons of each row.
+          var btns = row.querySelectorAll('button');
+          return btns.length >= 2 && btns[0].textContent === 'M' && btns[1].textContent === 'S';
+        });
       document.getElementById('result').textContent =
-        'RESULT sfx=' + SOUNDS.length + ' contexts=' + contexts.length +
+        'RESULT sfx=' + SFX_GALLERY.length + ' contexts=' + contexts.length +
         ' context_names=' + contexts.map(function(c) { return c.name; }).join(',') +
         ' context_beats=' + contexts.map(function(c) { return c.beats; }).join(',') +
         ' context_seconds=' + contexts.map(function(c) { return c.durationSeconds.toFixed(2); }).join(',') +
@@ -518,6 +742,7 @@
         ' context_perc=' + document.querySelectorAll('#context-players .lane-perc .score-note').length +
         ' perc_lanes=' + document.querySelectorAll('#context-players .lane-perc').length +
         ' perc_labels_ok=' + percLabelsOk + ' kick_blocks=' + count_perc('KICK') +
+        ' snare_blocks=' + count_perc('SNARE') +
         ' hat_blocks=' + count_perc('HAT') +
         ' fit_scores=' + fitScores +
         ' scroll_only_when_needed=' + (fitScores && sizingOk) +
@@ -529,11 +754,16 @@
         }).join(',') +
         ' min_note_width=' + Math.round(minNoteWidth * 100) / 100 +
         ' note_labels_ok=' + noteLabelsOk + ' hidden_labels=' + hiddenLabels +
-        ' fixed_readouts=' + fixedReadouts + ' readout_length=' + readoutLength +
-        ' voice_labels_ok=' + voiceLabelsOk +
+        ' fixed_readouts=' + fixedReadouts +
+        ' readout_lengths=' + Object.keys(readoutLengths).map(function(k) {
+          return k + ':' + readoutLengths[k];
+        }).join(',') +
+        ' extra_lanes=' + document.querySelectorAll('#context-players .lane-extra').length +
+        ' voice_labels_ok=' + voiceLabelsOk + ' voice_rows_ok=' + voiceRowsOk +
+        ' voices=' + VOICE_NAMES.length +
         ' mix_btns=' + document.querySelectorAll('.voice-btn').length +
         ' readouts=' + document.querySelectorAll('.readout').length +
-        ' playheads=' + document.querySelectorAll('.playhead').length;
+        ' playheads=' + document.querySelectorAll('.playhead').length + (wave_summary || '');
     });
   </script>
 </body>
