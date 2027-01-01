@@ -90,11 +90,11 @@ function load_render_scope(read_src, mjsToClassic) {
         'src/ui/guide.mjs',
         'src/render/animations.mjs', 'src/render/grass.mjs', 'src/core/autotile.mjs',
         'src/render/themes.mjs',
-        'src/render/renderer.mjs', 'src/render/camera.mjs', 'src/render/sprites.mjs',
+        'src/render/clip-state.mjs', 'src/render/renderer.mjs', 'src/render/camera.mjs', 'src/render/sprites.mjs',
         'src/generated/font-metrics-data.mjs',
         'src/render/text.mjs', 'src/render/particles.mjs', 'src/render/effects.mjs',
         'src/render/toudou.mjs', 'src/render/butterfly.mjs', 'src/render/board.mjs',
-        'src/render/background.mjs', 'src/render/ui.mjs', 'src/ui/frame.mjs']
+        'src/render/background.mjs', 'src/render/seasonal-button-cache.mjs', 'src/render/ui.mjs', 'src/ui/frame.mjs']
         .map(f => mjsToClassic(read_src(f))).join('\n');
     return new Function('document', renderSrc + '\n;return { Renderer: Renderer, AGLayout: AGLayout, AGIntroLayout: AGIntroLayout, anim_duration: anim_duration, ANIMS: ANIMS,'
         + ' anim_frame: anim_frame, anim_frame_phase: anim_frame_phase,'
