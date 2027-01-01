@@ -330,7 +330,7 @@ function present_face(r, d, prepared, withAlpha, alpha) {
     if (prepared.staged) { commit_face(r, d, prepared); }
 }
 
-function draw_disabled_scratch(r, d, withAlpha, alpha, woodOnly) {
+function draw_disabled_scratch(r, d, withAlpha, alpha, degraded) {
     var g = legacy_disabled_geometry(r, d), ctx = r.ctx;
     var w = Math.ceil(g.face.w), h = Math.ceil(g.face.h);
     var offCtx = r.scratch_ctx(w, h), scratchCv = r._scratch;
@@ -338,7 +338,7 @@ function draw_disabled_scratch(r, d, withAlpha, alpha, woodOnly) {
     try {
         r.ctx = offCtx;
         r.draw_wood_face(g.faceOrigin.x, g.faceOrigin.y, d.w, d.h, false, d.seed);
-        if (!woodOnly && d.theme && d.theme !== 'meadow') {
+        if (!degraded && d.theme && d.theme !== 'meadow') {
             draw_seasonal_button_details(offCtx, g.faceOrigin.x, g.faceOrigin.y,
                 d.w, d.h, d.theme, d.unit, d.seed);
         }
@@ -357,9 +357,9 @@ function draw_disabled_scratch(r, d, withAlpha, alpha, woodOnly) {
     }
 }
 
-function draw_direct(r, d, woodOnly) {
+function draw_direct(r, d, degraded) {
     r.draw_wood_face(d.x, d.y, d.w, d.h, d.hover, d.seed);
-    if (!woodOnly && d.theme && d.theme !== 'meadow') {
+    if (!degraded && d.theme && d.theme !== 'meadow') {
         draw_seasonal_button_details(r.ctx, d.x, d.y, d.w, d.h, d.theme, d.unit, d.seed);
     }
 }
@@ -377,21 +377,14 @@ export function create_seasonal_button_cache(deps) {
         var d = describe(b, geometry), ctx = r.ctx;
         var seasonal = d.theme === 'winter' || d.theme === 'autumn';
         var info = seasonal ? transform_info(ctx) : null;
-        // Degradation is a presentation route, not an artwork theme. Keep the
-        // descriptor immutable so disabled padding and cache identity retain
-        // their original meaning; only seasonal detail dispatch is omitted.
+        // One policy decision drives cache exclusion and the shared fallback.
+        // Keep the descriptor immutable so disabled padding and cache identity
+        // retain their original meaning; only seasonal detail dispatch is omitted.
         // Locked buttons retain the legacy padded scratch composite because
         // bypassing it would change fractional resampling, not just remove ink.
-        if (seasonal && info.supported && non_integer_scale(info.matrix)) {
-            if (d.disabled) {
-                draw_disabled_scratch(r, d, withAlpha, disabledAlpha, true);
-            } else {
-                draw_direct(r, d, true);
-            }
-            return;
-        }
-        var g = artwork_geometry(d);
-        var eligible = seasonal && !d.hover && d.seed !== undefined &&
+        var degraded = seasonal && info.supported && non_integer_scale(info.matrix);
+        var g = degraded ? null : artwork_geometry(d);
+        var eligible = seasonal && !degraded && !d.hover && d.seed !== undefined &&
             state_supported(ctx, d.disabled) && typeof ctx.drawImage === 'function' &&
             (d.disabled || ctx.globalAlpha === undefined || ctx.globalAlpha === 1);
         if (eligible) {
@@ -406,9 +399,9 @@ export function create_seasonal_button_cache(deps) {
             }
         }
         if (d.disabled) {
-            draw_disabled_scratch(r, d, withAlpha, disabledAlpha);
+            draw_disabled_scratch(r, d, withAlpha, disabledAlpha, degraded);
         } else {
-            draw_direct(r, d);
+            draw_direct(r, d, degraded);
         }
     }
 

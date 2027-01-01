@@ -34,7 +34,6 @@
       'dimension-truncation-mutant': 20000, 'coverage-truncation-mutant': 20000,
       'coverage-shape-mutant': 20000, 'later-coverage-mutant': 20000,
       'degraded-winter-fractional': 26382, 'degraded-autumn-fractional': 26382,
-      'degraded-disabled-winter-non-uniform': 95739,
       'non-uniform-transparent': 16782,
       'non-uniform-primed-transparent': 16782, 'low-dpr-seed14-transparent': 2390, 'low-dpr-seed17-transparent': 2390,
       'large-phase-scale2-opaque': 117196, 'cold-oversized': 1000, 'cold-overflow': 1000
@@ -727,31 +726,40 @@
           ',coverage=' + result.frames.map(frame => frame.oracleCoverage.changed).join('/') +
           ',cache=' + result.frames.map(frame => frame.count).join('/'));
       });
-      // Large locked non-uniform case: retain legacy winter scratch geometry,
-      // alpha and wood raster while omitting every seasonal fill.
-      const name = 'degraded-disabled-winter-non-uniform';
-      const m = { a: 3.75, b: 0, c: 0, d: 1.5, e: -20.75, f: 30.25 };
-      const o = degradedOptions({ width: 700, height: 1000, scale: 1,
-        button: disabledButton({ x: 32, y: 140, w: 152, h: 112, theme: 'winter' }) });
-      const got = renderer(o), want = renderer(o), blank = renderer(o);
-      const result = validateCase(name, 'face', false, true, o, got, want, blank,
-        r => normalButtonFrame(r, o, m, null, false),
-        r => normalOracleFrame(r, o, m, null, false, true),
-        r => normalBlankFrame(r, o, m, null, false), false);
-      const geometry = result.frames.every(frame => {
-        const blits = frame.ops.filter(op => op.type === 'drawImage' &&
-          op.destination === got.canvas && op.args.length === 8);
-        return blits.length === 1 && blits[0].alpha === 0.35 &&
-          blits[0].args.join(',') === '0,0,154,130,31,134,154,130';
+      // Locked non-uniform and mixed-axis cases retain legacy winter scratch
+      // geometry, alpha and wood raster while omitting every seasonal fill.
+      [
+        ['degraded-disabled-winter-non-uniform',
+          { a: 3.75, b: 0, c: 0, d: 1.5, e: -20.75, f: 30.25 }, 95739],
+        ['degraded-disabled-x-integer-y-fractional',
+          { a: 2, b: 0, c: 0, d: 1.5, e: 20, f: -10 }, 51060],
+        ['degraded-disabled-x-fractional-y-integer',
+          { a: 2.625, b: 0, c: 0, d: 2, e: 20, f: -10 }, 89352]
+      ].forEach(test => {
+        const name = test[0], m = test[1];
+        directMinimums[name] = test[2];
+        const o = degradedOptions({ width: 700, height: 1000, scale: 1,
+          button: disabledButton({ x: 32, y: 140, w: 152, h: 112, theme: 'winter' }) });
+        const got = renderer(o), want = renderer(o), blank = renderer(o);
+        const result = validateCase(name, 'face', false, true, o, got, want, blank,
+          r => normalButtonFrame(r, o, m, null, false),
+          r => normalOracleFrame(r, o, m, null, false, true),
+          r => normalBlankFrame(r, o, m, null, false), false);
+        const geometry = result.frames.every(frame => {
+          const blits = frame.ops.filter(op => op.type === 'drawImage' &&
+            op.destination === got.canvas && op.args.length === 8);
+          return blits.length === 1 && blits[0].alpha === 0.35 &&
+            blits[0].args.join(',') === '0,0,154,130,31,134,154,130';
+        });
+        const fills = result.frames.map(frame =>
+          frame.ops.filter(op => op.type === 'fillRect').length);
+        const ok = result.ok && geometry && fills.every(count => count === 0) &&
+          result.frames.every(frame => frame.route === 'disabled-scratch' &&
+            frame.count === 0 && exactDelta(frame.delta));
+        check(name, ok, 'fills=' + fills.join('/') + ',geometry=' + geometry +
+          ',coverage=' + result.frames.map(frame => frame.oracleCoverage.changed).join('/') +
+          ',cache=' + result.frames.map(frame => frame.count).join('/'));
       });
-      const fills = result.frames.map(frame =>
-        frame.ops.filter(op => op.type === 'fillRect').length);
-      const ok = result.ok && geometry && fills.every(count => count === 0) &&
-        result.frames.every(frame => frame.route === 'disabled-scratch' &&
-          frame.count === 0 && exactDelta(frame.delta));
-      check(name, ok, 'fills=' + fills.join('/') + ',geometry=' + geometry +
-        ',coverage=' + result.frames.map(frame => frame.oracleCoverage.changed).join('/') +
-        ',cache=' + result.frames.map(frame => frame.count).join('/'));
     }
     function runFailureAtomicity() {
       // Native wood failure during bake and direct fallback preserves cold/primed owners.
@@ -927,9 +935,12 @@
       const matrixTransforms = [
         { a: 1.5, b: 0, c: 0, d: 1.5, e: 0.25, f: 0.5 },
         { a: 2.625, b: 0, c: 0, d: 2.625, e: 0.75, f: 0.25 },
-        { a: 3.75, b: 0, c: 0, d: 3.75, e: 0.5, f: 0.75 }, fractionalTranslation];
-      const matrixMinimums = [30000, 90000, 200000, 10000];
-      const matrixDegraded = [true, true, true, false];
+        { a: 3.75, b: 0, c: 0, d: 3.75, e: 0.5, f: 0.75 }, fractionalTranslation,
+        { a: 2, b: 0, c: 0, d: 1.5, e: 20, f: -10 },
+        { a: 2.625, b: 0, c: 0, d: 2, e: 20, f: -10 },
+        { a: 2, b: 0, c: 0, d: 2, e: 20, f: -10 }];
+      const matrixMinimums = [30000, 90000, 200000, 10000, 51024, 89296, 68032];
+      const matrixDegraded = [true, true, true, false, true, true, false];
       ['winter', 'autumn'].forEach(theme => {
         matrixTransforms.forEach((m, index) => {
           [false, true].forEach(opaque => {
