@@ -43,10 +43,6 @@ def _rot(x, y):
     return (x * _COS - y * _SIN, x * _SIN + y * _COS)
 
 
-_ra = _rot(ANCHOR_X, ANCHOR_Y)
-TX = CORNER_X - ZOOM * _ra[0]   # 256.0
-TY = CORNER_Y - ZOOM * _ra[1]   # -241.2539
-
 # The zoom magnifies the board, so it is rendered supersampled on its own
 # transparent layer and affine-mapped onto the icon.
 BOARD_SS = 4
@@ -95,7 +91,11 @@ def load_bold_font(size):
             return ImageFont.truetype(path, size)
         except OSError:
             continue
-    return ImageFont.load_default()
+    try:
+        return ImageFont.load_default(size=size)
+    except TypeError:
+        # Pillow < 10.1: load_default has no size parameter.
+        return ImageFont.load_default()
 
 
 def create_board_layer():
@@ -187,34 +187,36 @@ def create_board_layer():
         radius=max(0.0, corner_radius - w / 2), fill=0)
     layer.paste((44, 49, 60, 255), (0, 0), ring)
 
-    # Digits centered inside their cells (cell centers in reference units) —
-    # keep in sync with sudoku.svg. Six digits sit in the cells visible in
-    # the icon crop, the rest fully outside it (no half-cut numbers).
-    # (x, y, digit, color)
+    # Digits centered inside their cells — keep in sync with sudoku.svg.
+    # Six digits sit in the cells visible in the icon crop, the rest fully
+    # outside it (no half-cut numbers). Given as (col, row, digit, color);
+    # cell centers are computed below, rounded to 1/100 reference unit like
+    # the SVG coordinates.
+    # (col, row, digit, color)
     dark = (26, 29, 36, 255)    # #1a1d24 - given digits
     blue = (46, 109, 164, 255)   # #2e6da4 - player digits
     digits = [
-        (100.44, 100.44, '5', dark),   # cell (0,0) — visible
-        (139.33, 100.44, '4', blue),   # cell (1,0) — visible
-        (100.44, 139.33, '9', dark),   # cell (0,1) — visible
-        (139.33, 139.33, '6', blue),   # cell (1,1) — visible
-        (178.22, 139.33, '7', dark),   # cell (2,1) — visible
-        (139.33, 178.22, '2', blue),   # cell (1,2) — visible
-        (294.89, 100.44, '3', dark),   # cell (5,0)
-        (372.67, 139.33, '6', dark),   # cell (7,1)
-        (333.78, 178.22, '8', blue),   # cell (6,2)
-        (256.00, 256.00, '1', dark),   # cell (4,4)
-        (178.22, 294.89, '8', dark),   # cell (2,5)
-        (100.44, 333.78, '3', blue),   # cell (0,6)
-        (294.89, 333.78, '4', dark),   # cell (5,6)
-        (411.56, 217.11, '5', blue),   # cell (8,3)
-        (372.67, 372.67, '2', dark),   # cell (7,7)
+        (0, 0, '5', dark),   # visible
+        (1, 0, '4', blue),   # visible
+        (0, 1, '9', dark),   # visible
+        (1, 1, '6', blue),   # visible
+        (2, 1, '7', dark),   # visible
+        (1, 2, '2', blue),   # visible
+        (5, 0, '3', dark),
+        (7, 1, '6', dark),
+        (6, 2, '8', blue),
+        (4, 4, '1', dark),
+        (2, 5, '8', dark),
+        (0, 6, '3', blue),
+        (5, 6, '4', dark),
+        (8, 3, '5', blue),
+        (7, 7, '2', dark),
     ]
 
     font = load_bold_font(int(DIGIT_FONT_SIZE * s))
-    for x, y, digit, color in digits:
-        cx = x * s
-        cy = y * s
+    for col, row, digit, color in digits:
+        cx = round(BOARD_X + (col + 0.5) * (BOARD_SIZE / 9.0), 2) * s
+        cy = round(BOARD_Y + (row + 0.5) * (BOARD_SIZE / 9.0), 2) * s
         # Center the glyph's ink box on (cx, cy), like the SVG's
         # text-anchor="middle" dominant-baseline="central".
         bbox = draw.textbbox((0, 0), digit, font=font)
@@ -293,38 +295,26 @@ def create_background(size):
     return img
 
 
-def create_sudoku_icon(size):
-    """Create a Sudoku-themed icon at the given size."""
-    img = create_background(size)
-
-    # Board graphic, rotated/zoomed/anchored per the board transform
-    board = BOARD_LAYER.transform(
-        (size, size), Image.AFFINE, board_affine(size),
-        resample=Image.BICUBIC, fillcolor=(0, 0, 0, 0))
-    img = Image.alpha_composite(img, board)
-
-    return img
-
-def create_maskable_icon(size):
-    """Maskable variant: start from the regular icon (same background) and
-    render the board zoomed out to MASKABLE_ZOOM, keeping the same top-left
-    corner anchor (50% left, 20% top) — more of the grid is visible than in
-    the regular 512 icon, with the background around it."""
+def create_icon(size, zoom=ZOOM):
+    """Create the icon at the given size: the blue kamaieu background plus
+    the board graphic rotated/zoomed/anchored per the board transform.
+    `zoom` defaults to the regular icon's ZOOM; the maskable variant passes
+    MASKABLE_ZOOM (same top-left corner anchor, more grid visible)."""
     img = create_background(size)
     board = BOARD_LAYER.transform(
-        (size, size), Image.AFFINE, board_affine(size, zoom=MASKABLE_ZOOM),
+        (size, size), Image.AFFINE, board_affine(size, zoom=zoom),
         resample=Image.BICUBIC, fillcolor=(0, 0, 0, 0))
     return Image.alpha_composite(img, board)
 
 # Generate all icons
 if __name__ == "__main__":
     for size in SIZES:
-        icon = create_sudoku_icon(size)
+        icon = create_icon(size)
         icon.save(f'icon-{size}.png', 'PNG')
         print(f'Generated icon-{size}.png')
 
     # Maskable icon
-    maskable = create_maskable_icon(512)
+    maskable = create_icon(512, zoom=MASKABLE_ZOOM)
     maskable.save('icon-maskable-512.png', 'PNG')
     print('Generated icon-maskable-512.png')
 
