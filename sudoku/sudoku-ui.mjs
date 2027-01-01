@@ -217,17 +217,13 @@ function render_status() {
 
 // Visible explanation line under the board for the current teachable hint.
 // Not a live region itself: announcements go through announce() (move-echo).
+// The line keeps its fixed height whether empty or not (CSS :empty hides it
+// visually), so showing a hint never shifts the layout.
 function render_hint_line() {
     if (typeof document === 'undefined') return;
     var line = document.getElementById('hint-line');
     if (!line) return;
-    if (hint_info && hint_info.text) {
-        line.textContent = hint_info.text;
-        line.classList.remove('hidden');
-    } else {
-        line.textContent = '';
-        line.classList.add('hidden');
-    }
+    line.textContent = hint_info && hint_info.text ? hint_info.text : '';
 }
 
 function maybe_play_win_animation() {

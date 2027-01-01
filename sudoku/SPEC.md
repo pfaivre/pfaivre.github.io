@@ -284,8 +284,9 @@ The game presents a single screen:
    - **Number pad:** digits 1–9 and an erase button in a 5-column grid.
    - **Status bar:** remaining cells, conflict count after a check, or win
      message.
-   - **Hint line:** teachable-hint explanation under the board (hidden when
-     no hint is active).
+   - **Hint line:** teachable-hint explanation under the board (fixed height,
+     visually hidden when no hint is active, so showing a hint never shifts
+     the layout).
    - **Controls:** a joined « Annuler »/« Rétablir » (undo/redo) button
      group, then « Indice » (hint) and « Vérifier » (conflict check)
      buttons.

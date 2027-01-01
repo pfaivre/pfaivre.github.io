@@ -1285,7 +1285,7 @@ test('controls: redo, check and daily buttons are wired in the HTML', () => {
     // Undo and redo form a joined visual group.
     assert.match(html, /<div class="btn-group">[\s\S]*id="btn-undo"[\s\S]*id="btn-redo"[\s\S]*<\/div>/);
     // The teachable-hint explanation line exists under the board.
-    assert.match(html, /<div id="hint-line" class="hint-line hidden"><\/div>/);
+    assert.match(html, /<div id="hint-line" class="hint-line"><\/div>/);
     assert.ok(!html.includes('opt-validity'), 'the validity checkbox is removed');
 });
 
