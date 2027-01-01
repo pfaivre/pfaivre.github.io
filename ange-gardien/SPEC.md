@@ -557,8 +557,10 @@ finer than the glyph grid at S > 1, a deliberate look.
 
 Seasonal level-button snow and leaf ink has a usability exception: when the button's
 axis-aligned CTM has a non-integer x or y scale, only the wood face and dynamic chrome
-are drawn. Integer-scale and fractional-translation behavior is unchanged; unknown and
-rotated CTMs retain their legacy fallback path.
+are drawn. The artwork theme and legacy disabled geometry are retained; locked buttons
+use the same padded scratch composite with seasonal detail dispatch omitted. Integer-scale
+and fractional-translation behavior is unchanged; unknown and rotated CTMs retain their
+legacy fallback path.
 
 **Softened corners.** Every procedural UI frame — buttons, panels, modal and
 shop cards, checkboxes, the guide preview frame — leaves its four corner

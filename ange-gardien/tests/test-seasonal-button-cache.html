@@ -11,7 +11,6 @@
     import '../src/render/ui.mjs';
     import '../src/ui/frame.mjs';
     import { AGTransition } from '../src/render/transition.mjs';
-    import { read_axis_aligned_matrix } from '../src/render/clip-state.mjs';
     import { draw_seasonal_button_details } from '../src/render/seasonal-button-cache.mjs';
     import { compareData, canvasData, createSeasonalCacheTracer } from './seasonal-cache-tracer.mjs';
     const defaultButton = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
@@ -35,12 +34,15 @@
       'dimension-truncation-mutant': 20000, 'coverage-truncation-mutant': 20000,
       'coverage-shape-mutant': 20000, 'later-coverage-mutant': 20000,
       'degraded-winter-fractional': 26382, 'degraded-autumn-fractional': 26382,
+      'degraded-disabled-winter-non-uniform': 95739,
       'non-uniform-transparent': 16782,
       'non-uniform-primed-transparent': 16782, 'low-dpr-seed14-transparent': 2390, 'low-dpr-seed17-transparent': 2390,
       'large-phase-scale2-opaque': 117196, 'cold-oversized': 1000, 'cold-overflow': 1000
     };
     function options(overrides) {
-      return Object.assign({ width: 400, height: 500, scale: 1, button: defaultButton }, overrides || {}); }
+      return Object.assign({ width: 400, height: 500, scale: 1, button: defaultButton, degraded: false }, overrides || {}); }
+    function degradedOptions(overrides) {
+      return options(Object.assign({ degraded: true }, overrides || {})); }
     function disabledButton(overrides) {
       return Object.assign({}, defaultButton, { disabled: true }, overrides || {}); }
     function renderer(o) {
@@ -124,21 +126,22 @@
       for (let i = restores.length - 1; i >= 0; i--) { restores[i](); } }
     function end(r, restores) {
       restoreClips(r, restores); r.ctx.setTransform(1, 0, 0, 1, 0, 0); }
-    // Test oracle for the specified degraded-mode policy. Dedicated cases below
-    // pin the policy itself; this keeps the independent raster comparison aligned.
-    function expectedTheme(r, b) {
-      const m = read_axis_aligned_matrix(r.ctx);
-      return m && (m.a !== Math.round(m.a) || m.d !== Math.round(m.d)) ? 'meadow' : b.theme;
-    }
-    function drawDirect(r, b) {
-      const f = snapped(r, b), theme = expectedTheme(r, b);
+    // Independent enabled oracle. Each scenario declares its contract; no
+    // production matrix reader or policy helper is shared with the runtime.
+    function drawDirect(r, b, degraded) {
+      if (typeof degraded !== 'boolean') { throw new Error('explicit enabled oracle policy required'); }
+      const f = snapped(r, b);
       r.draw_wood_face(f.x, f.y, f.w, f.h, false, b.wood_seed);
-      draw_seasonal_button_details(r.ctx, f.x, f.y, f.w, f.h,
-        theme, r.upx(1), b.wood_seed);
+      if (!degraded) {
+        draw_seasonal_button_details(r.ctx, f.x, f.y, f.w, f.h,
+          b.theme, r.upx(1), b.wood_seed);
+      }
     }
-    // Independent disabled oracle: legacy padding/rounding affect rotated resampling.
-    function drawLegacyDisabled(r, b) {
-      const f = snapped(r, b), ctx = r.ctx, theme = expectedTheme(r, b), winter = theme === 'winter';
+    // Independent disabled oracle. Degraded mode omits only detail dispatch:
+    // padding always comes from the original theme, preserving legacy rasters.
+    function drawLegacyDisabled(r, b, degraded) {
+      if (typeof degraded !== 'boolean') { throw new Error('explicit disabled oracle policy required'); }
+      const f = snapped(r, b), ctx = r.ctx, winter = b.theme === 'winter';
       const padX = winter ? r.upx(1) : 0;
       const padTop = winter ? r.upx(6) : 0, padBottom = winter ? r.upx(12) : 0;
       const w = Math.ceil(f.w + 2 * padX), h = Math.ceil(f.h + padTop + padBottom);
@@ -146,9 +149,9 @@
       try {
         r.ctx = offCtx;
         r.draw_wood_face(padX, padTop, f.w, f.h, false, b.wood_seed);
-        if (theme && theme !== 'meadow') {
+        if (!degraded && b.theme && b.theme !== 'meadow') {
           draw_seasonal_button_details(offCtx, padX, padTop, f.w, f.h,
-            theme, r.upx(1), b.wood_seed);
+            b.theme, r.upx(1), b.wood_seed);
         }
       } finally {
         r.ctx = savedCtx;
@@ -172,7 +175,7 @@
     }
     function direct(r, o, m, clip, opaque) {
       const restores = begin(r, m, clip, opaque);
-      try { drawDirect(r, o.button); } finally { end(r, restores); }
+      try { drawDirect(r, o.button, o.degraded); } finally { end(r, restores); }
     }
     function attemptButton(r, m, button) {
       const restores = begin(r, m, null, false);
@@ -249,8 +252,11 @@
     }
     function normalOracleFrame(r, o, m, clip, opaque, disabled) {
       const restores = begin(r, m, clip, opaque);
-      try { if (disabled) { drawLegacyDisabled(r, o.button); } else { drawDirect(r, o.button); }
-        return r.canvas; } finally { end(r, restores); }
+      try {
+        if (disabled) { drawLegacyDisabled(r, o.button, o.degraded); }
+        else { drawDirect(r, o.button, o.degraded); }
+        return r.canvas;
+      } finally { end(r, restores); }
     }
     function normalBlankFrame(r, o, m, clip, opaque) {
       const restores = begin(r, m, clip, opaque);
@@ -296,7 +302,7 @@
       };
       want.ui_draw = function(self) {
         const restores = begin(self, m, clip, false);
-        try { drawDirect(self, o.button); } finally { end(self, restores); }
+        try { drawDirect(self, o.button, o.degraded); } finally { end(self, restores); }
       };
       blank.ui_draw = function(self) {
         const restores = begin(self, m, clip, false);
@@ -312,6 +318,15 @@
         r => normalOracleFrame(r, o, m, clip, opaque, true),
         r => normalBlankFrame(r, o, m, clip, opaque));
     }
+    function runDegraded(name, m, clip, opaque, expectCached, overrides) {
+      run(name, m, clip, opaque, expectCached, degradedOptions(overrides));
+    }
+    function runCaptureDegraded(name, m, clip, expectCached, overrides) {
+      runCapture(name, m, clip, expectCached, degradedOptions(overrides));
+    }
+    function runDisabledDegraded(name, m, clip, opaque, expectCached, overrides) {
+      runDisabled(name, m, clip, opaque, expectCached, degradedOptions(overrides));
+    }
     function runProductionCapture(name, clip, overrides) {
       const o = options(overrides), got = renderer(o), want = renderer(o), blank = renderer(o);
       function draw(self, mode) {
@@ -324,7 +339,7 @@
         const restores = applyClip(self, clip);
         try {
           if (mode === 'cached') { self.draw_button(o.button); }
-          else if (mode === 'direct') { drawDirect(self, o.button); }
+          else if (mode === 'direct') { drawDirect(self, o.button, o.degraded); }
         } finally { restoreClips(self, restores); }
       }
       got.ui_draw = function(self) { draw(self, 'cached'); };
@@ -390,12 +405,12 @@
         ',exactMismatchGuards=' + exactMismatchGuards + ',lowContrast/count/nonzero=rejected');
     }
     // Real trace -> classification -> cache snapshots; no fabricated route fields.
-    function tracedSequence(r, button, m, callbacks, blankRenderer) {
+    function tracedSequence(r, button, m, callbacks, degraded, blankRenderer) {
       prewarmWood(r, button);
       const initial = cacheSnapshot(r), initialWood = woodSnapshot(r);
       const knownRecords = cacheRecords(initial), knownScratch = [];
-      const oracle = renderer(options({ button: button }));
-      const blank = blankRenderer || renderer(options({ button: button }));
+      const oracle = renderer(options({ button: button, degraded: degraded }));
+      const blank = blankRenderer || renderer(options({ button: button, degraded: degraded }));
       if (r._scratch) { knownScratch.push(r._scratch); }
       const frames = [];
       for (let i = 0; i < 4; i++) {
@@ -406,7 +421,7 @@
         } finally { end(r, restores); }
         const frame = classifyRealFrame(traced, r, initial, initialWood, knownRecords, knownScratch);
         const oracleRestores = begin(oracle, m, null, false);
-        try { drawDirect(oracle, button); } finally { end(oracle, oracleRestores); }
+        try { drawDirect(oracle, button, degraded); } finally { end(oracle, oracleRestores); }
         // Every control frame, especially the fourth settled verification
         // frame, is compared to an independent direct oracle byte-for-byte.
         compareFrameCanvases(frame, traced.output, oracle.canvas, blank.canvas);
@@ -418,22 +433,22 @@
       const button = Object.assign({}, defaultButton);
       const normal = r => r.draw_button(button);
       const goodFace = tracedSequence(renderer(options({ button: button })), button, identity,
-        [normal, normal, normal, normal]);
+        [normal, normal, normal, normal], false);
       const goodFaceResult = validateSequence(goodFace, 'face', true, false);
       const goodDirect = tracedSequence(renderer(options({ button: button })), button, fractional,
-        [normal, normal, normal, normal]);
+        [normal, normal, normal, normal], true);
       const goodDirectResult = validateSequence(goodDirect, 'face', false, false);
       const tinyButton = { x: 24, y: 140, w: 16, h: 12, wood: true, wood_seed: 7, theme: 'autumn' };
       const tinyNormal = r => r.draw_button(tinyButton);
       const goodTiny = tracedSequence(renderer(options({ button: tinyButton })), tinyButton, fractional,
-        [tinyNormal, tinyNormal, tinyNormal, tinyNormal]);
+        [tinyNormal, tinyNormal, tinyNormal, tinyNormal], true);
       const goodTinyResult = validateSequence(goodTiny, 'face', false, false);
       const wrongRoute = tracedSequence(renderer(options({ button: button })), button, identity,
         [normal, normal, r => {
           r.ctx.setTransform(fractional.a, fractional.b, fractional.c,
             fractional.d, fractional.e, fractional.f);
           r.draw_button(button);
-        }, normal]);
+        }, normal], false);
       const wrongResult = validateSequence(wrongRoute, 'face', true, false);
       const mixedRoute = tracedSequence(renderer(options({ button: button })), button, identity,
         [normal, normal, r => {
@@ -441,7 +456,7 @@
           const rogue = document.createElement('canvas'); rogue.width = 8; rogue.height = 8;
           const c = rogue.getContext('2d'); c.fillStyle = '#ffffff'; c.fillRect(0, 0, 8, 8);
           r.ctx.drawImage(rogue, 0, 0, 8, 8);
-        }, normal]);
+        }, normal], false);
       const mixedResult = validateSequence(mixedRoute, 'face', true, false);
       const staleCanvas = tracedSequence(renderer(options({ button: button })), button, identity,
         [normal, normal, r => {
@@ -450,7 +465,7 @@
           const replacement = document.createElement('canvas');
           replacement.width = face.entries[key].width; replacement.height = face.entries[key].height;
           face.entries[key] = Object.assign({}, face.entries[key], { canvas: replacement });
-        }, normal]);
+        }, normal], false);
       const staleResult = validateSequence(staleCanvas, 'face', true, false);
       const rebake = tracedSequence(renderer(options({ button: button })), button, fractional,
         [normal, normal, r => {
@@ -458,7 +473,7 @@
           const discarded = document.createElement('canvas'); discarded.width = 78; discarded.height = 59;
           const c = discarded.getContext('2d');
           draw_seasonal_button_details(c, 1, 3, 76, 56, 'winter', 1, 13);
-        }, normal]);
+        }, normal], true);
       const rebakeResult = validateSequence(rebake, 'face', false, false);
       const deviceStructural = validateSequence(goodFace, 'device', true, false);
       const goodControlsExact = [goodFace, goodDirect, goodTiny].every(frames =>
@@ -481,19 +496,19 @@
     }
     function runIntegrityNegativeControls() {
       const button = Object.assign({}, defaultButton);
-      function mutant(m, expectCached, mutate) {
+      function mutant(m, degraded, expectCached, mutate) {
         const normal = r => r.draw_button(button);
         const frames = tracedSequence(renderer(options({ button: button })), button, m,
-          [normal, normal, r => { normal(r); mutate(r); }, normal]);
+          [normal, normal, r => { normal(r); mutate(r); }, normal], degraded);
         return { frames: frames, result: validateSequence(frames, 'face', expectCached, false) };
       }
       // Frame 3 direct presentation followed by a write to the presented wood.
-      const wood = mutant(fractional, false, r => {
+      const wood = mutant(fractional, true, false, r => {
         const textures = r._woodTextures, canvas = textures[Object.keys(textures)[0]];
         const c = canvas.getContext('2d'); c.fillStyle = '#ff00ff'; c.fillRect(0, 0, 1, 1);
       });
       function faceMutant(mode) {
-        return mutant(identity, true, r => {
+        return mutant(identity, false, true, r => {
           const face = r._seasonalButtonCache.face, entry = face.entries[Object.keys(face.entries)[0]];
           const canvas = entry.canvas, c = canvas.getContext('2d');
           if (mode === 'clearRect') { c.clearRect(0, 0, canvas.width, canvas.height); }
@@ -508,7 +523,7 @@
       const clear = faceMutant('clearRect'), put = faceMutant('putImageData'), reset = faceMutant('reset');
       const contextReset = faceMutant('contextReset');
       // Frame 3 direct output plus a disconnected A -> B -> A offscreen cycle.
-      const cycle = mutant(fractional, false, r => {
+      const cycle = mutant(fractional, true, false, r => {
         const a = document.createElement('canvas'), b = document.createElement('canvas');
         a.width = 4; a.height = 4; b.width = 4; b.height = 4;
         const ac = a.getContext('2d'), bc = b.getContext('2d');
@@ -544,7 +559,7 @@
         ',errors=' + mutants.map(item => item.result.error).join('|'));
     }
     function runDimensionNegativeControl() {
-      const o = options(), got = renderer(o), want = renderer(o), blank = renderer(o);
+      const o = degradedOptions(), got = renderer(o), want = renderer(o), blank = renderer(o);
       got.ui_draw = function(self) {
         // Deliberately truncate the real capture layer before drawing. The
         // fractional button is below this shortened layer, so got is blank.
@@ -554,7 +569,7 @@
       };
       want.ui_draw = function(self) {
         const restores = begin(self, fractional, null, false);
-        try { drawDirect(self, o.button); } finally { end(self, restores); }
+        try { drawDirect(self, o.button, o.degraded); } finally { end(self, restores); }
       };
       blank.ui_draw = function(self) {
         const restores = begin(self, fractional, null, false);
@@ -586,7 +601,7 @@
           const restores = begin(self, fractional, null, false);
           try {
             if (mode === 'cached') { self.draw_button(o.button); }
-            else if (mode === 'direct') { drawDirect(self, o.button); }
+            else if (mode === 'direct') { drawDirect(self, o.button, o.degraded); }
           } finally { end(self, restores); }
         };
         return r;
@@ -614,7 +629,7 @@
       }
       // Got and want are identically truncated and blank. The full-sized blank
       // control must not turn the length sentinel into proof of visible output.
-      const o = options();
+      const o = degradedOptions();
       const truncated = validateCase('coverage-truncation-mutant', 'face', false, false,
         o, capture(o, 400, 250, 'cached'), capture(o, 400, 250, 'direct'),
         capture(o, 400, 500, 'blank'), captureTracedFrame, captureFrame, captureFrame, false);
@@ -623,7 +638,7 @@
         'frames=' + truncated.frames.length + ',rejected=' + !truncated.ok + ',' + details(truncated));
       // Equal byte lengths do not make different canvas shapes comparable.
       // The visible 400x250 oracle would otherwise exceed the coverage floor.
-      const shapeOptions = options({ button: Object.assign({}, defaultButton, { x: 0, y: 0, w: 100, h: 80 }) });
+      const shapeOptions = degradedOptions({ button: Object.assign({}, defaultButton, { x: 0, y: 0, w: 100, h: 80 }) });
       const shape = validateCase('coverage-shape-mutant', 'face', false, false,
         shapeOptions, capture(shapeOptions, 400, 250, 'cached'), capture(shapeOptions, 400, 250, 'direct'),
         capture(shapeOptions, 200, 500, 'blank'), captureTracedFrame, captureFrame, captureFrame, false);
@@ -632,7 +647,7 @@
         'frames=' + shape.frames.length + ',rejected=' + !shape.ok + ',' + details(shape));
     }
     function runLaterCoverageNegativeControl() {
-      const o = options(), got = renderer(o), want = renderer(o), blank = renderer(o);
+      const o = degradedOptions(), got = renderer(o), want = renderer(o), blank = renderer(o);
       let gotIndex = 0, wantIndex = 0;
       const gotWood = got.draw_wood_face, wantWood = want.draw_wood_face;
       got.draw_wood_face = function(x, y, w, h, hover, seed) {
@@ -668,7 +683,7 @@
         const blank = renderer(options({ button: button }));
         blank.canvas.width = width; blank.canvas.height = height;
         const frames = tracedSequence(renderer(options({ button: button })), button, fractional,
-          [normal, normal, normal, normal], blank);
+          [normal, normal, normal, normal], true, blank);
         const sequence = validateSequence(frames, 'face', false, false);
         const ok = sequenceErrorsExactly(sequence, [
           'oracle/blank dimensions or byte lengths differ', 'has a blank independent oracle'
@@ -690,7 +705,7 @@
     function runDegradedModeControls() {
       ['winter', 'autumn'].forEach(theme => {
         const name = 'degraded-' + theme + '-fractional';
-        const o = options({ button: Object.assign({}, defaultButton, { theme: theme }) });
+        const o = degradedOptions({ button: Object.assign({}, defaultButton, { theme: theme }) });
         const got = renderer(o), want = renderer(o), blank = renderer(o);
         const result = validateCase(name, 'face', false, false, o, got, want, blank,
           r => normalButtonFrame(r, o, fractional, null, false),
@@ -712,6 +727,31 @@
           ',coverage=' + result.frames.map(frame => frame.oracleCoverage.changed).join('/') +
           ',cache=' + result.frames.map(frame => frame.count).join('/'));
       });
+      // Large locked non-uniform case: retain legacy winter scratch geometry,
+      // alpha and wood raster while omitting every seasonal fill.
+      const name = 'degraded-disabled-winter-non-uniform';
+      const m = { a: 3.75, b: 0, c: 0, d: 1.5, e: -20.75, f: 30.25 };
+      const o = degradedOptions({ width: 700, height: 1000, scale: 1,
+        button: disabledButton({ x: 32, y: 140, w: 152, h: 112, theme: 'winter' }) });
+      const got = renderer(o), want = renderer(o), blank = renderer(o);
+      const result = validateCase(name, 'face', false, true, o, got, want, blank,
+        r => normalButtonFrame(r, o, m, null, false),
+        r => normalOracleFrame(r, o, m, null, false, true),
+        r => normalBlankFrame(r, o, m, null, false), false);
+      const geometry = result.frames.every(frame => {
+        const blits = frame.ops.filter(op => op.type === 'drawImage' &&
+          op.destination === got.canvas && op.args.length === 8);
+        return blits.length === 1 && blits[0].alpha === 0.35 &&
+          blits[0].args.join(',') === '0,0,154,130,31,134,154,130';
+      });
+      const fills = result.frames.map(frame =>
+        frame.ops.filter(op => op.type === 'fillRect').length);
+      const ok = result.ok && geometry && fills.every(count => count === 0) &&
+        result.frames.every(frame => frame.route === 'disabled-scratch' &&
+          frame.count === 0 && exactDelta(frame.delta));
+      check(name, ok, 'fills=' + fills.join('/') + ',geometry=' + geometry +
+        ',coverage=' + result.frames.map(frame => frame.oracleCoverage.changed).join('/') +
+        ',cache=' + result.frames.map(frame => frame.count).join('/'));
     }
     function runFailureAtomicity() {
       // Native wood failure during bake and direct fallback preserves cold/primed owners.
@@ -820,24 +860,24 @@
       run('legacy-fractional-clip-opaque', identity, [0.25, 100.5, 300, 40.25], true, false);
       run('legacy-contained-transparent', identity, [0, 0, 300, 300], false, true);
       run('legacy-contained-opaque', identity, [0, 0, 300, 300], true, true);
-      run('fractional-intersecting-transparent', fractional, [0, 100, 300, 60], false, false);
-      run('fractional-intersecting-opaque', fractional, [0, 100, 300, 60], true, false);
-      run('fractional-contained-transparent', fractional, [0, 0, 300, 300], false, false);
-      run('fractional-contained-opaque', fractional, [0, 0, 300, 300], true, false);
+      runDegraded('fractional-intersecting-transparent', fractional, [0, 100, 300, 60], false, false);
+      runDegraded('fractional-intersecting-opaque', fractional, [0, 100, 300, 60], true, false);
+      runDegraded('fractional-contained-transparent', fractional, [0, 0, 300, 300], false, false);
+      runDegraded('fractional-contained-opaque', fractional, [0, 0, 300, 300], true, false);
       run('legacy-scroll-intersecting', identity, { scroll: [100, 300, 40] }, false, false);
       run('legacy-scroll-contained', identity, { scroll: [0, 300, 300] }, true, true);
-      run('fractional-scroll-intersecting', fractional, { scroll: [100, 300, 60] }, false, false);
-      run('fractional-scroll-contained', fractional, { scroll: [0, 300, 300] }, true, false);
+      runDegraded('fractional-scroll-intersecting', fractional, { scroll: [100, 300, 60] }, false, false);
+      runDegraded('fractional-scroll-contained', fractional, { scroll: [0, 300, 300] }, true, false);
       // Raw clips and unknown outer clips must never be treated as clip-free.
       run('legacy-raw-transparent', identity, { raw: [0.5, 140.5, 300, 20.25] }, false, false);
       run('legacy-raw-opaque', identity, { raw: [0.5, 140.5, 300, 20.25] }, true, false);
-      run('fractional-raw-transparent', fractional, { raw: [0.5, 140.5, 300, 20.25] }, false, false);
-      run('fractional-raw-opaque', fractional, { raw: [0.5, 140.5, 300, 20.25] }, true, false);
+      runDegraded('fractional-raw-transparent', fractional, { raw: [0.5, 140.5, 300, 20.25] }, false, false);
+      runDegraded('fractional-raw-opaque', fractional, { raw: [0.5, 140.5, 300, 20.25] }, true, false);
       run('legacy-unknown-outer', identity, { outerRaw: [0.5, 100.5, 300, 100], inner: [-1000, -1000, 3000, 3000] }, false, false);
-      run('fractional-unknown-outer', fractional, { outerRaw: [0.5, 100.5, 300, 100], inner: [-1000, -1000, 3000, 3000] }, false, false);
+      runDegraded('fractional-unknown-outer', fractional, { outerRaw: [0.5, 100.5, 300, 100], inner: [-1000, -1000, 3000, 3000] }, false, false);
       run('legacy-unclipped', identity, null, false, true);
-      run('fractional-unclipped', fractional, null, false, false);
-      run('tiny-autumn-fractional', fractional, null, false, false,
+      runDegraded('fractional-unclipped', fractional, null, false, false);
+      runDegraded('tiny-autumn-fractional', fractional, null, false, false,
         { button: { x: 24, y: 140, w: 16, h: 12, wood: true, wood_seed: 7, theme: 'autumn' } });
       // Identity scale with integer translation remains a real face-cache hit.
       const integerTranslation = { a: 1, b: 0, c: 0, d: 1, e: 20, f: -10 };
@@ -845,17 +885,17 @@
       run('integer-translation-contained-opaque', integerTranslation, [-1000, -1000, 3000, 3000], true, true);
       // Enabled non-simple CTMs always render direct, including with a primed stale face. Every frame has an exact oracle and an unchanged snapshot.
       const nonUniform = { a: 2.625, b: 0, c: 0, d: 1.5, e: 0.25, f: 0.5 };
-      run('non-uniform-transparent', nonUniform, null, false, false);
-      run('non-uniform-opaque', nonUniform, null, true, false);
-      run('non-uniform-primed-transparent', nonUniform, null, false, false, { primed: true });
+      runDegraded('non-uniform-transparent', nonUniform, null, false, false);
+      runDegraded('non-uniform-opaque', nonUniform, null, true, false);
+      runDegraded('non-uniform-primed-transparent', nonUniform, null, false, false, { primed: true });
       // Actual transparent transition layers, including the context swap.
       runCapture('legacy-capture-intersecting', identity, [0, 100, 300, 40], false);
-      runCapture('fractional-capture-intersecting', fractional, [0, 100, 300, 60], false);
+      runCaptureDegraded('fractional-capture-intersecting', fractional, [0, 100, 300, 60], false);
       runCapture('legacy-capture-contained', identity, [0, 0, 300, 300], true);
-      runCapture('fractional-capture-contained', fractional, [0, 0, 300, 300], false);
+      runCaptureDegraded('fractional-capture-contained', fractional, [0, 0, 300, 300], false);
       // Real 390x844 DPR 2.625 capture geometry; never replace its CTM.
       const productionGeometry = { width: 390, height: 844, backingW: 1024, backingH: 2216,
-        dpr: 2.625, scale: 2, frameW: 390, frameH: 844 };
+        dpr: 2.625, scale: 2, frameW: 390, frameH: 844, degraded: true };
       [['intersecting', 732], ['contained', 140]].forEach(test => {
         runProductionCapture('production-capture-' + test[0], { scroll: [0, 390, 740] },
           Object.assign({}, productionGeometry, { button:
@@ -863,12 +903,12 @@
       // Disabled buttons use an independent legacy-base oracle and exact zero.
       runDisabled('disabled-identity-transparent', identity, null, false, true, { button: disabledButton() });
       runDisabled('disabled-identity-opaque', identity, null, true, true, { button: disabledButton() });
-      runDisabled('disabled-fractional-transparent', fractional, null, false, false, { button: disabledButton() });
-      runDisabled('disabled-fractional-opaque', fractional, null, true, false, { button: disabledButton() });
+      runDisabledDegraded('disabled-fractional-transparent', fractional, null, false, false, { button: disabledButton() });
+      runDisabledDegraded('disabled-fractional-opaque', fractional, null, true, false, { button: disabledButton() });
       const rotated = { a: 0.7, b: 0.7, c: -0.7, d: 0.7, e: 100.25, f: 50.5 };
       runDisabled('disabled-rotated-transparent', rotated, null, false, false, { button: disabledButton() });
       runDisabled('disabled-rotated-opaque', rotated, null, true, false, { button: disabledButton() });
-      runDisabled('disabled-raw-clip', fractional, { raw: [0.5, 140.5, 300, 20.25] }, false, false, { button: disabledButton() });
+      runDisabledDegraded('disabled-raw-clip', fractional, { raw: [0.5, 140.5, 300, 20.25] }, false, false, { button: disabledButton() });
       runDisabled('disabled-unknown-outer', identity, { outerRaw: [0.5, 100.5, 300, 100], inner: [-1000, -1000, 3000, 3000] }, false, false, { button: disabledButton() });
       // Cold dimension/pixel-cap rejection is a direct, owner-preserving fallback.
       run('cold-oversized', identity, null, false, false, { button: { x: 24, y: 140, w: 5000, h: 56, wood: true, wood_seed: 13, theme: 'winter' } });
@@ -889,13 +929,15 @@
         { a: 2.625, b: 0, c: 0, d: 2.625, e: 0.75, f: 0.25 },
         { a: 3.75, b: 0, c: 0, d: 3.75, e: 0.5, f: 0.75 }, fractionalTranslation];
       const matrixMinimums = [30000, 90000, 200000, 10000];
+      const matrixDegraded = [true, true, true, false];
       ['winter', 'autumn'].forEach(theme => {
         matrixTransforms.forEach((m, index) => {
           [false, true].forEach(opaque => {
             const name = 'matrix-' + theme + '-' + index + '-' + (opaque ? 'opaque' : 'transparent');
             directMinimums[name] = matrixMinimums[index];
             run(name, m, [-1000, -1000, 3000, 3000], opaque, false,
-              { width: 700, height: 1000, scale: 2, button: { x: 32, y: 140, w: 152, h: 112, wood: true, wood_seed: 13, theme: theme } });
+              { width: 700, height: 1000, scale: 2, degraded: matrixDegraded[index],
+                button: { x: 32, y: 140, w: 152, h: 112, wood: true, wood_seed: 13, theme: theme } });
           });
         });
       });
@@ -905,11 +947,11 @@
       });
       // Previous low-DPR/phase scenarios remain as direct regressions.
       const lowDpr = { a: 0.75, b: 0, c: 0, d: 0.75, e: 0.1, f: 0.9 };
-      run('low-dpr-seed14-transparent', lowDpr, null, false, false, { button: Object.assign({}, defaultButton, { wood_seed: 14 }) });
-      run('low-dpr-seed14-opaque', lowDpr, null, true, false, { button: Object.assign({}, defaultButton, { wood_seed: 14 }) });
-      run('low-dpr-seed17-transparent', lowDpr, null, false, false, { button: Object.assign({}, defaultButton, { wood_seed: 17 }) });
+      runDegraded('low-dpr-seed14-transparent', lowDpr, null, false, false, { button: Object.assign({}, defaultButton, { wood_seed: 14 }) });
+      runDegraded('low-dpr-seed14-opaque', lowDpr, null, true, false, { button: Object.assign({}, defaultButton, { wood_seed: 14 }) });
+      runDegraded('low-dpr-seed17-transparent', lowDpr, null, false, false, { button: Object.assign({}, defaultButton, { wood_seed: 17 }) });
       const largePhase = { a: 2.625, b: 0, c: 0, d: 2.625, e: 0.9, f: 0.1 };
-      run('large-phase-scale2-opaque', largePhase, null, true, false,
+      runDegraded('large-phase-scale2-opaque', largePhase, null, true, false,
         { width: 700, height: 1000, scale: 2, button: { x: 32, y: 140, w: 152, h: 112, wood: true, wood_seed: 13, theme: 'winter' } });
     } catch (e) {
       failures.push(e.message + ' @ ' + (e.stack || '').split('\n')[1]);

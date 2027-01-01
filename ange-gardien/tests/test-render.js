@@ -1094,31 +1094,37 @@ test('render: disabled supported integer axis-aligned CTMs keep the shared face 
     }
 });
 
-test('render: disabled non-integer seasonal scales use wood-only scratch without seasonal cache', () => {
-    const h = seasonal_transform_harness();
-    const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13,
-        theme: 'winter', disabled: true };
-    try {
-        h.setTransform({ a: 2.625, b: 0, c: 0, d: 2.625, e: 0.25, f: 0.5 });
-        h.r.draw_button(base);
-        assertEqual(h.r._seasonalButtonCache, undefined, 'degraded disabled draw publishes no seasonal owner');
-        assertEqual(h.canvases.length, 1, 'only the shared disabled scratch is allocated');
-        const scratch = h.canvases[0].canvas;
-        assertDeepEqual([scratch.width, scratch.height], [76, 56],
-            'meadow geometry removes winter padding with the seasonal ink');
-        assertEqual(h.canvases[0].calls.filter(c => c.type === 'fillRect').length, 0,
-            'the degraded scratch contains no seasonal raster fills');
-        const draw = h.mainCalls.filter(c => c.type === 'drawImage').pop();
-        assertDeepEqual(draw.args.slice(1), [0, 0, 76, 56, 24, 140, 76, 56],
-            'the wood-only scratch keeps its disabled destination geometry');
-        assertEqual(draw.alpha, 0.35, 'disabled alpha is still composited once');
-        const before = seasonal_cache_snapshot(h.r);
-        h.r.draw_button(base);
-        assertEqual(h.canvases.length, 1, 'the shared scratch is reused on the next frame');
-        assert_seasonal_cache_unchanged(before, h.r, 'degraded disabled repeat');
-        assertEqual(h.mainCtx.globalAlpha, 1, 'disabled alpha is restored');
-        assertEqual(h.r.ctx, h.mainCtx, 'the main context is restored');
-    } finally { h.restore(); }
+test('render: disabled non-integer seasonal scales preserve legacy wood geometry without seasonal cache', () => {
+    const transforms = [
+        { a: 2.625, b: 0, c: 0, d: 2.625, e: 0.25, f: 0.5 },
+        { a: 3.75, b: 0, c: 0, d: 1.5, e: -20.75, f: 30.25 }
+    ];
+    for (const m of transforms) {
+        const h = seasonal_transform_harness();
+        const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13,
+            theme: 'winter', disabled: true };
+        try {
+            h.setTransform(m);
+            h.r.draw_button(base);
+            assertEqual(h.r._seasonalButtonCache, undefined, 'degraded disabled draw publishes no seasonal owner');
+            assertEqual(h.canvases.length, 1, 'only the shared disabled scratch is allocated');
+            const scratch = h.canvases[0].canvas;
+            assertDeepEqual([scratch.width, scratch.height], [78, 74],
+                'original winter padding is retained when only seasonal ink is omitted');
+            assertEqual(h.canvases[0].calls.filter(c => c.type === 'fillRect').length, 0,
+                'the degraded scratch contains no seasonal raster fills');
+            const draw = h.mainCalls.filter(c => c.type === 'drawImage').pop();
+            assertDeepEqual(draw.args.slice(1), [0, 0, 78, 74, 23, 134, 78, 74],
+                'the wood-only scratch preserves legacy source and destination geometry');
+            assertEqual(draw.alpha, 0.35, 'disabled alpha is still composited once');
+            const before = seasonal_cache_snapshot(h.r);
+            h.r.draw_button(base);
+            assertEqual(h.canvases.length, 1, 'the shared scratch is reused on the next frame');
+            assert_seasonal_cache_unchanged(before, h.r, 'degraded disabled repeat');
+            assertEqual(h.mainCtx.globalAlpha, 1, 'disabled alpha is restored');
+            assertEqual(h.r.ctx, h.mainCtx, 'the main context is restored');
+        } finally { h.restore(); }
+    }
 });
 
 test('render: disabled fractional degradation preserves a primed seasonal face', () => {
@@ -1169,7 +1175,7 @@ test('render: unknown CTM keeps enabled seasonal buttons direct', () => {
     const base = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
     try {
         h.mainCtx.getTransform = undefined;
-        assert_direct_seasonal_frames(h, base, 3, 'unknown CTM');
+        assert_direct_seasonal_frames(h, base, 3, 'unknown CTM', 704);
         assertEqual(h.r._seasonalButtonCache, undefined, 'unknown CTM leaves the cold owner undefined');
     } finally { h.restore(); }
 });
