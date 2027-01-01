@@ -13,6 +13,14 @@
 <rect width="512" height="512" fill="url(#bg)"/>
 <circle cx="44" cy="48" r="160" fill="url(#blobBlue)"/>
 <circle cx="468" cy="464" r="160" fill="url(#blobGold)"/>
+<!-- Board graphic: rotated 90 degrees clockwise, zoomed 3.5x, positioned so
+     the rotated grid's top-left corner sits at (50%, 25%) = (256, 128) of
+     the 512x512 canvas — the original bottom-left board corner (81, 431)
+     lands on that point and the grid extends right and down off-canvas.
+     Transforms apply right-to-left: rotate about the origin, then scale,
+     then translate. Keep in sync with the board transform in
+     generate-icons.py. -->
+<g transform="translate(1764.5 -155.5) scale(3.5) rotate(90)">
 <!-- drop shadow -->
 <rect x="81" y="85" width="350" height="350" rx="26" fill="#1c2029" opacity="0.18" filter="url(#soft6)"/>
 <!-- board background -->
@@ -56,5 +64,6 @@
   <text x="120.11" y="352.89" fill="#2e6da4">3</text>
   <text x="275.22" y="275.22" fill="#2e6da4">6</text>
   <text x="391.67" y="236.44" fill="#2e6da4">5</text>
+</g>
 </g>
 </svg>
