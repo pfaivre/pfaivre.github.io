@@ -171,7 +171,8 @@ or `src/render/renderer.mjs`, which are already large.
   sampled content snap to whole multiples of S (guide preview scenes). Do not introduce
   fractional cover scales or fixed-CSS-px raster detail. Named exceptions (SPEC §7.1):
   the fractional board zoom between detents, guide/intro modals cap their
-  local scale by viewport height (integer, never above S),
+  local scale by viewport height (integer, never above S), seasonal button ink is
+  omitted for non-integer axis-aligned CTM scale (wood and dynamic chrome remain),
   and the per-font text shadow stays flat/unscaled.
 - **Softened chrome corners** (SPEC §7.1): procedural UI frames (buttons,
   panels, cards, checkboxes, the guide preview frame) knock `UI_CORNER_R`

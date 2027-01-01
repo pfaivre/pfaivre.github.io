@@ -555,6 +555,11 @@ viewport height (integer cap, never above S) so short frames stay readable; and 
 per-font text shadow keeps a flat unscaled offset/blur (1px small font, 2px big font) —
 finer than the glyph grid at S > 1, a deliberate look.
 
+Seasonal level-button snow and leaf ink has a usability exception: when the button's
+axis-aligned CTM has a non-integer x or y scale, only the wood face and dynamic chrome
+are drawn. Integer-scale and fractional-translation behavior is unchanged; unknown and
+rotated CTMs retain their legacy fallback path.
+
 **Softened corners.** Every procedural UI frame — buttons, panels, modal and
 shop cards, checkboxes, the guide preview frame — leaves its four corner
 pixels unpainted so the background shows through: a one-virtual-pixel radius

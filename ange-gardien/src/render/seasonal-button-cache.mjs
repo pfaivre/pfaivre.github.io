@@ -192,6 +192,13 @@ function simple_transform(m) {
         m.e === Math.round(m.e) && m.f === Math.round(m.f);
 }
 
+// Usability fallback for fractional device/CTM scaling: retain the wood and
+// dynamic chrome, but omit seasonal ink rather than rasterizing it at a
+// non-integer scale. Unknown and rotated CTMs retain their legacy fallback path.
+function non_integer_scale(m) {
+    return !!m && (m.a !== Math.round(m.a) || m.d !== Math.round(m.d));
+}
+
 function state_supported(ctx, disabled) {
     if (!ctx) { return false; }
     if (ctx.globalCompositeOperation !== undefined && ctx.globalCompositeOperation !== 'source-over') { return false; }
@@ -367,14 +374,21 @@ export function create_seasonal_button_cache(deps) {
     var disabledAlpha = deps.disabled_alpha === undefined ? 0.35 : deps.disabled_alpha;
 
     function draw_wood(r, b, geometry) {
-        var d = describe(b, geometry), ctx = r.ctx, g = artwork_geometry(d);
+        var d = describe(b, geometry), ctx = r.ctx;
         var seasonal = d.theme === 'winter' || d.theme === 'autumn';
+        var info = seasonal ? transform_info(ctx) : null;
+        // Degrade only the local artwork descriptor. The caller's theme and any
+        // existing seasonal cache remain intact for a later integer-scale frame.
+        if (seasonal && info.supported && non_integer_scale(info.matrix)) {
+            d.theme = 'meadow';
+            seasonal = false;
+        }
+        var g = artwork_geometry(d);
         var eligible = seasonal && !d.hover && d.seed !== undefined &&
             state_supported(ctx, d.disabled) && typeof ctx.drawImage === 'function' &&
             (d.disabled || ctx.globalAlpha === undefined || ctx.globalAlpha === 1);
         if (eligible) {
-            var info = transform_info(ctx);
-            if (info.supported && (d.disabled || simple_transform(info.matrix))) {
+            if (info && info.supported && (d.disabled || simple_transform(info.matrix))) {
                 if (clip_allows_local(ctx, g.face, info.matrix, CLIP_SAFETY_PX)) {
                     var face = prepare_face(r, d, g);
                     if (face) {

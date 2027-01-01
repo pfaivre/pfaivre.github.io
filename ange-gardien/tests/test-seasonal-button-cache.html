@@ -11,6 +11,7 @@
     import '../src/render/ui.mjs';
     import '../src/ui/frame.mjs';
     import { AGTransition } from '../src/render/transition.mjs';
+    import { read_axis_aligned_matrix } from '../src/render/clip-state.mjs';
     import { draw_seasonal_button_details } from '../src/render/seasonal-button-cache.mjs';
     import { compareData, canvasData, createSeasonalCacheTracer } from './seasonal-cache-tracer.mjs';
     const defaultButton = { x: 24, y: 140, w: 76, h: 56, wood: true, wood_seed: 13, theme: 'winter' };
@@ -27,15 +28,16 @@
       'legacy-raw-transparent': 1400, 'fractional-raw-transparent': 9000, 'legacy-unknown-outer': 4000,
       'fractional-unknown-outer': 20000, 'legacy-unclipped': 4000, 'fractional-unclipped': 20000,
       'integer-translation-contained-transparent': 4000, 'legacy-capture-intersecting': 200, 'fractional-capture-intersecting': 1200,
-      'legacy-capture-contained': 4000, 'fractional-capture-contained': 20000, 'production-capture-intersecting': 12000,
+      'legacy-capture-contained': 4000, 'fractional-capture-contained': 20000, 'production-capture-intersecting': 8329,
       'production-capture-contained': 100000, 'matrix-capture-winter-translation': 10000, 'matrix-capture-autumn-translation': 10000,
       'disabled-identity-transparent': 4000, 'disabled-fractional-transparent': 20000, 'disabled-rotated-transparent': 3000,
       'disabled-raw-clip': 9000, 'disabled-unknown-outer': 4000, 'tiny-autumn-fractional': 1314,
       'dimension-truncation-mutant': 20000, 'coverage-truncation-mutant': 20000,
       'coverage-shape-mutant': 20000, 'later-coverage-mutant': 20000,
-      'non-uniform-transparent': 17866,
-      'non-uniform-primed-transparent': 17866, 'low-dpr-seed14-transparent': 2579, 'low-dpr-seed17-transparent': 2580,
-      'large-phase-scale2-opaque': 124510, 'cold-oversized': 1000, 'cold-overflow': 1000
+      'degraded-winter-fractional': 26382, 'degraded-autumn-fractional': 26382,
+      'non-uniform-transparent': 16782,
+      'non-uniform-primed-transparent': 16782, 'low-dpr-seed14-transparent': 2390, 'low-dpr-seed17-transparent': 2390,
+      'large-phase-scale2-opaque': 117196, 'cold-oversized': 1000, 'cold-overflow': 1000
     };
     function options(overrides) {
       return Object.assign({ width: 400, height: 500, scale: 1, button: defaultButton }, overrides || {}); }
@@ -122,15 +124,21 @@
       for (let i = restores.length - 1; i >= 0; i--) { restores[i](); } }
     function end(r, restores) {
       restoreClips(r, restores); r.ctx.setTransform(1, 0, 0, 1, 0, 0); }
+    // Test oracle for the specified degraded-mode policy. Dedicated cases below
+    // pin the policy itself; this keeps the independent raster comparison aligned.
+    function expectedTheme(r, b) {
+      const m = read_axis_aligned_matrix(r.ctx);
+      return m && (m.a !== Math.round(m.a) || m.d !== Math.round(m.d)) ? 'meadow' : b.theme;
+    }
     function drawDirect(r, b) {
-      const f = snapped(r, b);
+      const f = snapped(r, b), theme = expectedTheme(r, b);
       r.draw_wood_face(f.x, f.y, f.w, f.h, false, b.wood_seed);
       draw_seasonal_button_details(r.ctx, f.x, f.y, f.w, f.h,
-        b.theme, r.upx(1), b.wood_seed);
+        theme, r.upx(1), b.wood_seed);
     }
     // Independent disabled oracle: legacy padding/rounding affect rotated resampling.
     function drawLegacyDisabled(r, b) {
-      const f = snapped(r, b), ctx = r.ctx, winter = b.theme === 'winter';
+      const f = snapped(r, b), ctx = r.ctx, theme = expectedTheme(r, b), winter = theme === 'winter';
       const padX = winter ? r.upx(1) : 0;
       const padTop = winter ? r.upx(6) : 0, padBottom = winter ? r.upx(12) : 0;
       const w = Math.ceil(f.w + 2 * padX), h = Math.ceil(f.h + padTop + padBottom);
@@ -138,9 +146,9 @@
       try {
         r.ctx = offCtx;
         r.draw_wood_face(padX, padTop, f.w, f.h, false, b.wood_seed);
-        if (b.theme && b.theme !== 'meadow') {
+        if (theme && theme !== 'meadow') {
           draw_seasonal_button_details(offCtx, padX, padTop, f.w, f.h,
-            b.theme, r.upx(1), b.wood_seed);
+            theme, r.upx(1), b.wood_seed);
         }
       } finally {
         r.ctx = savedCtx;
@@ -679,6 +687,32 @@
         length.frames.map(frame => frame.oracleCoverage.changed).join('/') + '/' +
         shape.frames.map(frame => frame.oracleCoverage.changed).join('/'));
     }
+    function runDegradedModeControls() {
+      ['winter', 'autumn'].forEach(theme => {
+        const name = 'degraded-' + theme + '-fractional';
+        const o = options({ button: Object.assign({}, defaultButton, { theme: theme }) });
+        const got = renderer(o), want = renderer(o), blank = renderer(o);
+        const result = validateCase(name, 'face', false, false, o, got, want, blank,
+          r => normalButtonFrame(r, o, fractional, null, false),
+          r => {
+            // Independent oracle: explicitly draw only the wood, without calling
+            // the seasonal dispatcher or sharing the production policy helper.
+            const restores = begin(r, fractional, null, false);
+            try {
+              const f = snapped(r, o.button);
+              r.draw_wood_face(f.x, f.y, f.w, f.h, false, o.button.wood_seed);
+              return r.canvas;
+            } finally { end(r, restores); }
+          },
+          r => normalBlankFrame(r, o, fractional, null, false), false);
+        const ok = result.ok && result.frames.length === 4 && result.frames.every(frame =>
+          frame.route === 'direct' && frame.count === 0 && frame.directFills === 0 &&
+          frame.directBlits.length === 1 && exactDelta(frame.delta));
+        check(name, ok, 'fills=' + result.frames.map(frame => frame.directFills).join('/') +
+          ',coverage=' + result.frames.map(frame => frame.oracleCoverage.changed).join('/') +
+          ',cache=' + result.frames.map(frame => frame.count).join('/'));
+      });
+    }
     function runFailureAtomicity() {
       // Native wood failure during bake and direct fallback preserves cold/primed owners.
       for (const primed of [false, true]) {
@@ -786,13 +820,13 @@
       run('legacy-fractional-clip-opaque', identity, [0.25, 100.5, 300, 40.25], true, false);
       run('legacy-contained-transparent', identity, [0, 0, 300, 300], false, true);
       run('legacy-contained-opaque', identity, [0, 0, 300, 300], true, true);
-      run('fractional-intersecting-transparent', fractional, [0, 100, 300, 40], false, false);
-      run('fractional-intersecting-opaque', fractional, [0, 100, 300, 40], true, false);
+      run('fractional-intersecting-transparent', fractional, [0, 100, 300, 60], false, false);
+      run('fractional-intersecting-opaque', fractional, [0, 100, 300, 60], true, false);
       run('fractional-contained-transparent', fractional, [0, 0, 300, 300], false, false);
       run('fractional-contained-opaque', fractional, [0, 0, 300, 300], true, false);
       run('legacy-scroll-intersecting', identity, { scroll: [100, 300, 40] }, false, false);
       run('legacy-scroll-contained', identity, { scroll: [0, 300, 300] }, true, true);
-      run('fractional-scroll-intersecting', fractional, { scroll: [100, 300, 40] }, false, false);
+      run('fractional-scroll-intersecting', fractional, { scroll: [100, 300, 60] }, false, false);
       run('fractional-scroll-contained', fractional, { scroll: [0, 300, 300] }, true, false);
       // Raw clips and unknown outer clips must never be treated as clip-free.
       run('legacy-raw-transparent', identity, { raw: [0.5, 140.5, 300, 20.25] }, false, false);
@@ -816,7 +850,7 @@
       run('non-uniform-primed-transparent', nonUniform, null, false, false, { primed: true });
       // Actual transparent transition layers, including the context swap.
       runCapture('legacy-capture-intersecting', identity, [0, 100, 300, 40], false);
-      runCapture('fractional-capture-intersecting', fractional, [0, 100, 300, 40], false);
+      runCapture('fractional-capture-intersecting', fractional, [0, 100, 300, 60], false);
       runCapture('legacy-capture-contained', identity, [0, 0, 300, 300], true);
       runCapture('fractional-capture-contained', fractional, [0, 0, 300, 300], false);
       // Real 390x844 DPR 2.625 capture geometry; never replace its CTM.
@@ -829,8 +863,8 @@
       // Disabled buttons use an independent legacy-base oracle and exact zero.
       runDisabled('disabled-identity-transparent', identity, null, false, true, { button: disabledButton() });
       runDisabled('disabled-identity-opaque', identity, null, true, true, { button: disabledButton() });
-      runDisabled('disabled-fractional-transparent', fractional, null, false, true, { button: disabledButton() });
-      runDisabled('disabled-fractional-opaque', fractional, null, true, true, { button: disabledButton() });
+      runDisabled('disabled-fractional-transparent', fractional, null, false, false, { button: disabledButton() });
+      runDisabled('disabled-fractional-opaque', fractional, null, true, false, { button: disabledButton() });
       const rotated = { a: 0.7, b: 0.7, c: -0.7, d: 0.7, e: 100.25, f: 50.5 };
       runDisabled('disabled-rotated-transparent', rotated, null, false, false, { button: disabledButton() });
       runDisabled('disabled-rotated-opaque', rotated, null, true, false, { button: disabledButton() });
@@ -847,6 +881,7 @@
       runCoverageNegativeControls();
       runLaterCoverageNegativeControl();
       runTracedCoverageNegativeControl();
+      runDegradedModeControls();
       // Exact direct scale/phase/season regressions; no fractional speedup claim.
       const fractionalTranslation = { a: 1, b: 0, c: 0, d: 1, e: 0.25, f: 0.5 };
       const matrixTransforms = [

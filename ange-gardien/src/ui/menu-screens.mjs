@@ -89,8 +89,10 @@ export function createMenuScreens({
             // Seasonal button details (v59): each level's button carries
             // additive decorations keyed by its environment theme — snow
             // caps for winter levels (13-18), leaf accents for autumn
-            // (7-12), nothing for meadow (1-6). theme_for_tier takes the
-            // 0-based level index and maps it through THEME_BAND_SIZE.
+            // (7-12), nothing for meadow (1-6). Non-integer axis-aligned
+            // CTM scale degrades to wood only for usability; the number and
+            // stars below remain dynamic. theme_for_tier takes the 0-based
+            // level index and maps it through THEME_BAND_SIZE.
             var levelTheme = theme_for_tier(n - 1).id;
             r.draw_button({ x: w.x, y: w.y, w: w.w, h: w.h, disabled: locked, focused: w.focused, pressed: w.pressed, hover: w.hover, wood: true, wood_seed: n, theme: levelTheme });
             // Compact tiers (short frames) drop the best-score line and use
