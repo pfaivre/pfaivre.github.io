@@ -110,8 +110,9 @@ export function resolve_render_policy(setting, dpr) {
 // Pages that also call frame(), set_map(), draw(), or sync_theme_to_screen()
 // need the full extension set (sprites, text, particles, effects, toudou,
 // butterfly, board, background, ui, transition) — see src/ui/app.mjs for the
-// canonical import list.
-export function Renderer(canvas) {
+// canonical import list. The optional second argument applies a saved render
+// policy before the constructor's initial resize.
+export function Renderer(canvas, renderQuality) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     if (typeof track_clip_context === 'function') { track_clip_context(this.ctx, false); }
@@ -218,7 +219,7 @@ export function Renderer(canvas) {
     this.ui_frame = { x: 0, y: 0, w: 0, h: 0 };
     this.dpr = 1;
     this.renderScale = 1;
-    this.renderQuality = 'native';
+    this.renderQuality = renderQuality || 'native';
     this.reducedPresentation = false;
     this.zoom = 1;
     this.boardZoom = 1; // world scale; defaults to zoom, user can zoom out (camera.mjs)

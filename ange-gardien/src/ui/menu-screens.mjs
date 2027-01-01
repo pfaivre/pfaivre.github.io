@@ -1,7 +1,7 @@
 export function createMenuScreens({
     VEGETABLES, option_level, get_save, get_widgets, widget_by_action, wrap_text,
     current_layout, fw, ux, ts, scroll_offset, clamp_current_scroll,
-    theme_for_tier
+    theme_for_tier, RENDER_QUALITY_CYCLE
 }) {
     function draw_intro(r) {
         var layout = current_layout();
@@ -215,6 +215,28 @@ export function createMenuScreens({
         layout.rows.forEach(function(row) {
             var w = widget_by_action(row.action);
             var ry = row.rect.y - offset;
+            if (row.kind === 'choice') {
+                var value = save.settings[row.setting];
+                var valueLabel = RENDER_QUALITY_CYCLE[0].label;
+                for (var ci = 0; ci < RENDER_QUALITY_CYCLE.length; ci++) {
+                    if (RENDER_QUALITY_CYCLE[ci].value === value) {
+                        valueLabel = RENDER_QUALITY_CYCLE[ci].label;
+                        break;
+                    }
+                }
+                var choiceAvail = Math.max(1, panel.w - ux(24));
+                var labelScale = r.fit_text_scale(row.label, choiceAvail, ts(1), false);
+                var valueScale = r.fit_text_scale(valueLabel, choiceAvail, ts(1), false);
+                var labelH = r.text_line_height(labelScale, false);
+                var valueH = r.text_line_height(valueScale, false);
+                var choiceY = ry + Math.round((row.rect.h - labelH - valueH) / 2);
+                r.draw_text_left(panel.x + ux(20), choiceY, row.label,
+                    '#3a2f26', labelScale, false);
+                r.draw_text_left(panel.x + ux(20), choiceY + labelH, valueLabel,
+                    '#8a5a1a', valueScale, false);
+                if (w && w.focused) { focus_ring(row.rect.x, ry, row.rect.w, row.rect.h); }
+                return;
+            }
             var on = !!save.settings[row.setting];
             // Checkbox and label centered in the row, even margins.
             var boxSize = ux(14);

@@ -2120,11 +2120,7 @@ test('render: resize preserves native scaling and applies opt-in presentation po
                 getBoundingClientRect: function() {
                     return { left: 0, top: 0, width: 800, height: 600, right: 800, bottom: 600 };
                 } };
-            const r = new R.Renderer(cv);
-            if (quality !== undefined) {
-                r.renderQuality = quality;
-                r.resize();
-            }
+            const r = new R.Renderer(cv, quality);
             return { r: r, cv: cv };
         } finally {
             globalThis.window = origWindow;

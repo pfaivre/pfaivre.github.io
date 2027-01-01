@@ -245,7 +245,8 @@ test('font: every display string literal is covered by the charset (audit)', () 
         'src/core/engine.mjs': ['fleche_plus', 'katana_plus', 'katana_infini', 'off_grid', 'mine_boom', 'auto_launch'],
         'src/ui/guide.mjs': ['cut_grass'],
         'src/core/save.mjs': ['cut_grass'],
-        'src/ui/layout.mjs': ['toggle_sound', 'toggle_music', 'toggle_timer', 'sound', 'music', 'timer_disabled'],
+        'src/ui/layout.mjs': ['toggle_sound', 'toggle_music', 'toggle_timer', 'cycle_render_quality',
+            'sound', 'music', 'timer_disabled', 'render_quality'],
         'src/render/renderer.mjs': ['toudou_idle', 'ambient_tuft', 'ambient_flower_1', 'ambient_flower_2', 'ambient_sun', 'mine_blink', 'coin_spin_', 'fx_arrow_shrink'],
         'src/render/sprites.mjs': ['|'],
         'src/render/text.mjs': ['|', '|sh'],
@@ -264,7 +265,8 @@ test('font: every display string literal is covered by the charset (audit)', () 
         'src/ui/modal-flow.mjs': ['modal_', 'modal_0'],
         'src/ui/game-actions.mjs': ['fx_arrow_shrink', 'fx_arrow_pop'],
         'src/ui/frame-flow.mjs': ['auto_launch'],
-        'src/ui/menu-actions.mjs': ['modal_0', 'modal_1', 'launch_stop', 'toggle_sound', 'toggle_music', 'toggle_timer', 'level_', 'tool_', 'buy_'],
+        'src/ui/menu-actions.mjs': ['modal_0', 'modal_1', 'launch_stop', 'toggle_sound', 'toggle_music',
+            'toggle_timer', 'cycle_render_quality', 'level_', 'tool_', 'buy_'],
         'src/ui/app.mjs': ['auto_launch']
     };
     const inCS = new Set([...CS]);
